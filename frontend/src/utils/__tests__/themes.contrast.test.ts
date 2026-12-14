@@ -180,3 +180,20 @@ describe('derived tokens never weaken an authored color', () => {
     expect(after).toBeGreaterThanOrEqual(Math.min(before, AA_LARGE));
   });
 });
+
+// The dice log dims a die that a counting roll did not count with ink-muted,
+// and no opacity, so it stays readable text: on a roll's entry (the surface
+// at 30%, or the brand at 10% for your own roll) over the panel (the surface
+// at 50%) over the page, the paper or the surface.
+describe("the dice log's dimmed die", () => {
+  it.each(PRESET_THEMES.map((t) => [t.name, t] as const))('%s', (_name, theme) => {
+    const derived = deriveReadableTokens(theme.colors);
+    for (const page of BACKGROUNDS) {
+      const panel = over(theme.colors.bgSurface, theme.colors[page], 0.5);
+      for (const entry of [over(theme.colors.bgSurface, panel, 0.3), over(theme.colors.brand, panel, 0.1)]) {
+        const ratio = contrastRatioChannels(derived['--rgb-ink-muted'], entry);
+        expect(ratio, `${theme.name}: ink-muted on ${entry} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+    }
+  });
+});

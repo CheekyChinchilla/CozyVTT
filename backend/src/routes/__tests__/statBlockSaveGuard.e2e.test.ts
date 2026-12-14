@@ -37,6 +37,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { withCreature } from '../../__tests__/helpers/creaturePackage';
+import { push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import * as statBlockInCampaign from '../../services/statBlockInCampaign';
@@ -46,6 +47,10 @@ import { prisma as appPrisma } from '../../config/database';
 jest.setTimeout(60000);
 
 const ID = `guard-${randomBytes(5).toString('hex')}`;
+/** A package whose creature's Knacks table has a column worked out for each row. */
+const WORKED_ID = `${ID}-worked`;
+/** A package whose creature's Knacks table works out its Value column, which the creature of every other package here stores. */
+const BECAME_ID = `${ID}-became`;
 const STALE = 'f'.repeat(64);
 const NOTES = 'Lurks under the pier.';
 const UPDATE_LINES = 'Values from version 0.9.0 that version 1.0.0 has no place for (2026-11-01):\nHabitat: Under the pier';
@@ -191,6 +196,8 @@ afterAll(async () => {
     await prisma.tokenTemplate.deleteMany({ where: { campaignId: { in: campaigns } } });
     await prisma.campaign.deleteMany({ where: { id: { in: campaigns } } });
     await uninstallPackage(ID);
+    await uninstallPackage(WORKED_ID);
+    await uninstallPackage(BECAME_ID);
     await cleanupUsers([gmId]);
   } finally {
     await prisma.$disconnect();
@@ -223,6 +230,53 @@ describe('a save naming the definition it was drawn with', () => {
         status: 400, message: 'systemChecksum must be the checksum GET /api/game-systems lists the package by',
       });
     }
+  });
+});
+
+describe('a value sent for a column worked out for each row', () => {
+  let workedLoaded = '';
+  beforeAll(async () => {
+    await uninstallPackage(WORKED_ID);
+    const change = withCreature((creatures) => push(creatures, 'sections.1.columns', { id: 'power', label: 'Power', type: 'computed', formula: 'value + grit' }));
+    workedLoaded = (await installPackage(WORKED_ID, { change })).checksum;
+  });
+
+  // The creature stores nothing for the column, as for a computed field: the save was not drawn on another version.
+  it.each(WRITERS)('%s: is dropped and never refused, naming the loaded definition or none', async (_name, write) => {
+    const campaignId = await campaignOn(WORKED_ID);
+    const values = { grit: 61, knack: 42, knacks: [{ id: 'row-a', knack_name: 'Swim', value: 40, power: 999 }] };
+    for (const named of [{}, { systemChecksum: workedLoaded }]) {
+      const written = await write(campaignId, { statBlock: blockOf(WORKED_ID, { values }), ...named }, blockOf(WORKED_ID));
+      expect(written.status).toBeLessThan(300);
+      expect(await written.stored()).toMatchObject({ values: { grit: 61, knack: 42, knacks: [{ id: 'row-a', knack_name: 'Swim', value: 40 }] } });
+      expect(JSON.stringify(await written.stored())).not.toContain('power');
+    }
+  });
+});
+
+describe('a save naming no definition, holding a cell for a column this version works out and an earlier one stored', () => {
+  beforeAll(async () => {
+    await uninstallPackage(BECAME_ID);
+    const change = withCreature((creatures) => put(creatures, 'sections.1.columns.1', { id: 'value', label: 'Value', type: 'computed', formula: 'grit + 1' }));
+    await installPackage(BECAME_ID, { change });
+  });
+
+  // Without a checksum nothing says which version the save was drawn on, and a computed column's cell is taken as a computed field's value is: worked out again, never stored.
+  it.each(WRITERS)('%s: is taken, and nothing is stored for the column', async (_name, write) => {
+    const campaignId = await campaignOn(BECAME_ID);
+    const values = { grit: 61, knack: 42, knacks: [{ id: 'row-a', knack_name: 'Swim', value: 40 }], senses: { sight: { keen: 17 } } };
+    const written = await write(campaignId, { statBlock: blockOf(BECAME_ID, { values }) }, blockOf(BECAME_ID));
+    expect(written.status).toBeLessThan(300);
+    const stored = await written.stored();
+    expect(stored).toMatchObject({ values: { grit: 61, knack: 42, knacks: [{ id: 'row-a', knack_name: 'Swim' }], senses: { sight: { keen: 17 } } } });
+    expect((stored as { values: { knacks: Record<string, unknown>[] } }).values.knacks[0]).not.toHaveProperty('value');
+  });
+
+  it.each(WRITERS)('%s: naming the checksum of an earlier version, it is refused with 409 as any stale save is', async (_name, write) => {
+    const campaignId = await campaignOn(BECAME_ID);
+    const values = { grit: 61, knacks: [{ id: 'row-a', knack_name: 'Swim', value: 40 }] };
+    const written = await write(campaignId, { statBlock: blockOf(BECAME_ID, { values }), systemChecksum: STALE }, blockOf(BECAME_ID));
+    expect(answered(written)).toEqual(GAME_SYSTEM_CHANGED);
   });
 });
 

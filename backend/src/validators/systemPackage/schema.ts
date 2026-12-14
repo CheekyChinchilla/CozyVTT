@@ -8,8 +8,8 @@
  * nothing in, so a package that passes is, value for value, the file; the
  * reader then writes in the defaults that decide what it means (defaults.ts).
  *
- * A formula (a computed field's, a resource's maximum, a roll's target) is
- * kept as the text the file gave. This schema does not read it; formulas.ts
+ * A formula (a computed field's or column's, a resource's maximum, a roll's
+ * target) is kept as the text the file gave. This schema does not read it; formulas.ts
  * does, once everything else has passed.
  *
  * What one part of a package says of another (an id used twice, a name
@@ -39,6 +39,7 @@ import {
   PACKAGE_MAX_LOOKUP_ROWS,
   PACKAGE_MAX_OPTIONS,
   PACKAGE_MAX_PRESETS,
+  PACKAGE_MAX_ROW_ROLLS,
   PACKAGE_MAX_SECTIONS,
   PACKAGE_NOTICE_MAX,
   PACKAGE_NUMBER_MAX,
@@ -71,6 +72,13 @@ export const PACKAGE_TINTS = ['red', 'blue', 'green', 'amber', 'purple'] as cons
 export const PACKAGE_DICE_CHECKS = ['d20-high', 'd100-under'] as const;
 
 /**
+ * What a number field may do after a roll that reads it: go back to its
+ * starting value, its default or 0 (rules/packageSheet.ts finds which rolls
+ * read it). It stores nothing.
+ */
+export const PACKAGE_AFTER_ROLL = ['reset'] as const;
+
+/**
  * Ids no part of a package may take. A character's sheet is one object keyed
  * by these ids, beside keys CozyVTT keeps there itself (`retired`,
  * `converted`, a Flexible sheet's `sections`, a row's `id`), and beside
@@ -95,7 +103,7 @@ export const SCHEMA_REASONS = {
   creatureSectionType: 'A creature\'s section must be one of: group, table.',
   creatureFieldType: 'A creature\'s field must be one of: text, number, boolean, select, computed.',
   creatureHitPoints: `A creature's maximum hit points are a whole number from 1 to ${STAT_BLOCK_LIMITS.maxHitPoints.toLocaleString('en-US')}, or an object holding a formula.`,
-  columnType: 'This must be one of: label, text, number, boolean, select.',
+  columnType: 'This must be one of: label, text, number, boolean, select, computed.',
   initiativeKind: 'This must be one of: roll, field, none.',
   resourceMax: 'A maximum is a whole number from 0 up, or an object holding a formula.',
   lookupResult: `A lookup result is a number or a text of up to ${PACKAGE_LABEL_MAX} characters.`,
@@ -219,12 +227,21 @@ const formula = z.string().superRefine((value, ctx) => {
 /** A roll's dice: text for the dice roller, where `{id}` stands for a number from the sheet. */
 const dice = text(PACKAGE_DICE_MAX, 'filled');
 
-/** A roll button: the dice, a formula for the number the roll is held against, and what the roll is called. */
-const roll = z.strictObject({
+/**
+ * A roll button: the dice; what is rolled in their place when every number
+ * of dice they take from the sheet comes to 0 or less, held to the dice's
+ * own schema; a formula for the number the roll is held against; and what
+ * the roll is called.
+ */
+const rollKeys = {
   dice,
+  zeroPool: dice.optional(),
   target: formula.optional(),
-  label: label.optional(),
-});
+};
+const roll = z.strictObject({ ...rollKeys, label: label.optional() });
+
+/** A roll of a table's list of rolls for each row: a roll whose label is required, as it names its button beside the others. */
+const namedRoll = z.strictObject({ ...rollKeys, label });
 
 /** A resource's parts are whole numbers, so a maximum the package fixes is one. */
 const resourceMax = z.union([number.int().min(0), z.strictObject({ formula })], unionReason(SCHEMA_REASONS.resourceMax));
@@ -243,6 +260,7 @@ const numberField = z.strictObject({
   ...numberBounds,
   default: number.optional(),
   roll: roll.optional(),
+  afterRoll: z.enum(PACKAGE_AFTER_ROLL).optional(),
 });
 const booleanField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('boolean') });
 const selectField = z.strictObject({ ...fieldBase, ...stored, type: z.literal('select'), options });
@@ -263,12 +281,16 @@ const field = z.discriminatedUnion(
   unionReason(SCHEMA_REASONS.fieldType),
 );
 
-/** A creature's field: never a long text or a resource, and never for the GM only (a stat block is the GM's already). */
+/**
+ * A creature's field: never a long text or a resource, never for the GM
+ * only (a stat block is the GM's already), and never a number that goes back
+ * after a roll (a creature's values are the GM's, kept on its stat block).
+ */
 const creatureField = z.discriminatedUnion(
   'type',
   [
     textField.omit({ gmOnly: true }),
-    numberField.omit({ gmOnly: true }),
+    numberField.omit({ gmOnly: true, afterRoll: true }),
     booleanField.omit({ gmOnly: true }),
     selectField.omit({ gmOnly: true }),
     computedField.omit({ gmOnly: true }),
@@ -284,6 +306,8 @@ const column = z.discriminatedUnion(
     z.strictObject({ ...fieldBase, type: z.literal('number'), ...numberBounds }),
     z.strictObject({ ...fieldBase, type: z.literal('boolean') }),
     z.strictObject({ ...fieldBase, type: z.literal('select'), options }),
+    // Worked out for each row, as a computed field is for the sheet, and never stored.
+    z.strictObject({ ...fieldBase, type: z.literal('computed'), formula }),
   ],
   unionReason(SCHEMA_REASONS.columnType),
 );
@@ -325,6 +349,8 @@ const tableShape = <C extends z.ZodType, R extends z.ZodType>(columnItem: C, row
   columns: list(columnItem, 1, columns),
   fixedRows: list(rowItem, 0, rows).optional(),
   rowRoll: roll.optional(),
+  // A table has this or rowRoll, never both, and each label once (check.ts).
+  rowRolls: list(namedRoll, 1, PACKAGE_MAX_ROW_ROLLS).optional(),
 });
 
 const tableOf = <C extends z.ZodType, R extends z.ZodType>(columnItem: C, rowItem: R) =>
@@ -490,7 +516,7 @@ export const PACKAGE_PIECES = {
 } as const;
 
 /** The schemas of the smaller parts, by name, for what must be kept in step with them. */
-export const PACKAGE_SHAPES = { roll, option, initiative, creatureHitPoints } as const;
+export const PACKAGE_SHAPES = { roll, namedRoll, option, initiative, creatureHitPoints } as const;
 
 /*
  * The types of a package and its parts are declared once, as plain types
@@ -503,7 +529,7 @@ export const PACKAGE_SHAPES = { roll, option, initiative, creatureHitPoints } as
  */
 export type {
   PackageColumn, PackageCondition, PackageCreatureField, PackageCreatureSection, PackageCreatures, PackageCreatureText, PackageField,
-  PackageFixedRow, PackageGroupSection, PackageInitiative, PackageListSection, PackageLongTextSection, PackageLookupRow, PackageOption,
+  PackageFixedRow, PackageGroupSection, PackageInitiative, PackageListSection, PackageLongTextSection, PackageLookupRow, PackageNamedRoll, PackageOption,
   PackagePreset, PackageResourceMax, PackageResourceSection, PackageRoll, PackageSection, PackageTableSection, SystemPackage,
 } from '../../utils/rules/packageDefinition';
 

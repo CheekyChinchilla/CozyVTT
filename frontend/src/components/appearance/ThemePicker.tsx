@@ -248,13 +248,13 @@ export default function ThemePicker({
                   className="text-xs text-warm-gray mt-1"
                   style={{ fontFamily: font.heading }}
                 >
-                  The quick brown fox — Heading
+                  The quick brown fox - Heading
                 </p>
                 <p
                   className="text-xs text-warm-gray"
                   style={{ fontFamily: font.body }}
                 >
-                  The quick brown fox — Body
+                  The quick brown fox - Body
                 </p>
               </button>
             );

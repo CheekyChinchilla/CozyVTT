@@ -10,6 +10,59 @@ Game systems and the game master's role are called by their current names throug
 
 ---
 
+## [Unreleased]
+
+### Upgrading from 1.8.2
+
+```bash
+git pull origin main
+docker compose up -d --build
+```
+
+Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
+
+There is no database change, no new setting and no manual step, and nothing existing is changed or removed. The backend, frontend and proxy containers are recreated: the first two have changed, and the proxy's image takes the new version number with its settings as they were. The database keeps running. Game system packages already installed keep working as they are.
+
+**A package that uses this release's additions needs this release.** A placeholder beside the `d` of a roll, `zeroPool`, a count of successes, a `computed` column, `rowRolls` and `afterRoll` are refused by 1.8.2 and earlier when the file is previewed, before anything is installed.
+
+To go back, run `git checkout v1.8.2` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring, and going back changes nothing that is stored. To upgrade again later, run `git checkout main` before `git pull origin main`.
+
+**If you installed such a package and then go back,** 1.8.2 cannot read it. Its characters and templates open as read-only with no values shown and cannot be saved, and its campaigns are marked **Unsupported system**; every other character, campaign and game system works as usual. A saved roll that counts successes is refused there when it is rolled. Upgrading again brings them all back as they were. **Do not remove such a package while on 1.8.2:** the removal is permanent, and it turns its characters into Flexible sheets, and a character in a campaign has every value moved into a note of that campaign's GM.
+
+### Added
+
+- **A package's roll can take its number of dice, or the size of its die, from the sheet.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) A placeholder may stand beside the `d` of a roll, as in `{rating}d6kh1`, so a pool sized by a rating rolls from its button. See [Rolls](docs/GAME_SYSTEM_PACKAGES.md#rolls).
+
+- **A package's roll can say what to roll when its pool has no dice.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) An author gives a second roll, such as two dice keeping the lower, and it is rolled when the sheet's numbers leave the first with none. See [A pool with no dice](docs/GAME_SYSTEM_PACKAGES.md#a-pool-with-no-dice).
+
+- **The dice roller counts successes.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) `6d6>=5` counts the dice showing 5 or more, `<=` those at or below a number, and `10d6=2,4,6x2` those showing a listed face, `x2` counting a face twice. It works typed, in a saved roll and in a package's roll. See [the notation table](docs/PLAYER_GUIDE.md#the-dice-roller).
+
+- **A package's table can work a column out.** A column can show what a formula over its row comes to, such as a skill's total from its rank and a stat, and the row's roll can use it. Authors no longer write one computed field for each row. See [Tables](docs/GAME_SYSTEM_PACKAGES.md#tables).
+
+- **A row of a package's table can have several rolls.** A weapon's row can roll its attack and its damage from two buttons, and the dice log names each. See [Rolls](docs/GAME_SYSTEM_PACKAGES.md#rolls).
+
+- **A package's number can go back to its starting value after a roll that used it.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) An "Extra dice" field set before a roll is back at 0 for the next one, on a character's sheet. See [the guide's section](docs/GAME_SYSTEM_PACKAGES.md#a-number-that-goes-back-after-a-roll).
+
+- **The dice log shows which dice counted.** In a roll that counts successes, each die that counted stands out, the others are dimmed, a die that counted twice is marked, and the roll says how many successes it made, as does the message after a roll from a sheet. A screen reader says which dice did not count. See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
+
+### Changed
+
+- **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
+
+### Fixed
+
+- **Every die of a long roll shows in the dice log.** A roll of many dice was cut short at the end of its line, hiding its last dice. They now wrap onto further lines. See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
+
+- **The dice log shows what a roll is for.** The description was cut short at the end of its first line, on a computer as on a phone. It now wraps onto the lines below, up to three of them. See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
+
+- **A roll of no dice, such as `0d6`, says "no dice" in the dice log.** See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
+
+- **The roll pickers take keyboard focus when they open.** On a computer, a **Roll...** window now puts the focus on its first control and keeps **Tab** inside it; **Esc** closes it, and the focus goes back to where it was. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
+
+- **A package's formula reads a checkbox nobody has set as unticked.** A value worked out from a checkbox showed a dash until the box was ticked and unticked once. It now shows its value from the start, as does a roll or an initiative that reads the box. See [When a formula has no answer](docs/GAME_SYSTEM_PACKAGES.md#when-a-formula-has-no-answer).
+
+- **A roll the dice log cannot draw is shown as a short line, and the rest of the log and the page carry on.** A roll in the log with a part of an unexpected shape is drawn as far as it can be; one that cannot be drawn at all reads "This roll could not be shown."
+
 ## [1.8.2] - 2026-12-10
 
 ### Upgrading from 1.8.1

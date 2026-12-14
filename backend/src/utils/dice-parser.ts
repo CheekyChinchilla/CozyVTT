@@ -10,6 +10,9 @@
  * - Percentile: d% is d100
  * - Advantage/Disadvantage: adv, dis (2d20kh1, 2d20kl1), or either word
  *   after a roll with one d20 (d20+5 adv), which rolls that d20 twice
+ * - Counting successes: 6d6>=5 and 6d6<=2 count the dice at or above, or at
+ *   or below, a number; 10d6=2,4,6x2 counts the dice showing a listed face,
+ *   a face with x2 counting twice. The term stands in the roll as its count
  * - Operators: +, -, *, /, and a sign before any term; multiplication and
  *   division first, then left to right, and a fractional total rounded down
  *
@@ -35,22 +38,51 @@ const MAX_EXPRESSION_LENGTH = 200;
 /** The dice log stores a total as a 32-bit integer. */
 const MIN_TOTAL = -2147483648;
 const MAX_TOTAL = 2147483647;
+const MAX_COUNTED_FACES = 20;
+/**
+ * What a number of more than nine digits, after its leading zeros, is read
+ * as: past every limit, and still a whole number.
+ */
+const PAST_EVERY_LIMIT = 1_000_000_000;
 
 const OPERATORS = ['+', '-', '*', '/'];
 
+const SUCCESS_FORM = 'A success count is written with >=, <= or = and no spaces, as in "6d6>=5" or "6d6=2,4,6"';
+const KEEP_OR_COUNT = 'A term either keeps or drops dice or counts successes, one of the two';
+/**
+ * The single signs a font draws for >= and <=, and the full-width >, < and =
+ * an input method may type: a player who read the joined sign types it.
+ */
+const SINGLE_SIGNS = /[\u2264\u2265\uff1c\uff1d\uff1e]/;
+const SINGLE_SIGN = 'Write >= or <= with two characters, as in "6d6>=5"';
+
 // Interfaces
+
+export const SUCCESS_COMPARISONS = ['>=', '<=', '='] as const;
+export type SuccessComparison = (typeof SUCCESS_COMPARISONS)[number];
+/** One listed face of an `=` term, and how many successes a die showing it is. */
+export interface CountedFace { face: number; counts: 1 | 2 }
 
 export interface DiceRoll {
   type: 'dice' | 'modifier';
   notation?: string;
   count?: number;
   sides?: number;
+  /** Every die, in the order rolled. */
   results?: number[];
+  /** The dice that make the total; for a term that counts, each die that counted, once each, in the order rolled. */
   kept?: number[];
+  /** The kept dice added up; for a term that counts, how many successes, a face with x2 counting two. */
   total?: number;
   value?: number; // For modifiers
   modifier?: 'kh' | 'kl' | 'dl'; // Keep highest, keep lowest, drop lowest
   modifierCount?: number;
+  /** For a term that counts successes: how a die is compared. */
+  compare?: SuccessComparison;
+  /** For >= and <=: the number a die is compared with. */
+  threshold?: number;
+  /** For =: the faces that count, in the order written. */
+  faces?: CountedFace[];
 }
 
 export interface RollResult {
@@ -67,6 +99,9 @@ export class DiceParserError extends Error {
   }
 }
 
+/** How a term that counts successes counts each die. */
+export type Success = { compare: '>=' | '<='; threshold: number } | { compare: '='; faces: CountedFace[] };
+
 /** One dice term, read and checked but not yet rolled. */
 interface DiceTerm {
   notation: string;
@@ -74,7 +109,15 @@ interface DiceTerm {
   sides: number;
   modifier?: 'kh' | 'kl' | 'dl';
   modifierCount?: number;
+  success?: Success;
 }
+
+/** What follows a term's dice, read for its form; its numbers are checked once the die's size is known. */
+type TermForm =
+  | { kind: 'sum' }
+  | { kind: 'keep'; modifier: 'kh' | 'kl' | 'dl'; modifierCount: number }
+  | { kind: 'threshold'; compare: '>=' | '<='; digits: string }
+  | { kind: 'faces'; faces: { digits: string; counts: 1 | 2 }[] };
 
 /** The keep that "adv" and "dis" give a d20 rolled twice, or undefined for any other word. */
 function rollTwiceKeep(word: string): 'kh' | 'kl' | undefined {
@@ -89,9 +132,79 @@ function rolledTwice(keep: 'kh' | 'kl'): DiceTerm {
   return { notation: `2d20${keep}1`, count: 2, sides: 20, modifier: keep, modifierCount: 1 };
 }
 
+/** Whether a token names dice: "2d6", "d%", "6d6>=5". */
+function namesDice(token: string): boolean {
+  return /d(\d|%)/i.test(token);
+}
+
 /** Whether a token is a dice term, to be read by readDiceTerm: "2d6", "d%", "adv". */
 function isDiceToken(token: string): boolean {
-  return /d(\d|%)/i.test(token) || rollTwiceKeep(token) !== undefined;
+  return namesDice(token) || rollTwiceKeep(token) !== undefined;
+}
+
+/** Whether text holds <, > or =, which only a count writes. */
+function hasComparison(text: string): boolean {
+  return /[<>=]/.test(text);
+}
+
+/** Whether a character is <, > or =. */
+function isComparison(char: string | undefined): boolean {
+  return char === '<' || char === '>' || char === '=';
+}
+
+/** Whether a character is x, in either case. */
+function isTimes(char: string | undefined): boolean {
+  return char === 'x' || char === 'X';
+}
+
+/** The digits 0 to 9 at the start of text, read one character at a time. */
+function leadingDigits(text: string): string {
+  let end = 0;
+  while (end < text.length && text[end] >= '0' && text[end] <= '9') end += 1;
+  return text.slice(0, end);
+}
+
+/** Whether text starts with kh, kl or dl, in either case. */
+function startsWithKeep(text: string): boolean {
+  return /^(kh|kl|dl)/i.test(text);
+}
+
+/**
+ * A run of digits as a number, judged by its length first: one of more than
+ * nine digits after its leading zeros is past every limit, so two hundred
+ * nines read as PAST_EVERY_LIMIT and never as Infinity or a rounded number.
+ */
+function wholeNumber(digits: string): number {
+  let start = 0;
+  while (start < digits.length - 1 && digits[start] === '0') start += 1;
+  const significant = digits.slice(start);
+  return significant.length > 9 ? PAST_EVERY_LIMIT : Number(significant);
+}
+
+/**
+ * Whether a token is a list of faces that ends in a plain face, as "6d6=2,4"
+ * does and "6d6=6x2" does not. A minus and a digit straight after it would
+ * read as a range of faces, which the list does not have.
+ */
+function endsInListedFace(token: string): boolean {
+  if (!namesDice(token)) return false;
+  const equals = token.indexOf('=');
+  if (equals <= 0 || isComparison(token[equals - 1])) return false;
+  const last = token.slice(Math.max(equals, token.lastIndexOf(',')) + 1);
+  return last !== '' && leadingDigits(last) === last;
+}
+
+/**
+ * Whether a space has split a count, as in "6d6 >=5", "6d6>= 5", "6d6=2 ,4"
+ * or "6d6=6 x2": `before` is the dice term before the space, `after` what
+ * follows it.
+ */
+function spaceInCount(before: string, after: string): boolean {
+  if (!namesDice(before)) return false;
+  const last = before[before.length - 1];
+  const first = after[0];
+  if (isComparison(last) || last === ',' || isComparison(first) || first === ',') return true;
+  return hasComparison(before) && (isTimes(last) || isTimes(first));
 }
 
 /**
@@ -120,26 +233,76 @@ function rollDie(sides: number): number {
 }
 
 /**
- * Read a single dice term like "2d6", "4d6kh3", "2d20kl1", "4d6dl1", "d%"
- * or "adv". Its notation is written in lower case, with d% as d100.
+ * What follows a term's dice: nothing, a keep or drop ("kh3"), or a count
+ * (">=5", "<=2", "=2,4,6x2"). Read by hand, one piece at a time, and the
+ * list of faces split on its commas; only the form is checked here.
+ */
+function readTermForm(rest: string, token: string): TermForm {
+  if (rest === '') return { kind: 'sum' };
+
+  if (startsWithKeep(rest)) {
+    const digits = leadingDigits(rest.slice(2));
+    const after = rest.slice(2 + digits.length);
+    if (isComparison(after[0])) throw new DiceParserError(KEEP_OR_COUNT);
+    if (digits === '' || after !== '') throw new DiceParserError(`Invalid dice notation: ${token}`);
+    return { kind: 'keep', modifier: rest.slice(0, 2).toLowerCase() as 'kh' | 'kl' | 'dl', modifierCount: parseInt(digits, 10) };
+  }
+
+  if (!isComparison(rest[0])) throw new DiceParserError(`Invalid dice notation: ${token}`);
+
+  if (rest[0] === '=') {
+    const body = rest.slice(1);
+    if (hasComparison(body)) throw new DiceParserError(SUCCESS_FORM);
+    const faces = body.split(',').map(readCountedFace);
+    if (faces.length > MAX_COUNTED_FACES) throw new DiceParserError(`At most ${MAX_COUNTED_FACES} faces may follow =`);
+    return { kind: 'faces', faces };
+  }
+
+  // ">" or "<" on its own is not taken: ">=6" says "more than 5".
+  if (rest[1] !== '=') throw new DiceParserError(SUCCESS_FORM);
+  const body = rest.slice(2);
+  if (hasComparison(body)) throw new DiceParserError(SUCCESS_FORM);
+  const digits = leadingDigits(body);
+  const after = body.slice(digits.length);
+  if (digits !== '' && startsWithKeep(after)) throw new DiceParserError(KEEP_OR_COUNT);
+  if (digits === '' || after !== '') throw new DiceParserError(SUCCESS_FORM);
+  return { kind: 'threshold', compare: rest[0] === '>' ? '>=' : '<=', digits };
+}
+
+/** One face of a list after =: its digits, then nothing or x2. */
+function readCountedFace(piece: string): { digits: string; counts: 1 | 2 } {
+  const digits = leadingDigits(piece);
+  if (digits === '') throw new DiceParserError(SUCCESS_FORM);
+  const after = piece.slice(digits.length);
+  if (after === '') return { digits, counts: 1 };
+  if (startsWithKeep(after)) throw new DiceParserError(KEEP_OR_COUNT);
+  if (!isTimes(after[0])) throw new DiceParserError(SUCCESS_FORM);
+  const times = after.slice(1);
+  if (times === '2') return { digits, counts: 2 };
+  if (startsWithKeep(times.slice(leadingDigits(times).length))) throw new DiceParserError(KEEP_OR_COUNT);
+  throw new DiceParserError('Only x2 may follow a face, to count it twice');
+}
+
+/**
+ * Read a single dice term like "2d6", "4d6kh3", "2d20kl1", "4d6dl1", "d%",
+ * "6d6>=5", "10d6=2,4,6x2" or "adv". Its notation is written in lower case,
+ * with d% as d100.
  */
 function readDiceTerm(token: string): DiceTerm {
   const keep = rollTwiceKeep(token);
   if (keep) return rolledTwice(keep);
 
-  // Regex to match: (count)d(sides)(modifier)
-  // Examples: 2d6, 4d6kh3, 2d20kl1, 4d6dl1, 1d20, d%
-  const regex = /^(\d+)?d(\d+|%)(kh\d+|kl\d+|dl\d+)?$/i;
-  const match = token.trim().match(regex);
-
-  if (!match) {
+  // The count and the die (2d6, d20, d%), then whatever follows them.
+  const text = token.trim();
+  const head = /^(\d*)d(\d+|%)/i.exec(text);
+  if (!head) {
     throw new DiceParserError(`Invalid dice notation: ${token}`);
   }
+  const form = readTermForm(text.slice(head[0].length), token);
 
-  const notation = token.trim().toLowerCase().replace('d%', 'd100');
-  const count = match[1] ? parseInt(match[1], 10) : 1;
-  const sides = match[2] === '%' ? 100 : parseInt(match[2], 10);
-  const modifierStr = match[3];
+  const notation = text.toLowerCase().replace('d%', 'd100');
+  const count = head[1] ? parseInt(head[1], 10) : 1;
+  const sides = head[2] === '%' ? 100 : parseInt(head[2], 10);
 
   // Validation
   if (count > MAX_DICE) {
@@ -154,14 +317,29 @@ function readDiceTerm(token: string): DiceTerm {
     throw new DiceParserError(`Invalid die size: d${sides}. Must be at least 1.`);
   }
 
-  if (!modifierStr) return { notation, count, sides };
-  return {
-    notation,
-    count,
-    sides,
-    modifier: modifierStr.substring(0, 2).toLowerCase() as 'kh' | 'kl' | 'dl',
-    modifierCount: parseInt(modifierStr.substring(2), 10),
-  };
+  if (form.kind === 'sum') return { notation, count, sides };
+  if (form.kind === 'keep') return { notation, count, sides, modifier: form.modifier, modifierCount: form.modifierCount };
+
+  if (form.kind === 'threshold') {
+    const threshold = wholeNumber(form.digits);
+    if (threshold < 1 || threshold > sides) {
+      throw new DiceParserError('The number after >= or <= is from 1 to the size of the die');
+    }
+    return { notation, count, sides, success: { compare: form.compare, threshold } };
+  }
+
+  const faces: CountedFace[] = [];
+  for (const listed of form.faces) {
+    const face = wholeNumber(listed.digits);
+    if (face < 1 || face > sides) {
+      throw new DiceParserError('A face after = is from 1 to the size of the die');
+    }
+    if (faces.some((counted) => counted.face === face)) {
+      throw new DiceParserError('A face after = is written once; x2 after it counts it twice');
+    }
+    faces.push({ face, counts: listed.counts });
+  }
+  return { notation, count, sides, success: { compare: '=', faces } };
 }
 
 /** How many of a term's dice count towards its total. */
@@ -171,11 +349,42 @@ function keptCount(term: DiceTerm): number {
   return Math.min(term.modifierCount, term.count);
 }
 
+/** How many successes a die showing `face` is. */
+export function successesOf(success: Success, face: number): 0 | 1 | 2 {
+  if (success.compare === '=') return success.faces.find((counted) => counted.face === face)?.counts ?? 0;
+  if (success.compare === '>=') return face >= success.threshold ? 1 : 0;
+  return face <= success.threshold ? 1 : 0;
+}
+
+/** The lowest and highest a term can come to: its kept dice all 1s or all its highest face, or a count from none to all. */
+function termRange(term: DiceTerm): Range {
+  if (term.success !== undefined) {
+    const twice = term.success.compare === '=' && term.success.faces.some((counted) => counted.counts === 2);
+    return [0, twice ? term.count * 2 : term.count];
+  }
+  const kept = keptCount(term);
+  return [kept, kept * term.sides];
+}
+
 /** Roll a dice term. */
 function rollDiceTerm(term: DiceTerm): DiceRoll {
   const results: number[] = [];
   for (let i = 0; i < term.count; i++) {
     results.push(rollDie(term.sides));
+  }
+
+  const success = term.success;
+  if (success !== undefined) {
+    return {
+      type: 'dice',
+      notation: term.notation,
+      count: term.count,
+      sides: term.sides,
+      results,
+      kept: results.filter((face) => successesOf(success, face) > 0),
+      total: results.reduce((sum, face) => sum + successesOf(success, face), 0),
+      ...success,
+    };
   }
 
   // Keep highest or lowest N, or drop the lowest N
@@ -224,16 +433,25 @@ function tokenize(expression: string): string[] {
       if (rollTwiceKeep(currentToken) !== undefined) {
         throw new DiceParserError(`"${currentToken}" goes once, at the end of the roll, as in "d20+5 ${currentToken}"`);
       }
+      if (spaceInCount(previous, currentToken)) throw new DiceParserError(SUCCESS_FORM);
       throw new DiceParserError(`Missing an operator between "${previous}" and "${currentToken}"`);
     }
     tokens.push(currentToken);
     currentToken = '';
   };
 
+  // A minus written straight after a list's last face: a digit straight
+  // after it would make "6d6=4-6", which reads as faces 4 to 6.
+  let minusAfterFace = false;
   for (const char of expression) {
+    if (minusAfterFace && char >= '0' && char <= '9') {
+      throw new DiceParserError('Faces after = are listed one by one, as in "6d6=4,5,6"');
+    }
+    minusAfterFace = false;
     if (/\s/.test(char)) {
       endToken();
     } else if (OPERATORS.includes(char)) {
+      minusAfterFace = char === '-' && endsInListedFace(currentToken);
       endToken();
       tokens.push(char);
     } else {
@@ -340,6 +558,10 @@ export function rollDice(expression: string): RollResult {
     throw new DiceParserError(`Expression too long. Maximum ${MAX_EXPRESSION_LENGTH} characters.`);
   }
 
+  if (SINGLE_SIGNS.test(expression)) {
+    throw new DiceParserError(SINGLE_SIGN);
+  }
+
   const originalExpression = expression;
 
   try {
@@ -371,9 +593,13 @@ export function rollDice(expression: string): RollResult {
     });
 
     // "adv" or "dis" after the roll: its one d20, and it the only d20 term,
-    // is rolled twice.
+    // is rolled twice. A roll that counts successes is never rolled twice.
     if (twice) {
       const d20s = [...terms].filter((entry): entry is [number, DiceTerm] => typeof entry[1] !== 'number' && entry[1].sides === 20);
+      const counts = [...terms.values()].some((read) => typeof read !== 'number' && read.success !== undefined);
+      if (counts) {
+        throw new DiceParserError(`"${twice.word}" cannot follow a roll that counts successes`);
+      }
       if (d20s.length !== 1 || d20s[0][1].count !== 1 || d20s[0][1].modifier !== undefined) {
         throw new DiceParserError(`"${twice.word}" rolls one d20 twice, so the roll before it needs exactly one d20`);
       }
@@ -396,8 +622,7 @@ export function rollDice(expression: string): RollResult {
     const [lowest, highest] = evaluate(tokens, (index): Range => {
       const read = terms.get(index)!;
       if (typeof read === 'number') return [read, read];
-      const kept = keptCount(read);
-      return [kept, kept * read.sides];
+      return termRange(read);
     }, ranges);
     if (Math.floor(lowest) < MIN_TOTAL || Math.floor(highest) > MAX_TOTAL) {
       throw new DiceParserError('The total could be too large');
@@ -469,4 +694,14 @@ export function rollDice(expression: string): RollResult {
 export function parseDiceExpression(expression: string): boolean {
   rollDice(expression);
   return true;
+}
+
+/**
+ * Whether an expression has a term that counts successes, such as
+ * "1d20 + 6d6>=5". Only a count writes <, > or =, so the answer is the same
+ * for an expression not yet checked and for a package's roll with its
+ * placeholders still in it. A roll mode leaves such a roll as it is.
+ */
+export function countsSuccesses(expression: string): boolean {
+  return hasComparison(expression);
 }

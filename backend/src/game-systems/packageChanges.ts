@@ -31,7 +31,7 @@
  * Ids are compared in Maps and Sets, never as the keys of an object.
  */
 
-import { packageNumberBounds, packageResourceStores } from '../utils/rules/packageSheet';
+import { packageColumnStored, packageNumberBounds, packageResourceStores } from '../utils/rules/packageSheet';
 import { creatureSheetDefinition } from '../utils/rules/packageCreatures';
 import type {
   PackageColumn, PackageField, PackageFixedRow, PackageOption, PackageSection, PackageTableSection, SystemPackage,
@@ -205,10 +205,10 @@ function rowName(table: PackageTableSection, row: PackageFixedRow): PackageNamed
   return { id: row.id, label: texts.length > 0 ? texts.join(' ') : row.id };
 }
 
-/** The columns of a table whose cells a sheet stores, by id: every column but a label. */
+/** The columns of a table whose cells a sheet stores, by id: every column but a label and a computed one (packageColumnStored). */
 function storedColumns(table: PackageTableSection): Map<string, PackageColumn> {
   const columns = new Map<string, PackageColumn>();
-  for (const column of table.columns) if (column.type !== 'label' && !columns.has(column.id)) columns.set(column.id, column);
+  for (const column of table.columns) if (packageColumnStored(column) && !columns.has(column.id)) columns.set(column.id, column);
   return columns;
 }
 

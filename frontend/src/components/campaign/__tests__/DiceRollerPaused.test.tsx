@@ -73,3 +73,30 @@ it('refuses what the server refuses, with its reason', () => {
   roll('1d20 5');
   expect(screen.getByText('Invalid dice expression: Missing an operator between "1d20" and "5"')).toBeTruthy();
 });
+
+// A paused table's roll is worked out here and drawn from what the parser
+// gave, so a counting roll carries the same marks as one from the server.
+it('marks the dice a counting roll counted, as a roll at a running table is marked', () => {
+  render(<DiceRoller />);
+  roll('3d1=1x2');
+  const twice = screen.getByText('3d1=1x2', { selector: 'span' }).nextElementSibling;
+  expect(twice?.textContent?.replace(/\s+/g, ' ')).toBe('[1×2 counted twice 1×2 counted twice 1×2 counted twice = 6 successes]');
+  expect(totalOf('3d1=1x2')).toBe('6');
+
+  // Every die lands on 1.
+  const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+  try {
+    roll('2d6>=5');
+  } finally {
+    random.mockRestore();
+  }
+  const none = screen.getByText('2d6>=5', { selector: 'span' }).nextElementSibling;
+  expect(none?.textContent?.replace(/\s+/g, ' ')).toBe('[1 not counted 1 not counted = 0 successes]');
+  const dice = none?.querySelectorAll('[data-die]') ?? [];
+  expect(dice).toHaveLength(2);
+  for (const die of dice) {
+    expect(die.className).toContain('text-ink-muted');
+    expect(die.className).not.toContain('line-through');
+  }
+  expect(rollDice).not.toHaveBeenCalled();
+});

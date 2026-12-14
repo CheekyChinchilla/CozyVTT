@@ -8,6 +8,9 @@
   "grit": 40,
   "knack": 65,
   "nerve": 55.5,
+  "tinker": 2,
+  "hammer": 3,
+  "extra_dice": 1,
   "strain": {
     "current": 5
   },
@@ -64,5 +67,15 @@
       "checked": false
     }
   ],
-  "story": "Came down the coast in the autumn."
+  "story": "Came down the coast in the autumn.",
+  "weapons": [
+    {
+      "id": "row-w",
+      "weapon": "Boat hook",
+      "skill": 45,
+      "dice": 1,
+      "die": 6,
+      "bonus": 1
+    }
+  ]
 }

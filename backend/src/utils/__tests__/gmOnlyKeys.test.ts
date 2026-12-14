@@ -6,8 +6,11 @@
  */
 
 import {
-  GM_ONLY_KEYS, GM_ONLY_VALUES, OPEN_VALUES, gmOnlyPackageEntry, gmOnlySheet,
+  GM_ONLY_KEYS, GM_ONLY_VALUES, OPEN_VALUES, gmOnlyPackageEntry, gmOnlySheet, withGmOnlyParts,
 } from '../../__tests__/helpers/gmOnlyPackage';
+import { bytesOf, exampleCopy, push } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { readSystemPackage } from '../../validators/systemPackage';
+import { packageEntry } from '../../game-systems/packageEntry';
 import type { PackageSystemEntry, SystemEntry } from '../../game-systems/registry';
 import { NO_SYSTEM, systemEntry, systemIsHeld } from '../../game-systems/registry';
 import { characterForReader, hasGmNotes, sheetKeepingGmNotes, sheetWithoutGmNotes } from '../gmNotes';
@@ -44,6 +47,20 @@ describe('a package with three parts for the GM only', () => {
 
   it('has each one that is there taken out, when only some are', () => {
     expect(sheetWithoutGmNotes(entry, { ...OPEN_VALUES, favour: { current: 1 } })).toEqual(OPEN_VALUES);
+  });
+
+  // Each reader's page works a computed column out from the sheet it is sent, so the GM's table must not reach anyone else.
+  it('sends anyone else nothing a GM-only table\'s worked-out column is worked out from', () => {
+    const pkg = exampleCopy();
+    withGmOnlyParts(pkg);
+    push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2 + grit' });
+    const read = readSystemPackage(bytesOf(pkg));
+    if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
+    const made = packageEntry(read.definition);
+    if (!made.ok) throw new Error(`refused: ${JSON.stringify(made.issues)}`);
+    const sent = characterForReader({ id: 'c1', gameSystem: made.entry.id, data: gmOnlySheet() }, false, made.entry);
+    expect(sent.data).toEqual(OPEN_VALUES);
+    expect(JSON.stringify(sent)).not.toMatch(/Skeleton key|"edge"|"tools"/);
   });
 
   describe('read', () => {

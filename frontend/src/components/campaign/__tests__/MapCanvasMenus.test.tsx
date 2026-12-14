@@ -22,6 +22,7 @@ import { contact, mouse } from '@/test/pointer';
 import { openCharacterMenu } from '@/test/characterMenuRows';
 import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
+import { waitForDialogFocus } from '@/test/dialogFocus';
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -836,9 +837,10 @@ describe('where a roll picker from the token menu opens', () => {
     expect(placeOf(screen.getByPlaceholderText('e.g. 2d6+3').closest<HTMLElement>('div.fixed')!)).toEqual(['125px', '75px']);
   });
 
-  // A choice from a menu Enter opened gives the keys back to the map, and
-  // another token's menu opened with Enter closes an open picker, as a
-  // right-click's press or a long-press does.
+  // A choice from a menu Enter opened gives the keys back to the map. A roll
+  // picker it opens holds them while it is open, as a dialog does, and Esc
+  // gives them back to the map. Another token's menu closes an open picker,
+  // as a right-click's press or a long-press does.
   /** Select `id`, open its menu with Enter, and choose `label`. */
   async function chooseByKeyboard(id: string, label: string) {
     act(() => { useGameStore.getState().selectToken(id); });
@@ -848,15 +850,20 @@ describe('where a roll picker from the token menu opens', () => {
     await choose(label);
   }
 
-  it("closes a creature's open picker as another token's menu opens", async () => {
-    render(<MapCanvas onEditToken={vi.fn()} />);
+  it("gives the keys to a creature's picker, and back to the map when Esc closes it", async () => {
+    const onEditToken = vi.fn();
+    render(<MapCanvas onEditToken={onEditToken} />);
     show(goblin({ position: { x: 2, y: 18 } }), token('tok-wolf', 'Wolf', 10, 5));
     await chooseByKeyboard('tok-goblin', 'Roll...');
-    expect(placeOf(screen.getByPlaceholderText('e.g. 2d6+3').closest<HTMLElement>('div.fixed')!)).toEqual(['125px', '75px']);
+    const picker = await waitForDialogFocus(screen.getByRole('dialog', { name: 'Roll for Goblin' }));
+    expect(placeOf(picker)).toEqual(['125px', '75px']);
 
-    await chooseByKeyboard('tok-wolf', 'Edit Token');
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
     expect(screen.queryByPlaceholderText('e.g. 2d6+3')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('application', { name: 'Map' }));
+    await chooseByKeyboard('tok-wolf', 'Edit Token');
+    expect(onEditToken).toHaveBeenCalledWith(expect.objectContaining({ id: 'tok-wolf' }));
   });
 
   it("closes a character's open picker as another token's menu opens", async () => {
@@ -865,7 +872,7 @@ describe('where a roll picker from the token menu opens', () => {
     await chooseByKeyboard('tok-hero', 'Roll...');
     expect(placeOf(pickerAround('Loading rolls…'))).toEqual(['125px', '75px']);
 
-    await chooseByKeyboard('tok-wolf', 'Hide from Players');
+    rightClick(10, 5);
 
     expect(screen.queryByText('Loading rolls…')).toBeNull();
   });

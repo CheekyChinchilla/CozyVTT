@@ -132,7 +132,25 @@ const LOST = 'A sheet does not store this, so it would be lost when the sheet is
 const PRESET = 'presets.1.data';
 const WORD_ID = 'A formula reads and, or and not as words of its own, so no section, field, column, fixed row or lookup can have one as its id.';
 const TEXT_IN_DICE = (id: string) => `{${id}} is a computed field that can come to text, and a roll needs a number.`;
+/** Where a placeholder may stand in a dice text. */
+const PLACED = 'A placeholder stands for a whole number: it has an operator or nothing on each side, or stands beside the d of a dice term.';
+/** A dice text the dice roller refuses, asked with the numbers the reader asks it with. */
+const NOT_ROLLED = 'The dice roller does not take this roll with each number of dice at 0 or at 1, each die size at 1 and every other placeholder at 0.';
+/** Where a zeroPool may be written, and what it may not hold. */
+const ZERO_POOL_BELONGS = 'zeroPool belongs to a roll whose every dice term takes its number of dice from the sheet, as {rating}d6 does.';
+const ZERO_POOL_BESIDE_D = 'A zeroPool cannot have a placeholder beside a d.';
 const BOOLEAN_IN_DICE = (id: string) => `{${id}} is a computed field that can only come to true or false, and a roll needs a number.`;
+const COLUMN_TEXT_IN_DICE = (id: string) => `{${id}} is a computed column that can come to text, and a roll needs a number.`;
+const COLUMN_BOOLEAN_IN_DICE = (id: string) => `{${id}} is a computed column that can only come to true or false, and a roll needs a number.`;
+const CELL = (reference: string) => `"${reference}" names no number or checkbox cell of a table with fixed rows.`;
+
+/** A column worked out by `formula`. */
+const worked = (id: string, formula: string): JsonValue => ({ id, label: 'Worked', type: 'computed', formula });
+
+/** Adds to the sheet a table with a target for its rows: one formula. */
+const oneTableTarget = (pkg: JsonObject): void => push(pkg, 'sheet.sections', {
+  id: 'target_table', type: 'table', title: 'More', rows: 'free', columns: [{ id: 'value', label: 'Value', type: 'number' }], rowRoll: { dice: '1d6', target: 'value' },
+});
 
 const FIELDS = 'sheet.sections.1.fields';
 const TRADES = 'sheet.sections.4';
@@ -141,6 +159,25 @@ const CREATURE_FIELDS = 'creatures.sections.0.fields';
 const CREATURE_TABLE = 'creatures.sections.1';
 const CREATURE_FIELD_TYPE = 'A creature\'s field must be one of: text, number, boolean, select, computed.';
 const CREATURE_HIT_POINTS = 'A creature\'s maximum hit points are a whole number from 1 to 99,999, or an object holding a formula.';
+
+/** The roll at `at` made a pool, its number of dice taken from the sheet, with `zeroPool` beside it. */
+function pooled(pkg: JsonObject, at: string, zeroPool: JsonValue, dice = '{grit}d6kh1'): void {
+  put(pkg, `${at}.dice`, dice);
+  put(pkg, `${at}.zeroPool`, zeroPool);
+}
+
+/** The table at `table` with `rolls` as its rowRolls, in place of its rowRoll. */
+function listed(pkg: JsonObject, table: string, rolls: JsonValue[]): void {
+  drop(pkg, `${table}.rowRoll`);
+  put(pkg, `${table}.rowRolls`, rolls);
+}
+
+const BOTH_ROW_ROLLS = 'A table has rowRoll or rowRolls, one of the two.';
+const SAME_ROLL_LABEL = 'An earlier roll of this table has this label.';
+const STRIKE = { dice: '1d6 + {edge}', label: 'Strike' };
+
+/** Why a number that goes back after a roll is refused, where 0 is outside its bounds and it has no default to go back to. */
+const RESET_OUTSIDE = 'This number goes back to 0 after a roll, which is outside its min and max, so it needs a default.';
 
 /** Each built-in system's value, and each older value of one, in three letter cases. */
 const builtInIds: RefusedCase[] = [...SUPPORTED_GAME_SYSTEMS, ...Object.keys(LEGACY_GAME_SYSTEMS), RETIRED_GAME_SYSTEM].flatMap((value, index) => [
@@ -293,8 +330,8 @@ export const REFUSED: RefusedCase[] = [
   changed('an unknown field type', (pkg) => put(pkg, `${FIELDS}.0.type`, 'image'), [
     [`${FIELDS}.0.type`, 'This must be one of: text, longtext, number, boolean, select, computed, resource.'],
   ]),
-  changed('an unknown column type', (pkg) => put(pkg, `${TOOLS}.columns.0.type`, 'computed'), [
-    [`${TOOLS}.columns.0.type`, 'This must be one of: label, text, number, boolean, select.'],
+  changed('an unknown column type', (pkg) => put(pkg, `${TOOLS}.columns.0.type`, 'image'), [
+    [`${TOOLS}.columns.0.type`, 'This must be one of: label, text, number, boolean, select, computed.'],
   ]),
   changed('an unknown tint', (pkg) => put(pkg, 'tint', '#ff0000'), [['tint', 'This must be one of: red, blue, green, amber, purple.']]),
   changed('an unknown dice check', (pkg) => put(pkg, 'dice.check', 'pool'), [['dice.check', 'This must be one of: d20-high, d100-under.']]),
@@ -322,7 +359,7 @@ export const REFUSED: RefusedCase[] = [
   ]),
   changed('1,001 fields', (pkg) => {
     push(pkg, FIELDS, ...times(500, (i) => ({ id: `more_${i}`, label: 'More', type: 'text' })));
-    push(pkg, 'sheet.sections.2.fields', ...times(487, (i) => ({ id: `yet_more_${i}`, label: 'More', type: 'text' })));
+    push(pkg, 'sheet.sections.2.fields', ...times(483, (i) => ({ id: `yet_more_${i}`, label: 'More', type: 'text' })));
   }, [
     ['sheet.sections', 'A package can have 1,000 fields; this one has 1,001.'],
   ]),
@@ -339,11 +376,11 @@ export const REFUSED: RefusedCase[] = [
     [`${TOOLS}.columns`, 'This list can hold at most 50 entries.'],
   ]),
   changed('2,001 formulas', (pkg) => {
-    // The example has 14 fields in its groups and 10 formulas, and its creatures, taken away here, 5 more. 986 fields
-    // with a formula and a target each fill the fields and bring the formulas to 1,982; 19 tables with a target for their rows make 2,001.
+    // The example has 18 fields in its groups and 13 formulas, and its creatures, taken away here, 5 more. 982 fields
+    // with a formula and a target each fill the fields and bring the formulas to 1,977; 24 tables with a target for their rows make 2,001.
     drop(pkg, 'creatures');
-    push(pkg, FIELDS, ...times(986, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
-    push(pkg, 'sheet.sections', ...times(19, (i) => ({
+    push(pkg, FIELDS, ...times(982, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    push(pkg, 'sheet.sections', ...times(24, (i) => ({
       id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
       columns: [{ id: 'value', label: 'Value', type: 'number' }],
       rowRoll: { dice: '1d6', target: 'value' },
@@ -569,34 +606,160 @@ export const REFUSED: RefusedCase[] = [
     [`${FIELDS}.5.roll.dice`, 'A placeholder is an id in braces, such as {grit}, or a part of a resource, such as {stamina.current}.'],
   ]),
   changed('placeholder touching a number', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + 1{haul}'), [
-    [`${FIELDS}.5.roll.dice`, 'A placeholder stands for a whole number, with an operator or nothing on each side.'],
+    [`${FIELDS}.5.roll.dice`, PLACED],
   ]),
-  changed('placeholder as a die size', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d{haul}'), [
-    [`${FIELDS}.5.roll.dice`, 'A placeholder stands for a whole number, with an operator or nothing on each side.'],
+  ...[
+    '{grit}{haul}d6', '2{grit}d6', '{grit}2d6', '1d6{grit}', '4d6kh{grit}', '{grit}dl1', '{grit}d{haul}kh1', 'd{grit}d6', '1d{haul}6',
+  ].map((dice) => changed(`placeholder beside d with more against it: ${dice}`, (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, dice), [
+    [`${FIELDS}.5.roll.dice`, PLACED],
+  ])),
+  changed('a number of dice from the sheet that could divide by zero', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d20 / {grit}d6'), [
+    [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
+  changed('a list of faces written as a range', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '{grit}d10=8-10'), [
+    [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
+  ]),
+  changed('a number of dice from the sheet past what the roller takes at 1', (pkg) => put(pkg, 'table.initiative.expression', '100d6 + {knack}d6'), [
+    ['table.initiative.expression', NOT_ROLLED],
+  ]),
+  changed('a number of dice read from a field for the GM only, in a roll that is not', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, `${FIELDS}.5.roll.dice`, '{luck}d6');
+  }, [[`${FIELDS}.5.roll.dice`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
+  changed('a die size read from a field for the GM only, in a row roll that is not', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    put(pkg, `${TOOLS}.rowRoll.dice`, '{edge}d{luck}');
+  }, [[`${TOOLS}.rowRoll.dice`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
   changed('two placeholders touching', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {haul}{haul}'), [
-    [`${FIELDS}.5.roll.dice`, 'A placeholder stands for a whole number, with an operator or nothing on each side.'],
+    [`${FIELDS}.5.roll.dice`, PLACED],
   ]),
   changed('dice the roller refuses: half an expression', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 +'), [
-    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
   changed('dice the roller refuses: too many dice', (pkg) => put(pkg, 'table.initiative.expression', '101d6 + {knack_tens}'), [
-    ['table.initiative.expression', 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    ['table.initiative.expression', NOT_ROLLED],
   ]),
-  changed('dice the roller refuses: a comparison', (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, '1d100 <= {value}'), [
-    [`${TRADES}.rowRoll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+  changed('dice the roller refuses: a comparison', (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, '1d100 <= 50'), [
+    [`${TRADES}.rowRoll.dice`, NOT_ROLLED],
+  ]),
+  ...[
+    '1d100 <= {value}', '1d100<={value}', '6d6>={value}', '6d6={value}', '6d6 > {value}', '{value}>=6d6', '6d6>=-{value}', '1d%{value}',
+    '5<={value}d6', '1d{value}>=3',
+  ].map((dice) => changed(`placeholder beside a comparison or a percent sign: ${dice}`, (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, dice), [
+    [`${TRADES}.rowRoll.dice`, PLACED],
+  ])),
+  // A count of successes takes its number of dice from the sheet and
+  // nothing else: no number it is held against, no face, no x2, and no die
+  // size, whose placeholder always touches the count.
+  ...[
+    '6d6=2,{value}', '6d6={value},2', '6d6=6x{value}', '6d6={value}x2', '{value}x2', '{value}d6>={value}', '{value}d{value}>=5',
+    '{value}d{value}=6', '6d6<={value} + 1', '6d6=2,-{value}', '6d6=6x-{value}', '{value} - x2', '6d6=-{value},2',
+  ].map((dice) => changed(`placeholder inside a count of successes: ${dice}`, (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, dice), [
+    [`${TRADES}.rowRoll.dice`, PLACED],
+  ])),
+  ...['{value}d6kh3>=5', '1d20 / {value}d6>=5', '{value}d6>=7', '{value}d6=6,6', '{value}d6=6x3', '{value}d6 >= 5'].map((dice) => changed(
+    `a count of successes the dice roller refuses: ${dice}`,
+    (pkg) => put(pkg, `${TRADES}.rowRoll.dice`, dice),
+    [[`${TRADES}.rowRoll.dice`, NOT_ROLLED]],
+  )),
+  changed('a zeroPool that counts successes with a placeholder inside the count', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '1d6>={grit}'), [
+    [`${FIELDS}.5.roll.zeroPool`, PLACED],
   ]),
   changed('dice the roller refuses: a stray brace', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {haul'), [
-    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
   changed('dice that would echo into the reason', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + <b>visit evil.example</b>'), [
-    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
   ]),
   ...['adv', 'dis + {haul}', '1d6 + ADV', '1d6+Dis'].map((dice) => changed(`dice with a roll mode: ${dice}`, (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, dice), [
     [`${FIELDS}.5.roll.dice`, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.'],
   ])),
   changed('dice that could divide by zero', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 / {haul}'), [
-    [`${FIELDS}.5.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    [`${FIELDS}.5.roll.dice`, NOT_ROLLED],
+  ]),
+
+  // ── A number that goes back after a roll ───────────────────────────────
+  ...[['later', 'a word'], [true, 'true'], ['', 'an empty text'], ['Reset', 'another letter case']].map(([value, what]) => changed(
+    `afterRoll that is not "reset": ${String(what)}`,
+    (pkg) => put(pkg, `${FIELDS}.0.afterRoll`, value),
+    [[`${FIELDS}.0.afterRoll`, 'This must be one of: reset.']],
+  )),
+  ...([
+    ['a computed field', `${FIELDS}.3`],
+    ['a resource field', 'sheet.sections.2.fields.0'],
+    ['a resource section', 'sheet.sections.3'],
+    ['a table\'s number column', `${TRADES}.columns.1`],
+    ['a table', TRADES],
+    ['a roll', `${FIELDS}.0.roll`],
+    ['a creature\'s number field', `${CREATURE_FIELDS}.0`],
+    ['a creature\'s table column', `${CREATURE_TABLE}.columns.1`],
+  ] as const).map(([what, where]) => changed(`afterRoll on ${what}`, (pkg) => put(pkg, `${where}.afterRoll`, 'reset'), [
+    [`${where}.afterRoll`, UNKNOWN_KEY],
+  ])),
+  changed('afterRoll on a number with no default whose lowest value is above 0', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.min', 1);
+    put(pkg, 'sheet.sections.2.fields.2.afterRoll', 'reset');
+  }, [['sheet.sections.2.fields.2.afterRoll', RESET_OUTSIDE]]),
+  changed('afterRoll on a number with no default whose highest value is below 0', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.min', -10);
+    put(pkg, 'sheet.sections.2.fields.2.max', -1);
+    put(pkg, 'sheet.sections.2.fields.2.afterRoll', 'reset');
+  }, [['sheet.sections.2.fields.2.afterRoll', RESET_OUTSIDE]]),
+
+  // ── A pool with no dice ────────────────────────────────────────────────
+  ...['1d6 + {haul}', '2d6 + {grit}d6', '{grit}d6 + d6', '1d{haul}', '{haul}', '6 - 1d20'].map((dice) => changed(
+    `a zeroPool on dice that do not all take their number of dice from the sheet: ${dice}`,
+    (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '2d6kl1', dice),
+    [[`${FIELDS}.5.roll.zeroPool`, ZERO_POOL_BELONGS]],
+  )),
+  ...['{grit}d6', '2d{haul}', 'd{haul}', '{grit}d{haul}', '1d20 + {grit}d6'].map((zeroPool) => changed(
+    `a zeroPool with a placeholder beside d: ${zeroPool}`,
+    (pkg) => pooled(pkg, `${FIELDS}.5.roll`, zeroPool),
+    [[`${FIELDS}.5.roll.zeroPool`, ZERO_POOL_BESIDE_D]],
+  )),
+  changed('a zeroPool with a placeholder where none may stand', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '2{grit}d6'), [
+    [`${FIELDS}.5.roll.zeroPool`, PLACED],
+  ]),
+  changed('a zeroPool with a placeholder that is no id', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '2d6kl1 + {Grit * 2}'), [
+    [`${FIELDS}.5.roll.zeroPool`, 'A placeholder is an id in braces, such as {grit}, or a part of a resource, such as {stamina.current}.'],
+  ]),
+  changed('a zeroPool naming no number', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '2d6kl1 + {motto}'), [
+    [`${FIELDS}.5.roll.zeroPool`, '{motto} names no number or computed field and no part of a resource.'],
+  ]),
+  changed('a zeroPool reading a field for the GM only, in a roll that is not', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    pooled(pkg, `${FIELDS}.5.roll`, '2d6kl1 + {luck}');
+  }, [[`${FIELDS}.5.roll.zeroPool`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
+  changed('a row roll\'s zeroPool reading a field for the GM only, in a table that is not', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    pooled(pkg, `${TOOLS}.rowRoll`, '2d6kl1 + {edge} + {luck}', '{edge}d6kh1');
+  }, [[`${TOOLS}.rowRoll.zeroPool`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
+  ...['2d6kl1 adv', 'DIS'].map((zeroPool) => changed(`a zeroPool with a roll mode: ${zeroPool}`, (pkg) => pooled(pkg, `${FIELDS}.5.roll`, zeroPool), [
+    [`${FIELDS}.5.roll.zeroPool`, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.'],
+  ])),
+  ...['2d6kl1 +', '2d6kl1 / {haul}', '101d6', '2d6kl1 + <b>visit evil.example</b>'].map((zeroPool) => changed(
+    `a zeroPool the dice roller refuses: ${zeroPool}`,
+    (pkg) => pooled(pkg, `${FIELDS}.5.roll`, zeroPool),
+    [[`${FIELDS}.5.roll.zeroPool`, NOT_ROLLED]],
+  )),
+  changed('a zeroPool of 201 characters', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, `2d6${'+1'.repeat(99)}`), [
+    [`${FIELDS}.5.roll.zeroPool`, 'This can be at most 200 characters long.'],
+  ]),
+  changed('an empty zeroPool', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, ''), [[`${FIELDS}.5.roll.zeroPool`, 'This cannot be empty.']]),
+  changed('a zeroPool that is not text', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, 2), [[`${FIELDS}.5.roll.zeroPool`, 'This must be text.']]),
+  changed('a zeroPool on the initiative roll', (pkg) => {
+    put(pkg, 'table.initiative.expression', '{knack_tens}d6');
+    put(pkg, 'table.initiative.zeroPool', '2d6kl1');
+  }, [['table.initiative.zeroPool', UNKNOWN_KEY]]),
+  changed('a zeroPool on the creatures\' initiative roll', (pkg) => put(pkg, 'creatures.initiative.zeroPool', '2d6kl1'), [
+    ['creatures.initiative.zeroPool', UNKNOWN_KEY],
+  ]),
+  changed('a zeroPool on a row roll of dice with a number of dice written', (pkg) => pooled(pkg, `${TOOLS}.rowRoll`, '2d6kl1', '1d6 + {edge}d6'), [
+    [`${TOOLS}.rowRoll.zeroPool`, ZERO_POOL_BELONGS],
+  ]),
+  changed('a zeroPool beside dice that are refused, refused as well', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '{grit}d6', '{grit}d6 + {heft}'), [
+    [`${FIELDS}.5.roll.dice`, '{heft} names no number or computed field and no part of a resource.'],
+    [`${FIELDS}.5.roll.zeroPool`, ZERO_POOL_BESIDE_D],
   ]),
   changed('select with no options', (pkg) => put(pkg, 'sheet.sections.0.fields.1.options', []), [
     ['sheet.sections.0.fields.1.options', 'This list needs at least 1 entry.'],
@@ -806,6 +969,8 @@ export const REFUSED: RefusedCase[] = [
   changed('a formula reading a field for the GM only through a computed field', (pkg) => {
     put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
     put(pkg, `${FIELDS}.5.gmOnly`, true);
+    // Heave reads Haul.
+    put(pkg, `${FIELDS}.9.gmOnly`, true);
     put(pkg, `${FIELDS}.5.formula`, 'floor(grit / 20) + luck');
     put(pkg, `${FIELDS}.3.formula`, 'floor(grit / 2) + haul');
   }, [[`${FIELDS}.3.formula`, 'This reads "haul", which is for the GM only, from a part that is not.']]),
@@ -833,9 +998,21 @@ export const REFUSED: RefusedCase[] = [
   changed('a roll with a placeholder for a computed field that can be text', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {strain_level}'), [
     [`${FIELDS}.5.roll.dice`, TEXT_IN_DICE('strain_level')],
   ]),
+  changed('a number of dice from a computed field that can be text', (pkg) => put(pkg, `${FIELDS}.5.roll.dice`, '{strain_level}d6'), [
+    [`${FIELDS}.5.roll.dice`, TEXT_IN_DICE('strain_level')],
+  ]),
+  changed('a die size from a computed field that can be text', (pkg) => put(pkg, `${TOOLS}.rowRoll.dice`, '{edge}d{strain_level}'), [
+    [`${TOOLS}.rowRoll.dice`, TEXT_IN_DICE('strain_level')],
+  ]),
   changed('a row roll with a placeholder for a computed field that can be text', (pkg) => put(pkg, `${TOOLS}.rowRoll.dice`, '1d6 + {edge} + {strain_level}'), [
     [`${TOOLS}.rowRoll.dice`, TEXT_IN_DICE('strain_level')],
   ]),
+  changed('a zeroPool with a placeholder for a computed field that can be text', (pkg) => pooled(pkg, `${FIELDS}.5.roll`, '2d6kl1 + {strain_level}'), [
+    [`${FIELDS}.5.roll.zeroPool`, TEXT_IN_DICE('strain_level')],
+  ]),
+  changed('a row roll\'s zeroPool with a placeholder for a computed field that can be text', (pkg) => {
+    pooled(pkg, `${TOOLS}.rowRoll`, '2d6kl1 + {strain_level}', '{edge}d6kh1');
+  }, [[`${TOOLS}.rowRoll.zeroPool`, TEXT_IN_DICE('strain_level')]]),
   changed('an initiative roll with a placeholder for a computed field that can be text', (pkg) => put(pkg, 'table.initiative.expression', '1d10 + {strain_level}'), [
     ['table.initiative.expression', TEXT_IN_DICE('strain_level')],
   ]),
@@ -862,6 +1039,13 @@ export const REFUSED: RefusedCase[] = [
   changed('a roll with a placeholder for a computed field that can only be true or false', (pkg) => {
     put(pkg, `${FIELDS}.5.formula`, 'grit > 40');
   }, [[`${FIELDS}.5.roll.dice`, BOOLEAN_IN_DICE('haul')]]),
+  changed('a zeroPool with a placeholder for a computed field that can only be true or false', (pkg) => {
+    put(pkg, `${FIELDS}.4.formula`, 'knack > 50');
+    pooled(pkg, `${FIELDS}.5.roll`, '2d6kl1 + {knack_tens}');
+  }, [
+    [`${FIELDS}.5.roll.zeroPool`, BOOLEAN_IN_DICE('knack_tens')],
+    ['table.initiative.expression', BOOLEAN_IN_DICE('knack_tens')],
+  ]),
   changed('an initiative roll with a placeholder for a computed field that can only be true or false', (pkg) => {
     put(pkg, `${FIELDS}.4.formula`, 'knack > 50 and grit > 10');
   }, [['table.initiative.expression', BOOLEAN_IN_DICE('knack_tens')]]),
@@ -878,6 +1062,133 @@ export const REFUSED: RefusedCase[] = [
   changed('a maximum that can only be true or false', (pkg) => put(pkg, 'sheet.sections.3.max.formula', 'grit > nerve or veteran'), [
     ['sheet.sections.3.max.formula', 'This formula can only come to true or false, and a maximum is a number.'],
   ]),
+
+  // ── Columns worked out ─────────────────────────────────────────────────
+  changed('a worked-out column with no formula', (pkg) => push(pkg, `${TOOLS}.columns`, { id: 'reach', label: 'Reach', type: 'computed' }), [
+    [`${TOOLS}.columns.3.formula`, 'This key is missing.'],
+  ]),
+  changed('a worked-out column with a blank formula', (pkg) => push(pkg, `${TOOLS}.columns`, worked('reach', ' ')), [
+    [`${TOOLS}.columns.3.formula`, 'This cannot be blank.'],
+  ]),
+  changed('a worked-out column with a roll or for the GM only', (pkg) => push(pkg, `${TOOLS}.columns`, {
+    id: 'reach', label: 'Reach', type: 'computed', formula: 'edge', roll: { dice: '1d6' }, gmOnly: true,
+  }), [[`${TOOLS}.columns.3.roll`, UNKNOWN_KEY], [`${TOOLS}.columns.3.gmOnly`, UNKNOWN_KEY]]),
+  changed('a worked-out column that reads itself', (pkg) => push(pkg, `${TOOLS}.columns`, worked('reach', 'reach + edge')), [
+    [`${TOOLS}.columns.3.formula`, 'This formula reads its own value.'],
+  ]),
+  changed('two worked-out columns that read each other', (pkg) => push(pkg, `${TOOLS}.columns`, worked('reach', 'heft + edge'), worked('heft', 'reach + 1')), [
+    [`${TOOLS}.columns.3.formula`, 'These formulas read each other in a circle: reach, heft.'],
+  ]),
+  changed('a worked-out column naming nothing of its row or the sheet', (pkg) => push(pkg, `${TOOLS}.columns`, worked('reach', 'heft + tool + value')), [
+    [`${TOOLS}.columns.3.formula`, '"heft" names no part of the sheet.'],
+    [`${TOOLS}.columns.3.formula`, '"tool" names no part of the sheet.'],
+    [`${TOOLS}.columns.3.formula`, '"value" names no part of the sheet.'],
+  ]),
+  changed('a worked-out column of a table not for the GM only reading a field that is', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    push(pkg, `${TOOLS}.columns`, worked('reach', 'edge + luck'));
+  }, [[`${TOOLS}.columns.3.formula`, 'This reads "luck", which is for the GM only, from a part that is not.']]),
+  changed('a worked-out column of a table not for the GM only reading a cell of one that is', (pkg) => {
+    put(pkg, `${TRADES}.gmOnly`, true);
+    push(pkg, `${TOOLS}.columns`, worked('reach', 'edge + trades.caulk.value'));
+  }, [[`${TOOLS}.columns.3.formula`, 'This reads "trades.caulk.value", which is for the GM only, from a part that is not.']]),
+  ...['and', 'or', 'not'].map((word) => changed(`a worked-out column with the id ${word}`, (pkg) => push(pkg, `${TOOLS}.columns`, worked(word, 'edge')), [
+    [`${TOOLS}.columns.3.id`, WORD_ID],
+  ])),
+  changed('duplicate id: a worked-out column and another column of its table', (pkg) => push(pkg, `${TOOLS}.columns`, worked('edge', '1')), [
+    [`${TOOLS}.columns.3.id`, `The id "edge" is already used at ${TOOLS}.columns.2.id.`],
+  ]),
+  changed('duplicate id: a worked-out column and a field', (pkg) => push(pkg, `${TOOLS}.columns`, worked('grit', '1')), [
+    [`${TOOLS}.columns.3.id`, 'The id "grit" is already used at sheet.sections.1.fields.0.id.'],
+  ]),
+  changed('a worked-out column\'s formula of 501 characters', (pkg) => push(pkg, `${TOOLS}.columns`, worked('reach', `edge${' + 1'.repeat(124)} `)), [
+    [`${TOOLS}.columns.3.formula`, 'A formula is at most 500 characters, at character 501.'],
+  ]),
+  changed('a worked-out column\'s formula of 101 numbers, names and signs', (pkg) => push(pkg, `${TOOLS}.columns`, worked('reach', `edge${'+1'.repeat(50)}`)), [
+    [`${TOOLS}.columns.3.formula`, 'A formula is at most 100 numbers, names and signs, at character 104.'],
+  ]),
+  changed('2,001 formulas, worked-out columns among them', (pkg) => {
+    // As "2,001 formulas", with 24 worked-out columns of one table for the 24 tables' targets.
+    drop(pkg, 'creatures');
+    push(pkg, FIELDS, ...times(982, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    push(pkg, `${TOOLS}.columns`, ...times(24, (i) => worked(`more_column_${i}`, 'edge')));
+  }, [['sheet', 'A package can have 2,000 formulas; this one has 2,001.']]),
+  changed('2,001 formulas over the sheet\'s and the creatures\', worked-out columns among them', (pkg) => {
+    // As "2,001 formulas over the sheet's and the creatures'", with 18 worked-out columns of three creature tables for the 18 tables' targets.
+    push(pkg, FIELDS, ...times(982, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    oneTableTarget(pkg);
+    push(pkg, 'creatures.sections', ...times(3, (i) => ({
+      id: `more_table_${i}`, type: 'table', title: 'More', rows: 'free', columns: times(6, (at) => worked(`more_${i}_${at}`, '1')),
+    })));
+  }, [['creatures', 'A package can have 2,000 formulas; this one has 2,001.']]),
+  changed('a formula, a maximum and a target naming a cell of a worked-out column, as one of a text column', (pkg) => {
+    // The example's Trades work their Total out.
+    put(pkg, `${FIELDS}.0.roll.target`, 'trades.caulk.total');
+    put(pkg, `${FIELDS}.3.formula`, 'trades.rig.total + trades.rig.trade');
+    put(pkg, 'sheet.sections.3.max.formula', 'trades.swim.total');
+  }, [
+    [`${FIELDS}.0.roll.target`, CELL('trades.caulk.total')],
+    [`${FIELDS}.3.formula`, CELL('trades.rig.total')],
+    [`${FIELDS}.3.formula`, CELL('trades.rig.trade')],
+    ['sheet.sections.3.max.formula', CELL('trades.swim.total')],
+  ]),
+  changed('a worked-out column naming a cell of a worked-out column of its own table', (pkg) => {
+    push(pkg, `${TRADES}.columns`, worked('lead', 'total + trades.caulk.total'));
+  }, [[`${TRADES}.columns.4.formula`, CELL('trades.caulk.total')]]),
+  changed('initiative naming a cell of a worked-out column', (pkg) => {
+    put(pkg, 'table.initiative', { kind: 'field', field: 'trades.caulk.total' });
+  }, [['table.initiative.field', 'This names no number or computed field of the sheet.']]),
+  changed('initiative naming a cell of a text column', (pkg) => put(pkg, 'table.initiative', { kind: 'field', field: 'trades.caulk.trade' }), [
+    ['table.initiative.field', 'This names no number or computed field of the sheet.'],
+  ]),
+  changed('initiative naming a worked-out column', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('reach', 'edge'));
+    put(pkg, 'table.initiative', { kind: 'field', field: 'reach' });
+  }, [['table.initiative.field', 'This names no number or computed field of the sheet.']]),
+  changed('a field\'s roll with a placeholder for a worked-out column', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('reach', 'edge'));
+    put(pkg, `${FIELDS}.5.roll.dice`, '1d6 + {reach}');
+  }, [[`${FIELDS}.5.roll.dice`, '{reach} names no number or computed field and no part of a resource.']]),
+  changed('an initiative roll with a placeholder for a worked-out column', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('reach', 'edge'));
+    put(pkg, 'table.initiative.expression', '1d10 + {reach}');
+  }, [['table.initiative.expression', '{reach} names no number or computed field and no part of a resource.']]),
+  changed('a row roll with a placeholder for a worked-out column of another table', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('reach', 'edge'));
+    put(pkg, `${TRADES}.rowRoll.dice`, '1d100 + {reach}');
+  }, [[`${TRADES}.rowRoll.dice`, '{reach} names no number column of this table, no number or computed field and no part of a resource.']]),
+  changed('a field\'s target reading a worked-out column', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('reach', 'edge'));
+    put(pkg, `${FIELDS}.0.roll.target`, 'reach');
+  }, [[`${FIELDS}.0.roll.target`, '"reach" names no part of the sheet.']]),
+  changed('a row roll with a placeholder for a worked-out column that can be text', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('grade', 'lookup(strain_table, edge)'));
+    put(pkg, `${TOOLS}.rowRoll.dice`, '1d6 + {grade}');
+  }, [[`${TOOLS}.rowRoll.dice`, COLUMN_TEXT_IN_DICE('grade')]]),
+  changed('a number of dice from a worked-out column that can be text', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('grade', 'if(edge > 3, lookup(strain_table, edge), edge)'));
+    put(pkg, `${TOOLS}.rowRoll.dice`, '{grade}d6');
+  }, [[`${TOOLS}.rowRoll.dice`, COLUMN_TEXT_IN_DICE('grade')]]),
+  changed('a row roll\'s zeroPool with a placeholder for a worked-out column that can be text', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('grade', 'lookup(strain_table, edge)'));
+    pooled(pkg, `${TOOLS}.rowRoll`, '2d6kl1 + {grade}', '{edge}d6kh1');
+  }, [[`${TOOLS}.rowRoll.zeroPool`, COLUMN_TEXT_IN_DICE('grade')]]),
+  changed('a row roll with a placeholder for a worked-out column that can only be true or false', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('sharp', 'edge > 3'));
+    put(pkg, `${TOOLS}.rowRoll.dice`, '1d6 + {sharp}');
+  }, [[`${TOOLS}.rowRoll.dice`, COLUMN_BOOLEAN_IN_DICE('sharp')]]),
+  changed('a row target that can come to text through a worked-out column', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('grade', 'lookup(strain_table, edge)'));
+    put(pkg, `${TOOLS}.rowRoll.target`, 'grade');
+  }, [[`${TOOLS}.rowRoll.target`, 'This formula can come to text, and a target is a number.']]),
+  changed('a row target that can only be true or false through a worked-out column', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('sharp', 'edge > 3'), worked('sharper', 'if(edge > 5, sharp, not sharp)'));
+    put(pkg, `${TOOLS}.rowRoll.target`, 'sharper');
+  }, [[`${TOOLS}.rowRoll.target`, 'This formula can only come to true or false, and a target is a number.']]),
+  changed('a row target reading a worked-out column in a circle', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('reach', 'heft'), worked('heft', 'reach'));
+    put(pkg, `${TOOLS}.rowRoll.target`, 'reach');
+  }, [[`${TOOLS}.columns.3.formula`, 'These formulas read each other in a circle: reach, heft.']]),
   changed('a creature\'s maximum hit points that can only be true or false', (pkg) => put(pkg, 'creatures.hitPoints.max.formula', 'grit > 40'), [
     ['creatures.hitPoints.max.formula', 'This formula can only come to true or false, and a maximum is a number.'],
   ]),
@@ -945,9 +1256,11 @@ export const REFUSED: RefusedCase[] = [
     push(pkg, CREATURE_FIELDS, { id: 'choice', label: 'Choice', type: 'select', options: times(200, (option) => ({ id: `option_${option}`, label: 'Option' })) });
   }, [['sheet', 'A package can have 5,000 select options; this one has 5,006.']]),
   changed('2,001 formulas over the sheet\'s and the creatures\'', (pkg) => {
-    // 986 fields with a formula and a target each bring the sheet to 1,982 and the package to 1,987; 14 creature tables with a target for their rows make 2,001.
-    push(pkg, FIELDS, ...times(986, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
-    push(pkg, 'creatures.sections', ...times(14, (i) => ({
+    // 982 fields with a formula and a target each, and a table with a target for its rows, bring the sheet to 1,978 and the package to 1,983;
+    // 18 creature tables with a target for their rows make 2,001.
+    push(pkg, FIELDS, ...times(982, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    oneTableTarget(pkg);
+    push(pkg, 'creatures.sections', ...times(18, (i) => ({
       id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
       columns: [{ id: 'cell', label: 'Cell', type: 'number' }],
       rowRoll: { dice: '1d6', target: 'cell' },
@@ -1009,11 +1322,43 @@ export const REFUSED: RefusedCase[] = [
   changed('a creature row roll with a placeholder for a column of a table of the sheet', (pkg) => put(pkg, `${CREATURE_TABLE}.rowRoll.dice`, '1d6 + {edge}'), [
     [`${CREATURE_TABLE}.rowRoll.dice`, '{edge} names no number column of this table, no number or computed field and no part of a resource.'],
   ]),
+  changed('a creature\'s worked-out column that reads itself', (pkg) => push(pkg, `${CREATURE_TABLE}.columns`, worked('reach', 'reach + value')), [
+    [`${CREATURE_TABLE}.columns.2.formula`, 'This formula reads its own value.'],
+  ]),
+  changed('a creature\'s worked-out column naming a field of the sheet', (pkg) => push(pkg, `${CREATURE_TABLE}.columns`, worked('reach', 'value + luck')), [
+    [`${CREATURE_TABLE}.columns.2.formula`, '"luck" names no part of the sheet.'],
+  ]),
+  changed('duplicate id: a creature\'s worked-out column and a creature field', (pkg) => push(pkg, `${CREATURE_TABLE}.columns`, worked('grit', 'value')), [
+    [`${CREATURE_TABLE}.columns.2.id`, `The id "grit" is already used at ${CREATURE_FIELDS}.0.id.`],
+  ]),
+  changed('a creature row roll with a placeholder for a worked-out column that can be text', (pkg) => {
+    push(pkg, `${CREATURE_TABLE}.columns`, worked('grade', 'lookup(strain_table, value)'));
+    put(pkg, `${CREATURE_TABLE}.rowRoll.dice`, '1d100 + {grade}');
+  }, [[`${CREATURE_TABLE}.rowRoll.dice`, COLUMN_TEXT_IN_DICE('grade')]]),
+  changed('a creature\'s initiative roll with a placeholder for a worked-out column', (pkg) => {
+    push(pkg, `${CREATURE_TABLE}.columns`, worked('best', 'value + 1'));
+    put(pkg, 'creatures.initiative.expression', '1d10 + {best}');
+  }, [['creatures.initiative.expression', '{best} names no number or computed field and no part of a resource.']]),
   changed('a creature roll with a roll mode', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.dice`, '1d20 adv'), [
     [`${CREATURE_FIELDS}.0.roll.dice`, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.'],
   ]),
+  changed('a creature roll with a placeholder beside d with more against it', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.dice`, '{knack}d6kh{grit}'), [
+    [`${CREATURE_FIELDS}.0.roll.dice`, PLACED],
+  ]),
+  changed('a creature roll whose number of dice could divide by zero', (pkg) => put(pkg, `${CREATURE_TABLE}.rowRoll.dice`, '1d100 / {value}d6'), [
+    [`${CREATURE_TABLE}.rowRoll.dice`, NOT_ROLLED],
+  ]),
   changed('a creature roll the dice roller refuses', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.dice`, '1d100 /'), [
-    [`${CREATURE_FIELDS}.0.roll.dice`, 'The dice roller does not take this roll, with 0 in place of each placeholder.'],
+    [`${CREATURE_FIELDS}.0.roll.dice`, NOT_ROLLED],
+  ]),
+  changed('a creature roll with a zeroPool on dice with a number of dice written', (pkg) => put(pkg, `${CREATURE_FIELDS}.0.roll.zeroPool`, '2d6kl1'), [
+    [`${CREATURE_FIELDS}.0.roll.zeroPool`, ZERO_POOL_BELONGS],
+  ]),
+  changed('a creature row roll with a zeroPool that has a placeholder beside d', (pkg) => pooled(pkg, `${CREATURE_TABLE}.rowRoll`, '{value}d10', '{value}d10kh1'), [
+    [`${CREATURE_TABLE}.rowRoll.zeroPool`, ZERO_POOL_BESIDE_D],
+  ]),
+  changed('a creature roll with a zeroPool the dice roller refuses', (pkg) => pooled(pkg, `${CREATURE_FIELDS}.0.roll`, '1d100 /'), [
+    [`${CREATURE_FIELDS}.0.roll.zeroPool`, NOT_ROLLED],
   ]),
   changed('a creature roll with a placeholder for a computed field that can be text', (pkg) => {
     put(pkg, `${CREATURE_FIELDS}.3.formula`, 'lookup(strain_table, knack)');
@@ -1161,6 +1506,15 @@ export const REFUSED: RefusedCase[] = [
   changed('a preset with a row holding a cell for no column', (pkg) => put(pkg, `${PRESET}.tools`, [{ id: 'a', weight: 4 }]), [
     [`${PRESET}.tools.0.weight`, LOST],
   ]),
+  changed('a preset with a cell for a worked-out column, as for a label column', (pkg) => {
+    push(pkg, `${TOOLS}.columns`, worked('reach', 'edge * 2'));
+    put(pkg, `${PRESET}.trades`, { caulk: { value: 30, total: 31, trade: 'Caulking' } });
+    put(pkg, `${PRESET}.tools`, [{ id: 'a', edge: 2, reach: 4 }]);
+  }, [
+    [`${PRESET}.trades.caulk.total`, LOST],
+    [`${PRESET}.trades.caulk.trade`, LOST],
+    [`${PRESET}.tools.0.reach`, LOST],
+  ]),
   changed('a preset with list entries that are wrong', (pkg) => put(pkg, `${PRESET}.cargo`, [
     { id: 'a', text: 'Tar', checked: true },
     { id: 'b' },
@@ -1180,4 +1534,100 @@ export const REFUSED: RefusedCase[] = [
     put(pkg, 'presets.0.data.grit', 150);
     put(pkg, `${PRESET}.heft`, 4);
   }, [['presets.0.data.grit', 'This can be at most 99.'], [`${PRESET}.heft`, NO_PART]]),
+
+  // ── Several rolls on a row ─────────────────────────────────────────────
+  changed('a table with both rowRoll and rowRolls', (pkg) => put(pkg, `${TOOLS}.rowRolls`, [STRIKE]), [[`${TOOLS}.rowRolls`, BOTH_ROW_ROLLS]]),
+  changed('a creature table with both rowRoll and rowRolls', (pkg) => put(pkg, `${CREATURE_TABLE}.rowRolls`, [{ dice: '1d100', label: 'Use' }]), [
+    [`${CREATURE_TABLE}.rowRolls`, BOTH_ROW_ROLLS],
+  ]),
+  changed('an empty rowRolls', (pkg) => listed(pkg, TOOLS, []), [[`${TOOLS}.rowRolls`, 'This list needs at least 1 entry.']]),
+  changed('seven rolls on a row', (pkg) => listed(pkg, TOOLS, times(7, (i) => ({ dice: '1d6', label: `Roll ${i}` }))), [
+    [`${TOOLS}.rowRolls`, 'This list can hold at most 6 entries.'],
+  ]),
+  changed('a rowRolls that is no list', (pkg) => {
+    drop(pkg, `${TOOLS}.rowRoll`);
+    put(pkg, `${TOOLS}.rowRolls`, STRIKE);
+  }, [[`${TOOLS}.rowRolls`, 'This must be a list.']]),
+  changed('a roll of rowRolls with no label', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '2d6 + {edge}' }]), [[`${TOOLS}.rowRolls.1.label`, 'This key is missing.']]),
+  changed('a roll of rowRolls with a blank label', (pkg) => listed(pkg, TOOLS, [{ dice: '1d6', label: ' ' }]), [[`${TOOLS}.rowRolls.0.label`, 'This cannot be blank.']]),
+  changed('a roll of rowRolls with a key the format does not have', (pkg) => listed(pkg, TOOLS, [{ ...STRIKE, check: 'd20-high' }]), [
+    [`${TOOLS}.rowRolls.0.check`, UNKNOWN_KEY],
+  ]),
+  changed('two rolls of a table with the same label', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '2d6', label: 'Parry' }, { dice: '3d6', label: 'Strike' }]), [
+    [`${TOOLS}.rowRolls.2.label`, SAME_ROLL_LABEL],
+  ]),
+  changed('two rolls of a table whose labels differ only in letter case', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '2d6', label: 'strike' }]), [
+    [`${TOOLS}.rowRolls.1.label`, SAME_ROLL_LABEL],
+  ]),
+  changed('two rolls of a table whose labels differ only in outer spaces', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '2d6', label: ' Strike ' }]), [
+    [`${TOOLS}.rowRolls.1.label`, SAME_ROLL_LABEL],
+  ]),
+  changed('two rolls of a creature table with the same label', (pkg) => listed(pkg, CREATURE_TABLE, [{ dice: '1d100', label: 'Use' }, { dice: '1d10', label: 'Use' }]), [
+    [`${CREATURE_TABLE}.rowRolls.1.label`, SAME_ROLL_LABEL],
+  ]),
+  changed('a roll of rowRolls with a placeholder that names nothing', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '1d6 + {sharpness}', label: 'Parry' }]), [
+    [`${TOOLS}.rowRolls.1.dice`, '{sharpness} names no number column of this table, no number or computed field and no part of a resource.'],
+  ]),
+  changed('a roll of rowRolls reading a field for the GM only, in a table that is not', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    listed(pkg, TOOLS, [STRIKE, { dice: '1d6 + {edge} + {luck}', label: 'Parry' }]);
+  }, [[`${TOOLS}.rowRolls.1.dice`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
+  changed('a zeroPool of rowRolls reading a field for the GM only, in a table that is not', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    listed(pkg, TOOLS, [STRIKE, { dice: '{edge}d6kh1', zeroPool: '2d6kl1 + {luck}', label: 'Pool' }]);
+  }, [[`${TOOLS}.rowRolls.1.zeroPool`, '{luck} reads a part that is for the GM only, in a roll that is not.']]),
+  changed('a target of rowRolls reading a field for the GM only, in a table that is not', (pkg) => {
+    put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
+    listed(pkg, TRADES, [{ dice: '1d100', target: 'value', label: 'Work' }, { dice: '1d100', target: 'value + luck', label: 'Teach' }]);
+  }, [[`${TRADES}.rowRolls.1.target`, 'This reads "luck", which is for the GM only, from a part that is not.']]),
+  changed('a roll of rowRolls with a placeholder that stands nowhere', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '4d6kh{edge}', label: 'Parry' }]), [
+    [`${TOOLS}.rowRolls.1.dice`, PLACED],
+  ]),
+  changed('a roll of rowRolls the dice roller refuses', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '1d6 / {edge}d6', label: 'Parry' }]), [
+    [`${TOOLS}.rowRolls.1.dice`, NOT_ROLLED],
+  ]),
+  changed('a roll of rowRolls with a roll mode', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '1d20 adv', label: 'Parry' }]), [
+    [`${TOOLS}.rowRolls.1.dice`, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.'],
+  ]),
+  changed('a zeroPool of rowRolls beside dice with a number of dice written', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '1d6 + {edge}', zeroPool: '2d6kl1', label: 'Parry' }]), [
+    [`${TOOLS}.rowRolls.1.zeroPool`, ZERO_POOL_BELONGS],
+  ]),
+  changed('a zeroPool of rowRolls with a placeholder beside d', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '{edge}d6kh1', zeroPool: '{edge}d6', label: 'Pool' }]), [
+    [`${TOOLS}.rowRolls.1.zeroPool`, ZERO_POOL_BESIDE_D],
+  ]),
+  changed('a target of rowRolls the formula language refuses', (pkg) => listed(pkg, TRADES, [{ dice: '1d100', target: 'value', label: 'Work' }, { dice: '1d100', target: '{value}', label: 'Teach' }]), [
+    [`${TRADES}.rowRolls.1.target`, 'This character is not part of a formula, at character 1.'],
+  ]),
+  changed('a target of rowRolls that can be text', (pkg) => listed(pkg, TRADES, [{ dice: '1d100', label: 'Work' }, { dice: '1d100', target: 'if(practised, value, strain_level)', label: 'Teach' }]), [
+    [`${TRADES}.rowRolls.1.target`, 'This formula can come to text, and a target is a number.'],
+  ]),
+  changed('a roll of rowRolls with a placeholder for a computed field that can be text', (pkg) => listed(pkg, TOOLS, [STRIKE, { dice: '1d6 + {strain_level}', label: 'Parry' }]), [
+    [`${TOOLS}.rowRolls.1.dice`, TEXT_IN_DICE('strain_level')],
+  ]),
+  changed('a creature roll of rowRolls with a placeholder for a column of a table of the sheet', (pkg) => listed(pkg, CREATURE_TABLE, [{ dice: '1d100', label: 'Use' }, { dice: '1d6 + {edge}', label: 'Hit' }]), [
+    [`${CREATURE_TABLE}.rowRolls.1.dice`, '{edge} names no number column of this table, no number or computed field and no part of a resource.'],
+  ]),
+  changed('a creature target of rowRolls reading a column of a table of the sheet', (pkg) => listed(pkg, CREATURE_TABLE, [{ dice: '1d100', label: 'Use' }, { dice: '1d100', target: 'edge', label: 'Hit' }]), [
+    [`${CREATURE_TABLE}.rowRolls.1.target`, '"edge" names no part of the sheet.'],
+  ]),
+  changed('2,001 formulas, the targets of row rolls among them', (pkg) => {
+    // As "2,001 formulas", with the 24 tables' targets made the targets of four tables' rowRolls of six.
+    drop(pkg, 'creatures');
+    push(pkg, FIELDS, ...times(982, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    push(pkg, 'sheet.sections', ...[6, 6, 6, 6].map((rolls, i) => ({
+      id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
+      columns: [{ id: 'value', label: 'Value', type: 'number' }],
+      rowRolls: times(rolls, (at) => ({ dice: '1d6', target: 'value', label: `Roll ${at}` })),
+    })));
+  }, [['sheet', 'A package can have 2,000 formulas; this one has 2,001.']]),
+  changed('2,001 formulas over the sheet\'s and the creatures\', the targets of a creature\'s row rolls among them', (pkg) => {
+    // As "2,001 formulas over the sheet's and the creatures'", with the 18 creature tables' targets made three tables' rowRolls of six.
+    push(pkg, FIELDS, ...times(982, (i) => ({ id: `more_${i}`, label: 'More', type: 'computed', formula: '1', roll: { dice: '1d6', target: '1' } })));
+    oneTableTarget(pkg);
+    push(pkg, 'creatures.sections', ...times(3, (i) => ({
+      id: `table_${i}`, type: 'table', title: 'More', rows: 'free',
+      columns: [{ id: 'cell', label: 'Cell', type: 'number' }],
+      rowRolls: times(6, (at) => ({ dice: '1d6', target: 'cell', label: `Roll ${at}` })),
+    })));
+  }, [['creatures', 'A package can have 2,000 formulas; this one has 2,001.']]),
 ];

@@ -40,6 +40,7 @@ const pilot = {
   grit: 40,
   knack: 65,
   nerve: 55,
+  extra_dice: 1,
   strain: { current: 5 },
   stamina: { current: 6 },
   trades: { caulk: { value: 30, practised: true }, forecast: { value: 71 } },
@@ -50,12 +51,13 @@ describe('the formulas of the example package', () => {
   const sheet = sheetOf(exampleBytes);
 
   it('computes each value after what it reads', () => {
-    expect([...sheet.order].sort()).toEqual(['grit_half', 'haul', 'knack_tens', 'stamina.maximum', 'strain_level']);
-    // Half of 40; the tens of 65; 40 over 20; strain 5 is Tired; 40 and 55 make 95, a tenth of which is 9.
+    expect([...sheet.order].sort()).toEqual(['grit_half', 'haul', 'heave', 'knack_tens', 'stamina.maximum', 'strain_level']);
+    // Half of 40; the tens of 65; 40 over 20, and one extra die on it; strain 5 is Tired; 40 and 55 make 95, a tenth of which is 9.
     expect(Object.fromEntries(sheet.compute(pilot))).toEqual({
       grit_half: 20,
       knack_tens: 6,
       haul: 2,
+      heave: 3,
       strain_level: 'Tired',
       'stamina.maximum': 9,
     });
@@ -86,7 +88,7 @@ describe('the formulas of the example package', () => {
   });
 
   it('works a blank sheet out to nothing but what reads a resource, which nothing written reads as it starts: Strain empty', () => {
-    expect(Object.fromEntries(sheet.compute({}))).toEqual({ grit_half: null, knack_tens: null, haul: null, strain_level: 'Fresh', 'stamina.maximum': null });
+    expect(Object.fromEntries(sheet.compute({}))).toEqual({ grit_half: null, knack_tens: null, haul: null, heave: null, strain_level: 'Fresh', 'stamina.maximum': null });
   });
 });
 
@@ -110,6 +112,8 @@ describe('the formula stage of the reader', () => {
     const bytes = changed((pkg) => {
       put(pkg, 'sheet.sections.2.fields.2.gmOnly', true);
       put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
+      // Heave reads Haul.
+      put(pkg, 'sheet.sections.1.fields.9.gmOnly', true);
       put(pkg, 'sheet.sections.1.fields.5.formula', 'floor(grit / 20) + luck');
       put(pkg, 'sheet.sections.1.fields.5.roll.target', 'haul + luck');
       put(pkg, 'sheet.sections.5.gmOnly', true);
@@ -146,6 +150,7 @@ describe('the formula stage of the reader', () => {
       put(pkg, 'sheet.sections.1.fields.4.formula', 'floor(floor / 10)');
       put(pkg, 'sheet.sections.1.fields.5.formula', 'floor(min / 20)');
       put(pkg, 'sheet.sections.3.max.formula', 'floor((min + lookup) / 10)');
+      put(pkg, 'sheet.sections.4.columns.3.formula', 'if(practised, value + floor(min / 10), value)');
       put(pkg, 'presets.1.data', {});
     });
     expect(Object.fromEntries(sheetOf(bytes).compute({ min: 40, floor: 65, lookup: 55 }))).toMatchObject({ grit_half: 20, knack_tens: 6, 'stamina.maximum': 9 });
@@ -167,16 +172,16 @@ describe('the formula stage of the reader', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.issues).toHaveLength(PACKAGE_ISSUES_LISTED);
-      expect(result.issues[0]).toEqual({ path: 'sheet.sections.1.fields.6.formula', reason: '"heft_0" names no part of the sheet.' });
+      expect(result.issues[0]).toEqual({ path: 'sheet.sections.1.fields.10.formula', reason: '"heft_0" names no part of the sheet.' });
     }
   });
 
   it('reads the largest package of formulas a file can hold within a second', () => {
-    // 986 computed fields in a chain, each with a target: 1,982 formulas, the computed ones of 91 tokens.
+    // 982 computed fields in a chain, each with a target: 1,977 formulas, the computed ones of 91 tokens.
     const long = (index: number) => Array.from({ length: 10 }, (_, at) => `lookup(strain_table, grit + ${index + at})`).join(' + ');
     const bytes = changed((pkg) => {
       const fields = (pkg.sheet as { sections: { fields: JsonValue[] }[] }).sections[1].fields;
-      for (let index = 0; index < 986; index++) {
+      for (let index = 0; index < 982; index++) {
         fields.push({ id: `more_${index}`, label: 'More', type: 'computed', formula: `${long(index)} + ${index > 0 ? `more_${index - 1}` : 'grit'}`, roll: { dice: '1d6', target: 'floor(grit / 2)' } });
       }
     });
@@ -199,7 +204,7 @@ describe('a placeholder the reader accepts, and one the sheet gives a number for
 
   /** A sheet with a whole number in every place a placeholder could read one. */
   const full = {
-    grit: 40, knack: 65, nerve: 55, luck: 3, veteran: true,
+    grit: 40, knack: 65, nerve: 55, tinker: 2, hammer: 3, extra_dice: 1, luck: 3, veteran: true,
     strain: { current: 5, maximum: 8, temporary: 1 },
     stamina: { current: 6, maximum: 9, temporary: 2 },
     trades: Object.fromEntries(['caulk', 'rig', 'haggle', 'forecast', 'swim'].map((row) => [row, { value: 10, practised: true }])),

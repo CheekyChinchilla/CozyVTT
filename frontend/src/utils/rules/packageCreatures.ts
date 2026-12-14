@@ -23,7 +23,9 @@
  */
 
 import type { InitiativeResolution } from './initiative';
-import { buildPackageSheet, type PackageSheet, type PackageSheetOptions, type PackageSheetPath, type PackageSheetResult } from './packageSheet';
+import {
+  buildPackageSheet, packageColumnStored, type PackageSheet, type PackageSheetOptions, type PackageSheetPath, type PackageSheetResult,
+} from './packageSheet';
 import { packageInitiative } from './packageInitiative';
 import type { PackageColumn, PackageField, PackageSection, SystemPackage } from './packageDefinition';
 
@@ -133,7 +135,8 @@ export function creatureHitPointMaximum(definition: SystemPackage, sheet: Packag
 /**
  * A value as a line shows it, when it is of the kind its part stores: text
  * as it is, a number, Yes or No, a choice by its option's label; null for
- * anything else, a computed field's and a label column's among them.
+ * anything else, a computed field's, a computed column's and a label
+ * column's among them.
  */
 function shown(part: PackageField | PackageColumn, value: unknown): string | null {
   switch (part.type) {
@@ -193,10 +196,11 @@ export function creatureValuesAsText(definition: SystemPackage, statBlock: unkno
  * anything was taken out: a value under a key the creature has no part
  * for, a cell under a column its table does not store (a label column
  * stores none), or a row its fixed table does not have. A computed field's
- * value is kept: it is worked out again from the rest. The values schema
- * drops such a piece with no word, so a save holding one was drawn on
- * another version of the package (refuseDrawnEarlier on the server), and an
- * editor redrawn on a new version keeps only what this keeps.
+ * value, and a computed column's cell, is kept: it is worked out again from
+ * the rest. The values schema drops such a piece with no word, so a save
+ * holding one was drawn on another version of the package
+ * (refuseDrawnEarlier on the server), and an editor redrawn on a new
+ * version keeps only what this keeps.
  */
 export function creatureValuesWithPlace(definition: SystemPackage, values: Readonly<Record<string, unknown>>): { kept: Record<string, unknown>; dropped: boolean } {
   const parts = new Map<string, PackageField | Exclude<PackageSection, { type: 'group' }>>();
@@ -216,10 +220,11 @@ export function creatureValuesWithPlace(definition: SystemPackage, values: Reado
       kept.push([key, value]);
       continue;
     }
-    const stored = new Set(part.columns.filter((column) => column.type !== 'label').map((column) => column.id));
+    // A computed column stores nothing (packageColumnStored), but a cell sent for one is no sign of another version.
+    const keeps = new Set(part.columns.filter((column) => packageColumnStored(column) || column.type === 'computed').map((column) => column.id));
     const cellsKept = (row: unknown): unknown => {
       if (!isRecord(row)) return row;
-      const cells = Object.keys(row).filter((cell) => cell === 'id' || stored.has(cell));
+      const cells = Object.keys(row).filter((cell) => cell === 'id' || keeps.has(cell));
       if (cells.length < Object.keys(row).length) dropped = true;
       return Object.fromEntries(cells.map((cell) => [cell, row[cell]]));
     };

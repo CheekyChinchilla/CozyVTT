@@ -148,6 +148,25 @@ describe('the result message', () => {
     expect(h.showToast).not.toHaveBeenCalled();
   });
 
+  // A roll of one term that counts says its count as successes; a roll that
+  // adds anything to a count is a total like any other.
+  const counted = (total: number) => ({
+    type: 'dice' as const, notation: '6d6', count: 6, sides: 6, results: [5, 6, 2, 1, 3, 4], kept: [5, 6], total, compare: '>=' as const, threshold: 5,
+  });
+  it.each([
+    ['3 successes', [counted(3)], 3, false],
+    ['1 success', [counted(1)], 1, false],
+    ['0 successes (secret)', [counted(0)], 0, true],
+    ['7', [counted(2), { type: 'dice' as const, notation: '1d6', count: 1, sides: 6, results: [5], kept: [5], total: 5 }], 7, false],
+    ['3', [counted(2), { type: 'modifier' as const, value: 1 }], 3, false],
+  ])('gives the total as "%s" for its roll', async (said, rolls, result, secret) => {
+    open();
+    await act(async () => { fireEvent.click(screen.getByText('Perception')); });
+    const event = { ...rolledEvent('roll-1', result, 'Perception Check', secret), breakdown: { expression: '6d6>=5', rolls, total: result, formula: '' } };
+    act(() => { h.rolled.forEach((fn) => fn(event)); });
+    expect(h.showToast).toHaveBeenCalledWith(`Perception Check: ${said}`, 'info', 4000);
+  });
+
   it('is never given for someone else\'s roll', async () => {
     open();
     await act(async () => { fireEvent.click(screen.getByText('Perception')); });

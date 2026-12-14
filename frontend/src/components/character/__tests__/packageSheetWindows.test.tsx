@@ -120,7 +120,7 @@ describe('the window a character on an installed package is read in', () => {
     definitionAnswers();
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Roll Grit' }));
-    await waitFor(() => expect(h.rollDice).toHaveBeenCalledWith(expect.objectContaining({ expression: '1d100', purpose: 'Grit — target: 41', characterName: 'Wren Tallow' })));
+    await waitFor(() => expect(h.rollDice).toHaveBeenCalledWith(expect.objectContaining({ expression: '1d100', purpose: 'Grit - target: 41', characterName: 'Wren Tallow' })));
   });
 
   it('offers no Roll mode for a package that does not roll with advantage', async () => {
@@ -147,7 +147,7 @@ describe('the window a character on an installed package is read in', () => {
     await waitFor(() => expect(h.rollDice).toHaveBeenCalledTimes(3));
     expect(h.rollDice.mock.calls.map(([roll]) => [roll.expression, roll.purpose])).toEqual([
       ['2d20kh1 + 3', 'Strike: Adze (Advantage)'],
-      ['1d100', 'Grit — target: 41'],
+      ['1d100', 'Grit - target: 41'],
       ['2d20kl1 + 3', 'Strike: Adze (Disadvantage)'],
     ]);
   });
@@ -166,9 +166,9 @@ describe('the window a character on an installed package is read in', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
     await waitFor(() => expect(h.rollDice).toHaveBeenCalledTimes(3));
     expect(h.rollDice.mock.calls.map(([roll]) => [roll.purpose, roll.secret])).toEqual([
-      ['Secret — target: 12', true],
+      ['Secret - target: 12', true],
       ['Adze', true],
-      ['Grit — target: 41', undefined],
+      ['Grit - target: 41', undefined],
     ]);
   });
 

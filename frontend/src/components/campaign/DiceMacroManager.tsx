@@ -189,7 +189,7 @@ export default function DiceMacroManager({
           </p>
 
           {error && (
-            <p className="text-xs text-danger-ink" role="alert">
+            <p className="text-xs text-danger-ink ligatures-none" role="alert">
               {error}
             </p>
           )}

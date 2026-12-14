@@ -42,7 +42,7 @@ const PART_TYPES: Readonly<Record<PackageRetiredPartType, true>> = {
 };
 
 /** Every type a column may have, the same way. */
-const COLUMN_TYPES: Readonly<Record<PackageColumn['type'], true>> = { label: true, text: true, number: true, boolean: true, select: true };
+const COLUMN_TYPES: Readonly<Record<PackageColumn['type'], true>> = { label: true, text: true, number: true, boolean: true, select: true, computed: true };
 
 const isPartType = (value: unknown): value is PackageRetiredPartType =>
   typeof value === 'string' && Object.prototype.hasOwnProperty.call(PART_TYPES, value);

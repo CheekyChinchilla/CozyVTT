@@ -1,11 +1,15 @@
 /**
  * What one part of a game system package says of another, checked once the
  * file has the format's shape (schema.ts): ids used once, the name field a
- * text field, hit points a resource, every placeholder in a roll naming a
- * number the sheet has, every roll one the dice roller takes, and nothing
- * every player sees reading what is for the GM only. A package's creatures
- * are held to the same, as a sheet of their own: their ids, bounds, tables
- * and rolls name only their own parts and the package's lookups.
+ * text field, hit points a resource, a number that goes back after a roll
+ * with a value of its own to go back to, a table's rolls for each row written
+ * once and each labelled once, every placeholder in a roll naming a
+ * number the sheet has and standing where a number may, every roll one the
+ * dice roller takes, a roll's zeroPool only where its dice can come to none,
+ * and nothing every player sees reading what is for the GM only. A
+ * package's creatures are held to the same, as a sheet of their own: their
+ * ids, bounds, tables and rolls name only their own parts and the
+ * package's lookups.
  *
  * Formulas are not read here. What a formula names, and whether formulas
  * read each other in a circle, is the next stage's to check (formulas.ts).
@@ -18,10 +22,10 @@ import {
   PACKAGE_MAX_FORMULAS,
   PACKAGE_MAX_OPTIONS_TOTAL,
 } from '../game-systems/sheetLimits';
-import { parseDiceExpression } from '../../utils/dice-parser';
+import { parseDiceExpression, rollDice } from '../../utils/dice-parser';
 import { conditionKey } from '../../utils/rules/conditionNames';
 import { packageIdProblem, type PackageColumn, type PackageOption, type PackageTableSection, type SystemPackage } from './schema';
-import { dicePlaceholders, diceWithPlaceholders, packageResourceReads } from '../../utils/rules/packageSheet';
+import { dicePlaceholderUses, dicePlaceholders, diceWithUses, packageResourceReads } from '../../utils/rules/packageSheet';
 import { Issues, pathText, type PackageIssue, type PackagePath } from './issues';
 import {
   creatureDice, creatureFormulas, creatureParts, packageDice, packageFormulas, packageParts, type PackageDice, type PackagePart,
@@ -193,7 +197,31 @@ function checkBounds(bounds: { min?: number; max?: number; default?: number; int
   }
 }
 
+/** What a table's rolls for each row are refused for. */
+const ROW_ROLL_REASONS = {
+  both: 'A table has rowRoll or rowRolls, one of the two.',
+  sameLabel: 'An earlier roll of this table has this label.',
+} as const;
+
+/**
+ * A table's rolls for each row: `rowRoll` or `rowRolls`, never both, and
+ * each roll of the list with a label no earlier roll of it has, since each
+ * names a button of its own and a roll in the dice log. Labels are compared
+ * by the key condition names are, so "Strike" and " strike" read as one.
+ */
+function checkRowRolls(table: PackageTableSection, path: PackagePath, issues: Issues): void {
+  if (table.rowRolls === undefined) return;
+  if (table.rowRoll !== undefined) issues.add([...path, 'rowRolls'], ROW_ROLL_REASONS.both);
+  const labels = new Set<string>();
+  table.rowRolls.forEach((roll, index) => {
+    const label = conditionKey(roll.label);
+    if (labels.has(label)) issues.add([...path, 'rowRolls', index, 'label'], ROW_ROLL_REASONS.sameLabel);
+    labels.add(label);
+  });
+}
+
 function checkTable(table: PackageTableSection, path: PackagePath, issues: Issues): void {
+  checkRowRolls(table, path, issues);
   const labelColumns = new Set(table.columns.filter((column) => column.type === 'label').map((column) => column.id));
   table.columns.forEach((column, index) => {
     const at = [...path, 'columns', index];
@@ -230,11 +258,27 @@ const HIT_POINTS_ONLY = {
   startsEmpty: 'Hit points start full, so the resource table.hitPoints names cannot start empty.',
 } as const;
 
+/** Why a number that goes back after a roll is refused: it has no default, and 0, which it would go back to, is outside its bounds. */
+const RESET_OUTSIDE = 'This number goes back to 0 after a roll, which is outside its min and max, so it needs a default.';
+
+/**
+ * A number that goes back after a roll goes back to its default, or to 0
+ * where it has none, so 0 must then be a value it takes. A default is held
+ * within the bounds by checkBounds.
+ */
+function checkAfterRoll(field: { min?: number; max?: number; default?: number; afterRoll?: string }, path: PackagePath, issues: Issues): void {
+  if (field.afterRoll === undefined || field.default !== undefined) return;
+  if ((field.min !== undefined && field.min > 0) || (field.max !== undefined && field.max < 0)) issues.add([...path, 'afterRoll'], RESET_OUTSIDE);
+}
+
 function checkParts(parts: readonly PackagePart[], issues: Issues, hitPoints: string | undefined): void {
   for (const { path, part } of parts) {
     if (part.type === 'resource' && part.belowZero === true && part.id !== hitPoints) issues.add([...path, 'belowZero'], HIT_POINTS_ONLY.belowZero);
     if (part.type === 'resource' && part.starts === 'empty' && part.id === hitPoints) issues.add([...path, 'starts'], HIT_POINTS_ONLY.startsEmpty);
-    if (part.type === 'number') checkBounds(part, path, issues);
+    if (part.type === 'number') {
+      checkBounds(part, path, issues);
+      checkAfterRoll(part, path, issues);
+    }
     if (part.type === 'select') checkOptions(part.options, path, issues);
     if (part.type === 'table') checkTable(part, path, issues);
   }
@@ -308,16 +352,15 @@ const ID = PACKAGE_FIELD_ID_PATTERN.source.replace(/^\^|\$$/g, '');
 /** An id, or an id and a part of it: `grit`, `stamina.current`. */
 const PLACEHOLDER_SHAPE = new RegExp(`^(${ID})(?:\\.(${ID}))?$`);
 
-/** A placeholder with a digit, a letter or another placeholder against it. */
-const PLACEHOLDER_TOUCHING = /[0-9A-Za-z}]\{[^{}]*\}|\{[^{}]*\}[0-9A-Za-z{]/;
-
 /** The dice roller's shorthand for rolling a d20 twice, as the roller finds it: a word of its own, in any letter case. */
 const ROLL_MODE = /\b(adv|dis)\b/i;
 
 /**
  * What a placeholder reads: whether it is a number the sheet has, and
- * whether that number is for the GM only. A column of the row being rolled
- * is as open as its table, which the roll belongs to.
+ * whether that number is for the GM only. A number or computed column of
+ * the row being rolled is as open as its table, which the roll belongs to;
+ * whether a computed column can come to text is the next stage's to check
+ * (formulas.ts).
  */
 function placeholderRead(
   placeholder: string, byId: Map<string, PackagePart['part']>, columns: readonly PackageColumn[],
@@ -327,7 +370,7 @@ function placeholderRead(
   if (!match) return nothing;
   const [, id, partName] = match;
   if (partName === undefined) {
-    if (columns.some((column) => column.id === id && column.type === 'number')) return { number: true, gmOnly: false };
+    if (columns.some((column) => column.id === id && (column.type === 'number' || column.type === 'computed'))) return { number: true, gmOnly: false };
     const field = byId.get(id);
     return field?.type === 'number' || field?.type === 'computed' ? { number: true, gmOnly: field.gmOnly === true } : nothing;
   }
@@ -338,16 +381,66 @@ function placeholderRead(
   return packageResourceReads(resource).has(partName) ? { number: true, gmOnly: resource.gmOnly === true } : nothing;
 }
 
+/** What each dice text is refused for, where it is refused for how it is written. */
+const DICE_REASONS = {
+  placed: 'A placeholder stands for a whole number: it has an operator or nothing on each side, or stands beside the d of a dice term.',
+  rollMode: 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.',
+  // The roller's own message quotes the text it was given, so it is never passed on.
+  notRolled: 'The dice roller does not take this roll with each number of dice at 0 or at 1, each die size at 1 and every other placeholder at 0.',
+} as const;
+
+/** What a roll's zeroPool is refused for: where it is written, and what it holds. */
+const ZERO_POOL_REASONS = {
+  belongs: 'zeroPool belongs to a roll whose every dice term takes its number of dice from the sheet, as {rating}d6 does.',
+  besideD: 'A zeroPool cannot have a placeholder beside a d.',
+} as const;
+
+/**
+ * Whether a roll of `dice` may have a zeroPool: the dice take a number of
+ * dice from the sheet, and with every one at 0 the dice roller rolls no
+ * die, so no dice term has a number of dice of its own. True where `dice`
+ * is refused for how it is written, which is said at the dice.
+ */
+function zeroPoolBelongs(dice: string): boolean {
+  const uses = dicePlaceholderUses(dice);
+  if (uses === null) return true;
+  if (!uses.some(({ use }) => use === 'count')) return false;
+  try {
+    return rollDice(diceWithUses(dice, (use) => (use === 'size' ? '1' : '0'))).rolls.every((term) => (term.results ?? []).length === 0);
+  } catch {
+    return true;
+  }
+}
+
+/** Whether the dice roller takes `expression`. */
+function rolls(expression: string): boolean {
+  try {
+    return parseDiceExpression(expression);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Each dice text: its placeholders name numbers the sheet has, none of them
- * for the GM only unless the roll is, each stands as a number of its own,
- * and the text with 0 for each is a roll the dice roller takes. Whether a
+ * for the GM only unless the roll is, each stands as a number added, a
+ * number of dice or the size of a die (dicePlaceholderUses, as the sheet
+ * reads it), and the dice roller takes the text with each number of dice
+ * at 1 and again at 0, each die size at 1 and every other placeholder at 0.
+ * The second asking refuses a roll such as `1d20 / {n}d6`, which divides by
+ * zero when the pool is empty. A roll's zeroPool is held to all of that,
+ * and is written only beside dice whose every term takes its number of
+ * dice from the sheet, with no placeholder of its own beside a d. Whether a
  * formula reads what is for the GM only, and whether a placeholder names a
  * computed field that can come to text, is the next stage's to check
  * (formulas.ts).
  */
 function checkDice(dice: readonly PackageDice[], byId: Map<string, PackagePart['part']>, issues: Issues): void {
-  for (const { path, source, table, gmOnly } of dice) {
+  for (const { path, source, table, gmOnly, zeroPoolOf } of dice) {
+    if (zeroPoolOf !== null && !zeroPoolBelongs(zeroPoolOf)) {
+      issues.add(path, ZERO_POOL_REASONS.belongs);
+      continue;
+    }
     const placeholders = dicePlaceholders(source);
     if (placeholders.some((placeholder) => !PLACEHOLDER_SHAPE.test(placeholder))) {
       issues.add(path, 'A placeholder is an id in braces, such as {grit}, or a part of a resource, such as {stamina.current}.');
@@ -366,22 +459,24 @@ function checkDice(dice: readonly PackageDice[], byId: Map<string, PackagePart['
       for (const { placeholder } of hidden) issues.add(path, `{${placeholder}} reads a part that is for the GM only, in a roll that is not.`);
       continue;
     }
-    if (PLACEHOLDER_TOUCHING.test(source)) {
-      issues.add(path, 'A placeholder stands for a whole number, with an operator or nothing on each side.');
+    const uses = dicePlaceholderUses(source);
+    if (uses === null) {
+      issues.add(path, DICE_REASONS.placed);
+      continue;
+    }
+    // Its dice are written out: a zeroPool is what is rolled when the sheet gives none.
+    if (zeroPoolOf !== null && uses.some(({ use }) => use !== 'number')) {
+      issues.add(path, ZERO_POOL_REASONS.besideD);
       continue;
     }
     // Looked for with the placeholders out, so a field named adv or dis can be read.
-    const written = diceWithPlaceholders(source, '0');
-    if (ROLL_MODE.test(written)) {
-      issues.add(path, 'A roll in a package cannot use adv or dis: dice.advantage says whether the game rolls twice.');
+    const withDice = diceWithUses(source, (use) => (use === 'number' ? '0' : '1'));
+    if (ROLL_MODE.test(withDice)) {
+      issues.add(path, DICE_REASONS.rollMode);
       continue;
     }
-    try {
-      parseDiceExpression(written);
-    } catch {
-      // The roller's own message quotes the text it was given, so it is not passed on.
-      issues.add(path, 'The dice roller does not take this roll, with 0 in place of each placeholder.');
-    }
+    const empty = uses.some(({ use }) => use === 'count') ? diceWithUses(source, (use) => (use === 'size' ? '1' : '0')) : withDice;
+    if (!rolls(withDice) || !rolls(empty)) issues.add(path, DICE_REASONS.notRolled);
   }
 }
 

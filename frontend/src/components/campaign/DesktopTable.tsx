@@ -173,7 +173,7 @@ export default function DesktopTable({
           {isOwner && userRole !== 'GM' && (
             <>
               <div className="h-6 w-px bg-moss-green/20" />
-              <Tooltip content="Owner settings — delete, or take back the GM role" side="bottom">
+              <Tooltip content="Owner settings - delete, or take back the GM role" side="bottom">
                 <Button
                   variant="ghost"
                   iconOnly

@@ -5053,6 +5053,13 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 200
+                  description: >
+                    Dice notation as the dice roller reads it: `2d6+3`,
+                    `4d6kh3`, `d20+5 adv`, and a count of successes, such as
+                    `6d6>=5`, `6d6<=2` or `10d6=2,4,6x2`. A refusal answers 400
+                    with the roller's reason, such as "The number after >= or
+                    <= is from 1 to the size of the die".
+                  example: 6d6>=5
                 characterName:
                   type: string
                   nullable: true
@@ -5164,6 +5171,9 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 200
+                  description: >
+                    Read as for saving a macro, a count of successes such as
+                    `10d6=2,4,6x2` included.
                 characterName:
                   type: string
                   nullable: true
@@ -6150,7 +6160,8 @@ paths:
         - A package character's `data` must be an object. It is validated
           against the schema built from the package and stored as parsed: a
           key that is no part of the package's sheet, a computed field's
-          value and a resource's worked-out maximum are dropped, and every
+          value, a cell of a table's computed column and a resource's
+          worked-out maximum are dropped, and every
           text, number, list and table is held to the limits every sheet has.
           `name` is written into the field the package names as its name
           field, and the caller's display name into `playerName`. Parts the
@@ -6253,7 +6264,11 @@ paths:
                     is not refused for it. Without it the sheet is held to
                     the schema. The request's own `retired` is never read; a
                     GM-only part's value is kept there only when the
-                    campaign's GM creates the character in that campaign.
+                    campaign's GM creates the character in that campaign. A
+                    value for a `computed` field, or a cell under a `computed`
+                    column (listed in the entry's `columns` with `type:
+                    computed`), is kept there too, and no later update or
+                    restore puts it back into the sheet.
       responses:
         '201':
           description: Character created. The `character` carries no `campaign` object.
@@ -15248,7 +15263,25 @@ paths:
                         expression: { type: string, example: 2d6+3 }
                         result: { type: integer }
                         breakdown:
-                          description: The roll's stored breakdown, as written when it was rolled.
+                          description: >
+                            The roll's stored breakdown, as written when it was
+                            rolled: `expression`, `total`, `formula` and `rolls`,
+                            one entry for each dice term or number in the order
+                            written. A dice term's entry has `type` `dice`,
+                            `notation`, `count`, `sides`, `results` (every die in
+                            the order rolled), `kept` and `total`, with
+                            `modifier` and `modifierCount` for a keep or drop
+                            (`4d6kh3`). A term that counts successes (`6d6>=5`,
+                            `6d6<=2`, `10d6=2,4,6x2`) has `compare` (`>=`, `<=`
+                            or `=`), `threshold` for `>=` and `<=`, and `faces`
+                            for `=`, a list of `{ face, counts }` in the order
+                            written, `counts` being 1, or 2 for a face written
+                            with `x2`. Its `kept` is each die that counted, once
+                            each, in the order rolled, and its `total` the count,
+                            a face with `x2` counting two; it has no `modifier`.
+                            A number's entry has `type` `modifier` and `value`.
+                            A row written by an older version may lack any of
+                            these.
                         purpose: { type: string, nullable: true }
                         secret: { type: boolean }
                         timestamp: { type: string, format: date-time }
@@ -18197,8 +18230,12 @@ components:
                     whose entries can no longer be ticked. `tableRows`: a
                     table whose rows change between fixed and free (`from`,
                     `to`). `columnsRemoved`: columns a table no longer
-                    stores (`columns`, each `{ id, label }`). `columnType`:
-                    a column of another type (`column`, `from`, `to`).
+                    stores (`columns`, each `{ id, label }`), taken away or
+                    made a label or `computed` column. `columnType`: a
+                    stored column of another stored type (`column`, `from`,
+                    `to`). A `computed` column stores nothing, so one added
+                    or taken away, or whose formula or label changes, is
+                    named nowhere.
                     `rowsRemoved`: fixed rows taken from a table (`rows`,
                     each `{ id, label }`, the label being the texts of the
                     table's label columns joined by a space). `bounds`,
@@ -18277,7 +18314,8 @@ components:
                     and `integer` as in `changed`. `optionsAdded`: choices a
                     select did not have (`options`, each `{ id, label }` as
                     the file labels it). `columnsAdded`: columns a table now
-                    stores, added or made from a label column (`columns`).
+                    stores, added or made from a label or `computed` column
+                    (`columns`).
                     `rowsAdded`: fixed rows added to a table (`rows`,
                     labelled as in `rowsRemoved`). `checkableAdded`: a list
                     whose entries can now be ticked. `belowZero`: a

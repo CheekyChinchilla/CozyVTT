@@ -8,7 +8,7 @@
  * else's copy.
  */
 
-import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { bytesOf, exampleCopy, push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
@@ -17,6 +17,7 @@ import {
   PACKAGE_RETIRED_MAX_BYTES, retireForDefinition, sheetKeepingRetired, sheetWithoutGmOnlyRetired, type RetirementResult,
 } from '../retiredValues';
 import { packageRetiredEntries } from '../../utils/rules/packageRetired';
+import { sheetToCreate } from '../createdSheet';
 import { SHEET_SHORT_TEXT_MAX } from '../../validators/game-systems/sheetLimits';
 
 type Json = { [key: string]: JsonValue };
@@ -210,7 +211,8 @@ describe('each kind of change moves the value it gives no place to the record, a
 
   it('a column taken away, from fixed rows and from rows the player adds', () => {
     const v2 = packageWith((pkg) => {
-      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised');
+      // Total reads Practised, so it goes with it.
+      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised' && column.id !== 'total');
       part(pkg, 'tools').columns = (part(pkg, 'tools').columns as Json[]).filter((column) => column.id !== 'condition');
     });
     const sheet = changed(FILLED, v2);
@@ -417,7 +419,8 @@ describe('everything that fits stays as it was', () => {
       removePart(pkg, 'motto');
       narrowGrit(pkg, 30);
       delete part(pkg, 'cargo').checkable;
-      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised');
+      // Total reads Practised, so it goes with it.
+      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised' && column.id !== 'total');
     });
     const sheet = changed(FILLED, v2);
     const { retired: _record, themeColor: _colour, playerName: _player, ...parts } = sheet;
@@ -509,7 +512,8 @@ describe('a value the record keeps comes back where a later version gives its pl
   it('a table\'s cells and a resource\'s numbers come back piece by piece', () => {
     const narrower = packageWith((pkg) => {
       pkg.version = '2.0.0';
-      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised');
+      // Total reads Practised, so it goes with it.
+      part(pkg, 'trades').columns = (part(pkg, 'trades').columns as Json[]).filter((column) => column.id !== 'practised' && column.id !== 'total');
       part(pkg, 'tools').columns = (part(pkg, 'tools').columns as Json[]).filter((column) => column.id !== 'condition');
       part(pkg, 'strain').max = 10;
     });
@@ -583,5 +587,214 @@ describe('the record is the server\'s', () => {
     expect(sheetWithoutGmOnlyRetired(open)).toBe(open);
     const none = { name: 'Maren' };
     expect(sheetWithoutGmOnlyRetired(none)).toBe(none);
+  });
+});
+
+describe('a column worked out for each row, which a sheet stores nothing for', () => {
+  /** The Value column of Trades and the Edge column of Tools worked out by these formulas, under these labels. */
+  const workOut = (pkg: Json, value: string, edge: string, edgeLabel = 'Edge'): void => {
+    put(pkg, 'sheet.sections.4.columns.1', { id: 'value', label: 'Value', type: 'computed', formula: value });
+    put(pkg, 'sheet.sections.5.columns.2', { id: 'edge', label: edgeLabel, type: 'computed', formula: edge });
+  };
+  const worked = packageWith((pkg) => {
+    pkg.version = '2.0.0';
+    workOut(pkg, 'grit', 'floor(grit / 10)');
+  });
+
+  it('a number column made one: every cell of it leaves for the record under its label, from fixed rows and from rows a player adds', () => {
+    const sheet = changed(FILLED, worked);
+    expect(sheet.trades).toEqual({ caulk: { practised: true }, swim: {} });
+    expect(sheet.tools).toEqual([{ id: 'row-1', tool: 'Adze', condition: 'sound' }, { id: 'row-2', tool: 'Mallet' }]);
+    expect(recordOf(sheet)).toEqual({
+      trades: {
+        label: 'Trades', value: { caulk: { value: 40 }, swim: { value: 25 } }, version: '1.0.0', retiredAt: AT, type: 'table',
+        columns: [{ id: 'value', label: 'Value', type: 'number' }], rows: [{ id: 'caulk', label: 'Caulk' }, { id: 'swim', label: 'Swim' }],
+      },
+      tools: {
+        label: 'Tools', value: [{ id: 'row-1', edge: 3 }, { id: 'row-2', edge: 1 }], version: '1.0.0', retiredAt: AT, type: 'table',
+        columns: [{ id: 'edge', label: 'Edge', type: 'number' }],
+      },
+    });
+    untouchedBut(FILLED, sheet, ['trades', 'tools']);
+  });
+
+  it('one made a number column again: it starts empty, and each cell the record keeps comes back, as on a restore', () => {
+    const updated = changed(FILLED, worked);
+    const restored = changed(updated, V1, worked, LATER);
+    expect(restored).toEqual(FILLED);
+    // Where the record keeps nothing for it, the column starts empty.
+    const fresh = { ...FILLED, trades: { caulk: { practised: true } }, tools: [{ id: 'row-1', tool: 'Adze' }] };
+    expect(retire(fresh, V1, worked, LATER)).toEqual({ kind: 'unchanged' });
+  });
+
+  it('one added, or its formula or label changed: nothing moves', () => {
+    const added = packageWith((pkg) => {
+      push(pkg, 'sheet.sections.4.columns', { id: 'sum', label: 'Sum', type: 'computed', formula: 'value + 5' });
+      push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
+    });
+    expect(retire(FILLED, added)).toEqual({ kind: 'unchanged' });
+    const updated = changed(FILLED, worked);
+    const relabelled = packageWith((pkg) => {
+      pkg.version = '2.1.0';
+      workOut(pkg, 'grit + 1', 'floor(grit / 5)', 'Bite');
+    });
+    expect(retire(updated, relabelled, worked, LATER)).toEqual({ kind: 'unchanged' });
+  });
+
+  it('a cell a sheet holds under one, which no save writes, leaves for the record named as worked out, as a computed field\'s value does', () => {
+    // Stored by hand: a cell that fits the number column the next version makes of it, and one that does not.
+    const strays = { ...FILLED, tools: [{ id: 'row-1', tool: 'Adze', edge: 3 }, { id: 'row-2', tool: 'Mallet', edge: 'sharp' }] };
+    const sheet = changed(strays, V1, worked, LATER);
+    // Neither becomes a stored value: the column it was under was worked out.
+    expect(sheet.tools).toEqual([{ id: 'row-1', tool: 'Adze' }, { id: 'row-2', tool: 'Mallet' }]);
+    expect(recordOf(sheet).tools).toEqual({
+      label: 'Tools', value: [{ id: 'row-1', edge: 3 }, { id: 'row-2', edge: 'sharp' }], version: '2.0.0', retiredAt: LATER, type: 'table',
+      columns: [{ id: 'edge', label: 'Edge', type: 'computed' }],
+    });
+    // A later version where the column takes text, which either cell would fit: nothing comes back from the record.
+    const asText = packageWith((pkg) => {
+      pkg.version = '3.0.0';
+      put(pkg, 'sheet.sections.5.columns.2', { id: 'edge', label: 'Edge', type: 'text' });
+      delete sections(pkg)[5].rowRoll;
+    });
+    expect(retire(sheet, asText, V1, LATER)).toEqual({ kind: 'unchanged' });
+    const away = packageWith((pkg) => { pkg.version = '3.0.0'; removePart(pkg, 'tools'); });
+    expect(recordOf(changed(strays, away, worked, LATER)).tools).toEqual({
+      label: 'Tools', value: strays.tools, version: '2.0.0', retiredAt: LATER, type: 'table',
+      columns: [{ id: 'tool', label: 'Tool', type: 'text' }, { id: 'edge', label: 'Edge', type: 'computed' }],
+    });
+  });
+
+  it('a character file holding a cell under one is created with the cell kept in the record named as worked out, and it never comes back as a stored value', () => {
+    const created = sheetToCreate({
+      definition: worked,
+      sent: { name: 'Maren Tolk', tools: [{ id: 'r', tool: 'A', edge: 5 }], trades: { caulk: { value: 40, practised: true } } },
+      version: '2.0.0',
+      kind: 'character',
+      mayWriteGmOnly: false,
+      now: AT,
+    });
+    if (!created.ok) throw new Error('refused');
+    expect(created.sheet).toEqual({ name: 'Maren Tolk', tools: [{ id: 'r', tool: 'A' }], trades: { caulk: { practised: true } } });
+    expect(created.retired).toEqual({
+      tools: { label: 'Tools', value: [{ id: 'r', edge: 5 }], version: '2.0.0', retiredAt: AT, type: 'table', columns: [{ id: 'edge', label: 'Edge', type: 'computed' }] },
+      trades: {
+        label: 'Trades', value: { caulk: { value: 40 } }, version: '2.0.0', retiredAt: AT, type: 'table',
+        columns: [{ id: 'value', label: 'Value', type: 'computed' }], rows: [{ id: 'caulk', label: 'Caulk' }],
+      },
+    });
+    // As stored, then an update or a restore that makes both columns numbers again: the cells stay in the record.
+    const stored = { ...(created.sheet as Sheet), retired: created.retired };
+    expect(retire(stored, V1, worked, LATER)).toEqual({ kind: 'unchanged' });
+    // The same of a computed field: its value is kept, named as worked out, and never comes back.
+    const fieldWorked = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      const luck = part(pkg, 'luck');
+      for (const key of Object.keys(luck)) if (!['id', 'label'].includes(key)) delete luck[key];
+      luck.type = 'computed';
+      luck.formula = 'grit';
+    });
+    const fieldCreated = sheetToCreate({ definition: fieldWorked, sent: { name: 'Maren Tolk', luck: 9 }, version: '2.0.0', kind: 'character', mayWriteGmOnly: false, now: AT });
+    if (!fieldCreated.ok) throw new Error('refused');
+    expect(fieldCreated.retired).toEqual({ luck: { label: 'Luck', value: 9, version: '2.0.0', retiredAt: AT, type: 'computed' } });
+    expect(retire({ ...(fieldCreated.sheet as Sheet), retired: fieldCreated.retired }, V1, fieldWorked, LATER)).toEqual({ kind: 'unchanged' });
+  });
+
+  it.each([
+    ['a text column', 5, 'tool', 'edge * 2', 'text', [{ id: 'row-1', tool: 'Adze' }, { id: 'row-2', tool: 'Mallet' }]],
+    ['a select column', 5, 'condition', 'edge', 'select', [{ id: 'row-1', condition: 'sound' }]],
+    ['a checkbox column', 4, 'practised', 'value > 30', 'boolean', { caulk: { practised: true } }],
+  ] as const)('%s made one: its cells leave under its type, and come back on a restore', (_what, section, id, formula, type, cells) => {
+    const v2 = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      const columns = sections(pkg)[section].columns as Json[];
+      const at = columns.findIndex((column) => column.id === id);
+      put(pkg, `sheet.sections.${section}.columns.${at}`, { id, label: columns[at].label as string, type: 'computed', formula });
+    });
+    const sheet = changed(FILLED, v2);
+    const part = section === 5 ? 'tools' : 'trades';
+    expect(recordOf(sheet)[part]).toMatchObject({ value: cells, columns: [expect.objectContaining({ id, type })] });
+    untouchedBut(FILLED, sheet, [part]);
+    expect(changed(sheet, V1, v2, LATER)).toEqual(FILLED);
+  });
+
+  describe('across several versions', () => {
+    // 2.0.0 works Edge out; 3.0.0 stores Edge again and works Condition out.
+    const v3 = packageWith((pkg) => {
+      pkg.version = '3.0.0';
+      put(pkg, 'sheet.sections.5.columns.1', { id: 'condition', label: 'Condition', type: 'computed', formula: 'if(edge > 2, 1, 0)' });
+    });
+    const conditionKept = { label: 'Tools', value: [{ id: 'row-1', condition: 'sound' }], type: 'table', columns: [expect.objectContaining({ id: 'condition', type: 'select' })] };
+
+    /** A sheet without its record, and what its record keeps, by part: the values alone, without when or under which version they left. */
+    const parts = (sheet: Sheet) => Object.fromEntries(Object.entries(sheet).filter(([key]) => key !== 'retired'));
+    const kept = (sheet: Sheet) => packageRetiredEntries(sheet).map(([id, entry]) => [id, entry.value, entry.earlier?.map((value) => value.value)]);
+
+    it('two updates in a row, then Restore version twice, go back and forth with nothing lost', () => {
+      const atV2 = changed(FILLED, worked);
+      const atV3 = changed(atV2, v3, worked, LATER);
+      // Edge and Value came back from the record; Condition left for it.
+      expect(atV3.tools).toEqual([{ id: 'row-1', tool: 'Adze', edge: 3 }, { id: 'row-2', tool: 'Mallet', edge: 1 }]);
+      expect(atV3.trades).toEqual(FILLED.trades);
+      expect(recordOf(atV3)).toEqual({ tools: { ...conditionKept, version: '2.0.0', retiredAt: LATER, columns: [{ id: 'condition', label: 'Condition', type: 'select', options: [{ id: 'sound', label: 'Sound' }] }] } });
+      // Restore version puts 2.0.0 back: the sheet is as it was there, and the record keeps the same values, now from 3.0.0.
+      const restored = changed(atV3, worked, v3, LATER);
+      expect(parts(restored)).toEqual(parts(atV2));
+      expect(kept(restored)).toEqual(kept(atV2));
+      expect(packageRetiredEntries(restored).map(([, entry]) => entry.version)).toEqual(['3.0.0', '3.0.0']);
+      // And again, which goes forward to 3.0.0: the same as the first time.
+      const again = changed(restored, v3, worked, LATER);
+      expect(again).toEqual(atV3);
+    });
+
+    it('3.0.0 straight back to 1.0.0 gives back every cell', () => {
+      const atV3 = changed(changed(FILLED, worked), v3, worked, LATER);
+      expect(changed(atV3, V1, v3, LATER)).toEqual(FILLED);
+      // And 1.0.0 straight to 3.0.0 moves Condition alone.
+      const direct = changed(FILLED, v3);
+      expect(direct.tools).toEqual(atV3.tools);
+      expect(recordOf(direct)).toEqual({ tools: { ...conditionKept, value: [{ id: 'row-1', condition: 'sound' }], version: '1.0.0', retiredAt: AT, columns: [{ id: 'condition', label: 'Condition', type: 'select', options: [{ id: 'sound', label: 'Sound' }] }] } });
+    });
+  });
+
+  it('a column whose id changes as it becomes one: the old column\'s cells leave, as for a column taken away, and come back to it', () => {
+    const renamed = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      put(pkg, 'sheet.sections.5.columns.2', { id: 'sharpness', label: 'Edge', type: 'computed', formula: 'floor(grit / 10)' });
+      put(pkg, 'sheet.sections.5.rowRoll.dice', '1d6 + {sharpness}');
+    });
+    const sheet = changed(FILLED, renamed);
+    expect(sheet.tools).toEqual([{ id: 'row-1', tool: 'Adze', condition: 'sound' }, { id: 'row-2', tool: 'Mallet' }]);
+    expect(recordOf(sheet).tools).toMatchObject({ value: [{ id: 'row-1', edge: 3 }, { id: 'row-2', edge: 1 }], columns: [{ id: 'edge', label: 'Edge', type: 'number' }] });
+    expect(changed(sheet, V1, renamed, LATER)).toEqual(FILLED);
+  });
+
+  it('a table whose rows change from fixed to free in the update that works a column of it out: the whole table leaves, and comes back whole', () => {
+    const freed = packageWith((pkg) => {
+      pkg.version = '2.0.0';
+      const trades = sections(pkg)[4];
+      trades.rows = 'free';
+      delete trades.fixedRows;
+      trades.columns = [{ id: 'trade', label: 'Trade', type: 'text' }, { id: 'value', label: 'Value', type: 'computed', formula: 'grit' }, { id: 'practised', label: 'Practised', type: 'boolean' }];
+    });
+    const sheet = changed(FILLED, freed);
+    expect(sheet).not.toHaveProperty('trades');
+    expect(recordOf(sheet).trades).toMatchObject({
+      value: FILLED.trades, type: 'table',
+      columns: [{ id: 'value', label: 'Value', type: 'number' }, { id: 'practised', label: 'Practised', type: 'boolean' }],
+    });
+    untouchedBut(FILLED, sheet, ['trades']);
+    expect(changed(sheet, V1, freed, LATER)).toEqual(FILLED);
+  });
+
+  it('a stored sheet of 1,000 rows sharing one id, each with a cell of the wrong kind under one, is split without a throw, both ways', () => {
+    const rows = Array.from({ length: 1_000 }, () => ({ id: 'same', tool: 'Adze', edge: 'sharp', condition: 7 }));
+    const hostile = { ...FILLED, tools: rows, trades: { caulk: { value: 'high', practised: 'yes' } } };
+    for (const [after, before] of [[worked, V1], [V1, worked]] as const) {
+      const result = retire(hostile, after, before, LATER);
+      expect(result.kind).toBe('changed');
+      if (result.kind !== 'changed') continue;
+      expect(buildSheetSchema(after).safeParse(Object.fromEntries(Object.entries(result.sheet).filter(([key]) => key !== 'retired'))).success).toBe(true);
+    }
   });
 });

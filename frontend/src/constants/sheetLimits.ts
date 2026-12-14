@@ -197,7 +197,10 @@ export const PACKAGE_MAX_COLUMNS = 50;
 /** Rows a package fixes in one table. */
 export const PACKAGE_MAX_FIXED_ROWS = 500;
 
-/** Formulas in a package: computed fields, formula maximums and roll targets. */
+/** Rolls on each row of one table, a list of them in place of its one roll. */
+export const PACKAGE_MAX_ROW_ROLLS = 6;
+
+/** Formulas in a package: computed fields and columns, formula maximums and roll targets, each roll of a row's list among them. */
 export const PACKAGE_MAX_FORMULAS = 2000;
 
 /**

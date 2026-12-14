@@ -845,7 +845,7 @@ export default function ChatPanel() {
       type="submit"
       className={`${compact ? 'px-3 min-h-11 shrink-0' : 'px-4'} py-2 flex items-center gap-2`}
       disabled={!messageInput.trim() || !canSend}
-      aria-label={!canSend ? `Rate limited — wait ${cooldownSeconds} seconds` : 'Send message'}
+      aria-label={!canSend ? `Rate limited - wait ${cooldownSeconds} seconds` : 'Send message'}
     >
       {!canSend && cooldownSeconds > 0 ? (
         <span className="text-sm font-mono" aria-hidden="true">{cooldownSeconds}s</span>

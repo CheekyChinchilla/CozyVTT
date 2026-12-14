@@ -127,15 +127,16 @@ it('marks a secret roll as secret, yours or one the GM is shown', () => {
   const mine = renderDense(roll({ secret: true, characterName: null, purpose: 'Stealth' }));
   const badge = within(parts(mine).first).getByText(/Secret/);
   expect(badge).toHaveTextContent('🔒 Secret');
-  expect(badge).toHaveAttribute('title', 'Hidden from the other players — your GM can still see it');
+  expect(badge).toHaveAttribute('title', 'Hidden from the other players - your GM can still see it');
 
   const theirs = renderDense(roll({ secret: true }), false, false);
   expect(within(parts(theirs).first).getByText(/Secret/)).toHaveTextContent('🔒 Secret (GM view)');
 });
 
 // On a narrow line the name and the Secret mark were cut through while the
-// purpose kept its width (seen at 1280 by 720): the purpose now gives way first.
-it('shortens the purpose before the name, and never the Secret mark or the time', () => {
+// purpose kept its width (seen at 1280 by 720): the purpose gives way first,
+// wrapping onto further lines (DiceResultWholePurpose.test.tsx).
+it('gives way with the purpose before the name, and never the Secret mark or the time', () => {
   const entry = renderDense(roll({ secret: true, purpose: 'Longsword attack against the goblin chief' }));
   const { first } = parts(entry);
   const name = within(first).getByText("Aria's Sellsword").parentElement as HTMLElement;
@@ -148,12 +149,12 @@ it('shortens the purpose before the name, and never the Secret mark or the time'
     if (found === 'shrink-0') return 0;
     return Number(found?.match(/shrink-\[(\d+)\]/)?.[1] ?? 1);
   };
-  expect(purpose.className).toContain('truncate');
+  expect(purpose.className).not.toContain('truncate');
   expect(purpose.className).not.toContain('max-w-');
   expect(shrinkOf(purpose)).toBeGreaterThan(0);
-  // The name gives way only past two thirds of the line, never to make room for the purpose.
+  // The name gives way only past the whole line, never to make room for the purpose.
   expect(shrinkOf(name)).toBe(0);
-  expect(name.className).toContain('max-w-[65%]');
+  expect(name.className).toContain('max-w-full');
   expect(shrinkOf(badge)).toBe(0);
   expect(shrinkOf(time)).toBe(0);
 });

@@ -12,6 +12,7 @@ import { isDeepStrictEqual } from 'util';
 import { readSystemPackage } from '../../validators/systemPackage';
 import type { PackageField, PackageSection, SystemPackage } from '../../validators/systemPackage';
 import { packageChanges } from '../packageChanges';
+import { packageEntry } from '../packageEntry';
 import { sheetSchemaOf } from '../packageSchema';
 
 const EXAMPLES = path.resolve(__dirname, '../../../..', 'Examples');
@@ -28,6 +29,26 @@ describe('the example package, Examples/game_system_package.json', () => {
   it('is accepted by the reader, as version 1.0.0 of brine-and-bellows', () => {
     const { definition } = packageFile('game_system_package.json');
     expect([definition.id, definition.version]).toEqual(['brine-and-bellows', '1.0.0']);
+  });
+});
+
+describe('the example package\'s pools, in the package and its update', () => {
+  it.each(['game_system_package.json', 'game_system_package_update.json'])('%s: a new sheet starts the pool at 0, so its button rolls the zeroPool from the first', (file) => {
+    const { definition } = packageFile(file);
+    const made = packageEntry(definition);
+    if (!made.ok) throw new Error(`${file} gives no entry`);
+    expect(made.entry.templates.get().data).toMatchObject({ tinker: 0 });
+    const tinker = definition.sheet.sections.flatMap((section) => (section.type === 'group' ? section.fields : [])).find((field) => field.id === 'tinker');
+    expect(tinker).toMatchObject({ type: 'number', min: 0, default: 0, roll: { dice: '{tinker}d6kh1', zeroPool: '2d6kl1' } });
+  });
+
+  it.each(['game_system_package.json', 'game_system_package_update.json'])('%s: Hammer counts successes from a pool that starts at 0, with no roll of its own for an empty pool', (file) => {
+    const { definition } = packageFile(file);
+    const made = packageEntry(definition);
+    if (!made.ok) throw new Error(`${file} gives no entry`);
+    expect(made.entry.templates.get().data).toMatchObject({ hammer: 0 });
+    const hammer = definition.sheet.sections.flatMap((section) => (section.type === 'group' ? section.fields : [])).find((field) => field.id === 'hammer');
+    expect(hammer).toEqual({ id: 'hammer', label: 'Hammer', type: 'number', min: 0, max: 10, integer: true, default: 0, roll: { dice: '{hammer}d6>=5', label: 'Mend' } });
   });
 });
 

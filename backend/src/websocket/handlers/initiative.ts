@@ -474,7 +474,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         // them. It would also be spammable until a good number came up. A GM can
         // still re-roll anyone, which is the case where it is a deliberate call.
         if (state.active) {
-          socket.emit('error', { message: 'Combat has started — ask your GM to change your initiative' });
+          socket.emit('error', { message: 'Combat has started - ask your GM to change your initiative' });
           return;
         }
         // Once each time the token joins the order, recorded now so a second

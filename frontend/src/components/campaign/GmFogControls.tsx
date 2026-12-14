@@ -133,7 +133,7 @@ export default function GmFogControls({
               ? 'bg-lime-600/30 text-lime-400 border border-lime-500/50'
               : 'bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-stone-700'
           }`}
-          title="Reveal — drag a box over the map to reveal it to players"
+          title="Reveal - drag a box over the map to reveal it to players"
           aria-label="Fog reveal box"
         >
           <Eye className="w-3.5 h-3.5" />
@@ -146,7 +146,7 @@ export default function GmFogControls({
               ? 'bg-warning/30 text-warning-ink border border-warning/50'
               : 'bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-stone-700'
           }`}
-          title="Hide — drag a box over the map to hide it from players"
+          title="Hide - drag a box over the map to hide it from players"
           aria-label="Fog hide box"
         >
           <EyeOff className="w-3.5 h-3.5" />
@@ -157,7 +157,7 @@ export default function GmFogControls({
       {/* How-to hint — only while a mode is armed */}
       {fogMode && (
         <p className="px-1 text-[11px] leading-snug text-stone-400">
-          Drag a box over the map. The selection snaps to whole squares —
+          Drag a box over the map. The selection snaps to whole squares -
           click a single square to {fogMode === 'fog-reveal' ? 'reveal' : 'hide'} just that one.
           <span className="block mt-0.5 text-stone-500">Esc or right-drag cancels.</span>
         </p>
@@ -174,7 +174,7 @@ export default function GmFogControls({
               ? 'bg-lime-500 text-stone-900'
               : 'bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-lime-700/30 hover:text-lime-400'
           }`}
-          title={confirmRevealAll ? 'Click again to confirm: reveal entire map' : 'Reveal all — show entire map to players'}
+          title={confirmRevealAll ? 'Click again to confirm: reveal entire map' : 'Reveal all - show entire map to players'}
           aria-label="Reveal entire map"
           onBlur={() => setConfirmRevealAll(false)}
         >
@@ -188,7 +188,7 @@ export default function GmFogControls({
               ? 'bg-warning text-stone-900'
               : 'bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-warning/30 hover:text-warning-ink'
           }`}
-          title={confirmHideAll ? 'Click again to confirm: hide entire map' : 'Hide all — cover entire map with fog'}
+          title={confirmHideAll ? 'Click again to confirm: hide entire map' : 'Hide all - cover entire map with fog'}
           aria-label="Hide entire map"
           onBlur={() => setConfirmHideAll(false)}
         >

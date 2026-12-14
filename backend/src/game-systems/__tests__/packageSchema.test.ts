@@ -5,7 +5,7 @@
  */
 
 import example from '../../validators/systemPackage/__fixtures__/examplePackage.json';
-import { bytesOf, exampleCopy, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { bytesOf, exampleCopy, push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { definitionChecksum, readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
@@ -21,7 +21,8 @@ import { sheetCharacterNameSchema, sheetShortTextSchema } from '../../validators
 import {
   FLEXIBLE_MAX_ROWS, PACKAGE_MAX_BYTES, PACKAGE_MAX_CREATURE_FIELDS, PACKAGE_MAX_CREATURE_FIXED_ROWS, PACKAGE_MAX_CREATURE_ROWS, SHEET_ID_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX,
 } from '../../validators/game-systems/sheetLimits';
-import { PACKAGE_SHEET_NUMBER_MAX, packageNumberBounds, packageNumberFits } from '../../utils/rules/packageSheet';
+import { PACKAGE_SHEET_NUMBER_MAX, packageColumnStored, packageNumberBounds, packageNumberFits } from '../../utils/rules/packageSheet';
+import type { PackageColumn } from '../../utils/rules/packageDefinition';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 /** The example with `change` made to it, read as a package file is. */
@@ -243,7 +244,7 @@ describe('the sheet schema built from a package', () => {
         expect([field.id, sample, schema.safeParse({ [field.id]: sample }).success]).toEqual([field.id, sample, packageNumberFits(sample, packageNumberBounds(field))]);
       }
     }
-    expect(numbers).toBe(4);
+    expect(numbers).toBe(7);
   });
 
   it('keeps nothing under a key named for what every object has, and leaves the sheet\'s own prototype alone', () => {
@@ -302,8 +303,8 @@ describe('the sheet schema built from a package', () => {
   it('gives each part its own piece, by id', () => {
     const { pieces } = sheetSchemaOf(definition);
     expect([...pieces.keys()].sort()).toEqual([
-      'calling', 'cargo', 'debts', 'gm_notes', 'grit', 'knack', 'luck', 'motto', 'name', 'nerve', 'playerName', 'stamina', 'story', 'strain',
-      'themeColor', 'tools', 'trades', 'veteran',
+      'calling', 'cargo', 'debts', 'extra_dice', 'gm_notes', 'grit', 'hammer', 'knack', 'luck', 'motto', 'name', 'nerve', 'playerName', 'stamina', 'story', 'strain',
+      'themeColor', 'tinker', 'tools', 'trades', 'veteran', 'weapons',
     ]);
     expect(pieces.get('trades')?.kind).toBe('fixed');
     expect(pieces.get('tools')?.kind).toBe('rows');
@@ -584,5 +585,64 @@ describe('the schema of one part or column', () => {
     for (const column of table.columns) expect(packageCell(column)).toBe(packageCell(column));
     expect(packagePiece(table, false)).toBe(packagePiece(table, false));
     expect(packagePiece(table, false, 10)).not.toBe(packagePiece(table, false));
+  });
+});
+
+describe('a table with a computed column', () => {
+  // The example, whose Trades work a Total out in each row, with one worked out in each row of its Tools and of its creatures' Knacks too.
+  const { definition: worked } = packageWith((pkg) => {
+    push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
+    push(pkg, 'creatures.sections.1.columns', { id: 'best', label: 'Best', type: 'computed', formula: 'value + 1' });
+  });
+  const workedSchema = buildSheetSchema(worked);
+
+  it('stores nothing for it: a value sent for it is left out, whatever it is, and never refused', () => {
+    for (const sent of [7, 'x', true, null, { a: 1 }, [1], -1e12, 'x'.repeat(5000)]) {
+      expect(stored({ trades: { caulk: { value: 30, total: sent } }, tools: [{ id: 'row-a', edge: 2, reach: sent }, { id: 'row-a', reach: sent }] }, workedSchema))
+        .toEqual({ trades: { caulk: { value: 30 } }, tools: [{ id: 'row-a', edge: 2 }, { id: 'row-a' }] });
+    }
+    const table = worked.sheet.sections[4];
+    if (table.type !== 'table') throw new Error('the example has no table there');
+    expect(table.columns.map((column) => packageCell(column) === null)).toEqual([true, false, false, true]);
+  });
+
+  it('stores every other cell as the package without it does', () => {
+    expect(stored(filled, workedSchema)).toEqual(filled);
+    expect(stored(filled, workedSchema)).toEqual(stored(filled));
+  });
+
+  it('stores 1,000 rows each with a value under it as the rows without it', () => {
+    const rows = Array.from({ length: 1000 }, (_, index) => ({ id: `row-${index % 3}`, edge: index % 21, reach: index }));
+    expect(stored({ tools: rows }, workedSchema)).toEqual({ tools: rows.map(({ id, edge }) => ({ id, edge })) });
+  });
+
+  it('stores a row that holds only cells for it as a row with its id alone, held to the most rows as such a row is', () => {
+    expect(stored({ tools: [{ id: 'row-a', reach: 4 }], trades: { caulk: { total: 9 } } }, workedSchema)).toEqual({ tools: [{ id: 'row-a' }], trades: { caulk: {} } });
+    const rows = (count: number, cells: Record<string, unknown>) => Array.from({ length: count }, (_, index) => ({ id: `row-${index}`, ...cells }));
+    expect(stored({ tools: rows(FLEXIBLE_MAX_ROWS, { reach: 4 }) }, workedSchema)).toEqual({ tools: rows(FLEXIBLE_MAX_ROWS, {}) });
+    expect(refusedAt({ tools: rows(FLEXIBLE_MAX_ROWS + 1, { reach: 4 }) }, workedSchema)).toEqual(['tools']);
+    expect(refusedAt({ tools: rows(FLEXIBLE_MAX_ROWS + 1, {}) }, workedSchema)).toEqual(['tools']);
+  });
+
+  it('keeps nothing of it in a creature\'s values', () => {
+    const values = buildCreatureValuesSchema(worked);
+    if (values === null) throw new Error('the example has creatures');
+    expect(stored({ knacks: [{ id: 'a', knack_name: 'Climb', value: 70, best: 71 }, { id: 'b', best: 'x' }] }, values))
+      .toEqual({ knacks: [{ id: 'a', knack_name: 'Climb', value: 70 }, { id: 'b' }] });
+  });
+
+  // An update, a removal and a creature's notes ask packageColumnStored what the schema stores: the two must agree.
+  it('stores a cell for exactly the columns packageColumnStored says a sheet stores', () => {
+    const columns: PackageColumn[] = [
+      { id: 'a', label: 'A', type: 'label' },
+      { id: 'b', label: 'B', type: 'text' },
+      { id: 'c', label: 'C', type: 'number', min: 0, max: 9 },
+      { id: 'd', label: 'D', type: 'boolean' },
+      { id: 'e', label: 'E', type: 'select', options: [{ id: 'x', label: 'X' }] },
+      { id: 'f', label: 'F', type: 'computed', formula: 'c + 1' },
+    ];
+    const types: Record<PackageColumn['type'], true> = { label: true, text: true, number: true, boolean: true, select: true, computed: true };
+    expect(columns.map((column) => column.type).sort()).toEqual(Object.keys(types).sort());
+    expect(columns.map((column) => packageCell(column) !== null)).toEqual(columns.map(packageColumnStored));
   });
 });

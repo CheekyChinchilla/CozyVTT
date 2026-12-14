@@ -27,17 +27,30 @@ export type PackageTint = 'red' | 'blue' | 'green' | 'amber' | 'purple';
 /** How a roll against a target is read: a total at or above it, or at or below it. */
 export type PackageDiceCheck = 'd20-high' | 'd100-under';
 
+/** What a number field does after a roll that reads it: goes back to its default, or 0 where it has none. */
+export type PackageAfterRoll = 'reset';
+
 /** One choice of a select: the id a sheet stores, and the label a person reads. */
 export interface PackageOption {
   id: string;
   label: string;
 }
 
-/** A roll button: the dice, a formula for the number the roll is held against, and what the roll is called. */
+/**
+ * A roll button: the dice; what is rolled in their place when every number
+ * of dice they take from the sheet comes to 0 or less; a formula for the
+ * number the roll is held against; and what the roll is called.
+ */
 export interface PackageRoll {
   dice: string;
+  zeroPool?: string;
   target?: string;
   label?: string;
+}
+
+/** A roll of a table's list of rolls for each row: a roll whose label is required, since it names the roll's button beside the others. */
+export interface PackageNamedRoll extends PackageRoll {
+  label: string;
 }
 
 /** How a resource starts: full, its current value reading as its maximum until one is written, or empty, reading as 0. */
@@ -68,6 +81,8 @@ export interface PackageNumberField extends FieldBase {
   integer?: boolean;
   default?: number;
   roll?: PackageRoll;
+  /** `reset` to go back to `default`, or 0, after a roll that reads it (rules/packageSheet.ts says which do). It stores nothing. */
+  afterRoll?: PackageAfterRoll;
 }
 
 export interface PackageBooleanField extends FieldBase {
@@ -135,13 +150,20 @@ export interface PackageSelectColumn extends ColumnBase {
   options: PackageOption[];
 }
 
+/** A column whose cells are worked out for each row by a formula, and never stored. */
+export interface PackageComputedColumn extends ColumnBase {
+  type: 'computed';
+  formula: string;
+}
+
 /** One column of a table. */
 export type PackageColumn =
   | PackageLabelColumn
   | PackageTextColumn
   | PackageNumberColumn
   | PackageBooleanColumn
-  | PackageSelectColumn;
+  | PackageSelectColumn
+  | PackageComputedColumn;
 
 /** A row the package fixes in a table: its id, and a text for each label column, keyed by the column's id. */
 export interface PackageFixedRow {
@@ -167,7 +189,10 @@ export interface PackageTableSection extends SectionBase {
   rows: 'fixed' | 'free';
   columns: PackageColumn[];
   fixedRows?: PackageFixedRow[];
+  /** One roll for each row. A table has this or `rowRolls`, never both. */
   rowRoll?: PackageRoll;
+  /** Several rolls for each row, each with its own label. */
+  rowRolls?: PackageNamedRoll[];
 }
 
 export interface PackageListSection extends SectionBase {
@@ -219,7 +244,7 @@ export type PackageLookupRow = [number, number, number | string];
  */
 export type PackageCreatureField =
   | Omit<PackageTextField, 'gmOnly'>
-  | Omit<PackageNumberField, 'gmOnly'>
+  | Omit<PackageNumberField, 'gmOnly' | 'afterRoll'>
   | Omit<PackageBooleanField, 'gmOnly'>
   | Omit<PackageSelectField, 'gmOnly'>
   | Omit<PackageComputedField, 'gmOnly'>;

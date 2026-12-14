@@ -1,10 +1,11 @@
 import {
-  PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, dicePlaceholders,
-  diceWithPlaceholders, diceWithValues, packageHitPoints, packageNumberBounds, packageNumberFits, packageResourcePartBounds, packageResourceReads,
-  packageResourceStores,
+  PACKAGE_RESOURCE_NUMBER, PACKAGE_RESOURCE_PARTS, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER_MAX, buildPackageSheet, diceFilled, dicePlaceholderUses,
+  dicePlaceholders, diceWithUses, diceWithValues, packageHitPoints, packageNumberBounds, packageNumberFits, packageResourcePartBounds, packageResourceReads,
+  packageResourceStores, packageRowRolls, rollFilled,
 } from '../rules/packageSheet';
-import type { PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
-import type { PackageField, PackageSection, SystemPackage } from '../rules/packageDefinition';
+import type { DicePlaceholderUse, PackageSheet, PackageSheetIssue } from '../rules/packageSheet';
+import type { PackageColumn, PackageField, PackageSection, PackageTableSection, SystemPackage } from '../rules/packageDefinition';
+import { packageInitiative } from '../rules/packageInitiative';
 import { FORMULA_LIMITS } from '../formula';
 import { rollDice } from '../dice-parser';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
@@ -130,10 +131,10 @@ describe('buildPackageSheet', () => {
     });
   });
 
-  it('gives null for what has no value yet, and for what reads it', () => {
+  it('gives null for what has no value yet, and for what reads it; a checkbox with nothing stored reads as unticked', () => {
     const made = built(game());
     expect(Object.fromEntries(made.compute({}))).toEqual({
-      grit_half: null, knack_tens: null, reach: null, rank: null, 'stamina.maximum': null, spare: null, best_trade: null, practised_rig: null,
+      grit_half: null, knack_tens: null, reach: null, rank: null, 'stamina.maximum': null, spare: null, best_trade: null, practised_rig: 0,
     });
     expect(Object.fromEntries(made.compute({ grit: 41 }))).toMatchObject({ grit_half: 20, reach: null, 'stamina.maximum': null });
   });
@@ -1177,6 +1178,298 @@ describe('buildPackageSheet', () => {
   });
 });
 
+describe('a column worked out', () => {
+  const rank: PackageColumn = { id: 'rank', label: 'Rank', type: 'number', min: 0, max: 10 };
+  const total: PackageColumn = { id: 'total', label: 'Total', type: 'computed', formula: 'rank + floor(grit / 10)' };
+  const worked = (id: string, formula: string): PackageColumn => ({ id, label: id, type: 'computed', formula });
+
+  /** Grit, and a table of skills with a rank and a total worked out from it and from Grit, which the row's roll adds and is held against. */
+  const skills = (rows: 'fixed' | 'free', more: PackageColumn[] = [], extra: Partial<SystemPackage> = {}, sections: PackageSection[] = []): SystemPackage => pkg([
+    group('stats', [number('grit', { min: 1, max: 99 })]),
+    {
+      id: 'skills', type: 'table', title: 'Skills', rows,
+      columns: [rows === 'fixed' ? { id: 'skill', label: 'Skill', type: 'label' } : { id: 'skill', label: 'Skill', type: 'text' }, rank, total, ...more],
+      ...(rows === 'fixed' ? { fixedRows: [{ id: 'climb', labels: { skill: 'Climb' } }, { id: 'swim', labels: { skill: 'Swim' } }] } : {}),
+      rowRoll: { dice: '1d20 + {total}', target: 'total' },
+    },
+    ...sections,
+  ], extra);
+
+  const fixedSheet = { grit: 47, skills: { climb: { rank: 3 }, swim: { rank: 5 } } };
+  const freeSheet = { grit: 47, skills: [{ id: 'climb', skill: 'Climb', rank: 3 }, { id: 'swim', skill: 'Swim', rank: 5 }] };
+  const COLUMN = 'sheet.sections.2.columns';
+
+  it('works a row\'s value out from its own columns and the sheet, in a table with fixed rows and in one with free rows', () => {
+    const fixed = built(skills('fixed')).over(fixedSheet);
+    const free = built(skills('free')).over(freeSheet);
+    expect([fixed.cell('skills', 'climb', 'total'), fixed.cell('skills', 'swim', 'total')]).toEqual([7, 9]);
+    expect([free.cell('skills', 'climb', 'total'), free.cell('skills', 'swim', 'total')]).toEqual([7, 9]);
+  });
+
+  it('is null where what it reads is not written', () => {
+    expect(built(skills('fixed')).over({ grit: 47, skills: { climb: {} } }).cell('skills', 'climb', 'total')).toBeNull();
+    expect(built(skills('free')).over({ grit: 47, skills: [{ id: 'climb' }] }).cell('skills', 'climb', 'total')).toBeNull();
+    expect(built(skills('fixed')).over({ skills: { climb: { rank: 3 } } }).cell('skills', 'climb', 'total')).toBeNull();
+    // A fixed row the sheet holds nothing for is not on the sheet, as for its roll's target.
+    expect(built(skills('fixed')).over({ grit: 47 }).cell('skills', 'climb', 'total')).toBeNull();
+  });
+
+  it('reads another worked-out column of its row, whether written before it or after it', () => {
+    const made = built(skills('free', [worked('half', 'double / 4'), worked('double', 'total * 2')]));
+    const values = made.over(freeSheet);
+    expect(values.cell('skills', 'climb', 'double')).toBe(14);
+    expect(values.cell('skills', 'climb', 'half')).toBe(3.5);
+    expect(values.cell('skills', 'swim', 'double')).toBe(18);
+  });
+
+  it('reads what a target reads: a computed field, a part of a resource, a cell of a table with fixed rows and a lookup', () => {
+    const made = built(pkg([
+      group('stats', [number('grit', { min: 1, max: 99 }), computed('grit_tens', 'floor(grit / 10)'), { id: 'strain', label: 'Strain', type: 'resource', max: 10 }]),
+      {
+        id: 'trades', type: 'table', title: 'Trades', rows: 'fixed',
+        columns: [{ id: 'trade', label: 'Trade', type: 'label' }, { id: 'value', label: 'Value', type: 'number' }],
+        fixedRows: [{ id: 'caulk', labels: { trade: 'Caulk' } }],
+      },
+      {
+        id: 'tools', type: 'table', title: 'Tools', rows: 'free',
+        columns: [rank, worked('sum', 'rank + grit_tens + strain.current + trades.caulk.value + lookup(steps, rank)')],
+      },
+    ], { lookups: { steps: [[0, 10, 100]] } }));
+    const data = { grit: 47, strain: { current: 2 }, trades: { caulk: { value: 30 } }, tools: [{ id: 'adze', rank: 3 }] };
+    // 3 + 4 + 2 + 30 + 100.
+    expect(made.over(data).cell('tools', 'adze', 'sum')).toBe(139);
+  });
+
+  it('comes to text where a lookup gives it, and says which of its columns can', () => {
+    const lookups = { grades: [[0, 5, 'Green'], [6, 20, 'Able']] as [number, number, string][] };
+    const made = built(skills('fixed', [worked('grade', 'lookup(grades, total)'), worked('flag', 'total > 5'), worked('again', 'if(rank > 0, grade, 0)')], { lookups }));
+    expect(made.over(fixedSheet).cell('skills', 'climb', 'grade')).toBe('Able');
+    expect(made.over(fixedSheet).cell('skills', 'climb', 'again')).toBe('Able');
+    expect(['grade', 'again', 'total', 'flag', 'rank', 'nothing'].map((column) => made.mayBeText(column, 'skills'))).toEqual([true, true, false, false, false, false]);
+    expect(['grade', 'again', 'total', 'flag', 'rank', 'nothing'].map((column) => made.mayBeNumber(column, 'skills'))).toEqual([false, true, true, false, true, true]);
+    // Outside its table a column's id names nothing of the sheet.
+    expect([made.mayBeText('grade'), made.mayBeNumber('flag'), made.mayBeText('grade', 'grit'), made.mayBeText('grade', 'constructor')]).toEqual([false, true, false, false]);
+  });
+
+  it('is null for a row that is not there, a column that is not worked out and a table that is no table', () => {
+    const fixed = built(skills('fixed')).over(fixedSheet);
+    const free = built(skills('free')).over(freeSheet);
+    for (const [table, row, column] of [
+      ['skills', 'dive', 'total'], ['skills', 'constructor', 'total'], ['skills', '__proto__', 'total'], ['skills', 'length', 'total'],
+      ['skills', 'climb', 'rank'], ['skills', 'climb', 'skill'], ['skills', 'climb', 'nothing'], ['skills', 'climb', 'constructor'], ['skills', 'climb', '__proto__'],
+      ['grit', 'climb', 'total'], ['stats', 'climb', 'total'], ['nothing', 'climb', 'total'], ['constructor', 'climb', 'total'], ['__proto__', 'climb', 'total'],
+    ]) {
+      expect([table, row, column, fixed.cell(table, row, column), free.cell(table, row, column)]).toEqual([table, row, column, null, null]);
+    }
+    // A row the sheet holds under an id the package does not list.
+    expect(built(skills('fixed')).over({ grit: 47, skills: { dive: { rank: 3 } } }).cell('skills', 'dive', 'total')).toBeNull();
+    for (const odd of [7, null, undefined, {}]) {
+      const hostile = odd as unknown as string;
+      expect([fixed.cell(hostile, 'climb', 'total'), fixed.cell('skills', hostile, 'total'), fixed.cell('skills', 'climb', hostile)]).toEqual([null, null, null]);
+    }
+  });
+
+  it('is what the row\'s placeholder stands for and what its target comes to', () => {
+    for (const [rows, data] of [['fixed', fixedSheet], ['free', freeSheet]] as const) {
+      const made = built(skills(rows));
+      expect(made.placeholder('total', data, { table: 'skills', row: 'climb' })).toBe(7);
+      expect(made.value('total', data, { table: 'skills', row: 'climb' })).toBe(7);
+      expect(made.rollTarget('skills', data, 'climb')).toBe(7);
+      expect(made.rollTarget('skills', data, 'swim')).toBe(9);
+      // Outside its row it names nothing.
+      expect([made.placeholder('total', data), made.value('total', data), made.value('skills.climb.total', data)]).toEqual([null, null, null]);
+    }
+  });
+
+  it('is null for a free row with no id of its own, and a row whose id an earlier row has reads as that earlier row', () => {
+    const made = built(skills('free'));
+    const data = { grit: 47, skills: [{ rank: 3 }, { id: 7, rank: 4 }, { id: 'a', rank: 1 }, { id: 'a', rank: 9 }] };
+    const values = made.over(data);
+    expect(['undefined', '7', '', 'null'].map((row) => values.cell('skills', row, 'total'))).toEqual([null, null, null, null]);
+    expect(values.cell('skills', 'a', 'total')).toBe(5);
+    expect([made.rollTarget('skills', data, 'a'), made.rollTarget('skills', data, '7')]).toEqual([5, null]);
+  });
+
+  it('reads nothing a sheet stores under its id, whatever it is', () => {
+    const made = built(skills('free'));
+    for (const stored of [99, 'x', true, null, { value: 1 }, [7]]) {
+      const data = { grit: 47, skills: [{ id: 'climb', rank: 3, total: stored }] };
+      expect([made.over(data).cell('skills', 'climb', 'total'), made.placeholder('total', data, { table: 'skills', row: 'climb' })]).toEqual([7, 7]);
+    }
+    expect(built(skills('fixed')).over({ grit: 47, skills: { climb: { total: 99 } } }).cell('skills', 'climb', 'total')).toBeNull();
+  });
+
+  it('is none of the sheet\'s own values: not in order, and not among what a sheet works out', () => {
+    const made = built(skills('fixed'));
+    expect(made.order).toEqual([]);
+    expect([...made.compute(fixedSheet).keys()]).toEqual([]);
+  });
+
+  it('works each cell out once for each sheet, so 1,000 rows of ten columns that each read the one before cost 10,000 formulas', () => {
+    const chain = Array.from({ length: 10 }, (_, at) => worked(`c${at}`, at === 0 ? 'rank + 1' : `c${at - 1} + 1`));
+    const made = built(pkg([{ id: 'rows', type: 'table', title: 'Rows', rows: 'free', columns: [rank, ...chain] }]));
+    const values = made.over({ rows: Array.from({ length: 1000 }, (_, row) => ({ id: `row-${row}`, rank: row % 11 })) });
+    let sum = 0;
+    let expected = 0;
+    const started = Date.now();
+    // Each cell asked twice, the last column of a row first, which works out each before it.
+    for (let round = 0; round < 2; round++) {
+      for (let row = 0; row < 1000; row++) {
+        for (let at = 9; at >= 0; at--) {
+          sum += Number(values.cell('rows', `row-${row}`, `c${at}`));
+          expected += (row % 11) + at + 1;
+        }
+      }
+    }
+    expect(Date.now() - started).toBeLessThan(timeBudget(250));
+    expect(sum).toBe(expected);
+    expect(values.cellsWorked()).toBe(10_000);
+    expect(made.over({ rows: [] }).cellsWorked()).toBe(0);
+  });
+
+  describe('refuses, with where and why', () => {
+    const gm = (reference: string) => `This reads "${reference}", which is for the GM only, from a part that is not.`;
+    const refused = (definition: SystemPackage, stored = false): [string, string][] => {
+      const result = buildPackageSheet(definition, { stored });
+      if (result.ok) throw new Error('accepted');
+      return result.issues.map((issue) => [issue.path.join('.'), issue.reason]);
+    };
+
+    it('a column that reads itself, and columns that read each other in a circle, as an installed package too', () => {
+      for (const stored of [false, true]) {
+        expect(refused(skills('free', [worked('loop', 'loop + 1')]), stored)).toEqual([[`${COLUMN}.3.formula`, 'This formula reads its own value.']]);
+        expect(refused(skills('free', [worked('a', 'b + rank'), worked('b', 'a + 1')]), stored))
+          .toEqual([[`${COLUMN}.3.formula`, 'These formulas read each other in a circle: a, b.']]);
+      }
+    });
+
+    it('a circle the row\'s target reads, at the columns and never at the roll', () => {
+      const definition = skills('free', [worked('a', 'b'), worked('b', 'a')]);
+      const table = definition.sheet.sections[2];
+      if (table.type !== 'table') throw new Error('no table');
+      table.rowRoll = { dice: '1d20 + {a}', target: 'a + b' };
+      expect(refused(definition)).toEqual([[`${COLUMN}.3.formula`, 'These formulas read each other in a circle: a, b.']]);
+    });
+
+    it('a column of a table that is not for the GM alone reading what is', () => {
+      const secret = group('hidden', [number('secret', { gmOnly: true })]);
+      expect(refused(skills('free', [worked('peek', 'secret + rank')], {}, [secret]))).toEqual([[`${COLUMN}.3.formula`, gm('secret')]]);
+      const definition = skills('free', [worked('peek', 'secret + rank')], {}, [secret]);
+      const table = definition.sheet.sections[2];
+      if (table.type !== 'table') throw new Error('no table');
+      table.gmOnly = true;
+      expect(buildPackageSheet(definition).ok).toBe(true);
+    });
+
+    it('a name that is nothing of the row or the sheet, and another table\'s worked-out column', () => {
+      const other: PackageSection = { id: 'kit', type: 'table', title: 'Kit', rows: 'free', columns: [worked('heft', '1')] };
+      expect(refused(skills('free', [worked('bad', 'heft + skill')], {}, [other]))).toEqual([
+        [`${COLUMN}.3.formula`, '"heft" names no part of the sheet.'],
+        [`${COLUMN}.3.formula`, '"skill" names no part of the sheet.'],
+      ]);
+    });
+
+    it('a cell of a worked-out column named from anywhere, its own table included, as a cell of a text column is', () => {
+      const cell = (reference: string) => `"${reference}" names no number or checkbox cell of a table with fixed rows.`;
+      const definition = skills('fixed', [worked('own', 'skills.swim.total')], {}, [group('more', [computed('outside', 'skills.climb.total + skills.climb.skill')])]);
+      expect(refused(definition)).toEqual([
+        [`${COLUMN}.3.formula`, cell('skills.swim.total')],
+        ['sheet.sections.3.fields.0.formula', cell('skills.climb.total')],
+        ['sheet.sections.3.fields.0.formula', cell('skills.climb.skill')],
+      ]);
+    });
+
+    it('a target of the row that can come to text, or only to true or false, through a column', () => {
+      const lookups = { grades: [[0, 20, 'Able']] as [number, number, string][] };
+      const definition = skills('free', [worked('grade', 'lookup(grades, total)'), worked('flag', 'total > 5')], { lookups });
+      const table = definition.sheet.sections[2];
+      if (table.type !== 'table') throw new Error('no table');
+      table.rowRoll = { dice: '1d20', target: 'grade' };
+      expect(refused(definition)).toEqual([['sheet.sections.2.rowRoll.target', 'This formula can come to text, and a target is a number.']]);
+      table.rowRoll = { dice: '1d20', target: 'flag' };
+      expect(refused(definition)).toEqual([['sheet.sections.2.rowRoll.target', 'This formula can only come to true or false, and a target is a number.']]);
+    });
+
+    it('a column named and, or or not', () => {
+      expect(refused(skills('free', [worked('and', 'rank')]))).toEqual([[`${COLUMN}.3.id`, 'A formula reads and, or and not as words of its own, so no section, field, column, fixed row or lookup can have one as its id.']]);
+    });
+  });
+});
+
+describe('several rolls on a row', () => {
+  /** Grit, and a table of weapons with free rows, whose rows each roll an attack, damage and a parry, the first and last held against a target. */
+  const armoury = (more: Partial<PackageTableSection> = {}): SystemPackage => pkg([
+    group('stats', [number('grit', { min: 1, max: 99 }), number('luck', { gmOnly: true })]),
+    {
+      id: 'weapons', type: 'table', title: 'Weapons', rows: 'free',
+      columns: [
+        { id: 'weapon', label: 'Weapon', type: 'text' },
+        { id: 'skill', label: 'Skill', type: 'number', min: 0, max: 10 },
+        { id: 'total', label: 'Total', type: 'computed', formula: 'skill + floor(grit / 10)' },
+      ],
+      rowRolls: [
+        { dice: '1d20 + {total}', target: 'total', label: 'Attack' },
+        { dice: '{skill}d6', label: 'Damage' },
+        { dice: '1d20', target: 'skill * 2', label: 'Parry' },
+      ],
+      ...more,
+    },
+  ]);
+  const armed = { grit: 47, weapons: [{ id: 'adze', weapon: 'Adze', skill: 3 }, { id: 'maul', weapon: 'Maul', skill: 5 }] };
+  const WEAPONS = 'sheet.sections.2';
+
+  it('gives the target of the roll at a place in the list, the first where no place is named', () => {
+    const made = built(armoury());
+    expect(made.rollTarget('weapons', armed, 'adze')).toBe(7);
+    expect(made.rollTarget('weapons', armed, 'adze', 0)).toBe(7);
+    expect(made.rollTarget('weapons', armed, 'adze', 2)).toBe(6);
+    expect(made.rollTarget('weapons', armed, 'maul', 2)).toBe(10);
+    expect(made.over(armed).rollTarget('weapons', 'maul', 0)).toBe(9);
+    expect(made.over(armed).rollTarget('weapons', 'maul', 2)).toBe(10);
+  });
+
+  it('gives no target for a roll of the list with none, a place past the list, or a place that is no whole number from 0', () => {
+    const values = built(armoury()).over(armed);
+    for (const at of [1, 3, 6, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) expect([at, values.rollTarget('weapons', 'adze', at)]).toEqual([at, null]);
+    expect(values.rollTarget('weapons', 'axe', 0)).toBeNull();
+  });
+
+  it('answers a table with one rowRoll as before at the first place, and with no target at any other', () => {
+    const made = built(game());
+    expect(made.rollTarget('tools', sheet, 'row-1', 0)).toBe(9);
+    expect(made.rollTarget('trades', sheet, 'rig', 0)).toBe(27);
+    expect(made.rollTarget('tools', sheet, 'row-1', 1)).toBeNull();
+    expect(made.rollTarget('grit', sheet, undefined, 0)).toBe(41);
+    expect(made.rollTarget('grit', sheet, undefined, 1)).toBeNull();
+  });
+
+  it('works each target of a row out from its own row, the second roll reading a worked-out column once with the first', () => {
+    const values = built(armoury({ rowRolls: [
+      { dice: '1d20', target: 'total', label: 'Attack' }, { dice: '1d20', target: 'total + 1', label: 'Feint' },
+    ] })).over(armed);
+    expect([values.rollTarget('weapons', 'adze', 0), values.rollTarget('weapons', 'adze', 1)]).toEqual([7, 8]);
+    expect(values.cellsWorked()).toBe(1);
+  });
+
+  it('refuses a target of the list as a rowRoll\'s, at the roll\'s place', () => {
+    const refused = (target: string) => issuesOf(armoury({ rowRolls: [
+      { dice: '1d20', target: 'total', label: 'Attack' }, { dice: '1d20', target, label: 'Parry' },
+    ] })).map((issue) => [issue.path.join('.'), issue.reason]);
+    expect(refused('weapon')).toEqual([[`${WEAPONS}.rowRolls.1.target`, '"weapon" names no part of the sheet.']]);
+    expect(refused('skill + luck')).toEqual([[`${WEAPONS}.rowRolls.1.target`, 'This reads "luck", which is for the GM only, from a part that is not.']]);
+    expect(refused('skill > 2')).toEqual([[`${WEAPONS}.rowRolls.1.target`, 'This formula can only come to true or false, and a target is a number.']]);
+  });
+
+  it('names the rolls of a table: its rowRoll as a list of one, its rowRolls, or none', () => {
+    const base: PackageTableSection = { id: 'tools', type: 'table', title: 'Tools', rows: 'free', columns: [{ id: 'edge', label: 'Edge', type: 'number' }] };
+    const one = { dice: '1d6 + {edge}' };
+    const two = [{ dice: '1d6', label: 'Strike' }, { dice: '2d6', label: 'Parry' }];
+    expect(packageRowRolls(base)).toEqual([]);
+    expect(packageRowRolls({ ...base, rowRoll: one })).toEqual([one]);
+    expect(packageRowRolls({ ...base, rowRolls: two })).toEqual(two);
+  });
+});
+
 describe('what a number field takes', () => {
   it('is its own bounds, or the package limit either side of zero, and whole unless integer is false', () => {
     expect(packageNumberBounds({})).toEqual({ min: -PACKAGE_SHEET_NUMBER_MAX, max: PACKAGE_SHEET_NUMBER_MAX, integer: true });
@@ -1225,9 +1518,99 @@ describe('the placeholders of a roll\'s dice', () => {
     expect(dicePlaceholders('1d6 + { Grit } + {} + {{a}}')).toEqual([' Grit ', '', 'a']);
   });
 
-  it('are each written over with one text', () => {
-    expect(diceWithPlaceholders('1d20 + {grit} - {stamina.current}', '0')).toBe('1d20 + 0 - 0');
-    expect(diceWithPlaceholders('1d100', '0')).toBe('1d100');
+  it('each stand as a number added, a number of dice or the size of a die', () => {
+    const uses = (source: string) => dicePlaceholderUses(source)?.map((each) => each.use);
+    expect(uses('1d20 + {grit}')).toEqual(['number']);
+    expect(uses('{rating}d6kh1')).toEqual(['count']);
+    expect(uses('{rating}D6')).toEqual(['count']);
+    expect(uses('1d{die}')).toEqual(['size']);
+    expect(uses('d{die} + {grit}')).toEqual(['size', 'number']);
+    expect(uses('{n}d{die}')).toEqual(['count', 'size']);
+    expect(uses('{n}d6 + {n}')).toEqual(['count', 'number']);
+    expect(uses('{n}d%')).toEqual(['count']);
+    expect(uses('1d20 - {extra}d6')).toEqual(['count']);
+    expect(uses('1d100')).toEqual([]);
+    expect(dicePlaceholderUses('{n}d{die} + {stamina.current}')).toEqual([
+      { placeholder: 'n', use: 'count' }, { placeholder: 'die', use: 'size' }, { placeholder: 'stamina.current', use: 'number' },
+    ]);
+  });
+
+  it('stand nowhere where anything else touches one, and the text then has no uses', () => {
+    for (const source of [
+      '{a}{b}d6', '2{a}d6', '{a}2d6', '1d6{a}', '4d6kh{a}', '{a}dl1', '1d6 + 1{haul}', '1d6 + {haul}{haul}', 'd{a}d6', 'kd{a}',
+      '{n}d{die}kh1', '1d{die}6', '{a}d', '{a}dd6', '1d20 + {grit}x', 'x{grit}',
+    ]) {
+      expect([source, dicePlaceholderUses(source)]).toEqual([source, null]);
+    }
+  });
+
+  it('stand nowhere where a comparison, a percent sign or anything else but an operator is next to one, past spaces', () => {
+    for (const source of [
+      '6d6>={a}', '6d6<={n}', '6d6={n}', '6d6>{n}', '6d6<{n}', '1d%{n}', '{a}>=6d6', '{n}<=3', '{n}=3', '{n}>1d6', '{n}%',
+      '6d6 >= {a}', '6d6 <= {n}', '6d6 = {n}', '{a} >= 6d6', '6d6>=-{a}', '6d6 >= + {a}', '{a} - <= 3', '5<={n}d6', '5 >= {n}d6',
+      '1d{die}>=3', '1d{die} <= 3', '1d% {n}', '1d20 {n}', '{n} d6', '1d6 + {n} 2',
+    ]) {
+      expect([source, dicePlaceholderUses(source)]).toEqual([source, null]);
+    }
+  });
+
+  // A count of successes writes a comma between its faces and an x before a
+  // face counted twice; a placeholder reached from either across spaces and
+  // a sign would be read into the count.
+  it('stand nowhere where a count\'s comma or x is next to one, past spaces and a sign', () => {
+    for (const source of [
+      '6d6=2,{f}', '6d6=2,-{f}', '6d6=2, + {f}', '6d6={f},2', '6d6=-{f},2', '6d6=6x{n}', '6d6=6x-{n}', '6d6=6X + {n}', '{a}x2', '{a} - x2',
+      '{a} + X2', '{a}d6=6x{n}',
+    ]) {
+      expect([source, dicePlaceholderUses(source)]).toEqual([source, null]);
+    }
+  });
+
+  it('stand as a number of dice before a count, and as a number added beside a whole count', () => {
+    const uses = (source: string) => dicePlaceholderUses(source)?.map((each) => each.use);
+    expect(uses('{n}d6>=5')).toEqual(['count']);
+    expect(uses('{n}d6=2,4,6x2')).toEqual(['count']);
+    expect(uses('1d20 + {n}d6<=2 - {m}')).toEqual(['count', 'number']);
+    expect(uses('6d6=2,4 + {a}')).toEqual(['number']);
+    expect(uses('6d6=6x2 - {a}')).toEqual(['number']);
+    expect(uses('{a} * 6d6=1,2')).toEqual(['number']);
+  });
+
+  it('stand as a number added beside an operator or the text\'s edge, past spaces and signs that lead to no comparison', () => {
+    const uses = (source: string) => dicePlaceholderUses(source)?.map((each) => each.use);
+    expect(uses('1d% + {n}')).toEqual(['number']);
+    expect(uses('{a} * -{b}')).toEqual(['number', 'number']);
+    expect(uses('- {a}')).toEqual(['number']);
+    expect(uses('6d6 - {a} / 2')).toEqual(['number']);
+    expect(uses('  {a}  ')).toEqual(['number']);
+    expect(uses('1d20 + {n}d6')).toEqual(['count']);
+  });
+
+  it('are each written over with the text given for how it stands', () => {
+    const asChecked = (use: DicePlaceholderUse) => (use === 'number' ? '0' : '1');
+    expect(diceWithUses('1d20 + {grit} - {stamina.current}', asChecked)).toBe('1d20 + 0 - 0');
+    expect(diceWithUses('{n}d{die} + {grit}', asChecked)).toBe('1d1 + 0');
+    expect(diceWithUses('1d20 / {n}d6', (use) => (use === 'count' ? '0' : '1'))).toBe('1d20 / 0d6');
+    expect(diceWithUses('1d100', asChecked)).toBe('1d100');
+  });
+
+  it('are read without delay in a text of 200 characters built to make a pattern go back over itself', () => {
+    const texts = [
+      '{a}'.repeat(66), '{a}d'.repeat(50), 'd{a}'.repeat(50), '{'.repeat(200), '}'.repeat(200), '{a'.repeat(100), 'a}'.repeat(100),
+      `{${'a'.repeat(198)}`, `+${' '.repeat(198)}{`, '+ '.repeat(100), '{}'.repeat(100), `${'{n}d{d}+'.repeat(25)}`,
+      '{a} '.repeat(50), '{a}-'.repeat(50), `{a}${'- '.repeat(97)}{a}`, `{a}${' '.repeat(194)}{a}`,
+    ];
+    for (const text of texts) expect(text.length).toBeLessThanOrEqual(200);
+    const started = Date.now();
+    for (let round = 0; round < 200; round++) {
+      for (const text of texts) {
+        dicePlaceholderUses(text);
+        diceWithUses(text, () => '1');
+        diceWithValues(text, () => -3);
+        diceFilled(text, () => 2);
+      }
+    }
+    expect(Date.now() - started).toBeLessThan(timeBudget(500));
   });
 
   it('are each written over with the number given for it', () => {
@@ -1248,6 +1631,13 @@ describe('the placeholders of a roll\'s dice', () => {
     expect(diceWithValues('2 * {low} + 1d6', valueOf)).toBe('2 * -3 + 1d6');
   });
 
+  it('write a number of dice below zero as 0, never as a subtraction, and a die size as it is', () => {
+    expect(diceWithValues('1d20 + {n}d6', () => -2)).toBe('1d20 + 0d6');
+    expect(diceWithValues('1d20 - {n}d6', () => -2)).toBe('1d20 - 0d6');
+    expect(diceWithValues('{n}d6 + {grit}', (name) => (name === 'n' ? 2 : -3))).toBe('2d6 - 3');
+    expect(diceWithValues('1d{die}', () => 0)).toBe('1d0');
+  });
+
   it('roll the same total with a number below zero written either way', () => {
     const valueOf = () => -3;
     for (const source of ['10 + {low}', '10 - {low}', '10 + {low} * 2', '10 - {low} / 2', '7 + {low} / 2', '{low} + 10', '10 * - {low}', '10 * + {low}', '1 - {low} - {low}']) {
@@ -1255,6 +1645,100 @@ describe('the placeholders of a roll\'s dice', () => {
       expect(tidied).not.toContain('{');
       expect(rollDice(tidied).total).toBe(rollDice(source.replace(/\{low\}/g, '-3')).total);
     }
+  });
+});
+
+describe('a roll\'s dice filled from the sheet', () => {
+  const filled = (source: string, numbers: Record<string, number | null>) =>
+    diceFilled(source, (name) => (Object.prototype.hasOwnProperty.call(numbers, name) ? numbers[name] : null));
+
+  it('take a number of dice from the sheet, as 0 where it is 0 or below', () => {
+    expect(filled('{r}d6kh1', { r: 3 })).toBe('3d6kh1');
+    expect(filled('{r}d6kh1', { r: 0 })).toBe('0d6kh1');
+    expect(filled('{r}d6kh1', { r: -2 })).toBe('0d6kh1');
+    expect(rollDice('0d6kh1').total).toBe(0);
+  });
+
+  it('write a number of dice past what the roller takes as it is, for the roller to refuse', () => {
+    expect(filled('{r}d6kh1', { r: 101 })).toBe('101d6kh1');
+    expect(() => rollDice('101d6kh1')).toThrow();
+  });
+
+  it('come to nothing where a placeholder has no number', () => {
+    expect(filled('{r}d6kh1', {})).toBeNull();
+    expect(filled('{r}d6kh1', { r: null })).toBeNull();
+    expect(filled('{n}d{die}', { n: 2 })).toBeNull();
+  });
+
+  it('never take a number of dice away', () => {
+    expect(filled('1d20 + {n}d6', { n: -2 })).toBe('1d20 + 0d6');
+    expect(filled('1d20 - {n}d6', { n: 2 })).toBe('1d20 - 2d6');
+    expect(filled('{n}d6 + {grit}', { n: 2, grit: -3 })).toBe('2d6 - 3');
+  });
+
+  it('take the size of a die from the sheet, and come to nothing where it is below 1', () => {
+    expect(filled('1d{die}', { die: 8 })).toBe('1d8');
+    expect(filled('d{die}', { die: 1 })).toBe('d1');
+    expect(filled('{n}d{die}', { n: 3, die: 10 })).toBe('3d10');
+    expect(filled('1d{die}', { die: 0 })).toBeNull();
+    expect(filled('1d{die}', { die: -4 })).toBeNull();
+    expect(filled('1d{die} + {die}', { die: 0 })).toBeNull();
+    // Past the roller's largest die it is written as it is, for the roller to refuse.
+    expect(filled('1d{die}', { die: 1001 })).toBe('1d1001');
+    expect(() => rollDice('1d1001')).toThrow();
+  });
+
+  it('come to nothing where a placeholder stands where none may', () => {
+    expect(filled('2{r}d6', { r: 3 })).toBeNull();
+    expect(filled('1d6 + {r}{r}', { r: 3 })).toBeNull();
+  });
+});
+
+describe('a roll\'s dice, or its zeroPool, filled from the sheet', () => {
+  const filled = (roll: { dice: string; zeroPool?: string }, numbers: Record<string, number | null>) =>
+    rollFilled(roll, (name) => (Object.prototype.hasOwnProperty.call(numbers, name) ? numbers[name] : null));
+  const pool = { dice: '{r}d6kh1', zeroPool: '2d6kl1' };
+
+  it('roll the zeroPool where the number of dice comes to 0 or below, and the dice otherwise', () => {
+    expect(filled(pool, { r: 0 })).toBe('2d6kl1');
+    expect(filled(pool, { r: -1 })).toBe('2d6kl1');
+    expect(filled(pool, { r: 1 })).toBe('1d6kh1');
+  });
+
+  it('roll the zeroPool only where every number of dice comes to 0 or below', () => {
+    const two = { dice: '{a}d6 + {b}d6', zeroPool: '2d6kl1' };
+    expect(filled(two, { a: 0, b: 0 })).toBe('2d6kl1');
+    expect(filled(two, { a: 0, b: 2 })).toBe('0d6 + 2d6');
+    expect(filled(two, { a: 3, b: -1 })).toBe('3d6 + 0d6');
+  });
+
+  it('fill the zeroPool\'s own placeholders, and come to nothing where one has no number', () => {
+    const added = { dice: '{r}d6kh1', zeroPool: '2d6kl1 + {edge}' };
+    expect(filled(added, { r: 0, edge: -1 })).toBe('2d6kl1 - 1');
+    expect(filled(added, { r: 0 })).toBeNull();
+    // The dice are rolled, so the zeroPool's numbers are not needed.
+    expect(filled(added, { r: 2 })).toBe('2d6kh1');
+  });
+
+  it('come to nothing where a number of dice has no number, or a placeholder of the dice stands where none may', () => {
+    expect(filled(pool, {})).toBeNull();
+    expect(filled(pool, { r: null })).toBeNull();
+    expect(filled({ dice: '2{r}d6', zeroPool: '2d6kl1' }, { r: 0 })).toBeNull();
+  });
+
+  it('fill the dice as they are where the roll has no zeroPool', () => {
+    expect(filled({ dice: '{r}d6kh1' }, { r: 0 })).toBe('0d6kh1');
+    expect(filled({ dice: '1d20 + {grit}' }, { grit: 4 })).toBe('1d20 + 4');
+  });
+
+  it('never roll the zeroPool of dice with no number of dice from the sheet', () => {
+    expect(filled({ dice: '1d20 + {grit}', zeroPool: '2d6kl1' }, { grit: 0 })).toBe('1d20 + 0');
+    expect(filled({ dice: '1d{die}', zeroPool: '2d6kl1' }, { die: 6 })).toBe('1d6');
+  });
+
+  it('give a zeroPool the roller takes', () => {
+    expect(rollDice(filled(pool, { r: 0 }) ?? '').rolls[0]).toMatchObject({ type: 'dice', count: 2, sides: 6 });
+    expect(rollDice(filled(pool, { r: 0 }) ?? '').rolls[0].kept).toHaveLength(1);
   });
 });
 
@@ -1287,5 +1771,266 @@ describe('a resource that starts empty', () => {
     expect(built(sheetWith('empty')).compute({ strain: { current: 4 } }).get('left')).toBe(4);
     expect(built(sheetWith('full')).compute({}).get('left')).toBe(10);
     expect(built(sheetWith(undefined)).compute({}).get('left')).toBe(10);
+  });
+});
+
+describe('a number that goes back after a roll', () => {
+  const reset = (id: string, more: Partial<Extract<PackageField, { type: 'number' }>> = {}): PackageField => number(id, { min: 0, max: 9, afterRoll: 'reset', ...more });
+
+  /**
+   * Two numbers that go back after a roll, Extra (to 0) and Help (to its
+   * default, 1), read by rolls of every kind: directly in the dice, through
+   * a computed field, a target, a zeroPool, a resource's maximum and a
+   * computed column, and a row's second roll that reads neither.
+   */
+  const pooled = (): SystemPackage => pkg([
+    group('stats', [
+      reset('extra'),
+      number('rating', { min: 0, max: 4, roll: { dice: '{rating}d6kh1 + {extra}d6' } }),
+      reset('help', { default: 1 }),
+      computed('pool', 'rating + extra', { roll: { dice: '{pool}d6kh1' } }),
+      number('plain', { roll: { dice: '1d20 + {plain}', target: 'plain + 10' } }),
+      number('aim', { roll: { dice: '1d20', target: 'aim + help' } }),
+      number('last', { roll: { dice: '{last}d6kh1', zeroPool: '2d6kl1 + {help}' } }),
+      number('hold', { roll: { dice: '1d20 + {grip.current}' } }),
+      number('both', { roll: { dice: '{pool}d6 + {help}' } }),
+    ]),
+    { id: 'grip', type: 'resource', title: 'Grip', max: { formula: 'extra + 5' } },
+    {
+      id: 'skills', type: 'table', title: 'Skills', rows: 'fixed',
+      columns: [
+        { id: 'skill', label: 'Skill', type: 'label' },
+        { id: 'rank', label: 'Rank', type: 'number', min: 0, max: 4 },
+        { id: 'total', label: 'Total', type: 'computed', formula: 'rank + extra' },
+        { id: 'twice', label: 'Twice', type: 'computed', formula: 'total * 2' },
+      ],
+      fixedRows: [{ id: 'climb', labels: { skill: 'Climb' } }],
+      rowRolls: [{ dice: '{twice}d6kh1', label: 'Pool' }, { dice: '1d20 + {rank}', label: 'Plain' }, { dice: '1d20', target: 'rank + help', label: 'Aimed' }],
+    },
+  ]);
+
+  const fields = (sheet: PackageSheet, part: string, at?: number): string[] => sheet.resets(part, at).map((each) => each.field);
+
+  it('names a field the roll\'s dice read directly, with the value it goes back to: its default, or 0', () => {
+    const sheet = built(pooled());
+    expect(sheet.resets('rating')).toEqual([{ field: 'extra', value: 0 }]);
+    expect(sheet.resets('last')).toEqual([{ field: 'help', value: 1 }]);
+  });
+
+  it('names a field read through a computed field, a resource\'s maximum and a computed column that reads another', () => {
+    const sheet = built(pooled());
+    expect(fields(sheet, 'pool')).toEqual(['extra']);
+    expect(fields(sheet, 'hold')).toEqual(['extra']);
+    expect(fields(sheet, 'skills', 0)).toEqual(['extra']);
+  });
+
+  it('names a field read by a target, and by a zeroPool', () => {
+    const sheet = built(pooled());
+    expect(fields(sheet, 'aim')).toEqual(['help']);
+    expect(fields(sheet, 'last')).toEqual(['help']);
+    expect(fields(sheet, 'skills', 2)).toEqual(['help']);
+  });
+
+  it('names each field once, in the order the package lists them, however the roll reads them', () => {
+    expect(fields(built(pooled()), 'both')).toEqual(['extra', 'help']);
+  });
+
+  it('names none for a roll that reads none, and only the rolls of a row that read one', () => {
+    const sheet = built(pooled());
+    expect(sheet.resets('plain')).toEqual([]);
+    expect(fields(sheet, 'skills', 1)).toEqual([]);
+    expect(fields(sheet, 'skills')).toEqual(['extra']);
+  });
+
+  it('reads a column of the row before a field of the same id, as the roll does', () => {
+    const shadowed = pkg([
+      group('stats', [reset('extra')]),
+      {
+        id: 'odd', type: 'table', title: 'Odd', rows: 'free',
+        columns: [{ id: 'extra', label: 'Extra', type: 'number' }, { id: 'more', label: 'More', type: 'computed', formula: 'extra + 1' }],
+        rowRolls: [{ dice: '{extra}d6', label: 'Column' }, { dice: '{more}d6', label: 'Worked' }],
+      },
+    ]);
+    const sheet = built(shadowed);
+    expect([fields(sheet, 'odd', 0), fields(sheet, 'odd', 1)]).toEqual([[], []]);
+    // The roll reads the row's column, as the reset does.
+    expect(sheet.over({ extra: 4, odd: [{ id: 'a', extra: 2 }] }).placeholder('extra', { table: 'odd', row: 'a' })).toBe(2);
+  });
+
+  it('takes the first part of an id, as a formula does: a second field of the id that goes back is none', () => {
+    const sheet = built(pkg([group('stats', [number('extra', { roll: { dice: '1d20 + {extra}' } }), reset('extra')])]));
+    expect(sheet.resets('extra')).toEqual([]);
+  });
+
+  it('names none for a part or a place that has no roll, and for what is no part or place', () => {
+    const sheet = built(pooled());
+    for (const [part, at] of [['extra', 0], ['help', 0], ['skills', 3], ['skills', -1], ['skills', 0.5], ['nothing', 0], ['constructor', 0], ['__proto__', 0]] as const) {
+      expect(sheet.resets(part, at)).toEqual([]);
+    }
+  });
+
+  it('names none in a package with no number that goes back', () => {
+    const sheet = built(pkg([group('stats', [number('rating', { roll: { dice: '{rating}d6kh1' } })])]));
+    expect(sheet.resets('rating')).toEqual([]);
+  });
+
+  it('answers the same list each time it is asked', () => {
+    const sheet = built(pooled());
+    expect(sheet.resets('both')).toBe(sheet.resets('both'));
+    expect(Object.isFrozen(sheet.resets('both'))).toBe(true);
+  });
+
+  /**
+   * Boxes of numbers that go back after a roll left empty, as on a sheet
+   * made before the package gave it them: Extra, with no default, and Help,
+   * with a default of 2, beside Rating, an ordinary number with a default.
+   */
+  const emptyBoxes = (initiative: 'field' | 'roll' = 'roll'): SystemPackage => pkg([
+    group('stats', [
+      reset('extra'),
+      reset('help', { default: 2 }),
+      number('rating', { min: 0, max: 4, default: 3 }),
+      computed('pool', 'rating + extra + help', { roll: { dice: '{pool}d6kh1' } }),
+      number('heave', { roll: { dice: '{extra}d6kh1', zeroPool: '2d6kl1 + {help}', target: 'help + extra + 10' } }),
+    ]),
+    {
+      id: 'skills', type: 'table', title: 'Skills', rows: 'fixed',
+      columns: [
+        { id: 'skill', label: 'Skill', type: 'label' },
+        { id: 'rank', label: 'Rank', type: 'number', min: 0, max: 4 },
+        { id: 'total', label: 'Total', type: 'computed', formula: 'rank + extra + help' },
+      ],
+      fixedRows: [{ id: 'climb', labels: { skill: 'Climb' } }],
+      rowRoll: { dice: '{total}d6kh1 + {help}' },
+    },
+  ], { table: { initiative: initiative === 'field' ? { kind: 'field', field: 'help' } : { kind: 'roll', expression: '1d20 + {extra} + {help}' } } });
+
+  it('reads an empty box as its starting value, its default or 0, absent or null alike', () => {
+    for (const data of [{}, { extra: null, help: null }]) {
+      const values = built(emptyBoxes()).over(data);
+      expect([values.value('extra'), values.value('help')]).toEqual([0, 2]);
+      expect([values.placeholder('extra'), values.placeholder('help')]).toEqual([0, 2]);
+    }
+  });
+
+  it('reads a number a box holds as it is, and a value that is no number as none', () => {
+    const values = built(emptyBoxes()).over({ extra: 3, help: 0 });
+    expect([values.value('extra'), values.value('help')]).toEqual([3, 0]);
+    expect(built(emptyBoxes()).over({ extra: 'two', help: 12 }).value('extra')).toBeNull();
+    expect(built(emptyBoxes()).over({ extra: 'two', help: 12 }).value('help')).toBeNull();
+  });
+
+  it('leaves an empty box of an ordinary number empty, whatever its default', () => {
+    const values = built(emptyBoxes()).over({});
+    expect(values.value('rating')).toBeNull();
+    expect(values.computed.get('pool')).toBeNull();
+  });
+
+  it('reads the starting value through a computed field and a computed column', () => {
+    const values = built(emptyBoxes()).over({ rating: 1, skills: { climb: { rank: 1 } } });
+    expect(values.computed.get('pool')).toBe(3);
+    expect(values.cell('skills', 'climb', 'total')).toBe(3);
+  });
+
+  it('fills a roll\'s dice, its zeroPool and its target with the starting value', () => {
+    const values = built(emptyBoxes()).over({ rating: 1, skills: { climb: { rank: 1 } } });
+    expect(diceFilled('{pool}d6kh1', (name) => values.placeholder(name))).toBe('3d6kh1');
+    expect(diceFilled('{total}d6kh1 + {help}', (name) => values.placeholder(name, { table: 'skills', row: 'climb' }))).toBe('3d6kh1 + 2');
+    expect(rollFilled({ dice: '{extra}d6kh1', zeroPool: '2d6kl1 + {help}' }, (name) => values.placeholder(name))).toBe('2d6kl1 + 2');
+    expect(values.rollTarget('heave')).toBe(12);
+  });
+
+  it('gives initiative the starting value, as a roll and as a field', () => {
+    const rolled = emptyBoxes('roll');
+    expect(packageInitiative(rolled, built(rolled))({})).toEqual({ kind: 'roll', expression: '1d20 + 0 + 2', label: '1d20 + 0 + 2' });
+    const fixed = emptyBoxes('field');
+    expect(packageInitiative(fixed, built(fixed))({})).toEqual({ kind: 'fixed', value: 2, label: 'help 2' });
+  });
+
+  // Measured at about 30 ms; the bound leaves room for a loaded machine.
+  const READ_MS = 500;
+
+  it(`finds them for the most a package can hold within ${READ_MS} ms: 500 numbers that go back, a chain of 500 computed fields reading them, a roll on each`, () => {
+    const NUMBERS = 500;
+    const READS = 47;
+    const numbers = Array.from({ length: NUMBERS }, (_, index) => reset(`n${index}`));
+    const reads = (index: number): string => Array.from({ length: READS }, (_, at) => `n${(index * READS + at) % NUMBERS}`).join(' + ');
+    const worked = Array.from({ length: NUMBERS - 1 }, (_, index) => computed(
+      `c${index}`,
+      `${index > 0 ? `c${index - 1}` : 'n0'} + ${reads(index)}`,
+      { roll: { dice: `{c${index}}d6kh1`, target: reads(index + 1) } },
+    ));
+    const definition = pkg([group('numbers', numbers), group('worked', worked)]);
+    expect(NUMBERS + worked.length + 1).toBe(1000);
+    // A computed field's formula: the field before it and 47 numbers, with a plus between each.
+    expect(2 * READS + 1).toBeLessThanOrEqual(FORMULA_LIMITS.tokens);
+    built(definition);
+    const started = Date.now();
+    const sheet = built(definition);
+    const last = sheet.resets(`c${NUMBERS - 2}`);
+    expect(Date.now() - started).toBeLessThan(timeBudget(READ_MS));
+    expect(last).toHaveLength(NUMBERS);
+    expect(last.map((each) => each.field)).toEqual(numbers.map((field) => field.id));
+    expect(sheet.resets('c0').length).toBe(READS * 2);
+  });
+});
+
+describe('a checkbox nobody has ticked or unticked', () => {
+  const trained: PackageColumn = { id: 'trained', label: 'Trained', type: 'boolean' };
+  const skills = (rows: 'fixed' | 'free'): SystemPackage => {
+    const stats = group('stats', [
+      number('grit', { min: 1, max: 99 }),
+      { id: 'veteran', label: 'Veteran', type: 'boolean' },
+      computed('reach', 'if(veteran, grit, 1)', { roll: { dice: '1d20 + {reach}', target: 'if(veteran, grit, 2)' } }),
+    ]);
+    const table: PackageTableSection = {
+      id: 'skills', type: 'table', title: 'Skills', rows,
+      columns: [
+        rows === 'fixed' ? { id: 'skill', label: 'Skill', type: 'label' } : { id: 'skill', label: 'Skill', type: 'text' },
+        { id: 'bonus', label: 'Bonus', type: 'number' },
+        trained,
+        { id: 'total', label: 'Total', type: 'computed', formula: 'if(trained, bonus + 2, bonus)' },
+      ],
+      ...(rows === 'fixed' ? { fixedRows: [{ id: 'climb', labels: { skill: 'Climb' } }] } : {}),
+      rowRoll: { dice: '1d20 + {total}' },
+    };
+    // Only a table with fixed rows has cells a formula outside it may name.
+    return pkg(rows === 'fixed' ? [stats, table, group('more', [computed('climb_trained', 'if(skills.climb.trained, 1, 0)')])] : [stats, table]);
+  };
+
+  it('reads as unticked in a worked-out column, in a table with fixed rows and in one with free rows', () => {
+    expect(built(skills('fixed')).over({ grit: 47, skills: { climb: { bonus: 5 } } }).cell('skills', 'climb', 'total')).toBe(5);
+    expect(built(skills('free')).over({ grit: 47, skills: [{ id: 'climb', bonus: 5 }] }).cell('skills', 'climb', 'total')).toBe(5);
+    expect(built(skills('free')).over({ grit: 47, skills: [{ id: 'climb', bonus: 5, trained: null }] }).cell('skills', 'climb', 'total')).toBe(5);
+  });
+
+  it('reads as it is stored once it is ticked or unticked', () => {
+    const made = built(skills('free'));
+    expect(made.over({ skills: [{ id: 'climb', bonus: 5, trained: true }] }).cell('skills', 'climb', 'total')).toBe(7);
+    expect(made.over({ skills: [{ id: 'climb', bonus: 5, trained: false }] }).cell('skills', 'climb', 'total')).toBe(5);
+  });
+
+  it('reads as unticked as a field, in a computed field, a roll\'s target and a value read by its reference', () => {
+    const made = built(skills('free'));
+    expect(made.compute({ grit: 47 }).get('reach')).toBe(1);
+    expect(made.rollTarget('reach', { grit: 47 })).toBe(2);
+    expect(made.value('veteran', { grit: 47 })).toBe(false);
+    expect(made.value('veteran', { grit: 47, veteran: null })).toBe(false);
+  });
+
+  it('reads as unticked in a cell a formula names, even for a fixed row the sheet holds nothing for', () => {
+    const made = built(skills('fixed'));
+    expect(made.compute({ grit: 47 }).get('climb_trained')).toBe(0);
+    expect(made.compute({ grit: 47, skills: { climb: { trained: true } } }).get('climb_trained')).toBe(1);
+  });
+
+  it('has no answer where something other than true or false is stored', () => {
+    const made = built(skills('free'));
+    expect(made.compute({ grit: 47, veteran: 1 }).get('reach')).toBeNull();
+    expect(made.over({ skills: [{ id: 'climb', bonus: 5, trained: 'yes' }] }).cell('skills', 'climb', 'total')).toBeNull();
+  });
+
+  it('leaves a number that is not written with no answer', () => {
+    expect(built(skills('free')).over({ skills: [{ id: 'climb', trained: true }] }).cell('skills', 'climb', 'total')).toBeNull();
   });
 });

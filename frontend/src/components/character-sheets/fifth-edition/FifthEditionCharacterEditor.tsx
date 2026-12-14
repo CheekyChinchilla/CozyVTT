@@ -1926,7 +1926,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div>
           <label htmlFor="initiative-other-bonus" className="block text-sm font-semibold text-ink-secondary mb-1">
-            Initiative — other bonus
+            Initiative - other bonus
           </label>
           <NumberField
             id="initiative-other-bonus"
@@ -2054,7 +2054,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 placeholder="d10"
                 aria-label={`Hit die of row ${index + 1}`}
                 maxLength={FIFTH_EDITION_HIT_DIE_MAX}
-                title="One hit die — d10 for a fighter. Something like 2d6 works too if your game uses it."
+                title="One hit die - d10 for a fighter. Something like 2d6 works too if your game uses it."
                 className="min-w-0 px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
               />
               {/* Shown no higher than the pool holds, and brought down on save,
@@ -2102,8 +2102,8 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
           )}
         </div>
         <p className="mt-2 text-xs text-ink-muted">
-          One row per class. <strong>Die</strong> is a single hit die — a fighter's is
-          d10 — and <strong>Max</strong> is how many of them you have at your level.{' '}
+          One row per class. <strong>Die</strong> is a single hit die - a fighter's is
+          d10 - and <strong>Max</strong> is how many of them you have at your level.{' '}
           <strong>Left</strong> counts down as you spend them on a short rest.
         </p>
       </div>
@@ -2567,7 +2567,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             type="text"
             value={formData.spellcasting?.class || ''}
             onChange={(e) => updateField('spellcasting.class', e.target.value)}
-            placeholder="e.g., Wizard — leave blank if you don't cast"
+            placeholder="e.g., Wizard - leave blank if you don't cast"
             aria-label="Spellcasting Class"
             maxLength={SHEET_SHORT_TEXT_MAX}
             className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
@@ -2641,7 +2641,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
       </div>
       <p className="text-xs text-ink-secondary">
         Both are worked out from your proficiency bonus and spellcasting ability. Use
-        &quot;Other bonus&quot; for anything else that changes them — a Wand of the War
+        &quot;Other bonus&quot; for anything else that changes them - a Wand of the War
         Mage, a Robe of the Archmagi. They are separate because some items raise only one.
       </p>
 
@@ -3091,7 +3091,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
           </div>
           <ListLimitNote full={listIsFull(featureRows)} />
           <p className="text-xs text-ink-secondary mb-3">
-            Class features, racial traits and feats. A description is optional — leave it blank
+            Class features, racial traits and feats. A description is optional - leave it blank
             for anything that is just a name.
           </p>
           {featureRows.length === 0 ? (

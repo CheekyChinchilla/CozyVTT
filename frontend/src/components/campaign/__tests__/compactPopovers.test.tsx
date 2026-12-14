@@ -141,7 +141,9 @@ describe('the popovers off the compact layout', () => {
     for (const row of rows) {
       expect(row.className).toBe('w-full flex items-center gap-2 px-3 py-1.5 text-sm text-stone-gray hover:bg-moss-green/10 transition-colors text-left');
     }
-    expect(screen.queryByRole('dialog')).toBeNull();
+    // The popover, which is a dialog too, with no sheet's heading.
+    expect(screen.getByRole('dialog', { name: 'Roll for Goblin' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Roll for Goblin' })).toBeNull();
   });
 });
 
@@ -160,7 +162,8 @@ describe("the pickers' custom roll on the compact layout", () => {
 
   it("keeps the popover's custom roll as it was", () => {
     render(<NpcRollPicker token={goblin} gameSystem="FIFTH_EDITION" onRoll={() => undefined} onClose={() => undefined} anchorX={0} anchorY={0} />);
-    expect(screen.getByPlaceholderText('e.g. 2d6+3').className).toBe('input-cozy flex-1 text-xs py-1');
+    // ligatures-none draws the expression as typed (diceNotationAsTyped.test.tsx).
+    expect(screen.getByPlaceholderText('e.g. 2d6+3').className).toBe('input-cozy ligatures-none flex-1 text-xs py-1');
     expect(screen.getByPlaceholderText('Label (optional, e.g. Fireball Damage)').className).toBe('input-cozy w-full text-xs py-1');
     expect(screen.getByTitle('Roll').className).toBe('flex items-center gap-1 px-2 py-1 text-xs rounded-cozy bg-moss-green/10 text-brand-ink border border-moss-green/30 hover:bg-moss-green/15 transition-colors');
   });

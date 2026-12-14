@@ -58,8 +58,8 @@ describe('the characteristics and skills of a Horror d100 sheet, from the keyboa
     await user.keyboard(' ');
 
     expect(onRoll.mock.calls).toEqual([
-      ['1d100', 'Luck (POW×5) — target: 50%'],
-      ['1d100', 'Spot — target: 25%'],
+      ['1d100', 'Luck (POW×5) - target: 50%'],
+      ['1d100', 'Spot - target: 25%'],
     ]);
     expect(fireEvent.keyDown(spot, { key: ' ' })).toBe(false);
   });
@@ -104,9 +104,9 @@ describe('a Horror d100 weapon, from the keyboard', () => {
     await user.click(damage);
 
     expect(onRoll.mock.calls).toEqual([
-      ['1d100', 'Fist (Brawl) — target: 55%'],
+      ['1d100', 'Fist (Brawl) - target: 55%'],
       ['1D3+1D4', 'Fist Damage'],
-      ['1d100', 'Fist (Brawl) — target: 55%'],
+      ['1d100', 'Fist (Brawl) - target: 55%'],
       ['1D3+1D4', 'Fist Damage'],
     ]);
   });

@@ -26,6 +26,8 @@ import StatBlockViewer from '../StatBlockViewer';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, examplePackage, exampleRow } from '@/test/examplePackage';
 import type { NpcStatBlock } from '@/types';
+import type { SystemPackage } from '@/utils/rules/packageDefinition';
+import { buildNpcRolls } from '@/utils/npcRolls';
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'gm', platformRole: 'USER' }, authenticated: true }) }));
 
@@ -120,9 +122,9 @@ describe("a package creature's stat block", () => {
     const onRoll = vi.fn();
     render(<StatBlockViewer statBlock={crab(FILLED)} tokenName="Dock Crab" gameSystem={EXAMPLE_ID} onRoll={onRoll} />);
     fireEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
-    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit — target: 60');
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit - target: 60');
     fireEvent.click(screen.getByRole('button', { name: 'Roll Climb' }));
-    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Climb — target: 70');
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Climb - target: 70');
   });
 
   it('has no roll buttons where the host has no table', () => {
@@ -234,5 +236,76 @@ describe('a stat block labelled with another system', () => {
     const { container: unlabelled } = render(<StatBlockViewer statBlock={{ ...fifth, gameSystem: undefined }} tokenName="Reed Lurker" gameSystem="HORROR_D100" />);
     const { container: horror } = render(<StatBlockViewer statBlock={{ ...fifth, gameSystem: 'HORROR_D100' }} tokenName="Reed Lurker" gameSystem="HORROR_D100" />);
     expect(unlabelled.innerHTML).toBe(horror.innerHTML);
+  });
+});
+
+describe('a creature\'s table with a worked-out column', () => {
+  /** The example with a Best worked out in each row of its creatures' Knacks, which the row's roll adds. */
+  function holdWorked(): void {
+    const definition: SystemPackage = examplePackage();
+    const knacks = definition.creatures?.sections.find((each) => each.id === 'knacks');
+    if (knacks?.type !== 'table') throw new Error('No knacks');
+    knacks.columns.push({ id: 'best', label: 'Best', type: 'computed', formula: 'value + floor(grit / 10)' });
+    knacks.rowRoll = { dice: '1d20 + {best}' };
+    holdListedSystems([exampleRow()]);
+    expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
+  }
+
+  it('shows each row\'s value, a dash where the row gives none, and rolls the row with it', () => {
+    holdWorked();
+    const onRoll = vi.fn();
+    const values = { ...FILLED, knacks: [{ id: 'a', knack_name: 'Climb', value: 70 }, { id: 'b', knack_name: 'Swim' }] };
+    render(<StatBlockViewer statBlock={crab(values)} tokenName="Dock Crab" gameSystem={EXAMPLE_ID} onRoll={onRoll} />);
+    const knacks = screen.getByRole('region', { name: 'Knacks' });
+    const best = [...knacks.querySelectorAll('tbody tr')].map((row) => row.children[2]?.textContent);
+    expect(best).toEqual(['76', '—']);
+    fireEvent.click(screen.getByRole('button', { name: 'Roll Climb' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d20 + 76', 'Climb');
+    expect(screen.queryByRole('button', { name: 'Roll Swim' })).toBeNull();
+  });
+
+  it('lists the row\'s roll with it in the creature\'s roll list', () => {
+    holdWorked();
+    const rolls = buildNpcRolls(crab(FILLED), EXAMPLE_ID);
+    expect(rolls.groups?.find((group) => group.title === 'Knacks')?.rolls.map((roll) => [roll.label, roll.expression])).toEqual([['Climb (1d20 + 76)', '1d20 + 76']]);
+  });
+});
+
+describe('a creature\'s table with several rolls on a row', () => {
+  /** The example with an attack and a count of successes on each row of its creatures' Knacks. */
+  function holdRolls(): void {
+    const definition: SystemPackage = examplePackage();
+    const knacks = definition.creatures?.sections.find((each) => each.id === 'knacks');
+    if (knacks?.type !== 'table') throw new Error('No knacks');
+    delete knacks.rowRoll;
+    knacks.rowRolls = [{ dice: '1d100', target: 'value', label: 'Use' }, { dice: '{grit}d6>=5', label: 'Count' }, { dice: '1d20 + {spare}', label: 'Spare' }];
+    knacks.columns.push({ id: 'spare', label: 'Spare', type: 'number' });
+    holdListedSystems([exampleRow()]);
+    expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
+  }
+
+  it('shows a button for each roll a row can make, showing its label, each rolling with the row\'s name', () => {
+    holdRolls();
+    const onRoll = vi.fn();
+    const values = { grit: 6, knacks: [{ id: 'a', knack_name: 'Climb', value: 70 }, { id: 'b', knack_name: 'Swim', value: 40, spare: 2 }] };
+    render(<StatBlockViewer statBlock={crab(values)} tokenName="Dock Crab" gameSystem={EXAMPLE_ID} onRoll={onRoll} />);
+    const knacks = screen.getByRole('region', { name: 'Knacks' });
+    const buttons = [...knacks.querySelectorAll('button')];
+    expect(buttons.map((button) => [button.getAttribute('aria-label'), button.textContent])).toEqual([
+      ['Roll Use: Climb', 'Use'], ['Roll Count: Climb', 'Count'], ['Roll Use: Swim', 'Use'], ['Roll Count: Swim', 'Count'], ['Roll Spare: Swim', 'Spare'],
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Roll Count: Swim' }));
+    expect(onRoll).toHaveBeenLastCalledWith('6d6>=5', 'Count: Swim');
+    fireEvent.click(screen.getByRole('button', { name: 'Roll Use: Climb' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Use: Climb - target: 70');
+  });
+
+  it('lists each roll of each row in the creature\'s roll list, named by the roll and the row', () => {
+    holdRolls();
+    const rolls = buildNpcRolls(crab({ grit: 6, knacks: [{ id: 'a', knack_name: 'Climb', value: 70 }] }), EXAMPLE_ID);
+    expect(rolls.groups?.find((group) => group.title === 'Knacks')?.rolls.map((roll) => [roll.label, roll.expression, roll.purpose])).toEqual([
+      ['Use: Climb (1d100, target: 70)', '1d100', 'Use: Climb - target: 70'],
+      ['Count: Climb (6d6>=5)', '6d6>=5', 'Count: Climb'],
+    ]);
   });
 });

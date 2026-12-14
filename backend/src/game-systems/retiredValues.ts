@@ -38,7 +38,9 @@
 
 import type { z } from 'zod';
 import type { PackageColumn, PackageField, PackageSection, PackageTableSection, SystemPackage } from '../utils/rules/packageDefinition';
-import { buildPackageSheet, packageNumberFits, packageResourcePartBounds, packageResourceStores, type PackageSheet } from '../utils/rules/packageSheet';
+import {
+  buildPackageSheet, packageColumnStored, packageNumberFits, packageResourcePartBounds, packageResourceStores, type PackageSheet,
+} from '../utils/rules/packageSheet';
 import {
   PACKAGE_RETIRED_KEY, packageRetiredEntry, packageRetiredValues,
   type PackageRetiredColumn, type PackageRetiredName, type PackageRetiredValue,
@@ -104,8 +106,20 @@ export function partsById(definition: SystemPackage): Map<string, SheetPart> {
   return parts;
 }
 
-/** The columns of a table whose cells a sheet stores, by id: every column but a label. */
+/** The columns of a table whose cells a sheet stores, by id: every column but a label and a computed one (packageColumnStored). */
 function storedColumns(table: PackageTableSection): Map<string, PackageColumn> {
+  const columns = new Map<string, PackageColumn>();
+  for (const column of table.columns) if (packageColumnStored(column) && !columns.has(column.id)) columns.set(column.id, column);
+  return columns;
+}
+
+/**
+ * The columns of a table that give a cell a value, by id: every column but a
+ * label, a computed one included. A cell under a computed column is a value
+ * worked out, which no column of another type takes as its own, as a computed
+ * field's value is (typeKeepsValues).
+ */
+function valueColumns(table: PackageTableSection): Map<string, PackageColumn> {
   const columns = new Map<string, PackageColumn>();
   for (const column of table.columns) if (column.type !== 'label' && !columns.has(column.id)) columns.set(column.id, column);
   return columns;
@@ -192,10 +206,10 @@ function splitRows(value: unknown, most: number, cellFits: (key: string, cell: u
   return changed ? { kept, retired } : KEPT(value);
 }
 
-/** Whether a cell stays in a column of `after`: stored there, of the type it was, and a value the column takes. */
+/** Whether a cell stays in a column of `after`: stored there, of the type it was (never one worked out), and a value the column takes. */
 function cellStays(after: PackageTableSection, before: PackageTableSection | null): (key: string, cell: unknown) => boolean {
   const columns = storedColumns(after);
-  const was = before === null ? null : storedColumns(before);
+  const was = before === null ? null : valueColumns(before);
   return (key, cell) => {
     const column = columns.get(key);
     if (column === undefined) return false;
@@ -306,6 +320,7 @@ function retiredValue(id: string, value: unknown, part: SheetPart | undefined, g
   const rows: unknown[] = Array.isArray(value) ? value : isObject(value) ? Object.values(value) : [];
   const cellsOf = (key: string): unknown[] => rows.flatMap((row) => (isObject(row) && holds(row, key) ? [row[key]] : []));
   const columns = part.columns
+    // A computed column is named too, so its cell never comes back to a column of another type (valueBack).
     .filter((column) => column.type !== 'label' && cellKeys.has(column.id))
     .map((column): PackageRetiredColumn => {
       const base: PackageRetiredColumn = { id: column.id, label: column.label, type: column.type };
@@ -425,7 +440,7 @@ function valueBack(kept: PackageRetiredValue, current: unknown, part: SheetPart 
       return rowsBack(kept.value, current, (row) => splitRows([row], 1, cellFits, ['text']).retired === undefined, cellFits);
     }
     case 'table': {
-      // A cell comes back to a column of the type it was stored under.
+      // A cell comes back to a column of the type it was stored under; one recorded under a computed column, to none.
       const recorded = new Map((kept.columns ?? []).map((column) => [column.id, column.type]));
       const columns = storedColumns(part);
       const cellFits = (key: string, cell: unknown): boolean => {

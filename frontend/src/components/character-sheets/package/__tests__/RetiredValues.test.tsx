@@ -108,6 +108,21 @@ describe('the panel', () => {
     expect(lines('Cargo')).toEqual(['Tar, ticked']);
   });
 
+  it('writes a cell kept from a worked-out column, as a character file brings one, by the column\'s label', () => {
+    const sheet = {
+      ...SHEET,
+      retired: {
+        tools: {
+          label: 'Tools', value: [{ id: 'a', edge: 5 }], version: '2.0.0', retiredAt: AT, type: 'table',
+          columns: [{ id: 'edge', label: 'Edge', type: 'computed' }],
+        },
+      },
+    };
+    render(<RetiredValues sheet={sheet} definition={definitionOf(entry())} />);
+    const term = within(panel()).getAllByRole('term').find((each) => each.textContent?.startsWith('Tools'));
+    expect([...(term?.parentElement?.querySelectorAll('li') ?? [])].map((item) => item.textContent)).toEqual(['Adze: Edge: 5']);
+  });
+
   it('marks a value only the GM read for the GM, and leaves out an entry it cannot read', () => {
     render(<RetiredValues sheet={SHEET} definition={definitionOf(entry())} readerIsGm />);
     const term = within(panel()).getAllByRole('term').find((each) => each.textContent?.startsWith("GM's notes"));

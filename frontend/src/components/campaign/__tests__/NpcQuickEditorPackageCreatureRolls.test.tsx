@@ -80,12 +80,12 @@ afterEach(() => {
 it("rolls a package creature's roll from its stat block under the token's name, with the target in the roll's name", async () => {
   open(crab());
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll Grit' })); });
-  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Grit — target: 60', characterName: 'Dock Crab' }]);
+  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Grit - target: 60', characterName: 'Dock Crab' }]);
 });
 
 it('names an obscured creature as the table sees it, and rolls to the GM alone on a map being prepared', async () => {
   h.preparing = true;
   open(crab({ obscured: true }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll Knack' })); });
-  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Knack — target: 45', characterName: 'Unknown creature', secret: true }]);
+  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Knack - target: 45', characterName: 'Unknown creature', secret: true }]);
 });

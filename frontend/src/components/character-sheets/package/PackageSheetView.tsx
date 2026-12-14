@@ -13,7 +13,15 @@
  *   it was given.
  * - A roll button rolls the package's dice with each placeholder filled
  *   from the sheet, through the sheet's rolls (useSheetRolls), so the
- *   window's Roll mode applies where the package allows advantage.
+ *   window's Roll mode applies where the package allows advantage, but for
+ *   a roll that takes its number of dice or its die's size from the sheet.
+ * - A roll that reads a number that goes back after a roll
+ *   (`"afterRoll": "reset"`) sets it back once the table has made the roll,
+ *   where the host says the reader may save the character (`afterRoll`):
+ *   the character is saved with each such number back at its starting
+ *   value (resetAfterRoll), the host is told how that went, and a screen
+ *   reader hears "Extra dice set back to 0". A roll refused, or never sent,
+ *   sets nothing back.
  * - The values an update of the package gave no place, which the sheet
  *   keeps in its record, are listed under the sections as "Values no
  *   longer on the sheet" (RetiredValues) where the host says the reader is
@@ -22,7 +30,7 @@
  *   button's name; none of it is markup, a class, a style or a link.
  */
 
-import React, { useId, useMemo } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { Edit, User } from 'lucide-react';
 import type { Character } from '@/types';
 import type { PackageSystemEntry } from '@/game-systems/entry';
@@ -32,6 +40,7 @@ import type { RollMode } from '@/utils/rollModes';
 import Button from '@/components/ui/Button';
 import { useSheetRolls, type SheetRollHandler } from '../useSheetRolls';
 import { isSheetObject, ownKeys, partsShown, sectionsDrawn, type SheetReading } from './sheetValues';
+import type { PackageSheetRoll } from './rolls';
 import { Anchored, SECTION_LINKS_FROM, SectionLinks, anchorId } from './SectionLinks';
 import { GroupSection } from './sections/GroupSection';
 import { TableSection } from './sections/TableSection';
@@ -39,6 +48,7 @@ import { ListSection } from './sections/ListSection';
 import { LongTextSection } from './sections/LongTextSection';
 import { ResourceSection } from './sections/ResourceSection';
 import { RetiredNotice, RetiredValues, type DiscardRetired } from './RetiredValues';
+import { resetAfterRoll, type ResetOutcome } from './resetAfterRoll';
 
 interface PackageSheetViewProps {
   character: Character;
@@ -65,6 +75,12 @@ interface PackageSheetViewProps {
   showRetiredValues?: boolean;
   /** Discards a value no longer on the sheet; absent for a reader who may not. */
   onDiscardRetired?: DiscardRetired;
+  /**
+   * Hears how setting numbers back after a roll went; absent for a reader
+   * who may not save the character, for whom a roll sets nothing back. The
+   * server decides who may save it, as it does for any save.
+   */
+  afterRoll?: (outcome: ResetOutcome) => void;
 }
 
 function sectionOf(section: PackageSection, reading: SheetReading) {
@@ -79,20 +95,36 @@ function sectionOf(section: PackageSection, reading: SheetReading) {
   }
 }
 
-export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, onRoll, rollMode, readerIsGm = false, showRetiredValues = false, onDiscardRetired }) => {
+export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, onRoll, rollMode, readerIsGm = false, showRetiredValues = false, onDiscardRetired, afterRoll }) => {
   const { definition, sheet } = entry;
   const data = character.data;
-  const { rollTest, rootProps, menu } = useSheetRolls(onRoll, entry.id, rollMode);
+  const { roll, rollTest, rootProps, menu } = useSheetRolls(onRoll, entry.id, rollMode);
   const linkPrefix = useId();
   const retiredId = useId();
   const stored = useMemo(() => ownKeys(data), [data]);
   const values = useMemo<PackageSheetValues | null>(() => (sheet ? sheet.over(isSheetObject(data) ? data : {}) : null), [sheet, data]);
+  // What a screen reader is told a roll set back, inside the window, which hides the rest of the page from it.
+  const [setBack, setSetBack] = useState('');
+
+  // Once the table has made a roll, the numbers it read that go back after a roll are set back.
+  const rolled = (made: PackageSheetRoll, sent: void | Promise<boolean>) => {
+    const resets = sheet?.resets(made.part, made.at) ?? [];
+    if (!afterRoll || definition === null || resets.length === 0) return;
+    void Promise.resolve(sent).then(async (ok) => {
+      if (ok !== true) return;
+      setSetBack('');
+      const outcome = await resetAfterRoll({ character, entry: { id: entry.id, checksum: entry.checksum, definition }, resets, readerIsGm });
+      if (outcome.kind === 'saved') setSetBack(outcome.said);
+      afterRoll(outcome);
+    });
+  };
 
   const reading: SheetReading | null = definition === null || values === null ? null : {
     stored,
     values,
     shown: partsShown(definition, stored, readerIsGm),
-    roll: onRoll ? (expression, purpose, secret) => { void rollTest(expression, purpose, secret); } : null,
+    // A roll that takes its dice from the sheet is rolled as written in any mode.
+    roll: onRoll ? (made) => rolled(made, (made.rollMode ? rollTest : roll)(made.expression, made.purpose, made.secret)) : null,
   };
 
   // On a phone a sheet of many sections starts with a button for each.
@@ -144,6 +176,7 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
         </>
       )}
       {menu}
+      {afterRoll && <p role="status" aria-live="polite" className="sr-only">{setBack}</p>}
     </div>
   );
 };

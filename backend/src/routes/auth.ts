@@ -984,7 +984,7 @@ router.post('/mfa/verify', requireAuth, hashingPerAddress, mfaSetupLimiter, asyn
     await endLiveSockets(userId, 'Two-factor authentication was turned on from another device. Sign in again.', { exceptSessionId: req.sessionID });
 
     return res.status(200).json({
-      message: 'MFA enabled successfully. Save these backup codes securely — they will not be shown again.',
+      message: 'MFA enabled successfully. Save these backup codes securely - they will not be shown again.',
       backupCodes: plainCodes,
     });
   } catch (error) {
@@ -1253,7 +1253,7 @@ router.post('/mfa/backup-codes', requireAuth, hashingPerAddress, credentialLimit
     });
 
     return res.status(200).json({
-      message: 'Backup codes regenerated. Save these securely — they will not be shown again.',
+      message: 'Backup codes regenerated. Save these securely - they will not be shown again.',
       backupCodes: plainCodes,
     });
   } catch (error) {

@@ -12,7 +12,7 @@ import { PACKAGE_INITIATIVE_MAX, packageEntry } from '../packageEntry';
 import { buildCreatureValuesSchema, buildSheetSchema } from '../packageSchema';
 import { creatureSheetDefinition } from '../../utils/rules/packageCreatures';
 import { NO_SYSTEM, builtInEntries, systemEntry, type PackageSystemEntry, type SystemEntry } from '../registry';
-import { parseDiceExpression } from '../../utils/dice-parser';
+import { parseDiceExpression, rollDice } from '../../utils/dice-parser';
 import { extractCharacterHp } from '../../utils/characterHp';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
@@ -80,10 +80,11 @@ describe('the registry entry of a package', () => {
       put(pkg, 'sheet.sections.6.gmOnly', true);
       // A computed field for the GM is no key of a stored sheet.
       put(pkg, 'sheet.sections.1.fields.5.gmOnly', true);
+      put(pkg, 'sheet.sections.1.fields.9.gmOnly', true);
     });
     expect(more.rules.gmOnlyFields).toEqual(['luck', 'debts', 'tools', 'cargo', 'gm_notes']);
     expect(entryOf((pkg) => {
-      (pkg.sheet as { sections: JsonValue[] }).sections.pop();
+      (pkg.sheet as { sections: JsonValue[] }).sections.splice(8, 1);
     }).rules.gmOnlyFields).toEqual([]);
   });
 
@@ -200,6 +201,53 @@ describe('the registry entry of a package', () => {
       expect(large.rules.characterInitiative({ knack: 99_990 })).toEqual({ kind: 'roll', expression: '1d10 + 9999', label: '1d10 + 9999' });
       // The dice roller takes a plain number of at most 9,999.
       expect(large.rules.characterInitiative({ knack: 100_000 })).toBeNull();
+    });
+
+    it('by roll: a number of dice from the sheet, none at 0 or below, and nothing applies past what the dice roller takes', () => {
+      const pool = entryOf((pkg) => {
+        put(pkg, 'sheet.sections.1.fields.1', { id: 'knack', label: 'Knack', type: 'number' });
+        put(pkg, 'presets.1.data', {});
+        put(pkg, 'table.initiative.expression', '{knack}d6');
+      });
+      expect(pool.rules.characterInitiative({ knack: 3 })).toEqual({ kind: 'roll', expression: '3d6', label: '3d6' });
+      expect(pool.rules.characterInitiative({ knack: 0 })).toEqual({ kind: 'roll', expression: '0d6', label: '0d6' });
+      expect(pool.rules.characterInitiative({ knack: -2 })).toEqual({ kind: 'roll', expression: '0d6', label: '0d6' });
+      expect(pool.rules.characterInitiative({ knack: 100 })).toEqual({ kind: 'roll', expression: '100d6', label: '100d6' });
+      expect(pool.rules.characterInitiative({ knack: 101 })).toBeNull();
+      expect(pool.rules.characterInitiative({})).toBeNull();
+    });
+
+    // An initiative that counts successes is rolled like any other, and its
+    // count is the initiative; a die size from the sheet is refused at the
+    // package's reading, since its placeholder touches the count.
+    it('by roll: a count of successes, its number of dice from the sheet, rolled as the count', () => {
+      const pool = entryOf((pkg) => {
+        put(pkg, 'sheet.sections.1.fields.1', { id: 'knack', label: 'Knack', type: 'number' });
+        put(pkg, 'presets.1.data', {});
+        put(pkg, 'table.initiative.expression', '{knack}d6>=5 + 1');
+      });
+      const initiative = pool.rules.characterInitiative({ knack: 4 });
+      expect(initiative).toEqual({ kind: 'roll', expression: '4d6>=5 + 1', label: '4d6>=5 + 1' });
+      expect(pool.rules.characterInitiative({ knack: 0 })).toEqual({ kind: 'roll', expression: '0d6>=5 + 1', label: '0d6>=5 + 1' });
+      expect(pool.rules.characterInitiative({ knack: 101 })).toBeNull();
+      const random = jest.spyOn(Math, 'random');
+      try {
+        for (const face of [6, 2, 5, 1]) random.mockReturnValueOnce((face - 0.5) / 6);
+        expect(initiative?.kind === 'roll' ? rollDice(initiative.expression).total : null).toBe(3);
+      } finally {
+        random.mockRestore();
+      }
+    });
+
+    it('by roll: a die size from the sheet, and nothing applies where it is below 1 or past the largest die', () => {
+      const die = entryOf((pkg) => {
+        put(pkg, 'sheet.sections.1.fields.1', { id: 'knack', label: 'Knack', type: 'number' });
+        put(pkg, 'presets.1.data', {});
+        put(pkg, 'table.initiative.expression', '1d{knack}');
+      });
+      expect(die.rules.characterInitiative({ knack: 8 })).toEqual({ kind: 'roll', expression: '1d8', label: '1d8' });
+      expect(die.rules.characterInitiative({ knack: 0 })).toBeNull();
+      expect(die.rules.characterInitiative({ knack: 1001 })).toBeNull();
     });
 
     it('by field: the number the field holds, with nothing rolled', () => {
@@ -332,8 +380,8 @@ describe('the registry entry of a package', () => {
   });
 
   describe('starting sheets', () => {
-    // The example's number fields start at 50.
-    const defaults = { grit: 50, knack: 50, nerve: 50 };
+    // The example's ratings start at 50, and its pools at 0.
+    const defaults = { grit: 50, knack: 50, nerve: 50, tinker: 0, hammer: 0, extra_dice: 0 };
 
     it('are the package\'s presets, each begun from the fields\' defaults', () => {
       expect(entry.templates.all()).toEqual([
@@ -403,7 +451,7 @@ describe('the registry entry of a package', () => {
     const broken = { ...definition, sheet: { ...definition.sheet, sections: [...definition.sheet.sections, { id: 'extra', type: 'resource' as const, title: 'Extra', max: { formula: 'heft +' } }] } };
     expect(packageEntry(broken)).toEqual({
       ok: false,
-      issues: [{ path: 'sheet.sections.9.max.formula', reason: 'A number, a name, a function or an opening bracket belongs here, at character 7.' }],
+      issues: [{ path: 'sheet.sections.10.max.formula', reason: 'A number, a name, a function or an opening bracket belongs here, at character 7.' }],
     });
     for (const odd of [null, undefined, {}, [], 7]) {
       expect(packageEntry(odd as unknown as SystemPackage)).toEqual({ ok: false, issues: [{ path: '', reason: 'The package could not be read.' }] });
@@ -413,7 +461,7 @@ describe('the registry entry of a package', () => {
   it('builds the largest package\'s entry within half a second', () => {
     const large = packageWith((pkg) => {
       const fields = (pkg.sheet as { sections: { fields: JsonValue[] }[] }).sections[1].fields;
-      for (let index = 0; index < 986; index++) {
+      for (let index = 0; index < 982; index++) {
         fields.push({ id: `more_${index}`, label: 'More', type: 'computed', formula: `floor(grit / 2) + ${index > 0 ? `more_${index - 1}` : 'grit'}`, roll: { dice: '1d6', target: 'floor(grit / 2)' } });
       }
     });
