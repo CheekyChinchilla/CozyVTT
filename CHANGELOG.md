@@ -21,7 +21,19 @@ docker compose up -d --build
 
 Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
 
-There is no database change, no new setting and no manual step, and nothing existing is changed or removed. The backend, frontend and proxy containers are recreated: the first two have changed, and the proxy's image takes the new version number with its settings as they were. The database keeps running. Game system packages already installed keep working as they are.
+There is no database change, no new setting and no manual step, and nothing stored is changed or removed. The backend, frontend and proxy containers are recreated: the first two have changed, and the proxy's image takes the new version number with its settings as they were. The database keeps running. Game system packages already installed keep working as they are.
+
+**This release changes `docker-compose.yml`:** the version its three `image:` lines name, and nothing else. If you have never edited the file, there is nothing else to do. If you have, `git status` lists it as `modified`, and `git pull` stops and names it. Set your change aside, update, and put it back:
+
+```bash
+git stash
+git pull origin main
+git stash pop
+```
+
+If you removed or changed the `nginx` service's block, `git stash pop` reports a conflict there: [Updating after you've edited `docker-compose.yml`](docs/DEPLOYMENT.md#updating-after-youve-edited-docker-composeyml) has the steps. An install with no copy of the repository fetches the new file as [Updating this install](docs/DEPLOYMENT.md#updating-this-install) shows.
+
+**If `.env` has `COZYVTT_IMAGE_TAG=1.8`,** change it to `1.9` or remove the line. Left as it is, `docker compose pull` stays on 1.8.
 
 **A package that uses this release's additions needs this release.** A placeholder beside the `d` of a roll, `zeroPool`, a count of successes, a `computed` column, `rowRolls` and `afterRoll` are refused by 1.8.2 and earlier when the file is previewed, before anything is installed.
 
@@ -47,6 +59,10 @@ To go back, run `git checkout v1.8.2` and then `docker compose up -d --build`, o
 
 ### Changed
 
+- **The dice log draws a roll it cannot read as a short line.** A stored roll with a part of an unexpected shape is drawn as far as it can be, and one that cannot be drawn at all reads "This roll could not be shown." The rest of the log and the page carry on.
+
+- **Nine of the libraries the backend and the app are built on or tested with are updated to recent releases within the versions they already used.** Nothing looks or works differently.
+
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
 
 ### Fixed
@@ -60,8 +76,6 @@ To go back, run `git checkout v1.8.2` and then `docker compose up -d --build`, o
 - **The roll pickers take keyboard focus when they open.** On a computer, a **Roll...** window now puts the focus on its first control and keeps **Tab** inside it; **Esc** closes it, and the focus goes back to where it was. See [Rolling from your sheet](docs/PLAYER_GUIDE.md#rolling-from-your-sheet).
 
 - **A package's formula reads a checkbox nobody has set as unticked.** A value worked out from a checkbox showed a dash until the box was ticked and unticked once. It now shows its value from the start, as does a roll or an initiative that reads the box. See [When a formula has no answer](docs/GAME_SYSTEM_PACKAGES.md#when-a-formula-has-no-answer).
-
-- **A roll the dice log cannot draw is shown as a short line, and the rest of the log and the page carry on.** A roll in the log with a part of an unexpected shape is drawn as far as it can be; one that cannot be drawn at all reads "This roll could not be shown."
 
 ## [1.8.2] - 2026-12-10
 

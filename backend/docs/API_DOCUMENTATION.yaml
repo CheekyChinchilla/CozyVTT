@@ -9114,7 +9114,10 @@ paths:
         refuses now answers 409 `GAME_SYSTEM_CHANGED`, before the 400 its
         check would give: it was drawn from a creature or template read
         before an update. One naming the checksum the package has now
-        answers that 400, naming the value.
+        answers that 400, naming the value. A cell under a column the
+        installed version works out (a `computed` column) is dropped in
+        either case, as a computed field's value is, and is no reason
+        for the 409.
       operationId: addToken
       security:
         - cookieAuth: []
