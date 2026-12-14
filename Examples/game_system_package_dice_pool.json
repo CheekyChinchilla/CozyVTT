@@ -72,8 +72,8 @@
         "rows": "free",
         "columns": [
           { "id": "labour", "label": "Labour", "type": "text" },
-          { "id": "dice", "label": "Rating", "type": "number", "min": 0, "max": 12 },
-          { "id": "pool", "label": "Dice", "type": "computed", "formula": "dice + extra_dice" }
+          { "id": "rating", "label": "Rating", "type": "number", "min": 0, "max": 12 },
+          { "id": "pool", "label": "Dice", "type": "computed", "formula": "rating + extra_dice" }
         ],
         "rowRolls": [
           { "dice": "{pool}d6=2,4,6x2", "label": "Bake" },
@@ -82,5 +82,27 @@
       },
       { "id": "notes", "type": "longtext", "title": "Notes" }
     ]
-  }
+  },
+  "presets": [
+    { "name": "blank", "label": "Blank sheet", "data": {} },
+    {
+      "name": "stallholder",
+      "label": "Stallholder",
+      "description": "A baker with a rating in every craft and two labours, ready to roll.",
+      "data": {
+        "stall": "The Copper Kettle",
+        "crafts": {
+          "knead": { "rating": 3 },
+          "proof": { "rating": 2 },
+          "glaze": { "rating": 1 },
+          "barter": { "rating": 2 },
+          "bluff": { "rating": 0 }
+        },
+        "labours": [
+          { "id": "a", "labour": "Morning loaves", "rating": 6 },
+          { "id": "b", "labour": "Fair day pies", "rating": 10 }
+        ]
+      }
+    }
+  ]
 }

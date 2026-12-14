@@ -1344,7 +1344,7 @@ To go back to where you started, click **Restore version 1.0.0** on the package'
 
 ### A pool game to start from
 
-A fourth file in `Examples/`, [`game_system_package_dice_pool.json`](../Examples/game_system_package_dice_pool.json), is a package of its own: Kettle & Crumb, a game of rival bakers invented to show a sheet that rolls pools of six-sided dice. It is short enough to read in a minute, and a game of that kind can be started from a copy of it. Import it as you did the first file, make a character and press its buttons:
+A fourth file in `Examples/`, [`game_system_package_dice_pool.json`](../Examples/game_system_package_dice_pool.json), is a package of its own: Kettle & Crumb, a game of rival bakers invented to show a sheet that rolls pools of six-sided dice. It is short enough to read in a minute, and a game of that kind can be started from a copy of it. Import it as you did the first file and make a character from its **Stallholder** starting sheet, which has a rating in every craft and two labours, so every row has its dice button. A character made from the blank sheet shows a row's button once the row has a rating, 0 included.
 
 | Part of the sheet | What it shows |
 |---|---|
@@ -1352,4 +1352,4 @@ A fourth file in `Examples/`, [`game_system_package_dice_pool.json`](../Examples
 | **Crafts**, a table with fixed rows | A [`computed` column](#tables) that adds Extra dice to each row's rating, and one roll for each row that keeps the highest die, `{pool}d6kh1`, with `2d6kl1` as its [`zeroPool`](#a-pool-with-no-dice) |
 | **Labours**, a table whose rows the player adds | Two rolls on each row ([`rowRolls`](#several-rolls-on-a-row)) that [count successes](#counting-successes): `{pool}d6=2,4,6x2`, where a 2 or a 4 counts once and a 6 twice, and `{pool}d6>=5` |
 
-Its description says it needs CozyVTT 1.9.0, as yours should if it uses any of these parts.
+The Stallholder's Bluff is 0, so its button rolls the `zeroPool`. Its description says it needs CozyVTT 1.9.0, as yours should if it uses any of these parts.
