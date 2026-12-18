@@ -195,14 +195,16 @@ describe('an update that changes nothing a sheet stores', () => {
     expect(packageChanges(steps[3], before).changed).toEqual([]);
   });
 
-  it('a number made to go back after a roll, and back again, keeps every stored sheet as it is and is named nowhere', () => {
+  it('a number made to go back after a roll, and back again, a creature\'s among them, keeps every stored sheet and creature as it is and is named nowhere', () => {
     const resets = packageWith((pkg) => {
       part(pkg, 'grit').afterRoll = 'reset';
       part(pkg, 'luck').afterRoll = 'reset';
+      (((pkg.creatures as Json).sections as Json[])[0].fields as Json[])[0].afterRoll = 'reset';
     });
     const nothing = { added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } };
     for (const [from, to] of [[before, resets], [resets, before]]) {
       expect(packageChanges(from, to)).toEqual(nothing);
+      expect(changesStoredCreatures(packageChanges(from, to))).toBe(false);
       expect(altered(from, to, filled)).toBe(false);
       expect(altered(from, to, {})).toBe(false);
     }

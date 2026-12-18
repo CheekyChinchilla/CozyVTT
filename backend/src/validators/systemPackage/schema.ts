@@ -282,15 +282,16 @@ const field = z.discriminatedUnion(
 );
 
 /**
- * A creature's field: never a long text or a resource, never for the GM
- * only (a stat block is the GM's already), and never a number that goes back
- * after a roll (a creature's values are the GM's, kept on its stat block).
+ * A creature's field: never a long text or a resource, and never for the GM
+ * only (a stat block is the GM's already). A number may go back after a
+ * roll, as on the sheet: where the creature's roll is made it is changed for
+ * that roll alone, and its stat block is never written.
  */
 const creatureField = z.discriminatedUnion(
   'type',
   [
     textField.omit({ gmOnly: true }),
-    numberField.omit({ gmOnly: true, afterRoll: true }),
+    numberField.omit({ gmOnly: true }),
     booleanField.omit({ gmOnly: true }),
     selectField.omit({ gmOnly: true }),
     computedField.omit({ gmOnly: true }),

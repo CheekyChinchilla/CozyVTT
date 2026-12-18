@@ -533,6 +533,29 @@ describe('readSystemPackage', () => {
       put(pkg, 'sheet.sections.1.fields.0.afterRoll', 'reset');
       expect(accepted(bytesOf(pkg)).checksum).not.toBe(accepted(exampleBytes).checksum);
     });
+
+    it('is accepted on a creature\'s number field with a default, and kept as the file wrote it', () => {
+      const pkg = exampleCopy();
+      put(pkg, 'creatures.sections.0.fields.0.afterRoll', 'reset');
+      const read = accepted(bytesOf(pkg));
+      const makings = read.definition.creatures?.sections[0];
+      if (makings?.type !== 'group') throw new Error('the example creature\'s first section is no group');
+      expect(makings.fields[0]).toMatchObject({ id: 'grit', default: 50, afterRoll: 'reset' });
+      expect(read.checksum).not.toBe(accepted(exampleBytes).checksum);
+    });
+
+    it('is accepted on a creature\'s number field with no default where 0 is within the bounds, or where there are none', () => {
+      for (const bounds of [{ min: 0, max: 99 }, { min: -5, max: 0 }, {}]) {
+        const pkg = exampleCopy();
+        const nerve = 'creatures.sections.0.fields.2';
+        drop(pkg, `${nerve}.min`);
+        drop(pkg, `${nerve}.max`);
+        drop(pkg, `${nerve}.default`);
+        for (const [key, value] of Object.entries(bounds)) put(pkg, `${nerve}.${key}`, value);
+        put(pkg, `${nerve}.afterRoll`, 'reset');
+        expect(readSystemPackage(bytesOf(pkg))).toMatchObject({ ok: true });
+      }
+    });
   });
 
   describe('a worked-out column', () => {

@@ -83,6 +83,35 @@
       { "id": "notes", "type": "longtext", "title": "Notes" }
     ]
   },
+  "creatures": {
+    "sections": [
+      {
+        "id": "rival",
+        "type": "group",
+        "title": "Rival baker",
+        "fields": [
+          { "id": "stall", "label": "Stall", "type": "text" },
+          { "id": "extra_dice", "label": "Extra dice", "type": "number", "min": 0, "max": 3, "default": 0, "afterRoll": "reset" }
+        ]
+      },
+      {
+        "id": "crafts",
+        "type": "table",
+        "title": "Crafts (the highest die counts)",
+        "rows": "fixed",
+        "columns": [
+          { "id": "craft", "label": "Craft", "type": "label" },
+          { "id": "rating", "label": "Rating", "type": "number", "min": 0, "max": 4 },
+          { "id": "pool", "label": "Dice", "type": "computed", "formula": "rating + extra_dice" }
+        ],
+        "fixedRows": [
+          { "id": "knead", "labels": { "craft": "Knead" } },
+          { "id": "bluff", "labels": { "craft": "Bluff" } }
+        ],
+        "rowRoll": { "dice": "{pool}d6kh1", "zeroPool": "2d6kl1" }
+      }
+    ]
+  },
   "presets": [
     { "name": "blank", "label": "Blank sheet", "data": {} },
     {
