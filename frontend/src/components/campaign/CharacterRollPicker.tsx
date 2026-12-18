@@ -52,6 +52,7 @@ import { menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus'
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useOptionalWebSocket } from '@/contexts/WebSocketContext';
 import { errorSummary } from '@/utils/errors';
+import { isAtLeastAsNew } from '@/utils/newestCopy';
 import { BottomSheet } from '@/components/campaign/compact/BottomSheet';
 import { reportReset, resetAfterRoll, type ResetOutcome } from '@/components/character-sheets/package/resetAfterRoll';
 import { useRollNumbers } from '@/components/character-sheets/package/useRollNumbers';
@@ -266,9 +267,7 @@ export default function CharacterRollPicker({
   // loaded is kept.
   const given = initialCharacter ?? fetched;
   const followed = given?.id ?? characterId;
-  // A copy whose time cannot be read counts as the newer.
-  const newer = (one: Character, than: Character) => !(Date.parse(one.updatedAt) < Date.parse(than.updatedAt));
-  const newest = [saved, live].reduce<Character | null>((best, each) => (each !== null && each.id === followed && (best === null || newer(each, best)) ? each : best), given);
+  const newest = [saved, live].reduce<Character | null>((best, each) => (each !== null && each.id === followed && (best === null || isAtLeastAsNew(each, best)) ? each : best), given);
   const owner = given?.user;
   const character = useMemo(() => (newest === null || newest.user !== undefined || owner === undefined ? newest : { ...newest, user: owner }), [newest, owner]);
 

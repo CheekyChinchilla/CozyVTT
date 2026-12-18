@@ -30,6 +30,7 @@ import { secretRoll } from '@/utils/secretRolls';
 import CharacterSheetEditorModal from './CharacterSheetEditorModal';
 import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { isAtLeastAsNew } from '@/utils/newestCopy';
 import { useToast } from '@/contexts/ToastContext';
 import type { ResetOutcome } from '../character-sheets/package/resetAfterRoll';
 
@@ -110,9 +111,10 @@ export default function CharacterSheetViewerModal({
       if (!data.character) return;
       if (data.characterId === character.id) {
         console.log('Character updated - refreshing viewer');
-        // A live update carries no owner; keep the one already loaded.
+        // A live update carries no owner; keep the one already loaded. One older than the copy held, such as an
+        // update that arrives after this window's own save was answered, is not taken.
         const updated = data.character;
-        setCharacter((previous) => ({ ...updated, user: updated.user ?? previous.user }));
+        setCharacter((previous) => (isAtLeastAsNew(updated, previous) ? { ...updated, user: updated.user ?? previous.user } : previous));
       }
     };
 
@@ -124,7 +126,8 @@ export default function CharacterSheetViewerModal({
       if (data.characterId !== character.id) return;
       api
         .getCharacter(character.id)
-        .then(({ character: fresh }) => setCharacter(fresh))
+        // A newer copy heard while the fetch was on its way is kept.
+        .then(({ character: fresh }) => setCharacter((previous) => (isAtLeastAsNew(fresh, previous) ? { ...fresh, user: fresh.user ?? previous.user } : previous)))
         .catch((error: unknown) => console.error('Error refreshing character after an HP change:', errorSummary(error)));
     };
 
