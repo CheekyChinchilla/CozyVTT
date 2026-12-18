@@ -251,9 +251,10 @@ export default function CharacterSheetViewerModal({
     : undefined;
 
   // A package sheet's roll that read a number that goes back after a roll
-  // sets it back with a save of the character, so only for a reader who may
-  // save it and roll from it; the server checks the save as it checks any.
-  // The sheet shows the character as saved, and a failure says so.
+  // sets it back with a save of the character, and the sheet changes such a
+  // number in place with a save too, so only for a reader who may save it
+  // and roll from it; the server checks the save as it checks any. The sheet
+  // shows the character as saved, and a failure says so.
   const afterRoll = canEdit && rollHandler ? (outcome: ResetOutcome) => {
     if (outcome.kind === 'saved') {
       const saved = outcome.character;

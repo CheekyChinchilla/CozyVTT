@@ -22,6 +22,12 @@
  *   value (resetAfterRoll), the host is told how that went, and a screen
  *   reader hears "Extra dice set back to 0". A roll refused, or never sent,
  *   sets nothing back.
+ * - For that same reader such a number is drawn as a control that changes
+ *   it in place (RollNumberControl), with no editor opened: the number
+ *   shown changes at once, a roll reads it, and it is saved to the
+ *   character (useRollNumbers); the host is told how the save went, as for
+ *   a reset, and a screen reader hears "Extra dice set to 2". Anyone else
+ *   sees the number.
  * - The values an update of the package gave no place, which the sheet
  *   keeps in its record, are listed under the sections as "Values no
  *   longer on the sheet" (RetiredValues) where the host says the reader is
@@ -49,6 +55,7 @@ import { LongTextSection } from './sections/LongTextSection';
 import { ResourceSection } from './sections/ResourceSection';
 import { RetiredNotice, RetiredValues, type DiscardRetired } from './RetiredValues';
 import { resetAfterRoll, type ResetOutcome } from './resetAfterRoll';
+import { useRollNumbers } from './useRollNumbers';
 
 interface PackageSheetViewProps {
   character: Character;
@@ -76,9 +83,11 @@ interface PackageSheetViewProps {
   /** Discards a value no longer on the sheet; absent for a reader who may not. */
   onDiscardRetired?: DiscardRetired;
   /**
-   * Hears how setting numbers back after a roll went; absent for a reader
-   * who may not save the character, for whom a roll sets nothing back. The
-   * server decides who may save it, as it does for any save.
+   * Hears how setting numbers back after a roll went, and how saving one
+   * changed on the sheet went; absent for a reader who may not save the
+   * character, for whom a roll sets nothing back and who is offered no
+   * control to change one. The server decides who may save it, as it does
+   * for any save.
    */
   afterRoll?: (outcome: ResetOutcome) => void;
 }
@@ -97,24 +106,27 @@ function sectionOf(section: PackageSection, reading: SheetReading) {
 
 export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, onRoll, rollMode, readerIsGm = false, showRetiredValues = false, onDiscardRetired, afterRoll }) => {
   const { definition, sheet } = entry;
-  const data = character.data;
   const { roll, rollTest, rootProps, menu } = useSheetRolls(onRoll, entry.id, rollMode);
   const linkPrefix = useId();
   const retiredId = useId();
+  // What a screen reader is told a roll set back, or a button changed, inside the window, which hides the rest of the page from it.
+  const [said, setSaid] = useState('');
+  const held = definition === null ? null : { id: entry.id, checksum: entry.checksum, definition };
+  // The sheet with each number changed in place as it is shown, before its save is answered: what is drawn and rolled.
+  const { data, numbers } = useRollNumbers({ character, entry: held, readerIsGm, onOutcome: afterRoll, say: setSaid });
   const stored = useMemo(() => ownKeys(data), [data]);
   const values = useMemo<PackageSheetValues | null>(() => (sheet ? sheet.over(isSheetObject(data) ? data : {}) : null), [sheet, data]);
-  // What a screen reader is told a roll set back, inside the window, which hides the rest of the page from it.
-  const [setBack, setSetBack] = useState('');
 
-  // Once the table has made a roll, the numbers it read that go back after a roll are set back.
+  // Once the table has made a roll, the numbers it read that go back after a roll are set back, from the sheet as the roll read it.
   const rolled = (made: PackageSheetRoll, sent: void | Promise<boolean>) => {
     const resets = sheet?.resets(made.part, made.at) ?? [];
-    if (!afterRoll || definition === null || resets.length === 0) return;
+    if (!afterRoll || held === null || resets.length === 0) return;
+    const read = { id: character.id, data };
     void Promise.resolve(sent).then(async (ok) => {
       if (ok !== true) return;
-      setSetBack('');
-      const outcome = await resetAfterRoll({ character, entry: { id: entry.id, checksum: entry.checksum, definition }, resets, readerIsGm });
-      if (outcome.kind === 'saved') setSetBack(outcome.said);
+      setSaid('');
+      const outcome = await resetAfterRoll({ character: read, entry: held, resets, readerIsGm });
+      if (outcome.kind === 'saved') setSaid(outcome.said);
       afterRoll(outcome);
     });
   };
@@ -125,6 +137,7 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
     shown: partsShown(definition, stored, readerIsGm),
     // A roll that takes its dice from the sheet is rolled as written in any mode.
     roll: onRoll ? (made) => rolled(made, (made.rollMode ? rollTest : roll)(made.expression, made.purpose, made.secret)) : null,
+    numbers,
   };
 
   // On a phone a sheet of many sections starts with a button for each.
@@ -164,10 +177,10 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
       ) : (
         <>
           <div className="space-y-4">
-            {showRetiredValues && <RetiredNotice sheet={data} readerIsGm={readerIsGm} targetId={retiredId} />}
+            {showRetiredValues && <RetiredNotice sheet={character.data} readerIsGm={readerIsGm} targetId={retiredId} />}
             {links && <SectionLinks sections={drawn} prefix={linkPrefix} />}
             {drawn.map((section, index) => (links ? <Anchored key={section.id} id={anchorId(linkPrefix, index)}>{sectionOf(section, reading)}</Anchored> : sectionOf(section, reading)))}
-            {showRetiredValues && <RetiredValues anchorId={retiredId} sheet={data} definition={definition} readerIsGm={readerIsGm} onDiscard={onDiscardRetired} />}
+            {showRetiredValues && <RetiredValues anchorId={retiredId} sheet={character.data} definition={definition} readerIsGm={readerIsGm} onDiscard={onDiscardRetired} />}
           </div>
           <footer className="mt-6 pt-4 border-t border-moss-green/20 space-y-1 text-xs text-stone-gray">
             <p>{`${definition.name} ${definition.version} · Licence: ${definition.licence.name}`}</p>
@@ -176,7 +189,7 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
         </>
       )}
       {menu}
-      {afterRoll && <p role="status" aria-live="polite" className="sr-only">{setBack}</p>}
+      {afterRoll && <p role="status" aria-live="polite" className="sr-only">{said}</p>}
     </div>
   );
 };

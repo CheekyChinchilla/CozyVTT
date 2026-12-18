@@ -260,7 +260,7 @@ With Nerve at -1, **Face danger** rolls `2d6 - 1`. The dice log shows the total,
 
 ### A pool read by its highest die
 
-A table with a row for each action, a box for the player's rating in it and a roll button on each row, which rolls as many six-sided dice as the rating and keeps the highest, or two dice keeping the lower when there are none. An **Extra dice** box above the table holds dice added for one roll, such as a die for a friend's help: the player sets it before the roll, a `computed` column adds it to the rating, and it goes back to 0 after the roll:
+A table with a row for each action, a box for the player's rating in it and a roll button on each row, which rolls as many six-sided dice as the rating and keeps the highest, or two dice keeping the lower when there are none. An **Extra dice** box above the table holds dice added for one roll, such as a die for a friend's help: the player sets it before the roll with its plus and minus buttons, on the sheet or in the **Roll...** menu, a `computed` column adds it to the rating, and it goes back to 0 after the roll:
 
 ```json
 {
@@ -441,22 +441,23 @@ Every field may also have `"gmOnly": true`, which marks it as for the GM alone.
 
 ### A number that goes back after a roll
 
-*(CozyVTT 1.9.0 and later)* Some games add dice to one roll only, such as a die for a friend's help or for a risk taken. A `number` field can hold them: the player sets it before the roll, and `"afterRoll": "reset"` sets it back once the roll is made, so the dice are not added to the next roll by mistake.
+*(CozyVTT 1.9.0 and later)* Some games add dice to one roll only, such as a die for a friend's help or for a risk taken. A `number` field can hold them: the player sets it before the roll, where the roll is made and without opening the editor, and `"afterRoll": "reset"` sets it back once the roll is made, so the dice are not added to the next roll by mistake.
 
 ```json
 { "id": "extra_dice", "label": "Extra dice", "type": "number", "min": 0, "max": 5, "default": 0, "afterRoll": "reset" }
 ```
 
-A roll reads the field by a placeholder or a formula, directly or through other parts. In a table of ratings with a `computed` column `pool` of `rating + extra_dice` and the roll `{pool}d6kh1`, a player with Sneak at 2 sets Extra dice to 1 and presses Sneak's button: it rolls `3d6kh1`, and Extra dice is back at 0 for the next roll.
+A roll reads the field by a placeholder or a formula, directly or through other parts. In a table of ratings with a `computed` column `pool` of `rating + extra_dice` and the roll `{pool}d6kh1`, a player with Sneak at 2 presses Extra dice's plus button once, so it shows 1, and presses Sneak's button: it rolls `3d6kh1`, and Extra dice is back at 0 for the next roll.
 
 | | |
 |---|---|
+| Changing it | On the sheet the field is a minus button, its number in a box that can be typed in, and a plus button, for whoever may save the character: its owner and the campaign's GM. The character's **Roll...** menu shows the same above its rolls, under the field's label, for each such field that one of the rolls it lists reads, and the dice it shows beside each roll follow the number. A change is shown at once and saved to the character with nothing else changed, and a roll made straight after it rolls the number shown. The number stays within the field's `min` and `max`, and whole unless `integer` is `false`; an emptied box stores nothing, as in the editor. If the save fails, a short message says so, such as "Extra dice could not be changed. Please try again.", and the field shows its saved number again. Anyone else sees the number as on any field. The editor changes it too |
 | What it goes back to | Its `default`, or 0 where it has none. A field with no `default` whose `min` is above 0, or whose `max` is below 0, is refused, since 0 is outside them |
 | Which rolls set it back | A roll that reads it in its `dice`, its `zeroPool` or its `target`, by a placeholder or a formula, directly or through any `computed` field or `computed` column that reads it. In a table's roll a column of the row is read first, as for any placeholder. A roll that reads a resource's `current` or `maximum` reads whatever the formula of its maximum reads, where the package gives one. A roll that reads none of these fields sets none back, and on a row with several rolls only the rolls that read it set it back |
 | When | Once the server has made the roll and it is in the dice log. A roll that is refused, or that cannot be sent, sets nothing back. Each roll sets it back once, in any **Roll mode**, as a secret roll, a roll that counts successes or a roll of its `zeroPool` |
 | From where | The sheet's roll buttons, a row's buttons and the character's **Roll...** list, for whoever may roll from them: the character's owner and the campaign's GM |
 | How | The character is saved with each such field back at its starting value and nothing else changed, as any save of the character is, and refused for the same people. The sheet shows the new value without being opened again, and a screen reader hears "Extra dice set back to 0". If the save fails, a short message says so and the field keeps its value |
-| An empty box | Reads as its starting value wherever a roll, a formula, a `computed` field or column, or initiative reads it, as on a sheet made before the package had the field; the sheet shows that value, and the editor shows it in the empty box as a hint. Nothing is stored for it, and a roll that read it saves nothing, as for a field already at its starting value |
+| An empty box | Reads as its starting value wherever a roll, a formula, a `computed` field or column, or initiative reads it, as on a sheet made before the package had the field; the sheet shows that value, and the editor and the sheet's own box show it in the empty box as a hint. Nothing is stored for it, and a roll that read it saves nothing, as for a field already at its starting value |
 | No save at all | A roll that sets back only fields already at their starting value saves nothing; a roll that sets back several fields saves the character once |
 
 Some things do not set it back:
@@ -1348,7 +1349,7 @@ A fourth file in `Examples/`, [`game_system_package_dice_pool.json`](../Examples
 
 | Part of the sheet | What it shows |
 |---|---|
-| **Extra dice** | A number that goes back to 0 after a roll that used it ([`afterRoll`](#a-number-that-goes-back-after-a-roll)), for dice added to one roll |
+| **Extra dice** | A number that goes back to 0 after a roll that used it ([`afterRoll`](#a-number-that-goes-back-after-a-roll)), for dice added to one roll, set with its plus and minus buttons on the sheet or in the **Roll...** menu |
 | **Crafts**, a table with fixed rows | A [`computed` column](#tables) that adds Extra dice to each row's rating, and one roll for each row that keeps the highest die, `{pool}d6kh1`, with `2d6kl1` as its [`zeroPool`](#a-pool-with-no-dice) |
 | **Labours**, a table whose rows the player adds | Two rolls on each row ([`rowRolls`](#several-rolls-on-a-row)) that [count successes](#counting-successes): `{pool}d6=2,4,6x2`, where a 2 or a 4 counts once and a 6 twice, and `{pool}d6>=5` |
 

@@ -408,7 +408,8 @@ describe('the roll picker\'s roll that reads a number that goes back after a rol
     picker(onRoll);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Surge: Adze (3d6 + 1)' })); });
     expect(onRoll).toHaveBeenCalledWith('3d6 + 1', 'Surge: Adze', 'Wren Tallow');
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Extra dice set back to 0'));
+    // The page's region, outside the picker, which has one of its own for the numbers changed in it.
+    await waitFor(() => expect(screen.getAllByRole('status')[0]).toHaveTextContent('Extra dice set back to 0'));
     expect(saves()).toHaveLength(1);
     expect(saves()[0][1].data).toMatchObject({ extra_dice: 0 });
   });

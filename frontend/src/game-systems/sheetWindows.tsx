@@ -47,7 +47,7 @@ export interface SheetViewProps {
   readerIsGm: boolean;
   /** Discards a value a package's sheet keeps no longer on it; absent for a reader who may not. */
   onDiscardRetired: DiscardRetired | undefined;
-  /** Hears how a package sheet's roll set its numbers back (PackageSheetView's `afterRoll`); absent for a reader who may not save the character. */
+  /** Hears how a package sheet's roll set its numbers back, and how a number changed on it in place was saved (PackageSheetView's `afterRoll`); absent for a reader who may not save the character, who is offered no such change. */
   afterRoll?: ComponentProps<typeof PackageSheetView>['afterRoll'];
 }
 
