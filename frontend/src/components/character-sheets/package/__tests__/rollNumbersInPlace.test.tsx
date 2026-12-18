@@ -416,6 +416,21 @@ describe('the sheet\'s control of a number that goes back after a roll', () => {
     error.mockRestore();
   });
 
+  it('stops saying the number a button asked for once its change fails', async () => {
+    const error = quietErrors();
+    let answer: (value: { character: Character }) => void = () => undefined;
+    h.getCharacter.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    h.updateCharacter.mockRejectedValue(BROKEN);
+    const { heard } = sheet();
+    await press('One more: Extra dice');
+    expect(screen.getByRole('status')).toHaveTextContent('Extra dice set to 1');
+    await act(async () => { answer({ character: stored(SHEET) }); });
+    await waitFor(() => expect(heard).toHaveBeenCalledWith({ kind: 'failed', message: numberChangeFailed('Extra dice') }));
+    expect(box()).toHaveValue(0);
+    expect(screen.getByRole('status').textContent).toBe('');
+    error.mockRestore();
+  });
+
   it('shows the stored number in the box again where a typed change fails, and sends nothing more as the box is left', async () => {
     const error = quietErrors();
     h.getCharacter.mockResolvedValue({ character: stored(SHEET) });
@@ -558,6 +573,22 @@ describe('the Roll... menu\'s control of a number that goes back after a roll', 
     await waitFor(() => expect(h.showToast).toHaveBeenCalledWith('Extra dice could not be changed. Please try again.', 'error'));
     expect(screen.getByRole('spinbutton', { name: 'Extra dice' })).toHaveValue(0);
     expect(roll('Knead (4d6kh1)')).not.toBeNull();
+    error.mockRestore();
+  });
+
+  it('stops saying the number a button asked for once its change fails', async () => {
+    const error = quietErrors();
+    let answer: (value: { character: Character }) => void = () => undefined;
+    h.getCharacter.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    h.updateCharacter.mockRejectedValue(BROKEN);
+    picker();
+    const said = () => screen.getAllByRole('status').map((each) => each.textContent);
+    await press('One more: Extra dice');
+    expect(said()).toContain('Extra dice set to 1');
+    await act(async () => { answer({ character: stored(SHEET) }); });
+    await waitFor(() => expect(h.showToast).toHaveBeenCalledWith('Extra dice could not be changed. Please try again.', 'error'));
+    expect(screen.getByRole('spinbutton', { name: 'Extra dice' })).toHaveValue(0);
+    expect(said()).not.toContain('Extra dice set to 1');
     error.mockRestore();
   });
 
