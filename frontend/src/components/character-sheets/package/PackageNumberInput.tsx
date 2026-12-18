@@ -37,7 +37,7 @@ export function numberBoundsText(bounds: PackageNumberBounds): string {
 }
 
 /** The number nearest `value` that the bounds take, or null where they take none. */
-function settled(value: number, bounds: PackageNumberBounds): number | null {
+export function nearestNumber(value: number, bounds: PackageNumberBounds): number | null {
   const lowest = bounds.integer ? Math.ceil(bounds.min) : bounds.min;
   const highest = bounds.integer ? Math.floor(bounds.max) : bounds.max;
   const near = Math.min(Math.max(bounds.integer ? Math.round(value) : value, lowest), highest);
@@ -73,7 +73,7 @@ export const PackageNumberInput: React.FC<PackageNumberInputProps> = ({ value, b
     if (BLANK.test(draft)) return;
     const typed = Number(draft);
     if (!Number.isFinite(typed)) return;
-    const near = settled(typed, bounds);
+    const near = nearestNumber(typed, bounds);
     // Focus passing through a box that holds a number is not an edit.
     if (near !== null && near !== stored) onChange(near);
   };

@@ -10,6 +10,13 @@
  * a roll-mode selector: Normal / Advantage / Disadvantage (labelled Fortune /
  * Misfortune for Fantasy d20).
  *
+ * A character of an installed package whose listed rolls read a number that
+ * goes back after a roll, such as "Extra dice", has a control for each such
+ * number above the rolls (RollNumberControl), for a reader the host says may
+ * save the character: the rolls listed, their dice and the roll made read
+ * the number shown, and it is saved to the character as it changes
+ * (useRollNumbers). Left alone, the picker rolls as it did.
+ *
  * Drawn on the body (components/ui/FloatingLayer.tsx), where the panel
  * dividers cannot take the presses on it. On the compact layout it is a
  * full-height sheet (compact/BottomSheet.tsx) with rows a finger can press,
@@ -40,7 +47,12 @@ import { flipOntoScreen } from '@/components/ui/menu';
 import { menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { BottomSheet } from '@/components/campaign/compact/BottomSheet';
-import { reportReset, resetAfterRoll } from '@/components/character-sheets/package/resetAfterRoll';
+import { reportReset, resetAfterRoll, type ResetOutcome } from '@/components/character-sheets/package/resetAfterRoll';
+import { useRollNumbers } from '@/components/character-sheets/package/useRollNumbers';
+import { RollNumberControl } from '@/components/character-sheets/package/RollNumberControl';
+import { packageCharacterRolls } from '@/components/character-sheets/package/rolls';
+import { ownKeys } from '@/components/character-sheets/package/sheetValues';
+import type { PackageNumberField } from '@/utils/rules/packageDefinition';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -100,9 +112,10 @@ interface CharacterRollPickerProps {
    * Whether the reader may save the character, by the host's permission
    * rule for editing it (canEditCharacter in services/permissions.ts), asked
    * of the character once it is held. A roll that read a package's number
-   * that goes back after a roll sets it back with a save, so only where
-   * this says yes; left out, nothing is set back. The server checks the
-   * save as it checks any.
+   * that goes back after a roll sets it back with a save, and such a number
+   * is changed above the rolls with a save, so only where this says yes;
+   * left out, nothing is set back and no number is offered. The server
+   * checks the save as it checks any.
    */
   readerMaySave?: (character: Pick<Character, 'userId'>) => boolean;
   onClose: () => void;
@@ -221,6 +234,10 @@ export default function CharacterRollPicker({
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<RollMode>('normal');
   const [modeOpen, setModeOpen] = useState(false);
+  // The character as a change made here was saved, newer than the one passed in or fetched.
+  const [saved, setSaved] = useState<Character | null>(null);
+  // What a screen reader is told a button changed, inside the dialog, which hides the rest of the page from it.
+  const [said, setSaid] = useState('');
 
   // Fetch character if not provided
   useEffect(() => {
@@ -236,13 +253,40 @@ export default function CharacterRollPicker({
       .finally(() => setLoading(false));
   }, [initialCharacter, characterId]);
 
-  // The rolls of the character passed in, or of the one fetched.
-  const rolled = initialCharacter ?? character;
+  // The rolls of the character passed in, or of the one fetched, or as a change made here saved it, whichever is newest.
+  const given = initialCharacter ?? character;
+  const rolled = saved !== null && (given === null || saved.updatedAt >= given.updatedAt) ? saved : given;
+  // An installed package's numbers that go back after a roll, changed above the rolls where the reader may save the character.
+  const held = systemEntry(rolled?.gameSystem ?? null);
+  const heldPackage = held.kind === 'package' && held.definition !== null ? { id: held.id, checksum: held.checksum, definition: held.definition } : null;
+  const readerSaves = rolled !== null && readerMaySave?.(rolled) === true;
+  // The picker closes as it rolls, so the page says a failure (RollResetNotices).
+  const heard = (outcome: ResetOutcome) => {
+    if (outcome.kind === 'saved') setSaved(outcome.character);
+    else reportReset(outcome);
+  };
+  const { data: shownData, numbers } = useRollNumbers({ character: rolled, entry: heldPackage, readerIsGm, onOutcome: readerSaves ? heard : undefined, say: setSaid });
+  const heldSheet = held.kind === 'package' ? held.sheet : null;
   const rolls = useMemo<CharacterRolls | null>(
-    () => (rolled ? getCharacterRolls(rolled.gameSystem, rolled.data, readerIsGm) : null),
+    () => {
+      if (!rolled) return null;
+      // A number changed here and not yet saved is read as it is shown.
+      if (shownData !== rolled.data && heldPackage !== null && heldSheet !== null) return packageCharacterRolls(heldPackage.definition, heldSheet, shownData, readerIsGm);
+      return getCharacterRolls(rolled.gameSystem, rolled.data, readerIsGm);
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- installed is the version of the installed game systems the registry answers from: the rolls are read again when the page comes to hold the character's package
-    [rolled, readerIsGm, installed],
+    [rolled, shownData, readerIsGm, installed],
   );
+
+  // The numbers offered: those that go back after a roll that a listed roll reads, in the order the package lists
+  // them. One stays offered while the picker is open, so the roll a number puts out of reach can be brought back.
+  const listed = new Set((rolls?.groups ?? []).flatMap((group) => group.rolls.flatMap((option) => (option.resets ?? []).map(({ field }) => field))));
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
+  const offered: PackageNumberField[] = numbers === null || heldPackage === null ? [] : heldPackage.definition.sheet.sections.flatMap((section) => (
+    section.type === 'group' ? section.fields.filter((field): field is PackageNumberField => field.type === 'number' && (listed.has(field.id) || kept.has(field.id)) && numbers.offers(field)) : []
+  ));
+  if (offered.some((field) => !kept.has(field.id))) setKept(new Set([...kept, ...offered.map((field) => field.id)]));
+  const shownValues = ownKeys(shownData);
 
   // Position picker, flipping if needed. Before it is painted, so it is
   // shown by the frame the focus trap focuses it in: a hidden control
@@ -293,14 +337,12 @@ export default function CharacterRollPicker({
     // made the roll, and only then: the host resolves true for a roll made.
     // Only for a reader the host says may save the character. The picker
     // closes now, so the page says how it went (RollResetNotices).
+    // The roll read the sheet as it is shown, with a number changed here and not yet saved.
     const resets = opt.resets ?? [];
-    const rolledFrom = character;
-    const system = systemEntry(rolledFrom?.gameSystem ?? null);
-    const maySave = rolledFrom !== null && readerMaySave?.(rolledFrom) === true;
-    if (resets.length > 0 && rolledFrom !== null && maySave && system.kind === 'package' && system.definition !== null) {
-      const entry = { id: system.id, checksum: system.checksum, definition: system.definition };
+    if (resets.length > 0 && rolled !== null && readerSaves && heldPackage !== null) {
+      const read = { id: rolled.id, data: shownData };
       void Promise.resolve(made).then(async (ok) => {
-        if (ok === true) reportReset(await resetAfterRoll({ character: rolledFrom, entry, resets, readerIsGm }));
+        if (ok === true) reportReset(await resetAfterRoll({ character: read, entry: heldPackage, resets, readerIsGm }));
       });
     }
     onClose();
@@ -365,6 +407,16 @@ export default function CharacterRollPicker({
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Numbers that go back after a roll, changed here for the rolls below; styled as Roll mode. */}
+      {!loading && offered.length > 0 && (
+        <div className="shrink-0 px-3 py-2 border-b border-moss-green/10 bg-parchment/30 space-y-2">
+          {offered.map((field) => (
+            <RollNumberControl key={field.id} field={field} value={shownValues.get(field.id)} onChange={(next, by) => numbers?.change(field, next, by)} showLabel />
+          ))}
+          <p role="status" aria-live="polite" className="sr-only">{said}</p>
         </div>
       )}
 

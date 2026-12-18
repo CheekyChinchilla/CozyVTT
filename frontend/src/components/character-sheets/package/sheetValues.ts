@@ -14,6 +14,7 @@ import type { FormulaValue } from '@/utils/formula';
 import type { PackageFixedRow, PackageOption, PackageSection, PackageTableSection, SystemPackage } from '@/utils/rules/packageDefinition';
 import type { PackageRowRef, PackageSheetValues } from '@/utils/rules/packageSheet';
 import type { PackageSheetRoll } from './rolls';
+import type { RollNumbers } from './useRollNumbers';
 
 /** What the sheet shows where a number comes to nothing. */
 export const NO_NUMBER = '—';
@@ -177,4 +178,10 @@ export interface SheetReading {
    * sheet does not roll.
    */
   readonly roll: ((roll: PackageSheetRoll) => void) | null;
+  /**
+   * The numbers that go back after a roll the reader may change in place
+   * (useRollNumbers); absent or null where the sheet offers none, and the
+   * number is shown as it is.
+   */
+  readonly numbers?: RollNumbers | null;
 }
