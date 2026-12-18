@@ -17,6 +17,10 @@
  * the number shown, and it is saved to the character as it changes
  * (useRollNumbers). Left alone, the picker rolls as it did.
  *
+ * While it is open it follows the character, as the sheet's window does: a
+ * change made elsewhere, on the sheet in another window or by another
+ * reader, shows in its rolls and its numbers as the table tells of it.
+ *
  * Drawn on the body (components/ui/FloatingLayer.tsx), where the panel
  * dividers cannot take the presses on it. On the compact layout it is a
  * full-height sheet (compact/BottomSheet.tsx) with rows a finger can press,
@@ -46,6 +50,9 @@ import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { flipOntoScreen } from '@/components/ui/menu';
 import { menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus';
 import { useCompactLayout } from '@/contexts/LayoutContext';
+import { useOptionalWebSocket } from '@/contexts/WebSocketContext';
+import { errorSummary } from '@/utils/errors';
+import { isAtLeastAsNew } from '@/utils/newestCopy';
 import { BottomSheet } from '@/components/campaign/compact/BottomSheet';
 import { reportReset, resetAfterRoll, type ResetOutcome } from '@/components/character-sheets/package/resetAfterRoll';
 import { useRollNumbers } from '@/components/character-sheets/package/useRollNumbers';
@@ -229,13 +236,15 @@ export default function CharacterRollPicker({
   const titleId = useId();
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
 
-  const [character, setCharacter] = useState<Character | null>(initialCharacter ?? null);
+  const [fetched, setFetched] = useState<Character | null>(initialCharacter ?? null);
   const [loading, setLoading] = useState(!initialCharacter);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<RollMode>('normal');
   const [modeOpen, setModeOpen] = useState(false);
-  // The character as a change made here was saved, newer than the one passed in or fetched.
+  // The character as a change made here was saved.
   const [saved, setSaved] = useState<Character | null>(null);
+  // The character as the table last told of it while the picker is open.
+  const [live, setLive] = useState<Character | null>(null);
   // What a screen reader is told a button changed, inside the dialog, which hides the rest of the page from it.
   const [said, setSaid] = useState('');
 
@@ -248,34 +257,64 @@ export default function CharacterRollPicker({
     if (!characterId) { setError('No character provided'); setLoading(false); return; }
 
     api.getCharacter(characterId)
-      .then(({ character: c }) => setCharacter(c))
+      .then(({ character: c }) => setFetched(c))
       .catch(() => setError('Failed to load character data'))
       .finally(() => setLoading(false));
   }, [initialCharacter, characterId]);
 
-  // The rolls of the character passed in, or of the one fetched, or as a change made here saved it, whichever is newest.
-  const given = initialCharacter ?? character;
-  const rolled = saved !== null && (given === null || saved.updatedAt >= given.updatedAt) ? saved : given;
+  // The character passed in or fetched, as a change made here saved it, or as the table told of it, whichever is
+  // newest: what every roll, its dice and the numbers offered read. A live update carries no owner, so the one
+  // loaded is kept.
+  const given = initialCharacter ?? fetched;
+  const followed = given?.id ?? characterId;
+  const newest = [saved, live].reduce<Character | null>((best, each) => (each !== null && each.id === followed && (best === null || isAtLeastAsNew(each, best)) ? each : best), given);
+  const owner = given?.user;
+  const character = useMemo(() => (newest === null || newest.user !== undefined || owner === undefined ? newest : { ...newest, user: owner }), [newest, owner]);
+
+  // While it is open the picker follows its character, as the sheet's window does: a sheet changed elsewhere, in
+  // another window or by another reader, is taken from `character.updated`, and hit points changed at the table
+  // load the character again. The same event sent without a sheet, to a campaign that merely holds a token for the
+  // character, is not one to read. Nothing is sent.
+  const socket = useOptionalWebSocket()?.socket;
+  useEffect(() => {
+    if (!socket || followed === undefined) return;
+    const handleCharacterUpdate = (data: { characterId: string; character?: Character }) => {
+      if (data.characterId === followed && data.character) setLive(data.character);
+    };
+    const handleHpUpdate = (data: { characterId: string }) => {
+      if (data.characterId !== followed) return;
+      api.getCharacter(followed)
+        .then(({ character: fresh }) => setLive(fresh))
+        .catch((failure: unknown) => console.error('Error loading the character again after an HP change:', errorSummary(failure)));
+    };
+    socket.on('character.updated', handleCharacterUpdate);
+    socket.on('character.hp.updated', handleHpUpdate);
+    return () => {
+      socket.off('character.updated', handleCharacterUpdate);
+      socket.off('character.hp.updated', handleHpUpdate);
+    };
+  }, [socket, followed]);
+
   // An installed package's numbers that go back after a roll, changed above the rolls where the reader may save the character.
-  const held = systemEntry(rolled?.gameSystem ?? null);
+  const held = systemEntry(character?.gameSystem ?? null);
   const heldPackage = held.kind === 'package' && held.definition !== null ? { id: held.id, checksum: held.checksum, definition: held.definition } : null;
-  const readerSaves = rolled !== null && readerMaySave?.(rolled) === true;
+  const readerSaves = character !== null && readerMaySave?.(character) === true;
   // The picker closes as it rolls, so the page says a failure (RollResetNotices).
   const heard = (outcome: ResetOutcome) => {
     if (outcome.kind === 'saved') setSaved(outcome.character);
     else reportReset(outcome);
   };
-  const { data: shownData, numbers } = useRollNumbers({ character: rolled, entry: heldPackage, readerIsGm, onOutcome: readerSaves ? heard : undefined, say: setSaid });
+  const { data: shownData, numbers } = useRollNumbers({ character, entry: heldPackage, readerIsGm, onOutcome: readerSaves ? heard : undefined, say: setSaid });
   const heldSheet = held.kind === 'package' ? held.sheet : null;
   const rolls = useMemo<CharacterRolls | null>(
     () => {
-      if (!rolled) return null;
+      if (!character) return null;
       // A number changed here and not yet saved is read as it is shown.
-      if (shownData !== rolled.data && heldPackage !== null && heldSheet !== null) return packageCharacterRolls(heldPackage.definition, heldSheet, shownData, readerIsGm);
-      return getCharacterRolls(rolled.gameSystem, rolled.data, readerIsGm);
+      if (shownData !== character.data && heldPackage !== null && heldSheet !== null) return packageCharacterRolls(heldPackage.definition, heldSheet, shownData, readerIsGm);
+      return getCharacterRolls(character.gameSystem, character.data, readerIsGm);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- installed is the version of the installed game systems the registry answers from: the rolls are read again when the page comes to hold the character's package
-    [rolled, shownData, readerIsGm, installed],
+    [character, shownData, readerIsGm, installed],
   );
 
   // The numbers offered: those that go back after a roll that a listed roll reads, in the order the package lists
@@ -334,8 +373,8 @@ export default function CharacterRollPicker({
     // closes now, so the page says how it went (RollResetNotices).
     // The roll read the sheet as it is shown, with a number changed here and not yet saved.
     const resets = opt.resets ?? [];
-    if (resets.length > 0 && rolled !== null && readerSaves && heldPackage !== null) {
-      const read = { id: rolled.id, data: shownData };
+    if (resets.length > 0 && character !== null && readerSaves && heldPackage !== null) {
+      const read = { id: character.id, data: shownData };
       void Promise.resolve(made).then(async (ok) => {
         if (ok === true) reportReset(await resetAfterRoll({ character: read, entry: heldPackage, resets, readerIsGm }));
       });

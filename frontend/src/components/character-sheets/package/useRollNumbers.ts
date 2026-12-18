@@ -12,7 +12,8 @@
  * has an answer, the field shows the character as the host holds it: as
  * the save answered it, which the host is told (`onOutcome`), or as it was
  * where the save failed, which the host is told too, to say so; the
- * control's box then shows that number, over anything typed (`failures`).
+ * control's box then shows that number, over anything typed (`failures`),
+ * and the screen reader's line no longer says the number asked for.
  *
  * Offered only where the host says the reader may save the character (it
  * passes `onOutcome`) and the game system's definition is held; the server
@@ -38,7 +39,7 @@ interface RollNumbersOptions {
    * character, who is offered nothing.
    */
   onOutcome?: (outcome: ResetOutcome) => void;
-  /** Tells a screen reader a number a button changed ("Extra dice set to 2"). */
+  /** Tells a screen reader a number a button changed ("Extra dice set to 2"), and nothing once a change fails. */
   say: (text: string) => void;
 }
 
@@ -80,7 +81,11 @@ export function useRollNumbers({ character, entry, readerIsGm, onOutcome, say }:
         else waiting.current.delete(field.id);
         // A failure puts the stored number back; otherwise the last answer does, the host holding the character as saved.
         if (outcome.kind === 'failed' || left === 0) forget(field.id);
-        if (outcome.kind === 'failed') setFailed((before) => new Map(before).set(field.id, (before.get(field.id) ?? 0) + 1));
+        // A failure no longer says the number asked for: the host says the failure.
+        if (outcome.kind === 'failed') {
+          setFailed((before) => new Map(before).set(field.id, (before.get(field.id) ?? 0) + 1));
+          say('');
+        }
         if (outcome.kind !== 'none') onOutcome(outcome);
       });
     },

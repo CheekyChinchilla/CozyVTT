@@ -6,7 +6,9 @@
  * package's name for them; the lists the package names, under its titles;
  * and its notes. The envelope every stat block keeps (AC, speed, a rating
  * and six scores) holds neutral values for such a creature and is not
- * shown.
+ * shown. Its groups' columns follow the stat block's own width
+ * (`@container`), as its editor's do, since it is drawn in panels narrower
+ * than a sheet.
  *
  * A number that goes back after a roll (`"afterRoll": "reset"`) is drawn
  * as its control (RollNumberControl) where the stat block's rolls are live:
@@ -34,7 +36,7 @@ import { useInstalledSystem } from '@/hooks/useInstalledSystem';
 import { NOT_HELD_LOADING, TryAgain } from './StatBlockNotHeld';
 import { creatureHitPointMaximum, creatureSheetDefinition } from '@/utils/rules/packageCreatures';
 import { isSheetObject, numberText, ownKeys, type SheetReading } from '@/components/character-sheets/package/sheetValues';
-import { GroupSection } from '@/components/character-sheets/package/sections/GroupSection';
+import { GroupSection, creatureColumns } from '@/components/character-sheets/package/sections/GroupSection';
 import { TableSection } from '@/components/character-sheets/package/sections/TableSection';
 import { packageNumberWhenEmpty } from '@/utils/rules/packageSheet';
 import { useCreatureRollNumbers } from './useCreatureRollNumbers';
@@ -161,7 +163,7 @@ export default function PackageStatBlockView({ statBlock, tokenName, entry, onRo
   ));
 
   return (
-    <div className="space-y-2 text-xs text-ink">
+    <div className="@container space-y-2 text-xs text-ink">
       <Header tokenName={tokenName} line={entry.label} />
 
       <div>
@@ -171,7 +173,7 @@ export default function PackageStatBlockView({ statBlock, tokenName, entry, onRo
       {creature !== null && (
         <div className="space-y-2">
           {creature.sheet.sections.map((section) => {
-            if (section.type === 'group') return <GroupSection key={section.id} section={section} reading={reading} />;
+            if (section.type === 'group') return <GroupSection key={section.id} section={section} reading={reading} columnClasses={creatureColumns(section.columns)} />;
             if (section.type === 'table') return <TableSection key={section.id} section={section} reading={reading} />;
             return null;
           })}

@@ -56,6 +56,8 @@ const socket = {
 };
 vi.mock('@/contexts/WebSocketContext', () => ({
   useWebSocket: () => ({ socket, status: 'connected', reconnectCount: 0, joinedEpoch: 1 }),
+  // The roll picker follows its character on the same socket.
+  useOptionalWebSocket: () => ({ socket }),
 }));
 vi.mock('@/services/dice.service', () => ({ getDiceRolls: vi.fn().mockResolvedValue([]) }));
 

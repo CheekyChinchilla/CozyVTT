@@ -61,11 +61,13 @@ To go back, run `git checkout v1.8.2` and then `docker compose up -d --build`, o
 
 ### Changed
 
+- **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
+
+- **A package creature's stat block fits the panel it is shown in.** In **Edit Token** and the **Creature Library**, a group's fields were squeezed into as many columns as the package asked for. They now take one or two columns there, so labels and numbers read whole.
+
 - **The dice log draws a roll it cannot read as a short line.** A stored roll with a part of an unexpected shape is drawn as far as it can be, and one that cannot be drawn at all reads "This roll could not be shown." The rest of the log and the page carry on.
 
 - **Thirteen of the libraries the backend and the app are built on or tested with are updated to recent releases within the versions they already used.** Nothing looks or works differently.
-
-- **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
 
 ### Fixed
 

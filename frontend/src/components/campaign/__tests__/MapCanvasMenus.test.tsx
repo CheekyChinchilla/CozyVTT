@@ -131,6 +131,8 @@ vi.mock('@/contexts/WebSocketContext', async () => {
       useSyncExternalStore(h.subscribe, h.snapshot);
       return { socket: client, joinedEpoch: 1, status: 'connected', reconnectCount: 0 };
     },
+    // The roll picker follows its character on the same socket.
+    useOptionalWebSocket: () => ({ socket: client }),
   };
 });
 
