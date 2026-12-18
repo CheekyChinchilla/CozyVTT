@@ -16,7 +16,8 @@
  * the number shown, or from that starting value for an empty box, and goes
  * no further than the field's bounds: at a bound
  * it is marked unavailable and keeps the keyboard's focus. On the phone
- * layout every part is 44 px or more.
+ * layout each button is 44 px or more each way, and the box is 44 px tall
+ * and never narrower than 40.
  *
  * It fits a narrow place, such as a sheet's cell of three columns beside a
  * roll button: the box narrows from 64 px to 40, and where even that does
