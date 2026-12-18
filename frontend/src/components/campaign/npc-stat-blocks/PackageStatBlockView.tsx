@@ -134,7 +134,7 @@ export default function PackageStatBlockView({ statBlock, tokenName, entry, onRo
   // Changed in place only where the stat block's rolls are live, and held here alone.
   const { data, numbers, rolled } = useCreatureRollNumbers({ definition: onRoll ? creature : null, values, say: setSaid });
   const shownValues = useMemo(() => (isSheetObject(data) ? data : {}), [data]);
-  const reading: SheetReading = {
+  const reading = useMemo<SheetReading>(() => ({
     stored: ownKeys(shownValues),
     values: creatureSheet.over(shownValues),
     // A stat block is the GM's already, and a creature marks no part for the GM.
@@ -144,14 +144,15 @@ export default function PackageStatBlockView({ statBlock, tokenName, entry, onRo
         const sent = onRoll(made.expression, made.purpose);
         const resets = creatureSheet.resets(made.part, made.at);
         if (resets.length > 0) {
+          // The roll was made from the numbers shown now: a number changed before the table answers is kept.
           void Promise.resolve(sent).then((ok) => {
-            if (ok === true) rolled(resets);
+            if (ok === true) rolled(resets, shownValues);
           });
         }
       }
       : null,
     numbers,
-  };
+  }), [shownValues, creatureSheet, onRoll, rolled, numbers]);
   // The hit points are the stat block's own, read from the numbers it keeps.
   const maximum = creatureHitPointMaximum(definition, creatureSheet, values) ?? (typeof statBlock.hpMax === 'number' ? statBlock.hpMax : null);
   // Whether the stat block draws a control a screen reader is told about.

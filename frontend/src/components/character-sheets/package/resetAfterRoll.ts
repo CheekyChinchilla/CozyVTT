@@ -36,7 +36,8 @@
  * just before a roll is saved first and the roll's reset finds the number
  * the roll read. Only the field asked for is written, on the character as
  * it is read then, and the latest number wanted is the one saved: changes
- * made one straight after another make one save.
+ * made one straight after another make one save. Where that save fails,
+ * the changes it would have taken save nothing either.
  */
 
 import { api } from '@/services/api';
@@ -257,6 +258,8 @@ async function changeNow(request: NumberChange): Promise<ResetOutcome> {
       }
     }
   } catch (error) {
+    // Failed before it took the number wanted: the later changes of the burst find nothing to save.
+    if (value === undefined) wanted.delete(key);
     console.error('Error changing a number that goes back after a roll:', errorSummary(error));
     return failed;
   }

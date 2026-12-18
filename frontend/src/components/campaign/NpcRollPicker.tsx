@@ -204,11 +204,13 @@ export default function NpcRollPicker({
       ? applyRollModeWith(opt.expression, opt.purpose, mode, modes)
       : opt;
     const made = onRoll(expression, purpose, tokenPublicName(token));
-    // A number the roll read that goes back after a roll is back at the stat block's once the table has made it.
+    // A number the roll read that goes back after a roll is back at the stat block's once the table has made it,
+    // where it still holds the number the roll read. The host takes the menu away as it closes, so nothing is
+    // changed here before the answer, and a menu opened again starts from the stat block's number.
     const resets = opt.resets ?? [];
     if (resets.length > 0) {
       void Promise.resolve(made).then((ok) => {
-        if (ok === true) rolled(resets);
+        if (ok === true) rolled(resets, shownValues);
       });
     }
     onClose();

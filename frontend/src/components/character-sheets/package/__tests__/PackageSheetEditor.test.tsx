@@ -226,6 +226,8 @@ describe('the editor of an installed game system\'s sheet', () => {
     const first = await saved(onSave);
     expect(first).toMatchObject({ grit: 41, luck: 7, strain: { current: 5 } });
     expect((first.tools as Sheet[])[0].edge).toBe(3);
+    // What is typed stays in the box, through a save, until the box is left.
+    expect(number('Grit')).toHaveValue(150);
 
     fireEvent.blur(number('Grit'));
     fireEvent.blur(number('Nerve'));

@@ -409,7 +409,7 @@ export default function CharacterRollPicker({
       {!loading && offered.length > 0 && (
         <div className="shrink-0 px-3 py-2 border-b border-moss-green/10 bg-parchment/30 space-y-2">
           {offered.map((field) => (
-            <RollNumberControl key={field.id} field={field} value={shownValues.get(field.id)} onChange={(next, by) => numbers?.change(field, next, by)} showLabel />
+            <RollNumberControl key={field.id} field={field} value={shownValues.get(field.id)} onChange={(next, by) => numbers?.change(field, next, by)} failures={numbers?.failures(field)} showLabel />
           ))}
           <p role="status" aria-live="polite" className="sr-only">{said}</p>
         </div>

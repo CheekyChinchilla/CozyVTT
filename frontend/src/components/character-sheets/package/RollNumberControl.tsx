@@ -11,8 +11,10 @@
  * editor's (PackageNumberInput): a number the field cannot hold is not taken,
  * and moves to the nearest one as the box is left; an emptied box holds no
  * number, and shows the field's starting value as a hint, which a roll reads
- * it as. A button counts from the number shown, or from that starting value
- * for an empty box, and goes no further than the field's bounds: at a bound
+ * it as. Where a change fails, the box shows the stored number again, over
+ * anything typed, and keeps the focus (`failures`). A button counts from
+ * the number shown, or from that starting value for an empty box, and goes
+ * no further than the field's bounds: at a bound
  * it is marked unavailable and keeps the keyboard's focus. On the phone
  * layout every part is 44 px or more.
  */
@@ -36,12 +38,14 @@ interface RollNumberControlProps {
   onChange: (value: number | null, by: RollNumberChangedBy) => void;
   /** Shows the field's label above the control, where nothing else names it on the screen. */
   showLabel?: boolean;
+  /** How many changes of the field have failed: each shows `value` in the box again, over anything typed. */
+  failures?: number;
 }
 
 const STEP = 'touch-target inline-flex items-center justify-center shrink-0 p-1.5 rounded-md border border-moss-green/30 bg-paper/60 text-ink-secondary hover:bg-paper/80 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand aria-disabled:opacity-40 aria-disabled:cursor-not-allowed';
 const BOX = 'w-16 min-w-0 px-2 py-1 text-base text-center bg-paper text-ink border border-ink/20 rounded-md focus:outline-hidden focus:ring-2 focus:ring-brand aria-invalid:border-danger input-cozy-number';
 
-export const RollNumberControl: React.FC<RollNumberControlProps> = ({ field, value, onChange, showLabel = false }) => {
+export const RollNumberControl: React.FC<RollNumberControlProps> = ({ field, value, onChange, showLabel = false, failures }) => {
   const compact = useCompactLayout();
   const labelId = useId();
   const bounds = packageNumberBounds(field);
@@ -78,6 +82,7 @@ export const RollNumberControl: React.FC<RollNumberControlProps> = ({ field, val
             aria-label={field.label}
             placeholder={whenEmpty === null ? undefined : numberText(whenEmpty)}
             className={`${BOX}${compact ? ' min-h-11' : ''}`}
+            dropTyped={failures}
           />
         </span>
         <button type="button" aria-label={`One more: ${field.label}`} aria-disabled={moreOff || undefined} onClick={() => step(1, moreOff)} className={`${STEP}${size}`}>

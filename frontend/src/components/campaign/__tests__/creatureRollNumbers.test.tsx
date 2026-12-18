@@ -126,7 +126,7 @@ describe("the creature's Roll... menu", () => {
     expect(onRoll).toHaveBeenCalledWith('6d6kh1', 'Pool', 'Dock Crab');
   });
 
-  it('is back at the stat block\'s number once the roll that read it is made, and writes nothing anywhere', async () => {
+  it('asks to close as it rolls, writes nothing anywhere, and opened again starts from the stat block\'s number', async () => {
     hold();
     const statBlock = creature({ ...VALUES, extra_dice: 1 });
     const before = structuredClone(statBlock);
@@ -137,6 +137,9 @@ describe("the creature's Roll... menu", () => {
     fireEvent.blur(box());
     await press('Pool (7d6kh1)');
     expect(onClose).toHaveBeenCalled();
+    // The host takes the menu away, and the number changed in it with it.
+    cleanup();
+    menu(statBlock);
     expect(box()).toHaveValue(1);
     expect(listed('Pool (5d6kh1)')).not.toBeNull();
     expect(statBlock).toEqual(before);
@@ -228,6 +231,22 @@ describe("a creature's stat block", () => {
     expect(screen.getByRole('status')).toHaveTextContent('Extra dice set back to 1');
     expect(statBlock).toEqual(before);
     expect(writes()).toEqual([]);
+  });
+
+  it('keeps a number changed after the roll was pressed and before the table made it', async () => {
+    hold();
+    let answer: (made: boolean) => void = () => undefined;
+    const onRoll = vi.fn<BlockRoll>(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    block(creature({ ...VALUES, extra_dice: 1 }), onRoll);
+    await press('One more: Extra dice');
+    await press('Roll Pool');
+    expect(onRoll).toHaveBeenCalledWith('6d6kh1', 'Pool');
+    await press('One more: Extra dice');
+    await act(async () => { answer(true); });
+    expect(box()).toHaveValue(3);
+    expect(screen.getByRole('status')).toHaveTextContent('Extra dice set to 3');
+    await press('Roll Pool');
+    expect(onRoll).toHaveBeenLastCalledWith('7d6kh1', 'Pool');
   });
 
   it('keeps the number where the roll is not made', async () => {

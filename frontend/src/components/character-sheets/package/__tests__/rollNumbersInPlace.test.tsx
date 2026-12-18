@@ -395,6 +395,43 @@ describe('the sheet\'s control of a number that goes back after a roll', () => {
     expect(box()).toHaveValue(2);
   });
 
+  it('saves nothing of quick presses whose first read fails, ends on the stored number, and saves the next change as any', async () => {
+    const error = quietErrors();
+    const { now } = server(stored(SHEET));
+    h.getCharacter.mockRejectedValueOnce(BROKEN);
+    const { heard } = sheet();
+    fireEvent.click(screen.getByRole('button', { name: 'One more: Extra dice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'One more: Extra dice' }));
+    await waitFor(() => expect(heard).toHaveBeenCalledWith({ kind: 'failed', message: numberChangeFailed('Extra dice') }));
+    // The second press's job has had its turn.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(h.updateCharacter).not.toHaveBeenCalled();
+    expect(heard.mock.calls.map(([outcome]) => outcome.kind)).toEqual(['failed']);
+    expect(box()).toHaveValue(0);
+    await press('One more: Extra dice');
+    await waitFor(() => expect(heard).toHaveBeenCalledTimes(2));
+    expect(heard).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'saved', said: 'Extra dice set to 1' }));
+    expect(savedValues('extra_dice')).toEqual([1]);
+    expect(now().data).toMatchObject({ extra_dice: 1 });
+    error.mockRestore();
+  });
+
+  it('shows the stored number in the box again where a typed change fails, and sends nothing more as the box is left', async () => {
+    const error = quietErrors();
+    h.getCharacter.mockResolvedValue({ character: stored(SHEET) });
+    h.updateCharacter.mockRejectedValue(BROKEN);
+    const { heard } = sheet();
+    box().focus();
+    await act(async () => { fireEvent.change(box(), { target: { value: '2' } }); });
+    await waitFor(() => expect(heard).toHaveBeenCalledWith({ kind: 'failed', message: numberChangeFailed('Extra dice') }));
+    expect(box()).toHaveFocus();
+    expect(box()).toHaveValue(0);
+    fireEvent.blur(box());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(h.updateCharacter).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+
   it('puts the number back and says so where the save fails; the roll made meanwhile used the number shown and sets nothing back', async () => {
     const error = quietErrors();
     // The change's save is still on its way when the roll is made.
@@ -521,6 +558,24 @@ describe('the Roll... menu\'s control of a number that goes back after a roll', 
     await waitFor(() => expect(h.showToast).toHaveBeenCalledWith('Extra dice could not be changed. Please try again.', 'error'));
     expect(screen.getByRole('spinbutton', { name: 'Extra dice' })).toHaveValue(0);
     expect(roll('Knead (4d6kh1)')).not.toBeNull();
+    error.mockRestore();
+  });
+
+  it('shows the stored number in the box again where a typed change fails, and sends nothing more as the box is left', async () => {
+    const error = quietErrors();
+    h.getCharacter.mockResolvedValue({ character: stored(SHEET) });
+    h.updateCharacter.mockRejectedValue(BROKEN);
+    picker();
+    const box = screen.getByRole('spinbutton', { name: 'Extra dice' });
+    box.focus();
+    await act(async () => { fireEvent.change(box, { target: { value: '2' } }); });
+    await waitFor(() => expect(h.showToast).toHaveBeenCalledWith('Extra dice could not be changed. Please try again.', 'error'));
+    expect(box).toHaveFocus();
+    expect(box).toHaveValue(0);
+    expect(roll('Knead (4d6kh1)')).not.toBeNull();
+    fireEvent.blur(box);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(h.updateCharacter).toHaveBeenCalledTimes(1);
     error.mockRestore();
   });
 
