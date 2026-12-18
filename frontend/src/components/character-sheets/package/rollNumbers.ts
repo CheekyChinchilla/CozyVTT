@@ -21,6 +21,8 @@ export interface RollNumbers {
   offers: (field: PackageNumberField) => boolean;
   /** Shows `value` for `field` at once: a character's host saves it, a creature's holds it for the next roll. */
   change: (field: PackageNumberField, value: number | null, by: RollNumberChangedBy) => void;
+  /** How many changes of `field` have failed, each putting the stored number back in its box; a creature's never do. */
+  failures: (field: PackageNumberField) => number;
 }
 
 /**

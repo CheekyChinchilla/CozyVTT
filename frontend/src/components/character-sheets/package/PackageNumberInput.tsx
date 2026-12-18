@@ -10,6 +10,8 @@
  * number the field can hold. An emptied box holds no number, which a sheet
  * stores by leaving the key out. A stored number outside the bounds is
  * shown, and said to be outside, and kept until something is typed over it.
+ * A host may drop what is typed (`dropTyped`), so the box shows the stored
+ * value again while it keeps the focus.
  */
 
 import React, { useId, useState } from 'react';
@@ -27,6 +29,12 @@ interface PackageNumberInputProps {
   /** What the empty box shows as a hint, where it shows one. */
   placeholder?: string;
   className?: string;
+  /**
+   * Each time this changes, what is being typed is dropped and the box shows
+   * `value` again, focus kept: a host whose change failed. Left out, what is
+   * typed stays until the box is left.
+   */
+  dropTyped?: number;
 }
 
 const writtenOut = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 20 });
@@ -46,9 +54,11 @@ export function nearestNumber(value: number, bounds: PackageNumberBounds): numbe
 
 const BLANK = /^\s*$/;
 
-export const PackageNumberInput: React.FC<PackageNumberInputProps> = ({ value, bounds, onChange, 'aria-label': ariaLabel, id, placeholder, className }) => {
-  // What is being typed; null while the box shows the stored value.
-  const [draft, setDraft] = useState<string | null>(null);
+export const PackageNumberInput: React.FC<PackageNumberInputProps> = ({ value, bounds, onChange, 'aria-label': ariaLabel, id, placeholder, className, dropTyped }) => {
+  // What is being typed, with the dropTyped it was typed under; null while the box shows the stored value.
+  const [typing, setTyping] = useState<{ text: string; under: number | undefined } | null>(null);
+  const draft = typing !== null && typing.under === dropTyped ? typing.text : null;
+  const setDraft = (text: string | null) => setTyping(text === null ? null : { text, under: dropTyped });
   const hintId = useId();
   const stored = typeof value === 'number' && Number.isFinite(value) ? value : null;
   const shown = draft ?? (stored === null ? '' : String(stored));

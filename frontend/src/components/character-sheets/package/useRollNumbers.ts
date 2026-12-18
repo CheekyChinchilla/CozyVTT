@@ -11,7 +11,8 @@
  * way the number shown is the one wanted. Once the last change of a field
  * has an answer, the field shows the character as the host holds it: as
  * the save answered it, which the host is told (`onOutcome`), or as it was
- * where the save failed, which the host is told too, to say so.
+ * where the save failed, which the host is told too, to say so; the
+ * control's box then shows that number, over anything typed (`failures`).
  *
  * Offered only where the host says the reader may save the character (it
  * passes `onOutcome`) and the game system's definition is held; the server
@@ -47,6 +48,8 @@ export function useRollNumbers({ character, entry, readerIsGm, onOutcome, say }:
   const [shown, setShown] = useState<ReadonlyMap<string, number | null>>(new Map());
   // How many changes of each field have no answer yet.
   const waiting = useRef(new Map<string, number>());
+  // How many changes of each field have failed, which the control's box hears to show the stored number again.
+  const [failed, setFailed] = useState<ReadonlyMap<string, number>>(new Map());
   const stored = character?.data;
 
   const data = useMemo(() => withNumbersShown(stored, shown), [stored, shown]);
@@ -77,9 +80,11 @@ export function useRollNumbers({ character, entry, readerIsGm, onOutcome, say }:
         else waiting.current.delete(field.id);
         // A failure puts the stored number back; otherwise the last answer does, the host holding the character as saved.
         if (outcome.kind === 'failed' || left === 0) forget(field.id);
+        if (outcome.kind === 'failed') setFailed((before) => new Map(before).set(field.id, (before.get(field.id) ?? 0) + 1));
         if (outcome.kind !== 'none') onOutcome(outcome);
       });
     },
+    failures: (field) => failed.get(field.id) ?? 0,
   };
   return { data, numbers };
 }

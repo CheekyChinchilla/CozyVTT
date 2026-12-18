@@ -19,7 +19,7 @@ export const NumberFieldDisplay: React.FC<{ field: PackageNumberField; reading: 
   if (numbers && numbers.offers(field)) {
     return (
       <ValueWithRoll field={field} reading={reading}>
-        <RollNumberControl field={field} value={value} onChange={(next, by) => numbers.change(field, next, by)} />
+        <RollNumberControl field={field} value={value} onChange={(next, by) => numbers.change(field, next, by)} failures={numbers.failures(field)} />
       </ValueWithRoll>
     );
   }
