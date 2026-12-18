@@ -244,7 +244,7 @@ export type PackageLookupRow = [number, number, number | string];
  */
 export type PackageCreatureField =
   | Omit<PackageTextField, 'gmOnly'>
-  | Omit<PackageNumberField, 'gmOnly' | 'afterRoll'>
+  | Omit<PackageNumberField, 'gmOnly'>
   | Omit<PackageBooleanField, 'gmOnly'>
   | Omit<PackageSelectField, 'gmOnly'>
   | Omit<PackageComputedField, 'gmOnly'>;

@@ -49,10 +49,10 @@ import { useCompactLayout } from '@/contexts/LayoutContext';
 import { BottomSheet } from '@/components/campaign/compact/BottomSheet';
 import { reportReset, resetAfterRoll, type ResetOutcome } from '@/components/character-sheets/package/resetAfterRoll';
 import { useRollNumbers } from '@/components/character-sheets/package/useRollNumbers';
+import { useRollNumbersOffered } from '@/components/character-sheets/package/rollNumbers';
 import { RollNumberControl } from '@/components/character-sheets/package/RollNumberControl';
 import { packageCharacterRolls } from '@/components/character-sheets/package/rolls';
 import { ownKeys } from '@/components/character-sheets/package/sheetValues';
-import type { PackageNumberField } from '@/utils/rules/packageDefinition';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -280,12 +280,7 @@ export default function CharacterRollPicker({
 
   // The numbers offered: those that go back after a roll that a listed roll reads, in the order the package lists
   // them. One stays offered while the picker is open, so the roll a number puts out of reach can be brought back.
-  const listed = new Set((rolls?.groups ?? []).flatMap((group) => group.rolls.flatMap((option) => (option.resets ?? []).map(({ field }) => field))));
-  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
-  const offered: PackageNumberField[] = numbers === null || heldPackage === null ? [] : heldPackage.definition.sheet.sections.flatMap((section) => (
-    section.type === 'group' ? section.fields.filter((field): field is PackageNumberField => field.type === 'number' && (listed.has(field.id) || kept.has(field.id)) && numbers.offers(field)) : []
-  ));
-  if (offered.some((field) => !kept.has(field.id))) setKept(new Set([...kept, ...offered.map((field) => field.id)]));
+  const offered = useRollNumbersOffered(heldPackage?.definition ?? null, rolls, numbers);
   const shownValues = ownKeys(shownData);
 
   // Position picker, flipping if needed. Before it is painted, so it is

@@ -1,12 +1,13 @@
 /**
  * The control of a number that goes back after a roll (`"afterRoll":
- * "reset"`), such as "Extra dice", where a roll is made: on the sheet and in
- * the Roll... menu. One fewer, the number in a box that takes typing, one
- * more; a group named for the field, each button named for it too ("One
- * more: Extra dice").
+ * "reset"`), such as "Extra dice", where a roll is made: on a character's
+ * sheet or a creature's stat block, and in the Roll... menu. One fewer, the
+ * number in a box that takes typing, one more; a group named for the field,
+ * each button named for it too ("One more: Extra dice").
  *
- * It shows the sheet's stored value, and says each number wanted to its
- * host, which shows it at once and saves it (useRollNumbers). The box is the
+ * It shows the value it is handed, and says each number wanted to its host,
+ * which shows it at once and saves it to a character (useRollNumbers) or
+ * holds it for a creature's next roll (useCreatureRollNumbers). The box is the
  * editor's (PackageNumberInput): a number the field cannot hold is not taken,
  * and moves to the nearest one as the box is left; an emptied box holds no
  * number, and shows the field's starting value as a hint, which a roll reads

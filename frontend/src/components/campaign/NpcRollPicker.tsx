@@ -9,6 +9,14 @@
  * which closes itself: the popover's placing and closers are off there.
  * On a computer it is a dialog named for the token, which takes the
  * keyboard's focus as it opens and gives it back as it closes.
+ *
+ * A creature of an installed package whose listed rolls read a number that
+ * goes back after a roll, such as "Extra dice", has a control for each such
+ * number above the rolls (RollNumberControl), as a character's picker has:
+ * it starts at the stat block's number, the rolls listed and the roll made
+ * read the number shown, and once a roll that read it is made it goes back
+ * to the stat block's number. The change is held here alone and nothing is
+ * written (useCreatureRollNumbers). Left alone, the picker rolls as it did.
  */
 
 import React, { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useState } from 'react';
@@ -29,6 +37,11 @@ import { useCompactLayout } from '@/contexts/LayoutContext';
 import { BottomSheet } from '@/components/campaign/compact/BottomSheet';
 import { tokenPublicName } from '@/utils/tokenDisplayName';
 import { applyRollModeWith, ROLL_MODES, type RollMode } from '@/utils/rollModes';
+import { creatureSheetDefinition } from '@/utils/rules/packageCreatures';
+import { RollNumberControl } from '@/components/character-sheets/package/RollNumberControl';
+import { useRollNumbersOffered } from '@/components/character-sheets/package/rollNumbers';
+import { isSheetObject, ownKeys } from '@/components/character-sheets/package/sheetValues';
+import { useCreatureRollNumbers } from './npc-stat-blocks/useCreatureRollNumbers';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -48,9 +61,11 @@ interface NpcRollPickerProps {
    * Called with the expression, purpose, and the token's name. The name used to
    * be prefixed onto the purpose because the roll had nowhere else to carry it;
    * it now travels as the roll's subject instead, so the panel heads the entry
-   * with the creature rather than with whoever pressed the button.
+   * with the creature rather than with whoever pressed the button. Resolves
+   * true for a roll the table made, after which a number the roll read that
+   * goes back after a roll is back at the stat block's.
    */
-  onRoll: (expression: string, purpose: string, characterName?: string) => void;
+  onRoll: (expression: string, purpose: string, characterName?: string) => void | Promise<boolean>;
   onClose: () => void;
   anchorX: number;
   anchorY: number;
@@ -129,10 +144,23 @@ export default function NpcRollPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- installed is the version of the installed game systems the registry answers from: the stat block is read again when the page comes to hold the creature's package
     [gameSystem, token.statBlock, installed]
   );
+  // A package creature's numbers that go back after a roll, changed here for the rolls below and written nowhere.
+  const creature = useMemo(() => (reading.kind === 'package' ? creatureSheetDefinition(reading.entry.definition) : null), [reading]);
+  // What a screen reader is told a button changed, inside the dialog, which hides the rest of the page from it.
+  const [said, setSaid] = useState('');
+  const { data: shownValues, numbers, rolled } = useCreatureRollNumbers({ definition: creature, values: token.statBlock?.values, say: setSaid });
   const rolls: CharacterRolls = useMemo(
-    () => (token.statBlock ? creatureRolls(reading, token.statBlock) : noNpcRolls()),
-    [token.statBlock, reading]
+    () => {
+      if (!token.statBlock) return noNpcRolls();
+      // A number changed here is read as it is shown.
+      if (shownValues === token.statBlock.values || !isSheetObject(shownValues)) return creatureRolls(reading, token.statBlock);
+      return creatureRolls(reading, { ...token.statBlock, values: { ...shownValues } });
+    },
+    [token.statBlock, reading, shownValues]
   );
+  // The numbers offered: those that go back after a roll that a listed roll reads, in the order the package lists them.
+  const offered = useRollNumbersOffered(creature, rolls, numbers);
+  const shownStored = ownKeys(shownValues);
 
   const modes = creatureRollModes(reading);
   const modeLabels = modes ?? STANDARD_ROLL_MODE_LABELS;
@@ -175,7 +203,14 @@ export default function NpcRollPicker({
     const { expression, purpose } = opt.supportsAdvantage
       ? applyRollModeWith(opt.expression, opt.purpose, mode, modes)
       : opt;
-    onRoll(expression, purpose, tokenPublicName(token));
+    const made = onRoll(expression, purpose, tokenPublicName(token));
+    // A number the roll read that goes back after a roll is back at the stat block's once the table has made it.
+    const resets = opt.resets ?? [];
+    if (resets.length > 0) {
+      void Promise.resolve(made).then((ok) => {
+        if (ok === true) rolled(resets);
+      });
+    }
     onClose();
   };
 
@@ -214,6 +249,16 @@ export default function NpcRollPicker({
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Numbers that go back after a roll, changed here for the rolls below; styled as Roll mode. */}
+      {offered.length > 0 && (
+        <div className="shrink-0 px-3 py-2 border-b border-moss-green/10 bg-parchment/30 space-y-2">
+          {offered.map((field) => (
+            <RollNumberControl key={field.id} field={field} value={shownStored.get(field.id)} onChange={(next, by) => numbers?.change(field, next, by)} showLabel />
+          ))}
+          <p role="status" aria-live="polite" className="sr-only">{said}</p>
         </div>
       )}
 

@@ -192,9 +192,9 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   // A roll from the stat block's buttons (a package creature's), as the
   // map's Roll... makes one: under the name the table may see, and to the
   // GM alone on a map the table is not on.
-  const rollFromStatBlock = (expression: string, purpose: string) => {
-    void tableRoll({ expression, purpose, characterName: tokenPublicName(current), ...(isPreparing ? { secret: true } : {}) });
-  };
+  // Resolves true for a roll made, which the stat block waits for to set a number back to its own.
+  const rollFromStatBlock = (expression: string, purpose: string) =>
+    tableRoll({ expression, purpose, characterName: tokenPublicName(current), ...(isPreparing ? { secret: true } : {}) });
 
   // A condition of the GM's own, as typed.
   const [customCondition, setCustomCondition] = useState('');
@@ -1063,6 +1063,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               ) : (
                 <div className="glass-panel p-3 max-h-96 overflow-y-auto">
                   <StatBlockViewer
+                    // A number changed on the stat block for its next roll belongs to this token alone.
+                    key={current.id}
                     statBlock={statBlock}
                     tokenName={current.name}
                     gameSystem={campaignSystem}

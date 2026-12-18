@@ -934,7 +934,7 @@ describe('the package authors\' guide', () => {
       if (!read.ok) throw new Error(`refused: ${JSON.stringify(read.issues)}`);
       const formulas = checkFormulas(read.definition);
       if (!formulas.ok) throw new Error('refused');
-      expect(section(heading)).toContain('a player with Sneak at 2 sets Extra dice to 1 and presses Sneak\'s button: it rolls `3d6kh1`, and Extra dice is back at 0 for the next roll.');
+      expect(section(heading)).toContain('a player with Sneak at 2 presses Extra dice\'s plus button once, so it shows 1, and presses Sneak\'s button: it rolls `3d6kh1`, and Extra dice is back at 0 for the next roll.');
       const values = formulas.sheet.over({ extra_dice: 1, ratings: { sneak: { rating: 2 } } });
       const row = { table: 'ratings', row: 'sneak' };
       expect(rollFilled({ dice: '{pool}d6kh1' }, (placeholder) => values.placeholder(placeholder, row))).toBe('3d6kh1');
@@ -945,14 +945,14 @@ describe('the package authors\' guide', () => {
       const quoted = new Map([...section(heading).matchAll(/^\| (.+?) \| "(.+?)" \|$/gm)].map((row) => [row[1], row[2]] as const));
       expect([...quoted.keys()]).toEqual([
         '`afterRoll` with any value but `"reset"`',
-        '`afterRoll` on anything but a `number` field of the sheet: a `computed` field, a resource, a table\'s column, or a field in `creatures`',
+        '`afterRoll` on anything but a `number` field, of the sheet or of `creatures`: a `computed` field, a resource, a table or its column, a text, checkbox or choice field',
         'A field with `afterRoll` and no `default`, whose `min` is above 0 or whose `max` is below 0',
       ]);
       const field = printedField();
       if (field === null || typeof field !== 'object' || Array.isArray(field)) throw new Error('not a field');
       expect(reasons({ ...field, afterRoll: 'later' })).toEqual([quoted.get('`afterRoll` with any value but `"reset"`')]);
       expect(reasons({ id: 'extra_dice', label: 'Extra dice', type: 'computed', formula: '1', afterRoll: 'reset' }))
-        .toEqual([quoted.get('`afterRoll` on anything but a `number` field of the sheet: a `computed` field, a resource, a table\'s column, or a field in `creatures`')]);
+        .toEqual([quoted.get('`afterRoll` on anything but a `number` field, of the sheet or of `creatures`: a `computed` field, a resource, a table or its column, a text, checkbox or choice field')]);
       const { default: _default, ...noDefault } = field;
       expect(_default).toBe(0);
       expect([...reasons({ ...noDefault, min: 1 }), ...reasons({ ...noDefault, min: -5, max: -1 })])
@@ -960,10 +960,13 @@ describe('the package authors\' guide', () => {
       expect(reasons({ ...noDefault, min: -5, max: 0 })).toEqual([]);
     });
 
-    it('is a key of a number field alone, that nothing in creatures has, which an older server refuses as it quotes', () => {
+    it('is a key of a number field alone, a creature\'s as well as the sheet\'s, which an older server refuses as it quotes', () => {
       expect(typesWith(PACKAGE_PIECES.field.options, 'afterRoll')).toEqual(['number']);
+      expect(typesWith(PACKAGE_PIECES.creatureField.options, 'afterRoll')).toEqual(['number']);
       expect(typesWith(PACKAGE_PIECES.column.options, 'afterRoll')).toEqual([]);
-      expect(section('## Creatures')).toContain('| Nothing in `creatures` has `afterRoll` *(CozyVTT 1.9.0 and later)* |');
+      expect(section('## Creatures')).toContain('| `afterRoll` stands only on a creature\'s `number` fields, as on the sheet\'s *(CozyVTT 1.9.0 and later)* |');
+      expect(section(heading)).toContain('| On a creature | Changed where the creature\'s roll is made, for that roll alone: the stat block and the token are never written.');
+      expect(section(heading)).not.toContain('| A creature\'s roll |');
       expect(section(heading)).toContain(`with this reason: "${SHAPE_REASONS.unknownKey}" Say in your package's description that it needs CozyVTT 1.9.0.`);
     });
   });

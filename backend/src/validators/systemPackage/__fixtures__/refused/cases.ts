@@ -691,11 +691,44 @@ export const REFUSED: RefusedCase[] = [
     ['a table\'s number column', `${TRADES}.columns.1`],
     ['a table', TRADES],
     ['a roll', `${FIELDS}.0.roll`],
-    ['a creature\'s number field', `${CREATURE_FIELDS}.0`],
-    ['a creature\'s table column', `${CREATURE_TABLE}.columns.1`],
+    ['a creature\'s computed field', `${CREATURE_FIELDS}.3`],
+    ['a creature\'s table', CREATURE_TABLE],
+    ['a creature\'s number column', `${CREATURE_TABLE}.columns.1`],
+    ['a creature\'s text column', `${CREATURE_TABLE}.columns.0`],
+    ['a creature\'s roll', `${CREATURE_FIELDS}.0.roll`],
+    ['the creatures\' hit points', 'creatures.hitPoints'],
   ] as const).map(([what, where]) => changed(`afterRoll on ${what}`, (pkg) => put(pkg, `${where}.afterRoll`, 'reset'), [
     [`${where}.afterRoll`, UNKNOWN_KEY],
   ])),
+  changed('afterRoll on a creature\'s text field', (pkg) => put(pkg, `${CREATURE_FIELDS}.2`, { id: 'nerve', label: 'Nerve', type: 'text', afterRoll: 'reset' }), [
+    [`${CREATURE_FIELDS}.2.afterRoll`, UNKNOWN_KEY],
+  ]),
+  changed('afterRoll on a creature field that is a resource', (pkg) => put(pkg, `${CREATURE_FIELDS}.2`, { id: 'nerve', label: 'Nerve', type: 'resource', max: 5, afterRoll: 'reset' }), [
+    [`${CREATURE_FIELDS}.2.type`, CREATURE_FIELD_TYPE],
+  ]),
+  ...[['later', 'a word'], [true, 'true'], ['Reset', 'another letter case']].map(([value, what]) => changed(
+    `afterRoll on a creature's number field that is not "reset": ${String(what)}`,
+    (pkg) => put(pkg, `${CREATURE_FIELDS}.0.afterRoll`, value),
+    [[`${CREATURE_FIELDS}.0.afterRoll`, 'This must be one of: reset.']],
+  )),
+  changed('afterRoll on a creature\'s number field for the GM only', (pkg) => {
+    put(pkg, `${CREATURE_FIELDS}.0.afterRoll`, 'reset');
+    put(pkg, `${CREATURE_FIELDS}.0.gmOnly`, true);
+  }, [[`${CREATURE_FIELDS}.0.gmOnly`, UNKNOWN_KEY]]),
+  changed('afterRoll on a creature\'s number with no default whose lowest value is above 0', (pkg) => {
+    drop(pkg, `${CREATURE_FIELDS}.2.default`);
+    put(pkg, `${CREATURE_FIELDS}.2.afterRoll`, 'reset');
+  }, [[`${CREATURE_FIELDS}.2.afterRoll`, RESET_OUTSIDE]]),
+  changed('afterRoll on a creature\'s number with no default whose highest value is below 0', (pkg) => {
+    drop(pkg, `${CREATURE_FIELDS}.2.default`);
+    put(pkg, `${CREATURE_FIELDS}.2.min`, -10);
+    put(pkg, `${CREATURE_FIELDS}.2.max`, -1);
+    put(pkg, `${CREATURE_FIELDS}.2.afterRoll`, 'reset');
+  }, [[`${CREATURE_FIELDS}.2.afterRoll`, RESET_OUTSIDE]]),
+  changed('afterRoll on a creature\'s number with a default outside its bounds', (pkg) => {
+    put(pkg, `${CREATURE_FIELDS}.2.default`, 0);
+    put(pkg, `${CREATURE_FIELDS}.2.afterRoll`, 'reset');
+  }, [[`${CREATURE_FIELDS}.2.default`, 'This is outside min and max.']]),
   changed('afterRoll on a number with no default whose lowest value is above 0', (pkg) => {
     put(pkg, 'sheet.sections.2.fields.2.min', 1);
     put(pkg, 'sheet.sections.2.fields.2.afterRoll', 'reset');

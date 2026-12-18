@@ -203,4 +203,26 @@ describe('the pool game, Examples/game_system_package_dice_pool.json', () => {
     expect(rolls.map((roll) => roll.label)).toEqual(['Bake', 'Rush']);
     expect(rolls.map((roll) => rollFilled(roll, withPool(10)))).toEqual(['10d6=2,4,6x2', '10d6>=5']);
   });
+
+  it('gives a rival baker Extra dice for one roll, and crafts rolled as the sheet rolls them', () => {
+    const { definition } = packageFile(FILE);
+    const creatures = definition.creatures;
+    if (creatures === undefined) throw new Error(`${FILE} has no creatures`);
+    const fields = creatures.sections.flatMap((section) => (section.type === 'group' ? section.fields : []));
+    expect(fields.find((field) => field.id === 'extra_dice')).toMatchObject({ type: 'number', default: 0, afterRoll: 'reset' });
+    const crafts = creatures.sections.find((section) => section.id === 'crafts');
+    if (crafts?.type !== 'table') throw new Error(`${FILE}'s creatures have no table of crafts`);
+    expect(crafts.columns.find((column) => column.id === 'pool')).toMatchObject({ type: 'computed', formula: 'rating + extra_dice' });
+    expect(crafts.rowRoll).toEqual(tableOf('crafts').rowRoll);
+  });
+
+  it('sets a rival\'s Extra dice back after a craft\'s roll, which a new rival starts at 0', () => {
+    const made = packageEntry(packageFile(FILE).definition);
+    if (!made.ok) throw new Error(`${FILE} gives no entry`);
+    const creatures = made.entry.creatures;
+    if (creatures === null) throw new Error(`${FILE} gives no creatures`);
+    expect(creatures.sheet.resets('crafts')).toEqual([{ field: 'extra_dice', value: 0 }]);
+    const values = creatures.sheet.over({ crafts: { knead: { rating: 2 } } });
+    expect(values.placeholder('pool', { table: 'crafts', row: 'knead' })).toBe(2);
+  });
 });

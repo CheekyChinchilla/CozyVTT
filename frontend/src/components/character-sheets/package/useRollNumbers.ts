@@ -21,19 +21,8 @@
 
 import { useMemo, useRef, useState } from 'react';
 import type { Character } from '@/types';
-import type { PackageNumberField } from '@/utils/rules/packageDefinition';
 import { changeRollNumber, numberChangeSaid, rollNumberField, rollNumberStored, type ResetOutcome, type RollResets } from './resetAfterRoll';
-import { isSheetObject } from './sheetValues';
-import { withKey } from './sheetEdits';
-import type { RollNumberChangedBy } from './RollNumberControl';
-
-/** The numbers that go back after a roll a reader may change, as a sheet or a menu offers them. */
-export interface RollNumbers {
-  /** Whether the reader is offered the control of `field`: a number that goes back after a roll, the GM's only for the GM. */
-  offers: (field: PackageNumberField) => boolean;
-  /** Shows `value` for `field` at once and saves it. */
-  change: (field: PackageNumberField, value: number | null, by: RollNumberChangedBy) => void;
-}
+import { withNumbersShown, type RollNumbers } from './rollNumbers';
 
 interface RollNumbersOptions {
   /** The character, as the host holds it; null while it loads. */
@@ -60,12 +49,7 @@ export function useRollNumbers({ character, entry, readerIsGm, onOutcome, say }:
   const waiting = useRef(new Map<string, number>());
   const stored = character?.data;
 
-  const data = useMemo(() => {
-    if (shown.size === 0) return stored;
-    let sheet: Record<string, unknown> = isSheetObject(stored) ? { ...stored } : {};
-    for (const [field, value] of shown) sheet = withKey(sheet, field, value ?? undefined);
-    return sheet;
-  }, [stored, shown]);
+  const data = useMemo(() => withNumbersShown(stored, shown), [stored, shown]);
 
   if (character === null || entry === null || onOutcome === undefined) return { data, numbers: null };
   const { definition } = entry;

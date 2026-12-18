@@ -53,9 +53,9 @@ To go back, run `git checkout v1.8.2` and then `docker compose up -d --build`, o
 
 - **A row of a package's table can have several rolls.** A weapon's row can roll its attack and its damage from two buttons, and the dice log names each. See [Rolls](docs/GAME_SYSTEM_PACKAGES.md#rolls).
 
-- **A package's number can go back to its starting value after a roll that used it.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) An "Extra dice" field is set with its **−** and **+** buttons on the sheet or in the **Roll...** menu, with no editor opened, and is back at 0 after the roll. See [the guide's section](docs/GAME_SYSTEM_PACKAGES.md#a-number-that-goes-back-after-a-roll).
+- **A package's number can go back to its starting value after a roll that used it.** ([#125](https://github.com/CheekyChinchilla/CozyVTT/issues/125)) An "Extra dice" field is set with its **−** and **+** buttons on the sheet or in the **Roll...** menu, with no editor opened, and is back at 0 after the roll. A creature's is set where the GM rolls for it and never saved to its stat block. See [the guide's section](docs/GAME_SYSTEM_PACKAGES.md#a-number-that-goes-back-after-a-roll).
 
-- **An example package for a game that rolls pools of dice.** `Examples/game_system_package_dice_pool.json` is a small invented game whose rolls keep the highest die or count successes, with extra dice for one roll. See [A pool game to start from](docs/GAME_SYSTEM_PACKAGES.md#a-pool-game-to-start-from).
+- **An example package for a game that rolls pools of dice.** `Examples/game_system_package_dice_pool.json` is a small invented game whose rolls keep the highest die or count successes, with extra dice for one roll and a rival's stat block. See [A pool game to start from](docs/GAME_SYSTEM_PACKAGES.md#a-pool-game-to-start-from).
 
 - **The dice log shows which dice counted.** In a roll that counts successes, each die that counted stands out, the others are dimmed, a die that counted twice is marked, and the roll says how many successes it made, as does the message after a roll from a sheet. A screen reader says which dice did not count. See [Rolling Dice](docs/USER_GUIDE.md#rolling-dice).
 
