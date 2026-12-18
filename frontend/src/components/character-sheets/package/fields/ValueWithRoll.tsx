@@ -5,7 +5,7 @@
  * The roll is named by its label, or by the field's where it has none,
  * with its target after it, within the length the server takes (fieldRoll).
  * A control drawn in place of the number (`children`) keeps the button
- * beside it.
+ * beside it where both fit, and under it at the right where they do not.
  */
 
 import React, { type ReactNode } from 'react';
@@ -26,10 +26,20 @@ interface ValueWithRollProps {
 export const ValueWithRoll: React.FC<ValueWithRollProps> = ({ text = '', children, field, reading }) => {
   const onRoll = reading.roll;
   const roll = onRoll ? fieldRoll(field, reading.values) : null;
+  const button = roll !== null && onRoll ? <RollButton roll={roll} onRoll={onRoll} /> : null;
+  if (children !== undefined) {
+    // A control goes on a line of its own where it and the button do not fit side by side, the button under it at the right.
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {children}
+        {button && <span className="ml-auto flex">{button}</span>}
+      </div>
+    );
+  }
   return (
     <div className="flex items-center justify-between gap-2">
-      {children ?? <span className="min-w-0 text-2xl font-bold text-brand-ink">{text}</span>}
-      {roll !== null && onRoll && <RollButton roll={roll} onRoll={onRoll} />}
+      <span className="min-w-0 text-2xl font-bold text-brand-ink">{text}</span>
+      {button}
     </div>
   );
 };

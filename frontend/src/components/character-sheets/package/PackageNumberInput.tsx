@@ -11,10 +11,11 @@
  * stores by leaving the key out. A stored number outside the bounds is
  * shown, and said to be outside, and kept until something is typed over it.
  * A host may drop what is typed (`dropTyped`), so the box shows the stored
- * value again while it keeps the focus.
+ * value again while it keeps the focus, and may draw the line that says
+ * what the field holds in a place of its own (`layout`).
  */
 
-import React, { useId, useState } from 'react';
+import React, { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { packageNumberFits, type PackageNumberBounds } from '@/utils/rules/packageSheet';
 
 interface PackageNumberInputProps {
@@ -35,6 +36,12 @@ interface PackageNumberInputProps {
    * typed stays until the box is left.
    */
   dropTyped?: number;
+  /**
+   * Lays out the box and the line that says what the field holds, null
+   * while the box needs none, for a host that draws that line in a place of
+   * its own. Left out, the line is drawn straight after the box.
+   */
+  layout?: (box: ReactElement, hint: ReactElement | null) => ReactNode;
 }
 
 const writtenOut = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 20 });
@@ -54,7 +61,7 @@ export function nearestNumber(value: number, bounds: PackageNumberBounds): numbe
 
 const BLANK = /^\s*$/;
 
-export const PackageNumberInput: React.FC<PackageNumberInputProps> = ({ value, bounds, onChange, 'aria-label': ariaLabel, id, placeholder, className, dropTyped }) => {
+export const PackageNumberInput: React.FC<PackageNumberInputProps> = ({ value, bounds, onChange, 'aria-label': ariaLabel, id, placeholder, className, dropTyped, layout }) => {
   // What is being typed, with the dropTyped it was typed under; null while the box shows the stored value.
   const [typing, setTyping] = useState<{ text: string; under: number | undefined } | null>(null);
   const draft = typing !== null && typing.under === dropTyped ? typing.text : null;
@@ -88,29 +95,35 @@ export const PackageNumberInput: React.FC<PackageNumberInputProps> = ({ value, b
     if (near !== null && near !== stored) onChange(near);
   };
 
+  const box = (
+    <input
+      type="number"
+      id={id}
+      aria-label={ariaLabel}
+      aria-invalid={outside || undefined}
+      aria-describedby={outside ? hintId : undefined}
+      inputMode={bounds.integer && bounds.min >= 0 ? 'numeric' : 'decimal'}
+      step={bounds.integer ? 1 : 'any'}
+      min={bounds.min}
+      max={bounds.max}
+      value={shown}
+      placeholder={placeholder}
+      onChange={(event) => handleChange(event.target.value)}
+      onBlur={handleBlur}
+      className={className}
+    />
+  );
+  const hint = outside ? (
+    <span id={hintId} className="block mt-1 text-xs text-danger-ink">
+      {numberBoundsText(bounds)}
+    </span>
+  ) : null;
+
+  if (layout) return <>{layout(box, hint)}</>;
   return (
     <>
-      <input
-        type="number"
-        id={id}
-        aria-label={ariaLabel}
-        aria-invalid={outside || undefined}
-        aria-describedby={outside ? hintId : undefined}
-        inputMode={bounds.integer && bounds.min >= 0 ? 'numeric' : 'decimal'}
-        step={bounds.integer ? 1 : 'any'}
-        min={bounds.min}
-        max={bounds.max}
-        value={shown}
-        placeholder={placeholder}
-        onChange={(event) => handleChange(event.target.value)}
-        onBlur={handleBlur}
-        className={className}
-      />
-      {outside && (
-        <span id={hintId} className="block mt-1 text-xs text-danger-ink">
-          {numberBoundsText(bounds)}
-        </span>
-      )}
+      {box}
+      {hint}
     </>
   );
 };

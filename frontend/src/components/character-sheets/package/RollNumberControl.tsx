@@ -17,6 +17,12 @@
  * no further than the field's bounds: at a bound
  * it is marked unavailable and keeps the keyboard's focus. On the phone
  * layout every part is 44 px or more.
+ *
+ * It fits a narrow place, such as a sheet's cell of three columns beside a
+ * roll button: the box narrows from 64 px to 40, and where even that does
+ * not fit the parts wrap onto another line, never drawn over each other.
+ * The line that says what the field holds is drawn under the whole control,
+ * as wide as the control, so it moves none of its parts.
  */
 
 import React, { useId } from 'react';
@@ -43,7 +49,7 @@ interface RollNumberControlProps {
 }
 
 const STEP = 'touch-target inline-flex items-center justify-center shrink-0 p-1.5 rounded-md border border-moss-green/30 bg-paper/60 text-ink-secondary hover:bg-paper/80 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand aria-disabled:opacity-40 aria-disabled:cursor-not-allowed';
-const BOX = 'w-16 min-w-0 px-2 py-1 text-base text-center bg-paper text-ink border border-ink/20 rounded-md focus:outline-hidden focus:ring-2 focus:ring-brand aria-invalid:border-danger input-cozy-number';
+const BOX = 'w-16 basis-10 grow min-w-10 max-w-16 px-2 py-1 text-base text-center bg-paper text-ink border border-ink/20 rounded-md focus:outline-hidden focus:ring-2 focus:ring-brand aria-invalid:border-danger input-cozy-number';
 
 export const RollNumberControl: React.FC<RollNumberControlProps> = ({ field, value, onChange, showLabel = false, failures }) => {
   const compact = useCompactLayout();
@@ -70,25 +76,30 @@ export const RollNumberControl: React.FC<RollNumberControlProps> = ({ field, val
       className="min-w-0"
     >
       {showLabel && <div id={labelId} className="text-xs text-warm-gray mb-1 wrap-anywhere">{field.label}</div>}
-      <div className="flex items-start gap-1.5">
-        <button type="button" aria-label={`One fewer: ${field.label}`} aria-disabled={fewerOff || undefined} onClick={() => step(-1, fewerOff)} className={`${STEP}${size}`}>
-          <Minus className="w-4 h-4" aria-hidden="true" />
-        </button>
-        <span className="flex min-w-0 flex-col">
-          <PackageNumberInput
-            value={value}
-            bounds={bounds}
-            onChange={(next) => onChange(next ?? null, 'type')}
-            aria-label={field.label}
-            placeholder={whenEmpty === null ? undefined : numberText(whenEmpty)}
-            className={`${BOX}${compact ? ' min-h-11' : ''}`}
-            dropTyped={failures}
-          />
-        </span>
-        <button type="button" aria-label={`One more: ${field.label}`} aria-disabled={moreOff || undefined} onClick={() => step(1, moreOff)} className={`${STEP}${size}`}>
-          <Plus className="w-4 h-4" aria-hidden="true" />
-        </button>
-      </div>
+      <PackageNumberInput
+        value={value}
+        bounds={bounds}
+        onChange={(next) => onChange(next ?? null, 'type')}
+        aria-label={field.label}
+        placeholder={whenEmpty === null ? undefined : numberText(whenEmpty)}
+        className={`${BOX}${compact ? ' min-h-11' : ''}`}
+        dropTyped={failures}
+        layout={(box, hint) => (
+          <>
+            <div className="flex flex-wrap items-start gap-1.5">
+              <button type="button" aria-label={`One fewer: ${field.label}`} aria-disabled={fewerOff || undefined} onClick={() => step(-1, fewerOff)} className={`${STEP}${size}`}>
+                <Minus className="w-4 h-4" aria-hidden="true" />
+              </button>
+              {box}
+              <button type="button" aria-label={`One more: ${field.label}`} aria-disabled={moreOff || undefined} onClick={() => step(1, moreOff)} className={`${STEP}${size}`}>
+                <Plus className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            {/* Under the whole control, as wide as it is and adding no width of its own, wrapping between words. */}
+            {hint && <div className="contain-inline-size wrap-break-word">{hint}</div>}
+          </>
+        )}
+      />
     </div>
   );
 };
