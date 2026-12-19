@@ -273,6 +273,7 @@ export default function DesktopTable({
           <Separator className="w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />
 
           {/* Center Panel — map canvas */}
+          {/* TODO(ui): the map's minSize is a number, which the panel library reads as pixels, so a divider dragged across (or End on the left one, Home on the right one) leaves the map 30 px wide with nothing drawn, and the layout is stored that way; the smallest size should be a share of the width ("30%"), with a test that the map keeps a usable width at 1024 px and up. */}
           <Panel id="map" defaultSize={55} minSize={30} className="h-full">
             {/* The map is the page's, moved in here (tableHosts.tsx). */}
             <section ref={mapSlot.ref} className="h-full min-w-0 p-4" />
