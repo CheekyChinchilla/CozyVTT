@@ -45,6 +45,7 @@ import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { useInstalledSystem } from '@/hooks/useInstalledSystem';
 import Button from '@/components/ui/Button';
 import CustomRollFooter from './CustomRollFooter';
+import { lastingKeys, useFocusKeptInDialog } from './rollRows';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { flipOntoScreen } from '@/components/ui/menu';
@@ -150,6 +151,7 @@ const rollRow = (compact: boolean) => `${ROLL_ROW}${compact ? ' min-h-11' : ''}`
 
 const Section: React.FC<SectionProps> = ({ title, rolls, mode: _mode, onRoll, compact = false }) => {
   if (rolls.length === 0) return null;
+  const keys = lastingKeys(rolls, (roll) => roll.key ?? roll.purpose);
 
   return (
     <div>
@@ -159,7 +161,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, mode: _mode, onRoll, co
       </div>
       {rolls.map((opt, i) => (
         <button
-          key={i}
+          key={keys[i]}
           onClick={() => onRoll(opt)}
           className={rollRow(compact)}
         >
@@ -272,24 +274,31 @@ export default function CharacterRollPicker({
   const character = useMemo(() => (newest === null || newest.user !== undefined || owner === undefined ? newest : { ...newest, user: owner }), [newest, owner]);
 
   // While it is open the picker follows its character, as the sheet's window does: a sheet changed elsewhere, in
-  // another window or by another reader, is taken from `character.updated`, and hit points changed at the table
-  // load the character again. The same event sent without a sheet, to a campaign that merely holds a token for the
-  // character, is not one to read. Nothing is sent.
+  // another window or by another reader, is taken from `character.updated`, and when hit points change at the table
+  // it reads the character again. The same event sent without a sheet, to a campaign that merely holds a token for
+  // the character, is not one to read. It writes nothing. Of the copies heard, the newer by `updatedAt` is kept, and
+  // only a copy of the character it follows: a read that answers once it follows another is dropped.
   const socket = useOptionalWebSocket()?.socket;
   useEffect(() => {
     if (!socket || followed === undefined) return;
+    let following = true;
+    const take = (heard: Character) => {
+      if (!following || heard.id !== followed) return;
+      setLive((held) => (held === null || held.id !== heard.id || isAtLeastAsNew(heard, held) ? heard : held));
+    };
     const handleCharacterUpdate = (data: { characterId: string; character?: Character }) => {
-      if (data.characterId === followed && data.character) setLive(data.character);
+      if (data.characterId === followed && data.character) take(data.character);
     };
     const handleHpUpdate = (data: { characterId: string }) => {
       if (data.characterId !== followed) return;
       api.getCharacter(followed)
-        .then(({ character: fresh }) => setLive(fresh))
+        .then(({ character: fresh }) => take(fresh))
         .catch((failure: unknown) => console.error('Error loading the character again after an HP change:', errorSummary(failure)));
     };
     socket.on('character.updated', handleCharacterUpdate);
     socket.on('character.hp.updated', handleHpUpdate);
     return () => {
+      following = false;
       socket.off('character.updated', handleCharacterUpdate);
       socket.off('character.hp.updated', handleHpUpdate);
     };
@@ -321,6 +330,10 @@ export default function CharacterRollPicker({
   // them. One stays offered while the picker is open, so the roll a number puts out of reach can be brought back.
   const offered = useRollNumbersOffered(heldPackage?.definition ?? null, rolls, numbers);
   const shownValues = ownKeys(shownData);
+  const groupKeys = lastingKeys(rolls?.groups ?? [], (group) => group.key ?? group.title);
+
+  // A roll that goes while the picker is open takes its row with it; the focus it held stays in the dialog.
+  const noteFocus = useFocusKeptInDialog(pickerRef, !compact);
 
   // Position picker, flipping if needed. Before it is painted, so it is
   // shown by the frame the focus trap focuses it in: a hidden control
@@ -517,7 +530,7 @@ export default function CharacterRollPicker({
             <Section title="Hit Dice" rolls={rolls.hitDice} mode={mode} onRoll={handleRollOption} compact={compact} />
             {/* An installed package's rolls, under its sections' titles, which are drawn as text. */}
             {(rolls.groups ?? []).map((group, index) => (
-              <Section key={index} title={group.title} rolls={group.rolls} mode={mode} onRoll={handleRollOption} compact={compact} />
+              <Section key={groupKeys[index]} title={group.title} rolls={group.rolls} mode={mode} onRoll={handleRollOption} compact={compact} />
             ))}
           </div>
         )}
@@ -553,7 +566,9 @@ export default function CharacterRollPicker({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="fixed z-60 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl overflow-hidden flex flex-col"
+        tabIndex={-1}
+        onFocus={noteFocus}
+        className="fixed z-60 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl overflow-hidden flex flex-col focus:outline-hidden"
         style={{
           left:       pos ? pos.x : anchorX,
           top:        pos ? pos.y : anchorY,

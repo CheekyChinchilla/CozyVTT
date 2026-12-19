@@ -212,16 +212,22 @@ export function packageCharacterRolls(definition: SystemPackage, sheet: PackageS
   const supportsAdvantage = definition.dice?.advantage === true;
   const groups: RollGroup[] = [];
   for (const section of definition.sheet.sections) {
-    let rolls: PackageSheetRoll[] = [];
+    // Each roll with what it is among the section's: its field, or its row (by the row's id where it has one) and its place in the row.
+    let rolls: { roll: PackageSheetRoll; key: string }[] = [];
     if (section.type === 'group') {
-      rolls = section.fields.filter(shown).flatMap((field) => (field.type === 'number' || field.type === 'computed' ? fieldRoll(field, values) ?? [] : []));
+      rolls = section.fields.filter(shown).flatMap((field) => {
+        const roll = field.type === 'number' || field.type === 'computed' ? fieldRoll(field, values) : null;
+        return roll === null ? [] : [{ roll, key: `field:${field.id}` }];
+      });
     } else if (section.type === 'table' && shown(section)) {
-      rolls = tableRows(section, stored).flatMap((row) => rowRolls(section, row, values));
+      rolls = tableRows(section, stored).flatMap((row) => rowRolls(section, row, values).map((roll) => ({ roll, key: `row:${row.ref?.row ?? `#${row.key}`}:${roll.at}` })));
     }
     if (rolls.length === 0) continue;
     groups.push({
       title: section.title,
-      rolls: rolls.map((roll) => ({
+      key: section.id,
+      rolls: rolls.map(({ roll, key }) => ({
+        key,
         label: pickerLabel(roll),
         expression: roll.expression,
         purpose: roll.purpose,

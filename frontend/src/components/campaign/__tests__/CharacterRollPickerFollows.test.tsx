@@ -199,3 +199,80 @@ describe('an open Roll... menu and a change of its character made elsewhere', ()
     expect(h.handlers.has('character.hp.updated')).toBe(false);
   });
 });
+
+/** A read of the character answered when the test says. */
+function lateRead() {
+  let answer: (value: { character: Character }) => void = () => undefined;
+  h.getCharacter.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  return (value: Character) => act(async () => { answer({ character: value }); });
+}
+
+describe('the copies an open Roll... menu hears of its character', () => {
+  it('ends on the newer of two reads after hit points changed that answer out of order', async () => {
+    server(character(SHEET, 1));
+    await open();
+    const first = lateRead();
+    hear('character.hp.updated', { characterId: 'char-1', hp: { current: 4, max: 10, temp: 0 } });
+    const second = lateRead();
+    hear('character.hp.updated', { characterId: 'char-1', hp: { current: 3, max: 10, temp: 0 } });
+    await second(character({ ...SHEET, extra_dice: 2 }, 7));
+    expect(box()).toHaveValue(2);
+    await first(character({ ...SHEET, extra_dice: 1 }, 5));
+    expect(box()).toHaveValue(2);
+    expect(roll('Knead (3d6kh1)')).not.toBeNull();
+  });
+
+  it('keeps a newer update heard while a read after hit points changed is on its way', async () => {
+    server(character(SHEET, 1));
+    await open();
+    const read = lateRead();
+    hear('character.hp.updated', { characterId: 'char-1', hp: { current: 4, max: 10, temp: 0 } });
+    hear('character.updated', { characterId: 'char-1', character: character({ ...SHEET, extra_dice: 3 }, 9) });
+    await read(character({ ...SHEET, extra_dice: 1 }, 5));
+    expect(box()).toHaveValue(3);
+  });
+
+  it('does not take an older update heard after a newer read', async () => {
+    server(character(SHEET, 1));
+    await open();
+    const read = lateRead();
+    hear('character.hp.updated', { characterId: 'char-1', hp: { current: 4, max: 10, temp: 0 } });
+    await read(character({ ...SHEET, extra_dice: 3 }, 9));
+    expect(box()).toHaveValue(3);
+    hear('character.updated', { characterId: 'char-1', character: character({ ...SHEET, extra_dice: 1 }, 5) });
+    expect(box()).toHaveValue(3);
+  });
+
+  it('takes a copy whose time cannot be read', async () => {
+    server(character(SHEET, 1));
+    await open();
+    hear('character.updated', { characterId: 'char-1', character: { ...character({ ...SHEET, extra_dice: 2 }, 5), updatedAt: 'not a time' } });
+    expect(box()).toHaveValue(2);
+  });
+
+  it('uses an update heard before its first read lands, once it is newer than what the read brings', async () => {
+    const read = lateRead();
+    render(<CharacterRollPicker characterId="char-1" onRoll={vi.fn()} onClose={() => undefined} anchorX={0} anchorY={0} readerMaySave={() => true} />);
+    hear('character.updated', { characterId: 'char-1', character: character({ ...SHEET, extra_dice: 3 }, 9) });
+    await read(character(SHEET, 1));
+    await screen.findByRole('group', { name: 'Extra dice' });
+    expect(box()).toHaveValue(3);
+  });
+
+  it('keeps a live copy of the character it shows over a late read of the one it showed before', async () => {
+    const other = (extra: number, minute: number): Character => ({ ...character({ ...SHEET, extra_dice: extra }, minute), id: 'char-2', name: 'Moss Pell' });
+    h.getCharacter.mockImplementation(async (id: string) => ({ character: id === 'char-2' ? other(0, 1) : character(SHEET, 1) }));
+    const props = { onRoll: vi.fn(), onClose: () => undefined, anchorX: 0, anchorY: 0, readerMaySave: () => true };
+    const { rerender } = render(<CharacterRollPicker characterId="char-1" {...props} />);
+    await screen.findByRole('group', { name: 'Extra dice' });
+    const stale = lateRead();
+    hear('character.hp.updated', { characterId: 'char-1', hp: { current: 4, max: 10, temp: 0 } });
+    rerender(<CharacterRollPicker characterId="char-2" {...props} />);
+    await screen.findByText('Roll for Moss Pell');
+    hear('character.updated', { characterId: 'char-2', character: other(3, 9) });
+    expect(box()).toHaveValue(3);
+    await stale(character({ ...SHEET, extra_dice: 1 }, 50));
+    expect(screen.getByText('Roll for Moss Pell')).toBeInTheDocument();
+    expect(box()).toHaveValue(3);
+  });
+});
