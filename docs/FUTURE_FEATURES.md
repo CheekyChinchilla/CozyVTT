@@ -50,6 +50,8 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **The dice log holds about one roll on a phone while More options is open.** With the Dice sheet at its default height and **More** open in the roller, the Character and Purpose boxes leave the log 46 to 78 pixels, less than a roll with a long description. Closing **More**, or dragging the sheet to its full height, brings the log back. The newest roll should stay whole above the controls (`DiceRoller.tsx`).
 
+- **The map can be narrowed to a sliver on a computer.** Dragging the divider between the party panel and the map all the way across, or pressing End on it or Home on the divider beside the session rail, leaves the map 30 pixels wide with nothing drawn and the session rail closed. The arrangement is remembered, so it comes back that way after a reload. The map's smallest width is written as a number of pixels where a share of the page was meant.
+
 - **A tie in the initiative order has no mark.** Two combatants on the same value are listed with the later roller above, and nothing says they tied. A mark beside the value would let the GM settle it (`InitiativeTracker.tsx`).
 
 - **A roll from a sheet or a roll picker reaches the table while it is paused.** Suspected. The Dice tab keeps a paused player's roll on their own screen, but a roll from a sheet's button, the **Roll...** menu or a token's menu is stored and sent to everyone. A paused table should treat every roll the same way (`useTableRoll.ts`, and the server's `dice.roll` handler).
