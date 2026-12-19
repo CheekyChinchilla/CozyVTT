@@ -649,8 +649,10 @@ describe('drawings:request', () => {
   it('answers the GM with every drawing and a player with those for everyone, in drawing order', async () => {
     const late = await stored(shownId, ids.p1, { sortKey: 5 });
     const first = await stored(shownId, ids.gm, { sortKey: -3 });
-    const secret = await stored(shownId, ids.gm, { audience: 'GM' });
-    const plain = await stored(shownId, ids.p2);
+    // Two with the same sort key are told apart by when they were made, so each is given its own time: made in the
+    // same millisecond they would be ordered by their ids, which are random.
+    const secret = await stored(shownId, ids.gm, { audience: 'GM', createdAt: new Date('2026-01-01T00:00:00.000Z') });
+    const plain = await stored(shownId, ids.p2, { createdAt: new Date('2026-01-01T00:00:01.000Z') });
     const table = await seat();
     const gmState = waitForEvent<{ mapId: string; drawings: Array<{ id: string }> }>(table.gm, 'drawings:state');
     const playerState = waitForEvent<{ mapId: string; drawings: Array<{ id: string }> }>(table.p1, 'drawings:state');
