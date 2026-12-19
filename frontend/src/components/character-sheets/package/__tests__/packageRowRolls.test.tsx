@@ -165,10 +165,10 @@ describe('the rolls of a row with several', () => {
     const { definition, sheet: made } = reading(withRolls([ATTACK, DAMAGE]), { tools: TOOLS });
     const rolls = packageCharacterRolls(definition, made, { tools: TOOLS }, false);
     expect(rolls.groups?.find((group) => group.title === 'Tools')?.rolls).toEqual([
-      { label: 'Attack: Adze (1d20 + 3)', expression: '1d20 + 3', purpose: 'Attack: Adze', supportsAdvantage: true },
-      { label: 'Damage: Adze (3d6)', expression: '3d6', purpose: 'Damage: Adze', supportsAdvantage: false },
-      { label: 'Attack: Maul (1d20 + 5)', expression: '1d20 + 5', purpose: 'Attack: Maul', supportsAdvantage: true },
-      { label: 'Damage: Maul (5d6)', expression: '5d6', purpose: 'Damage: Maul', supportsAdvantage: false },
+      { key: 'row:a:0', label: 'Attack: Adze (1d20 + 3)', expression: '1d20 + 3', purpose: 'Attack: Adze', supportsAdvantage: true },
+      { key: 'row:a:1', label: 'Damage: Adze (3d6)', expression: '3d6', purpose: 'Damage: Adze', supportsAdvantage: false },
+      { key: 'row:b:0', label: 'Attack: Maul (1d20 + 5)', expression: '1d20 + 5', purpose: 'Attack: Maul', supportsAdvantage: true },
+      { key: 'row:b:1', label: 'Damage: Maul (5d6)', expression: '5d6', purpose: 'Damage: Maul', supportsAdvantage: false },
     ]);
   });
 

@@ -65,13 +65,14 @@ describe("a package creature's rolls", () => {
     expect(rolls.groups).toEqual([
       {
         title: 'Makings',
+        key: 'makings',
         rolls: [
-          { label: 'Grit (1d100, target: 60)', expression: '1d100', purpose: 'Grit - target: 60', supportsAdvantage: false },
-          { label: 'Knack (1d100, target: 45)', expression: '1d100', purpose: 'Knack - target: 45', supportsAdvantage: false },
-          { label: 'Nerve (1d20 + 4)', expression: '1d20 + 4', purpose: 'Nerve', supportsAdvantage: false },
+          { key: 'field:grit', label: 'Grit (1d100, target: 60)', expression: '1d100', purpose: 'Grit - target: 60', supportsAdvantage: false },
+          { key: 'field:knack', label: 'Knack (1d100, target: 45)', expression: '1d100', purpose: 'Knack - target: 45', supportsAdvantage: false },
+          { key: 'field:nerve', label: 'Nerve (1d20 + 4)', expression: '1d20 + 4', purpose: 'Nerve', supportsAdvantage: false },
         ],
       },
-      { title: 'Knacks', rolls: [{ label: 'Climb (1d100, target: 70)', expression: '1d100', purpose: 'Climb - target: 70', supportsAdvantage: false }] },
+      { title: 'Knacks', key: 'knacks', rolls: [{ key: 'row:a:0', label: 'Climb (1d100, target: 70)', expression: '1d100', purpose: 'Climb - target: 70', supportsAdvantage: false }] },
     ]);
   });
 
@@ -92,12 +93,13 @@ describe("a package creature's rolls", () => {
     expect(rolls.groups).toEqual([
       {
         title: 'Makings',
+        key: 'makings',
         rolls: [
-          { label: 'Grit (1d100)', expression: '1d100', purpose: 'Grit', supportsAdvantage: false },
-          { label: 'Knack (1d100)', expression: '1d100', purpose: 'Knack', supportsAdvantage: false },
+          { key: 'field:grit', label: 'Grit (1d100)', expression: '1d100', purpose: 'Grit', supportsAdvantage: false },
+          { key: 'field:knack', label: 'Knack (1d100)', expression: '1d100', purpose: 'Knack', supportsAdvantage: false },
         ],
       },
-      { title: 'Knacks', rolls: [{ label: 'Climb (1d100)', expression: '1d100', purpose: 'Climb', supportsAdvantage: false }] },
+      { title: 'Knacks', key: 'knacks', rolls: [{ key: 'row:a:0', label: 'Climb (1d100)', expression: '1d100', purpose: 'Climb', supportsAdvantage: false }] },
     ]);
     for (const values of [undefined, null, 7, 'grit', [1, 2], { knacks: 'many' }]) {
       expect(() => buildNpcRolls(creature(values), EXAMPLE_ID)).not.toThrow();

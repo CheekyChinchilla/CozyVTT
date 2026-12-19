@@ -116,8 +116,15 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
       ['Tools', ['Adze (1d6 + 3)']],
     ]);
     const rolls = rollsOf(sheet);
-    expect(rolls.groups?.[0].rolls[0]).toEqual({ label: 'Grit (1d100, target: 41)', expression: '1d100', purpose: 'Grit - target: 41', supportsAdvantage: false });
-    expect(rolls.groups?.[0].rolls[4]).toEqual({ label: 'Haul (1d6 + 2)', expression: '1d6 + 2', purpose: 'Haul', supportsAdvantage: false });
+    expect(rolls.groups?.[0].rolls[0]).toEqual({ key: 'field:grit', label: 'Grit (1d100, target: 41)', expression: '1d100', purpose: 'Grit - target: 41', supportsAdvantage: false });
+    expect(rolls.groups?.[0].rolls[4]).toEqual({ key: 'field:haul', label: 'Haul (1d6 + 2)', expression: '1d6 + 2', purpose: 'Haul', supportsAdvantage: false });
+    // Each roll is known by its field, or its row and its place in the row, and each heading by its section.
+    expect(rolls.groups?.map((group) => [group.key, group.rolls.map((roll) => roll.key)])).toEqual([
+      ['makings', ['field:grit', 'field:knack', 'field:nerve', 'field:grit_half', 'field:haul', 'field:heave']],
+      ['trades', ['row:caulk:0', 'row:rig:0', 'row:haggle:0', 'row:forecast:0', 'row:swim:0']],
+      // The second row with the first's id is not listed, so no two rolls of a heading share a key here.
+      ['tools', ['row:a:0']],
+    ]);
     expect([rolls.abilities, rolls.skills, rolls.savingThrows, rolls.combat, rolls.hitDice]).toEqual([[], [], [], [], []]);
   });
 
@@ -194,10 +201,10 @@ describe('a package character\'s rolls, as the roll picker lists them', () => {
     const rolls = getCharacterRolls(EXAMPLE_ID, data as CharacterData, true).groups?.flatMap((group) => group.rolls) ?? [];
     const pools = rolls.filter((roll) => /^(Deep|Shallow|Adze|Mallet) /.test(roll.label));
     expect(pools).toEqual([
-      { label: 'Deep (2d6kh1)', expression: '2d6kh1', purpose: 'Deep', supportsAdvantage: false, secret: true },
-      { label: 'Shallow (2d6kl1)', expression: '2d6kl1', purpose: 'Shallow', supportsAdvantage: false, secret: true },
-      { label: 'Adze (2d6kh1)', expression: '2d6kh1', purpose: 'Adze', supportsAdvantage: false, secret: true },
-      { label: 'Mallet (2d6kl1)', expression: '2d6kl1', purpose: 'Mallet', supportsAdvantage: false, secret: true },
+      { key: 'field:deep', label: 'Deep (2d6kh1)', expression: '2d6kh1', purpose: 'Deep', supportsAdvantage: false, secret: true },
+      { key: 'field:shallow', label: 'Shallow (2d6kl1)', expression: '2d6kl1', purpose: 'Shallow', supportsAdvantage: false, secret: true },
+      { key: 'row:a:0', label: 'Adze (2d6kh1)', expression: '2d6kh1', purpose: 'Adze', supportsAdvantage: false, secret: true },
+      { key: 'row:b:0', label: 'Mallet (2d6kl1)', expression: '2d6kl1', purpose: 'Mallet', supportsAdvantage: false, secret: true },
     ]);
   });
 

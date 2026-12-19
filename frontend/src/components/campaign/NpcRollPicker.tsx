@@ -29,6 +29,7 @@ import { statBlockReading } from '@/game-systems/statBlockSystem';
 import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import CustomRollFooter from './CustomRollFooter';
+import { lastingKeys, useFocusKeptInDialog } from './rollRows';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { flipOntoScreen } from '@/components/ui/menu';
@@ -89,6 +90,7 @@ const rollRow = (compact: boolean) => `${ROLL_ROW}${compact ? ' min-h-11' : ''}`
 
 const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false }) => {
   if (rolls.length === 0) return null;
+  const keys = lastingKeys(rolls, (roll) => roll.key ?? roll.purpose);
   return (
     <div>
       <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-warm-gray bg-parchment/40 wrap-anywhere">
@@ -96,7 +98,7 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
       </div>
       {rolls.map((opt, i) => (
         <button
-          key={i}
+          key={keys[i]}
           onClick={() => onRoll(opt)}
           className={rollRow(compact)}
         >
@@ -127,6 +129,9 @@ export default function NpcRollPicker({
   // press) and gives the focus back to the control that opened it. The
   // compact layout's sheet has its own.
   const pickerRef = useFocusTrap(!compact, onClose);
+  // Its token is the page's, and a number changed here puts rolls in and out of reach, so its list can change while
+  // it is open: each row keeps its roll (lastingKeys), and the focus a row that goes held stays in the dialog.
+  const noteFocus = useFocusKeptInDialog(pickerRef, !compact);
   const titleId = useId();
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
 
@@ -167,6 +172,7 @@ export default function NpcRollPicker({
 
   // The attacks and actions first (game-systems/creatureRolls.ts).
   const sections = creatureRollSections(reading, rolls);
+  const sectionKeys = lastingKeys(sections, (section) => section.key ?? section.title);
   const hasAnyRolls = sections.length > 0;
 
   // Position picker, flipping if needed. Before it is painted, so it is
@@ -287,7 +293,7 @@ export default function NpcRollPicker({
         {hasAnyRolls && (
           <div className="divide-y divide-moss-green/10">
             {sections.map((section, index) => (
-              <Section key={index} title={section.title} rolls={section.rolls} onRoll={handleRollOption} compact={compact} />
+              <Section key={sectionKeys[index]} title={section.title} rolls={section.rolls} onRoll={handleRollOption} compact={compact} />
             ))}
           </div>
         )}
@@ -315,7 +321,9 @@ export default function NpcRollPicker({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="fixed z-60 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl overflow-hidden flex flex-col"
+        tabIndex={-1}
+        onFocus={noteFocus}
+        className="fixed z-60 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl overflow-hidden flex flex-col focus:outline-hidden"
         style={{
           left:       pos ? pos.x : anchorX,
           top:        pos ? pos.y : anchorY,

@@ -75,12 +75,21 @@ export interface RollOption {
    * roll (components/character-sheets/package/resetAfterRoll.ts).
    */
   resets?: readonly PackageReset[];
+  /**
+   * What the roll is among its heading's rolls while its numbers change: an
+   * installed package's field, or its table's row and the roll's place in
+   * the row. A list drawn again keeps each row on its roll by it; where it is
+   * absent, the purpose stands in.
+   */
+  key?: string;
 }
 
 /** Rolls under a heading the sheet names: an installed package's, under the title of the section they are in. */
 export interface RollGroup {
   title: string;
   rolls: RollOption[];
+  /** The section the rolls are of, which a list drawn again keeps the heading on; the title stands in where it is absent. */
+  key?: string;
 }
 
 export interface CharacterRolls {
