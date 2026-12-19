@@ -272,24 +272,31 @@ export default function CharacterRollPicker({
   const character = useMemo(() => (newest === null || newest.user !== undefined || owner === undefined ? newest : { ...newest, user: owner }), [newest, owner]);
 
   // While it is open the picker follows its character, as the sheet's window does: a sheet changed elsewhere, in
-  // another window or by another reader, is taken from `character.updated`, and hit points changed at the table
-  // load the character again. The same event sent without a sheet, to a campaign that merely holds a token for the
-  // character, is not one to read. Nothing is sent.
+  // another window or by another reader, is taken from `character.updated`, and when hit points change at the table
+  // it reads the character again. The same event sent without a sheet, to a campaign that merely holds a token for
+  // the character, is not one to read. It writes nothing. Of the copies heard, the newer by `updatedAt` is kept, and
+  // only a copy of the character it follows: a read that answers once it follows another is dropped.
   const socket = useOptionalWebSocket()?.socket;
   useEffect(() => {
     if (!socket || followed === undefined) return;
+    let following = true;
+    const take = (heard: Character) => {
+      if (!following || heard.id !== followed) return;
+      setLive((held) => (held === null || held.id !== heard.id || isAtLeastAsNew(heard, held) ? heard : held));
+    };
     const handleCharacterUpdate = (data: { characterId: string; character?: Character }) => {
-      if (data.characterId === followed && data.character) setLive(data.character);
+      if (data.characterId === followed && data.character) take(data.character);
     };
     const handleHpUpdate = (data: { characterId: string }) => {
       if (data.characterId !== followed) return;
       api.getCharacter(followed)
-        .then(({ character: fresh }) => setLive(fresh))
+        .then(({ character: fresh }) => take(fresh))
         .catch((failure: unknown) => console.error('Error loading the character again after an HP change:', errorSummary(failure)));
     };
     socket.on('character.updated', handleCharacterUpdate);
     socket.on('character.hp.updated', handleHpUpdate);
     return () => {
+      following = false;
       socket.off('character.updated', handleCharacterUpdate);
       socket.off('character.hp.updated', handleHpUpdate);
     };
