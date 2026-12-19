@@ -34,6 +34,17 @@ import { isAtLeastAsNew } from '@/utils/newestCopy';
 import { useToast } from '@/contexts/ToastContext';
 import type { ResetOutcome } from '../character-sheets/package/resetAfterRoll';
 
+/**
+ * The copy of the character the window keeps when it is handed another: the
+ * newer by `updatedAt` (isAtLeastAsNew), so an answer or a live update that
+ * arrives after a newer copy cannot put the sheet back. A copy without an
+ * owner, as a live update is, keeps the one loaded. Every copy the window is
+ * handed goes through here.
+ */
+function newerCopy(held: Character, handed: Character): Character {
+  return isAtLeastAsNew(handed, held) ? { ...handed, user: handed.user ?? held.user } : held;
+}
+
 interface CharacterSheetViewerModalProps {
   character: Character;
   /**
@@ -111,10 +122,8 @@ export default function CharacterSheetViewerModal({
       if (!data.character) return;
       if (data.characterId === character.id) {
         console.log('Character updated - refreshing viewer');
-        // A live update carries no owner; keep the one already loaded. One older than the copy held, such as an
-        // update that arrives after this window's own save was answered, is not taken.
         const updated = data.character;
-        setCharacter((previous) => (isAtLeastAsNew(updated, previous) ? { ...updated, user: updated.user ?? previous.user } : previous));
+        setCharacter((held) => newerCopy(held, updated));
       }
     };
 
@@ -126,8 +135,7 @@ export default function CharacterSheetViewerModal({
       if (data.characterId !== character.id) return;
       api
         .getCharacter(character.id)
-        // A newer copy heard while the fetch was on its way is kept.
-        .then(({ character: fresh }) => setCharacter((previous) => (isAtLeastAsNew(fresh, previous) ? { ...fresh, user: fresh.user ?? previous.user } : previous)))
+        .then(({ character: fresh }) => setCharacter((held) => newerCopy(held, fresh)))
         .catch((error: unknown) => console.error('Error refreshing character after an HP change:', errorSummary(error)));
     };
 
@@ -151,7 +159,7 @@ export default function CharacterSheetViewerModal({
       if (data?.campaignId !== campaignId) return;
       api
         .getCharacter(character.id)
-        .then(({ character: fresh }) => setCharacter((previous) => ({ ...fresh, user: fresh.user ?? previous.user })))
+        .then(({ character: fresh }) => setCharacter((held) => newerCopy(held, fresh)))
         .catch((error: unknown) => console.error('Error refreshing character after its game system changed:', errorSummary(error)));
     };
     socket.on('gameSystem.changed', handleSystemChanged);
@@ -192,7 +200,7 @@ export default function CharacterSheetViewerModal({
   const handleEditorSaved = async () => {
     try {
       const { character: updatedCharacter } = await api.getCharacter(character.id);
-      setCharacter(updatedCharacter);
+      setCharacter((held) => newerCopy(held, updatedCharacter));
       onCharacterChanged?.(updatedCharacter);
     } catch (error) {
       console.error('Error refreshing character after save:', errorSummary(error));
@@ -203,7 +211,7 @@ export default function CharacterSheetViewerModal({
   const handleDiscardRetired = async (partId: string) => {
     try {
       const { character: answered } = await api.discardCharacterRetired(character.id, partId);
-      setCharacter((previous) => ({ ...answered, user: answered.user ?? previous.user }));
+      setCharacter((held) => newerCopy(held, answered));
       onCharacterChanged?.(answered);
     } catch (error) {
       console.error('Error discarding a value:', errorSummary(error));
@@ -261,7 +269,7 @@ export default function CharacterSheetViewerModal({
   const afterRoll = canEdit && rollHandler ? (outcome: ResetOutcome) => {
     if (outcome.kind === 'saved') {
       const saved = outcome.character;
-      setCharacter((previous) => ({ ...saved, user: saved.user ?? previous.user }));
+      setCharacter((held) => newerCopy(held, saved));
       onCharacterChanged?.(saved);
     } else if (outcome.kind === 'failed') {
       showToast(outcome.message, 'error');
