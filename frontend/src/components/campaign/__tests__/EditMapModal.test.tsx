@@ -172,11 +172,11 @@ describe('Edit Map layout', () => {
 describe("Edit Map's diagonal rules", () => {
   it('describes the alternating rule at the Grid Scale chosen', async () => {
     open({ ...listed, feetPerSquare: 10 } as CampaignMap);
-    expect(await screen.findByText('Alternating — 10/20/10/20 ft diagonals')).toBeInTheDocument();
+    expect(await screen.findByText('Alternating - 10/20/10/20 ft diagonals')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('5 ft'));
 
-    expect(screen.getByText('Alternating — 5/10/5/10 ft diagonals')).toBeInTheDocument();
+    expect(screen.getByText('Alternating - 5/10/5/10 ft diagonals')).toBeInTheDocument();
   });
 });
 

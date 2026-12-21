@@ -54,6 +54,8 @@ export function creatureRolls(reading: StatBlockReading, statBlock: NpcStatBlock
 export interface CreatureRollSection {
   title: string;
   rolls: RollOption[];
+  /** As RollGroup's: an installed package's section, which a list drawn again keeps the heading on. */
+  key?: string;
 }
 
 /**

@@ -43,11 +43,10 @@ If you become a collaborator, here's what the codebase expects:
 
 ### Code Quality
 
-- **TypeScript strict mode** — no implicit nulls, and **no `any`**. This is not a
-  style preference: `@typescript-eslint/no-explicit-any` is an *error* in both
-  packages, so a diff containing one will not lint. Reach for `unknown` and a
-  narrowing helper instead — `frontend/src/utils/errors.ts` and
-  `backend/src/utils/prisma-json.ts` cover the two common cases
+- **TypeScript strict mode, and no `any`**: `@typescript-eslint/no-explicit-any`
+  is an *error* in both packages, tests included, so a diff containing one will
+  not lint. [DEVELOPMENT.md](DEVELOPMENT.md#typescript) has the settings and the
+  helpers to reach for when a type resists
 - **Hook dependencies** — `react-hooks/exhaustive-deps` is an *error* in the
   frontend: every hook lists what it reads. An effect that must fire on only
   part of that reads the rest through `useEffectEvent`, or carries
@@ -56,15 +55,21 @@ If you become a collaborator, here's what the codebase expects:
 - **No new linter warnings** — `npm run lint` must pass cleanly in **both** `backend/` and `frontend/`; both run with `--max-warnings 0`
 - **Run every gate, not a subset** — typecheck, lint, both test suites, the frontend build, and the two documentation checks with their own tests. The full list is in [DEVELOPMENT.md](DEVELOPMENT.md#everything-before-you-call-something-done). CI runs the same commands once for each commit, on a push to `dev`, `main`, a `release/…` branch or a `hotfix/…` branch and on a pull request into `dev`, and also checks the advisories in what an instance runs and builds the production images, starting them for the browser smoke tests. A pull request into `main` starts no run of its own and cannot merge until the CI jobs `main` requires pass on its branch's push; a push to `dev` is reported on, not blocked
 - **A game system goes by its CozyVTT name** — 5E (SRD 5.1), Fantasy d20 (ORC) and Horror d100 in code, comments, tests, docs, the changelog and commit messages. No game, publisher or setting is named outside the licence attribution lines. An upgrade note or an API note may say once, in plain words, where a thing on a sheet before 1.7.0 went ("APP is now CHA"), so a player or a script finds it. `scripts/tests/test_system_names.py` fails on a line or a path that names one
-- **A new game system starts with its game content**: rules published under an open licence, a CozyVTT name, our own wording, its notice shown and its names added to the names check. The nine conditions are in the [game systems guide](GAME_SYSTEMS.md#game-content-sources); settle them before writing code
-- **Documentation is part of the change** — if you alter a route, an event, a sheet field or anything a user sees, update the affected document in the same commit. Renaming a heading means updating every link to it; `scripts/tests/test_doc_anchors.py` fails on a link whose heading is gone
-- **A dependency comes with its licence entry** — adding, removing or moving a package to a new major version updates `THIRD_PARTY_NOTICES.txt` (every package in a project's `dependencies`, and the build tools whose own code the frontend build copies into the app, Tailwind CSS, Vite and Rolldown, by its major version line, with the licence its lockfile records) and, for a main library, `THIRD_PARTY_CREDITS.md`, in the same commit. `backend/src/__tests__/thirdPartyLicences.test.ts` fails until they match the lockfiles. A package that runs a script when it installs also needs its `allowScripts` entry ([DEVELOPMENT.md](DEVELOPMENT.md#1-install-dependencies)): npm refuses to install it without one, and `dependencySources.test.ts` checks the list against the lockfile
+- **A built-in game system starts with its game content**: rules published under an open licence, a CozyVTT name, our own wording, its notice shown and its names added to the names check. The nine conditions are in the [game systems guide](GAME_SYSTEMS.md#game-content-sources); settle them before writing code. They are for a system built into CozyVTT's code: a [package](#game-system-packages) is its author's own file and no part of the project
+- **CozyVTT's own words**: no other company's product names a feature of ours, in code, docs, the changelog or a commit message (`scripts/tests/test_product_names.py` fails on one), and the person who runs the game is the GM, the game master, wherever a person reads it
+- **One fact in one place**: a value, a type or a rule is declared once and imported. Where two copies cannot be avoided, a test holds them together: the game rules in `backend/src/utils/rules/` are kept identical in `frontend/src/utils/rules/`, and `backend/src/__tests__/keepInStep.test.ts` holds those files and the frontend's sheet types to the server's. A new pair gets its check there
+- **The database changes by agreement, and an upgrade never loses data**: a change to `backend/prisma/schema.prisma` or a new migration is agreed in an issue before it is written. Self-hosters update with `git pull` and one command onto years of campaigns, so a migration keeps every row, a new setting has a safe default, and a folder or file the app needs is made on first use ([DATABASE_MIGRATIONS.md](../backend/DATABASE_MIGRATIONS.md))
+- **Documentation is part of the change** — if you alter a route, an event, a sheet field or anything a user sees, update the affected document in the same commit. Anything a user sees gets its entry in `CHANGELOG.md`. A route, an event, a field, a status code, a limit or a message a script could notice goes in `backend/docs/API_DOCUMENTATION.yaml`, in `docs/API_REFERENCE.md` where it documents the endpoint, and in [`docs/api-changes/unreleased.md`](api-changes/README.md). Renaming a heading means updating every link to it; `scripts/tests/test_doc_anchors.py` fails on a link whose heading is gone
+- **A dependency is agreed first and comes with its licence entry** — a new npm package is agreed in an issue before it is added. Adding, removing or moving a package to a new major version updates `THIRD_PARTY_NOTICES.txt` (every package in a project's `dependencies`, and the build tools whose own code the frontend build copies into the app, Tailwind CSS, Vite and Rolldown, by its major version line, with the licence its lockfile records) and, for a main library, `THIRD_PARTY_CREDITS.md`, in the same commit. `backend/src/__tests__/thirdPartyLicences.test.ts` fails until they match the lockfiles. A package that runs a script when it installs also needs its `allowScripts` entry ([DEVELOPMENT.md](DEVELOPMENT.md#1-install-dependencies)): npm refuses to install it without one, and `dependencySources.test.ts` checks the list against the lockfile
 
 ### Security
 
 - Never log sensitive data (passwords, session tokens, full `DATABASE_URL`)
 - Log a caught error as `logger.error('What failed', { err: error })`. The logger writes the error's message, code and stack, masks email addresses and shortens very long values; it removes nothing else, so never log a request body or a socket payload as it arrived
-- All authorization checks happen server-side — never trust the client
+- All authorization checks happen server-side — never trust the client. An id, a role or an ownership claim the client sends is only a claim: look the resource up and check the caller against it. Socket handlers read the role and the campaign from the session, never from the payload
+- Validation is the boundary: a request body, a query or a socket payload is checked by a Zod schema in `backend/src/validators/` before it is used or stored. Types protect nothing at runtime
+- Filter before sending: a secret roll and a sheet's GM-only values are decided for each recipient on the server. Never send data the client is expected to hide
+- Rate limits stay on, and nothing ships with an insecure default: assume the instance is on the internet and any signed-in user may be hostile
 - File uploads must go through the existing magic byte validation middleware
 - Any new WebSocket events that modify state must verify campaign membership server-side
 
@@ -100,11 +105,11 @@ See [ARCHITECTURE.md → Theming](ARCHITECTURE.md#theming) for the full token li
 
 ### Adding a New Game System
 
-Adding a new tabletop game system is one of the most valuable contributions. Follow the guide in [docs/GAME_SYSTEMS.md](GAME_SYSTEMS.md): it covers what a system is in the code, every file you need to create and how they fit together.
+A game is first a [package](#game-system-packages): one data file its author writes, with no change to CozyVTT's code. A built-in system is for openly licensed rules that need what a package cannot do, and it is agreed in an issue first. Once it is agreed, follow the guide in [docs/GAME_SYSTEMS.md](GAME_SYSTEMS.md): it covers what a system is in the code, every file you need to create and how they fit together.
 
 ### Game system packages
 
-The project ships no game system packages. A package is its author's file: authors write and share their own, and each server's administrator installs the ones they choose. A pull request that adds a package to the repository is not taken. To write one, follow [the authors' guide](GAME_SYSTEM_PACKAGES.md); a change to the package format itself is a code change like any other, and welcome.
+The project ships no game system packages. A package is its author's file: authors write and share their own, and each server's administrator installs the ones they choose. A pull request that adds a package to the repository is not taken. To write one, follow [the authors' guide](GAME_SYSTEM_PACKAGES.md). A change to the package format itself is a code change like any other: open an issue first. [Changing the package format](DEVELOPMENT.md#changing-the-package-format) says what such a change must keep working.
 
 ---
 

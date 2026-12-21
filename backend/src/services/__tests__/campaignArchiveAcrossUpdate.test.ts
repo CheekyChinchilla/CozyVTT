@@ -24,7 +24,7 @@ import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { CREATURE_VALUES, creatureField, creatureSection, valuesLost, withCreature } from '../../__tests__/helpers/creaturePackage';
 import { readPackageFile, updateGameSystem } from '../installedGameSystems';
-import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { bytesOf, exampleCopy, push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
 import { toJson } from '../../utils/prisma-json';
 import { valuesMovedLine } from '../../game-systems/creatureValues';
@@ -111,4 +111,67 @@ it('imports each creature as the update left the one it was exported from', asyn
     expect(statBlock).toEqual(updated[at]);
     expect(valuesLost(CREATURE_VALUES(), statBlock.values, JSON.stringify(statBlock))).toEqual([]);
   }
+});
+
+describe('a package whose creatures have a column worked out for each row', () => {
+  const WORKED = 'pkg-archive-worked-column';
+  const workedBlock = (): StatBlock => ({ ...statBlock(), gameSystem: WORKED });
+  /** The creature's Knacks table with a worked-out Power column, and `more` made to it. */
+  const withPower = (more: (creatures: Json) => void = () => {}) => withCreature((creatures: Json) => {
+    push(creatures, 'sections.1.columns', { id: 'power', label: 'Power', type: 'computed', formula: 'value + grit' });
+    more(creatures);
+  });
+
+  afterAll(async () => {
+    await prisma.campaign.deleteMany({ where: { gameSystem: WORKED } });
+    await uninstallPackage(WORKED);
+  });
+
+  it('imports its creatures with every stored cell kept, and, after an update makes a column one, as the update left them', async () => {
+    await uninstallPackage(WORKED);
+    await installPackage(WORKED, { change: withPower() });
+    const source = await prisma.campaign.create({ data: { name: 'Worked Flats', ownerId: userId, gameSystem: WORKED, vibeSettings: {} } });
+    await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
+    await prisma.creatureTemplate.create({
+      data: { name: 'Harbour eel', gameSystem: WORKED, source: 'custom', statBlock: toJson(workedBlock()), campaignId: source.id, createdById: userId },
+    });
+    await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(workedBlock()), campaignId: source.id, createdById: userId } });
+    await prisma.map.create({
+      data: {
+        campaignId: source.id, name: 'Quay', imageUrl: '', baseLayerUrl: '', width: 20, height: 20, gridSize: 50, annotations: [], wallSegments: [],
+        tokens: toJson([{
+          id: randomUUID(), name: 'Harbour eel', imageUrl: '', position: { x: 2, y: 2 }, size: { width: 1, height: 1 },
+          layer: 'token', visible: true, type: 'npc', displayMode: 'pog', statBlock: workedBlock(),
+        }]),
+      },
+    });
+    const archive = path.join(SCRATCH, 'worked-flats.cozyvtt');
+    const prepared = await prepareCampaignExport(source.id, { userId, isAdmin: false });
+    await prepared.writeTo(fs.createWriteStream(archive));
+
+    const first = await importCampaign(archive, userId);
+    expect(first.skipped).toEqual([]);
+    for (const imported of await statBlocksOf(first.campaignId)) expect(imported).toEqual(workedBlock());
+
+    const pkg = exampleCopy();
+    pkg.id = WORKED;
+    pkg.version = '2.0.0';
+    withPower((creatures) => {
+      put(creatures, 'sections.1.columns.1', { id: 'value', label: 'Value', type: 'computed', formula: 'grit' });
+      put(creatures, 'sections.1.columns.2.formula', 'grit * 2');
+    })(pkg);
+    const file = readPackageFile(bytesOf(pkg));
+    if (!file.ok) throw new Error(`refused: ${JSON.stringify(file.issues)}`);
+    expect(await updateGameSystem(WORKED, file.accepted)).toMatchObject({ kind: 'updated' });
+    const updated = await statBlocksOf(source.id);
+    const lead = valuesMovedLine('1.0.0', '2.0.0', new Date().toISOString());
+    expect(updated[0].notes).toBe(`Lurks under the pier.\n\n${lead}\nKnacks, Climb rigging: Value 75\nKnacks, Swim: Value 906`);
+
+    const second = await importCampaign(archive, userId);
+    expect(second.skipped).toEqual([]);
+    for (const [at, imported] of (await statBlocksOf(second.campaignId)).entries()) {
+      expect(imported).toEqual(updated[at]);
+      expect(valuesLost(CREATURE_VALUES(), imported.values, JSON.stringify(imported))).toEqual([]);
+    }
+  });
 });

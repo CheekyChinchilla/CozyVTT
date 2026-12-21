@@ -30,7 +30,20 @@ import { secretRoll } from '@/utils/secretRolls';
 import CharacterSheetEditorModal from './CharacterSheetEditorModal';
 import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { isAtLeastAsNew } from '@/utils/newestCopy';
 import { useToast } from '@/contexts/ToastContext';
+import type { ResetOutcome } from '../character-sheets/package/resetAfterRoll';
+
+/**
+ * The copy of the character the window keeps when it is handed another: the
+ * newer by `updatedAt` (isAtLeastAsNew), so an answer or a live update that
+ * arrives after a newer copy cannot put the sheet back. A copy without an
+ * owner, as a live update is, keeps the one loaded. Every copy the window is
+ * handed goes through here.
+ */
+function newerCopy(held: Character, handed: Character): Character {
+  return isAtLeastAsNew(handed, held) ? { ...handed, user: handed.user ?? held.user } : held;
+}
 
 interface CharacterSheetViewerModalProps {
   character: Character;
@@ -109,9 +122,8 @@ export default function CharacterSheetViewerModal({
       if (!data.character) return;
       if (data.characterId === character.id) {
         console.log('Character updated - refreshing viewer');
-        // A live update carries no owner; keep the one already loaded.
         const updated = data.character;
-        setCharacter((previous) => ({ ...updated, user: updated.user ?? previous.user }));
+        setCharacter((held) => newerCopy(held, updated));
       }
     };
 
@@ -123,7 +135,7 @@ export default function CharacterSheetViewerModal({
       if (data.characterId !== character.id) return;
       api
         .getCharacter(character.id)
-        .then(({ character: fresh }) => setCharacter(fresh))
+        .then(({ character: fresh }) => setCharacter((held) => newerCopy(held, fresh)))
         .catch((error: unknown) => console.error('Error refreshing character after an HP change:', errorSummary(error)));
     };
 
@@ -147,7 +159,7 @@ export default function CharacterSheetViewerModal({
       if (data?.campaignId !== campaignId) return;
       api
         .getCharacter(character.id)
-        .then(({ character: fresh }) => setCharacter((previous) => ({ ...fresh, user: fresh.user ?? previous.user })))
+        .then(({ character: fresh }) => setCharacter((held) => newerCopy(held, fresh)))
         .catch((error: unknown) => console.error('Error refreshing character after its game system changed:', errorSummary(error)));
     };
     socket.on('gameSystem.changed', handleSystemChanged);
@@ -156,6 +168,7 @@ export default function CharacterSheetViewerModal({
     };
   }, [socket, character.id, campaignId]);
 
+  // TODO(play): canEdit and canRoll read the membership of the campaign being viewed while the server checks the character's own campaign, so a token bound to another campaign's character offers a roll and an edit the server refuses; work them out from the character's own campaign.
   // Check if user can edit
   const canEdit = user
     ? (membership ? canEditCharacter(user, character, membership) : canEditCharacterIn(user, character, campaign))
@@ -187,7 +200,7 @@ export default function CharacterSheetViewerModal({
   const handleEditorSaved = async () => {
     try {
       const { character: updatedCharacter } = await api.getCharacter(character.id);
-      setCharacter(updatedCharacter);
+      setCharacter((held) => newerCopy(held, updatedCharacter));
       onCharacterChanged?.(updatedCharacter);
     } catch (error) {
       console.error('Error refreshing character after save:', errorSummary(error));
@@ -198,7 +211,7 @@ export default function CharacterSheetViewerModal({
   const handleDiscardRetired = async (partId: string) => {
     try {
       const { character: answered } = await api.discardCharacterRetired(character.id, partId);
-      setCharacter((previous) => ({ ...answered, user: answered.user ?? previous.user }));
+      setCharacter((held) => newerCopy(held, answered));
       onCharacterChanged?.(answered);
     } catch (error) {
       console.error('Error discarding a value:', errorSummary(error));
@@ -248,6 +261,21 @@ export default function CharacterSheetViewerModal({
     ? (index: number) => socket.emitHitDiceSpend({ characterId: character.id, index })
     : undefined;
 
+  // A package sheet's roll that read a number that goes back after a roll
+  // sets it back with a save of the character, and the sheet changes such a
+  // number in place with a save too, so only for a reader who may save it
+  // and roll from it; the server checks the save as it checks any. The sheet
+  // shows the character as saved, and a failure says so.
+  const afterRoll = canEdit && rollHandler ? (outcome: ResetOutcome) => {
+    if (outcome.kind === 'saved') {
+      const saved = outcome.character;
+      setCharacter((held) => newerCopy(held, saved));
+      onCharacterChanged?.(saved);
+    } else if (outcome.kind === 'failed') {
+      showToast(outcome.message, 'error');
+    }
+  } : undefined;
+
   // The sheet of the character's game system. An installed package's is
   // drawn once its definition is held; until then, and when it cannot be
   // had, InstalledSystemSheet shows a loading state or the data read-only.
@@ -262,6 +290,7 @@ export default function CharacterSheetViewerModal({
       readerIsGm,
       // Whoever may edit the character: its owner and the campaign's GM.
       onDiscardRetired: canEdit ? handleDiscardRetired : undefined,
+      afterRoll,
     };
     if (isBuiltInOrNoSystem(character.gameSystem)) return renderSheetView(systemEntry(character.gameSystem), sheetProps);
     return <InstalledSystemSheet character={character}>{(entry) => renderSheetView(entry, sheetProps)}</InstalledSystemSheet>;

@@ -2,8 +2,10 @@
 // See GAME_CONTENT_NOTICES.md for the notice and credits.
 
 import type { CharacterData } from '@/types';
+import type { PackageReset } from '@/utils/rules/packageSheet';
 import { hitDieExpression, hitDiceMaximum, spendRoll, canSpendHitDie } from './hitDice';
 import { isValidDiceExpression } from './diceExpression';
+import { countsSuccesses } from './dice-parser';
 import { attackPurpose, damagePurpose, strikePurpose } from './rollPurposes';
 import { sheetRolls } from '@/game-systems/sheetRolls';
 
@@ -66,12 +68,28 @@ export interface RollOption {
    * server-side rather than trusted from whoever rolled.
    */
   hitDiceIndex?: number;
+  /**
+   * Set for a roll of an installed package's sheet that reads a number that
+   * goes back after a roll (`"afterRoll": "reset"`): the fields it sets
+   * back, each with the value it goes back to, once the table has made the
+   * roll (components/character-sheets/package/resetAfterRoll.ts).
+   */
+  resets?: readonly PackageReset[];
+  /**
+   * What the roll is among its heading's rolls while its numbers change: an
+   * installed package's field, or its table's row and the roll's place in
+   * the row. A list drawn again keeps each row on its roll by it; where it is
+   * absent, the purpose stands in.
+   */
+  key?: string;
 }
 
 /** Rolls under a heading the sheet names: an installed package's, under the title of the section they are in. */
 export interface RollGroup {
   title: string;
   rolls: RollOption[];
+  /** The section the rolls are of, which a list drawn again keeps the heading on; the title stands in where it is absent. */
+  key?: string;
 }
 
 export interface CharacterRolls {
@@ -103,17 +121,22 @@ const LEADING_D20 = /^1d20(?=$|[+\-\s])/i;
 
 /**
  * Converts a normal-roll expression beginning with one d20 to an advantage
- * expression by replacing "1d20" with "2d20kh1".
+ * expression by replacing "1d20" with "2d20kh1". An expression that counts
+ * successes ("1d20 + 6d6>=5") comes back as it is: every roll mode is
+ * applied through here, and none applies to a count.
  */
 export function withAdvantage(expr: string): string {
+  if (countsSuccesses(expr)) return expr;
   return expr.replace(LEADING_D20, '2d20kh1');
 }
 
 /**
  * Converts a normal-roll expression beginning with one d20 to a disadvantage
- * expression by replacing "1d20" with "2d20kl1".
+ * expression by replacing "1d20" with "2d20kl1". An expression that counts
+ * successes comes back as it is, as for withAdvantage.
  */
 export function withDisadvantage(expr: string): string {
+  if (countsSuccesses(expr)) return expr;
   return expr.replace(LEADING_D20, '2d20kl1');
 }
 
@@ -249,7 +272,7 @@ function extractFifthEditionRolls(data: FifthEditionCharacterData): CharacterRol
         if (!roll || !isValidDiceExpression(roll)) continue;
         const label = extra.label?.trim() || 'Alternate';
         combat.push({
-          label:             `${atk.name} — ${label} (${roll})`,
+          label:             `${atk.name} - ${label} (${roll})`,
           expression:        roll,
           purpose:           damagePurpose(atk.name, label),
           supportsAdvantage: false,
@@ -481,13 +504,13 @@ function extractHorrorD100Rolls(data: HorrorD100Sheet): CharacterRolls {
       // the weapon's own where the sheet has no such skill. A weapon with
       // neither has nothing to roll at, on the sheet as here.
       const target = horrorD100WeaponSkillRating(data.skills, w.skill ?? '', typeof w.skillValue === 'number' ? w.skillValue : Number.NaN);
-      // TODO(sheets): the sheet's weapon button names this roll "Knife (Fighting) — target: 50%" (WeaponsList.tsx)
-      // and this picker "Knife Attack — Fighting target: 50%"; one horrorD100RollText function should write both.
+      // TODO(sheets): the sheet's weapon button names this roll "Knife (Fighting) - target: 50%" (WeaponsList.tsx)
+      // and this picker "Knife Attack - Fighting target: 50%"; one horrorD100RollText function should write both.
       if (!Number.isNaN(target)) {
         combat.push({
           label:             `${w.name} (${w.skill || 'Skill'}, target: ${target}%)`,
           expression:        '1d100',
-          purpose:           `${w.name} Attack — ${w.skill || 'Skill'} target: ${target}%`,
+          purpose:           `${w.name} Attack - ${w.skill || 'Skill'} target: ${target}%`,
           supportsAdvantage: false,
         });
       }

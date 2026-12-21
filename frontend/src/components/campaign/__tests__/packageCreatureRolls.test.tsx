@@ -3,7 +3,7 @@
  * rolls of its `creatures` block, as a package character's sheet offers
  * its own, from the values its stat block keeps. Each roll has its
  * placeholders filled from those values and its target in its name, as the
- * dice log names a package roll ("Grit — target: 60"); a roll mode changes
+ * dice log names a package roll ("Grit - target: 60"); a roll mode changes
  * only a roll that starts with one d20, and only where the package allows
  * advantage. The values are a stranger's, kept from before the package was
  * last updated: one out of its part's bounds is no number, never a crash.
@@ -65,13 +65,14 @@ describe("a package creature's rolls", () => {
     expect(rolls.groups).toEqual([
       {
         title: 'Makings',
+        key: 'makings',
         rolls: [
-          { label: 'Grit (1d100, target: 60)', expression: '1d100', purpose: 'Grit — target: 60', supportsAdvantage: false },
-          { label: 'Knack (1d100, target: 45)', expression: '1d100', purpose: 'Knack — target: 45', supportsAdvantage: false },
-          { label: 'Nerve (1d20 + 4)', expression: '1d20 + 4', purpose: 'Nerve', supportsAdvantage: false },
+          { key: 'field:grit', label: 'Grit (1d100, target: 60)', expression: '1d100', purpose: 'Grit - target: 60', supportsAdvantage: false },
+          { key: 'field:knack', label: 'Knack (1d100, target: 45)', expression: '1d100', purpose: 'Knack - target: 45', supportsAdvantage: false },
+          { key: 'field:nerve', label: 'Nerve (1d20 + 4)', expression: '1d20 + 4', purpose: 'Nerve', supportsAdvantage: false },
         ],
       },
-      { title: 'Knacks', rolls: [{ label: 'Climb (1d100, target: 70)', expression: '1d100', purpose: 'Climb — target: 70', supportsAdvantage: false }] },
+      { title: 'Knacks', key: 'knacks', rolls: [{ key: 'row:a:0', label: 'Climb (1d100, target: 70)', expression: '1d100', purpose: 'Climb - target: 70', supportsAdvantage: false }] },
     ]);
   });
 
@@ -82,7 +83,7 @@ describe("a package creature's rolls", () => {
     expect(screen.getByText('Knacks')).toBeTruthy();
     expect(screen.queryByText('Nothing on this stat block can be rolled.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Climb (1d100, target: 70)' }));
-    expect(onRoll).toHaveBeenCalledWith('1d100', 'Climb — target: 70', 'Dock Crab');
+    expect(onRoll).toHaveBeenCalledWith('1d100', 'Climb - target: 70', 'Dock Crab');
   });
 
   it('read a value out of its part\'s bounds, or of the wrong kind, as none: no target, and no roll that needs it', () => {
@@ -92,12 +93,13 @@ describe("a package creature's rolls", () => {
     expect(rolls.groups).toEqual([
       {
         title: 'Makings',
+        key: 'makings',
         rolls: [
-          { label: 'Grit (1d100)', expression: '1d100', purpose: 'Grit', supportsAdvantage: false },
-          { label: 'Knack (1d100)', expression: '1d100', purpose: 'Knack', supportsAdvantage: false },
+          { key: 'field:grit', label: 'Grit (1d100)', expression: '1d100', purpose: 'Grit', supportsAdvantage: false },
+          { key: 'field:knack', label: 'Knack (1d100)', expression: '1d100', purpose: 'Knack', supportsAdvantage: false },
         ],
       },
-      { title: 'Knacks', rolls: [{ label: 'Climb (1d100)', expression: '1d100', purpose: 'Climb', supportsAdvantage: false }] },
+      { title: 'Knacks', key: 'knacks', rolls: [{ key: 'row:a:0', label: 'Climb (1d100)', expression: '1d100', purpose: 'Climb', supportsAdvantage: false }] },
     ]);
     for (const values of [undefined, null, 7, 'grit', [1, 2], { knacks: 'many' }]) {
       expect(() => buildNpcRolls(creature(values), EXAMPLE_ID)).not.toThrow();
@@ -124,13 +126,58 @@ describe("a package creature's roll modes", () => {
     expect(onRoll).toHaveBeenLastCalledWith('2d20kh1 + 4', 'Nerve (Advantage)', 'Dock Crab');
   });
 
+  it('leave a roll that takes its dice from the stat block as it is in any mode, even where it comes to one d20', () => {
+    hold((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      const nerve = definition.creatures?.sections[0];
+      if (nerve?.type === 'group' && nerve.fields[2].type === 'number') nerve.fields[2].roll = { dice: '{knack_tens}d20 + 3' };
+    });
+    // Knack 15 is 1 in tens.
+    const onRoll = openPicker(creature({ ...FILLED, knack: 15 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nerve (1d20 + 3)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('1d20 + 3', 'Nerve', 'Dock Crab');
+  });
+
+  // Knack 45 is 4 in tens.
+  it.each([
+    ['{knack_tens}d6>=5', 'Nerve (4d6>=5)', '4d6>=5'],
+    ['1d20 + 6d6=2,4,6x2', 'Nerve (1d20 + 6d6=2,4,6x2)', '1d20 + 6d6=2,4,6x2'],
+  ])('leave a roll of %s, which counts successes, as it is in any mode', (dice, button, expression) => {
+    hold((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      const nerve = definition.creatures?.sections[0];
+      if (nerve?.type === 'group' && nerve.fields[2].type === 'number') nerve.fields[2].roll = { dice };
+    });
+    const onRoll = openPicker(creature({ ...FILLED, knack: 45 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    expect(onRoll).toHaveBeenLastCalledWith(expression, 'Nerve', 'Dock Crab');
+  });
+
+  it('list a pool\'s zeroPool where the stat block leaves it no dice, and roll it under the roll\'s own name', () => {
+    hold((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      const nerve = definition.creatures?.sections[0];
+      if (nerve?.type === 'group' && nerve.fields[2].type === 'number') nerve.fields[2].roll = { dice: '{knack_tens}d6kh1', zeroPool: '2d6kl1' };
+    });
+    // Knack 5 is 0 in tens.
+    const onRoll = openPicker(creature({ ...FILLED, knack: 5 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nerve (2d6kl1)' }));
+    expect(onRoll).toHaveBeenLastCalledWith('2d6kl1', 'Nerve', 'Dock Crab');
+  });
+
   it('leave a d100 roll as it is in any mode', () => {
     hold((definition) => { definition.dice = { ...definition.dice, advantage: true }; });
     const onRoll = openPicker(creature(FILLED));
     fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Grit (1d100, target: 60)' }));
-    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit — target: 60', 'Dock Crab');
+    expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit - target: 60', 'Dock Crab');
   });
 
   it('are not offered where the package does not allow advantage', () => {

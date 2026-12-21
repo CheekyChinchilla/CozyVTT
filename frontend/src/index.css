@@ -187,6 +187,19 @@
   input[type='range'] {
     accent-color: rgb(var(--rgb-brand));
   }
+
+  /* Dice notation is drawn as typed: a monospace font that joins >= into one
+     sign leads a player to type that sign, which no roll takes. Every
+     monospace surface has it, and ligatures-none is the class for text in
+     another font that shows a roll's expression. */
+  .font-mono,
+  .ligatures-none,
+  code,
+  kbd,
+  samp,
+  pre {
+    font-variant-ligatures: none;
+  }
 }
 
 /* A page as tall as the browser shows it, less the insets the body pads by

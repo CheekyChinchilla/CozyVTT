@@ -100,7 +100,7 @@ ${preview}
         <tr>
           <td style="background-color:#EDE5D5;border:1px solid #D4C5A9;border-top:none;border-radius:0 0 12px 12px;padding:20px 40px;text-align:center;">
             <p style="margin:0 0 6px;font-size:12px;color:#8B7355;font-family:Georgia,'Times New Roman',serif;">
-              ${instanceName} &mdash; Self-hosted Virtual Tabletop
+              ${instanceName} - Self-hosted Virtual Tabletop
             </p>
             <p style="margin:0;font-size:11px;color:#A09070;">
               If you did not expect this email, you can safely ignore it or contact your administrator.
@@ -184,7 +184,7 @@ export async function sendTestEmail(toEmail: string, toName: string): Promise<vo
   await transporter.sendMail({
     from: fromAddress,
     to: toEmail,
-    subject: `${instanceName} — SMTP Test`,
+    subject: `${instanceName} - SMTP Test`,
     html: emailLayout(instanceName, content, 'Your SMTP configuration is working correctly.'),
   });
   logger.info('Email sent', { type: 'smtp_test', to: toEmail });
@@ -220,7 +220,7 @@ export async function sendWelcomeEmail(
   await transporter.sendMail({
     from: fromAddress,
     to: toEmail,
-    subject: `Welcome to ${instanceName} — Your account is ready`,
+    subject: `Welcome to ${instanceName} - Your account is ready`,
     html: emailLayout(instanceName, content, `Your ${instanceName} account has been created.`),
   });
   logger.info('Email sent', { type: 'welcome', to: toEmail });
@@ -257,14 +257,14 @@ export async function sendInvitationEmail(
     ) +
     warningBox(
       `<strong>This invitation expires in ${expiryDays} days.</strong> If it expires, ask ${escapeHtml(invitedByName)} to send a new one. ` +
-      'If you were not expecting this invitation, you can safely ignore this email — no account can be used until someone sets a password with this link.'
+      'If you were not expecting this invitation, you can safely ignore this email - no account can be used until someone sets a password with this link.'
     );
 
   await transporter.sendMail({
     from: fromAddress,
     to: toEmail,
     subject: `${invitedByName} invited you to ${instanceName}`,
-    html: emailLayout(instanceName, content, `Join ${instanceName} — set your password to get started.`),
+    html: emailLayout(instanceName, content, `Join ${instanceName} - set your password to get started.`),
   });
   logger.info('Email sent', { type: 'invitation', to: toEmail });
 }
@@ -293,12 +293,12 @@ export async function sendPasswordResetEmail(
       `Or copy and paste this link into your browser:<br>` +
       `<span style="word-break:break-all;font-family:monospace;font-size:12px;color:#5C4A2A;">${escapeHtml(resetLink)}</span>`
     ) +
-    warningBox('<strong>This link expires in 1 hour.</strong> If you did not request a password reset, you can safely ignore this email — your password will not change.');
+    warningBox('<strong>This link expires in 1 hour.</strong> If you did not request a password reset, you can safely ignore this email - your password will not change.');
 
   await transporter.sendMail({
     from: fromAddress,
     to: email,
-    subject: `${instanceName} — Password Reset Request`,
+    subject: `${instanceName} - Password Reset Request`,
     html: emailLayout(instanceName, content, `Reset your ${instanceName} password.`),
   });
   logger.info('Email sent', { type: 'password_reset', to: email });

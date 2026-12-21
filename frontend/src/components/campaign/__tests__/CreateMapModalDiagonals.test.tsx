@@ -28,14 +28,14 @@ beforeAll(() => {
 
 it('describes the alternating rule at the Grid Scale chosen, a custom one included', () => {
   render(<CreateMapModal isOpen campaignId="campaign-1" gameSystem={null} onClose={vi.fn()} onCreated={vi.fn()} />);
-  expect(screen.getByText('Alternating — 5/10/5/10 ft diagonals')).toBeInTheDocument();
+  expect(screen.getByText('Alternating - 5/10/5/10 ft diagonals')).toBeInTheDocument();
 
   fireEvent.click(screen.getByText('10 ft'));
-  expect(screen.getByText('Alternating — 10/20/10/20 ft diagonals')).toBeInTheDocument();
+  expect(screen.getByText('Alternating - 10/20/10/20 ft diagonals')).toBeInTheDocument();
 
   fireEvent.click(screen.getByText('Custom'));
   fireEvent.change(screen.getByPlaceholderText('ft'), { target: { value: '3' } });
-  expect(screen.getByText('Alternating — 3/6/3/6 ft diagonals')).toBeInTheDocument();
+  expect(screen.getByText('Alternating - 3/6/3/6 ft diagonals')).toBeInTheDocument();
 });
 
 it('names the game system whose default the flat rule is by its short name', () => {

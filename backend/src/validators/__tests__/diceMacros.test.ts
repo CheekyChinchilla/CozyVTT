@@ -168,6 +168,7 @@ describe('what the person typing is told', () => {
     expect(message).not.toMatch(/failed to evaluate/i);
     expect(message).toMatch(/2d6\+/);
     expect(message).toMatch(/stray \+ or -|missing number/i);
+    expect(message).toBe('CozyVTT could not read "2d6+" as a roll. Check for a stray + or -, or a missing number. Try something like 2d6+3.');
   });
 
   it('rewrites "Invalid token" without repeating the jargon', () => {
@@ -182,6 +183,42 @@ describe('what the person typing is told', () => {
     for (const expression of ['dddd', 'invalid', 'hello world', '2d6*', '2d6+']) {
       expect(messageFor(expression) ?? '').not.toMatch(/token/i);
     }
+  });
+
+  // Each says what to write instead, so it reaches the person saving as the
+  // roller words it.
+  it.each([
+    ['6d6>5', 'A success count is written with >=, <= or = and no spaces, as in "6d6>=5" or "6d6=2,4,6"'],
+    ['6d6 >= 5', 'A success count is written with >=, <= or = and no spaces, as in "6d6>=5" or "6d6=2,4,6"'],
+    ['4d6kh3>=5', 'A term either keeps or drops dice or counts successes, one of the two'],
+    ['6d6>=7', 'The number after >= or <= is from 1 to the size of the die'],
+    ['6d6=7', 'A face after = is from 1 to the size of the die'],
+    ['6d6=6,6x2', 'A face after = is written once; x2 after it counts it twice'],
+    ['6d6=6x3', 'Only x2 may follow a face, to count it twice'],
+    [`d100=${Array.from({ length: 21 }, (_, index) => index + 1).join(',')}`, 'At most 20 faces may follow ='],
+    ['6d6=4-6', 'Faces after = are listed one by one, as in "6d6=4,5,6"'],
+    ['6d6>=5 adv', '"adv" cannot follow a roll that counts successes'],
+    ['1d20 + 6d6>=5 dis', '"dis" cannot follow a roll that counts successes'],
+    ['2d20 adv', '"adv" rolls one d20 twice, so the roll before it needs exactly one d20'],
+    ['1d20 / 6d6>=5', 'It could divide by zero'],
+  ])('passes on the roller\'s refusal of %j as it is', (expression, message) => {
+    expect(messageFor(expression)).toBe(message);
+  });
+
+  it.each(['6d6≥5', '6d6≤2', '6d6＝6'])('passes on how to write %j, one sentence and no other', (expression) => {
+    expect(messageFor(expression)).toBe('Write >= or <= with two characters, as in "6d6>=5"');
+  });
+});
+
+describe('a saved roll that counts successes', () => {
+  it.each(['6d6>=5', '6d6<=2', '10d6=2,4,6x2', '1d20 + 6d6>=5'])('is stored as typed: %j', (expression) => {
+    const result = CreateDiceMacroSchema.safeParse({ name: 'Mend', expression: ` ${expression} ` });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.expression).toBe(expression);
+  });
+
+  it('is taken on an edit', () => {
+    expect(UpdateDiceMacroSchema.safeParse({ expression: '10d6=2,4,6x2' }).success).toBe(true);
   });
 });
 

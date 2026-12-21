@@ -96,7 +96,7 @@ describe('a creature\'s Roll... picker', () => {
     expect(offered('DEX +2')).toBe(false);
     expect(offered('Reed Dart (Attack +3)')).toBe(false);
     expect(offered('Agility (DEX×5, target: 70%)')).toBe(true);
-    expect(offered('Stealth — target: 6%')).toBe(true);
+    expect(offered('Stealth - target: 6%')).toBe(true);
     expect(offered('Reed Dart (Damage 1d6+1)')).toBe(true);
     expect(rollModeShown()).toBe(false);
     expect(screen.queryByText(/No stat block on this token\./)).not.toBeInTheDocument();
@@ -151,7 +151,7 @@ describe('the rolls of a stat block', () => {
         'Idea (INT×5, target: 50%)', 'Luck (POW×5, target: 40%)', 'Charm (CHA×5, target: 40%)',
       ],
       savingThrows: [],
-      skills: ['Stealth — target: 6%'],
+      skills: ['Stealth - target: 6%'],
       combat: ['Reed Dart (Damage 1d6+1)'],
       hitDice: [],
     });

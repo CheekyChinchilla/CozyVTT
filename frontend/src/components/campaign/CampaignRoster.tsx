@@ -473,6 +473,8 @@ export default function CampaignRoster() {
           anchorX={rollPicker.x}
           anchorY={rollPicker.y}
           readerIsGm={userRole === 'GM'}
+          // A roll that read a number that goes back after a roll sets it back with a save, so only for a reader who may save the character, as its sheet's window decides.
+          readerMaySave={(owner) => (user ? canEditCharacter(user, owner, userMembership) : false)}
           onRoll={(expression, purpose, characterName, secret) => tableRoll({ expression, purpose, characterName, ...secretRoll(false, secret) })}
           onClose={() => setRollPicker(null)}
         />

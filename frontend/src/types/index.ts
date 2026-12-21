@@ -13,6 +13,7 @@ import type { CharacterHpInfo } from '@/utils/characterHp';
 
 import { GameSystem } from './gameSystem';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
+import type { RollResult } from '@/utils/dice-parser';
 
 export { GameSystem };
 
@@ -1237,28 +1238,11 @@ export interface DiceRoll {
   userId: string | null;
   expression: string;
   result: number;
-  breakdown: DiceRollBreakdown;
+  /** What the dice parser gave for the roll, stored as it was. */
+  breakdown: RollResult;
   characterName: string | null;
   purpose: string | null;
   rolledAt: string;
-}
-
-export interface DiceRollBreakdown {
-  expression: string;
-  rolls: DiceRollDetail[];
-  total: number;
-  formula: string;
-}
-
-export interface DiceRollDetail {
-  type: 'dice' | 'modifier';
-  notation?: string;
-  count?: number;
-  sides?: number;
-  results?: number[];
-  total?: number;
-  kept?: number[];
-  value?: number;
 }
 
 // ============================================
@@ -1593,7 +1577,8 @@ export interface DiceRolledEvent {
   characterName: string | null;
   expression: string;
   result: number;
-  breakdown: DiceRollBreakdown;
+  /** What the dice parser gave for the roll. */
+  breakdown: RollResult;
   purpose: string | null;
   timestamp: string;
   secret?: boolean;

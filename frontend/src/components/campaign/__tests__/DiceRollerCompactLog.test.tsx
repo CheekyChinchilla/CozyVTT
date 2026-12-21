@@ -91,7 +91,8 @@ it('draws each roll in the log as a two-line entry on the compact layout', async
   expect(log.textContent).toContain('1d8+2[8] + 2');
   expect(within(log).queryByText(/Formula/)).toBeNull();
   expect(log.textContent).toContain('Bram Holt');
-  expect(log.textContent).toContain('· Damage');
+  // The dot is held to the purpose's first word by a no-break space.
+  expect(log.textContent).toContain('·\u00a0Damage');
 });
 
 it('leaves the panel its own title on the desktop, and to the sheet on the compact layout', async () => {

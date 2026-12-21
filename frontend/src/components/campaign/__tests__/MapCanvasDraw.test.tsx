@@ -574,11 +574,11 @@ describe('the Draw button', () => {
   // the clicks before the pen, and the pen the GM tools'.
   it('puts the ruler, the area template and a GM tool away, and is put away by them', () => {
     render(<MapCanvas />);
-    fireEvent.click(screen.getByTitle('Ruler — measure distance'));
+    fireEvent.click(screen.getByTitle('Ruler - measure distance'));
     fireEvent.click(drawButton()!);
-    expect(screen.getByTitle('Ruler — measure distance').className).not.toContain('bg-moss-green/20');
+    expect(screen.getByTitle('Ruler - measure distance').className).not.toContain('bg-moss-green/20');
 
-    fireEvent.click(screen.getByTitle('AoE Shape — area of effect overlay'));
+    fireEvent.click(screen.getByTitle('AoE Shape - area of effect overlay'));
     expect(screen.queryByRole('region', { name: 'Drawing tools' })).not.toBeInTheDocument();
 
     fireEvent.click(drawButton()!);

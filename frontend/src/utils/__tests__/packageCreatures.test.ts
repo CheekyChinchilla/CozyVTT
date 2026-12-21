@@ -137,6 +137,39 @@ describe('buildCreatureSheet', () => {
     });
   });
 
+  it('names the numbers that go back after a roll each roll reads, through a computed field or a computed column, with the value each goes back to', () => {
+    const extra: PackageCreatureField = { id: 'extra', label: 'Extra dice', type: 'number', min: 0, max: 3, integer: true, default: 0, afterRoll: 'reset' };
+    const help: PackageCreatureField = { id: 'help', label: 'Help', type: 'number', min: 0, max: 2, integer: true, afterRoll: 'reset' };
+    const resetting = sheetOf(pkg({
+      ...CREATURES,
+      sections: [
+        { ...MAKINGS, fields: [...FIELDS, extra, help, { id: 'pool', label: 'Pool', type: 'computed', formula: 'nerve + extra', roll: { dice: '{pool}d6kh1' } }] },
+        { ...KNACKS, columns: [...KNACKS.columns, { id: 'dice', label: 'Dice', type: 'computed', formula: 'value + help' }], rowRoll: { dice: '{dice}d6' } },
+      ],
+    }));
+    expect(resetting.resets('pool')).toEqual([{ field: 'extra', value: 0 }]);
+    expect(resetting.resets('knacks')).toEqual([{ field: 'help', value: 0 }]);
+    expect(resetting.resets('grit')).toEqual([]);
+    // A stat block that holds none reads the value it goes back to.
+    expect(resetting.placeholder('pool', { nerve: 2 })).toBe(2);
+    expect(resetting.placeholder('pool', { nerve: 2, extra: 3 })).toBe(5);
+  });
+
+  it('reads such a number a stat block holds none of as the value it goes back to, in the initiative and the hit points', () => {
+    const edge: PackageCreatureField = { id: 'edge', label: 'Edge', type: 'number', min: 0, max: 9, integer: true, default: 3, afterRoll: 'reset' };
+    const reading = pkg({
+      ...CREATURES,
+      sections: [{ ...MAKINGS, fields: [...FIELDS, edge] }, ...CREATURES.sections.slice(1)],
+      hitPoints: { label: 'Stamina', max: { formula: 'grit + edge' } },
+      initiative: { kind: 'roll', expression: '1d10 + {edge}' },
+    });
+    const built = sheetOf(reading);
+    expect(creatureHitPointMaximum(reading, built, { grit: 10 })).toBe(13);
+    expect(creatureHitPointMaximum(reading, built, { grit: 10, edge: null })).toBe(13);
+    expect(creatureHitPointMaximum(reading, built, { grit: 10, edge: 1 })).toBe(11);
+    expect(creatureInitiative(reading, built)(block({ grit: 10 }))).toMatchObject({ kind: 'roll', expression: '1d10 + 3' });
+  });
+
   it('names no part a package can name by its hit points', () => {
     const naming = pkg({ ...CREATURES, sections: [{ ...MAKINGS, fields: [...FIELDS, { id: 'hp', label: 'HP', type: 'computed', formula: 'hit_points.maximum' }] }] });
     expect(buildCreatureSheet(naming)).toMatchObject({ ok: false, issues: [{ reason: '"hit_points.maximum" names no part of a resource.' }] });
@@ -258,6 +291,14 @@ describe('creatureValuesWithPlace', () => {
       kept: { grit: 60, knacks: [{ id: 'a', knack: 'Climb', value: 70 }, 'not a row'], senses: { smell: { keen: true } } },
       dropped: true,
     });
+  });
+
+  // A save holding one was not drawn on another version: the values schema drops the cell with no word, and the save goes on.
+  it('keeps a cell sent for a worked-out column, as a computed field\'s value, and says nothing was taken out', () => {
+    const worked = pkg({ ...CREATURES, sections: [MAKINGS, { ...KNACKS, columns: [...KNACKS.columns, { id: 'power', label: 'Power', type: 'computed', formula: 'value + grit' }] }] });
+    const values = { grit: 60, knacks: [{ id: 'a', knack: 'Climb', value: 70, power: 999 }] };
+    expect(creatureValuesWithPlace(worked, values)).toEqual({ kept: values, dropped: false });
+    expect(creatureValuesAsText(worked, block(values))).toBe('Grit: 60\nKnacks: Knack Climb, Value 70');
   });
 
   it('keeps nothing for a package without creatures', () => {

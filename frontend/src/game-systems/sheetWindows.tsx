@@ -47,6 +47,8 @@ export interface SheetViewProps {
   readerIsGm: boolean;
   /** Discards a value a package's sheet keeps no longer on it; absent for a reader who may not. */
   onDiscardRetired: DiscardRetired | undefined;
+  /** Hears how a package sheet's roll set its numbers back, and how a number changed on it in place was saved (PackageSheetView's `afterRoll`); absent for a reader who may not save the character, who is offered no such change. */
+  afterRoll?: ComponentProps<typeof PackageSheetView>['afterRoll'];
 }
 
 /** What the window a character is edited in hands a sheet. */
@@ -98,11 +100,11 @@ export function renderSheetView(entry: SystemEntry, props: SheetViewProps): Reac
     case 'builtIn':
       return VIEWS[entry.id](props);
     case 'package': {
-      const { character, onEdit, onRoll, rollMode, readerIsGm, showOriginalValues, onDiscardRetired } = props;
+      const { character, onEdit, onRoll, rollMode, readerIsGm, showOriginalValues, onDiscardRetired, afterRoll } = props;
       return (
         <PackageSheetView
           character={character} entry={entry} onEdit={onEdit} onRoll={onRoll} rollMode={rollMode} readerIsGm={readerIsGm} showRetiredValues={showOriginalValues}
-          onDiscardRetired={onDiscardRetired}
+          onDiscardRetired={onDiscardRetired} afterRoll={afterRoll}
         />
       );
     }

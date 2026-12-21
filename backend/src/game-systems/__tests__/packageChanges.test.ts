@@ -6,7 +6,7 @@
  */
 
 import { isDeepStrictEqual } from 'util';
-import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
+import { bytesOf, exampleCopy, push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readSystemPackage } from '../../validators/systemPackage';
 import type { SystemPackage } from '../../validators/systemPackage';
 import type { JsonValue } from '../../validators/systemPackage/canonical';
@@ -68,6 +68,9 @@ const filled = {
   grit: 40,
   knack: 65,
   nerve: 55.5,
+  tinker: 2,
+  hammer: 3,
+  extra_dice: 1,
   strain: { current: 5 },
   luck: 12,
   debts: 'Owes the chandler for a coil of rope.',
@@ -86,6 +89,7 @@ const filled = {
   cargo: [{ id: 'item-a', text: 'Tar', checked: true }, { id: 'item-b', text: 'Oakum' }],
   story: 'Came down the coast in the autumn.',
   gm_notes: 'Does not know the harbour master is her uncle.',
+  weapons: [{ id: 'row-w', weapon: 'Boat hook', skill: 45, dice: 1, die: 6, bonus: 1 }],
 };
 
 /**
@@ -172,6 +176,77 @@ describe('an update that changes nothing a sheet stores', () => {
     expect(altered(before, after, {})).toBe(false);
   });
 
+  it('a zeroPool added or changed, and a roll\'s dice made a pool, keep every stored sheet and creature as it is', () => {
+    const pools = (zeroPool?: string) => (pkg: Json) => {
+      part(pkg, 'haul').roll = { dice: '{haul}d6kh1', ...(zeroPool === undefined ? {} : { zeroPool }) };
+      part(pkg, 'tools').rowRoll = { dice: '{edge}d6kh1', ...(zeroPool === undefined ? {} : { zeroPool: `${zeroPool} + {edge}` }) };
+      const creatureFields = (((pkg.creatures as Json).sections as Json[])[0].fields as Json[]);
+      creatureFields[0].roll = { dice: '{grit}d6kh1', ...(zeroPool === undefined ? {} : { zeroPool }) };
+    };
+    const steps = [before, packageWith(pools()), packageWith(pools('2d6kl1')), packageWith(pools('3d6kl1'))];
+    for (let at = 1; at < steps.length; at++) {
+      const report = packageChanges(steps[at - 1], steps[at]);
+      expect(report).toEqual({ added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } });
+      expect(changesStoredSheets(report)).toBe(false);
+      expect(changesStoredCreatures(report)).toBe(false);
+      expect(altered(steps[at - 1], steps[at], filled)).toBe(false);
+      expect(altered(steps[at - 1], steps[at], {})).toBe(false);
+    }
+    expect(packageChanges(steps[3], before).changed).toEqual([]);
+  });
+
+  it('a number made to go back after a roll, and back again, a creature\'s among them, keeps every stored sheet and creature as it is and is named nowhere', () => {
+    const resets = packageWith((pkg) => {
+      part(pkg, 'grit').afterRoll = 'reset';
+      part(pkg, 'luck').afterRoll = 'reset';
+      (((pkg.creatures as Json).sections as Json[])[0].fields as Json[])[0].afterRoll = 'reset';
+    });
+    const nothing = { added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } };
+    for (const [from, to] of [[before, resets], [resets, before]]) {
+      expect(packageChanges(from, to)).toEqual(nothing);
+      expect(changesStoredCreatures(packageChanges(from, to))).toBe(false);
+      expect(altered(from, to, filled)).toBe(false);
+      expect(altered(from, to, {})).toBe(false);
+    }
+  });
+
+  it('a rowRoll made rowRolls and back, and rolls added, taken away, reordered or relabelled, keep every stored sheet and creature as it is', () => {
+    const rolls = (table: JsonValue[], creature: JsonValue[] | null) => (pkg: Json) => {
+      const tools = part(pkg, 'tools');
+      delete tools.rowRoll;
+      tools.rowRolls = table;
+      const knacks = ((pkg.creatures as Json).sections as Json[])[1];
+      if (creature !== null) {
+        delete knacks.rowRoll;
+        knacks.rowRolls = creature;
+      }
+    };
+    const strike = { dice: '1d6 + {edge}', label: 'Strike' };
+    const parry = { dice: '{edge}d6kh1', zeroPool: '2d6kl1', target: 'edge * 2', label: 'Parry' };
+    const use = { dice: '1d100', target: 'value', label: 'Use' };
+    const steps = [
+      before,
+      packageWith(rolls([strike], null)),
+      packageWith(rolls([strike, parry], [use])),
+      packageWith(rolls([parry, strike], [use, { dice: '1d10', label: 'Count' }])),
+      packageWith(rolls([{ ...parry, label: 'Guard' }, { ...strike, label: 'Hew' }], [{ ...use, label: 'Try' }])),
+      packageWith(rolls([{ ...strike, label: 'Hew' }], null)),
+      before,
+    ];
+    for (let at = 1; at < steps.length; at++) {
+      const report = packageChanges(steps[at - 1], steps[at]);
+      expect([at, report]).toEqual([at, { added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } }]);
+      expect(changesStoredSheets(report)).toBe(false);
+      expect(changesStoredCreatures(report)).toBe(false);
+      expect(altered(steps[at - 1], steps[at], filled)).toBe(false);
+      expect(altered(steps[at - 1], steps[at], {})).toBe(false);
+      const creature = { knacks: [{ id: 'a', knack_name: 'Climb rigging', value: 75 }] };
+      const kept = buildCreatureValuesSchema(steps[at - 1])?.safeParse(creature);
+      const next = buildCreatureValuesSchema(steps[at])?.safeParse(creature);
+      expect([kept?.success && kept.data, next?.success && next.data]).toEqual([creature, creature]);
+    }
+  });
+
   it('a list that gains its ticks keeps every entry', () => {
     const plain = packageWith((pkg) => { delete part(pkg, 'cargo').checkable; });
     const report = packageChanges(plain, before);
@@ -226,7 +301,7 @@ describe('an update that changes nothing a sheet stores', () => {
 
 describe('a part taken away', () => {
   // Every part of the example that stores a value and that nothing else in the example reads.
-  it.each(['motto', 'veteran', 'luck', 'debts', 'tools', 'cargo', 'story', 'gm_notes', 'trades'])('%s: its value would be dropped, and the report names it', (id) => {
+  it.each(['motto', 'veteran', 'tinker', 'hammer', 'luck', 'debts', 'tools', 'cargo', 'story', 'gm_notes', 'trades', 'weapons'])('%s: its value would be dropped, and the report names it', (id) => {
     const after = packageWith((pkg) => remove(pkg, id));
     const report = packageChanges(before, after);
     expect(report.removed).toEqual([expect.objectContaining({ id, type: part(exampleCopy(), id).type, stored: true })]);
@@ -378,6 +453,8 @@ describe('a part whose stored shape changes', () => {
       name: 'a column made a label',
       change: (pkg) => {
         column(pkg, 'trades', 'practised').type = 'label';
+        // Total reads Practised, which a label is not.
+        column(pkg, 'trades', 'total').formula = 'value';
         for (const row of part(pkg, 'trades').fixedRows as Json[]) (row.labels as Json).practised = 'Yes';
       },
       id: 'trades',
@@ -777,5 +854,53 @@ describe('a part that takes more than it did', () => {
       }
     }));
     expect(report.creatures).not.toHaveProperty('widened');
+  });
+});
+
+describe('a column worked out for each row, which a sheet stores nothing for', () => {
+  /** The example with the Tools table's Edge column worked out from Grit. */
+  const workedEdge = (pkg: Json): void => put(pkg, 'sheet.sections.5.columns.2', { id: 'edge', label: 'Edge', type: 'computed', formula: 'floor(grit / 10)' });
+  const worked = packageWith(workedEdge);
+
+  it('a number column made one: named as a column the table no longer stores, so its cells leave the sheets', () => {
+    const report = packageChanges(before, worked);
+    expect(report.changed).toEqual([
+      { id: 'tools', type: 'table', label: 'Tools', section: null, changes: [{ kind: 'columnsRemoved', columns: [named('edge', 'Edge')] }] },
+    ]);
+    expect(report.widened).toEqual([]);
+    expect(changesStoredSheets(report)).toBe(true);
+    expect(altered(before, worked, filled)).toBe(true);
+  });
+
+  it('one made a number column: named as a column the table now stores, and no sheet stored is changed', () => {
+    const report = packageChanges(worked, before);
+    expect(report.changed).toEqual([]);
+    expect(report.widened).toEqual([
+      { id: 'tools', type: 'table', label: 'Tools', section: null, widenings: [{ kind: 'columnsAdded', columns: [named('edge', 'Edge')] }] },
+    ]);
+    expect(changesStoredSheets(report)).toBe(false);
+    const { tools: _tools, ...rest } = filled;
+    expect(altered(worked, before, { ...rest, tools: [{ id: 'row-a', tool: 'Sounding line', condition: 'sound' }] })).toBe(false);
+  });
+
+  it.each<[string, () => SystemPackage, (pkg: Json) => void]>([
+    ['one added to a table with fixed rows and to one with rows a player adds', () => before, (pkg) => {
+      push(pkg, 'sheet.sections.4.columns', { id: 'sum', label: 'Sum', type: 'computed', formula: 'value + 5' });
+      push(pkg, 'sheet.sections.5.columns', { id: 'reach', label: 'Reach', type: 'computed', formula: 'edge * 2' });
+    }],
+    ['one whose formula and label change', () => worked, (pkg) => {
+      put(pkg, 'sheet.sections.5.columns.2', { id: 'edge', label: 'Bite', type: 'computed', formula: 'floor(grit / 20) + 1' });
+    }],
+  ])('%s: nothing a sheet stores changes, and nothing is named', (_name, from, change) => {
+    const report = packageChanges(from(), packageWith(change));
+    expect(report).toEqual({ added: [], removed: [], changed: [], widened: [], gmOnlyChanged: [], creatures: { added: [], removed: [], changed: [] } });
+  });
+
+  it('a creature\'s number column made one: named among the creature\'s changes', () => {
+    const report = packageChanges(before, packageWith((pkg) => put(pkg, 'creatures.sections.1.columns.1', { id: 'value', label: 'Value', type: 'computed', formula: 'grit' })));
+    expect(report.creatures.changed).toEqual([
+      { id: 'knacks', type: 'table', label: 'Knacks', section: null, changes: [{ kind: 'columnsRemoved', columns: [named('value', 'Value')] }] },
+    ]);
+    expect(changesStoredCreatures(report)).toBe(true);
   });
 });

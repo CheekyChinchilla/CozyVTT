@@ -126,6 +126,7 @@ export function unsupportedSheetNotice(reason: UnsupportedSheetReason, isTemplat
     case 'retired':
       return isTemplate ? UNSUPPORTED_SYSTEM_TEMPLATE_NOTICE : UNSUPPORTED_SYSTEM_NOTICE;
     case 'notInstalled':
+      // TODO(sheets): everyone but the GM is sent an empty sheet for a game system the server could not load, so a player's Export from here writes a file with no values, though this says the character can be exported; say that the GM can export it, or keep Export from a reader who is sent nothing.
       return `This ${subject} was made for a game system that is not installed on this server, or that the server could not load. Its data is kept; ${youCan}.`;
     case 'unreadable': {
       const system = systemName ? `game system, ${systemName},` : 'game system';

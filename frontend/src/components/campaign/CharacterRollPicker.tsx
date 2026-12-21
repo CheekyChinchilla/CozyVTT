@@ -10,13 +10,26 @@
  * a roll-mode selector: Normal / Advantage / Disadvantage (labelled Fortune /
  * Misfortune for Fantasy d20).
  *
+ * A character of an installed package whose listed rolls read a number that
+ * goes back after a roll, such as "Extra dice", has a control for each such
+ * number above the rolls (RollNumberControl), for a reader the host says may
+ * save the character: the rolls listed, their dice and the roll made read
+ * the number shown, and it is saved to the character as it changes
+ * (useRollNumbers). Left alone, the picker rolls as it did.
+ *
+ * While it is open it follows the character, as the sheet's window does: a
+ * change made elsewhere, on the sheet in another window or by another
+ * reader, shows in its rolls and its numbers as the table tells of it.
+ *
  * Drawn on the body (components/ui/FloatingLayer.tsx), where the panel
  * dividers cannot take the presses on it. On the compact layout it is a
  * full-height sheet (compact/BottomSheet.tsx) with rows a finger can press,
  * which closes itself: the popover's placing and closers are off there.
+ * On a computer it is a dialog named for the character, which takes the
+ * keyboard's focus as it opens and gives it back as it closes.
  */
 
-import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useState } from 'react';
 import { Dices, X, ChevronDown } from 'lucide-react';
 import { api } from '@/services/api';
 import type { Character } from '@/types';
@@ -32,11 +45,22 @@ import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { useInstalledSystem } from '@/hooks/useInstalledSystem';
 import Button from '@/components/ui/Button';
 import CustomRollFooter from './CustomRollFooter';
+import { lastingKeys, useFocusKeptInDialog } from './rollRows';
 import FloatingLayer from '@/components/ui/FloatingLayer';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { flipOntoScreen } from '@/components/ui/menu';
 import { menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus';
 import { useCompactLayout } from '@/contexts/LayoutContext';
+import { useOptionalWebSocket } from '@/contexts/WebSocketContext';
+import { errorSummary } from '@/utils/errors';
+import { isAtLeastAsNew } from '@/utils/newestCopy';
 import { BottomSheet } from '@/components/campaign/compact/BottomSheet';
+import { reportReset, resetAfterRoll, type ResetOutcome } from '@/components/character-sheets/package/resetAfterRoll';
+import { useRollNumbers } from '@/components/character-sheets/package/useRollNumbers';
+import { useRollNumbersOffered } from '@/components/character-sheets/package/rollNumbers';
+import { RollNumberControl } from '@/components/character-sheets/package/RollNumberControl';
+import { packageCharacterRolls } from '@/components/character-sheets/package/rolls';
+import { ownKeys } from '@/components/character-sheets/package/sheetValues';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -56,7 +80,8 @@ interface CharacterRollPickerProps {
    * for themselves is how the roll menu got its ownership check wrong.
    *
    * Resolves whether the roll was made, when the host can tell, so a hit die
-   * is spent only for a roll that was.
+   * is spent only for a roll that was, and a package's number that goes
+   * back after a roll is set back only once it resolves true.
    *
    * `secret` is given, as true, for a roll that must go to the GM alone
    * wherever the picker was opened: a roll of a part of a package's sheet
@@ -91,6 +116,16 @@ interface CharacterRollPickerProps {
    * decides only what is listed; the server decides what the sheet holds.
    */
   readerIsGm?: boolean;
+  /**
+   * Whether the reader may save the character, by the host's permission
+   * rule for editing it (canEditCharacter in services/permissions.ts), asked
+   * of the character once it is held. A roll that read a package's number
+   * that goes back after a roll sets it back with a save, and such a number
+   * is changed above the rolls with a save, so only where this says yes;
+   * left out, nothing is set back and no number is offered. The server
+   * checks the save as it checks any.
+   */
+  readerMaySave?: (character: Pick<Character, 'userId'>) => boolean;
   onClose: () => void;
   /** Position (from mouse event) — picker will flip if it would overflow viewport */
   anchorX: number;
@@ -116,6 +151,7 @@ const rollRow = (compact: boolean) => `${ROLL_ROW}${compact ? ' min-h-11' : ''}`
 
 const Section: React.FC<SectionProps> = ({ title, rolls, mode: _mode, onRoll, compact = false }) => {
   if (rolls.length === 0) return null;
+  const keys = lastingKeys(rolls, (roll) => roll.key ?? roll.purpose);
 
   return (
     <div>
@@ -125,12 +161,12 @@ const Section: React.FC<SectionProps> = ({ title, rolls, mode: _mode, onRoll, co
       </div>
       {rolls.map((opt, i) => (
         <button
-          key={i}
+          key={keys[i]}
           onClick={() => onRoll(opt)}
           className={rollRow(compact)}
         >
           <Dices className="w-3 h-3 text-brand-ink shrink-0" />
-          <span className="flex-1 min-w-0 wrap-break-word">{opt.label}</span>
+          <span className="flex-1 min-w-0 wrap-break-word ligatures-none">{opt.label}</span>
         </button>
       ))}
     </div>
@@ -175,10 +211,6 @@ function DefinitionPending({ id }: { id: string }) {
   );
 }
 
-// TODO(ui): on a computer the picker does not take the keyboard's focus when it
-// opens, so a keyboard user has to find it by Tab from wherever the focus was.
-// It should move the focus to its first roll as it opens and give it back to
-// the control that opened it as it closes.
 export default function CharacterRollPicker({
   character: initialCharacter,
   characterId,
@@ -187,6 +219,7 @@ export default function CharacterRollPicker({
   onSpendHitDie,
   onRollInitiative,
   readerIsGm = false,
+  readerMaySave,
   onClose,
   anchorX,
   anchorY,
@@ -196,14 +229,26 @@ export default function CharacterRollPicker({
   // package character's rolls, roll modes and initiative wait for its
   // package's definition, which can arrive while the picker is open.
   const installed = useInstalledSystems();
-  const pickerRef = useRef<HTMLDivElement>(null);
+  // On a computer it is a dialog to the focus trap, which puts the focus on
+  // its first control as it opens, keeps Tab inside it, closes it on Escape
+  // (used up there, so the map does not also put its tool away on the same
+  // press) and gives the focus back to the control that opened it. The
+  // compact layout's sheet has its own.
+  const pickerRef = useFocusTrap(!compact, onClose);
+  const titleId = useId();
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
 
-  const [character, setCharacter] = useState<Character | null>(initialCharacter ?? null);
+  const [fetched, setFetched] = useState<Character | null>(initialCharacter ?? null);
   const [loading, setLoading] = useState(!initialCharacter);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<RollMode>('normal');
   const [modeOpen, setModeOpen] = useState(false);
+  // The character as a change made here was saved.
+  const [saved, setSaved] = useState<Character | null>(null);
+  // The character as the table last told of it while the picker is open.
+  const [live, setLive] = useState<Character | null>(null);
+  // What a screen reader is told a button changed, inside the dialog, which hides the rest of the page from it.
+  const [said, setSaid] = useState('');
 
   // Fetch character if not provided
   useEffect(() => {
@@ -214,25 +259,90 @@ export default function CharacterRollPicker({
     if (!characterId) { setError('No character provided'); setLoading(false); return; }
 
     api.getCharacter(characterId)
-      .then(({ character: c }) => setCharacter(c))
+      .then(({ character: c }) => setFetched(c))
       .catch(() => setError('Failed to load character data'))
       .finally(() => setLoading(false));
   }, [initialCharacter, characterId]);
 
-  // The rolls of the character passed in, or of the one fetched.
-  const rolled = initialCharacter ?? character;
+  // The character passed in or fetched, as a change made here saved it, or as the table told of it, whichever is
+  // newest: what every roll, its dice and the numbers offered read. A live update carries no owner, so the one
+  // loaded is kept.
+  const given = initialCharacter ?? fetched;
+  const followed = given?.id ?? characterId;
+  const newest = [saved, live].reduce<Character | null>((best, each) => (each !== null && each.id === followed && (best === null || isAtLeastAsNew(each, best)) ? each : best), given);
+  const owner = given?.user;
+  const character = useMemo(() => (newest === null || newest.user !== undefined || owner === undefined ? newest : { ...newest, user: owner }), [newest, owner]);
+
+  // While it is open the picker follows its character, as the sheet's window does: a sheet changed elsewhere, in
+  // another window or by another reader, is taken from `character.updated`, and when hit points change at the table
+  // it reads the character again. The same event sent without a sheet, to a campaign that merely holds a token for
+  // the character, is not one to read. It writes nothing. Of the copies heard, the newer by `updatedAt` is kept, and
+  // only a copy of the character it follows: a read that answers once it follows another is dropped.
+  const socket = useOptionalWebSocket()?.socket;
+  useEffect(() => {
+    if (!socket || followed === undefined) return;
+    let following = true;
+    const take = (heard: Character) => {
+      if (!following || heard.id !== followed) return;
+      setLive((held) => (held === null || held.id !== heard.id || isAtLeastAsNew(heard, held) ? heard : held));
+    };
+    const handleCharacterUpdate = (data: { characterId: string; character?: Character }) => {
+      if (data.characterId === followed && data.character) take(data.character);
+    };
+    const handleHpUpdate = (data: { characterId: string }) => {
+      if (data.characterId !== followed) return;
+      api.getCharacter(followed)
+        .then(({ character: fresh }) => take(fresh))
+        .catch((failure: unknown) => console.error('Error loading the character again after an HP change:', errorSummary(failure)));
+    };
+    socket.on('character.updated', handleCharacterUpdate);
+    socket.on('character.hp.updated', handleHpUpdate);
+    return () => {
+      following = false;
+      socket.off('character.updated', handleCharacterUpdate);
+      socket.off('character.hp.updated', handleHpUpdate);
+    };
+  }, [socket, followed]);
+
+  // An installed package's numbers that go back after a roll, changed above the rolls where the reader may save the character.
+  const held = systemEntry(character?.gameSystem ?? null);
+  const heldPackage = held.kind === 'package' && held.definition !== null ? { id: held.id, checksum: held.checksum, definition: held.definition } : null;
+  const readerSaves = character !== null && readerMaySave?.(character) === true;
+  // The picker closes as it rolls, so the page says a failure (RollResetNotices).
+  const heard = (outcome: ResetOutcome) => {
+    if (outcome.kind === 'saved') setSaved(outcome.character);
+    else reportReset(outcome);
+  };
+  const { data: shownData, numbers } = useRollNumbers({ character, entry: heldPackage, readerIsGm, onOutcome: readerSaves ? heard : undefined, say: setSaid });
+  const heldSheet = held.kind === 'package' ? held.sheet : null;
   const rolls = useMemo<CharacterRolls | null>(
-    () => (rolled ? getCharacterRolls(rolled.gameSystem, rolled.data, readerIsGm) : null),
+    () => {
+      if (!character) return null;
+      // A number changed here and not yet saved is read as it is shown.
+      if (shownData !== character.data && heldPackage !== null && heldSheet !== null) return packageCharacterRolls(heldPackage.definition, heldSheet, shownData, readerIsGm);
+      return getCharacterRolls(character.gameSystem, character.data, readerIsGm);
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- installed is the version of the installed game systems the registry answers from: the rolls are read again when the page comes to hold the character's package
-    [rolled, readerIsGm, installed],
+    [character, shownData, readerIsGm, installed],
   );
 
-  // Position picker, flipping if needed
-  useEffect(() => {
+  // The numbers offered: those that go back after a roll that a listed roll reads, in the order the package lists
+  // them. One stays offered while the picker is open, so the roll a number puts out of reach can be brought back.
+  const offered = useRollNumbersOffered(heldPackage?.definition ?? null, rolls, numbers);
+  const shownValues = ownKeys(shownData);
+  const groupKeys = lastingKeys(rolls?.groups ?? [], (group) => group.key ?? group.title);
+
+  // A roll that goes while the picker is open takes its row with it; the focus it held stays in the dialog.
+  const noteFocus = useFocusKeptInDialog(pickerRef, !compact);
+
+  // Position picker, flipping if needed. Before it is painted, so it is
+  // shown by the frame the focus trap focuses it in: a hidden control
+  // cannot take the focus.
+  useLayoutEffect(() => {
     if (compact || !pickerRef.current) return;
     const rect = pickerRef.current.getBoundingClientRect();
     setPos(flipOntoScreen({ x: anchorX, y: anchorY }, rect, { width: window.innerWidth, height: window.innerHeight }));
-  }, [rolls, anchorX, anchorY, compact]);
+  }, [rolls, anchorX, anchorY, compact, pickerRef]);
 
   // A menu on the screen while it is open, so the tap on the map that
   // closes it is not the first of a double tap to ping. Its opening closes
@@ -253,20 +363,7 @@ export default function CharacterRollPicker({
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
-  }, [onClose, compact]);
-
-  // Close on Escape, which is used up: the map hears keys after this and
-  // would otherwise also put its tool away on the same press.
-  useEffect(() => {
-    if (compact) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      onClose();
-    };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [onClose, compact]);
+  }, [pickerRef, onClose, compact]);
 
   const handleRollOption = (opt: RollOption) => {
     const { expression, purpose } = opt.supportsAdvantage
@@ -281,6 +378,18 @@ export default function CharacterRollPicker({
     if (hitDiceIndex !== undefined) {
       void Promise.resolve(made).then((ok) => {
         if (ok !== false) onSpendHitDie?.(hitDiceIndex);
+      });
+    }
+    // A number that goes back after a roll is set back once the table has
+    // made the roll, and only then: the host resolves true for a roll made.
+    // Only for a reader the host says may save the character. The picker
+    // closes now, so the page says how it went (RollResetNotices).
+    // The roll read the sheet as it is shown, with a number changed here and not yet saved.
+    const resets = opt.resets ?? [];
+    if (resets.length > 0 && character !== null && readerSaves && heldPackage !== null) {
+      const read = { id: character.id, data: shownData };
+      void Promise.resolve(made).then(async (ok) => {
+        if (ok === true) reportReset(await resetAfterRoll({ character: read, entry: heldPackage, resets, readerIsGm }));
       });
     }
     onClose();
@@ -348,6 +457,16 @@ export default function CharacterRollPicker({
         </div>
       )}
 
+      {/* Numbers that go back after a roll, changed here for the rolls below; styled as Roll mode. */}
+      {!loading && offered.length > 0 && (
+        <div className="shrink-0 px-3 py-2 border-b border-moss-green/10 bg-parchment/30 space-y-2">
+          {offered.map((field) => (
+            <RollNumberControl key={field.id} field={field} value={shownValues.get(field.id)} onChange={(next, by) => numbers?.change(field, next, by)} failures={numbers?.failures(field)} showLabel />
+          ))}
+          <p role="status" aria-live="polite" className="sr-only">{said}</p>
+        </div>
+      )}
+
       {/* Content */}
       <div className={`flex-1 min-h-0 overflow-y-auto${compact ? ' overscroll-contain' : ''}`}>
         {loading && (
@@ -383,7 +502,7 @@ export default function CharacterRollPicker({
                 {initiative?.kind === 'fixed' ? 'Set Initiative' : 'Roll Initiative'}
               </span>
               {initiative && (
-                <span className="text-xs text-warm-gray shrink-0">{initiative.label}</span>
+                <span className="text-xs text-warm-gray shrink-0 ligatures-none">{initiative.label}</span>
               )}
             </button>
           </div>
@@ -411,7 +530,7 @@ export default function CharacterRollPicker({
             <Section title="Hit Dice" rolls={rolls.hitDice} mode={mode} onRoll={handleRollOption} compact={compact} />
             {/* An installed package's rolls, under its sections' titles, which are drawn as text. */}
             {(rolls.groups ?? []).map((group, index) => (
-              <Section key={index} title={group.title} rolls={group.rolls} mode={mode} onRoll={handleRollOption} compact={compact} />
+              <Section key={groupKeys[index]} title={group.title} rolls={group.rolls} mode={mode} onRoll={handleRollOption} compact={compact} />
             ))}
           </div>
         )}
@@ -444,7 +563,12 @@ export default function CharacterRollPicker({
     <FloatingLayer>
       <div
         ref={pickerRef}
-        className="fixed z-60 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl overflow-hidden flex flex-col"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onFocus={noteFocus}
+        className="fixed z-60 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl overflow-hidden flex flex-col focus:outline-hidden"
         style={{
           left:       pos ? pos.x : anchorX,
           top:        pos ? pos.y : anchorY,
@@ -458,7 +582,7 @@ export default function CharacterRollPicker({
         <div className="shrink-0 flex items-center justify-between px-3 py-2 bg-moss-green/10 border-b border-moss-green/20">
           <div className="flex items-center gap-2">
             <Dices className="w-4 h-4 text-brand-ink" />
-            <span className="text-sm font-semibold text-stone-gray truncate">
+            <span id={titleId} className="text-sm font-semibold text-stone-gray truncate">
               Roll for {characterName}
             </span>
           </div>

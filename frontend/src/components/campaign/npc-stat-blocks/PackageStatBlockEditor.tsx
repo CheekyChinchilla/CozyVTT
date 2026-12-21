@@ -46,6 +46,7 @@ import { NO_NUMBER, isSheetObject, numberText, ownKeys, tableRows } from '@/comp
 import { packageNumberBounds, packageNumberFits } from '@/utils/rules/packageSheet';
 import { ownValue, withKey, type SheetEditing } from '@/components/character-sheets/package/sheetEdits';
 import { GroupEditor } from '@/components/character-sheets/package/sections/GroupEditor';
+import { creatureColumns } from '@/components/character-sheets/package/sections/GroupSection';
 import { TableEditor } from '@/components/character-sheets/package/sections/TableEditor';
 import { SectionFrame } from '@/components/character-sheets/package/sections/SectionFrame';
 import { FieldEditCard } from '@/components/character-sheets/package/fields/FieldEditCard';
@@ -69,23 +70,6 @@ const HIT_POINTS = 'Hit points';
 const HIT_POINT_BOUNDS = { min: 1, max: STAT_BLOCK_LIMITS.maxHitPoints, integer: true };
 
 type ListEntry = { name: string; description: string };
-
-/**
- * The classes of a creature group's columns: one in a narrow editor, and up
- * to as many as the package asks for as the editor widens, by its own width.
- * Written out whole so the stylesheet has each.
- */
-const CREATURE_COLUMNS = [
-  'grid-cols-1',
-  'grid-cols-1 @xs:grid-cols-2',
-  'grid-cols-1 @xs:grid-cols-2 @lg:grid-cols-3',
-  'grid-cols-1 @xs:grid-cols-2 @2xl:grid-cols-4',
-] as const;
-
-function creatureColumns(columns: number | undefined): string {
-  const count = typeof columns === 'number' && Number.isInteger(columns) ? Math.min(Math.max(columns, 1), CREATURE_COLUMNS.length) : 1;
-  return CREATURE_COLUMNS[count - 1];
-}
 
 /**
  * Each stored number outside its part's bounds, by the part's label (and a

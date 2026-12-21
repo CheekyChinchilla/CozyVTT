@@ -567,7 +567,7 @@ export default function CampaignSettingsModal({
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <p id="cs-chat-cooldown" className="text-sm font-semibold text-stone-gray">Enable message cooldown</p>
-                  <p className="text-xs text-warm-gray mt-0.5">Off by default — players can chat freely</p>
+                  <p className="text-xs text-warm-gray mt-0.5">Off by default - players can chat freely</p>
                 </div>
                 <Switch checked={chatCooldownEnabled} onChange={setChatCooldownEnabled} labelledBy="cs-chat-cooldown" />
               </div>
@@ -885,7 +885,7 @@ export default function CampaignSettingsModal({
       <ConfirmDialog
         isOpen={!!memberToPromote}
         title="Hand over the GM role"
-        message={`Make ${memberToPromote?.user?.displayName ?? 'this player'} the GM of "${campaign.name}"? They get the GM's controls and you become a player. You stay in the campaign, and this does not change who owns it — you can be made GM again later.`}
+        message={`Make ${memberToPromote?.user?.displayName ?? 'this player'} the GM of "${campaign.name}"? They get the GM's controls and you become a player. You stay in the campaign, and this does not change who owns it - you can be made GM again later.`}
         confirmLabel="Make them GM"
         cancelLabel="Cancel"
         onConfirm={handleConfirmMakeGm}

@@ -106,9 +106,9 @@ Do not edit `docker-compose.yml` in this folder: the next update replaces it. Ch
 
 ### Staying on a line of releases, or on `latest`
 
-`docker-compose.yml` names one exact version, such as `1.8.2`, and that is the recommended way to run: you move to a new version when you fetch its file, after reading its notes. Two other choices exist, set with `COZYVTT_IMAGE_TAG` in `.env`:
+`docker-compose.yml` names one exact version, such as `1.9.0`, and that is the recommended way to run: you move to a new version when you fetch its file, after reading its notes. Two other choices exist, set with `COZYVTT_IMAGE_TAG` in `.env`:
 
-- **A line, such as `COZYVTT_IMAGE_TAG=1.8`.** `docker compose pull` then brings the newest 1.8 release each time, with no file to fetch. The cost: an update arrives without its notes having been read, and a change the release made to `docker-compose.yml` is missed until you fetch that file. Fetch it whenever the Upgrading notes say the file changed. At a new line (1.9 after 1.8), change the setting to the new line or remove it as well as fetching the file: `.env` wins over the file, so `COZYVTT_IMAGE_TAG=1.8` left in place keeps 1.8's images running under 1.9's `docker-compose.yml`, a pairing nobody has tried.
+- **A line, such as `COZYVTT_IMAGE_TAG=1.9`.** `docker compose pull` then brings the newest 1.9 release each time, with no file to fetch. The cost: an update arrives without its notes having been read, and a change the release made to `docker-compose.yml` is missed until you fetch that file. Fetch it whenever the Upgrading notes say the file changed. At a new line (1.10 after 1.9), change the setting to the new line or remove it as well as fetching the file: `.env` wins over the file, so `COZYVTT_IMAGE_TAG=1.9` left in place keeps 1.9's images running under 1.10's `docker-compose.yml`, a pairing nobody has tried.
 - **`COZYVTT_IMAGE_TAG=latest`.** The newest release of all, lines included, with the same cost and more of it, since a new line is where larger changes land. CozyVTT never runs `latest` unless you write that line yourself.
 
 Either way, take a backup before `docker compose pull`. A program that watches the registry and updates containers by itself has the same cost and cannot take the backup first: a release that changes the database cannot be undone without one.
@@ -1241,10 +1241,10 @@ The bundled proxy (the `nginx` service) carries CozyVTT's settings inside its im
 
      Then `docker compose up -d`. After a later change to a mounted file, run `docker compose up -d --force-recreate nginx`.
 
-     The file must be there before you start. On an install with no copy of the repository the folder has no `nginx/nginx.conf`, and Docker makes an empty folder of that name in its place, which nginx cannot read, so the proxy does not start. Fetch the release's file first and edit that, with the version you run in place of `v1.8.2`:
+     The file must be there before you start. On an install with no copy of the repository the folder has no `nginx/nginx.conf`, and Docker makes an empty folder of that name in its place, which nginx cannot read, so the proxy does not start. Fetch the release's file first and edit that, with the version you run in place of `v1.9.0`:
 
      ```bash
-     curl -fsSL -o nginx/nginx.conf https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/v1.8.2/nginx/nginx.conf
+     curl -fsSL -o nginx/nginx.conf https://raw.githubusercontent.com/CheekyChinchilla/CozyVTT/v1.9.0/nginx/nginx.conf
      ```
 
      Such an install has no `git pull` to tell it that a release changed the file: compare your copy with the new release's at each update.
@@ -2017,7 +2017,7 @@ The page loads and you can log in, but nothing updates in real time, and the Adm
 ### `docker compose pull` says an image does not exist, just after a release
 
 ```
-failed to resolve reference "ghcr.io/cheekychinchilla/cozyvtt-backend:1.8.2": ... not found
+failed to resolve reference "ghcr.io/cheekychinchilla/cozyvtt-backend:1.9.0": ... not found
 WARNING: Some service image(s) must be built from source
 ```
 
@@ -2165,11 +2165,11 @@ This builds the images from your folder and recreates their containers from them
 
 #### Running another published version (advanced)
 
-Most installs never need this. `COZYVTT_IMAGE_TAG` in `.env` chooses a published version other than the one `docker-compose.yml` names. Its use is trying a release candidate, a build published for testing before a release, such as `1.8.2-rc.1`:
+Most installs never need this. `COZYVTT_IMAGE_TAG` in `.env` chooses a published version other than the one `docker-compose.yml` names. Its use is trying a release candidate, a build published for testing before a release, such as `1.9.0-rc.1`:
 
 ```bash
 # in .env
-COZYVTT_IMAGE_TAG=1.8.2-rc.1
+COZYVTT_IMAGE_TAG=1.9.0-rc.1
 ```
 
 Then `docker compose pull` and `docker compose up -d`. Take a backup first: a candidate may change the database, and an older version cannot read a newer database. Remove the line to return to the version your folder names. While the line is there, `git pull` no longer changes which images run, so do not leave it behind.
@@ -2248,7 +2248,7 @@ Accounts that have a password as well sign in with it as before. **If you sign i
 
 ### One-off data migration (only if upgrading from before 1.3.0)
 
-**None of 1.4.0, 1.5.0, 1.5.1, 1.5.2, 1.5.3, 1.5.4, 1.6.0, 1.7.0, 1.7.1, 1.8.0, 1.8.1 and 1.8.2 needs a manual step here**: their database migrations run automatically, and 1.5.1, 1.5.2, 1.5.4, 1.7.1, 1.8.1 and 1.8.2 have none. Two of them change existing data: 1.5.3 clears the author of any custom creature whose account had already been deleted, and keeps the creature; 1.7.0 gives the stored game systems and the GM's role their new names, and on its first start converts every Horror d100 character and character template to the sheet rebuilt on the open rules, keeping the old values in each sheet, before it lets anyone in. The backend log says how many it converted, and names any sheet that kept values it could not place or could not be converted (`docker compose logs backend | grep -i "Horror d100"`); a sheet it could not convert is still shown converted, and the next start tries it again. (1.5.0 has four things to know after the upgrade, all in the changelog's upgrade note: backups now live in `backend/backups/`, MFA backup codes must be regenerated, a production instance refuses to start while `DATABASE_PASSWORD` is still the placeholder, and an install without Docker needs the database role to own the database before a backup can be restored.) This section applies only if you have characters created on a version **before 1.3.0** and never ran it.
+**None of 1.4.0, 1.5.0, 1.5.1, 1.5.2, 1.5.3, 1.5.4, 1.6.0, 1.7.0, 1.7.1, 1.8.0, 1.8.1, 1.8.2 and 1.9.0 needs a manual step here**: their database migrations run automatically, and 1.5.1, 1.5.2, 1.5.4, 1.7.1, 1.8.1, 1.8.2 and 1.9.0 have none. Two of them change existing data: 1.5.3 clears the author of any custom creature whose account had already been deleted, and keeps the creature; 1.7.0 gives the stored game systems and the GM's role their new names, and on its first start converts every Horror d100 character and character template to the sheet rebuilt on the open rules, keeping the old values in each sheet, before it lets anyone in. The backend log says how many it converted, and names any sheet that kept values it could not place or could not be converted (`docker compose logs backend | grep -i "Horror d100"`); a sheet it could not convert is still shown converted, and the next start tries it again. (1.5.0 has four things to know after the upgrade, all in the changelog's upgrade note: backups now live in `backend/backups/`, MFA backup codes must be regenerated, a production instance refuses to start while `DATABASE_PASSWORD` is still the placeholder, and an install without Docker needs the database role to own the database before a backup can be restored.) This section applies only if you have characters created on a version **before 1.3.0** and never ran it.
 
 Characters made from the built-in templates of those versions keep some of their content in fields the sheet no longer reads: a Fantasy d20 character's strikes and class features, and a 5E character's languages, personality traits, ideals, bonds, flaws and allies. Saving a character moves its own content to the right place. Until a character is saved or moved, though, a Fantasy d20 sheet shows no strikes or class features. Run this once to move every character at once:
 

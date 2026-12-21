@@ -152,6 +152,16 @@ export const CREATURE_CHANGES: [string, (creatures: Json) => void, Record<string
     'Knacks, Climb rigging: Value 75\nKnacks, Swim: Value 906',
   ],
   [
+    'a column made one worked out for each row, which a creature stores nothing for',
+    (creatures) => {
+      const value = creatureColumn(creatures, 'knacks', 'value');
+      for (const key of Object.keys(value)) if (!['id', 'label'].includes(key)) delete value[key];
+      Object.assign(value, { type: 'computed', formula: 'grit' });
+    },
+    { knacks: [{ id: 'row-a', value: 75 }, { id: 'row-b', value: 906 }] },
+    'Knacks, Climb rigging: Value 75\nKnacks, Swim: Value 906',
+  ],
+  [
     'a number outside its narrower bounds',
     (creatures) => { creatureField(creatures, 'nerve').max = 200; },
     { nerve: 283 },

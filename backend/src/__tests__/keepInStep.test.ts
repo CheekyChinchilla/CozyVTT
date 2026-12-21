@@ -251,7 +251,7 @@ import { HorrorD100SheetSchema } from '../validators/game-systems/horrorD100Shee
 import { PACKAGE_FIELD_ID_PATTERN, PACKAGE_NUMBER_MAX } from '../validators/game-systems/sheetLimits';
 import { PACKAGE_ISSUES_LISTED } from '../validators/systemPackage';
 import { ARCHIVE_PACKAGE_FILE } from '../validators/campaignImport';
-import { PACKAGE_RESERVED_IDS } from '../validators/systemPackage/schema';
+import { PACKAGE_PIECES, PACKAGE_RESERVED_IDS } from '../validators/systemPackage/schema';
 import { readStoredPackage } from '../validators/systemPackage/read';
 import { exampleCopy } from '../validators/systemPackage/__fixtures__/refused/cases';
 import { withGmOnlyParts } from './helpers/gmOnlyPackage';
@@ -1576,6 +1576,16 @@ describe('a game system package, as both projects describe it', () => {
       typeExport: 'SystemPackage',
     }]);
     expect(mismatches.package).toEqual([]);
+  });
+
+  it('gives a creature\'s field of each type every key the sheet\'s field of that type takes, gmOnly alone left out', () => {
+    const keysOf = (options: readonly { shape: Record<string, unknown> }[]) => new Map(options.map((option) => [
+      (option.shape.type as { value: string }).value, Object.keys(option.shape).filter((key) => key !== 'gmOnly').sort(),
+    ]));
+    const sheet = keysOf(PACKAGE_PIECES.field.options);
+    const creature = keysOf(PACKAGE_PIECES.creatureField.options);
+    expect([...creature.keys()].sort()).toEqual(['boolean', 'computed', 'number', 'select', 'text']);
+    for (const [type, keys] of creature) expect([type, keys]).toEqual([type, sheet.get(type)]);
   });
 });
 

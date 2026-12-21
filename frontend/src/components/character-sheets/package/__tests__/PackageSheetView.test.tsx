@@ -82,10 +82,10 @@ describe('the sheet of an installed game system', () => {
     show();
     expect(screen.getByRole('heading', { level: 2, name: 'Wren Tallow' })).toBeInTheDocument();
     expect(screen.getByText('Brine & Bellows')).toBeInTheDocument();
-    expect(titles(document.body)).toEqual(['Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far']);
+    expect(titles(document.body)).toEqual(['Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far', 'Weapons']);
 
     expect(labels(section('Identity'))).toEqual(['Name', 'Calling', 'Motto', 'Sailed through a great storm']);
-    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul']);
+    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul', 'Tinker', 'Hammer', 'Extra dice', 'Heave']);
     expect(labels(section('Wear'))).toEqual(['Strain', 'How it shows', 'Luck', 'Debts']);
 
     const columns = (title: string) => section(title).querySelector('dl')?.className.split(/\s+/) ?? [];
@@ -187,7 +187,7 @@ describe('the sheet of an installed game system', () => {
   it('shows a table\'s fixed rows with their labels, and the rows a player added', () => {
     show();
     const trades = section('Trades');
-    expect(within(trades).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Trade', 'Value', 'Practised']);
+    expect(within(trades).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Trade', 'Value', 'Practised', 'Total']);
     expect(within(trades).getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual(['Caulk', 'Rig', 'Haggle', 'Forecast', 'Swim']);
     const caulk = within(trades).getByRole('rowheader', { name: 'Caulk' }).closest('tr') as HTMLElement;
     expect(within(caulk).getByText('30')).toBeInTheDocument();
@@ -243,7 +243,7 @@ describe('the sheet of an installed game system', () => {
     expect(valueOf('Grit, hard going')).toBe('—');
     expect(valueOf('Calling')).toBe('');
     expect(valueOf('Sailed through a great storm')).toBe('No');
-    expect(titles(document.body)).toEqual(['Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far']);
+    expect(titles(document.body)).toEqual(['Identity', 'Makings', 'Wear', 'Stamina', 'Trades', 'Tools', 'Cargo', 'Story so far', 'Weapons']);
     unmount();
     for (const data of [null, [], 'sheet', 42]) {
       const { unmount: again } = show(data);
@@ -263,13 +263,56 @@ describe('the rolls of an installed game system\'s sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Roll Caulk' }));
     await userEvent.click(screen.getByRole('button', { name: 'Roll Adze' }));
     expect(onRoll.mock.calls).toEqual([
-      ['1d100', 'Grit — target: 41'],
+      ['1d100', 'Grit - target: 41'],
       // Half of grit 41, rounded down.
-      ['1d100', 'Hard going — target: 20'],
+      ['1d100', 'Hard going - target: 20'],
       ['1d6 + 2', 'Haul'],
-      ['1d100', 'Caulk — target: 30'],
+      ['1d100', 'Caulk - target: 30'],
       ['1d6 + 3', 'Adze'],
     ]);
+  });
+
+  it('roll a roll that takes its dice from the sheet as written in any Roll mode, and a d20 roll in the mode', async () => {
+    const onRoll = vi.fn();
+    show({ ...FILLED, pool: 1, aim: 1 }, { onRoll, rollMode: 'advantage' }, changed((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      group(definition, 'makings').fields.push(
+        { id: 'pool', label: 'Pool', type: 'number', min: 0, max: 10, roll: { dice: '{pool}d20 + 3' } },
+        { id: 'aim', label: 'Aim', type: 'number', roll: { dice: '1d20 + 3' } },
+      );
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Pool' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Aim' }));
+    expect(onRoll.mock.calls).toEqual([['1d20 + 3', 'Pool'], ['2d20kh1 + 3', 'Aim (Advantage)']]);
+  });
+
+  it('roll a roll that counts successes as written in any Roll mode, a d20 beside the count included', async () => {
+    for (const rollMode of ['advantage', 'disadvantage'] as const) {
+      const onRoll = vi.fn();
+      const { unmount } = show({ ...FILLED, hammer: 4, aim: 1 }, { onRoll, rollMode }, changed((definition) => {
+        definition.dice = { ...definition.dice, advantage: true };
+        // The example's Hammer counts successes as Mend.
+        group(definition, 'makings').fields.push({ id: 'aim', label: 'Aim', type: 'number', roll: { dice: '1d20 + 6d6=2,4,6x2' } });
+      }));
+      await userEvent.click(screen.getByRole('button', { name: 'Roll Mend' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Roll Aim' }));
+      expect(onRoll.mock.calls).toEqual([['4d6>=5', 'Mend'], ['1d20 + 6d6=2,4,6x2', 'Aim']]);
+      unmount();
+    }
+  });
+
+  it('roll a pool\'s zeroPool from its button where the sheet leaves it no dice, under the roll\'s own name', async () => {
+    const onRoll = vi.fn();
+    show({ ...FILLED, pool: 0, deep: 2 }, { onRoll, rollMode: 'advantage' }, changed((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      group(definition, 'makings').fields.push(
+        { id: 'pool', label: 'Pool', type: 'number', min: 0, max: 10, roll: { dice: '{pool}d6kh1', zeroPool: '2d6kl1' } },
+        { id: 'deep', label: 'Deep', type: 'number', min: 0, max: 10, roll: { dice: '{deep}d6kh1', zeroPool: '2d6kl1' } },
+      );
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Pool' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Deep' }));
+    expect(onRoll.mock.calls).toEqual([['2d6kl1', 'Pool'], ['2d6kh1', 'Deep']]);
   });
 
   it('name a roll whose target comes to no number without one', async () => {
@@ -288,7 +331,7 @@ describe('the rolls of an installed game system\'s sheet', () => {
       if (grit.type === 'number' && grit.roll) grit.roll.target = 'grit / 3';
     }));
     await userEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
-    expect(onRoll).toHaveBeenCalledWith('1d100', 'Grit — target: 13.67');
+    expect(onRoll).toHaveBeenCalledWith('1d100', 'Grit - target: 13.67');
   });
 
   it('offer no roll whose placeholder the sheet has no whole number for', () => {
@@ -336,7 +379,7 @@ describe('the rolls of an installed game system\'s sheet', () => {
     expect(rowPurpose).toHaveLength(room);
     expect(rowPurpose).toBe(`${'S'.repeat(200)}: ${longRow}`.slice(0, room - 1) + '…');
     expect(fieldPurpose).toHaveLength(room);
-    expect(fieldPurpose).toBe(`${'G'.repeat(room - ' — target: 41'.length - 1)}… — target: 41`);
+    expect(fieldPurpose).toBe(`${'G'.repeat(room - ' - target: 41'.length - 1)}… - target: 41`);
   });
 
   it('are offered only where the sheet rolls, and carry the mark the roll\'s pulse looks for', () => {
@@ -355,7 +398,7 @@ describe('the rolls of an installed game system\'s sheet', () => {
     show(FILLED, { onRoll: vi.fn() });
     for (const button of screen.getAllByRole('button', { name: /^Roll / })) {
       const others = [...button.attributes].filter((attribute) => attribute.name !== 'aria-label');
-      for (const attribute of others) expect(attribute.value).not.toMatch(/Grit|Hard going|Haul|Caulk|Adze|— target/);
+      for (const attribute of others) expect(attribute.value).not.toMatch(/Grit|Hard going|Haul|Caulk|Adze| - target/);
     }
   });
 
@@ -372,9 +415,36 @@ describe('the rolls of an installed game system\'s sheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Roll Adze' }));
     await userEvent.click(screen.getByRole('button', { name: 'Roll Grit' }));
     expect(onRoll.mock.calls).toEqual([
-      ['1d100', 'Secret — target: 12', true],
+      ['1d100', 'Secret - target: 12', true],
       ['1d6 + 3', 'Adze', true],
-      ['1d100', 'Grit — target: 41'],
+      ['1d100', 'Grit - target: 41'],
+    ]);
+  });
+
+  it('roll a pool of a part for the GM alone as a secret roll, its dice and its zeroPool, a field\'s and a table row\'s', async () => {
+    const onRoll = vi.fn();
+    const tools = [{ id: 'a', tool: 'Adze', edge: 2 }, { id: 'b', tool: 'Mallet', edge: 0 }];
+    show({ ...FILLED, deep: 2, shallow: 0, tools }, { onRoll, readerIsGm: true, rollMode: 'advantage' }, changed((definition) => {
+      definition.dice = { ...definition.dice, advantage: true };
+      group(definition, 'makings').fields.push(
+        { id: 'deep', label: 'Deep', type: 'number', min: 0, max: 10, gmOnly: true, roll: { dice: '{deep}d6kh1', zeroPool: '2d6kl1' } },
+        { id: 'shallow', label: 'Shallow', type: 'number', min: 0, max: 10, gmOnly: true, roll: { dice: '{shallow}d6kh1', zeroPool: '2d6kl1' } },
+      );
+      const table = definition.sheet.sections.find((each) => each.id === 'tools');
+      if (table?.type === 'table') {
+        table.gmOnly = true;
+        table.rowRoll = { dice: '{edge}d6kh1', zeroPool: '2d6kl1' };
+      }
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Deep' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Shallow' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Adze' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Roll Mallet' }));
+    expect(onRoll.mock.calls).toEqual([
+      ['2d6kh1', 'Deep', true],
+      ['2d6kl1', 'Shallow', true],
+      ['2d6kh1', 'Adze', true],
+      ['2d6kl1', 'Mallet', true],
     ]);
   });
 });
@@ -438,7 +508,7 @@ describe('the parts of an installed game system\'s sheet for the GM alone', () =
 
     // Anyone else, or a host that does not say: the value is drawn for no one the server's data does not show is the GM.
     show(FILLED, {}, onlyComputed);
-    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul']);
+    expect(labels(section('Makings'))).toEqual(['Grit', 'Knack', 'Nerve', 'Grit, hard going', 'Quickness', 'Haul', 'Tinker', 'Hammer', 'Extra dice', 'Heave']);
     expect(screen.queryByText('GM only')).toBeNull();
   });
 

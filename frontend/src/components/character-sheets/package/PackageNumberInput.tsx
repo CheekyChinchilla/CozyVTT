@@ -10,9 +10,12 @@
  * number the field can hold. An emptied box holds no number, which a sheet
  * stores by leaving the key out. A stored number outside the bounds is
  * shown, and said to be outside, and kept until something is typed over it.
+ * A host may drop what is typed (`dropTyped`), so the box shows the stored
+ * value again while it keeps the focus, and may draw the line that says
+ * what the field holds in a place of its own (`layout`).
  */
 
-import React, { useId, useState } from 'react';
+import React, { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { packageNumberFits, type PackageNumberBounds } from '@/utils/rules/packageSheet';
 
 interface PackageNumberInputProps {
@@ -24,7 +27,21 @@ interface PackageNumberInputProps {
   /** What a screen reader names the box, where no label names it. */
   'aria-label'?: string;
   id?: string;
+  /** What the empty box shows as a hint, where it shows one. */
+  placeholder?: string;
   className?: string;
+  /**
+   * Each time this changes, what is being typed is dropped and the box shows
+   * `value` again, focus kept: a host whose change failed. Left out, what is
+   * typed stays until the box is left.
+   */
+  dropTyped?: number;
+  /**
+   * Lays out the box and the line that says what the field holds, null
+   * while the box needs none, for a host that draws that line in a place of
+   * its own. Left out, the line is drawn straight after the box.
+   */
+  layout?: (box: ReactElement, hint: ReactElement | null) => ReactNode;
 }
 
 const writtenOut = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 20 });
@@ -35,7 +52,7 @@ export function numberBoundsText(bounds: PackageNumberBounds): string {
 }
 
 /** The number nearest `value` that the bounds take, or null where they take none. */
-function settled(value: number, bounds: PackageNumberBounds): number | null {
+export function nearestNumber(value: number, bounds: PackageNumberBounds): number | null {
   const lowest = bounds.integer ? Math.ceil(bounds.min) : bounds.min;
   const highest = bounds.integer ? Math.floor(bounds.max) : bounds.max;
   const near = Math.min(Math.max(bounds.integer ? Math.round(value) : value, lowest), highest);
@@ -44,9 +61,11 @@ function settled(value: number, bounds: PackageNumberBounds): number | null {
 
 const BLANK = /^\s*$/;
 
-export const PackageNumberInput: React.FC<PackageNumberInputProps> = ({ value, bounds, onChange, 'aria-label': ariaLabel, id, className }) => {
-  // What is being typed; null while the box shows the stored value.
-  const [draft, setDraft] = useState<string | null>(null);
+export const PackageNumberInput: React.FC<PackageNumberInputProps> = ({ value, bounds, onChange, 'aria-label': ariaLabel, id, placeholder, className, dropTyped, layout }) => {
+  // What is being typed, with the dropTyped it was typed under; null while the box shows the stored value.
+  const [typing, setTyping] = useState<{ text: string; under: number | undefined } | null>(null);
+  const draft = typing !== null && typing.under === dropTyped ? typing.text : null;
+  const setDraft = (text: string | null) => setTyping(text === null ? null : { text, under: dropTyped });
   const hintId = useId();
   const stored = typeof value === 'number' && Number.isFinite(value) ? value : null;
   const shown = draft ?? (stored === null ? '' : String(stored));
@@ -71,33 +90,40 @@ export const PackageNumberInput: React.FC<PackageNumberInputProps> = ({ value, b
     if (BLANK.test(draft)) return;
     const typed = Number(draft);
     if (!Number.isFinite(typed)) return;
-    const near = settled(typed, bounds);
+    const near = nearestNumber(typed, bounds);
     // Focus passing through a box that holds a number is not an edit.
     if (near !== null && near !== stored) onChange(near);
   };
 
+  const box = (
+    <input
+      type="number"
+      id={id}
+      aria-label={ariaLabel}
+      aria-invalid={outside || undefined}
+      aria-describedby={outside ? hintId : undefined}
+      inputMode={bounds.integer && bounds.min >= 0 ? 'numeric' : 'decimal'}
+      step={bounds.integer ? 1 : 'any'}
+      min={bounds.min}
+      max={bounds.max}
+      value={shown}
+      placeholder={placeholder}
+      onChange={(event) => handleChange(event.target.value)}
+      onBlur={handleBlur}
+      className={className}
+    />
+  );
+  const hint = outside ? (
+    <span id={hintId} className="block mt-1 text-xs text-danger-ink">
+      {numberBoundsText(bounds)}
+    </span>
+  ) : null;
+
+  if (layout) return <>{layout(box, hint)}</>;
   return (
     <>
-      <input
-        type="number"
-        id={id}
-        aria-label={ariaLabel}
-        aria-invalid={outside || undefined}
-        aria-describedby={outside ? hintId : undefined}
-        inputMode={bounds.integer && bounds.min >= 0 ? 'numeric' : 'decimal'}
-        step={bounds.integer ? 1 : 'any'}
-        min={bounds.min}
-        max={bounds.max}
-        value={shown}
-        onChange={(event) => handleChange(event.target.value)}
-        onBlur={handleBlur}
-        className={className}
-      />
-      {outside && (
-        <span id={hintId} className="block mt-1 text-xs text-danger-ink">
-          {numberBoundsText(bounds)}
-        </span>
-      )}
+      {box}
+      {hint}
     </>
   );
 };

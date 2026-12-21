@@ -7,9 +7,19 @@
  * dividers cannot take the presses on it. On the compact layout it is a
  * full-height sheet (compact/BottomSheet.tsx) with rows a finger can press,
  * which closes itself: the popover's placing and closers are off there.
+ * On a computer it is a dialog named for the token, which takes the
+ * keyboard's focus as it opens and gives it back as it closes.
+ *
+ * A creature of an installed package whose listed rolls read a number that
+ * goes back after a roll, such as "Extra dice", has a control for each such
+ * number above the rolls (RollNumberControl), as a character's picker has:
+ * it starts at the stat block's number, the rolls listed and the roll made
+ * read the number shown, and once a roll that read it is made it goes back
+ * to the stat block's number. The change is held here alone and nothing is
+ * written (useCreatureRollNumbers). Left alone, the picker rolls as it did.
  */
 
-import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useState } from 'react';
 import { Dices, X, ChevronDown } from 'lucide-react';
 import type { Token } from '@/types';
 import type { RollOption, CharacterRolls } from '@/utils/characterRolls';
@@ -19,13 +29,20 @@ import { statBlockReading } from '@/game-systems/statBlockSystem';
 import { STANDARD_ROLL_MODE_LABELS } from '@/game-systems/entry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import CustomRollFooter from './CustomRollFooter';
+import { lastingKeys, useFocusKeptInDialog } from './rollRows';
 import FloatingLayer from '@/components/ui/FloatingLayer';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { flipOntoScreen } from '@/components/ui/menu';
 import { menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { BottomSheet } from '@/components/campaign/compact/BottomSheet';
 import { tokenPublicName } from '@/utils/tokenDisplayName';
 import { applyRollModeWith, ROLL_MODES, type RollMode } from '@/utils/rollModes';
+import { creatureSheetDefinition } from '@/utils/rules/packageCreatures';
+import { RollNumberControl } from '@/components/character-sheets/package/RollNumberControl';
+import { useRollNumbersOffered } from '@/components/character-sheets/package/rollNumbers';
+import { isSheetObject, ownKeys } from '@/components/character-sheets/package/sheetValues';
+import { useCreatureRollNumbers } from './npc-stat-blocks/useCreatureRollNumbers';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -45,9 +62,11 @@ interface NpcRollPickerProps {
    * Called with the expression, purpose, and the token's name. The name used to
    * be prefixed onto the purpose because the roll had nowhere else to carry it;
    * it now travels as the roll's subject instead, so the panel heads the entry
-   * with the creature rather than with whoever pressed the button.
+   * with the creature rather than with whoever pressed the button. Resolves
+   * true for a roll the table made, after which a number the roll read that
+   * goes back after a roll is back at the stat block's.
    */
-  onRoll: (expression: string, purpose: string, characterName?: string) => void;
+  onRoll: (expression: string, purpose: string, characterName?: string) => void | Promise<boolean>;
   onClose: () => void;
   anchorX: number;
   anchorY: number;
@@ -71,6 +90,7 @@ const rollRow = (compact: boolean) => `${ROLL_ROW}${compact ? ' min-h-11' : ''}`
 
 const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false }) => {
   if (rolls.length === 0) return null;
+  const keys = lastingKeys(rolls, (roll) => roll.key ?? roll.purpose);
   return (
     <div>
       <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-warm-gray bg-parchment/40 wrap-anywhere">
@@ -78,12 +98,12 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
       </div>
       {rolls.map((opt, i) => (
         <button
-          key={i}
+          key={keys[i]}
           onClick={() => onRoll(opt)}
           className={rollRow(compact)}
         >
           <Dices className="w-3 h-3 text-brand-ink shrink-0" />
-          <span className="flex-1 min-w-0 wrap-anywhere">{opt.label}</span>
+          <span className="flex-1 min-w-0 wrap-anywhere ligatures-none">{opt.label}</span>
         </button>
       ))}
     </div>
@@ -94,10 +114,6 @@ const Section: React.FC<SectionProps> = ({ title, rolls, onRoll, compact = false
 // Main
 // ---------------------------------------------------------------------------
 
-// TODO(ui): on a computer the picker does not take the keyboard's focus when it
-// opens, so a keyboard user has to find it by Tab from wherever the focus was.
-// It should move the focus to its first roll as it opens and give it back to
-// the control that opened it as it closes.
 export default function NpcRollPicker({
   token,
   gameSystem,
@@ -107,7 +123,16 @@ export default function NpcRollPicker({
   anchorY,
 }: NpcRollPickerProps) {
   const compact = useCompactLayout();
-  const pickerRef = useRef<HTMLDivElement>(null);
+  // On a computer it is a dialog to the focus trap, which puts the focus on
+  // its first control as it opens, keeps Tab inside it, closes it on Escape
+  // (used up there, so the map does not also put its tool away on the same
+  // press) and gives the focus back to the control that opened it. The
+  // compact layout's sheet has its own.
+  const pickerRef = useFocusTrap(!compact, onClose);
+  // Its token is the page's, and a number changed here puts rolls in and out of reach, so its list can change while
+  // it is open: each row keeps its roll (lastingKeys), and the focus a row that goes held stays in the dialog.
+  const noteFocus = useFocusKeptInDialog(pickerRef, !compact);
+  const titleId = useId();
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
 
   const [mode, setMode] = useState<RollMode>('normal');
@@ -124,24 +149,40 @@ export default function NpcRollPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- installed is the version of the installed game systems the registry answers from: the stat block is read again when the page comes to hold the creature's package
     [gameSystem, token.statBlock, installed]
   );
+  // A package creature's numbers that go back after a roll, changed here for the rolls below and written nowhere.
+  const creature = useMemo(() => (reading.kind === 'package' ? creatureSheetDefinition(reading.entry.definition) : null), [reading]);
+  // What a screen reader is told a button changed, inside the dialog, which hides the rest of the page from it.
+  const [said, setSaid] = useState('');
+  const { data: shownValues, numbers, rolled } = useCreatureRollNumbers({ definition: creature, values: token.statBlock?.values, say: setSaid });
   const rolls: CharacterRolls = useMemo(
-    () => (token.statBlock ? creatureRolls(reading, token.statBlock) : noNpcRolls()),
-    [token.statBlock, reading]
+    () => {
+      if (!token.statBlock) return noNpcRolls();
+      // A number changed here is read as it is shown.
+      if (shownValues === token.statBlock.values || !isSheetObject(shownValues)) return creatureRolls(reading, token.statBlock);
+      return creatureRolls(reading, { ...token.statBlock, values: { ...shownValues } });
+    },
+    [token.statBlock, reading, shownValues]
   );
+  // The numbers offered: those that go back after a roll that a listed roll reads, in the order the package lists them.
+  const offered = useRollNumbersOffered(creature, rolls, numbers);
+  const shownStored = ownKeys(shownValues);
 
   const modes = creatureRollModes(reading);
   const modeLabels = modes ?? STANDARD_ROLL_MODE_LABELS;
 
   // The attacks and actions first (game-systems/creatureRolls.ts).
   const sections = creatureRollSections(reading, rolls);
+  const sectionKeys = lastingKeys(sections, (section) => section.key ?? section.title);
   const hasAnyRolls = sections.length > 0;
 
-  // Position picker, flipping if needed
-  useEffect(() => {
+  // Position picker, flipping if needed. Before it is painted, so it is
+  // shown by the frame the focus trap focuses it in: a hidden control
+  // cannot take the focus.
+  useLayoutEffect(() => {
     if (compact || !pickerRef.current) return;
     const rect = pickerRef.current.getBoundingClientRect();
     setPos(flipOntoScreen({ x: anchorX, y: anchorY }, rect, { width: window.innerWidth, height: window.innerHeight }));
-  }, [anchorX, anchorY, hasAnyRolls, compact]);
+  }, [anchorX, anchorY, hasAnyRolls, compact, pickerRef]);
 
   // A menu on the screen while it is open, so the tap on the map that
   // closes it is not the first of a double tap to ping. Its opening closes
@@ -162,26 +203,22 @@ export default function NpcRollPicker({
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
-  }, [onClose, compact]);
-
-  // Close on Escape, which is used up: the map hears keys after this and
-  // would otherwise also put its tool away on the same press.
-  useEffect(() => {
-    if (compact) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      onClose();
-    };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [onClose, compact]);
+  }, [pickerRef, onClose, compact]);
 
   const handleRollOption = (opt: RollOption) => {
     const { expression, purpose } = opt.supportsAdvantage
       ? applyRollModeWith(opt.expression, opt.purpose, mode, modes)
       : opt;
-    onRoll(expression, purpose, tokenPublicName(token));
+    const made = onRoll(expression, purpose, tokenPublicName(token));
+    // A number the roll read that goes back after a roll is back at the stat block's once the table has made it,
+    // where it still holds the number the roll read. The host takes the menu away as it closes, so nothing is
+    // changed here before the answer, and a menu opened again starts from the stat block's number.
+    const resets = opt.resets ?? [];
+    if (resets.length > 0) {
+      void Promise.resolve(made).then((ok) => {
+        if (ok === true) rolled(resets, shownValues);
+      });
+    }
     onClose();
   };
 
@@ -223,6 +260,16 @@ export default function NpcRollPicker({
         </div>
       )}
 
+      {/* Numbers that go back after a roll, changed here for the rolls below; styled as Roll mode. */}
+      {offered.length > 0 && (
+        <div className="shrink-0 px-3 py-2 border-b border-moss-green/10 bg-parchment/30 space-y-2">
+          {offered.map((field) => (
+            <RollNumberControl key={field.id} field={field} value={shownStored.get(field.id)} onChange={(next, by) => numbers?.change(field, next, by)} showLabel />
+          ))}
+          <p role="status" aria-live="polite" className="sr-only">{said}</p>
+        </div>
+      )}
+
       {/* Content */}
       <div className={`flex-1 min-h-0 overflow-y-auto${compact ? ' overscroll-contain' : ''}`}>
         {!hasAnyRolls && (
@@ -246,7 +293,7 @@ export default function NpcRollPicker({
         {hasAnyRolls && (
           <div className="divide-y divide-moss-green/10">
             {sections.map((section, index) => (
-              <Section key={index} title={section.title} rolls={section.rolls} onRoll={handleRollOption} compact={compact} />
+              <Section key={sectionKeys[index]} title={section.title} rolls={section.rolls} onRoll={handleRollOption} compact={compact} />
             ))}
           </div>
         )}
@@ -271,7 +318,12 @@ export default function NpcRollPicker({
     <FloatingLayer>
       <div
         ref={pickerRef}
-        className="fixed z-60 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl overflow-hidden flex flex-col"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onFocus={noteFocus}
+        className="fixed z-60 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl overflow-hidden flex flex-col focus:outline-hidden"
         style={{
           left:       pos ? pos.x : anchorX,
           top:        pos ? pos.y : anchorY,
@@ -285,7 +337,7 @@ export default function NpcRollPicker({
         <div className="shrink-0 flex items-center justify-between px-3 py-2 bg-moss-green/10 border-b border-moss-green/20">
           <div className="flex items-center gap-2">
             <Dices className="w-4 h-4 text-brand-ink" />
-            <span className="text-sm font-semibold text-stone-gray truncate">
+            <span id={titleId} className="text-sm font-semibold text-stone-gray truncate">
               Roll for {token.name}
             </span>
           </div>

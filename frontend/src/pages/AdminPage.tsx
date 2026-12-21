@@ -1652,7 +1652,7 @@ export default function AdminPage() {
                                       {tempPassword ? (
                                         <div>
                                           <p className="text-xs text-warm-gray mb-2">
-                                            Temporary password generated. Share it securely — the user must change it on next login.
+                                            Temporary password generated. Share it securely - the user must change it on next login.
                                           </p>
                                           <div className="flex items-center gap-2">
                                             <code className="flex-1 bg-paper border border-warm-gray/30 rounded-sm px-3 py-2 text-sm font-mono text-ink-secondary select-all">
@@ -2044,7 +2044,7 @@ export default function AdminPage() {
                                       className="input-cozy text-xs flex-1"
                                       autoFocus
                                     >
-                                      <option value="">— select campaign —</option>
+                                      <option value="">- select campaign -</option>
                                       {adminCampaigns.map(c => (
                                         <option key={c.id} value={c.id}>{c.name}</option>
                                       ))}
@@ -2205,7 +2205,7 @@ export default function AdminPage() {
               <div className="flex items-center gap-2 pb-2 border-b border-warm-gray/20">
                 <Mail className="w-4 h-4 text-accent-ink" />
                 <h3 className="font-semibold text-brand-ink text-sm">SMTP Configuration</h3>
-                <span className="ml-auto text-xs text-warm-gray">Read-only — set via environment variables</span>
+                <span className="ml-auto text-xs text-warm-gray">Read-only - set via environment variables</span>
               </div>
 
               {configLoading ? (
@@ -2273,7 +2273,7 @@ export default function AdminPage() {
               <div className="flex items-center gap-2 pb-2 border-b border-warm-gray/20">
                 <FolderOpen className="w-4 h-4 text-accent-ink" />
                 <h3 className="font-semibold text-brand-ink text-sm">Upload Size Limits</h3>
-                <span className="ml-auto text-xs text-warm-gray">Read-only — set via environment variables</span>
+                <span className="ml-auto text-xs text-warm-gray">Read-only - set via environment variables</span>
               </div>
 
               {configLoading ? (
@@ -2321,7 +2321,7 @@ export default function AdminPage() {
               <div className="flex items-center gap-2 pb-2 border-b border-warm-gray/20">
                 <Clock className="w-4 h-4 text-accent-ink" />
                 <h3 className="font-semibold text-brand-ink text-sm">Session Timeouts</h3>
-                <span className="ml-auto text-xs text-warm-gray">Read-only — set via environment variables</span>
+                <span className="ml-auto text-xs text-warm-gray">Read-only - set via environment variables</span>
               </div>
 
               {configLoading ? (
@@ -2907,7 +2907,7 @@ export default function AdminPage() {
           <div>
             <p className="text-sm text-success-ink font-medium mb-1">User created successfully!</p>
             <p className="text-xs text-warm-gray mb-4">
-              Share this temporary password securely — it is shown only once, and they will be
+              Share this temporary password securely - it is shown only once, and they will be
               required to replace it before they can use their account.
             </p>
             <div className="flex items-center gap-2 mb-4">

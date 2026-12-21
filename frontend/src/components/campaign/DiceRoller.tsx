@@ -14,6 +14,7 @@ import { diceExpressionProblem } from '@/utils/diceExpression';
 import { CampaignStatus } from '@/types';
 import DiceResult from './DiceResult';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import ErrorBoundary from '@/components/common/ErrorBoundary';
 import Modal from '@/components/ui/Modal';
 import DiceMacroManager from './DiceMacroManager';
 import JumpToNewest from './JumpToNewest';
@@ -60,6 +61,13 @@ function rollLocally(
     secret: false,
   };
 }
+
+/** What the log shows in place of a roll that cannot be drawn. */
+const UNDRAWABLE_ROLL = (
+  <p className="rounded-md border border-ink-muted/20 px-2 py-px text-xs leading-4 text-ink-secondary">
+    This roll could not be shown.
+  </p>
+);
 
 // Quick roll button configurations with whimsical forest colors: a 15% tint,
 // 30% under the pointer, on which the theme's ink reads in every theme.
@@ -596,7 +604,7 @@ export default function DiceRoller() {
       onClick={() => handleQuickRoll(btn.expression)}
       disabled={isRolling}
       className={`
-        px-2 py-1 rounded-md border border-warm-amber/30 text-xs font-medium
+        px-2 py-1 rounded-md border border-warm-amber/30 text-xs font-medium ligatures-none
         bg-warm-amber/10 hover:bg-warm-amber/20 transition-all
         disabled:opacity-50 disabled:cursor-not-allowed
         text-ink${compact ? ' shrink-0 touch-target' : ''}
@@ -611,7 +619,7 @@ export default function DiceRoller() {
       key={macro.id}
       onClick={() => handleQuickRoll(macro.expression, macro)}
       disabled={isRolling}
-      title={[`${macro.name} — ${macro.expression}`, savedRollDetail(macro)].filter(Boolean).join(', ')}
+      title={[`${macro.name} - ${macro.expression}`, savedRollDetail(macro)].filter(Boolean).join(', ')}
       className={`
         px-2 py-1 rounded-md border border-spirit-purple/30 text-xs font-medium
         bg-spirit-purple/10 hover:bg-spirit-purple/20 transition-all
@@ -626,7 +634,7 @@ export default function DiceRoller() {
   const savedButton = (
     <button
       onClick={() => setIsMacroManagerOpen(true)}
-      title="Saved rolls — add, edit or delete"
+      title="Saved rolls - add, edit or delete"
       aria-label="Manage saved rolls"
       className={`
         px-2 py-1 rounded-md border border-dashed border-ink-muted/40 text-xs
@@ -902,14 +910,17 @@ export default function DiceRoller() {
           // it. `shownRolls` is newest-first in state, so this reverses a copy
           // rather than mutating it.
           <div className={compact ? 'space-y-1' : 'space-y-1.5'}>
+            {/* Each roll has a boundary of its own: one that cannot be drawn
+                is a short line, and the log and the page go on. */}
             {[...shownRolls].reverse().map((roll) => (
-              <DiceResult
-                key={rollKey(roll)}
-                roll={roll}
-                isCurrentUser={user?.id === roll.userId}
-                rollerIsGM={roll.userId !== null && gmUserIds.has(roll.userId)}
-                dense
-              />
+              <ErrorBoundary key={rollKey(roll)} fallback={UNDRAWABLE_ROLL}>
+                <DiceResult
+                  roll={roll}
+                  isCurrentUser={user?.id === roll.userId}
+                  rollerIsGM={roll.userId !== null && gmUserIds.has(roll.userId)}
+                  dense
+                />
+              </ErrorBoundary>
             ))}
             {shownRolls.length === 0 && (
               <p className="text-xs text-ink-secondary text-center py-6">
@@ -926,6 +937,7 @@ export default function DiceRoller() {
       {/* Input Area */}
       {/* The controls never scroll as they are; only More options open on a
           very short half sheet can take them past four fifths of the panel. */}
+      {/* TODO(ui): on a phone, with More options open and the Dice sheet at its default height, the controls leave the log about one roll's height or less (46 to 78 px measured); the newest roll should stay whole above them. */}
       <div className={cn('shrink-0', compact ? 'max-h-[80%] overflow-y-auto overscroll-contain p-2' : 'p-3', 'border-t border-ink-muted/20 bg-surface/80 backdrop-blur-xs')}>
         {/* Paused notice: rolls still work, but only in this browser */}
         {isPaused && (
@@ -948,7 +960,7 @@ export default function DiceRoller() {
               className="mb-2 flex items-center gap-2 text-danger-ink text-xs"
             >
               <AlertCircle className="w-3 h-3 shrink-0" />
-              <span>{error}</span>
+              <span className="ligatures-none">{error}</span>
             </motion.div>
           )}
         </AnimatePresence>
@@ -1035,15 +1047,17 @@ export default function DiceRoller() {
         }
       >
         <p className="text-xs text-ink-muted -mt-4 mb-4">
-          {userRole === 'GM' ? 'Hidden from the players' : 'Hidden from other players — your GM can still see it'}
+          {userRole === 'GM' ? 'Hidden from the players' : 'Hidden from other players - your GM can still see it'}
         </p>
         {secretRollResult && (
           <div className="bg-paper rounded-lg p-3 shadow-inner">
-            <DiceResult
-              roll={secretRollResult}
-              isCurrentUser={true}
-              rollerIsGM={userRole === 'GM'}
-            />
+            <ErrorBoundary fallback={UNDRAWABLE_ROLL}>
+              <DiceResult
+                roll={secretRollResult}
+                isCurrentUser={true}
+                rollerIsGM={userRole === 'GM'}
+              />
+            </ErrorBoundary>
           </div>
         )}
       </Modal>

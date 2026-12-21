@@ -206,7 +206,7 @@ export default function ImportCharacterModal({
           <p className="text-sm text-ink-secondary mb-4">
             Any character JSON works here, including one exported from another CozyVTT
             instance. Publishing it as a template makes it available for everyone here to
-            copy — the original character is not affected.
+            copy - the original character is not affected.
           </p>
         )}
         {/* File Upload Area */}
@@ -314,7 +314,7 @@ export default function ImportCharacterModal({
                     <h4 className="font-semibold text-accent-ink mb-1">Name Conflict</h4>
                     <p className="text-sm text-ink">
                       {isTemplate
-                        ? `A template named "${previewData.name}" already exists. This one will be named "${importName}" — edit it below if you'd rather use something else.`
+                        ? `A template named "${previewData.name}" already exists. This one will be named "${importName}" - edit it below if you'd rather use something else.`
                         : `A character named "${previewData.name}" already exists. The imported character will be renamed to "${importName}".`}
                     </p>
                   </div>

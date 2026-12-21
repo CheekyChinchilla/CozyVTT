@@ -80,12 +80,41 @@ afterEach(() => {
 it("rolls a package creature's roll from its stat block under the token's name, with the target in the roll's name", async () => {
   open(crab());
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll Grit' })); });
-  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Grit — target: 60', characterName: 'Dock Crab' }]);
+  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Grit - target: 60', characterName: 'Dock Crab' }]);
+});
+
+it('shows the number of the token it is switched to, with no number held from the token before', async () => {
+  // The example's creatures given Extra dice (0 to 3), which goes back after a roll and which Pool reads.
+  const definition = examplePackage();
+  const makings = definition.creatures?.sections[0];
+  if (makings?.type !== 'group') throw new Error('the example creature starts with a group');
+  makings.fields.push(
+    { id: 'extra_dice', label: 'Extra dice', type: 'number', min: 0, max: 3, integer: true, default: 0, afterRoll: 'reset' },
+    { id: 'pool', label: 'Pool', type: 'computed', formula: 'knack_tens + extra_dice', roll: { dice: '{pool}d6kh1' } },
+  );
+  clearInstalledSystems();
+  holdListedSystems([exampleRow()]);
+  expect(holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition)).toBe(true);
+  const withExtra = (id: string, name: string, extra: number) => {
+    const base = crab();
+    if (!base.statBlock) throw new Error('the crab has a stat block');
+    return crab({ id, name, statBlock: { ...base.statBlock, values: { grit: 60, knack: 45, nerve: 50, extra_dice: extra } } });
+  };
+  const first = withExtra('crab', 'Dock Crab', 1);
+  const second = withExtra('eel', 'Harbour Eel', 0);
+  useGameStore.getState().setTokens([first, second]);
+  const editor = (token: Token) => <NpcQuickEditor token={token} campaignId="campaign-1" mapId="map-1" onClose={() => {}} onTokenUpdate={() => {}} />;
+  const { rerender } = render(editor(first));
+  const box = () => screen.getByRole('spinbutton', { name: 'Extra dice' });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'One more: Extra dice' })); });
+  expect(box()).toHaveValue(2);
+  rerender(editor(second));
+  expect(box()).toHaveValue(0);
 });
 
 it('names an obscured creature as the table sees it, and rolls to the GM alone on a map being prepared', async () => {
   h.preparing = true;
   open(crab({ obscured: true }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll Knack' })); });
-  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Knack — target: 45', characterName: 'Unknown creature', secret: true }]);
+  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Knack - target: 45', characterName: 'Unknown creature', secret: true }]);
 });

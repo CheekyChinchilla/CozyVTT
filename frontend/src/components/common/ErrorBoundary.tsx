@@ -65,7 +65,7 @@ export default class ErrorBoundary extends Component<Props, State> {
               Something went wrong
             </h1>
             <p className="text-sm text-warm-gray">
-              CozyVTT encountered an unexpected error. Your data is safe — this is a display problem only.
+              CozyVTT encountered an unexpected error. Your data is safe - this is a display problem only.
             </p>
           </div>
 

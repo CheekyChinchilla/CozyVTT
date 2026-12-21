@@ -166,7 +166,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                 // roll: its title gives the parser's reason.
                 const damageProblem = isClickable && damageRoll !== '' ? diceExpressionProblem(damageRoll) : null;
                 const rollsDamage = isClickable && damageRoll !== '' && damageProblem === null;
-                const skillPurpose = `${weapon.name} (${weapon.skill}) — target: ${skillValue}%`;
+                const skillPurpose = `${weapon.name} (${weapon.skill}) - target: ${skillValue}%`;
                 const hasNotes = typeof weapon.notes === 'string' && weapon.notes !== '';
                 return (
                 <tbody key={index} className="block sm:table-row-group border border-ink/20 rounded-md p-3 mb-3 sm:border-0 sm:rounded-none sm:p-0 sm:mb-0">

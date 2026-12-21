@@ -96,7 +96,7 @@ function resource(part: { max?: PackageResourceMax; temporary?: boolean; belowZe
 const cellsBuilt = new WeakMap<PackageColumn, z.ZodType | null>();
 const piecesBuilt = new WeakMap<object, Map<string, SheetPiece | null>>();
 
-/** What a cell of a column stores; null for a label column, whose text is the package's. */
+/** What a cell of a column stores; null for a label column, whose text is the package's, and a computed column, which is worked out. */
 export function packageCell(column: PackageColumn): z.ZodType | null {
   const known = cellsBuilt.get(column);
   if (known !== undefined) return known;
@@ -112,6 +112,8 @@ function cellOf(column: PackageColumn): z.ZodType | null {
     case 'number': return numberWithin(packageNumberBounds(column));
     case 'boolean': return boolean;
     case 'select': return oneOf(column.options);
+    // Worked out for each row from the rest, as a computed field is, and never stored.
+    case 'computed': return null;
   }
 }
 

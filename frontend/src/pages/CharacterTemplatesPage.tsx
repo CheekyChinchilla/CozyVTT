@@ -132,7 +132,7 @@ export default function CharacterTemplatesPage() {
               <div>
                 <h1 className="text-3xl font-bold text-brand-ink mb-2">Character Templates</h1>
                 <p className="text-stone-gray">
-                  Starter sheets shared across this instance — copy one, or publish your own
+                  Starter sheets shared across this instance - copy one, or publish your own
                 </p>
               </div>
             </div>
@@ -228,7 +228,7 @@ export default function CharacterTemplatesPage() {
             description={
               search || systemFilter || mineOnly
                 ? 'Try clearing the search or filters.'
-                : 'Publish a starter sheet so others can build a character from it — useful for players who are new to the system, or who have not joined your campaign yet.'
+                : 'Publish a starter sheet so others can build a character from it - useful for players who are new to the system, or who have not joined your campaign yet.'
             }
             action={
               !(search || systemFilter || mineOnly) && (
