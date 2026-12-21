@@ -10,7 +10,7 @@ Game systems and the game master's role are called by their current names throug
 
 ---
 
-## [Unreleased]
+## [1.9.0] - 2026-12-20
 
 ### Upgrading from 1.8.2
 
@@ -61,7 +61,7 @@ To go back, run `git checkout v1.8.2` and then `docker compose up -d --build`, o
 
 ### Changed
 
-- **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
+- **Changes for scripts and integrations.** See [API changes in 1.9.0](docs/api-changes/1.9.0.md).
 
 - **A package creature's stat block fits the panel it is shown in.** In **Edit Token** and the **Creature Library**, a group's fields were squeezed into as many columns as the package asked for. They now take one or two columns there, so labels and numbers read whole.
 
