@@ -148,6 +148,10 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **Casts the compiler takes on trust.** No `any` is allowed and none exists, but 85 lines of application code turn one type into another with `as unknown as`, which the compiler accepts without checking. About 30 read a connected socket's user, role and campaign where the server decides who is sent what; about 25 read stored JSON as walls, lights and tokens; the others are one of a kind. Tests hold some 580 more, to build stand-ins. Needs: one checked helper for a socket's fields that refuses a socket without them, in place of each cast (a change to code that decides permissions, so reviewed as one); the stored JSON read through its Zod schema; each remaining cast replaced or given its reason; then a lint rule that fails a new one in application code.
 
+- **The rule against ending a move in another creature's space, checked by the server.** A player's page refuses such a move (`blockingTokensAt` in `map/tokenHitTest.ts`), and the server stores it, so a script, or a player with a personal API key, can put a token on another's square. A check on the socket drop and the token update route would have to judge a player by the tokens that player is sent, since a refusal naming a hidden creature's square would give it away.
+
+- **Creating a map refuses an unusable old field, as an edit does.** `POST /api/campaigns/:campaignId/maps` stores the default in place of a `gridSize`, `feetPerSquare` or `diagonalRule` it cannot use, and says nothing: a map sent with a `gridSize` of 70.4 is made with 50. The update route refuses the same values, and creation refuses a bad `gridType`, `distanceUnit` or `distancePerCell`. Refusing the old three would stop a script that relies on the default, so it needs a line of its own in the release's API changes.
+
 - **Player fog as a cached raster.** A player's fog is drawn on the overlay
   layer (so walls, doors and glows sit under it), one filled rectangle per
   unrevealed cell, and the overlay repaints on every mouse move. On a very
