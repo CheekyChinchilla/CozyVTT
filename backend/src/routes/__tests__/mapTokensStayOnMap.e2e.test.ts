@@ -3,8 +3,9 @@
  *
  * A map with no grid that becomes a map of squares takes whole squares, so
  * its tokens move to the nearest one inside it, in the same write as the
- * change, and the table is sent the map once. Every other edit leaves each
- * token where it stands.
+ * change, and the table is sent the map once. A map made smaller brings the
+ * tokens past its new edge inside in the same way. Every other edit leaves
+ * each token where it stands.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -145,12 +146,95 @@ describe('a map with no grid made a map of squares', () => {
   });
 });
 
-describe('an edit that does not make a map one of squares', () => {
+describe('a map made smaller', () => {
+  const STANDING = () => [
+    token('inside', { x: 2, y: 3 }), token('right', { x: 9, y: 1 }), token('top', { x: 1, y: 9 }), token('corner', { x: 9, y: 9 }),
+    token('across', { x: 4, y: 3 }, { size: { width: 3, height: 2 } }), token('hidden', { x: 7, y: 7 }, { visible: false }),
+  ];
+  const INSIDE = {
+    inside: { x: 2, y: 3 }, right: { x: 5, y: 1 }, top: { x: 1, y: 4 }, corner: { x: 5, y: 4 }, across: { x: 3, y: 3 }, hidden: { x: 5, y: 4 },
+  };
+
+  it('brings every token past its new edge inside, whole, and changes nothing else about it', async () => {
+    const mapId = await newMap({}, STANDING());
+    const res = await edit(mapId, { width: 6, height: 5 });
+    expect(res.status).toBe(200);
+    const map = await stored(mapId);
+    expect(spots(map.tokens)).toEqual(INSIDE);
+    expect(spots(res.body.map.tokens)).toEqual(INSIDE);
+    expect(map.tokens).toEqual(STANDING().map((t) => ({ ...t, position: INSIDE[t.id as keyof typeof INSIDE] })));
+  });
+
+  it.each([
+    ['width alone', { width: 6 }, { x: 5, y: 9 }],
+    ['height alone', { height: 5 }, { x: 9, y: 4 }],
+    ['width, with the height made larger', { width: 6, height: 14 }, { x: 5, y: 9 }],
+    ['width and height, the picture keeping its size in pixels', { width: 5, height: 5, gridSize: 100 }, { x: 4, y: 4 }],
+  ])('by its %s', async (_what, body, at) => {
+    const mapId = await newMap({}, [token('corner', { x: 9, y: 9 })]);
+    expect((await edit(mapId, body)).status).toBe(200);
+    expect(spots((await stored(mapId)).tokens)).toEqual({ corner: at });
+  });
+
+  it('keeps a fraction on a map with no grid', async () => {
+    const mapId = await newMap({ gridType: 'none' }, [token('loose', { x: 2.25, y: 9.125 }), token('past', { x: 5.5, y: 0.5 })]);
+    expect((await edit(mapId, { width: 6, height: 5 })).status).toBe(200);
+    expect(spots((await stored(mapId)).tokens)).toEqual({ loose: { x: 2.25, y: 4 }, past: { x: 5, y: 0.5 } });
+  });
+
+  it('puts a token larger than the map at its corner', async () => {
+    const mapId = await newMap({}, [token('large', { x: 5, y: 5 }, { size: { width: 4, height: 4 } })]);
+    expect((await edit(mapId, { width: 3, height: 3 })).status).toBe(200);
+    expect(spots((await stored(mapId)).tokens)).toEqual({ large: { x: 0, y: 0 } });
+  });
+
+  it('sends each screen the map once, with the tokens it may see where they now stand', async () => {
+    const mapId = await newMap({}, STANDING());
+    const inboxes = [gm, player].map(mapsSentTo);
+    const arrived = [gm, player].map((s) => waitForEvent<SentMap>(s, 'map.changed'));
+    await edit(mapId, { width: 6, height: 5 });
+    await Promise.all(arrived);
+    await pause(300);
+    const [toGm, toPlayer] = inboxes.map((inbox) => inbox.stop());
+    expect([toGm.length, toPlayer.length]).toEqual([1, 1]);
+    expect(toGm[0].mapData).toMatchObject({ id: mapId, width: 6 });
+    expect(spots(toGm[0].mapData.tokens)).toEqual(INSIDE);
+    const { hidden: _hidden, ...seen } = INSIDE;
+    expect(spots(toPlayer[0].mapData.tokens)).toEqual(seen);
+  });
+
+  it('moves a token dropped past the new edge as the change waits for the lock', async () => {
+    const mapId = await newMap({}, [token('dropped', { x: 1, y: 1 })]);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => { locked = resolve; });
+    const holder = withMapsLocked([mapId], async (tx) => {
+      locked();
+      await gate;
+      await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([token('dropped', { x: 9, y: 9 })]) } });
+    });
+    await holding;
+    const answer = edit(mapId, { width: 6 }).then((res) => res.status);
+    for (let tries = 0; writersWaitingFor(mapId) < 1; tries++) {
+      if (tries > 100) throw new Error('the edit never reached the map lock');
+      await pause(50);
+    }
+    release();
+    await holder;
+    expect(await answer).toBe(200);
+    expect(spots((await stored(mapId)).tokens)).toEqual({ dropped: { x: 5, y: 9 } });
+  });
+});
+
+describe('an edit that does not make a map one of squares, or smaller', () => {
   it.each([
     ['a map of squares made one with no grid', 'square', { gridType: 'none' }],
     ['no grid sent for a map with none', 'none', { gridType: 'none' }],
     ['another field of a map with no grid', 'none', { name: 'Ford', distanceUnit: 'm', distancePerCell: 1.5, gridSize: 70 }],
     ['a map with no grid made larger', 'none', { width: 12 }],
+    ['a map of squares made larger', 'square', { width: 12, height: 11 }],
+    ['the size a map has, sent back', 'square', { name: 'Ford', width: 10, height: 10, gridSize: 70 }],
   ])('leaves every token where it stands: %s', async (_what, gridType, body) => {
     const tokens = gridType === 'none' ? LOOSE() : [token('low', { x: 3, y: 4 }), token('edge', { x: 8, y: 8 }, { size: { width: 2, height: 2 } })];
     const mapId = await newMap({ gridType }, tokens);

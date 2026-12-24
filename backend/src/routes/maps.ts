@@ -1217,10 +1217,6 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       });
     }
 
-    // TODO(play): a map made smaller keeps a token that stood past the new
-    // edge where it was, stored outside the map (and one dropped there as
-    // the resize lands is stored too). Tokens past the edge should be moved
-    // inside under this lock and every screen told.
     // Walls, doors, lights and drawings are stored in map pixels, and the
     // picture is drawn across width × gridSize by height × gridSize, so when
     // either side of that changes they scale with it, each axis by its own
@@ -1235,18 +1231,20 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       const size = (field: 'width' | 'height' | 'gridSize') =>
         typeof updateData[field] === 'number' ? (updateData[field] as number) : current[field];
       // A map with no grid that becomes one of squares takes whole squares
-      // from here on, so its tokens go to the nearest ones in this write, and
-      // the re-send below tells the table once. The type is the one under the
-      // lock, so two edits at once agree on whether it changed. Only such an
-      // edit reads the tokens.
+      // from here on, and a map made smaller takes nothing past its new edge,
+      // so in either case the tokens go where the map now takes them, in this
+      // write, and the re-send below tells the table once. The type and the
+      // size are those under the lock, so two edits at once agree on what
+      // changed. Only such an edit reads the tokens.
       const next = {
         gridType: typeof updateData.gridType === 'string' ? updateData.gridType : current.gridType,
         width: size('width'),
         height: size('height'),
       };
-      const tokensMove = next.gridType === 'square' && current.gridType !== 'square';
+      const becomesSquare = next.gridType === 'square' && current.gridType !== 'square';
+      const smaller = next.width < current.width || next.height < current.height;
       const data: Prisma.MapUpdateInput = { ...updateData };
-      if (tokensMove) {
+      if (becomesSquare || smaller) {
         const { tokens } = await tx.map.findUniqueOrThrow({ where: { id }, select: { tokens: true } });
         data.tokens = toJson(tokensOnMap(readTokens(tokens), next));
       }

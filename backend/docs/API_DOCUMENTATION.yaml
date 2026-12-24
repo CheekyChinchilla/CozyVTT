@@ -8909,7 +8909,10 @@ paths:
         drawn across `width` × `gridSize` by `height` × `gridSize`, so a change
         to either side of that moves every wall end and light by the same
         factor on that axis, rounded to whole pixels, under the map's lock.
-        Light radii are in squares and do not change, nor do token positions.
+        Light radii are in squares and do not change, nor do token positions,
+        except on a map made smaller: a token whose footprint would be past
+        the new edge is moved inside it in the same write, and the
+        `map.changed` below carries where it stands.
         Every member who may read the map is then sent `walls:replaced` and
         `lights:replaced`, as for a bulk replace and with no `opId`, so open
         pages draw them where they now are.
