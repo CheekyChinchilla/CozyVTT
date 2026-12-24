@@ -8,11 +8,12 @@
 // ============================================
 
 import type { CombatState, Position, Token } from '@/types';
+import { mapCells, stepFrom, type ArrowKey } from './coords';
 
 /** Forward (`.`) or back (`,`) through the list. */
 export type StepDirection = 1 | -1;
 
-export type ArrowKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
+export type { ArrowKey };
 
 const ARROWS: ReadonlySet<string> = new Set<ArrowKey>(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
@@ -77,12 +78,7 @@ export function squareFromArrow(
   squares: number,
   map: { width: number; height: number }
 ): Position {
-  const dx = key === 'ArrowLeft' ? -squares : key === 'ArrowRight' ? squares : 0;
-  const dy = key === 'ArrowDown' ? -squares : key === 'ArrowUp' ? squares : 0;
-  return {
-    x: clamp(position.x + dx, 0, Math.max(0, map.width - size.width)),
-    y: clamp(position.y + dy, 0, Math.max(0, map.height - size.height)),
-  };
+  return stepFrom(mapCells(map), position, key, squares, size);
 }
 
 /** The least room, in screen pixels, between a token brought into view and the edge. */

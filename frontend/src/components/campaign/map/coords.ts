@@ -1,27 +1,63 @@
 // ============================================
-// Map coordinate conversions
+// Map coordinates and the grid
+//
+// The one place that turns a pointer into a position, a position into pixels,
+// and a point into the nearest part of the grid.
 //
 // The map deliberately uses TWO Y conventions. This is not a bug, and the
 // difference is why this module exists:
 //
-//   • Token grid coords are BOTTOM-LEFT origin — grid Y 0 is the bottom row.
-//     That is the tabletop convention (see useMapControls.screenToGrid), and
-//     `token.position.y` is persisted that way in every map's token JSON.
+//   • Token positions are BOTTOM-LEFT origin: y 0 is the bottom row. That is
+//     the tabletop convention, and `token.position.y` is persisted that way
+//     in every map's token JSON.
 //
 //   • Canvas pixels and fog rows are TOP-LEFT origin, because that is what a
 //     2D context uses and because fog is a raster indexed row-major from the
-//     top (`row * fogCols + col`).
+//     top (`row * fogCols + col`). Walls, lights and drawings are stored so.
 //
-// Converting between them used to be bare `mapHeight - 1 - y` arithmetic
-// copy-pasted across the draw layers, the vision raycaster and the map
-// controls hook. Getting the off-by-one or the direction wrong puts a token
-// or a fog cell in the mirror-image row, which is easy to write and hard to
-// spot. Everything now goes through the named, tested helpers below.
+// Getting the off-by-one or the direction wrong puts a token or a fog cell in
+// the mirror-image row, which is easy to write and hard to spot, so both
+// directions go through the named, tested helpers below.
 //
 // Pure: no React, no canvas.
 // ============================================
 
+import type { Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
+import type { Point } from './mapGeometry';
+
+/** The kinds of grid a map may have. A new kind is added here. */
+export type GridType = 'square';
+
+/** A map's grid, which every conversion here is made by. */
+export interface MapGrid {
+  type: GridType;
+  /** The side of a cell, in map pixels. */
+  cellPx: number;
+  /** The map's width and height, in cells. */
+  cols: number;
+  rows: number;
+}
+
+/** A grid's kind and cells, for what is worked out in positions alone. */
+export type GridCells = Omit<MapGrid, 'cellPx'>;
+
+/** A rectangle in map pixels, by its top left corner. */
+export interface PxRect { x: number; y: number; w: number; h: number }
+
+export type ArrowKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
+
+const ONE_CELL: Size = { width: 1, height: 1 };
+
+/** The cells of a map, as it is stored: where its kind of grid is read. */
+export function mapCells(map: { width: number; height: number }): GridCells {
+  return { type: 'square', cols: map.width, rows: map.height };
+}
+
+/** The grid of a map, as it is stored. */
+export function mapGrid(map: { width: number; height: number; gridSize: number }): MapGrid {
+  return { ...mapCells(map), cellPx: map.gridSize };
+}
 
 /**
  * Convert a Y between bottom-left and top-left row indexing.
@@ -90,4 +126,73 @@ export function mapPxToFogCell(
   const row = Math.floor(y / fog.cellPx);
   if (col < 0 || col >= fog.fogCols || row < 0 || row >= fog.fogRows) return null;
   return { col, row, index: fogCellIndex(col, row, fog) };
+}
+
+/** The fog cell a token is judged by: the one its centre is in, as a row-major index. */
+export function tokenFogCell(cells: Pick<MapGrid, 'cols' | 'rows'>, position: Position, size: Size): number {
+  const row = gridYToFogRow(position.y, size.height, cells.rows);
+  return fogCellIndex(gridXToFogCol(position.x, size.width), row, { fogCols: cells.cols });
+}
+
+// ── Positions and pixels ────────────────────────────────────────────────────
+
+/** A length in cells, in map pixels: a radius, a width, a tolerance. */
+export function gridSquaresToPx(squares: number, cellPx: number): number {
+  return squares * cellPx;
+}
+
+/** The size of the whole map, in map pixels. */
+export function gridExtentPx(grid: MapGrid): { w: number; h: number } {
+  return { w: grid.cols * grid.cellPx, h: grid.rows * grid.cellPx };
+}
+
+/**
+ * The position under a point of the map: the whole square it is in, whose
+ * left and top edges belong to it. A point off the map gives a square off it.
+ */
+export function positionAt(grid: MapGrid, at: Point): Position {
+  return {
+    x: Math.floor(at.x / grid.cellPx),
+    y: flipGridY(Math.floor(at.y / grid.cellPx), grid.rows),
+  };
+}
+
+/** The rectangle a token covers. */
+export function tokenRectPx(grid: MapGrid, position: Position, size: Size): PxRect {
+  return {
+    x: position.x * grid.cellPx,
+    y: gridYToTopPx(position.y, size.height, grid.rows, grid.cellPx),
+    w: size.width * grid.cellPx,
+    h: size.height * grid.cellPx,
+  };
+}
+
+// ── Where a token may stand ─────────────────────────────────────────────────
+
+/**
+ * A position moved so that a token of `size` there is whole on the map; one
+ * larger than the map goes to the bottom left. The server clamps a drop so.
+ */
+export function keptOnMap(cells: GridCells, position: Position, size: Size = ONE_CELL): Position {
+  return {
+    x: Math.max(0, Math.min(position.x, cells.cols - size.width)),
+    y: Math.max(0, Math.min(position.y, cells.rows - size.height)),
+  };
+}
+
+/**
+ * Where a carried token is put down: the pointer's position less `takenBy`,
+ * the part of the token it was taken by counted from the token's own
+ * position, on a whole square and whole on the map.
+ */
+export function carriedPosition(cells: GridCells, at: Position, takenBy: Position, size: Size): Position {
+  const { x, y } = keptOnMap(cells, { x: at.x - takenBy.x, y: at.y - takenBy.y }, size);
+  return { x: Math.floor(x), y: Math.floor(y) };
+}
+
+/** The position `steps` arrow presses away, the token kept whole on the map. Up is a larger y. */
+export function stepFrom(cells: GridCells, from: Position, key: ArrowKey, steps: number, size: Size): Position {
+  const dx = key === 'ArrowLeft' ? -steps : key === 'ArrowRight' ? steps : 0;
+  const dy = key === 'ArrowDown' ? -steps : key === 'ArrowUp' ? steps : 0;
+  return keptOnMap(cells, { x: from.x + dx, y: from.y + dy }, size);
 }

@@ -99,7 +99,7 @@ import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt } from './map/tokenHold';
 import { gridDistanceLabel } from '@/utils/geometry';
 import type { DoorViewer } from './map/doorAccess';
-import { fogCellIndex, gridXToFogCol, gridYToFogRow } from './map/coords';
+import { keptOnMap, mapCells, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
@@ -597,9 +597,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     if (!currentMap || !viewerRevealed) return cells;
     for (const t of tokens) {
       if (!viewerOwn(t)) continue;
-      const fogRow = gridYToFogRow(t.position.y, t.size.height, currentMap.height);
-      const fogCol = gridXToFogCol(t.position.x, t.size.width);
-      cells.add(fogCellIndex(fogCol, fogRow, { fogCols: currentMap.width }));
+      cells.add(tokenFogCell(mapCells(currentMap), t.position, t.size));
     }
     return cells;
   }, [currentMap, viewerRevealed, tokens, viewerOwn]);
@@ -3317,10 +3315,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const screenY = e.clientY - rect.top;
     const gridCoords = mapControls.screenToGrid({ x: screenX, y: screenY });
 
-    const position = {
-      x: Math.max(0, Math.min(Math.floor(gridCoords.x), currentMap.width - 1)),
-      y: Math.max(0, Math.min(Math.floor(gridCoords.y), currentMap.height - 1)),
-    };
+    const position = keptOnMap(mapCells(currentMap), gridCoords);
 
     // Place on spirit layer if GM is in single-plane spirit view; otherwise material
     const targetLayer = (!gmViewBothPlanes && (campaign?.spiritLayerEnabled ?? false))
