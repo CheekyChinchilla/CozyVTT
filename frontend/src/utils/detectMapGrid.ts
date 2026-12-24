@@ -108,6 +108,10 @@ export async function detectMapGrid(imageUrl: string): Promise<GridDetectionResu
   if (confidence < MIN_CONFIDENCE) return null;
 
   // Scale the detected period back to original-image pixels
+  // TODO(ui): each axis's period is a whole number of the shrunk picture's
+  // pixels, so squares of 112 pixels in a picture 3874 across come out as
+  // 113.5. It should be found between two of them, to a pixel of the original
+  // or better.
   const gridSizePx = periodScaled / scale;
 
   // Snap to a whole number; bias toward multiples of 5
@@ -188,7 +192,11 @@ function findPeriod(
 /**
  * Round a raw pixel period to the nearest integer,
  * then nudge toward the closest multiple of 5 if it's within 2px.
- * e.g. 48 → 50, 97 → 100, 53 → 53 (not close enough)
+ * e.g. 48 → 50, 97 → 95, 53 → 55
+ *
+ * TODO(ui): every whole number is within 2 of a multiple of 5, so none is
+ * ever kept: squares of 64 pixels are answered as 65. A size a picture is
+ * really drawn at should be answered as it is.
  */
 function snapToNice(px: number): number {
   const rounded = Math.round(px);
