@@ -148,8 +148,8 @@ describe('HSTS, in the deployment guide', () => {
   /** The Strict-Transport-Security value the app's own security headers set. */
   function sentByTheApp(): string | undefined {
     const app = createApp({ session: { secret: 'test-secret-do-not-use-in-production' }, generalApiLimiter: false });
-    const layer = appLayers(app).find((candidate) => candidate.name === 'helmetMiddleware');
-    if (!layer || typeof layer.handle !== 'function') throw new Error('The app no longer sets its security headers with helmet');
+    const layer = appLayers(app).find((candidate) => candidate.name === 'securityHeaders');
+    if (!layer || typeof layer.handle !== 'function') throw new Error('The app no longer has its securityHeaders step');
     const headers: Record<string, string> = {};
     const response = {
       setHeader: (name: string, value: string) => {

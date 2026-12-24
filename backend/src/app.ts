@@ -121,31 +121,39 @@ export function createApp(options: AppOptions): express.Express {
   // its policy lives in frontend/security-headers.conf. The two describe the
   // same application and should be changed together; the page's is the wider of
   // the two, because it also covers the page's stylesheets, fonts and frames.
-  app.use(
-    helmet({
-      contentSecurityPolicy: {
-        directives: {
-          defaultSrc: ["'self'"],
-          scriptSrc: ["'self'"],
-          styleSrc: ["'self'", "'unsafe-inline'"], // Required for Framer Motion / Tailwind inline styles
-          imgSrc: ["'self'", 'data:', 'blob:'],    // Canvas exports and base64 avatars
-          // The live table's socket on this host only. A bare ws: or wss:
-          // allowed any host, and 'self' alone does not match ws: and wss: in
-          // every supported browser, so the host is named; a Host header that
-          // is not a plain host and port adds nothing. As in
-          // frontend/security-headers.conf.
-          connectSrc: ["'self'", (req) => socketSources(req.headers?.host)],
-          mediaSrc: ["'self'"],                     // Audio playback
-          fontSrc: ["'self'"],
-          objectSrc: ["'none'"],
-          baseUri: ["'self'"],
-          formAction: ["'self'"],
-          frameAncestors: ["'none'"],               // Equivalent to X-Frame-Options: DENY
-        },
+  //
+  // TODO(play): Socket.io answers /socket.io ahead of Express, so none of these
+  // headers are on its responses. The comment above, the security headers in
+  // docs/ARCHITECTURE.md and "every answer" under HTTPS in docs/DEPLOYMENT.md
+  // should say so, or the socket server should send them too.
+  const setSecurityHeaders = helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"], // Required for Framer Motion / Tailwind inline styles
+        imgSrc: ["'self'", 'data:', 'blob:'],    // Canvas exports and base64 avatars
+        // The live table's socket on this host only. A bare ws: or wss:
+        // allowed any host, and 'self' alone does not match ws: and wss: in
+        // every supported browser, so the host is named; a Host header that
+        // is not a plain host and port adds nothing. As in
+        // frontend/security-headers.conf.
+        connectSrc: ["'self'", (req) => socketSources(req.headers?.host)],
+        mediaSrc: ["'self'"],                     // Audio playback
+        fontSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],               // Equivalent to X-Frame-Options: DENY
       },
-      crossOriginEmbedderPolicy: false, // Disabled: audio/canvas require cross-origin resource access
-    })
-  );
+    },
+    crossOriginEmbedderPolicy: false, // Disabled: audio/canvas require cross-origin resource access
+  });
+  // A function of its own name: helmet's has none, and the tests that hold the
+  // order of the middleware find this step by it.
+  app.use(function securityHeaders(req, res, next) {
+    setSecurityHeaders(req, res, next);
+  });
 
   app.use(
     cors({

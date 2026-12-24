@@ -333,7 +333,7 @@ file-type 22.x
   License: MIT
   https://github.com/sindresorhus/file-type
 
-helmet 8.x
+helmet 9.x
   Copyright (c) Evan Hahn, Adam Baldwin
   License: MIT
   https://github.com/helmetjs/helmet
