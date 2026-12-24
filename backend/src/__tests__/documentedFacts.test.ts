@@ -163,10 +163,12 @@ describe('HSTS, in the deployment guide', () => {
   }
 
   // The guide said HSTS was off until the administrator added it. The backend
-  // sends it with every answer it makes, /api and /socket.io included, and a
+  // sends it with every answer it makes, /api and /socket.io included (all
+  // but a refused WebSocket: socketSecurityHeaders.integration.test.ts), and a
   // browser keeps a host on HTTPS for that long once it has seen the header
-  // over HTTPS. The value is read from the app, so an option set in app.ts
-  // counts as much as a change of helmet's default.
+  // over HTTPS. The value is read from the app, so an option set in
+  // middleware/securityHeaders.ts counts as much as a change of helmet's
+  // default.
   it('says what the backend sends, and for how many days', () => {
     const sent = sentByTheApp();
     expect(sent).toMatch(/^max-age=\d+; includeSubDomains$/);
