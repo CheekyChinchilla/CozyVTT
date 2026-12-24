@@ -13,6 +13,8 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+import net, { type AddressInfo } from 'net';
+import type { Server } from 'http';
 import request from 'supertest';
 import { createTestApp } from './helpers/test-app';
 import { appLayers } from './helpers/routeInventory';
@@ -49,41 +51,93 @@ describe('the security headers', () => {
     expect(res.headers['x-content-type-options']).toBe('nosniff');
   });
 
-  // The deployment guide tells self-hosters how long a browser keeps their
-  // name on HTTPS after seeing this, and the policy has to stay in step with
-  // the app page's. Either changes when the headers library or app.ts does.
-  it('keep a browser on HTTPS for a year and send the policy app.ts sets', async () => {
-    const res = await request(app).get('/api/config').set('Host', 'table.example:8443');
+  // Every header the security step adds, by name and value. A change to the
+  // headers library or to middleware/securityHeaders.ts shows here. The
+  // deployment guide quotes the HSTS value, and the policy has to stay in step
+  // with the app page's. The live table's answers are held to the same ones in
+  // websocket/__tests__/socketSecurityHeaders.integration.test.ts.
+  describe('are exactly these', () => {
+    // What a response carries for its body, its connection and CORS.
+    const NOT_SECURITY = ['access-control-allow-credentials', 'access-control-allow-origin', 'connection', 'content-length', 'content-type', 'date', 'etag', 'vary'];
 
-    expect(res.headers['strict-transport-security']).toBe('max-age=31536000; includeSubDomains');
-    // The order of the directives carries no meaning to a browser.
-    expect(String(res.headers['content-security-policy']).split(';').sort()).toEqual([
-      "base-uri 'self'",
-      // The live table's socket on the page's own host only, named outright:
-      // 'self' alone does not match ws: and wss: in every supported browser.
-      "connect-src 'self' ws://table.example:* wss://table.example:*",
-      "default-src 'self'",
-      "font-src 'self'",
-      "form-action 'self'",
-      "frame-ancestors 'none'",
-      "img-src 'self' data: blob:",
-      "media-src 'self'",
-      "object-src 'none'",
-      "script-src 'self'",
-      "script-src-attr 'none'",
-      "style-src 'self' 'unsafe-inline'",
-      'upgrade-insecure-requests',
-    ]);
-  });
-});
+    let server: Server;
+    beforeAll((done) => {
+      server = app.listen(0, '127.0.0.1', () => done());
+    });
+    afterAll((done) => {
+      server.close(() => done());
+    });
 
-describe('the live connection in the policy', () => {
-  // The Host header is the client's; one that is not a plain host and port
-  // must not write itself into the policy.
-  it('names no socket host for a Host that is not a plain host and port', async () => {
-    const res = await request(app).get('/api/config').set('Host', "evil.example'*");
-    const connect = String(res.headers['content-security-policy']).split(';').find((d) => d.startsWith('connect-src'));
-    expect(connect?.trim()).toBe("connect-src 'self'");
+    /**
+     * The status line and header lines of the answer to a request written out
+     * by hand, so that it can carry any Host line, or none.
+     */
+    function answerTo(host: string | null): Promise<{ status: string; headers: string[] }> {
+      return new Promise((resolve, reject) => {
+        const { port } = server.address() as AddressInfo;
+        const socket = net.connect(port, '127.0.0.1');
+        let received = '';
+        socket.setEncoding('latin1');
+        socket.on('data', (chunk) => (received += chunk));
+        socket.on('error', reject);
+        socket.on('end', () => {
+          const [status, ...headers] = received.split('\r\n\r\n')[0].split('\r\n');
+          resolve({ status, headers });
+        });
+        // HTTP/1.0, which may leave Host out and is closed after the answer.
+        socket.write(`GET /api/no-such-route HTTP/1.0\r\n${host === null ? '' : `Host: ${host}\r\n`}\r\n`);
+      });
+    }
+
+    /** The live table's socket on this host only, on any port. */
+    const socketsOn = (name: string) => `ws://${name}:* wss://${name}:*`;
+
+    // The Host line is the client's. One that is not a plain host and port
+    // adds no source to connect-src.
+    it.each<[string, string | null, string]>([
+      ['a plain host', 'table.example', socketsOn('table.example')],
+      ['a host with a port', 'table.example:8443', socketsOn('table.example')],
+      ['an IPv6 address in brackets', '[2001:db8::7]:8160', socketsOn('[2001:db8::7]')],
+      ['a Host with characters no host has', "evil.example'*", ''],
+      ['a Host that tries to add a directive', 'evil.example; script-src *', ''],
+      ['an empty Host', '', ''],
+      ['no Host line', null, ''],
+    ])('for %s', async (_what, host, sockets) => {
+      const { status, headers } = await answerTo(host);
+
+      expect(status).toBe('HTTP/1.1 404 Not Found');
+      expect(headers.filter((line) => !NOT_SECURITY.includes(line.slice(0, line.indexOf(':')).toLowerCase())).sort()).toEqual([
+        'Content-Security-Policy: ' +
+          [
+            "default-src 'self'",
+            "base-uri 'self'",
+            "font-src 'self'",
+            "form-action 'self'",
+            "frame-ancestors 'none'",
+            "img-src 'self' data: blob:",
+            "object-src 'none'",
+            "script-src 'self'",
+            "script-src-attr 'none'",
+            "style-src 'self' 'unsafe-inline'",
+            'upgrade-insecure-requests',
+            // Named outright: 'self' alone does not match ws: and wss: in
+            // every supported browser.
+            `connect-src 'self' ${sockets}`,
+            "media-src 'self'",
+          ].join(';'),
+        'Cross-Origin-Opener-Policy: same-origin',
+        'Cross-Origin-Resource-Policy: same-origin',
+        'Origin-Agent-Cluster: ?1',
+        'Referrer-Policy: no-referrer',
+        'Strict-Transport-Security: max-age=31536000; includeSubDomains',
+        'X-Content-Type-Options: nosniff',
+        'X-DNS-Prefetch-Control: off',
+        'X-Download-Options: noopen',
+        'X-Frame-Options: SAMEORIGIN',
+        'X-Permitted-Cross-Domain-Policies: none',
+        'X-XSS-Protection: 0',
+      ]);
+    });
   });
 });
 
@@ -151,7 +205,7 @@ describe('the order a request meets the middleware in', () => {
   const named = (name: string) => layers.findIndex((layer) => layer.name === name);
 
   const steps: Array<[string, number]> = [
-    ['the security headers', named('helmetMiddleware')],
+    ['the security headers', named('securityHeaders')],
     ['CORS', named('corsMiddleware')],
     ['the cross-site check', by(originCheck)],
     ['the restore gate', by(refuseWhileDatabaseIsReplaced)],

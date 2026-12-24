@@ -1812,7 +1812,7 @@
   ],
   "layers": [
     {
-      "name": "helmetMiddleware",
+      "name": "securityHeaders",
       "path": "",
       "route": false
     },

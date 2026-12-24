@@ -2405,6 +2405,9 @@ describe('drafts', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Mapmaker' }));
     await act(async () => { fireEvent.click(within(restoreQuestion()!).getByRole('button', { name: 'Restore my painting' })); });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Mapmaker' })).toHaveAttribute('aria-pressed', 'true'));
+    // The answered question fades for a moment before it leaves the page, so a
+    // question found after this is one asked again.
+    await waitFor(() => expect(restoreQuestion()).toBeNull());
   }
   /** Save, put Paint away, and let the picture saved load, so nothing of Paint's is held. */
   async function saveAndPutAway() {
