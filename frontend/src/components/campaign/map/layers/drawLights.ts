@@ -11,7 +11,8 @@
 
 import type { Token } from '@/types';
 import type { LightSource } from '@/types/walls';
-import { gridYToCentrePx } from '../coords';
+import { gridSquaresToPx } from '../coords';
+import { tokenCentre } from '@/utils/tokenCentre';
 import type { LightToolMode } from '@/components/campaign/GmLightControls';
 import { mapSizePx, type Viewport } from './types';
 import type { VisionSource } from '../vision';
@@ -268,11 +269,10 @@ export function drawDynamicLighting(
   // Cozy torch-glow: warm radial gradient around each controlled token
   ctx.save();
   for (const token of state.myTokens) {
-    const cx = (token.position.x + token.size.width / 2) * viewport.gridSize;
-    const cy = gridYToCentrePx(token.position.y, token.size.height, viewport.mapHeight, viewport.gridSize);
+    const { x: cx, y: cy } = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
     const glowR = Math.max(
-      viewport.gridSize * 2,
-      (token.sightRadius ?? 3) * viewport.gridSize * 0.25
+      gridSquaresToPx(2, viewport.gridSize),
+      gridSquaresToPx(token.sightRadius ?? 3, viewport.gridSize) * 0.25
     );
     const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowR);
     glow.addColorStop(0, 'rgba(255, 200, 100, 0.10)');
@@ -309,8 +309,8 @@ export function drawDynamicLighting(
 
   ctx.globalCompositeOperation = 'lighter';
   for (const light of state.enabledLights) {
-    const brightPx = light.brightRadius * viewport.gridSize;
-    const dimPx = light.dimRadius * viewport.gridSize;
+    const brightPx = gridSquaresToPx(light.brightRadius, viewport.gridSize);
+    const dimPx = gridSquaresToPx(light.dimRadius, viewport.gridSize);
     const r = parseInt(light.color.slice(1, 3), 16);
     const g = parseInt(light.color.slice(3, 5), 16);
     const b = parseInt(light.color.slice(5, 7), 16);
@@ -405,8 +405,8 @@ function drawComposite(
     const poly = state.lightVision[li]?.poly;
     if (!poly || poly.points.length < 3) continue;
 
-    const dimRadiusPx = light.dimRadius * viewport.gridSize;
-    const brightRadiusPx = light.brightRadius * viewport.gridSize;
+    const dimRadiusPx = gridSquaresToPx(light.dimRadius, viewport.gridSize);
+    const brightRadiusPx = gridSquaresToPx(light.brightRadius, viewport.gridSize);
 
     lightCtx.save();
     tracePoly(lightCtx, poly);
@@ -418,7 +418,7 @@ function drawComposite(
     // Only the picture is feathered: which tokens are seen is decided by the
     // radii themselves (visibilityRule).
     const zone = (radiusPx: number) => {
-      const band = Math.min(viewport.gridSize * 0.6, radiusPx * 0.35);
+      const band = Math.min(gridSquaresToPx(0.6, viewport.gridSize), radiusPx * 0.35);
       const inner = radiusPx - band / 2;
       const outer = radiusPx + band / 2;
       const fade = lightCtx.createRadialGradient(light.x, light.y, inner, light.x, light.y, outer);
@@ -478,9 +478,8 @@ function drawComposite(
     // ...and a token always knows where it stands: its own square is dim
     // even with no darkvision and no light, so it can see and drag itself.
     for (const token of state.myTokens) {
-      const cx = (token.position.x + token.size.width / 2) * viewport.gridSize;
-      const cy = gridYToCentrePx(token.position.y, token.size.height, viewport.mapHeight, viewport.gridSize);
-      const selfPx = (Math.max(token.size.width, token.size.height) / 2) * viewport.gridSize;
+      const { x: cx, y: cy } = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
+      const selfPx = gridSquaresToPx(Math.max(token.size.width, token.size.height) / 2, viewport.gridSize);
       covCtx.beginPath();
       covCtx.arc(cx, cy, selfPx, 0, Math.PI * 2);
       covCtx.fill();
@@ -547,13 +546,13 @@ export function drawLightIcons(
       // Dim radius (outer, dashed)
       ctx.setLineDash([4 / viewport.zoom, 4 / viewport.zoom]);
       ctx.beginPath();
-      ctx.arc(light.x, light.y, light.dimRadius * viewport.gridSize, 0, Math.PI * 2);
+      ctx.arc(light.x, light.y, gridSquaresToPx(light.dimRadius, viewport.gridSize), 0, Math.PI * 2);
       ctx.strokeStyle = enabledColor ? light.color + '33' : 'rgba(100, 100, 100, 0.2)';
       ctx.stroke();
       // Bright radius (inner, solid)
       ctx.setLineDash([]);
       ctx.beginPath();
-      ctx.arc(light.x, light.y, light.brightRadius * viewport.gridSize, 0, Math.PI * 2);
+      ctx.arc(light.x, light.y, gridSquaresToPx(light.brightRadius, viewport.gridSize), 0, Math.PI * 2);
       ctx.strokeStyle = enabledColor ? light.color + '55' : 'rgba(100, 100, 100, 0.3)';
       ctx.stroke();
       ctx.restore();

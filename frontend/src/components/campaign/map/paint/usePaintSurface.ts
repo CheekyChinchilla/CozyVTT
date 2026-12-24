@@ -46,6 +46,7 @@ import type { MapControls, MapTool, PointerAt } from '../tools/types';
 import type { MapLayer } from '../useRenderLoop';
 import { mapKeyAction } from '../keyboard';
 import { isArrowKey } from '../selection';
+import { gridExtentPx, gridSquaresToPx, mapGrid, type GridOfMap } from '../coords';
 import { createPaintHistory, PAINT_TILE, type PaintBox, type PaintHistory, type PaintHistoryCounts, type PaintStep, type PaintStepNote, type TileRect } from './paintHistory';
 import { gridCorner, roomBox, roomWalls, scaleWalls, wallsOnMap, wallsToAdd, type WallLine } from './paintRoom';
 import { drawTextureTile, textureSize, tilePattern, type ShadedTexture, type TextureKind } from './paintTextures';
@@ -84,6 +85,12 @@ export type PaintTool = 'select' | 'brush' | 'eraser' | PaintShapeKind | 'room' 
 const TAP_TOOLS: ReadonlySet<PaintTool> = new Set<PaintTool>(['polygon', 'stamp', 'fill', 'text', 'eyedropper']);
 /** The tools whose stamp or brush a mouse or a pen shows where it hovers. */
 const HOVER_TOOLS: ReadonlySet<PaintTool> = new Set<PaintTool>(['stamp', 'brush', 'eraser']);
+
+/** The map's width and height in map pixels. */
+const sizeInPx = (map: GridOfMap): [number, number] => {
+  const { w, h } = gridExtentPx(mapGrid(map));
+  return [w, h];
+};
 
 /** Text's letters: as tall as Draw's labels for the width, in the app's own type. */
 const textFont = (size: number) => `600 ${size}px 'Inter', system-ui, sans-serif`;
@@ -476,7 +483,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
   useEffect(() => {
     mapRef.current = map;
     const s = surfaceRef.current;
-    if (s && map && s.mapId === map.id) s.mapPx = [map.width * map.gridSize, map.height * map.gridSize];
+    if (s && map && s.mapId === map.id) s.mapPx = sizeInPx(map);
   });
   /**
    * Picture pixels to a map pixel, across and down, from the map's size now,
@@ -484,7 +491,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
    */
   const xy = useCallback((s: Surface): [number, number] => {
     const m = mapRef.current;
-    const [width, height] = m && m.id === s.mapId ? [m.width * m.gridSize, m.height * m.gridSize] : s.mapPx;
+    const [width, height] = m && m.id === s.mapId ? sizeInPx(m) : s.mapPx;
     return [s.canvas.width / width, s.canvas.height / height];
   }, []);
   /** Each texture's tile, by texture, colour and size: drawn once and kept, a few dozen at most. */
@@ -493,7 +500,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
   const textureTile = useCallback((s: Surface, kind: TextureKind, colour: string): HTMLCanvasElement | null => {
     const m = mapRef.current;
     if (!m || m.id !== s.mapId) return null;
-    const n = textureSize(m.gridSize * xy(s)[0]);
+    const n = textureSize(gridSquaresToPx(1, m.gridSize) * xy(s)[0]);
     const key = `${kind}|${colour}|${n}`;
     const kept = texturesRef.current.get(key);
     if (kept) return kept;
@@ -919,7 +926,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
       rooms: [],
       roomsSaving: [],
       background,
-      mapPx: [map.width * map.gridSize, map.height * map.gridSize],
+      mapPx: sizeInPx(map),
     };
     made = surface;
     canvasesMade.current += 1;
@@ -1336,7 +1343,8 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
       // server had it when the picture was pointed, its size and its walls:
       // Edit Map on another device may have changed both during the upload,
       // before this page has heard.
-      const onMap: [number, number] = [s.canvas.width / (saved.width * saved.gridSize), s.canvas.height / (saved.height * saved.gridSize)];
+      const [savedWidth, savedHeight] = sizeInPx(saved);
+      const onMap: [number, number] = [s.canvas.width / savedWidth, s.canvas.height / savedHeight];
       const walls = wallsToAdd(wallsOnMap(liveWalls(roomsSaved), ...onMap), saved.wallSegments ?? latest.wallSegments ?? []);
       let notAdded: { missed: number; reasons: string[]; mapFull: boolean } | null = null;
       if (walls.length > 0) {
@@ -1500,7 +1508,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
     let note: PaintStepNote | undefined;
     if (under.room) {
       const m = mapRef.current;
-      const box = m && roomBox(under.shape.from, under.shape.to, m.gridSize, m.width * m.gridSize, m.height * m.gridSize);
+      const box = m && roomBox(under.shape.from, under.shape.to, m.gridSize, ...sizeInPx(m));
       if (box) {
         const pending = pendingRoom(scaleWalls(roomWalls(box), ...xy(s)));
         s.rooms.push(pending.room);
@@ -1563,16 +1571,16 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
     const m = mapRef.current;
     if (!s || !m || m.id !== s.mapId) return;
     const look = settingsRef.current;
-    const [cx, cy] = stampCentre(look.stamp, look.turn, point, m.gridSize, m.width * m.gridSize, m.height * m.gridSize, look.stampSnap, look.stampSize);
+    const [cx, cy] = stampCentre(look.stamp, look.turn, point, m.gridSize, ...sizeInPx(m), look.stampSnap, look.stampSize);
     const [sx, sy] = xy(s);
-    const reach = stampReach(look.stamp, look.stampSize) * m.gridSize;
+    const reach = gridSquaresToPx(stampReach(look.stamp, look.stampSize), m.gridSize);
     const box = { x0: Math.floor((cx - reach) * sx), y0: Math.floor((cy - reach) * sy), x1: Math.ceil((cx + reach) * sx), y1: Math.ceil((cy + reach) * sy) };
     const step = s.history.begin();
     step.cover(box);
     land(step, null, () => drawStamp(s.ctx, {
-      kind: look.stamp, cx: cx * sx, cy: cy * sy, size: m.gridSize * look.stampSize * sx, turn: look.turn, colour: look.colour, second: look.second,
+      kind: look.stamp, cx: cx * sx, cy: cy * sy, size: gridSquaresToPx(look.stampSize, m.gridSize) * sx, turn: look.turn, colour: look.colour, second: look.second,
       // The outline a one-square stamp has, whatever the size.
-      lineWidth: Math.max(1, m.gridSize * sx * 0.06),
+      lineWidth: Math.max(1, gridSquaresToPx(1, m.gridSize) * sx * 0.06),
     }));
   }, [land, xy]);
 
@@ -1706,7 +1714,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
     endSelection();
     selectionRef.current = {
       mapId: s.mapId,
-      box: pastedBox(clip.box, m.gridSize, m.width * m.gridSize, m.height * m.gridSize),
+      box: pastedBox(clip.box, m.gridSize, ...sizeInPx(m)),
       drag: null,
       lifted: { canvas: clip.canvas, from: null, hole: '' },
     };
@@ -1722,7 +1730,8 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
     const m = mapRef.current;
     if (!s || !m || m.id !== s.mapId) return;
     endSelection();
-    selectionRef.current = { mapId: s.mapId, box: { x0: 0, y0: 0, x1: m.width * m.gridSize, y1: m.height * m.gridSize }, drag: null, lifted: null };
+    const [x1, y1] = sizeInPx(m);
+    selectionRef.current = { mapId: s.mapId, box: { x0: 0, y0: 0, x1, y1 }, drag: null, lifted: null };
     setSelectionShown(true);
     setSelectionUnsaved(false);
     setSettings((prev) => ({ ...prev, tool: 'select' }));
@@ -1857,7 +1866,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
       }
       if (look.tool === 'room') {
         // A rectangle outlined in the colour and filled with the second, on the grid's corners.
-        const from = gridCorner(point, map.gridSize, map.width * map.gridSize, map.height * map.gridSize);
+        const from = gridCorner(point, map.gridSize, ...sizeInPx(map));
         shapeRef.current = {
           mapId: s.mapId,
           step: s.history.begin(),
@@ -1881,7 +1890,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
       if (selection?.drag && map) {
         const point: PaintPoint = [at.mapPx.x, at.mapPx.y];
         const drag = selection.drag;
-        if (drag.kind === 'mark') selection.box = selectedBox(drag.from, point, map.width * map.gridSize, map.height * map.gridSize);
+        if (drag.kind === 'mark') selection.box = selectedBox(drag.from, point, ...sizeInPx(map));
         else if (drag.kind === 'move') selection.box = movedBox(drag.start, point[0] - drag.from[0], point[1] - drag.from[1]);
         else selection.box = resizedBox(drag.start, drag.handle, point);
         markDirty('overlay');
@@ -1892,7 +1901,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
         const look = settingsRef.current;
         const point: PaintPoint = [at.mapPx.x, at.mapPx.y];
         let to: PaintPoint = look.snap && map ? snapToGrid(point, map.gridSize) : point;
-        if (under.room && map) to = gridCorner(point, map.gridSize, map.width * map.gridSize, map.height * map.gridSize);
+        if (under.room && map) to = gridCorner(point, map.gridSize, ...sizeInPx(map));
         if (under.shape.kind === 'line' && (look.straight || at.e.shiftKey)) to = stepAngle(under.shape.from, to);
         under.shape = { ...under.shape, to };
         // A curve is drawn straight until it is bent.
@@ -2156,11 +2165,11 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
     const m = mapRef.current;
     if (stampAtPointer && stampAtPointer.mapId === s.mapId && m && settingsRef.current.tool === 'stamp') {
       const look = settingsRef.current;
-      const [cx, cy] = stampCentre(look.stamp, look.turn, stampAtPointer.at, m.gridSize, m.width * m.gridSize, m.height * m.gridSize, look.stampSnap, look.stampSize);
+      const [cx, cy] = stampCentre(look.stamp, look.turn, stampAtPointer.at, m.gridSize, ...sizeInPx(m), look.stampSnap, look.stampSize);
       shown.push({
         kind: 'stamp',
         // In map pixels, as stampAt paints it in the picture's.
-        place: { kind: look.stamp, cx, cy, size: m.gridSize * look.stampSize, turn: look.turn, colour: look.colour, second: look.second, lineWidth: Math.max(1, m.gridSize * 0.06) },
+        place: { kind: look.stamp, cx, cy, size: gridSquaresToPx(look.stampSize, m.gridSize), turn: look.turn, colour: look.colour, second: look.second, lineWidth: Math.max(1, gridSquaresToPx(0.06, m.gridSize)) },
       });
     }
     // The brush where it is: under a stroke's last point while one is painted, a finger's too, else where it hovers.
@@ -2204,7 +2213,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
     /** The picture to draw the map with: the one being painted, while there is one for the map on screen and it is still the map's. */
     source,
     /** Picture pixels to a map pixel across: a text box is shown as tall as it is painted. */
-    scale: surface && map ? surface.canvas.width / (map.width * map.gridSize) : 1,
+    scale: surface && map ? surface.canvas.width / sizeInPx(map)[0] : 1,
     /** Paint is on, or holds paint not saved over the map's picture: the page lets go of its own decoded picture meanwhile. */
     holdsPicture: surface !== null && !stale && (on || unsaved),
     /** Paint not saved is held over a picture changed elsewhere: Paint stays offered, to ask about it. */

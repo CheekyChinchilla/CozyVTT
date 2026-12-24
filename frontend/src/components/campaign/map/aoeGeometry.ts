@@ -27,19 +27,13 @@
  * bottom-left flip is involved.
  */
 
+import { gridSquaresToPx, snapToGridLine, snapToSquareCentre } from './coords';
+
+export { snapToGridLine, snapToSquareCentre };
+
 export interface Pt {
   x: number;
   y: number;
-}
-
-/** Snap a coordinate to the nearest grid line. */
-export function snapToGridLine(value: number, gridSize: number): number {
-  return Math.round(value / gridSize) * gridSize;
-}
-
-/** Snap a coordinate to the nearest square centre. */
-export function snapToSquareCentre(value: number, gridSize: number): number {
-  return (Math.floor(value / gridSize) + 0.5) * gridSize;
 }
 
 /**
@@ -77,7 +71,7 @@ export function cubeRect(
   gridSize: number,
   sideSquares: number
 ): { x: number; y: number; size: number } {
-  const size = sideSquares * gridSize;
+  const size = gridSquaresToPx(sideSquares, gridSize);
   const cx = snapSpanCentre(cursor.x, gridSize, sideSquares);
   const cy = snapSpanCentre(cursor.y, gridSize, sideSquares);
   return { x: cx - size / 2, y: cy - size / 2, size };
@@ -103,7 +97,7 @@ export function cubeRect(
  * snaps to; any point works, but the result is only "on the edge" for a centre.
  */
 export function squareExitPoint(centre: Pt, gridSize: number, angleRad: number): Pt {
-  const h = gridSize / 2;
+  const h = gridSquaresToPx(0.5, gridSize);
   const cos = Math.cos(angleRad);
   const sin = Math.sin(angleRad);
 

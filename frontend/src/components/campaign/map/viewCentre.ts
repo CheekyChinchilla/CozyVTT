@@ -12,6 +12,7 @@
 // ============================================
 
 import type { CreateTokenRequest } from '@/types';
+import { keptOnMap, mapCells } from './coords';
 
 type Square = { x: number; y: number };
 
@@ -37,10 +38,9 @@ export function forgetViewCentre(mapId: string): void {
  */
 export function autoPlacement(map: { id: string; width: number; height: number }): Pick<CreateTokenRequest, 'position' | 'autoPlace'> {
   const seen = centres.get(map.id);
-  const clamp = (value: number, size: number) => Math.max(0, Math.min(value, size - 1));
   return {
     position: seen
-      ? { x: clamp(seen.x, map.width), y: clamp(seen.y, map.height) }
+      ? keptOnMap(mapCells(map), seen)
       : { x: Math.floor(map.width / 2), y: Math.floor(map.height / 2) },
     autoPlace: true,
   };

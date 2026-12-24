@@ -13,14 +13,11 @@
 
 import type { WallSegment } from '@/types/walls';
 
+export { gridSquaresToPx } from './coords';
+
 export interface Point {
   x: number;
   y: number;
-}
-
-/** How far (px, ft) one grid square is, turned into pixels. */
-export function gridSquaresToPx(squares: number, gridSize: number): number {
-  return squares * gridSize;
 }
 
 /** Shortest distance from a point to a segment, not to its infinite line. */

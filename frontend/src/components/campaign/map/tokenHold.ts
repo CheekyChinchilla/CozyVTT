@@ -21,6 +21,7 @@
 
 import type { CampaignMap, Position, Token, TokenMoveEvent } from '@/types';
 import { gridMeasure, type GridMeasure } from '@/utils/geometry';
+import { carriedPosition, mapCells } from './coords';
 
 /** The move that puts a held token back where it was picked up. */
 export function releaseHeldToken(token: Pick<Token, 'id' | 'position'>, mapId: string): TokenMoveEvent {
@@ -42,10 +43,7 @@ export interface Carrier {
  * whole on the map.
  */
 export function carriedSquare(carrier: Carrier, size: Token['size'], map: { width: number; height: number }): Position {
-  return {
-    x: Math.floor(Math.max(0, Math.min(carrier.square.x - carrier.offset.x, map.width - size.width))),
-    y: Math.floor(Math.max(0, Math.min(carrier.square.y - carrier.offset.y, map.height - size.height))),
-  };
+  return carriedPosition(mapCells(map), carrier.square, carrier.offset, size);
 }
 
 /**

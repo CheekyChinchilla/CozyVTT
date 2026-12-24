@@ -7,7 +7,7 @@
 import type { Token } from '@/types';
 import { TokenLayer } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
-import { gridYToFogRow, gridXToFogCol, fogCellIndex } from './coords';
+import { tokenFogCell } from './coords';
 
 /** Whether a grid cell falls inside a token's footprint. */
 export function tokenCoversCell(token: Token, gridX: number, gridY: number): boolean {
@@ -90,12 +90,8 @@ export function isTokenVisibleTo(token: Token, view: TokenVisibility): boolean {
   }
 
   if (view.revealedCells && !view.isOwnToken(token)) {
-    // Token grid Y is bottom-left origin; fog rows are top-left. See coords.ts.
-    const fogRow = gridYToFogRow(token.position.y, token.size.height, view.mapHeight);
-    const fogCol = gridXToFogCol(token.position.x, token.size.width);
-    if (!view.revealedCells.has(fogCellIndex(fogCol, fogRow, { fogCols: view.mapWidth }))) {
-      return false;
-    }
+    const cell = tokenFogCell({ cols: view.mapWidth, rows: view.mapHeight }, token.position, token.size);
+    if (!view.revealedCells.has(cell)) return false;
   }
 
   return true;
