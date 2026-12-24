@@ -133,6 +133,31 @@ describe('a campaign exported and imported again', () => {
     expect(storedLights.map(({ id: _id, ...l }) => l)).toEqual(lights.map(({ id: _id, ...l }) => l));
   }, 60_000);
 
+  it('keeps how each map is laid out, its unit and its scale', async () => {
+    const source = await createTestCampaign(userId, { name: 'Layouts' });
+    await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
+    const fields = [
+      { gridType: 'square', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 10 },
+      { gridType: 'none', distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 },
+      { gridType: 'square', distanceUnit: 'km', distancePerCell: 1000, feetPerSquare: 100 },
+      { gridType: 'none', distanceUnit: 'mi', distancePerCell: 0.1, feetPerSquare: 1 },
+    ];
+    for (const [i, layout] of fields.entries()) {
+      await prisma.map.create({
+        data: { campaignId: source.id, name: `Layout ${i}`, imageUrl: '', baseLayerUrl: '', width: 8, height: 6, gridSize: 50, tokens: [], annotations: [], ...layout },
+      });
+    }
+
+    const file = path.join(SCRATCH, 'layouts.cozyvtt');
+    const prepared = await prepareCampaignExport(source.id, { userId, isAdmin: false });
+    await prepared.writeTo(fs.createWriteStream(file));
+    const result = await importCampaign(file, userId);
+
+    expect(result).toMatchObject({ mapCount: 4, warnings: [], skipped: [] });
+    const byName = (await importedMaps(result.campaignId)).sort((a, b) => a.name.localeCompare(b.name));
+    expect(byName.map(({ gridType, distanceUnit, distancePerCell, feetPerSquare }) => ({ gridType, distanceUnit, distancePerCell, feetPerSquare }))).toEqual(fields);
+  }, 60_000);
+
   it('brings back every picture, creature and token template, each picture byte for byte', async () => {
     const source = await createTestCampaign(userId, { name: 'Every file' });
     await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
@@ -271,6 +296,46 @@ describe('a token over the limits the token routes apply', () => {
     expect(result.skipped).toEqual([
       { kind: 'token', name: '"Ghost" on "Cellar"', reason: expect.stringContaining('position') },
     ]);
+  });
+});
+
+describe('a map\'s grid type, unit and scale', () => {
+  const layoutOf = async (fields: Record<string, unknown>) => {
+    const result = await importCampaign(await archive([map({ feetPerSquare: 10, ...fields })]), userId);
+    expect(result).toMatchObject({ mapCount: 1, skipped: [] });
+    const [{ gridType, distanceUnit, distancePerCell, feetPerSquare }] = await importedMaps(result.campaignId);
+    return { stored: { gridType, distanceUnit, distancePerCell, feetPerSquare }, warnings: result.warnings };
+  };
+  const plain = { gridType: 'square', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 10 };
+
+  it('are square, feet and the whole number where the archive has none', async () => {
+    expect(await layoutOf({})).toEqual({ stored: plain, warnings: [] });
+    expect(await layoutOf({ distancePerCell: null })).toEqual({ stored: plain, warnings: [] });
+  });
+
+  it.each(['hexes', 7, null, ['none'], { type: 'none' }])('a grid type of %p comes in as square, and the import says so', async (gridType) => {
+    expect(await layoutOf({ gridType })).toEqual({
+      stored: plain,
+      warnings: ['Map "Cellar": came in with a square grid, as its grid type is not one CozyVTT has here.'],
+    });
+  });
+
+  it.each(['leagues', 7, null, '<b>m</b>'])('a unit of %p comes in as feet, and the import says so', async (distanceUnit) => {
+    expect(await layoutOf({ distanceUnit })).toEqual({
+      stored: plain,
+      warnings: ['Map "Cellar": came in measured in feet, as its unit of distance is not one CozyVTT has here.'],
+    });
+  });
+
+  it.each([0, -1, 0.05, 1000.5, 1e300, '1.5', true, [1.5]])('a scale of %p comes in as the whole number beside it, and the import says so', async (distancePerCell) => {
+    expect(await layoutOf({ distancePerCell })).toEqual({
+      stored: plain,
+      warnings: ['Map "Cellar": came in at the whole number of its scale, as its decimal scale is not from 0.1 to 1000.'],
+    });
+  });
+
+  it('keep the two scale fields in step, whatever the archive has beside a decimal one', async () => {
+    expect((await layoutOf({ distancePerCell: 2.499, feetPerSquare: 90 })).stored).toEqual({ ...plain, distancePerCell: 2.5, feetPerSquare: 3 });
   });
 });
 

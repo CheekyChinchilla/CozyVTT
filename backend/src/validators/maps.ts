@@ -11,6 +11,7 @@
  */
 
 import { z } from 'zod';
+import { DISTANCE_UNITS, GRID_TYPES } from '../utils/rules/mapGrid';
 import { MAP_LIMITS, MAX_COORDINATE, MAX_FOG_CELLS } from './mapLimits';
 
 export { MAP_LIMITS, MAX_COORDINATE, MAX_FOG_CELLS };
@@ -41,6 +42,32 @@ export const FeetPerSquareSchema = z
   .int(FEET_MESSAGE)
   .min(MAP_LIMITS.minFeetPerSquare, FEET_MESSAGE)
   .max(MAP_LIMITS.maxFeetPerSquare, FEET_MESSAGE);
+
+/** How a map is laid out: one of GRID_TYPES (utils/rules/mapGrid.ts). */
+export const GridTypeSchema = z.enum(GRID_TYPES, 'Grid type must be square or none');
+
+/** The unit a map's distances are shown in: one of DISTANCE_UNITS. */
+export const DistanceUnitSchema = z.enum(DISTANCE_UNITS, 'Distance unit must be ft, m, mi or km');
+
+const DISTANCE_MESSAGE = `Distance per cell must be a number from ${MAP_LIMITS.minDistancePerCell} to ${MAP_LIMITS.maxDistancePerCell}`;
+/**
+ * How far one cell is, in the map's unit. A value inside the limits is kept
+ * to two decimal places; the limits are asked first, so rounding never brings
+ * a value from outside them in.
+ */
+export const DistancePerCellSchema = z
+  .number(DISTANCE_MESSAGE)
+  .min(MAP_LIMITS.minDistancePerCell, DISTANCE_MESSAGE)
+  .max(MAP_LIMITS.maxDistancePerCell, DISTANCE_MESSAGE)
+  .transform((distance) => Math.round(distance * 100) / 100);
+
+/**
+ * The whole number stored beside a decimal scale, for programs that know only
+ * `feetPerSquare`: the nearest one to it that field may hold.
+ */
+export function feetBesideDistance(distancePerCell: number): number {
+  return Math.min(MAP_LIMITS.maxFeetPerSquare, Math.max(MAP_LIMITS.minFeetPerSquare, Math.round(distancePerCell)));
+}
 
 /** The colour a map drawn in CozyVTT was made in, as #rrggbb. */
 export const DrawnBackgroundSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);

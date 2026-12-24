@@ -1080,6 +1080,16 @@ Create a new map (GM only).
 
 `width` and `height` are in grid squares, each a whole number from 1 to 500; anything else answers `400`. `name` may be at most 200 characters once trimmed, or the request answers `400`. `gridSize` (pixels per square, 10 to 500) and `feetPerSquare` (1 to 100) are optional, and a value outside those ranges is replaced with the default (50 and 5). `PUT /api/campaigns/:id/maps/:mapId` applies the same limits but answers `400` instead of using a default; a name or size equal to the one already stored is accepted as it is.
 
+Three more fields say how the map is laid out and measured. Each may be left out, and a value outside its list or limits answers `400` on both routes.
+
+| Field | Values | Left out on create | A refused value's `message` |
+|---|---|---|---|
+| `gridType` | `square` (a grid of squares) or `none` (no grid) | `square` | `Grid type must be square or none` |
+| `distanceUnit` | `ft`, `m`, `mi` or `km`: the unit the map's distances are shown in, a label only | `ft` | `Distance unit must be ft, m, mi or km` |
+| `distancePerCell` | How far one cell is in that unit: a number from 0.1 to 1,000, rounded to two decimal places, or `null` | `null` | `Distance per cell must be a number from 0.1 to 1000` |
+
+`distancePerCell` and `feetPerSquare` are one scale in two fields. Where `distancePerCell` is a number it is the map's scale, and `feetPerSquare` holds the nearest whole number to it from 1 to 100, for programs written before 1.10.0. A request that sends `feetPerSquare` alone sets the scale to it and clears `distancePerCell`; one that sends both sets the scale to `distancePerCell`, and the `feetPerSquare` sent is ignored. `distancePerCell: null` on an update clears it and leaves `feetPerSquare` as it is.
+
 `imageUrl` and the optional `spiritLayerUrl` may not name an asset of another kind: one that is not a map picture (type `MAP`), whatever folder an address gives, answers `400` with `The map image must be a map picture from the asset library.` or `The spirit layer image must be a map picture from the asset library.` An address naming no existing asset is stored as sent. An asset the caller may not read answers `403` first. `PUT /api/campaigns/:id/maps/:mapId` checks a new picture or spirit layer the same way, and accepts the address already stored, sent back unchanged. A map picture's address may carry a version, `/api/assets/maps/:id?v=<digits>` (up to 16 digits), as a drawn map's picture does after **Save** in Mapmaker; it is stored as sent and names the same asset. Any other query answers `403`.
 
 ---

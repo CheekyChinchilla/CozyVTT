@@ -1,11 +1,12 @@
 /**
- * Archives exported by CozyVTT 1.4.0 and 1.5.0 still import whole.
+ * Archives exported by CozyVTT 1.4.0, 1.5.0 and 1.9.0 still import whole.
  *
  * Each archive here is built the way that version's exporter wrote one,
  * from what that version stored: 1.4.0 kept token notes and names of any
  * length and had no fog, lighting or exploration flags on a map; both
  * recorded a picture's format as the browser declared it, and 1.5.0's
- * "Include audio assets" wrote no sound while saying it had.
+ * "Include audio assets" wrote no sound while saying it had. A map from
+ * 1.9.0 or before has no grid type, unit or decimal scale.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -37,15 +38,17 @@ const statBlock = {
   challengeRating: '1/4',
 };
 
+type Version = '1.4.0' | '1.5.0' | '1.9.0';
+
 /** A token as the token routes of the version stored it, and its exporter wrote it. */
-function storedToken(version: '1.4.0' | '1.5.0', fields: Record<string, unknown>) {
+function storedToken(version: Version, fields: Record<string, unknown>) {
   const token: Record<string, unknown> = {
     id: randomUUID(), name: 'Goblin', imageUrl: GOBLIN_PICTURE, position: { x: 3, y: 4 }, size: { width: 1, height: 1 },
     layer: 'token', visible: true, rotation: 0, conditions: ['Prone'], metadata: {}, type: 'npc', disposition: 'hostile',
     hp: { current: 7, max: 7, temp: 0 }, showHpBar: true, notes: '', initiative: null, displayMode: 'pog', statBlock,
     creatureTemplateId: null,
   };
-  if (version === '1.5.0') Object.assign(token, { sightRadius: 12, obscured: false });
+  if (version !== '1.4.0') Object.assign(token, { sightRadius: 12, obscured: false });
   return { ...token, ...fields };
 }
 
@@ -56,7 +59,7 @@ const walls = [
 const lights = [{ x: 350, y: 350, id: randomUUID(), color: '#88aaff', enabled: true, dimRadius: 6, brightRadius: 3 }];
 const fogData = { fogCols: 24, fogRows: 24, cellPx: 70, revealed: Array.from({ length: 576 }, (_, i) => i < 48) };
 
-async function archive(version: '1.4.0' | '1.5.0', map: Record<string, unknown>, vibeSettings: unknown): Promise<string> {
+async function archive(version: Version, map: Record<string, unknown>, vibeSettings: unknown): Promise<string> {
   const file = path.join(SCRATCH, `${version}-${randomUUID()}.cozyvtt`);
   const manifestEntry = (id: string, originalName: string, type: string) => [
     id, { originalName, mimeType: 'text/plain', type, fileSize: PNG.length },
@@ -67,7 +70,7 @@ async function archive(version: '1.4.0' | '1.5.0', map: Record<string, unknown>,
       data: JSON.stringify({
         formatVersion: 1, exportedAt: '2026-09-14T12:00:00.000Z', exportedFrom: `CozyVTT v${version}`, campaignName: 'The Sunken Crown',
         gameSystem: 'FIFTH_EDITION', mapCount: 1, tokenCount: (map.tokens as unknown[]).length, creatureCount: 1, tokenTemplateCount: 1,
-        assetCount: 2, includesAudio: version === '1.5.0', totalSizeBytes: PNG.length * 2,
+        assetCount: 2, includesAudio: version !== '1.4.0', totalSizeBytes: PNG.length * 2,
       }, null, 2),
     },
     {
@@ -106,6 +109,9 @@ const baseMap = {
   name: 'Drowned Chapel', imageAssetRef: MAP_PICTURE, spiritLayerAssetRef: null, width: 24, height: 24, gridSize: 70,
   feetPerSquare: 5, diagonalRule: 'flat', annotations: [], wallSegments: walls, fogData, lightingEnabled: true, lights,
 };
+
+/** How every map from before 1.10.0 is laid out and measured, whatever its scale. */
+const LAID_OUT = { gridType: 'square', distanceUnit: 'ft', distancePerCell: null };
 
 let userId: string;
 
@@ -152,7 +158,7 @@ describe('an archive exported by 1.4.0', () => {
     const campaign = await imported(result.campaignId);
     expect(campaign.assets.map((a) => [a.originalName, a.mimeType]).sort()).toEqual([['goblin.png', 'image/png'], ['vault.png', 'image/png']]);
     const [map] = campaign.maps;
-    expect(map).toMatchObject({ lightingEnabled: true, fogEnabled: true, globalIllumination: true, explorationEnabled: true });
+    expect(map).toMatchObject({ lightingEnabled: true, fogEnabled: true, globalIllumination: true, explorationEnabled: true, ...LAID_OUT });
     expectWholeMap(map, campaign.assets.find((a) => a.originalName === 'vault.png')!.id);
     const stored = map.tokens as Array<Record<string, unknown>>;
     expect(stored.map((t) => [t.name, t.layer, t.position, t.obscured])).toEqual([
@@ -189,7 +195,7 @@ describe('an archive exported by 1.5.0', () => {
     ]);
     const campaign = await imported(result.campaignId);
     const [stored] = campaign.maps;
-    expect(stored).toMatchObject({ lightingEnabled: true, fogEnabled: true, globalIllumination: false, explorationEnabled: false });
+    expect(stored).toMatchObject({ lightingEnabled: true, fogEnabled: true, globalIllumination: false, explorationEnabled: false, ...LAID_OUT });
     expectWholeMap(stored, campaign.assets.find((a) => a.originalName === 'vault.png')!.id);
     expect((stored.tokens as Array<Record<string, unknown>>).map((t) => [t.name, t.obscured, t.visible, t.sightRadius])).toEqual([
       ['Goblin', true, true, 12],
@@ -197,5 +203,29 @@ describe('an archive exported by 1.5.0', () => {
     ]);
     // Every campaign let players draw before the setting existed.
     expect(campaign).toMatchObject({ spiritLayerEnabled: true, spiritLayerStyle: 'wispy', gameSystem: 'FIFTH_EDITION', playersMayDraw: true });
+  });
+});
+
+describe('an archive exported by 1.9.0', () => {
+  it('imports whole, each map square and in feet at the scale it had', async () => {
+    const tokens = [storedToken('1.9.0', {}), storedToken('1.9.0', { name: 'Ogre', position: { x: 22, y: 0 }, size: { width: 2, height: 2 } })];
+    const map = {
+      ...baseMap, feetPerSquare: 10, diagonalRule: 'alternating', drawnBackground: '#2b3a4c', drawings: [], tokens,
+      fogEnabled: true, globalIllumination: false, explorationEnabled: true,
+    };
+
+    const result = await importCampaign(await archive('1.9.0', map, { enabled: false, periods: [] }), userId);
+
+    expect(result).toMatchObject({ mapCount: 1, tokenCount: 2, creatureCount: 1, tokenTemplateCount: 1, warnings: [], skipped: [] });
+    const campaign = await imported(result.campaignId);
+    const [stored] = campaign.maps;
+    expect(stored).toMatchObject({
+      feetPerSquare: 10, diagonalRule: 'alternating', drawnBackground: '#2b3a4c', fogEnabled: true, globalIllumination: false, explorationEnabled: true, ...LAID_OUT,
+    });
+    expectWholeMap(stored, campaign.assets.find((a) => a.originalName === 'vault.png')!.id);
+    expect((stored.tokens as Array<Record<string, unknown>>).map((t) => [t.name, t.position])).toEqual([
+      ['Goblin', { x: 3, y: 4 }],
+      ['Ogre', { x: 22, y: 0 }],
+    ]);
   });
 });

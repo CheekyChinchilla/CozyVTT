@@ -11,7 +11,7 @@ import { ImportVibeSettingsSchema } from './campaigns';
 import { SPIRIT_STYLE_PATTERN } from '../utils/styleAllowlists';
 import { NpcStatBlockSchema } from './statBlock';
 import { TokenHpSchema, TokenSightRadiusSchema, TokenSizeSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES } from './tokens';
-import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, DrawnBackgroundSchema, MAP_LIMITS, MAX_FOG_CELLS } from './maps';
+import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, DrawnBackgroundSchema, MAP_LIMITS, MAX_FOG_CELLS } from './maps';
 import { TOKEN_LIMITS } from './tokenLimits';
 import { CAMPAIGN_LIMITS } from './campaignLimits';
 import { ASSET_LIMITS } from './assetLimits';
@@ -219,6 +219,12 @@ export const ImportMapSchema = z.object({
   height: MapSideSchema('Map height'),
   gridSize: GridSizeSchema,
   feetPerSquare: FeetPerSquareSchema,
+  // Absent in archives from before 1.10.0, whose maps are square and in feet.
+  // One the map routes would refuse falls back to that too, and the import
+  // says so (services/campaignImportContent.ts).
+  gridType: GridTypeSchema.optional().catch(undefined),
+  distanceUnit: DistanceUnitSchema.optional().catch(undefined),
+  distancePerCell: DistancePerCellSchema.nullable().optional().catch(undefined),
   diagonalRule: z.enum(['flat', 'alternating']).optional().catch(undefined),
   // Absent in archives from before 1.6.0, and from a map made from a picture.
   drawnBackground: DrawnBackgroundSchema.nullable().optional().catch(null),

@@ -628,6 +628,7 @@ erDiagram
         int width
         int height
         int gridSize
+        string gridType
         json tokens
         json wallSegments
         json lights

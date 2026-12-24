@@ -34,7 +34,7 @@ import {
   TokenTemplateImportSchema,
   type ImportToken,
 } from '../validators/campaignImport';
-import { MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, wallWithinMap, lightWithinMap } from '../validators/maps';
+import { MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, feetBesideDistance, wallWithinMap, lightWithinMap } from '../validators/maps';
 import { WallSegmentSchema, LightSourceSchema, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES } from '../validators/walls';
 import { NewDrawingSchema, drawingOutsideMap, markupLimitReached, archiveShare, DRAWING_LIMITS, MARKUP_SHARES, type MarkupShare } from '../validators/drawings';
 import { clampTokenPosition } from '../utils/mapTokens';
@@ -408,6 +408,17 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
   }
   const say = (what: string) => report.warn(`Map "${label(name, fallbackName)}": ${what}`);
 
+  // A grid type, unit or decimal scale the map routes would refuse was left
+  // out by the schema; the map keeps what one without the field has.
+  const unread = (field: 'gridType' | 'distanceUnit' | 'distancePerCell') =>
+    map[field] === undefined && (raw as Record<string, unknown>)[field] !== undefined;
+  if (unread('gridType')) say('came in with a square grid, as its grid type is not one CozyVTT has here.');
+  if (unread('distanceUnit')) say('came in measured in feet, as its unit of distance is not one CozyVTT has here.');
+  if (unread('distancePerCell')) {
+    say(`came in at the whole number of its scale, as its decimal scale is not from ${MAP_LIMITS.minDistancePerCell} to ${MAP_LIMITS.maxDistancePerCell}.`);
+  }
+  const distancePerCell = map.distancePerCell ?? null;
+
   const tokens = ctx.importTokens ? prepareTokens(map.tokens, map, name, ctx) : [];
   const wallSegments = prepareWalls(map.wallSegments, map, say);
   const lights = prepareLights(map.lights, map, say);
@@ -448,7 +459,10 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
       width: map.width,
       height: map.height,
       gridSize: map.gridSize,
-      feetPerSquare: map.feetPerSquare,
+      gridType: map.gridType ?? 'square',
+      distanceUnit: map.distanceUnit ?? 'ft',
+      distancePerCell,
+      feetPerSquare: distancePerCell === null ? map.feetPerSquare : feetBesideDistance(distancePerCell),
       diagonalRule: map.diagonalRule ?? 'flat',
       drawnBackground: map.drawnBackground ?? null,
       tokens: tokens as unknown as Prisma.InputJsonValue,

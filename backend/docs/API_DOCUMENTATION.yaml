@@ -2882,6 +2882,9 @@ paths:
                                 width: { type: integer }
                                 height: { type: integer }
                                 gridSize: { type: integer }
+                                gridType: { type: string, enum: [square, none] }
+                                distanceUnit: { type: string, enum: [ft, m, mi, km] }
+                                distancePerCell: { type: number, nullable: true }
                                 feetPerSquare: { type: integer }
                                 diagonalRule: { type: string, enum: [flat, alternating] }
                                 drawnBackground: { type: string, nullable: true }
@@ -8598,8 +8601,8 @@ paths:
       responses:
         '200':
           description: >-
-            List of maps. Each item is a summary of 16 fields, and for the GM
-            a 17th, `spiritLayerUrl`; not the full Map object: no tokens,
+            List of maps. Each item is a summary of 20 fields, and for the GM
+            a 21st, `spiritLayerUrl`; not the full Map object: no tokens,
             annotations, walls, lights or fog.
           content:
             application/json:
@@ -8619,6 +8622,9 @@ paths:
                         width: { type: integer }
                         height: { type: integer }
                         gridSize: { type: integer }
+                        gridType: { type: string, enum: [square, none] }
+                        distanceUnit: { type: string, enum: [ft, m, mi, km] }
+                        distancePerCell: { type: number, nullable: true }
                         feetPerSquare: { type: integer }
                         diagonalRule: { type: string, enum: [flat, alternating] }
                         drawnBackground: { type: string, nullable: true }
@@ -8671,11 +8677,19 @@ paths:
         `gridSize`, `feetPerSquare`, `diagonalRule` and `drawnBackground` are
         never rejected: a missing or out-of-range value is replaced with its
         default (50, 5, `flat`, null). `gridSize` is in range as a whole number from 10 to 500,
-        `feetPerSquare` as a whole number from 1 to 100. Only `name`,
-        `imageUrl`, `spiritLayerUrl`, `width` and `height` can make this route answer 400;
+        `feetPerSquare` as a whole number from 1 to 100. Any other field sent
+        with a value it cannot hold makes this route answer 400:
         `width` and `height` must be whole numbers from 1 to 500, and `name`
         at most 200 characters once trimmed (`A map name can be at most 200
         characters.`).
+
+
+        `gridType`, `distanceUnit` and `distancePerCell` may be left out, and
+        a value outside their list or limits is refused as on an update:
+        `Grid type must be square or none`, `Distance unit must be ft, m, mi
+        or km`, `Distance per cell must be a number from 0.1 to 1000`. A
+        `distancePerCell` that is sent is the map's scale; `feetPerSquare` is
+        then written from it and the one sent is ignored.
       operationId: createMap
       security:
         - cookieAuth: []
@@ -8717,10 +8731,26 @@ paths:
                   type: integer
                   default: 50
                   description: Pixels per grid square. Falls back to 50 when omitted or not a whole number from 10 to 500.
+                gridType:
+                  type: string
+                  enum: [square, none]
+                  default: square
+                  description: How the map is laid out. Any other value answers 400.
+                distanceUnit:
+                  type: string
+                  enum: [ft, m, mi, km]
+                  default: ft
+                  description: The unit the map's distances are shown in. Any other value answers 400.
+                distancePerCell:
+                  type: number
+                  nullable: true
+                  minimum: 0.1
+                  maximum: 1000
+                  description: The map's scale, how far one cell is in the map's unit, kept to two decimal places (more are rounded). Null or omitted, the scale is `feetPerSquare`. Any other value answers 400.
                 feetPerSquare:
                   type: integer
                   default: 5
-                  description: Falls back to 5 when omitted or not an integer from 1 to 100.
+                  description: The map's scale as a whole number, where `distancePerCell` is not sent. Falls back to 5 when omitted or not an integer from 1 to 100.
                 diagonalRule:
                   type: string
                   enum: [flat, alternating]
@@ -8825,6 +8855,25 @@ paths:
         blank, and may be at most 200 characters, unless it is the name
         already stored, sent back unchanged.
 
+        `gridType` must be on its list (`Grid type must be square or none`),
+        and so must `distanceUnit` (`Distance unit must be ft, m, mi or km`).
+        Changing `distanceUnit` changes no number: a map at 5 that becomes
+        `m` is 5 m to a cell until its scale is changed too.
+
+        `distancePerCell` and `feetPerSquare` are one scale in two fields.
+        `distancePerCell` is a number from 0.1 to 1,000 (`Distance per cell
+        must be a number from 0.1 to 1000`), rounded to two decimal places,
+        or null:
+
+        | The request sends | Stored |
+        |---|---|
+        | `distancePerCell: 1.5` | `distancePerCell` 1.5, `feetPerSquare` 2 |
+        | `distancePerCell: 0.4` | `distancePerCell` 0.4, `feetPerSquare` 1, its smallest |
+        | `feetPerSquare: 10` alone | `feetPerSquare` 10, `distancePerCell` null |
+        | both, `distancePerCell` a number | `distancePerCell` is the scale; `feetPerSquare` is written from it and the one sent is ignored |
+        | `distancePerCell: null` | `distancePerCell` null, `feetPerSquare` as it was, or as sent beside it |
+        | neither | nothing changes |
+
         Turning `fogEnabled` or `explorationEnabled` on from off answers 400,
         and changes nothing, when the map would have more than 250,000 grid
         squares (500 by 500): fog and explored areas are stored one cell per
@@ -8837,8 +8886,8 @@ paths:
         `lightingEnabled` or `globalIllumination` actually changes, since
         those two decide which tokens a player is sent, or anything the map is
         drawn from (`name`, `imageUrl`, `baseLayerUrl`, `width`, `height`,
-        `gridSize`, `feetPerSquare`, `diagonalRule`, `spiritLayerUrl`), and
-        the map is the one the campaign is showing, every member is also sent
+        `gridSize`, `gridType`, `distanceUnit`, `distancePerCell`,
+        `feetPerSquare`, `diagonalRule`, `spiritLayerUrl`), and the map is the one the campaign is showing, every member is also sent
         the map as they can now see it (`map.changed`); editing another map in
         the library sends no `map.changed`.
 
@@ -8923,10 +8972,23 @@ paths:
                   type: integer
                   minimum: 10
                   maximum: 500
+                gridType:
+                  type: string
+                  enum: [square, none]
+                distanceUnit:
+                  type: string
+                  enum: [ft, m, mi, km]
+                distancePerCell:
+                  type: number
+                  nullable: true
+                  minimum: 0.1
+                  maximum: 1000
+                  description: The map's scale, kept to two decimal places. Null clears it, and the scale is `feetPerSquare` again.
                 feetPerSquare:
                   type: integer
                   minimum: 1
                   maximum: 100
+                  description: Sent without `distancePerCell`, it is the map's scale and clears the decimal one. Ignored beside a `distancePerCell` that is a number.
                 diagonalRule:
                   type: string
                   enum: [flat, alternating]
@@ -16754,11 +16816,27 @@ components:
         gridSize:
           type: integer
           default: 50
-          description: Pixels per grid square, 10 to 500. A map stored before that limit may be outside it.
+          description: "Pixels per grid square, 10 to 500. A map stored before that limit may be outside it. On a map with no grid it is the size of one cell of the map's scale in pixels: sight, light and fog are still counted in cells of this size."
+        gridType:
+          type: string
+          enum: [square, none]
+          default: square
+          description: "How the map is laid out. `square`: a grid of squares. `none`: no grid."
+        distanceUnit:
+          type: string
+          enum: [ft, m, mi, km]
+          default: ft
+          description: "The unit the map's distances are shown in: `ft`, `m`, `mi` or `km`. A label only: the server stores it and works nothing out from it."
+        distancePerCell:
+          type: number
+          nullable: true
+          minimum: 0.1
+          maximum: 1000
+          description: How far one cell is, in the map's unit, from 0.1 to 1,000 and kept to two decimal places. Null on a map whose scale is `feetPerSquare`. Where it is set it is the map's scale. Use this field from 1.10.0.
         feetPerSquare:
           type: integer
           default: 5
-          description: 1 to 100.
+          description: The map's scale as a whole number from 1 to 100, kept for programs written before 1.10.0. Where `distancePerCell` is set, this holds the nearest whole number to it inside 1 to 100. Despite its name it is in the map's unit.
         diagonalRule:
           type: string
           enum: [flat, alternating]

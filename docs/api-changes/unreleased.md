@@ -1,0 +1,12 @@
+# API changes in the next release
+
+What a program driving CozyVTT may notice in the next release. The HTTP routes and live-table events are not a versioned public API, but programs do drive them, with a signed-in account or a personal API key. These are the changes such a program may notice; the changelog's entries explain each one for everyone else.
+
+- *Maps.* A map carries three new fields, sent wherever a map is sent (the map routes, `GET /api/campaigns/:campaignId`, `map.changed`) to every member who may read it: `gridType` (`square` or `none`), `distanceUnit` (`ft`, `m`, `mi` or `km`) and `distancePerCell` (a number from 0.1 to 1,000, or null). Every map that exists has `square`, `ft` and null.
+- *Maps.* `POST /api/campaigns/:campaignId/maps` and `PUT /api/campaigns/:campaignId/maps/:id` take the three fields. A server before this release accepted a request with a `gridType`, a `distanceUnit` or a `distancePerCell` and ignored the field. Any other value now answers 400 on both routes, with one of:
+  - "Grid type must be square or none"
+  - "Distance unit must be ft, m, mi or km"
+  - "Distance per cell must be a number from 0.1 to 1000". One with more than two decimal places is rounded to two.
+- *Maps.* `feetPerSquare` is the map's scale as a whole number, in the map's unit, beside a decimal one. Where `distancePerCell` is a number it is the map's scale, and `feetPerSquare` holds the nearest whole number to it from 1 to 100. `feetPerSquare` sent alone is checked and stored as before ("Feet per square must be a whole number from 1 to 100"), and clears `distancePerCell`. With both sent, `distancePerCell` is the scale and the `feetPerSquare` sent is ignored. `distancePerCell: null` leaves `feetPerSquare` as it is. A program that knows only `feetPerSquare` goes on working, and reads the nearest whole number on a map with a decimal scale.
+- *Maps.* A change of `gridType`, `distanceUnit` or `distancePerCell` on the map the table is on sends every member the map again (`map.changed`), as a change of `feetPerSquare` does.
+- *Campaign archives.* A map in an archive carries `gridType`, `distanceUnit` and `distancePerCell`. The archive's format number is still 1: an archive from an earlier release imports with square maps in feet, and an earlier release leaves the three out of an archive made by this one. One of the three with a value the routes refuse is left out on import, and the import's `warnings` say so.

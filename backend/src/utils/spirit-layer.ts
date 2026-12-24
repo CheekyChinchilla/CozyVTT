@@ -757,8 +757,9 @@ export function lightRemovalSentTo(
  * Sent to everyone, as stored: what every member needs to draw the map.
  */
 export const MAP_FIELDS_SENT_TO_EVERYONE = [
-  'id', 'campaignId', 'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize', 'feetPerSquare', 'diagonalRule',
-  'drawnBackground', 'lightingEnabled', 'fogEnabled', 'globalIllumination', 'explorationEnabled', 'createdAt', 'updatedAt',
+  'id', 'campaignId', 'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize',
+  'gridType', 'distanceUnit', 'distancePerCell', 'feetPerSquare', 'diagonalRule', 'drawnBackground',
+  'lightingEnabled', 'fogEnabled', 'globalIllumination', 'explorationEnabled', 'createdAt', 'updatedAt',
 ] as const satisfies readonly (keyof MapRow)[];
 
 /** Decided for each recipient by filterMapData; MapFieldsDecided says what each may be. */
@@ -773,10 +774,7 @@ export const MAP_FIELDS_DECIDED_PER_RECIPIENT = [
  * `POST /maps`, `POST /maps/import-uvtt`, `PUT /maps/:id` and
  * `POST /maps/:id/tokens`.
  */
-export const MAP_FIELDS_NEVER_SENT = [
-  // Stored only: no route takes them yet, so each holds its default.
-  'gridType', 'distanceUnit', 'distancePerCell',
-] as const satisfies readonly (keyof MapRow)[];
+export const MAP_FIELDS_NEVER_SENT = [] as const satisfies readonly (keyof MapRow)[];
 
 type MapFieldSentToEveryone = (typeof MAP_FIELDS_SENT_TO_EVERYONE)[number];
 type MapFieldDecidedPerRecipient = (typeof MAP_FIELDS_DECIDED_PER_RECIPIENT)[number];

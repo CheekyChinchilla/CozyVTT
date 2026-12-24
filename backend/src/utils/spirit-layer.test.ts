@@ -6,7 +6,7 @@
  * raycasting visibility polygon (or tokens controlled by the player themselves).
  */
 
-import { filterTokensByLighting, filterMapData, filterTokensByRole, MAP_FIELDS_NEVER_SENT } from './spirit-layer';
+import { filterTokensByLighting, filterMapData, filterTokensByRole } from './spirit-layer';
 import type { WallSegment } from '../types/walls';
 import type { Map as MapRow } from '@prisma/client';
 
@@ -545,9 +545,6 @@ describe('filterMapData on a whole map', () => {
     updatedAt: new Date('2026-10-02T10:00:00Z'),
   };
 
-  // The row without the columns no member is sent.
-  const sentOf = Object.fromEntries(Object.entries(row).filter(([field]) => !MAP_FIELDS_NEVER_SENT.some((never) => never === field)));
-
   // Anyone but the GM: a locked door as a closed one, only the lights that
   // are on, and no fog data.
   const asPlayersHaveIt = {
@@ -557,12 +554,12 @@ describe('filterMapData on a whole map', () => {
   };
 
   it('sends the GM the stored map, without its annotations', () => {
-    expect(filterMapData(row, 'GM', true, 'dm-user')).toStrictEqual({ ...sentOf, annotations: [] });
+    expect(filterMapData(row, 'GM', true, 'dm-user')).toStrictEqual({ ...row, annotations: [] });
   });
 
   it('sends a player on the material plane what they see of it there, and no spirit layer', () => {
     expect(filterMapData(row, 'PLAYER', false, 'player-a')).toStrictEqual({
-      ...sentOf,
+      ...row,
       ...asPlayersHaveIt,
       tokens: [fighterSent, goblinSent],
       spiritLayerUrl: null,
@@ -572,7 +569,7 @@ describe('filterMapData on a whole map', () => {
 
   it('sends a player on the spirit plane what they see of it there, and its picture', () => {
     expect(filterMapData(row, 'PLAYER', true, 'player-b')).toStrictEqual({
-      ...sentOf,
+      ...row,
       ...asPlayersHaveIt,
       tokens: [ghostSent, wisp],
       annotations: [],
@@ -581,7 +578,7 @@ describe('filterMapData on a whole map', () => {
 
   it('sends a spectator no tokens on a lit map, and the rest as a player has it', () => {
     expect(filterMapData(row, 'SPECTATOR', false, 'spectator-c')).toStrictEqual({
-      ...sentOf,
+      ...row,
       ...asPlayersHaveIt,
       tokens: [],
       spiritLayerUrl: null,

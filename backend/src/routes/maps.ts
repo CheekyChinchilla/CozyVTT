@@ -55,7 +55,7 @@ import {
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
-import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
+import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, feetBesideDistance, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
  * The largest UVTT file accepted. The picture travels as base64 text, about
@@ -320,6 +320,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
   try {
     const { campaignId } = req.params;
     const { name, imageUrl, width, height, gridSize, spiritLayerUrl, feetPerSquare, diagonalRule, drawnBackground } = req.body;
+    const { gridType, distanceUnit, distancePerCell } = req.body;
 
     // Validation
     if (!name || typeof name !== 'string' || name.trim().length === 0) {
@@ -346,11 +347,23 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
       return res.status(400).json({ error: 'Validation Error', message: sizeProblem });
     }
 
+    // The grid type, the unit and the decimal scale are each optional, and a
+    // value outside its list or limits is refused, as on an update.
+    const mapGridType = GridTypeSchema.optional().safeParse(gridType);
+    const mapDistanceUnit = DistanceUnitSchema.optional().safeParse(distanceUnit);
+    const mapDistancePerCell = DistancePerCellSchema.nullish().safeParse(distancePerCell);
+    for (const sent of [mapGridType, mapDistanceUnit, mapDistancePerCell]) {
+      if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: sent.error.issues[0].message });
+    }
+
     // gridSize is optional; anything unusable gets the default of 50
     const mapGridSize = usable(GridSizeSchema, gridSize) ?? 50;
 
-    // feetPerSquare: whole number from 1 to 100, defaults to 5
-    const mapFeetPerSquare = usable(FeetPerSquareSchema, feetPerSquare) ?? 5;
+    // feetPerSquare: whole number from 1 to 100, defaults to 5. A decimal
+    // scale is the map's scale where it is sent, and this is written from it.
+    const mapFeetPerSquare = mapDistancePerCell.data != null
+      ? feetBesideDistance(mapDistancePerCell.data)
+      : usable(FeetPerSquareSchema, feetPerSquare) ?? 5;
 
     // diagonalRule: must be "flat" or "alternating", defaults to "flat"
     const mapDiagonalRule = diagonalRule === 'flat' || diagonalRule === 'alternating' ? diagonalRule : 'flat';
@@ -405,6 +418,10 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         width,
         height,
         gridSize: mapGridSize,
+        // Left out, the first two get their column's default: square, and ft
+        gridType: mapGridType.data,
+        distanceUnit: mapDistanceUnit.data,
+        distancePerCell: mapDistancePerCell.data,
         feetPerSquare: mapFeetPerSquare,
         diagonalRule: mapDiagonalRule,
         drawnBackground: mapDrawnBackground,
@@ -975,7 +992,8 @@ router.get('/:id', campaignMember, async (req: AuthenticatedRequest, res: Respon
  * send, or missing one it now would.
  */
 export const MAP_FIELDS_THAT_RESEND_THE_MAP = [
-  'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize', 'feetPerSquare', 'diagonalRule', 'spiritLayerUrl',
+  'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize',
+  'gridType', 'distanceUnit', 'distancePerCell', 'feetPerSquare', 'diagonalRule', 'spiritLayerUrl',
   'lightingEnabled', 'globalIllumination',
 ] as const satisfies readonly (keyof MapRow)[];
 
@@ -1010,6 +1028,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
   try {
     const { campaignId, id } = req.params;
     const { name, width, height, gridSize, imageUrl, spiritLayerUrl, feetPerSquare, diagonalRule, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = req.body;
+    const { gridType, distanceUnit, distancePerCell } = req.body;
 
     // Fetch the map to verify it exists and belongs to campaign
     const existingMap = await prisma.map.findUnique({
@@ -1052,6 +1071,32 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       updateData.name = name.trim();
     }
 
+    if (gridType !== undefined) {
+      const sent = GridTypeSchema.safeParse(gridType);
+      if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: sent.error.issues[0].message });
+      updateData.gridType = sent.data;
+    }
+
+    if (distanceUnit !== undefined) {
+      const sent = DistanceUnitSchema.safeParse(distanceUnit);
+      if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: sent.error.issues[0].message });
+      updateData.distanceUnit = sent.data;
+    }
+
+    // The scale is one fact in two fields. A decimal scale writes the whole
+    // number beside it, and a whole number sent with it is not read. A whole
+    // number on its own is the scale, and clears the decimal one: the program
+    // that sent it may know no other. null clears the decimal one alone.
+    const scaleSent = DistancePerCellSchema.nullish().safeParse(distancePerCell);
+    if (!scaleSent.success) return res.status(400).json({ error: 'Validation Error', message: scaleSent.error.issues[0].message });
+    const wholeScale = scaleSent.data == null ? feetPerSquare : undefined;
+    if (scaleSent.data != null) {
+      updateData.distancePerCell = scaleSent.data;
+      updateData.feetPerSquare = feetBesideDistance(scaleSent.data);
+    } else if (scaleSent.data === null || feetPerSquare !== undefined) {
+      updateData.distancePerCell = null;
+    }
+
     // Width, height, grid size and feet per square within the map limits
     // (validators/maps.ts). A value equal to the stored one is taken as it
     // is: Edit Map sends every field, and a map stored larger than the
@@ -1061,7 +1106,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       ['width', width, MapSideSchema('Map width'), existingMap.width],
       ['height', height, MapSideSchema('Map height'), existingMap.height],
       ['gridSize', gridSize, GridSizeSchema, existingMap.gridSize],
-      ['feetPerSquare', feetPerSquare, FeetPerSquareSchema, existingMap.feetPerSquare],
+      ['feetPerSquare', wholeScale, FeetPerSquareSchema, existingMap.feetPerSquare],
     ] as const;
     for (const [field, value, schema, stored] of sizeFields) {
       if (value === undefined) continue;
