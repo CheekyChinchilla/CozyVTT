@@ -240,7 +240,10 @@ export default function DesktopTable({
           absolutely placed inside it too, such as the hidden names of the
           rail's icon tabs, which otherwise widened a narrow page. */}
       <main className="relative flex-1 min-h-0 overflow-hidden">
-        {/* The dividers are 6 pixels wide; the library takes a drag over a
+        {/* The panel library reads a number given as a size as pixels, so a
+            share of the width is written as a percentage.
+
+            The dividers are 6 pixels wide; the library takes a drag over a
             wider strip than it draws. 44 pixels where the primary pointer
             is coarse is the size a finger needs; a mouse keeps its 10. It
             takes a press in the strip on anything inside the group, whatever
@@ -258,7 +261,7 @@ export default function DesktopTable({
           {/* Left Panel — party & campaign info */}
           <Panel
             id="party"
-            defaultSize={20}
+            defaultSize="20%"
             minSize="260px"
             collapsible
             panelRef={leftPanelRef}
@@ -273,8 +276,10 @@ export default function DesktopTable({
           <Separator className="w-1.5 bg-moss-green/10 transition-colors data-[separator=hover]:bg-brand/30 data-[separator=active]:bg-brand/50" />
 
           {/* Center Panel — map canvas */}
-          {/* TODO(ui): the map's minSize is a number, which the panel library reads as pixels, so a divider dragged across (or End on the left one, Home on the right one) leaves the map 30 px wide with nothing drawn, and the layout is stored that way; the smallest size should be a share of the width ("30%"), with a test that the map keeps a usable width at 1024 px and up. */}
-          <Panel id="map" defaultSize={55} minSize={30} className="h-full">
+          {/* It keeps a share of the width, so a divider carried all the way
+              across leaves a map there to see. A remembered arrangement with
+              less is brought up to it. */}
+          <Panel id="map" defaultSize="55%" minSize="30%" className="h-full">
             {/* The map is the page's, moved in here (tableHosts.tsx). */}
             <section ref={mapSlot.ref} className="h-full min-w-0 p-4" />
           </Panel>
@@ -284,7 +289,7 @@ export default function DesktopTable({
           {/* Right Panel — tabbed session rail (Chat / Dice / Initiative / Session) */}
           <Panel
             id="rail"
-            defaultSize={25}
+            defaultSize="25%"
             minSize="300px"
             collapsible
             panelRef={rightPanelRef}
