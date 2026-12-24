@@ -14,6 +14,8 @@ Game systems and the game master's role are called by their current names throug
 
 ### Changed
 
+- **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
+
 - **The library behind the backend's security headers moved to a new major version.** The headers sent are the same.
 
 - **The library that animates panels, menus and cards moved to a new major version.** Opening and closing them, and dragging rows into a new order, should look and feel as before.
@@ -27,6 +29,8 @@ Game systems and the game master's role are called by their current names throug
 - **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.
 
 - **An email address written to look like one domain while being delivered to another is no longer sent to.** The mail library read some malformed addresses differently from other mail software. Such an address now gets no email.
+
+- **The live table's connection now sends the same security headers as the rest of the backend.** Among other things, they tell a browser to stay on HTTPS once it has used it, and to treat each answer only as the kind of content it is sent as.
 
 ## [1.9.0] - 2026-12-20
 

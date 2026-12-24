@@ -8,6 +8,7 @@ import { setSocketInstance } from './utils';
 import { startSignInSweep } from './signInSweep';
 import logger from '../utils/logger';
 import { socketAllowRequest } from '../middleware/originCheck';
+import { securityHeaders } from '../middleware/securityHeaders';
 import { MAX_SOCKET_MESSAGE_BYTES } from '../validators/mapLimits';
 
 /**
@@ -17,6 +18,29 @@ import { MAX_SOCKET_MESSAGE_BYTES } from '../validators/mapLimits';
  * Initializes Socket.io with CORS configuration, session sharing with Express,
  * event handlers, and heartbeat/ping-pong for connection health.
  */
+
+/**
+ * Gives what Socket.io answers the headers Express's answers carry.
+ *
+ * Its HTTP answers get them ahead of Socket.io's own listener, because some
+ * never reach its middleware: a CORS preflight, and the client script it
+ * offers. Opening a WebSocket raises no request event, so that answer gets
+ * them from the middleware. Refusing one is out of reach of both: Socket.io
+ * writes fixed text straight to the connection.
+ */
+function sendSecurityHeaders(httpServer: HTTPServer, io: Server): void {
+  httpServer.prependListener('request', (req: IncomingMessage, res: ServerResponse) => {
+    if (!req.url?.startsWith(io.path())) return;
+    securityHeaders(req, res, (err) => {
+      if (err) logger.error('Could not set the security headers of a live table answer', { err });
+    });
+  });
+  io.engine.use((req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => {
+    // Only a WebSocket's answer is not a ServerResponse; an HTTP one has them.
+    if (res instanceof ServerResponse) next();
+    else securityHeaders(req, res, next);
+  });
+}
 
 /**
  * Initialize Socket.io server
@@ -44,6 +68,8 @@ export function initializeWebSocket(httpServer: HTTPServer): Server {
     // refuses its requests: the socket acts as whoever is signed in.
     allowRequest: socketAllowRequest,
   });
+
+  sendSecurityHeaders(httpServer, io);
 
   // Share Express session with Socket.io
   // This allows Socket.io to access the same session store

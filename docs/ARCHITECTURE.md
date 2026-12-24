@@ -109,6 +109,7 @@ src/
 │   │                      (services/apiKeyPermissions.ts)
 │   ├── adminMfa.ts        Gates an administrator without MFA past their deadline (services/adminMfaPolicy.ts);
 │   │                      re-reads the admin's role on every request
+│   ├── securityHeaders.ts The security headers (helmet) of every answer, Express's and Socket.io's
 │   ├── originCheck.ts     Refuses a change a browser sent from another site (HTTP and the socket handshake)
 │   ├── restoreGate.ts     Refuses API requests while a backup restore replaces the database
 │   ├── bodyParsers.ts     JSON body parsing and its 1 MB limit (a form-encoded body is not read), shared with the test app
@@ -170,7 +171,8 @@ src/
 ├── validators/        Zod validation schemas (one per domain, incl. game-systems/)
 ├── websocket/
 │   ├── index.ts       initializeWebSocket: the Socket.io server, the Express session
-│   │                  shared with it, and the origin check at the handshake
+│   │                  shared with it, the security headers of its answers, and the
+│   │                  origin check at the handshake
 │   ├── events.ts      Connection orchestrator: auth, disconnect, ping, and
 │   │                  registration of every per-domain handler module
 │   ├── shared.ts      Rate limiters and the per-user socket ceilings, each
@@ -276,7 +278,7 @@ Real-time gameplay logic lives in the per-domain `websocket/handlers/*` modules;
 `createApp` (`app.ts`) mounts everything in the order a request meets it:
 
 1. `trust proxy` set to one hop (the bundled nginx), so the limiters read the visitor's address and the cookie is marked Secure over HTTPS
-2. helmet's headers, then CORS for `CORS_ORIGIN`
+2. The security headers (`securityHeaders.ts`), then CORS for `CORS_ORIGIN`
 3. `originCheck`: a change a browser sent from another site is refused
 4. `bodyParsers`: JSON up to 1 MB, and an empty body for a request that sent none, then `refuseNulCharacters` (`nulCharacter.ts`): 400 for a body, key, path or query string holding U+0000, which PostgreSQL cannot store in text or jsonb, a password field of the routes that read one (`PASSWORD_FIELDS`) excepted. The upload routes run it again once their form is read, and the live table refuses such an event in `events.ts` (`socket.use`); a campaign archive's text is imported without the character
 5. On `/api`, the restore gate (`restoreGate.ts`), ahead of the session lookup
@@ -1219,9 +1221,14 @@ deletes each one only if a fresh scan still lists it.
 
 ### Security Headers
 
-Two policies, because two different servers answer. `backend/src/app.ts`
-(helmet) covers what the backend sends, which in the production stack is `/api`
-and `/socket.io`. The app page comes from the frontend container, so its
+Two policies, because two different servers answer.
+`backend/src/middleware/securityHeaders.ts` (helmet) covers what the backend
+sends, which in the production stack is `/api` and `/socket.io`. Socket.io
+answers `/socket.io` ahead of Express, so the one step is used twice: `app.ts`
+mounts it in front of every route, and `websocket/index.ts` runs it for each
+HTTP request under `/socket.io` and each WebSocket that opens. A WebSocket
+refused before it opens has none of the headers: Socket.io writes that answer,
+a fixed line of text, straight to the connection. The app page comes from the frontend container, so its
 headers live in `frontend/security-headers.conf` and travel with it, including
 when a self-hoster removes the bundled proxy and points their own at that
 container. A Content-Security-Policy on a JSON response governs nothing, which

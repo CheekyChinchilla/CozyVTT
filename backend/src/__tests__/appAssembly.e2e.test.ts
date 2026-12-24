@@ -52,8 +52,10 @@ describe('the security headers', () => {
   });
 
   // Every header the security step adds, by name and value. A change to the
-  // headers library or to app.ts shows here. The deployment guide quotes the
-  // HSTS value, and the policy has to stay in step with the app page's.
+  // headers library or to middleware/securityHeaders.ts shows here. The
+  // deployment guide quotes the HSTS value, and the policy has to stay in step
+  // with the app page's. The live table's answers are held to the same ones in
+  // websocket/__tests__/socketSecurityHeaders.integration.test.ts.
   describe('are exactly these', () => {
     // What a response carries for its body, its connection and CORS.
     const NOT_SECURITY = ['access-control-allow-credentials', 'access-control-allow-origin', 'connection', 'content-length', 'content-type', 'date', 'etag', 'vary'];
