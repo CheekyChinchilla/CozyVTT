@@ -16,6 +16,8 @@ Game systems and the game master's role are called by their current names throug
 
 - **The library behind the backend's security headers moved to a new major version.** The headers sent are the same.
 
+- **The library that animates panels, menus and cards moved to a new major version.** Opening and closing them, and dragging rows into a new order, should look and feel as before.
+
 ### Fixed
 
 - **The map can no longer be narrowed to a sliver on a computer.** It now keeps at least 30% of the width. Double-clicking a divider, which could hide the party panel or squeeze the map, now puts a column back to its usual width.
