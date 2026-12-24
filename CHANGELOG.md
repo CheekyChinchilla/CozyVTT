@@ -10,6 +10,14 @@ Game systems and the game master's role are called by their current names throug
 
 ---
 
+## [Unreleased]
+
+### Security
+
+- **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.
+
+- **An email address written to look like one domain while being delivered to another is no longer sent to.** The mail library read some malformed addresses differently from other mail software. Such an address now gets no email.
+
 ## [1.9.0] - 2026-12-20
 
 ### Upgrading from 1.8.2

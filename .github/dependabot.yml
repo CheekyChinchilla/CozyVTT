@@ -50,6 +50,13 @@ updates:
       # release writes m, t, p again.
       - dependency-name: argon2
         versions: ["0.45.x"]
+      # prisma 8 replaces the client, the commands start.sh runs and the
+      # migration history, so it is moved to by hand as a piece of work of
+      # its own. Remove once the backend is on it.
+      - dependency-name: prisma
+        update-types: [version-update:semver-major]
+      - dependency-name: "@prisma/*"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
     directory: /frontend

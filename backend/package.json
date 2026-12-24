@@ -74,7 +74,7 @@
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
     "typescript": "~6.0.3",
-    "typescript-eslint": "8.75.0"
+    "typescript-eslint": "8.76.0"
   },
   "overrides": {
     "@istanbuljs/load-nyc-config": {
@@ -85,6 +85,9 @@
     },
     "engine.io-client": {
       "ws": "8.23.1"
+    },
+    "prisma": {
+      "mysql2": "3.26.1"
     }
   },
   "engines": {
