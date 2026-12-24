@@ -2,7 +2,8 @@
 // Map coordinates and the grid
 //
 // The one place that turns a pointer into a position, a position into pixels,
-// and a point into the nearest part of the grid.
+// and a point into the nearest part of the grid. gridArithmetic.test.ts fails
+// on grid arithmetic written anywhere else in the map's code.
 //
 // The map deliberately uses TWO Y conventions. This is not a bug, and the
 // difference is why this module exists:
