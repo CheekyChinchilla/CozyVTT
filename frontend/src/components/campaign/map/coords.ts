@@ -181,6 +181,41 @@ export function cellCentrePx(grid: MapGrid, position: Position): Point {
   };
 }
 
+// ── Snapping to the grid ────────────────────────────────────────────────────
+
+/** The nearest grid line to `value`, across or down. */
+export function snapToGridLine(value: number, cellPx: number): number {
+  return Math.round(value / cellPx) * cellPx;
+}
+
+/** The middle of the square `value` is in, across or down. */
+export function snapToSquareCentre(value: number, cellPx: number): number {
+  return (Math.floor(value / cellPx) + 0.5) * cellPx;
+}
+
+/** `snapToGridLine`, kept from 0 to `limit`, the map's far edge in map pixels. */
+export function gridLineWithin(value: number, cellPx: number, limit: number): number {
+  return Math.min(Math.max(snapToGridLine(value, cellPx), 0), limit);
+}
+
+/** `snapToSquareCentre`, kept to the map's squares: the last is the one its far edge, `limit`, ends or cuts. */
+export function squareCentreWithin(value: number, cellPx: number, limit: number): number {
+  const last = Math.max(Math.ceil(limit / cellPx) - 1, 0);
+  return (Math.min(Math.max(Math.floor(value / cellPx), 0), last) + 0.5) * cellPx;
+}
+
+/** What a point is snapped to: a corner of the grid, the middle of its square, or the nearer of the two. */
+export type SnapTo = 'line' | 'centre' | 'nearer';
+
+/** The part of the grid a point is snapped to, off the map as well as on it. */
+export function snapPx(grid: Pick<MapGrid, 'type' | 'cellPx'>, at: Point, to: SnapTo): Point {
+  const corner = { x: snapToGridLine(at.x, grid.cellPx), y: snapToGridLine(at.y, grid.cellPx) };
+  if (to === 'line') return corner;
+  const centre = { x: snapToSquareCentre(at.x, grid.cellPx), y: snapToSquareCentre(at.y, grid.cellPx) };
+  if (to === 'centre') return centre;
+  return Math.hypot(at.x - corner.x, at.y - corner.y) <= Math.hypot(at.x - centre.x, at.y - centre.y) ? corner : centre;
+}
+
 // ── Where a token may stand ─────────────────────────────────────────────────
 
 /**

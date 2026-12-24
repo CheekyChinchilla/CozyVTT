@@ -15,6 +15,7 @@ import { TOO_MANY_WALLS_MESSAGE } from '@/constants/mapLimits';
 import { carryChange } from '@/hooks/useWallHistory';
 import { rectFromDrag, segmentsInRect } from '../mapSelection';
 import { useWallSelection } from '../useWallSelection';
+import { mapGrid, snapPx } from '../coords';
 import { distToSegment, translateWallSegments, gridSquaresToPx } from '../mapGeometry';
 import type { OwnEdits } from '../ownEdits';
 import { answeredWithin, pastWallCap, refusalIn, WallSendLog, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
@@ -285,11 +286,7 @@ export function useWallTool({
    */
   const snapPoint = useCallback((mapPx: { x: number; y: number }): { x: number; y: number } => {
     if (currentMap && snapToGrid) {
-      const gs = currentMap.gridSize;
-      return {
-        x: Math.round(mapPx.x / gs) * gs,
-        y: Math.round(mapPx.y / gs) * gs,
-      };
+      return snapPx(mapGrid(currentMap), mapPx, 'line');
     }
     if (snapToEndpoint) {
       // Find the nearest existing segment endpoint within the snap radius.
@@ -420,7 +417,7 @@ export function useWallTool({
     if (e.detail <= doubleTapAtRef.current) doubleTapAtRef.current = 0;
     if (e.detail - doubleTapAtRef.current < 2) return false;
     const ends = e.kind === 'mouse' || !snapToGrid
-      || (currentMap !== null && currentMap.gridSize * mapControls.zoom < DOUBLE_TAP_PX)
+      || (currentMap !== null && mapControls.getScaledGridSize() < DOUBLE_TAP_PX)
       || (last !== undefined && last.x === snapped.x && last.y === snapped.y);
     if (ends) doubleTapAtRef.current = e.detail;
     return ends;
@@ -836,7 +833,7 @@ export function useWallTool({
         wallBrushPointsRef.current = [];
 
         if (rawPoints.length >= 2 && currentMap) {
-          const gridPx = currentMap.gridSize ?? 50;
+          const gridPx = gridSquaresToPx(1, currentMap.gridSize ?? 50);
           const epsilon = gridPx * 0.4;
           let simplified = douglasPeucker(rawPoints, epsilon);
           if (!snapToGrid && mapImage && simplified.length >= 2) {

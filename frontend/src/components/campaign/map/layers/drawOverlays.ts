@@ -8,7 +8,7 @@
 import type { FogState, WallSegment, WallType } from '@/types/walls';
 import { gridDistanceLabel, gridMeasure } from '@/utils/geometry';
 import { viewportGrid, type Viewport } from './types';
-import { cellCentrePx, gridSquaresToPx, mapPxToFogCell } from '../coords';
+import { cellCentrePx, gridSquaresToPx, mapPxToFogCell, snapPx } from '../coords';
 import { fogRectFromDrag, fogRectToPx, fogRectSize } from '../fogSelection';
 import type { SelectionRect } from '../mapSelection';
 
@@ -364,7 +364,7 @@ export function drawRuler(
   ctx.restore();
 }
 
-import { cubeRect, snapToSquareCentre, squareExitPoint, squaresFor, coneOutline, type ConeRule } from '../aoeGeometry';
+import { cubeRect, squareExitPoint, squaresFor, coneOutline, type ConeRule } from '../aoeGeometry';
 
 export type AoEShape = 'sphere' | 'cylinder' | 'cone' | 'line' | 'cube';
 
@@ -420,7 +420,7 @@ export function drawAoEOverlay(
   state: AoEOverlayState,
   viewport: Viewport
 ): void {
-  const { zoom, gridSize: gs } = viewport;
+  const { zoom } = viewport;
   const fps = state.feetPerSquare;
 
   // The anchor is the pivot the template turns about. Once pinned it is fixed —
@@ -437,7 +437,7 @@ export function drawAoEOverlay(
   // centre of the square it was placed in.
   const pivot = anchor.exact
     ? anchor.point
-    : { x: snapToSquareCentre(anchor.point.x, gs), y: snapToSquareCentre(anchor.point.y, gs) };
+    : snapPx(viewportGrid(viewport), anchor.point, 'centre');
 
   const sizeSquares = squaresFor(state.config.sizeFt, fps);
   const widthSquares = squaresFor(state.config.widthFt ?? 5, fps);
@@ -460,7 +460,7 @@ export function drawAoEOverlay(
   if (state.config.shape === 'cube') {
     cube = anchor.exact
       ? { x: pivot.x - sizeInPx / 2, y: pivot.y - sizeInPx / 2, size: sizeInPx }
-      : cubeRect(pivot, gs, sizeSquares);
+      : cubeRect(pivot, viewport.gridSize, sizeSquares);
   }
 
   // Sphere and cylinder sit on the pivot itself: a circle never tiles squares
@@ -475,7 +475,7 @@ export function drawAoEOverlay(
     ox = cube.x + cube.size / 2;
     oy = cube.y + cube.size / 2;
   } else if (isAimed && !anchor.exact) {
-    ({ x: ox, y: oy } = squareExitPoint(pivot, gs, angle));
+    ({ x: ox, y: oy } = squareExitPoint(pivot, viewport.gridSize, angle));
   }
 
   ctx.save();
