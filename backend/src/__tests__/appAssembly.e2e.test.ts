@@ -203,7 +203,7 @@ describe('the order a request meets the middleware in', () => {
   const named = (name: string) => layers.findIndex((layer) => layer.name === name);
 
   const steps: Array<[string, number]> = [
-    ['the security headers', named('helmetMiddleware')],
+    ['the security headers', named('securityHeaders')],
     ['CORS', named('corsMiddleware')],
     ['the cross-site check', by(originCheck)],
     ['the restore gate', by(refuseWhileDatabaseIsReplaced)],

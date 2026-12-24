@@ -12,6 +12,10 @@ Game systems and the game master's role are called by their current names throug
 
 ## [Unreleased]
 
+### Changed
+
+- **The library behind the backend's security headers moved to a new major version.** The headers sent are the same.
+
 ### Fixed
 
 - **The map can no longer be narrowed to a sliver on a computer.** It now keeps at least 30% of the width. Double-clicking a divider, which could hide the party panel or squeeze the map, now puts a column back to its usual width.
