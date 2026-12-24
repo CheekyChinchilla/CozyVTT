@@ -22,7 +22,7 @@ import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canC
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
 import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
-import { withMapsLocked, positionOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
+import { withMapsLocked, positionOnMap, tokensOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
 import { buildUVTT } from '../services/uvttExporter';
@@ -1234,14 +1234,30 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       const current = await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ });
       const size = (field: 'width' | 'height' | 'gridSize') =>
         typeof updateData[field] === 'number' ? (updateData[field] as number) : current[field];
+      // A map with no grid that becomes one of squares takes whole squares
+      // from here on, so its tokens go to the nearest ones in this write, and
+      // the re-send below tells the table once. The type is the one under the
+      // lock, so two edits at once agree on whether it changed. Only such an
+      // edit reads the tokens.
+      const next = {
+        gridType: typeof updateData.gridType === 'string' ? updateData.gridType : current.gridType,
+        width: size('width'),
+        height: size('height'),
+      };
+      const tokensMove = next.gridType === 'square' && current.gridType !== 'square';
+      const data: Prisma.MapUpdateInput = { ...updateData };
+      if (tokensMove) {
+        const { tokens } = await tx.map.findUniqueOrThrow({ where: { id }, select: { tokens: true } });
+        data.tokens = toJson(tokensOnMap(readTokens(tokens), next));
+      }
       const kx = (size('width') * size('gridSize')) / (current.width * current.gridSize);
       const ky = (size('height') * size('gridSize')) / (current.height * current.gridSize);
       if (kx === 1 && ky === 1) {
-        return { updatedMap: await tx.map.update({ where: { id }, data: updateData }), before: current, moved: null };
+        return { updatedMap: await tx.map.update({ where: { id }, data }), before: current, moved: null };
       }
       const walls = scaledWalls(current.wallSegments, kx, ky);
       const lights = scaledLights(current.lights, kx, ky);
-      const updated = await tx.map.update({ where: { id }, data: { ...updateData, wallSegments: toJson(walls), lights: toJson(lights) } });
+      const updated = await tx.map.update({ where: { id }, data: { ...data, wallSegments: toJson(walls), lights: toJson(lights) } });
       // The drawings in one statement, kept to the region the map's new
       // size lets them reach (validators/maps.ts).
       const drawingsScaled = await scaleDrawings(tx, id, kx, ky, geometryRegion(updated));
@@ -2039,9 +2055,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       if (missing.length > 0) {
         return { refused: `Token not found on this map: ${missing.join(', ')}` };
       }
-      const moved = sourceTokens
-        .filter((t) => wanted.has(t.id))
-        .map((t) => ({ ...t, position: positionOnMap(target, t.position, t.size).position }));
+      const moved = tokensOnMap(sourceTokens.filter((t) => wanted.has(t.id)), target);
       const targetTokens = [...readTokens(target.tokens).filter((t) => !wanted.has(t.id)), ...moved];
       if (targetTokens.length > MAP_LIMITS.maxTokens) {
         return { full: targetTokens.length };

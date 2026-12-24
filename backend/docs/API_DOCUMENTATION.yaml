@@ -8860,6 +8860,11 @@ paths:
         Changing `distanceUnit` changes no number: a map at 5 that becomes
         `m` is 5 m to a cell until its scale is changed too.
 
+        Changing `gridType` from `none` to `square` moves every token on the
+        map to the nearest whole square inside the map, in the same write,
+        and every screen is told once (`map.changed`, below). Changing it
+        from `square` to `none` moves nothing.
+
         `distancePerCell` and `feetPerSquare` are one scale in two fields.
         `distancePerCell` is a number from 0.1 to 1,000 (`Distance per cell
         must be a number from 0.1 to 1000`), rounded to two decimal places,

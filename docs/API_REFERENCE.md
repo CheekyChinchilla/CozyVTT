@@ -1092,6 +1092,8 @@ Three more fields say how the map is laid out and measured. Each may be left out
 
 A token's `position` is in cells from the map's bottom-left corner. On a `square` map `x` and `y` are whole numbers. On a map of any other type they may hold a fraction, kept to a thousandth of a cell (3.12345 is stored as 3.123). On every map the whole footprint is kept inside the map. This holds for a token added, updated or moved to another map, and for a drop at the live table (`token.move.end`). `Invalid token position (x): must be a whole number of squares` answers a fraction on a `square` map, and `Invalid token position (x): must be a number` anything that is not a finite number, on any map; both are `400`, naming the side.
 
+Changing `gridType` from `none` to `square` moves every token on the map to the nearest whole square inside the map, in the same write, and every screen is told once. Changing it from `square` to `none` moves nothing.
+
 `imageUrl` and the optional `spiritLayerUrl` may not name an asset of another kind: one that is not a map picture (type `MAP`), whatever folder an address gives, answers `400` with `The map image must be a map picture from the asset library.` or `The spirit layer image must be a map picture from the asset library.` An address naming no existing asset is stored as sent. An asset the caller may not read answers `403` first. `PUT /api/campaigns/:id/maps/:mapId` checks a new picture or spirit layer the same way, and accepts the address already stored, sent back unchanged. A map picture's address may carry a version, `/api/assets/maps/:id?v=<digits>` (up to 16 digits), as a drawn map's picture does after **Save** in Mapmaker; it is stored as sent and names the same asset. Any other query answers `403`.
 
 ---

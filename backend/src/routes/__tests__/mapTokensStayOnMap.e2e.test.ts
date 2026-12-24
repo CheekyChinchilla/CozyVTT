@@ -1,0 +1,227 @@
+/**
+ * What an edit of a map does to the tokens standing on it.
+ *
+ * A map with no grid that becomes a map of squares takes whole squares, so
+ * its tokens move to the nearest one inside it, in the same write as the
+ * change, and the table is sent the map once. Every other edit leaves each
+ * token where it stands.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { randomUUID } from 'crypto';
+import request from 'supertest';
+import type { Socket as ClientSocket } from 'socket.io-client';
+import { createTestApp } from '../../__tests__/helpers/test-app';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import { readTokens, toJson } from '../../utils/prisma-json';
+
+jest.setTimeout(30000);
+
+const app = createTestApp();
+let server: WsTestServer;
+let gmId: string;
+let playerId: string;
+let campaignId: string;
+let agent: ReturnType<typeof request.agent>;
+let gm: ClientSocket;
+let player: ClientSocket;
+
+type Point = { x: number; y: number };
+interface SentMap { mapData: { id: string; gridType: string; width: number; tokens: { id: string; position: Point }[] } }
+
+const token = (id: string, position: Point, over: Record<string, unknown> = {}) => ({
+  id, name: id, imageUrl: '', position, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: null,
+  rotation: 45, conditions: ['Prone'], metadata: { note: 1 }, notes: 'Kept as written.',
+  // Written before a stat block was checked: an edit of the map leaves it be.
+  statBlock: { ac: 12, abilities: { str: 99 } }, ...over,
+});
+
+async function newMap(over: Record<string, unknown>, tokens: unknown[]): Promise<string> {
+  const map = await prisma.map.create({
+    data: {
+      campaignId, name: 'Weir', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
+      width: 10, height: 10, gridSize: 50, annotations: [], ...over, tokens: toJson(tokens),
+    },
+  });
+  await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: map.id } });
+  return map.id;
+}
+const edit = (mapId: string, body: Record<string, unknown>) => agent.put(`/api/campaigns/${campaignId}/maps/${mapId}`).send(body);
+const stored = async (mapId: string) => {
+  const map = await prisma.map.findUniqueOrThrow({ where: { id: mapId } });
+  return { ...map, tokens: readTokens(map.tokens) };
+};
+const spots = (tokens: { id: string; position: Point }[]) => Object.fromEntries(tokens.map((t) => [t.id, t.position]));
+
+/** Every `map.changed` a socket is sent until `stop` is called. */
+function mapsSentTo(socket: ClientSocket): { stop: () => SentMap[] } {
+  const sent: SentMap[] = [];
+  const keep = (map: SentMap) => { sent.push(map); };
+  socket.on('map.changed', keep);
+  return { stop: () => { socket.off('map.changed', keep); return sent; } };
+}
+const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+beforeAll(async () => {
+  const stamp = randomUUID().slice(0, 8);
+  const gmUser = await createTestUser({ email: `stay-gm-${stamp}@test.cozyvtt.local` });
+  const playerUser = await createTestUser({ email: `stay-player-${stamp}@test.cozyvtt.local` });
+  gmId = gmUser.id;
+  playerId = playerUser.id;
+  campaignId = (await createTestCampaign(gmId, { name: `Stay ${stamp}` })).id;
+  await prisma.campaignMembership.createMany({
+    data: [
+      { userId: gmId, campaignId, role: 'GM', characterIds: [] },
+      { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] },
+    ],
+  });
+  agent = request.agent(app);
+  expect((await agent.post('/api/auth/login').send({ email: gmUser.email, password: TEST_PASSWORD })).status).toBe(200);
+  server = await createWsTestServer();
+  gm = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+  player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+});
+
+afterAll(async () => {
+  await server?.close();
+  await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: null } });
+  await prisma.map.deleteMany({ where: { campaignId } });
+  await cleanupCampaigns([campaignId]);
+  await cleanupUsers([gmId, playerId]);
+  await prisma.$disconnect();
+});
+
+const LOOSE = () => [
+  token('low', { x: 3.4, y: 4.499 }),
+  token('high', { x: 3.5, y: 6.75 }),
+  token('edge', { x: 8.2, y: 7.9 }, { size: { width: 2, height: 2 } }),
+  token('whole', { x: 2, y: 9 }),
+  token('hidden', { x: 0.5, y: 0.25 }, { visible: false }),
+];
+const SQUARED = { low: { x: 3, y: 4 }, high: { x: 4, y: 7 }, edge: { x: 8, y: 8 }, whole: { x: 2, y: 9 }, hidden: { x: 1, y: 0 } };
+
+describe('a map with no grid made a map of squares', () => {
+  it('moves every token to the nearest whole square inside, and changes nothing else about it', async () => {
+    const mapId = await newMap({ gridType: 'none' }, LOOSE());
+    const res = await edit(mapId, { gridType: 'square' });
+    expect(res.status).toBe(200);
+    const map = await stored(mapId);
+    expect(map.gridType).toBe('square');
+    expect(spots(map.tokens)).toEqual(SQUARED);
+    expect(spots(res.body.map.tokens)).toEqual(SQUARED);
+    expect(map.tokens).toEqual(LOOSE().map((t) => ({ ...t, position: SQUARED[t.id as keyof typeof SQUARED] })));
+  });
+
+  it('sends each screen the map once, with the tokens it may see where they now stand', async () => {
+    const mapId = await newMap({ gridType: 'none' }, LOOSE());
+    const inboxes = [gm, player].map(mapsSentTo);
+    const arrived = [gm, player].map((s) => waitForEvent<SentMap>(s, 'map.changed'));
+    await edit(mapId, { gridType: 'square', name: 'Weir, squared', distanceUnit: 'm' });
+    await Promise.all(arrived);
+    await pause(300);
+    const [toGm, toPlayer] = inboxes.map((inbox) => inbox.stop());
+    expect([toGm.length, toPlayer.length]).toEqual([1, 1]);
+    expect(toGm[0].mapData).toMatchObject({ id: mapId, gridType: 'square' });
+    expect(spots(toGm[0].mapData.tokens)).toEqual(SQUARED);
+    const { hidden: _hidden, ...seen } = SQUARED;
+    expect(spots(toPlayer[0].mapData.tokens)).toEqual(seen);
+  });
+
+  it('keeps them inside the size the same edit gives it', async () => {
+    const mapId = await newMap({ gridType: 'none' }, LOOSE());
+    expect((await edit(mapId, { gridType: 'square', width: 5, height: 6 })).status).toBe(200);
+    expect(spots((await stored(mapId)).tokens)).toEqual({
+      low: { x: 3, y: 4 }, high: { x: 4, y: 5 }, edge: { x: 3, y: 4 }, whole: { x: 2, y: 5 }, hidden: { x: 1, y: 0 },
+    });
+  });
+
+  it('gives a token stored with no position that can be read one inside the map', async () => {
+    const mapId = await newMap({ gridType: 'none' }, [token('lost', { x: 1, y: 1 }, { position: { x: 'far', y: null } }), token('low', { x: 3.4, y: 4 })]);
+    expect((await edit(mapId, { gridType: 'square' })).status).toBe(200);
+    expect(spots((await stored(mapId)).tokens)).toEqual({ lost: { x: 0, y: 0 }, low: { x: 3, y: 4 } });
+  });
+});
+
+describe('an edit that does not make a map one of squares', () => {
+  it.each([
+    ['a map of squares made one with no grid', 'square', { gridType: 'none' }],
+    ['no grid sent for a map with none', 'none', { gridType: 'none' }],
+    ['another field of a map with no grid', 'none', { name: 'Ford', distanceUnit: 'm', distancePerCell: 1.5, gridSize: 70 }],
+    ['a map with no grid made larger', 'none', { width: 12 }],
+  ])('leaves every token where it stands: %s', async (_what, gridType, body) => {
+    const tokens = gridType === 'none' ? LOOSE() : [token('low', { x: 3, y: 4 }), token('edge', { x: 8, y: 8 }, { size: { width: 2, height: 2 } })];
+    const mapId = await newMap({ gridType }, tokens);
+    expect((await edit(mapId, body)).status).toBe(200);
+    expect((await stored(mapId)).tokens).toEqual(tokens);
+  });
+});
+
+/**
+ * Send `bodies` one after another while the map's lock is held, each once
+ * the one before it waits, then release it: every edit read the map as it
+ * was before any of them, and they write in the order sent.
+ */
+async function editsQueuedBehindLock(mapId: string, bodies: Array<Record<string, unknown>>): Promise<number[]> {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let locked!: () => void;
+  const holding = new Promise<void>((resolve) => { locked = resolve; });
+  const holder = withMapsLocked([mapId], async () => { locked(); await gate; });
+  await holding;
+  const answers: Promise<number>[] = [];
+  for (const body of bodies) {
+    answers.push(edit(mapId, body).then((res) => res.status));
+    for (let tries = 0; writersWaitingFor(mapId) < answers.length; tries++) {
+      if (tries > 100) throw new Error('an edit never reached the map lock');
+      await pause(50);
+    }
+  }
+  release();
+  await holder;
+  return Promise.all(answers);
+}
+
+describe('two changes of type landing together', () => {
+  it('leave a map of squares with every token on one, whichever was sent twice', async () => {
+    const mapId = await newMap({ gridType: 'none' }, LOOSE());
+    expect(await editsQueuedBehindLock(mapId, [{ gridType: 'square' }, { gridType: 'square' }])).toEqual([200, 200]);
+    const map = await stored(mapId);
+    expect(map.gridType).toBe('square');
+    expect(spots(map.tokens)).toEqual(SQUARED);
+  });
+
+  it('are applied in turn: made squares after another made it none, from a map that was squares when both were sent', async () => {
+    const mapId = await newMap({ gridType: 'square' }, [token('low', { x: 3, y: 4 })]);
+    expect(await editsQueuedBehindLock(mapId, [{ gridType: 'none' }, { gridType: 'square' }])).toEqual([200, 200]);
+    const map = await stored(mapId);
+    expect([map.gridType, spots(map.tokens)]).toEqual(['square', { low: { x: 3, y: 4 } }]);
+  });
+
+  it('judge the type by the map under the lock, not as it was when the edit was sent', async () => {
+    const mapId = await newMap({ gridType: 'square' }, [token('low', { x: 3, y: 4 })]);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => { locked = resolve; });
+    // While the edit waits, the map becomes one with no grid and its token stands on a fraction.
+    const holder = withMapsLocked([mapId], async (tx) => {
+      locked();
+      await gate;
+      await tx.map.update({ where: { id: mapId }, data: { gridType: 'none', tokens: toJson([token('low', { x: 3.4, y: 4.5 })]) } });
+    });
+    await holding;
+    const answer = edit(mapId, { gridType: 'square' }).then((res) => res.status);
+    for (let tries = 0; writersWaitingFor(mapId) < 1; tries++) {
+      if (tries > 100) throw new Error('the edit never reached the map lock');
+      await pause(50);
+    }
+    release();
+    await holder;
+    expect(await answer).toBe(200);
+    const map = await stored(mapId);
+    expect([map.gridType, spots(map.tokens)]).toEqual(['square', { low: { x: 3, y: 5 } }]);
+  });
+});

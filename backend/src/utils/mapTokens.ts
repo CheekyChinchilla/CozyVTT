@@ -135,6 +135,14 @@ export function positionOnMap(
   };
 }
 
+/** Tokens that already stand somewhere, each at the position `map` takes for it (positionOnMap), and otherwise as stored. */
+export function tokensOnMap<T extends { position?: Partial<Point> | null; size?: Footprint | null }>(
+  tokens: T[],
+  map: PositionedMap,
+): (T & { position: Point })[] {
+  return tokens.map((token) => ({ ...token, position: positionOnMap(map, token.position, token.size).position }));
+}
+
 /**
  * A position that keeps the token's whole footprint on the map it arrives
  * on: pulled back from the far edge by its size, never below zero. A token
