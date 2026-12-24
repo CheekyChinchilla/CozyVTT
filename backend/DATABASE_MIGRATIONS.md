@@ -412,6 +412,30 @@ about; the list is not exhaustive.
   migrations with `schema.prisma`, and
   `src/__tests__/migrationsUndoneAsWhole.test.ts` checks the file's shape.
 
+- `20261224223123_add_map_grid_type_and_distance` - How a map is laid out, and the
+  unit and scale of its distances: `Map.gridType` (`square` or `none`),
+  `Map.distanceUnit` (`ft`, `m`, `mi` or `km`) and `Map.distancePerCell`, how
+  far one cell is in that unit. One `ALTER TABLE ... ADD COLUMN` for the
+  three. The first two are `TEXT NOT NULL` with a constant default, `square`
+  and `ft`, and the third is `DOUBLE PRECISION` with no default, so every
+  existing map is a square map measured in feet whose scale is
+  `feetPerSquare`, which is how it was drawn and measured before. Purely
+  additive: no existing row or column is changed, and PostgreSQL adds a
+  column with a constant default without writing the table again. The lists
+  of values and the limits of the scale are the validators'
+  (`validators/maps.ts`), as with the other text columns. The statement is in
+  one `DO` block, so a failure leaves none of the three behind, and the
+  recovery is the one under
+  [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data).
+  **Going back.** No reverse script is needed: the version before reads none
+  of the three, its `migrate deploy` reports nothing to apply, and a map it
+  makes takes the defaults. It reads the scale from `feetPerSquare`, which
+  holds the nearest whole number wherever a decimal scale is set. A scale
+  changed there leaves `distancePerCell` as it was, and a later upgrade
+  reads that again.
+  `src/__tests__/mapGridTypeColumns.test.ts` checks the defaults and that the
+  file only adds.
+
 ## Data migrations (one-off scripts)
 
 Some changes move data around inside the JSON columns rather than altering the

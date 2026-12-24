@@ -773,7 +773,10 @@ export const MAP_FIELDS_DECIDED_PER_RECIPIENT = [
  * `POST /maps`, `POST /maps/import-uvtt`, `PUT /maps/:id` and
  * `POST /maps/:id/tokens`.
  */
-export const MAP_FIELDS_NEVER_SENT = [] as const satisfies readonly (keyof MapRow)[];
+export const MAP_FIELDS_NEVER_SENT = [
+  // Stored only: no route takes them yet, so each holds its default.
+  'gridType', 'distanceUnit', 'distancePerCell',
+] as const satisfies readonly (keyof MapRow)[];
 
 type MapFieldSentToEveryone = (typeof MAP_FIELDS_SENT_TO_EVERYONE)[number];
 type MapFieldDecidedPerRecipient = (typeof MAP_FIELDS_DECIDED_PER_RECIPIENT)[number];
