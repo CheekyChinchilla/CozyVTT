@@ -16,7 +16,7 @@ import type { WallSegment } from '../../types/walls';
 import logger from '../../utils/logger';
 import { Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
 import { readTokens, toJson } from '../../utils/prisma-json';
-import { withMapsLocked, clampTokenPosition } from '../../utils/mapTokens';
+import { withMapsLocked, positionOnMap } from '../../utils/mapTokens';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { bestEffort, campaignSockets, stillInCampaign } from '../utils';
 import { inBackground } from '../../utils/backgroundWork';
@@ -424,7 +424,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       const { tokenId, mapId, x, y } = data;
 
-      if (!tokenId || !mapId || typeof x !== 'number' || typeof y !== 'number') {
+      // A side that is not a finite number is no position on any map: the
+      // frame goes to nobody.
+      if (!tokenId || !mapId || !Number.isFinite(x) || !Number.isFinite(y)) {
         return; // Silently ignore invalid data during rapid updates
       }
 
@@ -447,7 +449,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       }
 
       // Get the token to check if it's a spirit layer token
-      const movingTokens = (Array.isArray(map.tokens) ? map.tokens : []) as unknown as Token[];
+      const movingTokens = readTokens(map.tokens);
       const movingToken = movingTokens.find((t) => t.id === tokenId);
 
       // Who may move this token, the same checks token.move.start makes.
@@ -494,7 +496,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * TOKEN.MOVE.END - User finishes dragging (final position)
    * Updates database and broadcasts to campaign
    */
-  socket.on('token.move.end', async (data: { tokenId: unknown; mapId: unknown; x: number; y: number }) => {
+  socket.on('token.move.end', async (data: { tokenId: unknown; mapId: unknown; x: unknown; y: unknown }) => {
     let done: (() => void) | undefined;
     try {
       if (!socket.campaignId) {
@@ -510,9 +512,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       const { tokenId, mapId, x: dropX, y: dropY } = data;
 
-      // Whole squares, as the client always sends: other clients draw a
-      // fraction half a square from where sight and stored position count it.
-      if (typeof tokenId !== 'string' || !tokenId || typeof mapId !== 'string' || !mapId || !Number.isInteger(dropX) || !Number.isInteger(dropY)) {
+      // Where it was dropped is judged under the map's lock, below, since the
+      // map decides what it takes, and a refused drop is put back.
+      if (typeof tokenId !== 'string' || !tokenId || typeof mapId !== 'string' || !mapId) {
         socket.emit('error', { message: 'Invalid token move data' });
         return;
       }
@@ -534,7 +536,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       }
 
       // Get tokens array
-      const tokensArray = (Array.isArray(map.tokens) ? map.tokens : []) as unknown as Token[];
+      const tokensArray = readTokens(map.tokens);
       const tokenIndex = tokensArray.findIndex((t) => t.id === tokenId);
 
       if (tokenIndex === -1) {
@@ -611,9 +613,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // Update token position, in the list as it is under the map's lock: a
       // GM's add or delete landing during the drag used to be written away.
-      // The drop is checked against the map's size there, and kept whole on
-      // it by the token's size then, the rule the client applies before it
-      // sends a drop; everyone, the mover included, is told where it went.
+      // The drop is asked of the map there (positionOnMap), by its type and
+      // size and the token's size as they are then, the rule the client
+      // applies before it sends a drop; everyone, the mover included, is
+      // told where it went.
       // Judged by the map read before the lock, a token the GM grew or a map
       // the GM shrank meanwhile was left hanging off the edge. Who is told,
       // and on a lit map what each player sees, is judged by the token and
@@ -624,27 +627,30 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         const fresh = await tx.map.findUniqueOrThrow({
           where: { id: mapId },
           select: {
-            tokens: true, width: true, height: true, gridSize: true,
+            tokens: true, gridType: true, width: true, height: true, gridSize: true,
             lightingEnabled: true, wallSegments: true, lights: true, globalIllumination: true,
             campaign: { select: { currentMapId: true } },
           },
         });
         const tokens = readTokens(fresh.tokens);
         const index = tokens.findIndex((t) => t.id === tokenId);
-        if (dropX < 0 || dropX >= fresh.width || dropY < 0 || dropY >= fresh.height) {
-          return { refused: 'Token position out of bounds', held: index === -1 ? null : { map: { ...map, ...fresh }, tokens, token: tokens[index] } };
-        }
         if (index === -1) return { refused: 'Token not found', held: null };
-        const position = clampTokenPosition({ x: dropX, y: dropY }, tokens[index].size ?? { width: 1, height: 1 }, fresh);
+        const { position, problem } = positionOnMap(fresh, { x: dropX, y: dropY }, tokens[index].size);
+        if (problem) {
+          return {
+            refused: problem.reason === 'outside' ? 'Token position out of bounds' : 'Invalid token move data',
+            held: { map: { ...map, ...fresh }, tokens, token: tokens[index] },
+          };
+        }
         tokens[index] = { ...tokens[index], position };
         await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
         return { written: tokens[index], stored: { ...fresh, tokens } };
       });
       if ('refused' in dropped) {
-        // A drop past the edge (the GM made the map smaller during the drag)
-        // is put back as the refusals above are, by the map as it was read
-        // under the lock. A token deleted meanwhile has gone from every
-        // screen already.
+        // A drop the map does not take, such as one past the edge after the
+        // GM made it smaller during the drag, is put back as the refusals
+        // above are, by the map as it was read under the lock. A token
+        // deleted meanwhile has gone from every screen already.
         socket.emit('error', { message: dropped.refused });
         if (dropped.held) await putBack(dropped.held);
         return;

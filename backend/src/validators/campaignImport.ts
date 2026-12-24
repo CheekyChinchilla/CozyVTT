@@ -150,7 +150,7 @@ export const CampaignSettingsSchema = z.object({
 // one the app cannot store costs only itself. Text over its limit is cut to
 // it by the importer and the import says so; that is why name and notes
 // have a limit here and no fallback. The importer gives every token a new
-// id, rounds its position to whole squares and keeps it on the map.
+// id and the position its map takes (utils/mapTokens.ts positionOnMap).
 export const ImportTokenSchema = z.object({
   // The token routes refuse a blank name; Duplicate and Edit Token send
   // an imported token through them.

@@ -29,6 +29,7 @@ import { importCampaign } from '../campaignImporter';
 import { prepareCampaignExport } from '../campaignExporter';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers } from '../../__tests__/helpers/db';
 import { writeZip, type FixtureEntry } from '../../__tests__/helpers/zipFixtures';
+import { readTokens } from '../../utils/prisma-json';
 
 const PNG = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
@@ -142,9 +143,12 @@ describe('a campaign exported and imported again', () => {
       { gridType: 'square', distanceUnit: 'km', distancePerCell: 1000, feetPerSquare: 100 },
       { gridType: 'none', distanceUnit: 'mi', distancePerCell: 0.1, feetPerSquare: 1 },
     ];
+    // A token on a map with no grid stands where it was put down.
+    const spots = (gridType: string) => (gridType === 'none' ? [{ x: 3.5, y: 4.257 }, { x: 0, y: 0.001 }] : [{ x: 3, y: 4 }, { x: 7, y: 5 }]);
     for (const [i, layout] of fields.entries()) {
+      const tokens = spots(layout.gridType).map((position) => ({ id: randomUUID(), ...token({ position, layer: 'token', visible: true, type: 'npc' }) }));
       await prisma.map.create({
-        data: { campaignId: source.id, name: `Layout ${i}`, imageUrl: '', baseLayerUrl: '', width: 8, height: 6, gridSize: 50, tokens: [], annotations: [], ...layout },
+        data: { campaignId: source.id, name: `Layout ${i}`, imageUrl: '', baseLayerUrl: '', width: 8, height: 6, gridSize: 50, tokens, annotations: [], ...layout },
       });
     }
 
@@ -153,9 +157,10 @@ describe('a campaign exported and imported again', () => {
     await prepared.writeTo(fs.createWriteStream(file));
     const result = await importCampaign(file, userId);
 
-    expect(result).toMatchObject({ mapCount: 4, warnings: [], skipped: [] });
+    expect(result).toMatchObject({ mapCount: 4, tokenCount: 8, warnings: [], skipped: [] });
     const byName = (await importedMaps(result.campaignId)).sort((a, b) => a.name.localeCompare(b.name));
     expect(byName.map(({ gridType, distanceUnit, distancePerCell, feetPerSquare }) => ({ gridType, distanceUnit, distancePerCell, feetPerSquare }))).toEqual(fields);
+    expect(byName.map((m) => readTokens(m.tokens).map((t) => t.position))).toEqual(fields.map((layout) => spots(layout.gridType)));
   }, 60_000);
 
   it('brings back every picture, creature and token template, each picture byte for byte', async () => {
@@ -287,6 +292,26 @@ describe('a token over the limits the token routes apply', () => {
     const [stored] = await importedMaps(result.campaignId);
     expect((stored.tokens as unknown as StoredToken[]).map((t) => t.position)).toEqual([{ x: 2, y: 4 }, { x: 8, y: 0 }]);
     expect(result.warnings).toEqual(['Map "Cellar": moved 2 tokens onto whole squares inside the map.']);
+  });
+
+  it('is kept inside a map with no grid, at a thousandth of a cell', async () => {
+    const tokens = [
+      token({ position: { x: 2.4, y: 3.6 } }), token({ position: { x: 3.12345, y: 9 } }),
+      token({ position: { x: 40, y: -0.5 }, size: { width: 2, height: 2 } }), token({ position: { x: 1e300, y: 8.5 } }),
+    ];
+    const result = await importCampaign(await archive([map({ gridType: 'none', tokens })]), userId);
+
+    const [stored] = await importedMaps(result.campaignId);
+    expect(readTokens(stored.tokens).map((t) => t.position)).toEqual([{ x: 2.4, y: 3.6 }, { x: 3.123, y: 9 }, { x: 8, y: 0 }, { x: 9, y: 8.5 }]);
+    expect(result.warnings).toEqual(['Map "Cellar": moved 2 tokens inside the map.']);
+  });
+
+  it('is put on whole squares where the map comes in as one of squares, its grid type unknown', async () => {
+    const result = await importCampaign(await archive([map({ gridType: 'hexes', tokens: [token({ position: { x: 2.4, y: 3.6 } })] })]), userId);
+
+    const [stored] = await importedMaps(result.campaignId);
+    expect(readTokens(stored.tokens).map((t) => t.position)).toEqual([{ x: 2, y: 4 }]);
+    expect(result.warnings).toContain('Map "Cellar": moved 1 token onto whole squares inside the map.');
   });
 
   it('is left out on its own, and listed, when it cannot be stored at all', async () => {

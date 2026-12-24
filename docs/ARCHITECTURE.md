@@ -213,7 +213,8 @@ src/
 │   ├── thumbnails.ts     Map and token thumbnails, through sharpInput.ts
 │   ├── zipWriter.ts      Writes a backup or a campaign export ZIP, streamed, over yazl
 │   ├── archive.ts        Reads a backup or campaign archive safely over yauzl (paths, entry and size caps)
-│   ├── mapTokens.ts      withMapsLocked: a map's JSON columns written under its advisory lock
+│   ├── mapTokens.ts      withMapsLocked: a map's JSON columns written under its advisory lock;
+│   │                     positionOnMap: the position a map takes, by its grid type and size
 │   ├── tokenMask.ts      What a player is sent of a token (shared)
 │   ├── drawingRules.ts   Who may draw and erase, and who is sent a drawing (shared)
 │   ├── totp.ts           Authenticator codes through otplib, each accepted once (see MFA)

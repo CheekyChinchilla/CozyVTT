@@ -20,9 +20,9 @@ import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
-import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
+import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
-import { withMapsLocked, clampTokenPosition } from '../utils/mapTokens';
+import { withMapsLocked, positionOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
 import { buildUVTT } from '../services/uvttExporter';
@@ -1656,20 +1656,16 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // Appended under the map's lock, to the list as it is then: another
     // write landing between this route's read and its write used to be lost.
     // The token limit is counted there too, so two adds at once cannot both
-    // take the last place, and the position is checked against the map's
-    // size then, as a resize landing meanwhile moves the edge. The whole
+    // take the last place, and the position is asked of the map as it is
+    // then (positionOnMap), as a resize or a change of its type landing
+    // meanwhile changes what it takes. The whole
     // footprint is kept on the map, as the client keeps it on a move:
     // placing from a library puts a token at the map's centre, so a large
     // creature on a small map would otherwise hang off the far edge.
     const appended = await untilPackageFree(() => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ map: MapRow; token: typeof newToken }>> => {
-      const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, width: true, height: true } });
-      if (requested.x < 0 || requested.x >= fresh.width || requested.y < 0 || requested.y >= fresh.height) {
-        return {
-          status: 400,
-          error: 'Validation Error',
-          message: `Token position must be within map bounds (0-${fresh.width-1}, 0-${fresh.height-1})`,
-        };
-      }
+      const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, gridType: true, width: true, height: true } });
+      const { position, problem } = positionOnMap(fresh, requested, size);
+      if (problem) return positionRefusal('Token position', problem, fresh);
       const tokens = readTokens(fresh.tokens);
       if (tokens.length >= MAP_LIMITS.maxTokens) {
         return { status: 400, error: 'Limit Exceeded', message: tooManyTokensMessage(tokens.length + 1) };
@@ -1677,10 +1673,10 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       const token = autoPlace
         ? {
             ...newToken,
-            position: nearestFreePosition(requested, size, layer, fresh, tokens),
+            position: nearestFreePosition(position, size, layer, fresh, tokens),
             name: numberedName(newToken.name, tokens.map((t) => t.name)),
           }
-        : { ...newToken, position: clampTokenPosition(requested, size, fresh) };
+        : { ...newToken, position };
       return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...tokens, token]) } }), token } };
     }, labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS));
     if (!('done' in appended)) return sendRefusal(res, appended);
@@ -1923,14 +1919,14 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
 
     // Merged into the token as it is under the map's lock, so a move that
     // landed since this route read it is kept, and written back to the list
-    // as it is then. The move is checked and clamped there too, against the
-    // map's size and the token's as they are then, and the metadata merged
+    // as it is then. The move is asked of the map there too (positionOnMap),
+    // by its type and size and the token's size as they are then, and the metadata merged
     // into what the token holds then: a resize or a metadata change landing
     // between this route's read and the lock used to be judged by the old
     // token, leaving it off the map's edge or its metadata written over.
     const requested = shapes.value.position;
     const written = await untilPackageFree(() => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ token: Token; map: MapRow }>> => {
-      const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, width: true, height: true } });
+      const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, gridType: true, width: true, height: true } });
       const tokens = readTokens(fresh.tokens);
       const index = tokens.findIndex((t) => t.id === tokenId);
       if (index === -1) return { status: 404, error: 'Not Found', message: 'Token not found on this map' };
@@ -1938,17 +1934,14 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       // What a stat block it carries would lose, of the token's as it is now that nothing can change it but this save.
       if (updates.statBlock !== undefined) refuseLosing(hold, sentBlock, sent.drawn, current.statBlock);
 
-      if (requested && (requested.x < 0 || requested.x >= fresh.width || requested.y < 0 || requested.y >= fresh.height)) {
-        return {
-          status: 400,
-          error: 'Validation Error',
-          message: `Position must be within map bounds (0-${fresh.width-1}, 0-${fresh.height-1})`,
-        };
-      }
-      // The whole footprint on the map, at the size the token will have.
-      const position = requested
-        ? clampTokenPosition(requested, shapes.value.size ?? current.size ?? { width: 1, height: 1 }, fresh)
-        : undefined;
+      // What the map takes, the whole footprint on it at the size the token
+      // will have.
+      // TODO(play): a `size` sent with no `position` is stored as it is, so a
+      // token beside the far edge that grows hangs off the map until it is
+      // next moved. The token should be brought inside here too.
+      const placed = requested ? positionOnMap(fresh, requested, shapes.value.size ?? current.size) : undefined;
+      if (placed?.problem) return positionRefusal('Position', placed.problem, fresh);
+      const position = placed?.position;
 
       // Metadata is merged into what the token already holds, so the size
       // limit has to be checked against the result. Checking only the
@@ -2010,8 +2003,9 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
  * Move tokens to another map of the campaign, in one step
  * Requires: GM role
  *
- * Each token travels as it is stored, under its own id, clamped onto the
- * target map. A copy and a delete per token used to race (tokens lost or
+ * Each token travels as it is stored, under its own id, to the position the
+ * target map takes (positionOnMap): inside its edges, and on the nearest
+ * whole square where it is a map of squares. A copy and a delete per token used to race (tokens lost or
  * doubled), gave the token a new id (a combatant dropped out of the order)
  * and rebuilt it through the create route's defaults.
  */
@@ -2047,7 +2041,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       }
       const moved = sourceTokens
         .filter((t) => wanted.has(t.id))
-        .map((t) => ({ ...t, position: clampTokenPosition(t.position, t.size, target) }));
+        .map((t) => ({ ...t, position: positionOnMap(target, t.position, t.size).position }));
       const targetTokens = [...readTokens(target.tokens).filter((t) => !wanted.has(t.id)), ...moved];
       if (targetTokens.length > MAP_LIMITS.maxTokens) {
         return { full: targetTokens.length };
@@ -2224,6 +2218,14 @@ type LockedEdit<T> = { status: number; error: string; message: string } | { done
 
 const MAP_GONE = { status: 404, error: 'Not Found', message: 'Map not found' } as const;
 const GEOMETRY = { width: true, height: true, gridSize: true } as const;
+
+/** What a position the map does not take answers (positionOnMap); `what` is how the route names it off the map. */
+function positionRefusal(what: string, { reason, side }: PositionProblem, map: PositionedMap) {
+  const message = reason === 'outside'
+    ? `${what} must be within map bounds (0-${map.width - 1}, 0-${map.height - 1})`
+    : `Invalid token position (${side}): ${reason === 'whole' ? POSITION_NOT_WHOLE : POSITION_NOT_A_NUMBER}`;
+  return { status: 400, error: 'Validation Error', message };
+}
 
 function sendRefusal(res: Response, refusal: { status: number; error: string; message: string }) {
   return res.status(refusal.status).json({ error: refusal.error, message: refusal.message });

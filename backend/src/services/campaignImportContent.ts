@@ -37,7 +37,8 @@ import {
 import { MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, feetBesideDistance, wallWithinMap, lightWithinMap } from '../validators/maps';
 import { WallSegmentSchema, LightSourceSchema, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES } from '../validators/walls';
 import { NewDrawingSchema, drawingOutsideMap, markupLimitReached, archiveShare, DRAWING_LIMITS, MARKUP_SHARES, type MarkupShare } from '../validators/drawings';
-import { clampTokenPosition } from '../utils/mapTokens';
+import { positionOnMap, type PositionedMap } from '../utils/mapTokens';
+import { roundPosition } from '../utils/rules/mapGrid';
 import { cutText } from '../utils/cutText';
 import { RETIRED_GAME_SYSTEM } from '../legacy/retiredGameSystem';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
@@ -417,9 +418,10 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
   if (unread('distancePerCell')) {
     say(`came in at the whole number of its scale, as its decimal scale is not from ${MAP_LIMITS.minDistancePerCell} to ${MAP_LIMITS.maxDistancePerCell}.`);
   }
+  const gridType = map.gridType ?? 'square';
   const distancePerCell = map.distancePerCell ?? null;
 
-  const tokens = ctx.importTokens ? prepareTokens(map.tokens, map, name, ctx) : [];
+  const tokens = ctx.importTokens ? prepareTokens(map.tokens, { gridType, width: map.width, height: map.height }, name, ctx) : [];
   const wallSegments = prepareWalls(map.wallSegments, map, say);
   const lights = prepareLights(map.lights, map, say);
 
@@ -459,7 +461,7 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
       width: map.width,
       height: map.height,
       gridSize: map.gridSize,
-      gridType: map.gridType ?? 'square',
+      gridType,
       distanceUnit: map.distanceUnit ?? 'ft',
       distancePerCell,
       feetPerSquare: distancePerCell === null ? map.feetPerSquare : feetBesideDistance(distancePerCell),
@@ -500,7 +502,7 @@ function tokenNotes({ tokens, inTraits, cut }: WrittenTokens): string {
 /** A map's tokens, each held to what the token routes store. */
 function prepareTokens(
   raw: unknown,
-  map: { width: number; height: number },
+  map: PositionedMap,
   mapName: string,
   ctx: MapContext
 ): PlacedToken[] {
@@ -552,11 +554,10 @@ function prepareTokens(
     if (cutFields.has('statBlock')) tally.statBlocks++;
 
     const token = fitted.value;
-    // Whole squares, as the client places tokens, with the whole footprint
-    // on the map, as the token routes keep it.
-    const square = { x: Math.round(token.position.x), y: Math.round(token.position.y) };
-    const position = clampTokenPosition(square, token.size, map);
-    if (position.x !== token.position.x || position.y !== token.position.y) tally.moved++;
+    // The position the map takes, as the token routes ask it. One kept to a
+    // thousandth of a cell and no more has not moved.
+    const { position } = positionOnMap(map, token.position, token.size);
+    if (position.x !== roundPosition(token.position.x) || position.y !== roundPosition(token.position.y)) tally.moved++;
 
     // A token's picture can only be a token picture, as on the token routes.
     // One the archive names that came in as a map picture or a sound stays
@@ -597,7 +598,7 @@ function prepareTokens(
     const one = written.partly.tokens === 1;
     say(`kept the values of ${count(written.partly.tokens, 'token')} that ${one ? 'its' : 'their'} game system as installed here takes, and wrote the rest into ${tokenNotes(written.partly)}.`);
   }
-  if (tally.moved) say(`moved ${count(tally.moved, 'token')} onto whole squares inside the map.`);
+  if (tally.moved) say(`moved ${count(tally.moved, 'token')} ${map.gridType === 'square' ? 'onto whole squares inside the map' : 'inside the map'}.`);
   if (tally.pictures) {
     const one = tally.pictures === 1;
     say(`left out the ${one ? 'picture' : 'pictures'} of ${count(tally.pictures, 'token')}, which ${one ? 'was' : 'were'} not uploaded as ${one ? 'a token picture' : 'token pictures'}.`);

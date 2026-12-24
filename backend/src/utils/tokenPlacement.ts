@@ -28,6 +28,9 @@ const NAME_MAX = 200;
  * tie going to the lower row and then the lower column. `start` is pulled
  * back onto the map first, as any placement is. With no free square left
  * the token is put at `start`, as a placement always was.
+ *
+ * The answer is a whole square on every map. On a map with no grid `start`
+ * may be a fraction, and a token standing across two squares covers both.
  */
 export function nearestFreePosition(
   start: Point,
@@ -48,10 +51,10 @@ export function nearestFreePosition(
     if ((other.layer ?? 'token') !== layer) continue;
     const width = other.size?.width ?? 1;
     const height = other.size?.height ?? 1;
-    const x0 = Math.max(0, other.position.x);
-    const y0 = Math.max(0, other.position.y);
-    const x1 = Math.min(cols, other.position.x + width);
-    const y1 = Math.min(rows, other.position.y + height);
+    const x0 = Math.max(0, Math.floor(other.position.x));
+    const y0 = Math.max(0, Math.floor(other.position.y));
+    const x1 = Math.min(cols, Math.ceil(other.position.x + width));
+    const y1 = Math.min(rows, Math.ceil(other.position.y + height));
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) covered[y * cols + x] = 1;
   }
   const stride = cols + 1;
@@ -76,7 +79,7 @@ export function nearestFreePosition(
       bestDistance = distance;
     }
   }
-  return best ?? from;
+  return best ?? clampTokenPosition({ x: Math.round(from.x), y: Math.round(from.y) }, size, map);
 }
 
 const sameName = (a: string): string => a.trim().toLowerCase();

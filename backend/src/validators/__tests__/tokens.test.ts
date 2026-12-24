@@ -33,12 +33,16 @@ describe('validateTokenShapes', () => {
       [[1, 2]],
       ['1,2'],
       [null],
-      // Whole squares only: the client always sends them, and other clients
-      // draw a fractional one misaligned.
-      [{ x: 5.5, y: 3 }],
-      [{ x: 1, y: 0.25 }],
-    ])('refuses %j', (position) => {
+      [{ x: NaN, y: 3 }],
+      [{ x: 1, y: Infinity }],
+      [{ x: -Infinity, y: 3 }],
+      [{ x: [5], y: 3 }],
+    ])('refuses %p', (position) => {
       expect(refused({ position })).toMatch(/position/);
+    });
+
+    it('takes a fraction, which the map it is on takes or refuses (positionOnMap)', () => {
+      expect(ok({ position: { x: 5.5, y: 0.25 } }).position).toEqual({ x: 5.5, y: 0.25 });
     });
   });
 
