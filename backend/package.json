@@ -85,6 +85,9 @@
     },
     "engine.io-client": {
       "ws": "8.23.1"
+    },
+    "prisma": {
+      "mysql2": "3.26.1"
     }
   },
   "engines": {
