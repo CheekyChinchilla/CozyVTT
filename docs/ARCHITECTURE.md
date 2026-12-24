@@ -195,7 +195,8 @@ src/
 │   │                  (damage taken from temporary hit points first; grantTemporaryHitPoints, where
 │   │                  temporary hit points never add together and a sheet that keeps none gets none),
 │   │                  and systemRules (what each system answers about its sheet: the name field,
-│   │                  the GM-only fields, hit points, hit dice, initiative),
+│   │                  the GM-only fields, hit points, hit dice, initiative), and mapGrid (how a map is
+│   │                  laid out, and its scale),
 │   │                  each byte-identical with the client's utils/rules/ (held by rules/__tests__)
 │   ├── dice-parser.ts    Dice expression parser and roller (shared, byte-identical with the client)
 │   ├── formula.ts        Formula parser and evaluator (shared, byte-identical with the client; see Formulas)
@@ -398,7 +399,7 @@ src/
 │                      the character sheet's viewer and editor hold, the scrollbar's width kept as padding
 ├── types/             TypeScript type definitions mirroring backend types
 ├── utils/             Client-side helpers (validation, formatting); utils/rules/ mirrors the
-│                      backend's game-system rules files byte for byte
+│                      backend's rules files (the game systems and mapGrid) byte for byte
 ├── legacy/            gameSystemAliases.ts, the backend's file of the values older versions
 │                      used, byte for byte, for a character file an older version exported
 ├── assets/fonts/      The bundled typefaces: fonts.css, one @font-face per family and
@@ -1416,6 +1417,7 @@ Every question the app asks about a game system is answered by a registry: one e
 |---|---|
 | `utils/rules/systemRules.ts`, `fifthEdition.ts`, `fantasyD20.ts`, `horrorD100.ts`, `initiative.ts` | `backend/src/utils/rules/__tests__/fifthEdition.test.ts` |
 | `utils/rules/hitPoints.ts` | `backend/src/utils/rules/__tests__/hitPoints.test.ts` |
+| `utils/rules/mapGrid.ts`, the kinds of grid a map may have, its units of distance, the rounding of a token's position on a map with no grid (`roundPosition`) and a map's scale (`mapScale`) | `backend/src/utils/rules/__tests__/mapGrid.test.ts` |
 | `utils/characterHp.ts` | `backend/src/utils/__tests__/characterHp.test.ts` |
 | `legacy/gameSystemAliases.ts`, `legacy/retiredGameSystem.ts` | `backend/src/__tests__/keepInStep.test.ts` |
 | `utils/formula.ts` (see [Formulas](#formulas)) | `backend/src/__tests__/keepInStep.test.ts` |
