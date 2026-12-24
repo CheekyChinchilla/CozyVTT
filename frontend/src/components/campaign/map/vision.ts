@@ -9,6 +9,7 @@
 import type { Token } from '@/types';
 import type { LightSource, WallSegment } from '@/types/walls';
 import { computeVisibility, type VisibilityPolygon } from '@/utils/raycasting';
+import { gridSquaresToPx } from './coords';
 import { mapSizePx, type Viewport } from './layers/types';
 import { tokenCentre } from '@/utils/tokenCentre';
 
@@ -61,7 +62,7 @@ const NO_REACH: VisibilityPolygon = { points: [] };
  */
 function tokenSource(token: Token, viewport: Viewport): { cx: number; cy: number; r: number } {
   const { x, y } = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
-  return { cx: x, cy: y, r: (token.sightRadius ?? 0) * viewport.gridSize };
+  return { cx: x, cy: y, r: gridSquaresToPx(token.sightRadius ?? 0, viewport.gridSize) };
 }
 
 /**
@@ -96,7 +97,7 @@ export function computeVisionState(
   });
 
   const lightVision: VisionSource[] = enabledLights.map((light) => {
-    const dimRadiusPx = light.dimRadius * viewport.gridSize;
+    const dimRadiusPx = gridSquaresToPx(light.dimRadius, viewport.gridSize);
     const poly = computeVisibility({ x: light.x, y: light.y }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, dimRadiusPx);
     return { poly, cx: light.x, cy: light.y };
   });
@@ -188,7 +189,7 @@ export function createVisionCache(): VisionCache {
 
       const seenLights = new Set<string>();
       const lightVision: VisionSource[] = enabledLights.map((light) => {
-        const r = light.dimRadius * viewport.gridSize;
+        const r = gridSquaresToPx(light.dimRadius, viewport.gridSize);
         seenLights.add(light.id);
         const hit = lightCache.get(light.id);
         if (hit && hit.x === light.x && hit.y === light.y && hit.r === r) return hit.src;

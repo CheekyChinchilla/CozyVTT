@@ -3,6 +3,7 @@
 // Pure: no React, no component closures.
 // ============================================
 
+import { gridSquaresToPx } from '../coords';
 import { mapSizePx, type Viewport } from './types';
 
 export interface GridDrawState {
@@ -21,7 +22,7 @@ export function drawGrid(
 
   // Vertical lines
   for (let x = 0; x <= viewport.mapWidth; x++) {
-    const xPos = x * viewport.gridSize;
+    const xPos = gridSquaresToPx(x, viewport.gridSize);
     ctx.beginPath();
     ctx.moveTo(xPos, 0);
     ctx.lineTo(xPos, mapHeightPx);
@@ -30,7 +31,7 @@ export function drawGrid(
 
   // Horizontal lines
   for (let y = 0; y <= viewport.mapHeight; y++) {
-    const yPos = y * viewport.gridSize;
+    const yPos = gridSquaresToPx(y, viewport.gridSize);
     ctx.beginPath();
     ctx.moveTo(0, yPos);
     ctx.lineTo(mapWidthPx, yPos);

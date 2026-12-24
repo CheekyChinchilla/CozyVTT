@@ -10,8 +10,8 @@ import { TOKEN_HUES, HP_HUES, TEMP_HP_FILL, hpTier, hueColour, tokenKind } from 
 import type { Token } from '@/types';
 import { TokenLayer, TokenType, TokenDisposition } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
-import type { TokenAnimation, Viewport } from './types';
-import { gridYToTopPx } from '../coords';
+import { viewportGrid, type TokenAnimation, type Viewport } from './types';
+import { tokenRectPx } from '../coords';
 import { conditionAbbreviation, MAX_CONDITION_BADGES } from '@/utils/conditions';
 import type { SystemEntry } from '@/game-systems/registry';
 import { isTokenDowned, isTokenVisibleTo, visibleTokenHp } from '../tokenHitTest';
@@ -224,7 +224,8 @@ export function drawTokens(
   state: TokenDrawState,
   viewport: Viewport
 ): void {
-  const { zoom, gridSize, mapWidth, mapHeight } = viewport;
+  const { zoom, mapWidth, mapHeight } = viewport;
+  const grid = viewportGrid(viewport);
   const { isGM } = state;
 
   // Who can see what — shared with hit testing, so the lower-left panel can no
@@ -270,11 +271,7 @@ export function drawTokens(
 
     // Grid coordinates → world coordinates. position is the bottom-left grid
     // cell; the token extends upward in grid-Y. See map/coords.ts.
-    const tokenX = posX * gridSize;
-    const tokenY = gridYToTopPx(posY, token.size.height, mapHeight, gridSize);
-
-    const tokenWidth = token.size.width * gridSize;
-    const tokenHeight = token.size.height * gridSize;
+    const { x: tokenX, y: tokenY, w: tokenWidth, h: tokenHeight } = tokenRectPx(grid, { x: posX, y: posY }, token.size);
 
     const displayMode = token.displayMode || 'pog';
     const centerX = tokenX + tokenWidth / 2;
@@ -636,11 +633,7 @@ export function drawTokens(
   if (state.draggedToken && state.heldDrawnAt && !heldDrawn) {
     const draggedToken = state.draggedToken;
     const tokenImg = cachedTokenImage(draggedToken, state.tokenImages);
-    const ghostX = state.heldDrawnAt.x * gridSize;
-    const ghostY = gridYToTopPx(state.heldDrawnAt.y, draggedToken.size.height, mapHeight, gridSize);
-
-    const ghostW = draggedToken.size.width * gridSize;
-    const ghostH = draggedToken.size.height * gridSize;
+    const { x: ghostX, y: ghostY, w: ghostW, h: ghostH } = tokenRectPx(grid, state.heldDrawnAt, draggedToken.size);
     const ghostCX = ghostX + ghostW / 2;
     const ghostCY = ghostY + ghostH / 2;
     const ghostR = Math.min(ghostW, ghostH) / 2;

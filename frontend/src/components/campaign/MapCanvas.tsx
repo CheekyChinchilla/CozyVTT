@@ -59,6 +59,7 @@ import {
   type ActivePing,
   type AoEShape,
   type LightingComposite,
+  viewportOf,
   type Viewport,
 } from './map/layers';
 import { createVisionCache } from './map/vision';
@@ -99,7 +100,7 @@ import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt } from './map/tokenHold';
 import { gridDistanceLabel } from '@/utils/geometry';
 import type { DoorViewer } from './map/doorAccess';
-import { keptOnMap, mapCells, tokenFogCell } from './map/coords';
+import { gridExtentPx, gridSquaresToPx, keptOnMap, mapCells, mapGrid, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
@@ -1799,15 +1800,15 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       cx: vision.tokenSight[i].cx,
       cy: vision.tokenSight[i].cy,
       sight: vision.tokenSight[i].poly,
-      darkvisionPx: (t.sightRadius ?? 0) * viewport.gridSize,
-      selfPx: (Math.max(t.size.width, t.size.height) / 2) * viewport.gridSize,
+      darkvisionPx: gridSquaresToPx(t.sightRadius ?? 0, viewport.gridSize),
+      selfPx: gridSquaresToPx(Math.max(t.size.width, t.size.height) / 2, viewport.gridSize),
     }));
     const lits: Lit[] = enabledLights.map((l, i) => ({
       cx: l.x,
       cy: l.y,
       reach: vision.lightVision[i].poly,
-      brightPx: l.brightRadius * viewport.gridSize,
-      dimPx: l.dimRadius * viewport.gridSize,
+      brightPx: gridSquaresToPx(l.brightRadius, viewport.gridSize),
+      dimPx: gridSquaresToPx(l.dimRadius, viewport.gridSize),
     }));
     const inside: InsideFn = (p, poly) => poly.points.length >= 3 && isPointVisible(p, poly);
     // Closed doors lie exactly on a sight polygon's boundary, so each viewer
@@ -1836,13 +1837,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         }
       : null;
     if (!currentMap || !lightingEnabled || isGM) return { role: userRole, lightingEnabled, canSee: () => true, fog };
-    const viewport: Viewport = {
-      zoom: mapControls.zoom,
-      panOffset: mapControls.panOffset,
-      gridSize: currentMap.gridSize,
-      mapWidth: currentMap.width,
-      mapHeight: currentMap.height,
-    };
+    const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
     return { role: userRole, lightingEnabled, canSee: ruleFor(tokens.filter(viewerOwn), viewport).canSee, fog };
   }, [currentMap, isGM, userRole, mapControls.zoom, mapControls.panOffset, ruleFor, tokens, viewerOwn, effectiveRevealedCells]);
 
@@ -1872,13 +1867,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     // says which (shownImageState).
     if (!currentMap || !terrainSource) return;
 
-    const viewport: Viewport = {
-      zoom: mapControls.zoom,
-      panOffset: mapControls.panOffset,
-      gridSize: currentMap.gridSize,
-      mapWidth: currentMap.width,
-      mapHeight: currentMap.height,
-    };
+    const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
 
     drawSaved(ctx, () => {
       applyViewport(ctx, viewport, dpr);
@@ -1958,13 +1947,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     clearLayer(ctx);
     if (!currentMap || !mapShown) return;
 
-    const viewport: Viewport = {
-      zoom: mapControls.zoom,
-      panOffset: mapControls.panOffset,
-      gridSize: currentMap.gridSize,
-      mapWidth: currentMap.width,
-      mapHeight: currentMap.height,
-    };
+    const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
 
     drawSaved(ctx, () => {
       applyViewport(ctx, viewport, dpr);
@@ -2029,13 +2012,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     clearLayer(ctx);
     if (!currentMap || !mapShown) return;
 
-    const viewport: Viewport = {
-      zoom: mapControls.zoom,
-      panOffset: mapControls.panOffset,
-      gridSize: currentMap.gridSize,
-      mapWidth: currentMap.width,
-      mapHeight: currentMap.height,
-    };
+    const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
 
     drawSaved(ctx, () => {
       applyViewport(ctx, viewport, dpr);
@@ -2378,13 +2355,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const drawnTokens = useMemo((): Token[] => {
     if (!currentMap) return [];
     if (!previewing) return tokens.filter((t) => isTokenVisibleTo(t, tokenView));
-    const viewport: Viewport = {
-      zoom: mapControls.zoom,
-      panOffset: mapControls.panOffset,
-      gridSize: currentMap.gridSize,
-      mapWidth: currentMap.width,
-      mapHeight: currentMap.height,
-    };
+    const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
     const rule = (currentMap.lightingEnabled ?? false) ? ruleFor(tokens.filter(viewerOwn), viewport) : null;
     const shown = previewTokens(tokens, viewerOwn, previewControls, rule?.canSee ?? null, viewport, previewedPlane);
     return shown.filter((t) => isTokenVisibleTo(t, {
@@ -2411,13 +2382,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     (gridX: number, gridY: number): Token | null => {
       if (!currentMap) return null;
       if (!previewing) return pickTokenAt(tokens, gridX, gridY, tokenView);
-      const viewport: Viewport = {
-        zoom: mapControls.zoom,
-        panOffset: mapControls.panOffset,
-        gridSize: currentMap.gridSize,
-        mapWidth: currentMap.width,
-        mapHeight: currentMap.height,
-      };
+      const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
       const rule = (currentMap.lightingEnabled ?? false) ? ruleFor(tokens.filter(viewerOwn), viewport) : null;
       const shown = previewTokens(tokens, viewerOwn, previewControls, rule?.canSee ?? null, viewport, previewedPlane);
       return pickTokenAt(shown, gridX, gridY, {
@@ -3448,7 +3413,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       x: centre.x * mapControls.zoom + mapControls.panOffset.x,
       y: centre.y * mapControls.zoom + mapControls.panOffset.y,
     };
-    const pan = panToKeepInView(onScreen, area, keepInViewMargin(currentMap.gridSize * mapControls.zoom));
+    const pan = panToKeepInView(onScreen, area, keepInViewMargin(mapControls.getScaledGridSize()));
     if (pan.dx !== 0 || pan.dy !== 0) mapControls.panBy(pan.dx, pan.dy);
     return pan;
   };
@@ -3782,7 +3747,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   /** Ping map pixel `at` for the table, as Tab does, if it is on the map. */
   const pingMapPx = (at: { x: number; y: number }) => {
     if (!currentMap) return;
-    const onMap = at.x >= 0 && at.y >= 0 && at.x <= currentMap.width * currentMap.gridSize && at.y <= currentMap.height * currentMap.gridSize;
+    const { w, h } = gridExtentPx(mapGrid(currentMap));
+    const onMap = at.x >= 0 && at.y >= 0 && at.x <= w && at.y <= h;
     if (onMap) socket?.emitMapPing({ mapId: currentMap.id, x: at.x, y: at.y });
   };
 

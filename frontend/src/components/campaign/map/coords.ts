@@ -22,7 +22,7 @@
 // Pure: no React, no canvas.
 // ============================================
 
-import type { Position, Size } from '@/types';
+import type { CampaignMap, Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
 import type { Point } from './mapGeometry';
 
@@ -49,13 +49,16 @@ export type ArrowKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 
 const ONE_CELL: Size = { width: 1, height: 1 };
 
+/** The fields of a stored map its grid is made from. */
+export type GridOfMap = Pick<CampaignMap, 'width' | 'height' | 'gridSize'>;
+
 /** The cells of a map, as it is stored: where its kind of grid is read. */
-export function mapCells(map: { width: number; height: number }): GridCells {
+export function mapCells(map: Pick<GridOfMap, 'width' | 'height'>): GridCells {
   return { type: 'square', cols: map.width, rows: map.height };
 }
 
 /** The grid of a map, as it is stored. */
-export function mapGrid(map: { width: number; height: number; gridSize: number }): MapGrid {
+export function mapGrid(map: GridOfMap): MapGrid {
   return { ...mapCells(map), cellPx: map.gridSize };
 }
 
@@ -164,6 +167,17 @@ export function tokenRectPx(grid: MapGrid, position: Position, size: Size): PxRe
     y: gridYToTopPx(position.y, size.height, grid.rows, grid.cellPx),
     w: size.width * grid.cellPx,
     h: size.height * grid.cellPx,
+  };
+}
+
+/**
+ * The middle of the cell at a position. A token's own centre is
+ * `tokenCentre` (utils/tokenCentre.ts), which the server shares.
+ */
+export function cellCentrePx(grid: MapGrid, position: Position): Point {
+  return {
+    x: (position.x + 0.5) * grid.cellPx,
+    y: gridYToCentrePx(position.y, 1, grid.rows, grid.cellPx),
   };
 }
 

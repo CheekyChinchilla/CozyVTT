@@ -7,8 +7,8 @@
 
 import type { FogState, WallSegment, WallType } from '@/types/walls';
 import { gridDistanceLabel, gridMeasure } from '@/utils/geometry';
-import type { Viewport } from './types';
-import { mapPxToFogCell } from '../coords';
+import { viewportGrid, type Viewport } from './types';
+import { cellCentrePx, gridSquaresToPx, mapPxToFogCell } from '../coords';
 import { fogRectFromDrag, fogRectToPx, fogRectSize } from '../fogSelection';
 import type { SelectionRect } from '../mapSelection';
 
@@ -303,13 +303,12 @@ export function drawRuler(
   state: RulerOverlayState,
   viewport: Viewport
 ): void {
-  const { zoom, gridSize: gs, mapHeight: mh } = viewport;
+  const { zoom } = viewport;
 
   // Grid coords → world pixel coords (token-center convention)
-  const x0 = state.origin.x * gs + gs / 2;
-  const y0 = (mh - 1 - state.origin.y) * gs + gs / 2;
-  const x1 = state.target.x * gs + gs / 2;
-  const y1 = (mh - 1 - state.target.y) * gs + gs / 2;
+  const grid = viewportGrid(viewport);
+  const { x: x0, y: y0 } = cellCentrePx(grid, state.origin);
+  const { x: x1, y: y1 } = cellCentrePx(grid, state.target);
 
   const measured = gridMeasure(state.origin, state.target, state.feetPerSquare, state.diagonalRule);
 
@@ -442,8 +441,8 @@ export function drawAoEOverlay(
 
   const sizeSquares = squaresFor(state.config.sizeFt, fps);
   const widthSquares = squaresFor(state.config.widthFt ?? 5, fps);
-  const sizeInPx = sizeSquares * gs;
-  const widthInPx = widthSquares * gs;
+  const sizeInPx = gridSquaresToPx(sizeSquares, viewport.gridSize);
+  const widthInPx = gridSquaresToPx(widthSquares, viewport.gridSize);
 
   // Aim direction, measured from the pivot. Only meaningful once the anchor is
   // pinned — before that the cursor *is* the anchor, so there is nothing to aim
