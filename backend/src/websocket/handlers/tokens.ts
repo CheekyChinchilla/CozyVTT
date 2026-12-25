@@ -5,7 +5,7 @@
 
 import { Server } from 'socket.io';
 import { throttle } from '../../utils/throttle';
-import { AuthenticatedSocket } from '../auth';
+import { AuthenticatedFields, AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import {
   canActOnTokenPlane, getSpiritVisibilityBatch, filterTokensByRole, filterTokensByLighting, playerSightOnLitMap,
@@ -24,6 +24,8 @@ import { createTurnQueue } from '../../utils/turnQueue';
 
 /** How one member is sent a dragged token. */
 interface FrameRecipient {
+  /** The role this was decided for: it says nothing of what they may have in another. */
+  role: AuthenticatedFields['role'];
   /** Whether they may see the token where it is put: always, off a lit map. */
   sees: (token: Token) => boolean;
   /** The token as they are sent it, with only the fields they may have. */
@@ -71,7 +73,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * again. Who may see it also turns on each player's plane, their role, the
    * map on screen, and on a lit map the walls, lights and their own tokens,
    * which can change mid-drag without touching the token, so the decision is
-   * made again at least every DRAG_DECISION_MS as well.
+   * made again at least every DRAG_DECISION_MS as well. A role that changed
+   * is noticed at once (decidedFor).
    */
   const drags = new Map<string, { seenAs: string; at: number; mapId: string; deciding: Promise<DragAudience> }>();
   const seenAs = (token: Pick<Token, 'visible' | 'layer'>) => `${token.visible !== false}|${token.layer}`;
@@ -173,18 +176,19 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     spiritVisibility: Map<string, boolean>
   ): FrameRecipient | null {
     if (!canReadMap(member.role, map.id, map.campaign.currentMapId)) return null;
-    if (member.role === 'GM') return { sees: () => true, shown: (t) => t };
+    const role = member.role;
+    if (role === 'GM') return { role, sees: () => true, shown: (t) => t };
     if (!member.userId) return null;
-    const forRole = filterTokensByRole(tokens, member.role ?? 'PLAYER', spiritVisibility.get(member.userId) ?? false, member.userId);
+    const forRole = filterTokensByRole(tokens, role ?? 'PLAYER', spiritVisibility.get(member.userId) ?? false, member.userId);
     if (!forRole.some((t) => t.id === tokenId)) return null;
-    const viewer = viewerIdFor(member.role, member.userId);
+    const viewer = viewerIdFor(role, member.userId);
     const shown = (t: Token) => tokenForRecipient(t, viewer);
-    if (!map.lightingEnabled) return { sees: () => true, shown };
+    if (!map.lightingEnabled) return { role, sees: () => true, shown };
     const sight = playerSightOnLitMap(
       forRole, viewer, map.wallSegments,
       map.width, map.height, map.gridSize, map.lights, map.globalIllumination
     );
-    return { sees: (t) => sight.seesToken(t), shown };
+    return { role, sees: (t) => sight.seesToken(t), shown };
   }
 
   /**
@@ -238,6 +242,21 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
   }
 
   /**
+   * What was decided for a member of the drag, while their connection still
+   * has the role it was decided for. Someone who was a GM then and is a
+   * player now is sent nothing by it, or a hidden token's frames would go on
+   * reaching them until it is made again; the next frame makes it again.
+   */
+  function decidedFor(member: AuthenticatedSocket, audience: DragAudience, tokenId: string): FrameRecipient | null {
+    const recipient = audience.recipients.get(member.id);
+    if (!recipient) return null;
+    if (recipient.role === member.role) return recipient;
+    const decided = drags.get(tokenId);
+    if (decided) decided.at = 0;
+    return null;
+  }
+
+  /**
    * The start of a drag, to the members decided for it who have the token
    * where it stands.
    */
@@ -248,8 +267,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     // since is not sent its old table's token positions. Reading the room
     // is in memory, with no database work per frame.
     for (const s of await campaignSockets(io, socket.campaignId!)) {
-      if (audience.holding.has(s.id)) {
-        s.emit('token.move.start', { tokenId: token.id, mapId, movedBy: moverShownTo(token, s as unknown as AuthenticatedSocket) });
+      const member = s as unknown as AuthenticatedSocket;
+      if (decidedFor(member, audience, token.id) && audience.holding.has(s.id)) {
+        s.emit('token.move.start', { tokenId: token.id, mapId, movedBy: moverShownTo(token, member) });
       }
     }
   }
@@ -277,10 +297,11 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     if (!goesOn()) return;
     drag.sent = turn;
     for (const s of members) {
-      const recipient = audience.recipients.get(s.id);
+      const member = s as unknown as AuthenticatedSocket;
+      const recipient = decidedFor(member, audience, token.id);
       if (!recipient) continue;
       // Their page is on the new map, and holds nothing of this one to put back.
-      if (!canReadMap((s as unknown as AuthenticatedSocket).role, mapId, currentMapId)) {
+      if (!canReadMap(member.role, mapId, currentMapId)) {
         audience.holding.delete(s.id);
         continue;
       }
@@ -289,7 +310,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           s.emit('token:appeared', { token: recipient.shown(there), mapId });
           audience.holding.add(s.id);
         }
-        s.emit('token.moved', { tokenId: token.id, mapId, x, y, dragging: true, movedBy: moverShownTo(token, s as unknown as AuthenticatedSocket) });
+        s.emit('token.moved', { tokenId: token.id, mapId, x, y, dragging: true, movedBy: moverShownTo(token, member) });
       } else if (audience.holding.delete(s.id)) {
         s.emit('token:disappeared', { tokenId: token.id, mapId });
       }

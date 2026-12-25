@@ -17,6 +17,7 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
 import * as spiritLayer from '../../utils/spirit-layer';
 import { DRAG_DECISION_MS } from '../handlers/tokens';
+import { applyRoleToLiveSockets } from '../utils';
 import {
   createWsTestServer,
   expectNoEvent,
@@ -430,3 +431,59 @@ describe('drag frames on an unlit map', () => {
   });
 });
 
+describe('drag frames and a member whose role changes mid-drag', () => {
+  let secondId: string;
+  let gm: ClientSocket;
+  let second: ClientSocket;
+
+  const setRole = async (role: 'GM' | 'PLAYER') => {
+    await prisma.campaignMembership.update({ where: { userId_campaignId: { userId: secondId, campaignId } }, data: { role } });
+    await applyRoleToLiveSockets(secondId, campaignId, role);
+  };
+  /** The GM carries FAR, and the second GM is shown it at 16. */
+  async function carryFar(visible: boolean): Promise<void> {
+    await prisma.map.update({
+      where: { id: mapId },
+      data: { lightingEnabled: false, tokens: [token(OWN, 5, playerId), token(FAR, 17, null, visible)] },
+    });
+    const shown = waitForEvent(second, 'token.moved');
+    drag(gm, FAR, [16]);
+    expect(await shown).toMatchObject({ tokenId: FAR, x: 16 });
+  }
+
+  beforeAll(async () => {
+    secondId = (await prisma.user.create({ data: { email: email('second'), passwordHash: 'x', displayName: 'Frames second' } })).id;
+    await prisma.campaignMembership.create({ data: { userId: secondId, campaignId, role: 'GM', characterIds: [] } });
+  });
+  beforeEach(async () => {
+    await setRole('GM');
+    gm = await server.connectAndAuth(gmCookie, campaignId);
+    second = await server.connectAndAuth(await server.loginAs(secondId), campaignId);
+  });
+  afterEach(() => {
+    gm.disconnect();
+    second.disconnect();
+  });
+  afterAll(async () => { await prisma.user.delete({ where: { id: secondId } }); });
+
+  it('send a hidden token no further to a GM who is a player since the drag was decided', async () => {
+    await carryFar(false);
+    await setRole('PLAYER');
+    const nothing = ['token.moved', 'token:appeared'].map((event) => expectNoEvent(second, event, 500));
+    for (const x of [15, 14, 13]) {
+      gm.emit('token.move', { tokenId: FAR, mapId, x, y: 5 });
+      await new Promise((resolve) => { setTimeout(resolve, 30); });
+    }
+    await Promise.all(nothing);
+  });
+
+  it('go on reaching them for a token players are shown, decided again at the next frame', async () => {
+    await carryFar(true);
+    await setRole('PLAYER');
+    gm.emit('token.move', { tokenId: FAR, mapId, x: 15, y: 5 });
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    const frame = waitForEvent(second, 'token.moved', DRAG_DECISION_MS / 2);
+    gm.emit('token.move', { tokenId: FAR, mapId, x: 14, y: 5 });
+    expect(await frame).toMatchObject({ tokenId: FAR, x: 14 });
+  });
+});
