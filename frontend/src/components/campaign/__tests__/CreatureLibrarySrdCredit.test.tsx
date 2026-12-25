@@ -152,6 +152,17 @@ describe('the SRD credit in the Creature Library', () => {
     expect(screen.getByText(CREDIT).textContent).toBe(SRD_ATTRIBUTION);
   });
 
+  // Beside a long type on a phone, "CR 1/4" broke at its space onto two lines.
+  it('keeps a creature\'s CR on one line, the type giving way', async () => {
+    api.listCreatures.mockResolvedValue({
+      creatures: [creature({ challengeRating: '1/4', statBlock: { ...statBlock, creatureType: 'Medium Humanoid (any race)' } } as Partial<CreatureTemplate>)], total: 1,
+    });
+    api.getSeedStatus.mockResolvedValue({ srdCount: 0, customCount: 1, seedInProgress: false, canSeed: false });
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    expect(await screen.findByText('CR 1/4')).toHaveClass('shrink-0', 'whitespace-nowrap');
+    expect(screen.getByText('Medium Humanoid (any race)')).toHaveClass('truncate');
+  });
+
   it('names the search box for a screen reader', async () => {
     api.listCreatures.mockResolvedValue({ creatures: [creature({})], total: 1 });
     api.getSeedStatus.mockResolvedValue({ srdCount: 0, customCount: 1, seedInProgress: false, canSeed: false });

@@ -892,7 +892,7 @@ function CreatureRow({
             <div className="text-sm font-medium text-ink-black truncate">{creature.name}</div>
             <div className="text-[10px] text-stone-gray/60 flex gap-2">
               {/* A rating kept from before on a creature of a system with none (creatureModel) stays stored, unshown. */}
-              {creature.challengeRating && creatureModel(creature.gameSystem) !== 'printed' && <span>CR {creature.challengeRating}</span>}
+              {creature.challengeRating && creatureModel(creature.gameSystem) !== 'printed' && <span className="shrink-0 whitespace-nowrap">CR {creature.challengeRating}</span>}
               {statBlock.creatureType && <span className="truncate">{statBlock.creatureType}</span>}
             </div>
           </div>
