@@ -18,6 +18,7 @@ import {
   waitForEvent,
   WsTestServer,
 } from '../../__tests__/helpers/websocket-test-server';
+import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(20000);
 
@@ -98,6 +99,16 @@ describe('exploration:reveal', () => {
 
     const row = await prisma.mapExploration.findUniqueOrThrow({ where: { mapId_userId: { mapId, userId: p1Id } } });
     expect((row.explored as { revealed: boolean[] }).revealed[5]).toBe(true);
+    p1.disconnect();
+  });
+
+  it('keeps memory whose sizes are stored as text, and remembers only squares stored as true', async () => {
+    const revealed = Array.from({ length: 100 }, (_, cell): unknown => cell === 6 || (cell === 7 ? 'false' : 0));
+    await prisma.mapExploration.create({ data: { mapId, userId: p1Id, explored: toJson({ fogCols: '10', fogRows: '10', cellPx: '50', revealed }) } });
+    const p1 = await server.connectAndAuth(p1Cookie, campaignId);
+    const state = waitForEvent<StateEvent>(p1, 'exploration:state');
+    p1.emit('exploration:reveal', { mapId, cells: [7] });
+    expect((await state).cells).toEqual([6, 7]);
     p1.disconnect();
   });
 

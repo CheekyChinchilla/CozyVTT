@@ -32,8 +32,8 @@
  */
 
 import { Prisma } from '@prisma/client';
-import type { LightSource, WallSegment } from '../types/walls';
-import { lightAsRead, wallAsRead } from './storedGeometry';
+import type { FogState, LightSource, WallSegment } from '../types/walls';
+import { lightAsRead, storedNumber, wallAsRead } from './storedGeometry';
 import type { Token } from '../websocket/shared';
 
 // ---------------------------------------------------------------------------
@@ -155,6 +155,24 @@ export function readWalls(stored: unknown): WallSegment[] {
 }
 export function readLights(stored: unknown): LightSource[] {
   return readJsonArray(stored).filter(isLight).map(lightAsRead);
+}
+
+/**
+ * A map's fog, or a player's explored areas, as every reader has it, or null
+ * where what is stored is no grid. Its columns, rows and cell size are read
+ * as a wall's ends are (storedNumber). A square is open only where it is
+ * stored as true, so nothing else shows a player what is under it.
+ */
+export function readFog(stored: unknown): FogState | null {
+  if (typeof stored !== 'object' || stored === null) return null;
+  const { fogCols, fogRows, cellPx, revealed }: { [K in keyof FogState]?: unknown } = stored;
+  if (!Array.isArray(revealed)) return null;
+  return {
+    fogCols: storedNumber(fogCols),
+    fogRows: storedNumber(fogRows),
+    cellPx: storedNumber(cellPx),
+    revealed: revealed.map((cell: unknown) => cell === true),
+  };
 }
 
 /**

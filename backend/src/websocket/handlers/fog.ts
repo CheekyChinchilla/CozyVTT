@@ -58,7 +58,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         // The map's flag is the single source of truth for whether fog applies.
         if (!map.fogEnabled) return { refused: 'Fog of war is off for this map' };
 
-        const fog: FogState = loadFogState(map, map.fogData as FogState | null);
+        const fog: FogState = loadFogState(map, map.fogData);
         applyWsFogOperation(fog, op);
         await tx.map.update({ where: { id: mapId }, data: { fogData: toJson(fog) } });
         return { fog };
@@ -102,7 +102,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // Fog off: nothing to send. A client that receives no reply draws no fog.
       if (!map.fogEnabled) return;
 
-      const fog: FogState = loadFogState(map, map.fogData as FogState | null);
+      const fog: FogState = loadFogState(map, map.fogData);
 
       if (socket.role === 'GM') {
         emitNewestState(socket, 'fog:updated', { mapId, fogState: fog }, mapId);

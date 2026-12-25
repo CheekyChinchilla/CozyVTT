@@ -12,6 +12,7 @@ import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
 import type { Map as MapRow } from '@prisma/client';
 import { getSpiritVisibilityBatch, filterMapData } from '../utils/spirit-layer';
+import { readFog } from '../utils/prisma-json';
 import { campaignSockets, stillInCampaign } from './utils';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
@@ -442,20 +443,20 @@ export function buildWsFogState(map: { width: number; height: number; gridSize: 
 }
 
 /**
- * Load fog state from DB. A grid of the map's columns and rows is kept, at the
+ * Load fog state from DB, as readFog reads it. A grid of the map's columns and rows is kept, at the
  * map's cell size: a grid-size change draws the same squares larger or
  * smaller, so what was revealed stays revealed. Anything else, a different
  * width or height or a grid that is not one cell per square (such as one
  * stored before fog cells were squares), is rebuilt fully hidden.
  * Throws FogTooLargeError for a map too large for fog, whatever is stored.
  */
-export function loadFogState(map: { width: number; height: number; gridSize: number }, stored: FogState | null): FogState {
+export function loadFogState(map: { width: number; height: number; gridSize: number }, held: unknown): FogState {
+  const stored = readFog(held);
   const expected = buildWsFogState(map);
   if (
     !stored
     || stored.fogCols !== expected.fogCols
     || stored.fogRows !== expected.fogRows
-    || !Array.isArray(stored.revealed)
     || stored.revealed.length !== expected.revealed.length
   ) {
     return expected; // Reset: stale/misaligned fog data

@@ -5,9 +5,9 @@ import { prisma } from '../config/database';
 import { computeVisibility, isPointVisible, type VisibilityPolygon } from './raycasting';
 import { isSeen, type Viewer, type Lit, type InsideFn } from './visibilityRule';
 import { ownReach, placeOf, tokenCentre } from './tokenCentre';
-import type { WallSegment, LightSource } from '../types/walls';
+import type { FogState, LightSource, WallSegment } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
-import { readLights, readTokens, readWalls } from './prisma-json';
+import { readFog, readLights, readTokens, readWalls } from './prisma-json';
 import { lightsThatShine } from './storedGeometry';
 import logger from './logger';
 import type { Token } from '../websocket/shared';
@@ -799,7 +799,7 @@ interface MapFieldsDecided {
   /** Every light for the GM; only those that are on for anyone else (lightsSentTo). */
   lights: LightSource[];
   /** The GM's alone; anyone else is sent the revealed cells by their own event. */
-  fogData: MapRow['fogData'];
+  fogData: FogState | null;
   /** Null for anyone who cannot see the spirit layer. */
   spiritLayerUrl: string | null;
   /** Empty for everyone: nothing reads them, and a campaign import stores whatever its archive held. */
@@ -880,7 +880,7 @@ export function filterMapData(
     // visibility rendering); the GM also gets those that are off
     lights: lightsSentTo(userRole, mapData.lights),
     // Fog data is GM-only (full state); players receive derived revealed-cells via WebSocket
-    fogData: userRole === 'GM' ? mapData.fogData : null,
+    fogData: userRole === 'GM' ? readFog(mapData.fogData) : null,
     annotations: [],
   };
   return { ...mapFieldsSentToEveryone(mapData), ...decided };

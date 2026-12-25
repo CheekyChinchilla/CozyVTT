@@ -50,7 +50,7 @@ import { getState as getCombatState, setState as setCombatState, removeCombatant
 import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
 import {
-  isLight, isWall, readJsonArray, readLights, readTokens, readWalls, replaceStored, replaceToken, toJson, withoutStored, withoutTokens,
+  isLight, isWall, readFog, readJsonArray, readLights, readTokens, readWalls, replaceStored, replaceToken, toJson, withoutStored, withoutTokens,
 } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
 import {
@@ -243,10 +243,15 @@ async function tellMapReadersAsItStands<Row extends { campaign: { currentMapId: 
 
 /**
  * A stored map as the GM who changed it is answered: the row, with the
- * tokens, walls and lights of its lists alone, as the map fetch gives them.
+ * tokens, walls and lights of its lists alone and its fog as it is read, as
+ * the map fetch gives them.
  */
-function withReadLists(map: MapRow): Omit<MapRow, 'tokens' | 'wallSegments' | 'lights'> & { tokens: Token[]; wallSegments: WallSegment[]; lights: LightSource[] } {
-  return { ...map, tokens: readTokens(map.tokens), wallSegments: readWalls(map.wallSegments), lights: readLights(map.lights) };
+function withReadLists(map: MapRow): Omit<MapRow, 'tokens' | 'wallSegments' | 'lights' | 'fogData'> & {
+  tokens: Token[]; wallSegments: WallSegment[]; lights: LightSource[]; fogData: FogState | null;
+} {
+  return {
+    ...map, tokens: readTokens(map.tokens), wallSegments: readWalls(map.wallSegments), lights: readLights(map.lights), fogData: readFog(map.fogData),
+  };
 }
 
 /**
@@ -1414,7 +1419,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // sent before this row was written, and the server had nothing to answer.
     if (updatedMap.fogEnabled && !before.fogEnabled) {
       try {
-        await broadcastFogState(getSocketInstance(), campaignId, id, loadFogState(updatedMap, updatedMap.fogData as FogState | null));
+        await broadcastFogState(getSocketInstance(), campaignId, id, loadFogState(updatedMap, updatedMap.fogData));
       } catch { /* non-fatal */ }
     }
 
@@ -2869,7 +2874,7 @@ router.get('/:id/fog', campaignGM, async (req: AuthenticatedRequest, res: Respon
     const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
 
-    const fog = loadFogState(map, map.fogData as FogState | null);
+    const fog = loadFogState(map, map.fogData);
     return res.status(200).json({ fogState: fog });
   } catch (error) {
     if (error instanceof FogTooLargeError) {
@@ -2905,7 +2910,7 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
       if (!fresh.fogEnabled) {
         return { status: 409, error: 'Conflict', message: 'Fog of war is off for this map' };
       }
-      const fog: FogState = loadFogState(fresh, fresh.fogData as FogState | null);
+      const fog: FogState = loadFogState(fresh, fresh.fogData);
       applyWsFogOperation(fog, op);
       await tx.map.update({ where: { id }, data: { fogData: toJson(fog) } });
       return { done: fog };

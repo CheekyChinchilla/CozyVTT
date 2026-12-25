@@ -469,6 +469,29 @@ describe('walls and lights', () => {
       expect(result.warnings).toEqual(warnings('Cellar'));
     });
 
+    it('fog comes back with its squares, its sizes held as text', async () => {
+      const revealed = Array.from({ length: 100 }, (_, cell): unknown => cell < 10 || (cell === 10 ? 'yes' : false));
+      const fogData = { fogCols: 10, fogRows: 10, cellPx: 50, revealed: revealed.map((cell) => cell === true) };
+      const source = await createTestCampaign(userId, { name: 'Fog held as text' });
+      await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
+      await prisma.map.create({
+        data: {
+          campaignId: source.id, name: 'Marsh', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: [], annotations: [],
+          fogData: toJson({ fogCols: '10', fogRows: '10', cellPx: '50', revealed }),
+        },
+      });
+      const file = path.join(SCRATCH, 'fog-held-as-text.cozyvtt');
+      await (await prepareCampaignExport(source.id, { userId, isAdmin: false })).writeTo(fs.createWriteStream(file));
+      const written = (await readZip(file)).find((entry) => entry.path === 'maps/map-0.json');
+      expect(JSON.parse(written?.data.toString('utf8') ?? 'null')).toMatchObject({ fogData });
+
+      for (const from of [file, await archive([map({ fogData: { fogCols: '10', fogRows: '10', cellPx: '50', revealed } })])]) {
+        const result = await importCampaign(from, userId);
+        expect((await importedMaps(result.campaignId))[0].fogData).toEqual(fogData);
+        expect(result.warnings).toEqual([]);
+      }
+    });
+
     it('go into an archive as those numbers, with the entries that give none as they are stored', async () => {
       const source = await createTestCampaign(userId, { name: 'Held as text' });
       await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });

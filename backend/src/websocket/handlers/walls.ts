@@ -39,7 +39,7 @@ function doorBesideRevealedFog(
 ): boolean {
   let fog: FogState;
   try {
-    fog = loadFogState(map, map.fogData as FogState | null);
+    fog = loadFogState(map, map.fogData);
   } catch (error) {
     if (error instanceof FogTooLargeError) return false;
     throw error;

@@ -38,7 +38,7 @@ import { MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, feetBesideDistance, wallWithinMap,
 import { WallSegmentSchema, LightSourceSchema, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES } from '../validators/walls';
 import { NewDrawingSchema, drawingOutsideMap, markupLimitReached, archiveShare, DRAWING_LIMITS, MARKUP_SHARES, type MarkupShare } from '../validators/drawings';
 import { positionOnMap, type PositionedMap } from '../utils/mapTokens';
-import { lightEntriesAsRead, wallEntriesAsRead } from '../utils/prisma-json';
+import { lightEntriesAsRead, readFog, wallEntriesAsRead } from '../utils/prisma-json';
 import { roundPosition } from '../utils/rules/mapGrid';
 import { cutText } from '../utils/cutText';
 import { RETIRED_GAME_SYSTEM } from '../legacy/retiredGameSystem';
@@ -431,7 +431,7 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
   // read at all is worth mentioning.
   let fogData: Prisma.InputJsonValue | typeof Prisma.JsonNull = Prisma.JsonNull;
   if (map.fogData !== undefined && map.fogData !== null) {
-    const fog = ImportFogSchema.safeParse(map.fogData);
+    const fog = ImportFogSchema.safeParse(readFog(map.fogData));
     if (!fog.success) say('reset its fog, which could not be read; every square starts hidden.');
     else if (fog.data.fogCols === map.width && fog.data.fogRows === map.height && fog.data.cellPx === map.gridSize) fogData = fog.data;
   }
