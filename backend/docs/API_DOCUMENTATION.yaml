@@ -12343,7 +12343,12 @@ paths:
         picture was lined up is not one CozyVTT can store.`), and without its
         fog, whose revealed squares would show other parts of the picture
         (`Map "<name>": reset its fog, as its picture lies another way under
-        it; every square starts hidden.`).
+        it; every square starts hidden.`). One whose `gridType` is not one
+        this server knows comes in as `square` (`Map "<name>": came in with a
+        square grid, as its grid type is not one CozyVTT has here.`), and
+        without its fog too, as the cells of another kind of grid are other
+        places (`Map "<name>": reset its fog, as it was on another kind of
+        grid; every square starts hidden.`).
         Creatures, templates and assets that cannot be imported are listed
         in `skipped` too. Each list holds at most 200 entries; a final
         warning counts the rest.

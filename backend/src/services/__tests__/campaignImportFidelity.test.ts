@@ -368,6 +368,23 @@ describe('a map\'s grid type, unit and scale', () => {
     });
   });
 
+  // Cells of another kind of grid are numbered by its own rows, so the same
+  // numbers would show players other places than the GM revealed.
+  it.each([
+    ['a grid type this server does not know', { gridType: 'hexes' }, ['came in with a square grid, as its grid type is not one CozyVTT has here.']],
+    ['that and a picture lined up in a way it cannot store', { gridType: 'hexes', imageCellSize: 70, imageOffsetX: 70 }, [
+      'came in with a square grid, as its grid type is not one CozyVTT has here.',
+      'came in with its picture stretched across it, as the way its picture was lined up is not one CozyVTT can store.',
+    ]],
+  ])('starts its fog again with %s, and the import says so once', async (_what, fields, before) => {
+    const fogData = { fogCols: 10, fogRows: 10, cellPx: 50, revealed: Array.from({ length: 100 }, (_, cell) => cell < 10) };
+    const result = await importCampaign(await archive([map({ ...fields, fogData })]), userId);
+    expect((await importedMaps(result.campaignId))[0].fogData).toBeNull();
+    expect(result.warnings.map((line) => line.replace('Map "Cellar": ', ''))).toEqual([
+      ...before, 'reset its fog, as it was on another kind of grid; every square starts hidden.',
+    ]);
+  });
+
   it.each(['leagues', 7, null, '<b>m</b>'])('a unit of %p comes in as feet, and the import says so', async (distanceUnit) => {
     expect(await layoutOf({ distanceUnit })).toEqual({
       stored: plain,
