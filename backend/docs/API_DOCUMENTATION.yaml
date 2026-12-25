@@ -12299,7 +12299,10 @@ paths:
         it.`). One whose `imageCellSize`, `imageOffsetX` or `imageOffsetY` the
         map routes would refuse comes in with none of the three (`Map
         "<name>": came in with its picture stretched across it, as the way its
-        picture was lined up is not one CozyVTT can store.`).
+        picture was lined up is not one CozyVTT can store.`), and without its
+        fog, whose revealed squares would show other parts of the picture
+        (`Map "<name>": reset its fog, as its picture lies another way under
+        it; every square starts hidden.`).
         Creatures, templates and assets that cannot be imported are listed
         in `skipped` too. Each list holds at most 200 entries; a final
         warning counts the rest.

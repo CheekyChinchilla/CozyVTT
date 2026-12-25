@@ -447,6 +447,21 @@ describe('how the picture of a map in an archive lies under its grid', () => {
     });
   });
 
+  // The squares revealed were over other parts of the picture than the ones
+  // under them once it is stretched, so a player would see what the GM hid.
+  it('takes its fog with it, and the import says so', async () => {
+    const fogData = { fogCols: 10, fogRows: 10, cellPx: 50, revealed: Array.from({ length: 100 }, (_, cell) => cell < 10) };
+    const said = (result: { warnings: string[] }) => result.warnings.map((line) => line.replace('Map "Cellar": ', ''));
+    const kept = await importCampaign(await archive([map({ ...good, fogData })]), userId);
+    expect([(await importedMaps(kept.campaignId))[0].fogData, said(kept)]).toEqual([fogData, []]);
+
+    const dropped = await importCampaign(await archive([map({ ...good, imageOffsetX: 70, fogData })]), userId);
+    expect([(await importedMaps(dropped.campaignId))[0].fogData, said(dropped)]).toEqual([null, [
+      'came in with its picture stretched across it, as the way its picture was lined up is not one CozyVTT can store.',
+      'reset its fog, as its picture lies another way under it; every square starts hidden.',
+    ]]);
+  });
+
   // JSON.stringify writes no such number, but a map file can hold it.
   it.each(['imageCellSize', 'imageOffsetX'])('is stretched where %s is a number too large to be one', async (field) => {
     const data = JSON.stringify(map({ ...good, [field]: 'HUGE' })).replace('"HUGE"', '1e999');
