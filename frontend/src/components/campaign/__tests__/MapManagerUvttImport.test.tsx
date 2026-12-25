@@ -108,7 +108,7 @@ describe('importing a Universal VTT file in the Map Library', () => {
 
     await importAndWait(0);
     // On the page before it says anything, which a screen reader needs to read it.
-    const places = screen.getAllByRole('status');
+    const places = [...document.querySelectorAll('[aria-live="polite"]')];
     await act(() => vi.advanceTimersByTimeAsync(100));
 
     expect(places.filter((at) => at.textContent === 'Imported "Cave" with 12 wall segments')).toHaveLength(1);

@@ -554,14 +554,14 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
                 {notice}
               </div>
             )}
-
-            {importSuccess && (
-              <div className="mb-4 p-3 bg-moss-green/10 border border-moss-green/30 rounded-lg text-brand-ink text-sm flex items-start gap-2">
-                <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                {importSuccess}
-              </div>
-            )}
           </div>
+
+          <div aria-live="polite" aria-atomic="true">{importSuccess && (
+            <div className="mb-4 p-3 bg-moss-green/10 border border-moss-green/30 rounded-lg text-brand-ink text-sm flex items-start gap-2">
+              <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              {importSuccess}
+            </div>
+          )}</div>
 
           {isLoading ? (
             <div className="flex items-center justify-center py-20">
