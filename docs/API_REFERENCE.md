@@ -1104,6 +1104,8 @@ An offset above 0 on a map with no `imageCellSize` answers `400` with `An image 
 
 `width` and `height` are stored as sent. To hold a whole picture, a map needs its width divided by `imageCellSize`, plus `1 - imageOffsetX / imageCellSize` when `imageOffsetX` is above 0, rounded up; and the same down. A map smaller than that shows the part of the picture that fits.
 
+A Universal VTT import (`POST /api/campaigns/:id/maps/import-uvtt`) works out the three, and `width` and `height`, from the file. Where the file's square size does not fit its picture, `imageCellSize` is `null` and the answer's `warnings` says why.
+
 An update that lines up a stretched map reads the size of its picture from the stored file. Where it cannot, it answers `400` with `The map's picture could not be read, so its grid cannot be lined up with it.` One that changes `imageUrl` as well reads no picture, and is not refused for it.
 
 When an update moves the picture under the grid, walls, lights and drawings move with it, and each token goes to where it stood on the picture: the nearest whole square on a `square` map, that exact place on any other. Fog and explored areas stay on their cells while `width` and `height` stay and no corner of the picture moves by a whole cell, across or down. Where either side changes, or a corner moves that far, the map's fog is fully covered again and what every player explored of it is forgotten. An update that changes `imageUrl` keeps both while `width` and `height` stay, wherever the new picture lies.

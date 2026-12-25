@@ -15590,6 +15590,21 @@ paths:
         subtracted so the geometry lands on the image.
 
 
+        The map's grid is lined up with the picture where the file's numbers
+        fit it: `resolution.pixels_per_grid` is a number from 4 to 2,000, and,
+        rounded to two decimal places and multiplied by each side of
+        `map_size`, it comes to within 2 pixels of the picture's real size,
+        read from the picture as it is shown. It is then the map's
+        `imageCellSize`, and the map has as many squares as hold the whole
+        picture, a last one of less than a pixel left out. The offsets are 0
+        where `map_origin` is whole, and otherwise come from its fraction,
+        which says how far into a square the picture's corner stands. Where
+        the numbers are missing, outside those limits or do not fit, or the
+        lined-up map would be over 500 squares on a side, the picture is
+        stretched across the map (`imageCellSize` null, offsets 0) and
+        `warnings` in the answer says why, in a sentence for a person.
+
+
         Walls the file keeps in `objects_line_of_sight` (furniture, pillars,
         crates) are left out unless `includeObjectWalls=true`. They block sight
         like any other wall, so whether they should is the GM's call.
@@ -15669,8 +15684,9 @@ paths:
 
         The map is named after `name`, or the file's name without its
         extension when `name` is missing or blank. A name is at most 200
-        characters, and sending the field more than once answers 400. Its size in squares is the
-        file's `map_size`, rounded, and must be from 1 to 500 on each side, as
+        characters, and sending the field more than once answers 400. Where its
+        picture is stretched, its size in squares is the file's `map_size`,
+        rounded. Its size must be from 1 to 500 on each side, as
         for any map: a larger one, or one without a numeric `x` and `y`,
         answers 400 before anything is asked or saved. Lighting is turned on only when the file
         brings lights of its own; fog of war, Global Illumination and
@@ -15760,6 +15776,11 @@ paths:
                   totalSegments:
                     type: integer
                     description: Wall and door segments now on the map (`wallCount` plus `portalCount`).
+                  warnings:
+                    type: array
+                    description: Why the picture is stretched across the map, in one sentence for a person. Empty where the grid is lined up with it.
+                    items:
+                      type: string
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -15881,8 +15902,9 @@ paths:
         the map's grid, a fraction of a cell across and down. The walls,
         doors and lights stay in the map's own squares. Any other map is
         written with `map_origin` at 0, 0 and its size in whole squares.
-        CozyVTT's own import makes a map of `map_size`, rounded, so it refuses
-        the file of a picture that is more than 500 of its cells on a side.
+        CozyVTT's own import makes a map that holds the whole picture, so it
+        refuses the file of a picture that is 501 or more of its cells on a
+        side.
 
 
         Answers 422 when the picture cannot be put in the file: the map has

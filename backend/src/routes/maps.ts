@@ -687,7 +687,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
       // Only the picture and the geometry are kept once the file is parsed.
       let parsed;
       try {
-        parsed = parseUVTT(fileBuffer, gridSizePx, { includeObjectWalls, maxImageBytes: getFileSizeLimit('MAP') });
+        parsed = await parseUVTT(fileBuffer, gridSizePx, { includeObjectWalls, maxImageBytes: getFileSizeLimit('MAP') });
       } catch (parseErr) {
         const msg = parseErr instanceof Error ? parseErr.message : 'Failed to parse UVTT file';
         return answer(400, { error: 'Parse Error', message: msg });
@@ -858,6 +858,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
             width: parsed.mapWidth,
             height: parsed.mapHeight,
             gridSize: gridSizePx,
+            ...parsed.placement,
             tokens: [],
             annotations: [],
             wallSegments: toJson(parsed.wallSegments),
@@ -896,6 +897,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         portalCount: parsed.portalCount,
         lightCount: parsed.lightCount,
         totalSegments: parsed.wallSegments.length,
+        warnings: parsed.stretchedBecause === null ? [] : [parsed.stretchedBecause],
       });
       // The GM's other pages list it from now on. Told after the answer: the
       // map is stored, so the time limit must not answer that nothing was.

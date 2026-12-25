@@ -12,6 +12,9 @@
  * All coordinates in UVTT are in grid-square units. We convert to pixel coords
  * by multiplying by CozyVTT's gridSizePx (default 70).
  *
+ * How the picture lies under the grid depends on the picture's real size, so
+ * the picture is decoded and measured before the map is made (parseUVTT).
+ *
  * Supported by: Dungeondraft (.dd2vtt), DunGen, Dungeon Alchemist, Arkenforge, etc.
  */
 
@@ -20,6 +23,11 @@ import logger from '../utils/logger';
 import type { WallSegment, LightSource } from '../types/walls';
 import { MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES } from '../validators/walls';
 import { parseJsonExactly } from '../utils/jsonExact';
+import { pictureSize } from '../utils/pictureLimits';
+import { pictureStart, squaresToHold, type PictureSize } from '../utils/picturePlacement';
+import {
+  MAP_LIMITS, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, toHundredths, type PicturePlacement,
+} from '../validators/maps';
 
 // ── UVTT file types ────────────────────────────────────────────────────────────
 
@@ -72,17 +80,10 @@ export interface UVTTParseResult {
   mapWidth: number;
   /** Grid height in squares */
   mapHeight: number;
-  /** Source file's pixels-per-grid (informational) */
-  sourcePixelsPerGrid: number;
-  /**
-   * Map image as a Buffer, decoded from the file's base64.
-   *
-   * Deliberately unidentified here. This used to carry a guess from two magic
-   * bytes, with PNG as the silent default, and the import stored that guess as
-   * the asset's type. The import route asks `file-type` instead, so anything
-   * that is not really an image is refused rather than filed as a PNG.
-   */
-  imageBuffer: Buffer;
+  /** How the picture lies under the grid. */
+  placement: PicturePlacement;
+  /** Why the picture is stretched across the map, for the GM; null where the grid is lined up with it. */
+  stretchedBecause: string | null;
   /** Wall segments in pixel coordinates (using the provided gridSizePx) */
   wallSegments: WallSegment[];
   /** Light sources in pixel coordinates */
@@ -112,6 +113,23 @@ export interface UVTTParseResult {
    * is how a building meets the edge of its own picture.
    */
   outOfBounds: UVTTOutOfBounds;
+}
+
+/** A file read and counted, before anything is made of it. */
+interface UVTTContents {
+  data: UVTTFile;
+  includeObjectWalls: boolean;
+  /** As in UVTTParseResult. */
+  objectWallCount: number;
+  /**
+   * Map image as a Buffer, decoded from the file's base64.
+   *
+   * Deliberately unidentified here. This used to carry a guess from two magic
+   * bytes, with PNG as the silent default, and the import stored that guess as
+   * the asset's type. The import route asks `file-type` instead, so anything
+   * that is not really an image is refused rather than filed as a PNG.
+   */
+  imageBuffer: Buffer;
 }
 
 export interface UVTTOutOfBounds {
@@ -162,7 +180,8 @@ export interface UVTTParseOptions {
 }
 
 /**
- * Move a point out of the source map's grid space and into the picture's.
+ * Move a point out of the source map's grid space and into the new map's,
+ * whose corner is at `corner` there.
  *
  * UVTT coordinates are absolute in the map the picture was taken from, and
  * `map_origin` says where the picture starts. An export of a whole map leaves
@@ -170,11 +189,92 @@ export interface UVTTParseOptions {
  * and without this every wall lands `map_origin` squares away from where it
  * belongs.
  */
-function toPictureSpace(p: UVTTPoint, origin: UVTTPoint): UVTTPoint {
-  return { x: p.x - origin.x, y: p.y - origin.y };
+function toMapSpace(p: UVTTPoint, corner: UVTTPoint): UVTTPoint {
+  return { x: p.x - corner.x, y: p.y - corner.y };
 }
 
-/** Whether a point in grid units falls outside the map image. */
+/** The new map: its size in squares, its corner in the file's grid, and how the picture lies on it. */
+interface MapLaidOut {
+  width: number;
+  height: number;
+  corner: UVTTPoint;
+  placement: PicturePlacement;
+  stretchedBecause: string | null;
+}
+
+/**
+ * How far a side of the picture may be, in its own pixels, from the size the
+ * file's numbers come to. Files carry pictures a pixel over or under; one at
+ * another resolution than the file says is much further out.
+ */
+const FITS_WITHIN_PIXELS = 2;
+
+export const NO_SQUARE_SIZE_WARNING =
+  'This file does not give a square size CozyVTT can use, so its picture is stretched across the map. You can line the grid up in Edit Map.';
+export const SQUARE_SIZE_DOES_NOT_FIT_WARNING =
+  'The square size this file gives does not fit its picture, so the picture is stretched across the map. You can line the grid up in Edit Map.';
+export const LINED_UP_TOO_LARGE_WARNING =
+  `With its grid lined up this map would be more than ${MAP_LIMITS.maxSide} squares on a side, so its picture is stretched across the map.`;
+
+/**
+ * The map with its grid lined up to its picture, or why it cannot be.
+ *
+ * The file's square size is believed only where that size, times the file's
+ * own number of squares, is the size the picture really has. Some files carry
+ * their picture at another resolution, and are right only when stretched.
+ *
+ * `origin` is the picture's corner in the file's grid. Where it stands part
+ * of the way through a square, as in an export of a map lined up here, the
+ * first whole square starts inside the picture.
+ */
+function linedUp({ map_size: size, pixels_per_grid }: UVTTResolution, origin: UVTTPoint, picture: PictureSize): MapLaidOut | string {
+  const cell = PicturePlacementSentSchema.safeParse({ imageCellSize: pixels_per_grid }).data?.imageCellSize ?? null;
+  if (cell === null) return NO_SQUARE_SIZE_WARNING;
+
+  const pixels = { x: toHundredths(size.x * cell), y: toHundredths(size.y * cell) };
+  const fits = (side: 'x' | 'y', real: number) =>
+    Number.isFinite(size[side]) && size[side] > 0 && Math.abs(pixels[side] - real) <= FITS_WITHIN_PIXELS;
+  if (!fits('x', picture.width) || !fits('y', picture.height)) return SQUARE_SIZE_DOES_NOT_FIT_WARNING;
+
+  /** From the picture's edge to its first whole square; a square of it that is cut by less than a hundredth of a pixel is whole. */
+  const offset = (at: number) => {
+    const before = toHundredths(cell - (at - Math.floor(at)) * cell);
+    return before === cell ? 0 : before;
+  };
+  const sent = PicturePlacementSentSchema.safeParse({ imageCellSize: cell, imageOffsetX: offset(origin.x), imageOffsetY: offset(origin.y) });
+  if (!sent.success) return SQUARE_SIZE_DOES_NOT_FIT_WARNING;
+  const placement = picturePlacementAfter(STRETCHED_PICTURE, sent.data);
+  if (picturePlacementProblem(placement, 'square')) return SQUARE_SIZE_DOES_NOT_FIT_WARNING;
+
+  const width = squaresToHold(pixels.x, cell, placement.imageOffsetX);
+  const height = squaresToHold(pixels.y, cell, placement.imageOffsetY);
+  if (Math.max(width, height) > MAP_LIMITS.maxSide) return LINED_UP_TOO_LARGE_WARNING;
+  // With a grid size of 1, lengths are in squares.
+  const inSquares = { ...placement, width, height, gridSize: 1 };
+  const corner = { x: origin.x - pictureStart(inSquares, 'x'), y: origin.y - pictureStart(inSquares, 'y') };
+  return { width, height, corner, placement, stretchedBecause: null };
+}
+
+/** The map a file makes: lined up with its picture where it can be, and otherwise the file's own whole number of squares with the picture stretched across them. */
+function layOut(resolution: UVTTResolution, picture: PictureSize | null): MapLaidOut {
+  // Absent on most files, and zero on a whole-map export. See toMapSpace.
+  const rawOrigin = resolution.map_origin;
+  const origin: UVTTPoint = {
+    x: typeof rawOrigin?.x === 'number' ? rawOrigin.x : 0,
+    y: typeof rawOrigin?.y === 'number' ? rawOrigin.y : 0,
+  };
+  const lined = picture ? linedUp(resolution, origin, picture) : SQUARE_SIZE_DOES_NOT_FIT_WARNING;
+  if (typeof lined !== 'string') return lined;
+  return {
+    width: Math.round(resolution.map_size.x),
+    height: Math.round(resolution.map_size.y),
+    corner: origin,
+    placement: STRETCHED_PICTURE,
+    stretchedBecause: lined,
+  };
+}
+
+/** Whether a point in grid units falls outside the map. */
 function isOutside(p: { x: number; y: number }, mapWidth: number, mapHeight: number): boolean {
   return p.x < 0 || p.y < 0 || p.x > mapWidth || p.y > mapHeight;
 }
@@ -310,16 +410,26 @@ function decodePicture(bytes: Buffer, range: ByteRange, maxImageBytes: number | 
 // ── Parser ─────────────────────────────────────────────────────────────────────
 
 /**
- * Parse a UVTT/DD2VTT file buffer into CozyVTT map data.
+ * Parse a UVTT/DD2VTT file into CozyVTT map data and its picture. Throws,
+ * with a reason a GM can read, for a file no map can be made of. The picture
+ * is not checked here: one whose size cannot be read is stretched, and the
+ * import route refuses it.
  *
  * @param fileBuffer  The raw file contents (JSON text)
- * @param gridSizePx  CozyVTT grid size in pixels (default 70)
+ * @param gridSizePx  CozyVTT grid size in pixels
  */
-export function parseUVTT(
-  fileBuffer: Buffer,
-  gridSizePx: number = 70,
-  options: UVTTParseOptions = {}
-): UVTTParseResult {
+export async function parseUVTT(fileBuffer: Buffer, gridSizePx: number, options: UVTTParseOptions = {}): Promise<UVTTParseResult & Pick<UVTTContents, 'imageBuffer'>> {
+  const contents = readUVTT(fileBuffer, options);
+  const { imageBuffer } = contents;
+  const picture = await pictureSize(imageBuffer).catch(() => null);
+  return { ...mapFromUVTT(contents, gridSizePx, picture), imageBuffer };
+}
+
+/**
+ * The first step of parseUVTT: the picture decoded, and the rest of the file
+ * parsed and counted.
+ */
+export function readUVTT(fileBuffer: Buffer, options: UVTTParseOptions = {}): UVTTContents {
   // Counted from the bytes, because parsing a file with millions of points
   // is itself what runs out of memory. The same pass finds the picture.
   const scan = scanUvtt(fileBuffer, MAX_UVTT_JSON_VALUES);
@@ -400,34 +510,6 @@ export function parseUVTT(
     );
   }
 
-  const mapWidth  = Math.round(data.resolution.map_size.x);
-  const mapHeight = Math.round(data.resolution.map_size.y);
-  const ppg       = data.resolution.pixels_per_grid || 140;
-
-  // Absent on most files, and zero on a whole-map export. See toPictureSpace.
-  const rawOrigin = data.resolution.map_origin;
-  const origin: UVTTPoint = {
-    x: typeof rawOrigin?.x === 'number' ? rawOrigin.x : 0,
-    y: typeof rawOrigin?.y === 'number' ? rawOrigin.y : 0,
-  };
-
-  // The format has been 0.2 or 0.3 in the wild and the fields we read have not
-  // moved between them. A version we have never seen is worth a line in the log
-  // rather than a refusal: the file may well be readable, and refusing outright
-  // would strand a user on a tool that upgraded before we did.
-  if (typeof data.format === 'number' && data.format > 0.3) {
-    logger.warn(
-      `[uvtt-parser] Unfamiliar UVTT format ${data.format}; reading it as 0.3. ` +
-      'Some of the file may be ignored.'
-    );
-  }
-
-  logger.info(
-    `[uvtt-parser] Parsing UVTT: ${mapWidth}×${mapHeight} grid, ` +
-    `${ppg} px/grid, ${data.line_of_sight.length} polylines, ` +
-    `${data.portals?.length ?? 0} portals, ${data.lights?.length ?? 0} lights`
-  );
-
   // ── Decode image ───────────────────────────────────────────────────────────
   // Decoded above from its place in the file, unless its text needed reading
   // as JSON. Then: the image field may or may not include a data URI prefix,
@@ -455,15 +537,41 @@ export function parseUVTT(
     imageBuffer = Buffer.from(imageBase64, 'base64');
   }
 
+  return { data, imageBuffer, includeObjectWalls: options.includeObjectWalls === true, objectWallCount: objectWallTotal };
+}
+
+/**
+ * The second step of parseUVTT: map data from what was read. `picture` is the
+ * size the picture really has, as it is shown, or null when it cannot be read.
+ */
+export function mapFromUVTT(contents: UVTTContents, gridSizePx: number, picture: PictureSize | null): UVTTParseResult {
+  const { data, includeObjectWalls, objectWallCount } = contents;
+  const { width: mapWidth, height: mapHeight, corner, placement, stretchedBecause } = layOut(data.resolution, picture);
+
+  // The format has been 0.2 or 0.3 in the wild and the fields we read have not
+  // moved between them. A version we have never seen is worth a line in the log
+  // rather than a refusal: the file may well be readable, and refusing outright
+  // would strand a user on a tool that upgraded before we did.
+  if (typeof data.format === 'number' && data.format > 0.3) {
+    logger.warn(
+      `[uvtt-parser] Unfamiliar UVTT format ${data.format}; reading it as 0.3. ` +
+      'Some of the file may be ignored.'
+    );
+  }
+
+  logger.info(
+    `[uvtt-parser] Parsing UVTT: ${mapWidth}×${mapHeight} grid, ` +
+    `picture ${placement.imageCellSize === null ? 'stretched' : `at ${placement.imageCellSize} px/grid`}, ` +
+    `${data.line_of_sight.length} polylines`
+  );
+
   // ── Convert line_of_sight polylines → WallSegments ─────────────────────────
   const wallSegments: WallSegment[] = [];
   let wallCount = 0;
   const outOfBounds: UVTTOutOfBounds = { walls: 0, doors: 0, lights: 0 };
 
-  const objectWalls = objectWallsRaw;
-  const objectWallCount = objectWallTotal;
-  const polylines = options.includeObjectWalls
-    ? [...data.line_of_sight, ...objectWalls]
+  const polylines = includeObjectWalls && Array.isArray(data.objects_line_of_sight)
+    ? [...data.line_of_sight, ...data.objects_line_of_sight]
     : data.line_of_sight;
 
   for (const polyline of polylines) {
@@ -474,8 +582,8 @@ export function parseUVTT(
       const rawB = polyline[i + 1];
       if (typeof rawA?.x !== 'number' || typeof rawA?.y !== 'number') continue;
       if (typeof rawB?.x !== 'number' || typeof rawB?.y !== 'number') continue;
-      const a = toPictureSpace(rawA, origin);
-      const b = toPictureSpace(rawB, origin);
+      const a = toMapSpace(rawA, corner);
+      const b = toMapSpace(rawB, corner);
 
       wallSegments.push({
         id: randomUUID(),
@@ -503,8 +611,8 @@ export function parseUVTT(
       const rawB = portal.bounds[1];
       if (typeof rawA?.x !== 'number' || typeof rawA?.y !== 'number') continue;
       if (typeof rawB?.x !== 'number' || typeof rawB?.y !== 'number') continue;
-      const a = toPictureSpace(rawA, origin);
-      const b = toPictureSpace(rawB, origin);
+      const a = toMapSpace(rawA, corner);
+      const b = toMapSpace(rawB, corner);
 
       wallSegments.push({
         id: randomUUID(),
@@ -540,7 +648,7 @@ export function parseUVTT(
         typeof light.bright_range === 'number' && light.bright_range >= 0
           ? Math.min(light.bright_range, dimR)
           : Math.max(0, dimR * 0.5);
-      const position = toPictureSpace(light.position, origin);
+      const position = toMapSpace(light.position, corner);
       lightSources.push({
         id: randomUUID(),
         x: Math.round(position.x * gridSizePx),
@@ -565,8 +673,8 @@ export function parseUVTT(
   return {
     mapWidth,
     mapHeight,
-    sourcePixelsPerGrid: ppg,
-    imageBuffer,
+    placement,
+    stretchedBecause,
     wallSegments,
     lightSources,
     wallCount,

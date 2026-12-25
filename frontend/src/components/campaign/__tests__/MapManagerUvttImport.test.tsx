@@ -91,7 +91,7 @@ afterEach(() => {
 });
 
 /** Open the Map Library, choose a .uvtt file, and wait `ms` for the answer. */
-async function importAndWait(ms: number): Promise<void> {
+async function importAndWait(ms: number): Promise<HTMLInputElement> {
   render(<MapManager isOpen onClose={() => {}} />);
   await act(() => vi.advanceTimersByTimeAsync(0));
   const input = screen.getByRole('dialog', { name: 'Map Library' }).querySelector<HTMLInputElement>('input[type="file"]');
@@ -99,6 +99,7 @@ async function importAndWait(ms: number): Promise<void> {
   fireEvent.change(input, { target: { files: [new File(['{}'], 'cave.uvtt')] } });
   await act(() => vi.advanceTimersByTimeAsync(0));
   await act(() => vi.advanceTimersByTimeAsync(ms));
+  return input;
 }
 
 describe('importing a Universal VTT file in the Map Library', () => {
@@ -119,11 +120,32 @@ describe('importing a Universal VTT file in the Map Library', () => {
 
   it('shows the imported map when the answer comes after 30 seconds', async () => {
     const map = { id: 'map-9', name: 'Cave', width: 20, height: 20, gridSize: 70, imageUrl: null };
-    reply = { afterMs: 40_000, status: 201, data: { map, wallCount: 3, portalCount: 0, totalSegments: 12, lightCount: 0 } };
+    reply = { afterMs: 40_000, status: 201, data: { map, wallCount: 3, portalCount: 0, totalSegments: 12, lightCount: 0, warnings: [] } };
 
     await importAndWait(40_000);
 
     expect(screen.getByText('Imported "Cave" with 12 wall segments')).toBeInTheDocument();
     expect(screen.queryByText('Failed to import UVTT file.')).not.toBeInTheDocument();
+  });
+
+  // The line saying what was imported goes after five seconds; why the picture
+  // is stretched is something to act on, so it stays until the next import.
+  it('says why the picture is stretched, until another file is imported', async () => {
+    const map = { id: 'map-9', name: 'Cave', width: 20, height: 20, gridSize: 70, imageUrl: null };
+    const why = 'The square size this file gives does not fit its picture, so the picture is stretched across the map. You can line the grid up in Edit Map.';
+    const counts = { wallCount: 3, portalCount: 0, totalSegments: 12, lightCount: 0 };
+    reply = { afterMs: 100, status: 201, data: { map, ...counts, warnings: [why] } };
+
+    const input = await importAndWait(100);
+    expect(screen.getByRole('status')).toHaveTextContent(why);
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(screen.queryByText('Imported "Cave" with 12 wall segments')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(why);
+
+    reply = { afterMs: 100, status: 201, data: { map, ...counts, warnings: [] } };
+    fireEvent.change(input, { target: { files: [new File(['{}'], 'hall.uvtt')] } });
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByText('Imported "Cave" with 12 wall segments')).toBeInTheDocument();
+    expect(screen.queryByText(why)).not.toBeInTheDocument();
   });
 });

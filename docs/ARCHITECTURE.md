@@ -1338,7 +1338,7 @@ did not import as TOKEN, and says so in the import's warnings.
 
 sharp, over libvips, is what the backend decodes pictures with: a thumbnail
 at upload and at Universal VTT import, and the picture's size for the
-Universal VTT export and for a map being lined up with its picture. libvips has readers for far more than a CozyVTT picture
+Universal VTT import and export and for a map being lined up with its picture. libvips has readers for far more than a CozyVTT picture
 can be, SVG through librsvg, TIFF and HEIF among them, and picks one by the
 bytes it is handed. `backend/src/utils/sharpInput.ts`, the only module that
 imports sharp (a test holds it to that), keeps it to PNG, JPEG, WebP and GIF
@@ -1377,6 +1377,14 @@ ends, however it ends. The queue always moves on:
   the bundled nginx gives an API request, so the GM sees the reason.
 - An import whose request has closed while it waits is dropped without being
   read.
+
+`parseUVTT` (`services/uvttParser.ts`) lines the new map's grid up with the
+picture where the file's square size, times its number of squares, comes to
+the size read from the picture itself, and leaves the picture stretched
+anywhere else. The numbers go through the checks a map's placement has on
+every path, and the map's size is worked out as the map forms do
+(`squaresToHold` in `utils/picturePlacement.ts`, held to the page's by
+`keepInStep.test.ts`).
 
 ### Asset Scoping
 

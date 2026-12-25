@@ -266,7 +266,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
    * (null while it is not a drawn map, or not yet known to be one).
    */
   const [deletePicture, setDeletePicture] = useState<boolean | null>(null);
-  /** What a delete left to say: a picture kept because it is in use. */
+  /** What a delete left to say, a picture kept because it is in use, or an import: why its picture is stretched. */
   const [notice, setNotice] = useState<string | null>(null);
   /** The map the question about its picture was asked for: a late answer about another map is dropped. */
   const askedAboutRef = useRef<string | null>(null);
@@ -415,6 +415,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
     if (!campaign?.id) return;
     setIsImportingUVTT(true);
     setError(null);
+    setNotice(null);
     setImportSuccess(null);
     try {
       const result = await mapService.importUVTT(campaign.id, file, undefined, undefined, opts);
@@ -425,6 +426,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
       if (result.portalCount > 0) parts.push(count(result.portalCount, 'door'));
       if (result.lightCount > 0) parts.push(count(result.lightCount, 'light'));
       setImportSuccess(`Imported "${result.map.name}" with ${parts.join(', ')}`);
+      if (result.warnings.length > 0) setNotice(result.warnings.join(' '));
       // Auto-clear success message after 5 seconds
       setTimeout(() => setImportSuccess(null), 5000);
     } catch (err: unknown) {

@@ -1695,6 +1695,8 @@ edit, and players see the change straight away without reloading.
 any lights, all placed for you. If the file brings lights, the map starts with
 dynamic lighting on; otherwise it starts off, like any new map.
 
+**The grid lines up by itself.** The file says how large its squares are in its picture, decimals included, so the picture keeps its shape and the grid sits on its printed squares. Some files give a size that does not fit their own picture, or none. Such a picture is stretched across the map instead, the Map Library says why at the top, and you can line it up in **Edit Map** (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)).
+
 **The picture goes into the campaign's library.** Import UVTT files the
 map's picture as a **Campaign** asset, with the map's name. Your players and
 spectators do not see it in the Asset Library until you switch to that map,
@@ -1739,7 +1741,7 @@ from can export that section on its own, or export the map as a PNG instead and
 
 Open the **Map Library** and click the **download** button (**Export as .uvtt file**) on the map's card, between the pencil and the bin. Your browser saves the map as a `.uvtt` file named after it once the whole file has arrived, which for a large map picture can take a few seconds. A script or a tool built on the unsupported HTTP surface can fetch the same file (`GET /api/campaigns/{campaignId}/maps/{id}/export-uvtt`, GM only). Importing that file back gives a map that sees and lights the same way, with the limits of the format: a window is written as an open doorway, because the format has no windows and a wall in its place would block sight, so it comes back as an open door; a locked door comes back as an ordinary closed door; and a switched-off light is kept and comes back switched off, though other tools may show it lit. Tokens, fog and the spirit layer are not included.
 
-A map whose grid you lined up is exported with its picture's own square size, so the walls sit on the picture when you import it here again. The import makes a whole number of squares of the picture, so where yours does not hold one, walls near its right and bottom edges can come back up to half a square off. The map that comes back is as large as the whole picture, whatever part of it your map shows. So a picture that is more than 500 of its squares across or down is exported, but importing that file here is refused, as a map can be at most 500 squares on each side. To bring such a map to another CozyVTT server, [export the campaign](#exporting-a-campaign) instead.
+A map whose grid you lined up is exported with its picture's own square size, so the walls sit on the picture when you import it here again. The map that comes back is as large as the whole picture, whatever part of it your map shows. So a picture that is 501 or more of its squares across or down is exported, but importing that file here is refused, as a map can be at most 500 squares on each side. To bring such a map to another CozyVTT server, [export the campaign](#exporting-a-campaign) instead.
 
 A map whose picture is not a PNG, JPEG, WebP or GIF image, such as a map picture an older version of CozyVTT stored as a PDF, cannot be exported: the Map Library says so, and nothing is saved. Choose a map picture for it in **Edit Map**, then export it again.
 

@@ -11,6 +11,7 @@
  */
 
 import type { LightSource, WallSegment } from '../types/walls';
+import { MAP_LIMITS } from '../validators/mapLimits';
 import type { PicturePlacement, Region } from '../validators/maps';
 import type { Token } from '../websocket/shared';
 import { coordinateAsRead, wallEnds, type WallEnds } from './storedGeometry';
@@ -39,6 +40,18 @@ const SIDES = {
 export function pictureStart(map: PicturedMap, side: 'x' | 'y'): number {
   const offset = map[SIDES[side].offset];
   return map.imageCellSize === null || offset === 0 ? 0 : ((map.imageCellSize - offset) * map.gridSize) / map.imageCellSize;
+}
+
+/**
+ * How many of a map's squares it takes to hold all of a side of its picture:
+ * one for the part of a square before the first whole one, and one for what
+ * is left at the far end unless that is less than a pixel of the picture.
+ * The map forms work a map's size out the same way (frontend/src/utils/mapSize.ts).
+ */
+export function squaresToHold(pixels: number, cellSize: number, offset: number): number {
+  const before = offset > 0 ? 1 : 0;
+  const after = Math.max(0, Math.floor((pixels - offset - 1) / cellSize) + 1);
+  return Math.max(MAP_LIMITS.minSide, before + after);
 }
 
 /** Whether where a point goes depends on the picture's own size: it is stretched before the edit or after it, and not both. */

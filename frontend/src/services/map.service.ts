@@ -58,7 +58,7 @@ class MapService {
     name?: string,
     gridSize?: number,
     options?: { confirm?: boolean; includeObjectWalls?: boolean },
-  ): Promise<{ map: CampaignMap; wallCount: number; portalCount: number; totalSegments: number; lightCount: number }> {
+  ): Promise<{ map: CampaignMap; wallCount: number; portalCount: number; totalSegments: number; lightCount: number; warnings: string[] }> {
     return api.importUVTT(campaignId, file, name, gridSize, options);
   }
 
