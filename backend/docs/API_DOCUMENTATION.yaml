@@ -15660,6 +15660,8 @@ paths:
         side; animated, at most 1,000 frames and 200,000,000 pixels across
         them) or whose size cannot be read, with `The picture inside this
         file cannot be used as a map. ` followed by the upload's message.
+        That is before the map's size and where its walls and lights stand are
+        looked at, and before a 409 asks anything.
         Nothing is saved for a refused picture. It is saved as a new campaign map asset
         tagged `uvtt-import`, with a thumbnail. The route counts against the
         upload rate limit (429), since it writes a file to disk exactly as an

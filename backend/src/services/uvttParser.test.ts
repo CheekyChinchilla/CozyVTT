@@ -29,10 +29,10 @@ const uuidMock = randomUUID as unknown as jest.Mock;
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-/** A file read and made into a map in one go, its picture's size unread. */
+/** A file read and made into a map in one go, its picture as small as PNG_BASE64 is. */
 function parseUVTT(file: Buffer, gridSizePx = 70, options: UVTTParseOptions = {}) {
   const contents = readUVTT(file, options);
-  return { ...mapFromUVTT(contents, gridSizePx, null), imageBuffer: contents.imageBuffer };
+  return { ...mapFromUVTT(contents, gridSizePx, { width: 1, height: 1 }), imageBuffer: contents.imageBuffer };
 }
 
 type Point = { x: number; y: number };

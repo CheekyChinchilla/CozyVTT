@@ -1378,9 +1378,10 @@ ends, however it ends. The queue always moves on:
 - An import whose request has closed while it waits is dropped without being
   read.
 
-`parseUVTT` (`services/uvttParser.ts`) lines the new map's grid up with the
-picture where the file's square size, times its number of squares, comes to
-the size read from the picture itself, and leaves the picture stretched
+The import reads the file (`readUVTT` in `services/uvttParser.ts`), checks and
+measures its picture, and makes the map (`mapFromUVTT`). That lines the grid up
+with the picture where the file's square size, times its number of squares,
+comes to the size read from the picture itself, and leaves the picture stretched
 anywhere else. The numbers go through the checks a map's placement has on
 every path, and the map's size is worked out as the map forms do
 (`squaresToHold` in `utils/picturePlacement.ts`, held to the page's by

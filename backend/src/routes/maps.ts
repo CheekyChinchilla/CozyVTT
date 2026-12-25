@@ -27,7 +27,7 @@ import { placeOf } from '../utils/tokenCentre';
 import { cellsKept, lightMoved, movedASquare, moves, needsPictureSize, pictureMove, tokenWithPicture, wallMoved, type PicturedMap, type PictureMove, type PictureSize } from '../utils/picturePlacement';
 import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
-import { parseUVTT } from '../services/uvttParser';
+import { mapFromUVTT, readUVTT, type UVTTContents } from '../services/uvttParser';
 import { buildUVTT } from '../services/uvttExporter';
 import { fileTypeFromBuffer } from 'file-type';
 import {
@@ -44,7 +44,7 @@ import { QueueCallerLeft, QueueTimeLimitReached, QueueWaitExpired } from '../uti
 import { uvttImportQueue, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/uvttImportQueue';
 import { uploadLimiter } from './assets';
 import { NotAPictureError } from '../utils/sharpInput';
-import { pictureLimitProblem, pictureSize } from '../utils/pictureLimits';
+import { measureNewPicture, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
@@ -685,15 +685,45 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         req.body.includeObjectWalls === 'true' || req.body.includeObjectWalls === true;
 
       // Only the picture and the geometry are kept once the file is parsed.
-      let parsed;
+      let contents: UVTTContents | null;
       try {
-        parsed = await parseUVTT(fileBuffer, gridSizePx, { includeObjectWalls, maxImageBytes: getFileSizeLimit('MAP') });
+        contents = readUVTT(fileBuffer, { includeObjectWalls, maxImageBytes: getFileSizeLimit('MAP') });
       } catch (parseErr) {
         const msg = parseErr instanceof Error ? parseErr.message : 'Failed to parse UVTT file';
         return answer(400, { error: 'Parse Error', message: msg });
       } finally {
         fileBuffer = null;
       }
+      const { imageBuffer } = contents;
+
+      // ── Check the picture before it reaches disk ─────────────────────────
+      // This route writes the image itself instead of going through the upload
+      // middleware, so the checks every other upload gets have to be made here
+      // or not at all. Read the bytes rather than trusting the file: a UVTT is
+      // JSON, and the base64 inside it can be anything. Its kind comes first,
+      // so that nothing else is opened.
+      const imageType = await fileTypeFromBuffer(imageBuffer);
+      if (!imageType || !UVTT_IMAGE_TYPES.includes(imageType.mime)) {
+        return answer(400, {
+          error: 'Validation Error',
+          message:
+            'The picture inside this file is not an image CozyVTT can use. ' +
+            `Maps must be one of: ${UVTT_IMAGE_EXTENSIONS}.`,
+        });
+      }
+      // The limits on its pixels and frames that an uploaded map has. Its size
+      // in bytes was held to the map limit as the file was read.
+      const measured = await measureNewPicture(imageBuffer, 'MAP');
+      if ('problem' in measured) {
+        return answer(400, {
+          error: 'Validation Error',
+          message: `The picture inside this file cannot be used as a map. ${measured.problem}`,
+        });
+      }
+
+      // The grid is lined up with the picture by the size it really has.
+      const parsed = mapFromUVTT(contents, gridSizePx, measured.size);
+      contents = null;
 
       // ── A map the app can hold ───────────────────────────────────────────
       // The same limits as Create Map, checked before anything is asked or
@@ -765,38 +795,6 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         });
       }
 
-      // ── Check the picture before it reaches disk ─────────────────────────
-      // This route writes the image itself instead of going through the upload
-      // middleware, so the checks every other upload gets have to be made here
-      // or not at all. Read the bytes rather than trusting the file: a UVTT is
-      // JSON, and the base64 inside it can be anything.
-      const imageType = await fileTypeFromBuffer(parsed.imageBuffer);
-      if (!imageType || !UVTT_IMAGE_TYPES.includes(imageType.mime)) {
-        return answer(400, {
-          error: 'Validation Error',
-          message:
-            'The picture inside this file is not an image CozyVTT can use. ' +
-            `Maps must be one of: ${UVTT_IMAGE_EXTENSIONS}.`,
-        });
-      }
-
-      const mapSizeLimit = getFileSizeLimit('MAP');
-      if (parsed.imageBuffer.length > mapSizeLimit) {
-        const limitMB = Math.round(mapSizeLimit / (1024 * 1024));
-        return answer(400, {
-          error: 'Validation Error',
-          message: `The picture inside this file is too large. Maps must be smaller than ${limitMB}MB.`,
-        });
-      }
-      // The limits on its pixels and frames that an uploaded map has.
-      const pictureProblem = await pictureLimitProblem(parsed.imageBuffer, 'MAP');
-      if (pictureProblem) {
-        return answer(400, {
-          error: 'Validation Error',
-          message: `The picture inside this file cannot be used as a map. ${pictureProblem}`,
-        });
-      }
-
       // ── Save the embedded image as an asset ──────────────────────────────
       signal.throwIfAborted();
       const ext = `.${imageType.ext}`;
@@ -817,7 +815,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
 
       let asset;
       try {
-        await fs.writeFile(filePath, parsed.imageBuffer);
+        await fs.writeFile(filePath, imageBuffer);
         thumbnailPath = await generateThumbnail(filePath);
         signal.throwIfAborted();
 
@@ -831,7 +829,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
             filename,
             originalName: `${mapName}${ext}`,
             mimeType: imageType.mime,
-            fileSize: parsed.imageBuffer.length,
+            fileSize: imageBuffer.length,
             filePath,
             thumbnailPath,
             name: mapName,

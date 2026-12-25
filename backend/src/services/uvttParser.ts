@@ -23,7 +23,6 @@ import logger from '../utils/logger';
 import type { WallSegment, LightSource } from '../types/walls';
 import { MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES } from '../validators/walls';
 import { parseJsonExactly } from '../utils/jsonExact';
-import { pictureSize } from '../utils/pictureLimits';
 import { pictureStart, squaresToHold, type PictureSize } from '../utils/picturePlacement';
 import {
   MAP_LIMITS, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, toHundredths, type PicturePlacement,
@@ -107,7 +106,7 @@ export interface UVTTParseResult {
 }
 
 /** A file read and counted, before anything is made of it. */
-interface UVTTContents {
+export interface UVTTContents {
   format: number | null;
   /** The map in squares: NaN down where the file gives no number. */
   mapSize: UVTTPoint;
@@ -263,8 +262,8 @@ function linedUp({ mapSize: size, pixelsPerGrid, origin }: UVTTContents, picture
 }
 
 /** The map a file makes: lined up with its picture where it can be, and otherwise the file's own whole number of squares with the picture stretched across them. */
-function layOut(contents: UVTTContents, picture: PictureSize | null): MapLaidOut {
-  const lined = picture ? linedUp(contents, picture) : SQUARE_SIZE_DOES_NOT_FIT_WARNING;
+function layOut(contents: UVTTContents, picture: PictureSize): MapLaidOut {
+  const lined = linedUp(contents, picture);
   if (typeof lined !== 'string') return lined;
   return {
     width: Math.round(contents.mapSize.x),
@@ -412,24 +411,12 @@ function decodePicture(bytes: Buffer, range: ByteRange, maxImageBytes: number | 
 // ── Parser ─────────────────────────────────────────────────────────────────────
 
 /**
- * Parse a UVTT/DD2VTT file into CozyVTT map data and its picture. Throws,
- * with a reason a GM can read, for a file no map can be made of. The picture
- * is not checked here: one whose size cannot be read is stretched, and the
- * import route refuses it.
+ * The first of an import's two steps: a UVTT/DD2VTT file's picture decoded,
+ * and the rest of it parsed and counted. Throws, with a reason a GM can read,
+ * for a file no map can be made of. The picture is not checked here; the
+ * import route does that, and measures it for mapFromUVTT.
  *
  * @param fileBuffer  The raw file contents (JSON text)
- * @param gridSizePx  CozyVTT grid size in pixels
- */
-export async function parseUVTT(fileBuffer: Buffer, gridSizePx: number, options: UVTTParseOptions = {}): Promise<UVTTParseResult & Pick<UVTTContents, 'imageBuffer'>> {
-  const contents = readUVTT(fileBuffer, options);
-  const { imageBuffer } = contents;
-  const picture = await pictureSize(imageBuffer).catch(() => null);
-  return { ...mapFromUVTT(contents, gridSizePx, picture), imageBuffer };
-}
-
-/**
- * The first step of parseUVTT: the picture decoded, and the rest of the file
- * parsed and counted.
  */
 export function readUVTT(fileBuffer: Buffer, options: UVTTParseOptions = {}): UVTTContents {
   // Counted from the bytes, because parsing a file with millions of points
@@ -563,10 +550,10 @@ export function readUVTT(fileBuffer: Buffer, options: UVTTParseOptions = {}): UV
 }
 
 /**
- * The second step of parseUVTT: map data from what was read. `picture` is the
- * size the picture really has, as it is shown, or null when it cannot be read.
+ * The second step: CozyVTT map data, at `gridSizePx` pixels a square, from
+ * what was read. `picture` is the size the picture really has, as it is shown.
  */
-export function mapFromUVTT(contents: UVTTContents, gridSizePx: number, picture: PictureSize | null): UVTTParseResult {
+export function mapFromUVTT(contents: UVTTContents, gridSizePx: number, picture: PictureSize): UVTTParseResult {
   const { format, walls, objectWalls, portals, lights, includeObjectWalls, objectWallCount } = contents;
   const map = layOut(contents, picture);
   const { width: mapWidth, height: mapHeight, corner, placement, stretchedBecause } = map;
