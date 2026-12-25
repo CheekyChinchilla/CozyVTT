@@ -284,6 +284,28 @@ describe.each(BY)('a token carried by %s', (_how, carry) => {
   });
 });
 
+describe('how far a carried token has come', () => {
+  const carried = () => screen.queryByText(/^Carried /)?.textContent?.replace(/\s+/g, ' ') ?? null;
+
+  it('is the straight line from where it stood, with no count of squares', () => {
+    render(<MapCanvas />);
+    show(goblin(3.5, 4.24));
+    click(at(3.7, 4.84));
+    expect(carried()).toBe('Carried 0 ft');
+    mouse.move(surface(), at(6.9, 6.04));
+    expect(carried()).toBe('Carried 17 ft');
+  });
+
+  it("is in the map's unit", () => {
+    h.set({ currentMap: { ...mapWith('none'), distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 } });
+    render(<MapCanvas />);
+    show(goblin(3.5, 4.24));
+    click(at(3.7, 4.84));
+    mouse.move(surface(), at(6.9, 6.04));
+    expect(carried()).toBe('Carried 5.1 m');
+  });
+});
+
 describe('picking a token up', () => {
   it('takes the one under the pointer, not one in the same square', () => {
     render(<MapCanvas />);

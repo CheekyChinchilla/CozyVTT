@@ -43,6 +43,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A map can have no grid.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Set **Grid** to **None** in **Create Map** or **Edit Map**, and tokens go exactly where they are put, by mouse, finger or arrow key. Every map you have keeps its squares. See [Maps with no grid](docs/GM_GUIDE.md#maps-with-no-grid).
 
+- **On a map with no grid, distances are a straight line.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) The **Ruler** measures between exact points and shows "17 ft", with no count of squares, and a player's starts at the middle of their token. The distance shown while you carry a token is measured the same way. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
+
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).

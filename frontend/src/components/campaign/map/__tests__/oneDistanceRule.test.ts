@@ -5,6 +5,7 @@
  */
 
 import { it, expect, vi } from 'vitest';
+import { GRID_TYPES } from '@/utils/rules/mapGrid';
 import type { Viewport } from '../layers/types';
 
 vi.mock('@/utils/geometry', async (importOriginal) => {
@@ -21,14 +22,15 @@ const map = (extra: Partial<Parameters<typeof carriedDistance>[2]> = {}): Parame
   ({ width: 10, height: 8, gridType: 'square', feetPerSquare: 2, distancePerCell: 1.5, distanceUnit: 'm', diagonalRule: 'flat', ...extra });
 const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 10, mapHeight: 8, gridType: 'square' };
 
-it.each(['flat', 'alternating'] as const)('measures the ruler and a carried token by the same function, with %s diagonals', (diagonalRule) => {
-  const from = { x: 3, y: 4 };
-  const to = { x: 6, y: 1 };
-  const on = map({ diagonalRule });
+const POINTS = { square: [{ x: 3, y: 4 }, { x: 6, y: 1 }], none: [{ x: 3.337, y: 4.241 }, { x: 6.5, y: 1.125 }] } as const;
+
+it.each(GRID_TYPES.flatMap((gridType) => (['flat', 'alternating'] as const).map((diagonalRule) => [gridType, diagonalRule] as const)))('measures the ruler and a carried token by the same function, on a map of kind %s with %s diagonals', (gridType, diagonalRule) => {
+  const [from, to] = POINTS[gridType];
+  const on = map({ gridType, diagonalRule });
   const { ctx, calls } = recordingContext(document.createElement('canvas'));
   vi.mocked(gridMeasure).mockClear();
 
-  drawRuler(ctx, { origin: from, target: to, color: 'amber', map: on }, viewport);
+  drawRuler(ctx, { origin: from, target: to, color: 'amber', map: on }, { ...viewport, gridType });
   expect(gridMeasure).toHaveBeenCalledExactlyOnceWith(from, to, on);
   const rulerSays = calls.find((c) => c.method === 'fillText')?.args[0];
 

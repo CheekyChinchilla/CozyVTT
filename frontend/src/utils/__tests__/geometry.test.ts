@@ -79,6 +79,29 @@ describe('gridMeasure', () => {
   });
 });
 
+// Where nothing is counted in squares, a distance is the straight line.
+describe('gridMeasure on a map with no grid', () => {
+  const none = (distancePerCell: number, distanceUnit: MeasuredMap['distanceUnit']): MeasuredMap =>
+    ({ gridType: 'none', feetPerSquare: 1, distancePerCell, distanceUnit, diagonalRule: 'alternating' });
+
+  it.each([
+    [3.2, 1.2, 5, 'ft', '17 ft'],
+    [3.2, 1.2, 1.5, 'm', '5.1 m'],
+    [4, 3, 5, 'ft', '25 ft'],
+    [4, 3, 1.5, 'm', '7.5 m'],
+    [3, 0, 6, 'mi', '18 mi'],
+    [0, 0, 5, 'ft', '0 ft'],
+  ] as const)('%d across and %d up at %d %s reads "%s", with no count and no diagonal rule', (across, up, perCell, unit, words) => {
+    const measured = gridMeasure({ x: 7.31, y: 2.6 }, { x: 7.31 - across, y: 2.6 + up }, none(perCell, unit));
+    expect(measured.squares).toBeNull();
+    expect(gridDistanceLabel(measured)).toBe(words);
+  });
+
+  it('is nothing where it would read 0', () => {
+    expect(gridMeasure({ x: 1, y: 1 }, { x: 1.09, y: 1 }, none(5, 'ft')).distance).toBe(0);
+  });
+});
+
 describe('gridDistanceLabel', () => {
   it('writes the distance, then the squares in brackets', () => {
     expect(gridDistanceLabel({ squares: 3, distance: 15, unit: 'ft' })).toBe('15 ft  (3 sq)');

@@ -8,7 +8,7 @@
 import type { FogState, WallSegment, WallType } from '@/types/walls';
 import { gridDistanceLabel, gridMeasure, type MeasuredMap } from '@/utils/geometry';
 import { viewportGrid, type Viewport } from './types';
-import { cellCentrePx, gridSquaresToPx, mapPxToFogCell, snapPx } from '../coords';
+import { gridSquaresToPx, mapPxToFogCell, positionPx, snapPx } from '../coords';
 import { fogRectFromDrag, fogRectToPx, fogRectSize } from '../fogSelection';
 import type { SelectionRect } from '../mapSelection';
 
@@ -288,9 +288,9 @@ export function drawPolygonOverlay(
 }
 
 export interface RulerOverlayState {
-  /** Grid coords of the measurement origin. */
+  /** Where the measurement starts: a square, or the exact point on a map with no grid. */
   origin: Pt;
-  /** Grid coords of the cursor. */
+  /** Where it ends, given the same way. */
   target: Pt;
   color: 'amber' | 'purple' | 'black';
   /** The map measured on, for its scale and diagonal rule. */
@@ -305,10 +305,9 @@ export function drawRuler(
 ): void {
   const { zoom } = viewport;
 
-  // Grid coords → world pixel coords (token-center convention)
   const grid = viewportGrid(viewport);
-  const { x: x0, y: y0 } = cellCentrePx(grid, state.origin);
-  const { x: x1, y: y1 } = cellCentrePx(grid, state.target);
+  const { x: x0, y: y0 } = positionPx(grid, state.origin);
+  const { x: x1, y: y1 } = positionPx(grid, state.target);
 
   const measured = gridMeasure(state.origin, state.target, state.map);
 

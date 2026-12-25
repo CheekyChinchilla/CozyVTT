@@ -105,7 +105,7 @@ import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt, pressPut
 import { gridDistanceLabel } from '@/utils/geometry';
 import type { DoorViewer } from './map/doorAccess';
 import { announcedStanding, standingAt, standingThereNote, tokenStanding } from './map/standing';
-import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, mapCells, mapGrid, squareOf, tokenFogCell } from './map/coords';
+import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, mapCells, mapGrid, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
@@ -480,10 +480,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     rulerOrigin, rulerEnd, rulerStartByTouch, rulerColor, setRulerColor,
     aoeConfig, setAoEConfig, aoeAnchor, setAoEAnchor, aoeAltHeldRef, aoeAimRef, aoeSnap, setAoESnap,
   } = useMeasureTools({
-    isGM, markDirty,
+    isGM, markDirty, gridType: currentMap?.gridType ?? 'square',
     // Asked at a press, by when all three are known.
-    measuresFromToken: () => myToken !== null,
-    picksUpAt: (square) => getMovableTokenAtPosition(square.x, square.y) !== null,
+    measuresFromToken: () => effectiveRulerOrigin !== null,
+    picksUpAt: (at) => getMovableTokenAtPosition(at.x, at.y) !== null,
     holdsToken: () => draggedToken !== null,
   });
 
@@ -934,8 +934,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     return tokens.find((t) => controlsToken(t, user.id, userRole)) ?? null;
   }, [tokens, user, isGM, userRole]);
 
-  // Effective ruler origin: players use their token position, GM uses clicked point
-  const effectiveRulerOrigin = isGM ? rulerOrigin : (myToken ? myToken.position : null);
+  // Effective ruler origin: a player's is where their token stands, the GM's the point clicked
+  const myStart = useMemo(() => (myToken ? measuredFrom(currentMap?.gridType ?? 'square', myToken) : null), [myToken, currentMap?.gridType]);
+  const effectiveRulerOrigin = isGM ? rulerOrigin : myStart;
 
 
   /**
@@ -2196,9 +2197,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         }
 
         // 10. Measurement overlays
-        // A finger's or a pen's pinned end, else the pointer's square; with
-        // neither, a start a finger has just tapped is drawn alone, as a dot.
-        const rulerTarget = rulerEnd ?? hoverCoords ?? (rulerStartByTouch ? effectiveRulerOrigin : null);
+        // A finger's or a pen's pinned end, else the pointer's square, or
+        // its exact point where there is no grid; with neither, a start a
+        // finger has just tapped is drawn alone, as a dot.
+        const pointer = hoverCoords && hoverMapPxRef.current ? positionAt(mapGrid(currentMap), hoverMapPxRef.current) : null;
+        const rulerTarget = rulerEnd ?? pointer ?? (rulerStartByTouch ? effectiveRulerOrigin : null);
         if (showRuler && effectiveRulerOrigin && rulerTarget) {
           drawRuler(ctx, {
             origin: effectiveRulerOrigin,
@@ -4323,7 +4326,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     },
   };
   // A player with no token of theirs on the map measures from nothing.
-  const rulerNeedsToken = showRuler && !isGM && !myToken;
+  const rulerNeedsToken = showRuler && !isGM && !effectiveRulerOrigin;
   // Whether the viewer looks at the spirit realm: a player, or the player
   // the GM previews.
   const viewerInSpiritRealm = previewing
