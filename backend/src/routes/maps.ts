@@ -23,6 +23,7 @@ import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, LightSo
 import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
 import { withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
+import { placeOf } from '../utils/tokenCentre';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
 import { buildUVTT } from '../services/uvttExporter';
@@ -2018,12 +2019,12 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
 
       // What the map takes, the whole footprint on it at the size the token
       // will have. A position sent is refused where the map does not take it;
-      // a size sent alone moves the token only as far as it now needs to go
-      // to stand on the map.
+      // a size sent alone moves the token only to the nearest place the map
+      // takes it at that size, and leaves one with no place (placeOf) as it is.
       const size = shapes.value.size ?? current.size;
       const placed = requested ? positionOnMap(fresh, requested, size) : undefined;
       if (placed?.problem) return positionRefusal('Position', placed.problem, fresh);
-      const position = placed?.position ?? (shapes.value.size ? positionOnMap(fresh, current.position, size).position : undefined);
+      const position = placed?.position ?? (shapes.value.size && placeOf(current.position) ? positionOnMap(fresh, current.position, size).position : undefined);
 
       // Metadata is merged into what the token already holds, so the size
       // limit has to be checked against the result. Checking only the

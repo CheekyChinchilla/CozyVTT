@@ -9306,7 +9306,10 @@ paths:
         same request or else the token's own. A `size` sent with no
         `position` moves the token back from the far edge in the same way,
         from where it stands, and the reply's `token` carries the position
-        stored; a token that still fits stays where it is.
+        stored. A token that still fits stays where it is, except one standing
+        on a fraction of a cell on a `square` map, which goes to the nearest
+        whole square. One with no place on the map (a stored side that is not
+        a finite number) keeps its position as stored.
 
         The reply is filtered for the caller exactly as `GET /api/campaigns/{campaignId}/maps/{id}`
         is: a player receives only the tokens, and only the fields of each,
