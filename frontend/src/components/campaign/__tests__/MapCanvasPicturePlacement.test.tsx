@@ -258,7 +258,9 @@ describe('a picture larger than its map, to a player', () => {
     ['on a lit map under fog', { fogEnabled: true, lightingEnabled: true }],
   ])('is cut at the map\'s edge %s', async (_how, more) => {
     await show(mapWith({ ...PAST_THE_EDGE, spiritLayerUrl: SPIRIT, ...more }), [2000, 1500]);
-    h.handlers.get('exploration:state')?.forEach((fn) => fn({ mapId: 'map-a', userId: 'me', cells: [0, 1, 21] } as never));
+    const tellExplored = [...h.handlers.get('exploration:state') ?? []];
+    expect(tellExplored).not.toHaveLength(0);
+    tellExplored.forEach((fn) => fn({ mapId: 'map-a', userId: 'me', cells: [0, 1, 21] } as never));
     h.set({ spiritLayerEnabled: true });
     load(SPIRIT, 400, 300);
     await nextFrame();
@@ -299,7 +301,9 @@ describe('a new picture for a lined-up map', () => {
     h.set({ currentMap: mapWith({ imageUrl: NEW, ...lined(200, 80, 0) }) });
     act(() => undefined);
     await nextFrame();
-    expect(picturesIn(drawing.take(layers()[0])).every(({ src, to }) => src === PICTURE && to.join() === '30,0,850,450')).toBe(true);
+    const waiting = picturesIn(drawing.take(layers()[0]));
+    expect(waiting).not.toHaveLength(0);
+    expect(waiting.filter(({ src, to }) => src !== PICTURE || to.join() !== '30,0,850,450')).toEqual([]);
 
     await load(NEW, 3400, 1800).decoded();
     await nextFrame();
