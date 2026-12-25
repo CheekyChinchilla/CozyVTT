@@ -1030,7 +1030,7 @@ describe('drawDynamicLighting', () => {
   // A band along the edges, as wide as the blur reaches, is drawn again
   // unblurred.
   it('keeps the darkness whole along the map\'s edges, at any zoom', () => {
-    for (const zoom of [1, 0.25]) {
+    for (const zoom of [1, 0.5]) {
       const { main, lighting } = run({ withLight: true, view: { zoom, panOffset: { x: 0, y: 0 } } });
       const ops = main.ops;
       const blurred = ops.findIndex((c) => c.method === 'drawImage' && c.filter.startsWith('blur'));
@@ -1049,7 +1049,7 @@ describe('drawDynamicLighting', () => {
   // Drawn blurred and then sharp over it, half-dark ground (darkvision, dim
   // light) was darker in the band than just inside it.
   it('draws the blurred darkness only inside the band, so each point of it is drawn once', () => {
-    for (const zoom of [1, 0.25]) {
+    for (const zoom of [1, 0.5]) {
       const ops = run({ withLight: true, view: { zoom, panOffset: { x: 0, y: 0 } } }).main.ops;
       const blurred = ops.findIndex((c) => c.method === 'drawImage' && c.filter.startsWith('blur'));
       const path = ops.slice(0, blurred).map((c) => c.method).lastIndexOf('beginPath');
@@ -1059,6 +1059,30 @@ describe('drawDynamicLighting', () => {
       expect(before.filter((c) => c.method === 'rect').map((c) => c.args)).toEqual([[band, band, Math.max(0, W - 2 * band), Math.max(0, H - 2 * band)]]);
       expect(before.some((c) => c.method === 'clip')).toBe(true);
       expect(before.some((c) => c.method === 'restore')).toBe(false);
+    }
+  });
+
+  // Where the band's inner edge fell inside a screen pixel, the blurred draw and
+  // the sharp one each part-painted that pixel, and the map showed through the
+  // two as a faint line around it, just inside the edge.
+  it('meets the blurred darkness and its unblurred edges between whole screen pixels', () => {
+    for (const [zoom, dpr, pan] of [[0.45, 1, { x: 38.3, y: -4.7 }], [0.9, 1.25, { x: 10.1, y: 7.77 }], [1.1, 2, { x: -3.33, y: 0.2 }]] as const) {
+      const ops = run({ withLight: true, dpr, view: { zoom, panOffset: pan } }).main.ops;
+      const rects = ops.filter((c) => c.method === 'rect').map((c) => c.args as number[]);
+      const [blurredInside, wholeMap, sharpOutside] = rects;
+      expect(wholeMap).toEqual([0, 0, W, H]);
+      expect(sharpOutside).toEqual(blurredInside);
+      const [x, y, w, h] = blurredInside;
+      const onScreen = (at: number, from: number) => dpr * (at * zoom + from);
+      const edges = [onScreen(x, pan.x), onScreen(y, pan.y), onScreen(x + w, pan.x), onScreen(y + h, pan.y)];
+      for (const edge of edges) expect(edge).toBeCloseTo(Math.round(edge), 6);
+      // Never nearer the map's edge than the blur reaches, nor a whole pixel further in.
+      const reach = 12 * dpr;
+      const insets = [edges[0] - onScreen(0, pan.x), edges[1] - onScreen(0, pan.y), onScreen(W, pan.x) - edges[2], onScreen(H, pan.y) - edges[3]];
+      for (const inset of insets) {
+        expect(inset).toBeGreaterThan(reach - 0.01);
+        expect(inset).toBeLessThan(reach + 1);
+      }
     }
   });
 

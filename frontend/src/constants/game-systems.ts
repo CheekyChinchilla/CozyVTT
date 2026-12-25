@@ -174,11 +174,12 @@ export function campaignCharacterSystem(campaignSystem: SystemId | null | undefi
 
 /**
  * The line under a diagonal rule in a map's settings: the systems whose
- * default the rule is, by their short labels. Null for a rule that is no
- * system's default.
+ * default the rule is, by their names without the document each is built
+ * on: "Fantasy d20 default". Null for a rule that is no system's default.
  */
 export function diagonalRuleNote(rule: CampaignMap['diagonalRule']): string | null {
-  const systems = builtInEntries().filter((entry) => entry.diagonalRule === rule).map((entry) => entry.shortLabel);
+  const systems = builtInEntries().filter((entry) => entry.diagonalRule === rule)
+    .map((entry) => entry.label.replace(/ \([^()]*\)$/, ''));
   return systems.length > 0 ? `${systems.join(', ')} default` : null;
 }
 

@@ -13,7 +13,6 @@ import { DISPOSITION_PICKED, tokenPlaceholder } from '@/utils/tokenColours';
 import { useState, useEffect, useEffectEvent, useCallback, useId, useRef, type RefObject } from 'react';
 import {
   X,
-  Search,
   Loader2,
   BookOpen,
   Skull,
@@ -54,6 +53,7 @@ import { isGameSystemChanged } from '@/utils/staleCharacter';
 import StatBlockNotHeld from './npc-stat-blocks/StatBlockNotHeld';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import NumberField from '@/components/ui/NumberField';
+import SearchIcon from '@/components/ui/SearchIcon';
 import { SCORE_BOX_CLASS } from './npc-stat-blocks/scoreBox';
 import { ABILITY_KEYS, CHALLENGE_RATINGS, type AbilityKey } from '@/utils/rules/fifthEdition';
 import { isGameSystem, playedGameSystem } from '@/constants/game-systems';
@@ -500,11 +500,15 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           which needs no help from the base styles' [hidden] rule against
           `contents`, and by the attribute, for assistive technology ── */}
       <div hidden={formAsStep} className={formAsStep ? 'hidden' : 'contents'}>
+      {/* ── Everything between the header and the credit. The favorites and
+          the creatures scroll as one, so neither can take the other's room;
+          on a phone, upright or on its side, the search scrolls with them,
+          and the credit under it all stays in view ── */}
+      <div className="flex flex-1 min-h-0 flex-col max-sm:overflow-y-auto short:overflow-y-auto">
       {/* ── Search & Filters ── */}
       <div className="px-4 py-3 border-b border-moss-green/10 space-y-2">
         {/* Search bar */}
         <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-gray/50" />
           <input
             type="text"
             value={searchQuery}
@@ -513,6 +517,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             aria-label="Search creatures"
             className="input-cozy w-full pl-8 text-sm"
           />
+          <SearchIcon className="left-2.5" />
         </div>
 
         {/* Filter toggle */}
@@ -616,6 +621,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         </div>
       )}
 
+      <div className="sm:flex-1 sm:overflow-y-auto short:flex-none short:overflow-visible">
       {/* ── Favorites Section ── */}
       {favoriteCreatures.length > 0 && (
         <div className="border-b border-moss-green/20">
@@ -670,7 +676,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       )}
 
       {/* ── Creature List ── */}
-      <div className="flex-1 overflow-y-auto">
+      <div>
         {isLoading && creatures.length === 0 ? (
           <div className="flex items-center justify-center py-12 text-stone-gray">
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
@@ -769,6 +775,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             )}
           </div>
         )}
+      </div>
+      </div>
       </div>
       {mayListSrdCreature && (
         <SrdCredit className="px-4 py-2 border-t border-moss-green/10" />
@@ -1498,9 +1506,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           <div role="group" aria-labelledby={`${fieldId}-scores`} className="grid grid-cols-6 gap-1.5">
             {ABILITY_KEYS.map((ability) => (
               <div key={ability} className="text-center">
-                <label className="text-[8px] font-bold text-brand-ink block">{scoreLabel(gameSystem, ability)}</label>
+                <label htmlFor={`${fieldId}-${ability}`} className="text-[8px] font-bold text-brand-ink block">{scoreLabel(gameSystem, ability)}</label>
                 <NumberField
-                  aria-label={scoreLabel(gameSystem, ability)}
+                  id={`${fieldId}-${ability}`}
                   min={minScore}
                   max={maxScore}
                   fallback={null}

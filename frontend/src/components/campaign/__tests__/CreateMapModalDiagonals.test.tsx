@@ -46,17 +46,17 @@ it('names the game system whose default the flat rule is by its short name', () 
   expect(screen.getByText('5E default')).toBeInTheDocument();
 });
 
-it('names the game system whose default the alternating rule is by its short name', () => {
+it('names the game system whose default the alternating rule is by its name', () => {
   render(<CreateMapModal isOpen campaignId="campaign-1" gameSystem={null} onClose={vi.fn()} onCreated={vi.fn()} />);
-  expect(screen.getByText('ORC d20 default')).toBeInTheDocument();
+  expect(screen.getByText('Fantasy d20 default')).toBeInTheDocument();
 });
 
 it('names each rule as the default of that one system and of no other', () => {
   render(<CreateMapModal isOpen campaignId="campaign-1" gameSystem={null} onClose={vi.fn()} onCreated={vi.fn()} />);
   const under = (value: string) => screen.getByDisplayValue(value).closest('label')?.querySelector('p')?.textContent;
   expect(under('flat')).toBe('5E default');
-  expect(under('alternating')).toBe('ORC d20 default');
-  expect(screen.getAllByText(/ default$/).map((line) => line.textContent)).toEqual(['5E default', 'ORC d20 default']);
+  expect(under('alternating')).toBe('Fantasy d20 default');
+  expect(screen.getAllByText(/ default$/).map((line) => line.textContent)).toEqual(['5E default', 'Fantasy d20 default']);
 });
 
 it("starts on the campaign's game system's rule, and on Flat where the system has none", () => {

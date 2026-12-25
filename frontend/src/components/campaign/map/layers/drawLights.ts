@@ -18,7 +18,7 @@ import type { LightToolMode } from '@/components/campaign/GmLightControls';
 import { fogColour } from './drawFog';
 import { mapSizePx, type Viewport } from './types';
 import type { VisionSource } from '../vision';
-import { applyViewport, withinBackingLimit } from '../layerCanvas';
+import { applyViewport, wholePixelsIn, withinBackingLimit } from '../layerCanvas';
 import { BRIGHT, DIM } from '@/utils/visibilityRule';
 
 /** Mutable holder for a persistent offscreen canvas (a React ref works). */
@@ -251,13 +251,18 @@ export function drawDynamicLighting(
   // showed a strip of the map's edge, so along the edges, as far as the blur
   // reaches (three of its lengths, in map pixels at this zoom), the darkness
   // is drawn unblurred instead. Each point is drawn once: drawn blurred and
-  // then sharp, half-dark ground was darker along the edges.
+  // then sharp, half-dark ground was darker along the edges. The two meet
+  // between whole canvas pixels: a pixel each part-painted let the map show
+  // through as a faint line.
   const band = (3 * DARKNESS_BLUR_CSS_PX) / viewport.zoom;
-  const innerWidth = Math.max(0, mapWidthPx - 2 * band);
-  const innerHeight = Math.max(0, mapHeightPx - 2 * band);
+  const inner = wholePixelsIn(
+    { x: band, y: band, w: mapWidthPx - 2 * band, h: mapHeightPx - 2 * band },
+    viewport,
+    state.dpr
+  );
   ctx.save();
   ctx.beginPath();
-  ctx.rect(band, band, innerWidth, innerHeight);
+  ctx.rect(inner.x, inner.y, inner.w, inner.h);
   ctx.clip();
   ctx.filter = `blur(${DARKNESS_BLUR_CSS_PX * state.dpr}px)`;
   ctx.drawImage(offscreen, 0, 0, mapWidthPx, mapHeightPx);
@@ -267,7 +272,7 @@ export function drawDynamicLighting(
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, mapWidthPx, mapHeightPx);
-  ctx.rect(band, band, innerWidth, innerHeight);
+  ctx.rect(inner.x, inner.y, inner.w, inner.h);
   ctx.clip('evenodd');
   ctx.drawImage(offscreen, 0, 0, mapWidthPx, mapHeightPx);
   ctx.restore();

@@ -241,8 +241,9 @@ function BuiltInStatBlockEditor({
         <div className="grid grid-cols-6 gap-1.5 pl-1">
           {ABILITY_KEYS.map((ab) => (
             <div key={ab} className="text-center">
-              <label className="text-[9px] font-bold text-brand-ink uppercase block mb-0.5">{ab}</label>
+              <label htmlFor={`${fieldId}-${ab}`} className="text-[9px] font-bold text-brand-ink uppercase block mb-0.5">{ab}</label>
               <input
+                id={`${fieldId}-${ab}`}
                 type="number"
                 aria-label={`${ab} modifier`}
                 min={-10}
@@ -262,9 +263,9 @@ function BuiltInStatBlockEditor({
         <div className="grid grid-cols-6 gap-1.5 pl-1">
           {ABILITY_KEYS.map((ab) => (
             <div key={ab} className="text-center">
-              <label className="text-[9px] font-bold text-brand-ink uppercase block mb-0.5">{scoreLabel(gameSystem, ab)}</label>
+              <label htmlFor={`${fieldId}-${ab}`} className="text-[9px] font-bold text-brand-ink uppercase block mb-0.5">{scoreLabel(gameSystem, ab)}</label>
               <NumberField
-                aria-label={scoreLabel(gameSystem, ab)}
+                id={`${fieldId}-${ab}`}
                 min={minScore}
                 max={maxScore}
                 fallback={null}

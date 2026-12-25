@@ -5,7 +5,7 @@
 // Actions: Edit (NPC/Object), Duplicate, Remove
 // ============================================
 
-import { hpTier } from '@/utils/tokenColours';
+import { hpTier, tokenPlaceholder } from '@/utils/tokenColours';
 import { useState, useCallback } from 'react';
 import {
   ChevronDown,
@@ -157,7 +157,14 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
           }`}
         />
       ) : (
-        <div className="w-7 h-7 rounded-full bg-moss-green/10 shrink-0" />
+        <div
+          aria-hidden="true"
+          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 font-bold text-xs ${
+            tokenPlaceholder(getEffectiveType(token), token.disposition)
+          } ${!token.visible ? 'opacity-40' : ''}`}
+        >
+          {(token.name || '?').charAt(0).toUpperCase()}
+        </div>
       )}
 
       {/* Name + HP */}

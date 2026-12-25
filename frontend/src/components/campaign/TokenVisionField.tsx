@@ -9,7 +9,7 @@
  * the final value, so typing "12" is one save, not one per digit.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { distanceText } from '@/utils/distance';
 import type { MapScale } from '@/utils/rules/mapGrid';
 
@@ -33,6 +33,7 @@ function squaresFrom(raw: string): number | null {
 }
 
 export default function TokenVisionField({ value, scale, onChange, onCommit, disabled }: TokenVisionFieldProps) {
+  const boxId = useId();
   const [draft, setDraft] = useState(String(value));
   useEffect(() => { setDraft(String(value)); }, [value]);
 
@@ -45,10 +46,11 @@ export default function TokenVisionField({ value, scale, onChange, onCommit, dis
 
   return (
     <div className="mb-3">
-      <label className="text-xs text-stone-gray font-medium block mb-1">
+      <label htmlFor={boxId} className="text-xs text-stone-gray font-medium block mb-1">
         Darkvision <span className="font-normal opacity-60">(squares)</span>
       </label>
       <input
+        id={boxId}
         type="number"
         min={0}
         max={MAX_SIGHT_RADIUS}

@@ -396,6 +396,36 @@ describe('Map controls', () => {
     expect(screen.queryByText('AoE Shape', { selector: 'p' })).toBeNull();
   });
 
+  // 208 pixels wide and up to 530 tall, it left the map a strip at the right.
+  it('lays the AoE Shape panel across a phone, its controls side by side, and folds it to its shapes', () => {
+    render(<MapCanvas />);
+    pressRow('AoE Shape');
+    const panel = screen.getByText('AoE Shape', { selector: 'p' }).parentElement!;
+    expect(classesOf(panel)).toEqual(expect.arrayContaining(['w-52', 'max-sm:w-auto', 'max-sm:right-[max(0.5rem,env(safe-area-inset-right))]']));
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Line' }));
+    const length = within(panel).getByRole('spinbutton', { name: 'Length (ft)' });
+    const width = within(panel).getByRole('spinbutton', { name: 'Width (ft)' });
+    expect(width.parentElement!.parentElement).toBe(length.parentElement!.parentElement);
+    expect(classesOf(width.parentElement!.parentElement!)).toEqual(expect.arrayContaining(['max-sm:flex', 'max-sm:gap-2']));
+
+    const fold = within(panel).getByRole('button', { name: 'Size and placement' });
+    expect(classesOf(fold)).toEqual(expect.arrayContaining(['sm:hidden', 'touch-target']));
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
+    const options = document.getElementById(fold.getAttribute('aria-controls')!)!;
+    expect(options).toContainElement(length);
+    expect(options).toContainElement(within(panel).getByRole('checkbox', { name: 'Snap to grid' }));
+    expect(options).not.toContainElement(within(panel).getByRole('button', { name: 'Circle' }));
+    expect(classesOf(options)).not.toContain('max-sm:hidden');
+
+    fireEvent.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    // On a tablet, where there is no button to fold it, it stays open.
+    expect(classesOf(options)).toContain('max-sm:hidden');
+    fireEvent.click(fold);
+    expect(classesOf(options)).not.toContain('max-sm:hidden');
+  });
+
   it('puts Draw away for the ruler and the AoE shape, as their buttons do', () => {
     render(<MapCanvas />);
     fireEvent.click(screen.getByRole('button', { name: 'Draw' }));
@@ -489,6 +519,20 @@ describe('what sits under the band', () => {
     layOut();
 
     expect(screen.getByText('AoE Shape', { selector: 'p' }).parentElement!.style.top).toBe('62px');
+  });
+
+  // With a token's details up, the card lay over the panel's foot.
+  it('stops the AoE panel above the dock, scrolling inside where it is taller', () => {
+    render(<MapCanvas />);
+    pressRow('AoE Shape');
+    const content = document.querySelector<HTMLElement>('[data-map-dock]')!.firstElementChild as HTMLElement;
+    content.getBoundingClientRect = () => box(0, 450, 360, 110);
+    layOut();
+
+    // The panel's top under the band (62), and the dock's 110 with a gap (118).
+    const { style } = screen.getByText('AoE Shape', { selector: 'p' }).parentElement!;
+    expect(style.maxHeight.replace(/\s+/g, '')).toBe('max(8rem,100%-180px)');
+    expect(style.overflowY).toBe('auto');
   });
 
   // A finger's hold shows Put back, which goes under the band, not over

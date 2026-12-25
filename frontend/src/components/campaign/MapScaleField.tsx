@@ -82,7 +82,7 @@ export default function MapScaleField({ value, onChange, saved, hint }: MapScale
         </div>
         {custom && (
           <p id={`${id}-limits`} className="text-xs text-stone-gray/50 mt-1">
-            From {MAP_LIMITS.minDistancePerCell} to {MAP_LIMITS.maxDistancePerCell.toLocaleString('en-US')}, with up to two decimal places.
+            From {MAP_LIMITS.minDistancePerCell} to {MAP_LIMITS.maxDistancePerCell}, with up to two decimal places.
           </p>
         )}
         <p className="text-xs text-stone-gray/50 mt-1">{hint}</p>

@@ -43,7 +43,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A map can have no grid.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Set **Grid** to **None** in **Create Map** or **Edit Map**, and tokens go exactly where they are put, by mouse, finger or arrow key. Every map you have keeps its squares. See [Maps with no grid](docs/GM_GUIDE.md#maps-with-no-grid).
 
-- **A map can be in feet, metres, miles or kilometres.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Choose its **Distance Unit** and **Grid Scale** in **Create Map** or **Edit Map**; **Custom** takes a decimal scale from 0.1 to 1,000. The ruler, carried tokens and spell areas read in that unit, and every map you have stays in feet. See [A map's unit and scale](docs/GM_GUIDE.md#a-maps-unit-and-scale).
+- **A map can be in feet, metres, miles or kilometres.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Choose its **Distance Unit** and **Grid Scale** in **Create Map** or **Edit Map**; **Custom** takes a decimal scale from 0.1 to 1,000, typed with a point or a comma. The ruler, carried tokens and spell areas read in that unit, and every map you have stays in feet. See [A map's unit and scale](docs/GM_GUIDE.md#a-maps-unit-and-scale).
 
 - **On a map with no grid, distances are a straight line, and spell areas go exactly where you click.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) The **Ruler** and the distance shown while you carry a token read "17 ft", with no count of squares. A player's ruler starts at the middle of their token. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
 
@@ -77,7 +77,21 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The map can no longer be narrowed to a sliver on a computer.** It now keeps at least 30% of the width. Double-clicking a divider, which could hide the party panel or squeeze the map, now puts a column back to its usual width.
 
-- **The Spirit Layer panel follows a spirit token that moves.** It went on naming the square the token stood on before.
+- **The Map Library's Close button is on the screen on a phone.** It was past the right edge, and part of **Create Map** too on the narrowest phones. **Import UVTT** and **Create Map** now have a row of their own under the title.
+
+- **The Creature Library's results can be reached whatever is above them.** **Favorites** and the SRD credit could fill a phone's screen, or a long **Favorites** list a computer's, and leave the results no room. Favorites and results now scroll together, on a phone with the search too.
+
+- **The AoE Shape panel leaves a phone's map in view.** It covered more than half its width, and a selected token's details lay over its foot. It now sits across the top, folds to its row of shapes and stops above the details. See [The campaign page on a phone or tablet](docs/USER_GUIDE.md#the-campaign-page-on-a-phone-or-tablet).
+
+- **The magnifying glass in a search box can be seen.** It was a pale smudge in the **Creature Library**, **Token Templates**, the Character Templates page and the Admin Panel, because the box blurred it.
+
+- **Create Map and Edit Map call Fantasy d20 by its name.** The **Alternating** choice under **Diagonal Movement** read "ORC d20 default", and now reads "Fantasy d20 default".
+
+- **Darkness on a lit map no longer has a thin line round it.** Where a player could see nothing, the map showed through as a faint line just inside its edges.
+
+- **The Token Roster tells tokens without a picture apart.** Each was the same plain grey circle. It now shows the token's first letter in the colour the map gives it. See [Token Roster](docs/GM_GUIDE.md#token-roster).
+
+- **The Spirit Layer panel follows a spirit token that moves.** It went on naming the square the token stood on before. The words beside its two switches also no longer touch the buttons.
 
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
@@ -87,7 +101,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A click in the drop box of Import Character or Import Template opens the file picker.** It read "or click to browse", and only **Choose File** did anything.
 
-- **A screen reader names the boxes of the token template form, the creature form and Add Token.** The same goes for the asset screens, vibe periods, **End Session**, two-factor setup, **Profile** and a stat block in **Edit Token**. Boxes and lists there had no name or were read by their example, and clicking a label now goes to its box.
+- **A screen reader names the boxes of the token template form, the creature form and Add Token.** The same goes for the asset screens, vibe periods, **End Session**, two-factor setup, **Profile** and **Edit Token**. Boxes, lists and rows of buttons there had no name or were read by their example, and clicking a label now goes to its box.
 
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
 

@@ -6,6 +6,10 @@
 // more, on the hidden squares alone, over the fog. The fog keeps every
 // square it had: no map, door or wall shows with the token.
 //
+// While the fog is leaving a square just revealed, the tokens whose centre is
+// in it come out with it, and they alone: one on ground already clear is
+// drawn over what is left of that fog too.
+//
 // Which tokens a player is shown is `drawTokens`'s to say, by the state the
 // token layer is drawn from, so nothing is drawn here that is not drawn
 // there. A token is read where it is drawn this frame: one carried or on its
@@ -15,8 +19,8 @@
 // ============================================
 
 import type { Token } from '@/types';
-import { cellsUnder, gridSquaresToPx, pxToGridSquares, tokenFogCell, tokenRectPx } from '../coords';
-import { applyViewport, clearLayer, drawSaved } from '../layerCanvas';
+import { cellsUnder, pxToGridSquares, tokenFogCell, tokenRectPx } from '../coords';
+import { applyViewport, clearLayer, drawSaved, pixelsUnder } from '../layerCanvas';
 import { isTokenVisibleTo } from '../tokenHitTest';
 import { ensureCanvas, type CanvasHolder } from './drawLights';
 import { drawTokens, tokenDrawnAt, type TokenDrawState } from './drawTokens';
@@ -40,6 +44,18 @@ export interface TokensOverFogState extends Required<Pick<FogDrawState, 'exemptC
 
 const ONE_CELL = { width: 1, height: 1 };
 
+/** The fog on a cell not revealed. No cell has more, so a token with its centre in one is drawn nowhere here. */
+const HIDDEN = Infinity;
+
+/** Tokens next to each other in their order with as much fog left on each, drawn on the scratch canvas together. */
+interface Picture {
+  tokens: Token[];
+  /** The fog left on the square each has its centre in: 0 on clear ground. */
+  fog: number;
+  /** The cells about them with more fog than that, by index, at their positions. */
+  kept: Map<number, { x: number; y: number }>;
+}
+
 /** How far a token's rings, bar and badges reach past its edge, in screen pixels. */
 const DECORATION_REACH_PX = 56;
 /**
@@ -60,76 +76,79 @@ export function drawTokensOverFog(
   if (isGM || !revealedCells) return ids;
 
   const grid = viewportGrid(viewport);
-  const isHidden = (cell: number) => !revealedCells.has(cell) && !state.exemptCells.has(cell);
+  /** The fog drawFog has on a cell: from 1 to 0 as it leaves one just revealed, and HIDDEN, more than any of those. */
+  const fogOn = (cell: number): number => {
+    if (state.exemptCells.has(cell)) return 0;
+    return revealedCells.has(cell) ? state.revealOpacity.get(cell) ?? 0 : HIDDEN;
+  };
   const view = { ...state.tokens, mapWidth: viewport.mapWidth, mapHeight: viewport.mapHeight };
   const reach = Math.min(MAX_REACH_CELLS, Math.max(1, pxToGridSquares(DECORATION_REACH_PX / viewport.zoom, viewport.gridSize)));
 
-  const shown: Token[] = [];
-  /** The hidden cells about them, by index, at their positions. */
-  const kept = new Map<number, { x: number; y: number }>();
-  /** The tokens whose own cell is still coming out of the fog, and how much of it is left. */
-  const fading: { at: { x: number; y: number }; token: Token; fog: number }[] = [];
+  const pictures: Picture[] = [];
   for (const token of state.tokens.tokens) {
     if (!isTokenVisibleTo(token, view)) continue;
     const at = tokenDrawnAt(token, state.tokens);
     if (!at) continue;
-    const own = tokenFogCell(grid, at, token.size);
-    if (isHidden(own)) continue;
-    if (!cellsUnder(grid, at, token.size).some((cell) => isHidden(cell.index))) continue;
-    shown.push(token);
+    const fog = fogOn(tokenFogCell(grid, at, token.size));
+    if (!cellsUnder(grid, at, token.size).some((cell) => fogOn(cell.index) > fog)) continue;
     ids.add(token.id);
-    for (const cell of cellsUnder(grid, at, token.size, reach)) {
-      if (isHidden(cell.index)) kept.set(cell.index, cell.position);
+    let picture: Picture | undefined = pictures[pictures.length - 1];
+    if (picture?.fog !== fog) {
+      picture = { tokens: [], fog, kept: new Map() };
+      pictures.push(picture);
     }
-    const fog = state.revealOpacity.get(own);
-    if (fog !== undefined) fading.push({ at, token, fog });
+    picture.tokens.push(token);
+    for (const cell of cellsUnder(grid, at, token.size, reach)) {
+      if (fogOn(cell.index) > fog) picture.kept.set(cell.index, cell.position);
+    }
   }
-  if (shown.length === 0) return ids;
+  if (pictures.length === 0) return ids;
 
   const scratch = ensureCanvas(state.scratch, ctx.canvas.width, ctx.canvas.height);
   const scratchCtx = scratch.getContext('2d');
   if (!scratchCtx) throw new Error('no canvas to draw the tokens over the fog on');
-  clearLayer(scratchCtx);
-  drawSaved(scratchCtx, () => {
-    applyViewport(scratchCtx, viewport, state.dpr);
-    // One canvas pixel past each square: where a square's edge falls inside a
-    // pixel, the fog and the token would each cover part of it, and the fog
-    // would show through as a line across the token.
-    const edge = 1 / (viewport.zoom * state.dpr);
-    scratchCtx.beginPath();
-    for (const position of kept.values()) {
-      const { x, y, w, h } = tokenRectPx(grid, position, ONE_CELL);
-      scratchCtx.rect(x - edge, y - edge, w + 2 * edge, h + 2 * edge);
-    }
-    scratchCtx.clip();
+  const { draggedToken } = state.tokens;
+  for (const { tokens, fog, kept } of pictures) {
+    clearLayer(scratchCtx);
+    drawSaved(scratchCtx, () => {
+      // Whole canvas pixels, every one the fog is on any part of. A clip
+      // along an edge inside a pixel cuts each shape of a token there apart,
+      // and the shape beneath shows through the one on it as a line: the
+      // disc through its letter, the track through the hit points.
+      scratchCtx.beginPath();
+      for (const position of kept.values()) {
+        const { x, y, w, h } = pixelsUnder(tokenRectPx(grid, position, ONE_CELL), viewport, state.dpr);
+        scratchCtx.rect(x, y, w, h);
+      }
+      scratchCtx.clip();
 
-    const { draggedToken } = state.tokens;
-    drawTokens(scratchCtx, {
-      ...state.tokens,
-      tokens: shown,
-      draggedToken: draggedToken && ids.has(draggedToken.id) ? draggedToken : null,
-    }, viewport);
+      applyViewport(scratchCtx, viewport, state.dpr);
+      drawTokens(scratchCtx, {
+        ...state.tokens,
+        tokens,
+        draggedToken: draggedToken && tokens.some((token) => token.id === draggedToken.id) ? draggedToken : null,
+      }, viewport);
 
-    // The fog left over a cell just revealed, on the token alone.
-    scratchCtx.globalCompositeOperation = 'source-atop';
-    for (const { at, token, fog } of fading) {
-      const { x, y, w, h } = tokenRectPx(grid, at, token.size);
-      const past = gridSquaresToPx(reach, viewport.gridSize);
-      scratchCtx.fillStyle = fogColour(fog);
-      scratchCtx.fillRect(x - past, y - past, w + 2 * past, h + 2 * past);
-    }
-
-    // On a lit map the token is as dark here as it is beside the fog.
-    if (state.coverage) {
       const { w, h } = mapSizePx(viewport);
-      scratchCtx.globalCompositeOperation = 'destination-in';
-      scratchCtx.drawImage(state.coverage, 0, 0, w, h);
-    }
-  });
+      // The fog left over a cell just revealed, on its own tokens: they alone
+      // are on the canvas.
+      if (fog > 0) {
+        scratchCtx.globalCompositeOperation = 'source-atop';
+        scratchCtx.fillStyle = fogColour(fog);
+        scratchCtx.fillRect(0, 0, w, h);
+      }
 
-  drawSaved(ctx, () => {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(scratch, 0, 0);
-  });
+      // On a lit map the token is as dark here as it is beside the fog.
+      if (state.coverage) {
+        scratchCtx.globalCompositeOperation = 'destination-in';
+        scratchCtx.drawImage(state.coverage, 0, 0, w, h);
+      }
+    });
+
+    drawSaved(ctx, () => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(scratch, 0, 0);
+    });
+  }
   return ids;
 }

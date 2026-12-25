@@ -9,14 +9,14 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TokenRoster from '../TokenRoster';
 import { MAP_REFRESHED } from '../npc-stat-blocks/statBlockReload';
 import { useGameStore } from '@/stores/gameStore';
 import { NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import type { Token } from '@/types';
-import { TokenLayer, TokenType } from '@/types';
+import { TokenDisposition, TokenLayer, TokenType } from '@/types';
 import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
@@ -90,6 +90,41 @@ describe('removing a token from the roster', () => {
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('Only the GM can remove tokens', 'error'));
     expect(useGameStore.getState().tokens['goblin']).toBeDefined();
+  });
+});
+
+// A token with no picture was a plain grey circle here, the same for every one,
+// while the map draws its first letter in its disposition's colour.
+describe('a token with no picture', () => {
+  const letterOf = (token: Token) => {
+    useGameStore.getState().setTokens([token], 'map-1');
+    const { unmount } = render(<TokenRoster />);
+    // The list of objects starts folded.
+    if (token.type === TokenType.OBJECT) fireEvent.click(screen.getByRole('button', { name: /^Objects/ }));
+    const circle = screen.getByText(token.name.charAt(0).toUpperCase(), { exact: true });
+    const classes = circle.className.split(/\s+/);
+    unmount();
+    return classes;
+  };
+
+  it('shows its first letter in the colour the map gives it', () => {
+    expect(letterOf({ ...goblin, disposition: TokenDisposition.HOSTILE })).toContain('bg-token-hostile');
+    expect(letterOf({ ...goblin, name: 'ash', disposition: TokenDisposition.FRIENDLY })).toContain('bg-token-friendly');
+    expect(letterOf({ ...goblin, name: 'Crate', type: TokenType.OBJECT })).toContain('bg-token-object');
+    expect(letterOf({ ...goblin, name: 'Wren', type: TokenType.PLAYER })).toContain('bg-token-player');
+    // A token stored before kinds were kept is a player's when it has a character.
+    const old: Token = JSON.parse(JSON.stringify({ ...goblin, name: 'Old', type: undefined, characterId: 'c1' }));
+    expect(letterOf(old)).toContain('bg-token-player');
+  });
+
+  it('is faint while it is hidden from players, as a picture is', () => {
+    expect(letterOf({ ...goblin, visible: false })).toContain('opacity-40');
+    expect(letterOf(goblin)).not.toContain('opacity-40');
+  });
+
+  it('is read by its name alone', () => {
+    render(<TokenRoster />);
+    expect(screen.getByText('G', { exact: true })).toHaveAttribute('aria-hidden', 'true');
   });
 });
 

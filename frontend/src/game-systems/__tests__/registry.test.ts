@@ -354,6 +354,6 @@ describe('the note under a diagonal rule', () => {
   it('names the systems whose default the rule is', async () => {
     const { diagonalRuleNote } = await import('@/constants/game-systems');
     expect(diagonalRuleNote('flat')).toBe('5E default');
-    expect(diagonalRuleNote('alternating')).toBe('ORC d20 default');
+    expect(diagonalRuleNote('alternating')).toBe('Fantasy d20 default');
   });
 });

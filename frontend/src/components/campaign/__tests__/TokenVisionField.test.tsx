@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import TokenRotationField from '../TokenRotationField';
 import TokenVisionField from '../TokenVisionField';
 
 describe('TokenVisionField', () => {
@@ -57,5 +59,14 @@ describe('TokenVisionField', () => {
     fireEvent.blur(input);
     expect(onCommit.mock.calls.map((c) => c[0])).toEqual([0]);
     expect(input.value).toBe('0');
+  });
+
+  it('goes to its box when its label is clicked, as the facing beside it in Edit Token does', async () => {
+    render(<TokenVisionField value={5} onCommit={() => {}} scale={{ perCell: 5, unit: 'ft' }} />);
+    await userEvent.click(screen.getByText('Darkvision'));
+    expect(screen.getByLabelText('Darkvision in grid squares')).toHaveFocus();
+    render(<TokenRotationField value={90} onCommit={() => {}} />);
+    await userEvent.click(screen.getByText('Facing'));
+    expect(screen.getByLabelText('Facing in degrees clockwise')).toHaveFocus();
   });
 });

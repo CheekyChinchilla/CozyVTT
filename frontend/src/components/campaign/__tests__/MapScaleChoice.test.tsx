@@ -83,10 +83,10 @@ describe.each(FORMS)('the unit and the scale in %s', (_form, open) => {
 
   it('takes a scale with a decimal in the Custom box, says its limits, and keeps to them once it is left', () => {
     open();
-    expect(screen.queryByText('From 0.1 to 1,000, with up to two decimal places.')).toBeNull();
+    expect(screen.queryByText('From 0.1 to 1000, with up to two decimal places.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     expect(scales()).toEqual(['5 ft', '10 ft', '[Custom]']);
-    expect(customBox()).toHaveAccessibleDescription('From 0.1 to 1,000, with up to two decimal places.');
+    expect(customBox()).toHaveAccessibleDescription('From 0.1 to 1000, with up to two decimal places.');
     type(customBox(), '0.25');
     expect(customBox().value).toBe('0.25');
     type(customBox(), '5000');

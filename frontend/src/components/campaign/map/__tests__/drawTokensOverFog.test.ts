@@ -55,6 +55,17 @@ function over(tokens: Partial<TokenDrawState>, more: Partial<TokensOverFogState>
 }
 const letters = (calls: Call[]) => calls.filter((c) => c.method === 'fillText').map((c) => c.args[0]);
 const args = (calls: Call[], method: string) => calls.filter((c) => c.method === method).map((c) => c.args);
+/** The squares a picture is kept to: the rectangles of its first clip. */
+const keptTo = (calls: Call[]) => args(calls.slice(0, calls.findIndex((c) => c.method === 'clip')), 'rect');
+/** The pictures made one after another on the scratch canvas, each from its clear on. */
+function pictures(calls: Call[]): Call[][] {
+  const made: Call[][] = [];
+  for (const call of calls) {
+    if (call.method === 'clearRect') made.push([]);
+    if (made.length > 0) made[made.length - 1].push(call);
+  }
+  return made;
+}
 
 describe('a token whose centre is on revealed ground', () => {
   it('is drawn over the fog of the square it reaches into, and nowhere else', () => {
@@ -62,11 +73,11 @@ describe('a token whose centre is on revealed ground', () => {
     const drawn = over({ tokens: [token('wolf', 1.4, 1)], revealedCells: new Set([cell(1, 1)]) });
     expect(drawn.ids).toEqual(['wolf']);
     expect(letters(drawn.scratch)).toEqual(['W']);
-    // What is kept is the hidden squares about it, with a pixel over their
-    // edges, and never the square it stands on.
-    const kept = args(drawn.scratch.slice(0, drawn.scratch.findIndex((c) => c.method === 'clip')), 'rect');
-    expect(kept).toContainEqual([99, 99, 52, 52]);
-    expect(kept).not.toContainEqual([49, 99, 52, 52]);
+    // What is kept is the hidden squares about it, and never the square it
+    // stands on.
+    const kept = keptTo(drawn.scratch);
+    expect(kept).toContainEqual([100, 100, 50, 50]);
+    expect(kept).not.toContainEqual([50, 100, 50, 50]);
     // The overlay is given that picture and nothing is taken out of its fog.
     expect(args(drawn.overlay, 'drawImage')).toEqual([[drawn.canvas, 0, 0]]);
     expect(drawn.overlay.some((c) => c.method === 'clearRect')).toBe(false);
@@ -143,6 +154,70 @@ describe('a token under the fog', () => {
   });
 });
 
+describe('a token beside a square being revealed', () => {
+  const wide: Viewport = { ...viewport, mapWidth: 30, mapHeight: 20 };
+  const at = (x: number, y: number) => (19 - y) * 30 + x;
+  /** Columns 0 to 14, and what else is revealed. */
+  const revealed = (...more: number[]) => {
+    const cells = new Set(more);
+    for (let x = 0; x <= 14; x++) for (let y = 0; y < 20; y++) cells.add(at(x, y));
+    return cells;
+  };
+  const big = token('big', 13.7, 13.3, { size: { width: 2, height: 2 } });
+  const just = token('just', 14.8, 16.6);
+
+  it('keeps clear of the fog left over the other token’s square', () => {
+    const drawn = over(
+      { tokens: [big, just], revealedCells: revealed(at(15, 17)) },
+      { revealOpacity: new Map([[at(15, 17), 0.75]]) },
+      wide,
+    );
+    expect(drawn.ids).toEqual(['big', 'just']);
+    // The fog is filled on whatever is on the canvas: the token just revealed alone.
+    const shaded = pictures(drawn.scratch).filter((made) => args(made, 'fillRect').length > 0);
+    expect(shaded.map(letters)).toEqual([['J']]);
+    expect(pictures(drawn.scratch).map(letters)).toEqual([['B'], ['J']]);
+    // Each is put on the fog before the canvas is cleared for the next.
+    expect(args(drawn.overlay, 'drawImage')).toEqual([[drawn.canvas, 0, 0], [drawn.canvas, 0, 0]]);
+  });
+
+  it('is drawn in the order the tokens are in, whichever of them is fading', () => {
+    const drawn = over(
+      { tokens: [just, big, token('cat', 14.2, 15.4)], revealedCells: revealed(at(15, 17)) },
+      { revealOpacity: new Map([[at(15, 17), 0.75]]) },
+      wide,
+    );
+    expect(pictures(drawn.scratch).map(letters)).toEqual([['J'], ['B', 'C']]);
+  });
+
+  it('is one picture with the others once nothing is fading', () => {
+    const drawn = over({ tokens: [big, just], revealedCells: revealed(at(15, 17)) }, {}, wide);
+    expect(pictures(drawn.scratch).map(letters)).toEqual([['B', 'J']]);
+  });
+
+  it('is not darkened by the fog leaving a square it reaches into', () => {
+    // Square (15, 14) is revealed under the large token's right side. That side
+    // was over the fog before, and stays over what is left of it.
+    const drawn = over(
+      { tokens: [big], revealedCells: revealed(at(15, 13), at(15, 14), at(15, 15)) },
+      { revealOpacity: new Map([[at(15, 14), 0.75]]) },
+      wide,
+    );
+    expect(drawn.ids).toEqual(['big']);
+    expect(keptTo(drawn.scratch)).toContainEqual([750, 250, 50, 50]);
+    expect(args(drawn.scratch, 'fillRect')).toEqual([]);
+  });
+
+  it('is under no leftover fog when it stands on the player’s own square', () => {
+    const drawn = over(
+      { tokens: [just], revealedCells: revealed(at(15, 17)) },
+      { exemptCells: new Set([at(15, 17)]), revealOpacity: new Map([[at(15, 17), 0.75]]) },
+      wide,
+    );
+    expect(args(drawn.scratch, 'fillRect')).toEqual([]);
+  });
+});
+
 describe('a token drawn over the fog', () => {
   const half = { tokens: [token('wolf', 1.4, 1)], revealedCells: new Set([cell(1, 1)]) };
 
@@ -163,10 +238,27 @@ describe('a token drawn over the fog', () => {
   });
 
   it('leaves both canvases as it found them', () => {
-    const drawn = over(half);
+    const drawn = over({ ...half, tokens: [...half.tokens, token('bear', 1.4, 1.2)] }, { revealOpacity: new Map([[cell(1, 1), 0.5]]) });
     for (const calls of [drawn.overlay, drawn.scratch]) {
       expect(args(calls, 'restore').length).toBe(args(calls, 'save').length);
     }
+  });
+
+  // Where a square's edge falls inside a canvas pixel, a clip along it is
+  // blurred over that pixel. Each shape of a token is blurred by it apart, so
+  // the disc showed through its letter, and the track through its hit points.
+  it('is kept to whole canvas pixels, those the fog covers any of', () => {
+    const view = { ...viewport, zoom: 0.45, panOffset: { x: 10.3, y: 0 } };
+    // The fog of square 2 is from 10.3 + 45 to 10.3 + 67.5 across, and from 45 to 67.5 down.
+    expect(keptTo(over(half, {}, view).scratch)).toContainEqual([55, 45, 23, 23]);
+    // At a ratio of 2, from 110.6 to 155.6 and from 90 to 135.
+    expect(keptTo(over(half, { dpr: 2 }, view).scratch)).toContainEqual([110, 90, 46, 45]);
+  });
+
+  it('takes no pixel more for a sum that is a hair off a whole one', () => {
+    // 0.1 + 0.2 is 0.30000000000000004: square 2 starts a hair past pixel 30.
+    const view = { ...viewport, gridSize: 100 * (0.1 + 0.2), zoom: 0.5 };
+    expect(keptTo(over(half, {}, view).scratch)).toContainEqual([30, 30, 15, 15]);
   });
 
   // A browser out of canvas memory gives a canvas no context. The page says
@@ -188,7 +280,7 @@ describe('a token drawn over the fog', () => {
     // From 100.4 to 101.4 across, on squares 100 and 101 of 200, the first revealed.
     const drawn = over({ tokens: [token('wolf', 100.4, 100)], revealedCells: new Set([99 * 200 + 100]) }, {}, far);
     expect(drawn.ids).toEqual(['wolf']);
-    const kept = args(drawn.scratch.slice(0, drawn.scratch.findIndex((c) => c.method === 'clip')), 'rect');
+    const kept = keptTo(drawn.scratch);
     // Squares 92 to 109 across and 92 to 108 up, less the revealed one.
     expect(kept).toHaveLength(18 * 17 - 1);
   });
@@ -196,7 +288,7 @@ describe('a token drawn over the fog', () => {
   it('looks as far as they reach at the usual sizes', () => {
     // 56 pixels on squares of 50 at a zoom of 1: a square and an eighth.
     const drawn = over({ tokens: [token('wolf', 2, 2, { size: { width: 2, height: 1 } })], revealedCells: new Set([cell(2, 2)]) });
-    const kept = args(drawn.scratch.slice(0, drawn.scratch.findIndex((c) => c.method === 'clip')), 'rect');
-    expect(kept).toContainEqual([-1, 49, 52, 52]);
+    const kept = keptTo(drawn.scratch);
+    expect(kept).toContainEqual([0, 50, 50, 50]);
   });
 });

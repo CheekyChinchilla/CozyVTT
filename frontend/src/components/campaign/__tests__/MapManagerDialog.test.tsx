@@ -79,6 +79,24 @@ it.each([
   expect(screen.getByRole('dialog', { name: 'Map Library' })).toBeInTheDocument();
 });
 
+// The Close button was past the edge of a screen 360 px wide, and part of
+// Create Map past one of 320.
+it('gives its two buttons a row of their own on a phone, under the title and Close', async () => {
+  render(<MapManager isOpen onClose={() => {}} />);
+  await screen.findByText('Cave');
+  const classes = (element: Element | null) => (element?.className ?? '').split(/\s+/);
+
+  const close = screen.getByRole('button', { name: 'Close' });
+  const buttons = screen.getAllByRole('button', { name: /Create Map/ })[0].parentElement;
+  expect(within(buttons as HTMLElement).getByRole('button', { name: /Import UVTT/ })).toBeInTheDocument();
+  expect(buttons).not.toContainElement(close);
+  expect(close.parentElement).toBe(buttons?.parentElement);
+  expect(classes(close.parentElement)).toContain('flex-wrap');
+  expect(classes(buttons)).toEqual(expect.arrayContaining(['order-last', 'w-full', 'sm:order-none', 'sm:w-auto']));
+  // The title gives way, so Close stays on its line.
+  expect(classes(close.parentElement?.firstElementChild ?? null)).toEqual(expect.arrayContaining(['flex-1', 'min-w-0']));
+});
+
 // They showed only an icon, with the name in a tooltip.
 it("names a map card's icon buttons as their tooltips do", async () => {
   render(<MapManager isOpen onClose={() => {}} />);
