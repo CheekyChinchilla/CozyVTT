@@ -229,6 +229,11 @@ export const ImportMapSchema = z.object({
   gridType: GridTypeSchema.optional().catch(undefined),
   distanceUnit: DistanceUnitSchema.optional().catch(undefined),
   distancePerCell: DistancePerCellSchema.nullable().optional().catch(undefined),
+  // How the picture lies under the grid, absent in those archives too. The
+  // three are one fact, checked together against the kind of grid (prepareMap).
+  imageCellSize: z.unknown().optional(),
+  imageOffsetX: z.unknown().optional(),
+  imageOffsetY: z.unknown().optional(),
   diagonalRule: z.enum(['flat', 'alternating']).optional().catch(undefined),
   // Absent in archives from before 1.6.0, and from a map made from a picture.
   drawnBackground: DrawnBackgroundSchema.nullable().optional().catch(null),

@@ -34,7 +34,9 @@ import {
   TokenTemplateImportSchema,
   type ImportToken,
 } from '../validators/campaignImport';
-import { MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, wallWithinMap, lightWithinMap } from '../validators/maps';
+import {
+  MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, wallWithinMap, lightWithinMap,
+} from '../validators/maps';
 import { WallSegmentSchema, LightSourceSchema, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES } from '../validators/walls';
 import { NewDrawingSchema, drawingOutsideMap, markupLimitReached, archiveShare, DRAWING_LIMITS, MARKUP_SHARES, type MarkupShare } from '../validators/drawings';
 import { positionOnMap, type PositionedMap } from '../utils/mapTokens';
@@ -426,6 +428,18 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
   const { distancePerCell } = scaleInStep({ feetPerSquare: map.feetPerSquare, distancePerCell: decimal });
   if (distancePerCell !== decimal) say(`came in at the whole number of its scale, ${map.feetPerSquare}, as its decimal scale, ${decimal}, does not match it.`);
 
+  // How its picture lies under the grid, as the map routes take it. A cell
+  // size without its offset would put the grid up to a cell off the picture,
+  // so one value they would refuse leaves out all three.
+  const { imageCellSize, imageOffsetX, imageOffsetY } = map;
+  const placementSent = PicturePlacementSentSchema.safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
+  let placement = STRETCHED_PICTURE;
+  if (placementSent.success) placement = picturePlacementAfter(STRETCHED_PICTURE, placementSent.data);
+  if (!placementSent.success || picturePlacementProblem(placement, gridType)) {
+    placement = STRETCHED_PICTURE;
+    say('came in with its picture stretched across it, as the way its picture was lined up is not one CozyVTT can store.');
+  }
+
   const tokens = ctx.importTokens ? prepareTokens(map.tokens, { gridType, width: map.width, height: map.height }, name, ctx) : [];
   const wallSegments = prepareWalls(map.wallSegments, map, say);
   const lights = prepareLights(map.lights, map, say);
@@ -469,6 +483,7 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
       width: map.width,
       height: map.height,
       gridSize: map.gridSize,
+      ...placement,
       gridType,
       distanceUnit: map.distanceUnit ?? 'ft',
       distancePerCell,

@@ -139,10 +139,10 @@ describe('a campaign exported and imported again', () => {
     const source = await createTestCampaign(userId, { name: 'Layouts' });
     await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
     const fields = [
-      { gridType: 'square', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 10 },
-      { gridType: 'none', distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 },
-      { gridType: 'square', distanceUnit: 'km', distancePerCell: 1000, feetPerSquare: 100 },
-      { gridType: 'none', distanceUnit: 'mi', distancePerCell: 0.1, feetPerSquare: 1 },
+      { gridType: 'square', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 10, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 },
+      { gridType: 'none', distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 },
+      { gridType: 'square', distanceUnit: 'km', distancePerCell: 1000, feetPerSquare: 100, imageCellSize: 2000, imageOffsetX: 0, imageOffsetY: 1999.99 },
+      { gridType: 'none', distanceUnit: 'mi', distancePerCell: 0.1, feetPerSquare: 1, imageCellSize: 4, imageOffsetX: 3.99, imageOffsetY: 0.01 },
     ];
     // A token on a map with no grid stands where it was put down.
     const spots = (gridType: string) => (gridType === 'none' ? [{ x: 3.5, y: 4.257 }, { x: 0, y: 0.001 }] : [{ x: 3, y: 4 }, { x: 7, y: 5 }]);
@@ -160,7 +160,8 @@ describe('a campaign exported and imported again', () => {
 
     expect(result).toMatchObject({ mapCount: 4, tokenCount: 8, warnings: [], skipped: [] });
     const byName = (await importedMaps(result.campaignId)).sort((a, b) => a.name.localeCompare(b.name));
-    expect(byName.map(({ gridType, distanceUnit, distancePerCell, feetPerSquare }) => ({ gridType, distanceUnit, distancePerCell, feetPerSquare }))).toEqual(fields);
+    expect(byName.map(({ gridType, distanceUnit, distancePerCell, feetPerSquare, imageCellSize, imageOffsetX, imageOffsetY }) => (
+      { gridType, distanceUnit, distancePerCell, feetPerSquare, imageCellSize, imageOffsetX, imageOffsetY }))).toEqual(fields);
     expect(byName.map((m) => readTokens(m.tokens).map((t) => t.position))).toEqual(fields.map((layout) => spots(layout.gridType)));
   }, 60_000);
 
@@ -237,8 +238,8 @@ const map = (fields: Record<string, unknown> = {}) => ({
   name: 'Cellar', imageAssetRef: null, width: 10, height: 10, gridSize: 50, feetPerSquare: 5, tokens: [token()], ...fields,
 });
 
-/** An archive of these maps, and optionally assets and other files, written to disk as the import route saves one. */
-async function archive(maps: object[], assets: Record<string, { entry?: FixtureEntry; info: object }> = {}, files: FixtureEntry[] = []): Promise<string> {
+/** An archive of these maps (one given as text is written as it is), and optionally assets and other files, written to disk as the import route saves one. */
+async function archive(maps: (object | string)[], assets: Record<string, { entry?: FixtureEntry; info: object }> = {}, files: FixtureEntry[] = []): Promise<string> {
   const file = path.join(SCRATCH, `${randomUUID()}.cozyvtt`);
   const entries: FixtureEntry[] = [
     {
@@ -252,7 +253,7 @@ async function archive(maps: object[], assets: Record<string, { entry?: FixtureE
     { name: 'campaign.json', data: JSON.stringify({ name: 'Older', gameSystem: 'FIFTH_EDITION' }) },
     { name: 'assets/asset-manifest.json', data: JSON.stringify(Object.fromEntries(Object.entries(assets).map(([id, a]) => [id, a.info]))) },
     ...Object.values(assets).flatMap((a) => (a.entry ? [a.entry] : [])),
-    ...maps.map((m, i) => ({ name: `maps/map-${i}.json`, data: JSON.stringify(m) })),
+    ...maps.map((m, i) => ({ name: `maps/map-${i}.json`, data: typeof m === 'string' ? m : JSON.stringify(m) })),
     ...files,
   ];
   await writeZip(file, entries);
@@ -403,6 +404,55 @@ describe('a map\'s grid type, unit and scale', () => {
     const result = await importCampaign(file, userId);
     expect(result.warnings).toEqual([]);
     expect(await importedMaps(result.campaignId)).toEqual([expect.objectContaining({ distancePerCell: null, feetPerSquare: 10 })]);
+  });
+});
+
+// One bad number of the three would put the grid off the picture by up to a
+// cell, so the picture comes in stretched, which is plainly not lined up.
+describe('how the picture of a map in an archive lies under its grid', () => {
+  const wall = { id: 'w', x1: 100, y1: 100, x2: 300, y2: 100, type: 'wall' };
+  const placedBy = async (fields: Record<string, unknown>) => {
+    const result = await importCampaign(await archive([map({ wallSegments: [wall], ...fields })]), userId);
+    expect(result).toMatchObject({ mapCount: 1, skipped: [] });
+    const [{ imageCellSize, imageOffsetX, imageOffsetY, wallSegments }] = await importedMaps(result.campaignId);
+    // Walls arrive where they were stored, whichever way the picture lies.
+    expect(wallSegments).toEqual([{ ...wall, id: expect.any(String) }]);
+    return { stored: { imageCellSize, imageOffsetX, imageOffsetY }, warnings: result.warnings };
+  };
+  const stretched = { imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 };
+
+  it.each([
+    ['none of the three, as from an earlier version', {}, stretched],
+    ['no cell size and offsets of 0', stretched, stretched],
+    ['a cell size alone', { imageCellSize: 70.4 }, { ...stretched, imageCellSize: 70.4 }],
+    ['all three, to two decimal places', { imageCellSize: 70.456, imageOffsetX: 26.004, imageOffsetY: 70.45 }, { imageCellSize: 70.46, imageOffsetX: 26, imageOffsetY: 70.45 }],
+    ['all three on a map with no grid', { gridType: 'none', imageCellSize: 112, imageOffsetX: 26 }, { imageCellSize: 112, imageOffsetX: 26, imageOffsetY: 0 }],
+    ['all three on a map whose grid type is unknown', { gridType: null, imageCellSize: 112, imageOffsetX: 26 }, { imageCellSize: 112, imageOffsetX: 26, imageOffsetY: 0 }],
+  ])('is kept with %s', async (_what, fields, stored) => {
+    expect(await placedBy(fields)).toEqual({ stored, warnings: 'gridType' in fields && fields.gridType === null ? [expect.stringContaining('square grid')] : [] });
+  });
+
+  const good = { imageCellSize: 70, imageOffsetX: 26, imageOffsetY: 10 };
+  it.each<[string, Record<string, unknown>]>([
+    ...[3.99, 0, -70, 2000.01, 1e300, '70', true, [70], {}].map((value): [string, Record<string, unknown>] => [`a cell size of ${JSON.stringify(value)}`, { ...good, imageCellSize: value }]),
+    ...[-1, 70, 1e300, '26', null, false, [26], {}].map((value): [string, Record<string, unknown>] => [`an offset of ${JSON.stringify(value)}`, { ...good, imageOffsetY: value }]),
+    ['an offset that rounds to the cell size', { ...good, imageOffsetX: 69.996 }],
+    ['an offset with no cell size', { imageOffsetX: 26 }],
+    ['an offset beside a cell size of null', { ...good, imageCellSize: null }],
+    ['three bad values', { imageCellSize: 'a', imageOffsetX: 'b', imageOffsetY: 'c' }],
+  ])('is stretched with %s, and the import says so once', async (_what, fields) => {
+    expect(await placedBy(fields)).toEqual({
+      stored: stretched,
+      warnings: ['Map "Cellar": came in with its picture stretched across it, as the way its picture was lined up is not one CozyVTT can store.'],
+    });
+  });
+
+  // JSON.stringify writes no such number, but a map file can hold it.
+  it.each(['imageCellSize', 'imageOffsetX'])('is stretched where %s is a number too large to be one', async (field) => {
+    const data = JSON.stringify(map({ ...good, [field]: 'HUGE' })).replace('"HUGE"', '1e999');
+    const result = await importCampaign(await archive([data]), userId);
+    expect(result.warnings).toEqual([expect.stringContaining('its picture stretched across it')]);
+    expect(await importedMaps(result.campaignId)).toEqual([expect.objectContaining(stretched)]);
   });
 });
 

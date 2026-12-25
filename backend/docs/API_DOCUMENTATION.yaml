@@ -12270,7 +12270,10 @@ paths:
         the whole number that goes with its `distancePerCell` comes in with
         the whole number as its scale (`Map "<name>": came in at the whole
         number of its scale, 10, as its decimal scale, 1.5, does not match
-        it.`).
+        it.`). One whose `imageCellSize`, `imageOffsetX` or `imageOffsetY` the
+        map routes would refuse comes in with none of the three (`Map
+        "<name>": came in with its picture stretched across it, as the way its
+        picture was lined up is not one CozyVTT can store.`).
         Creatures, templates and assets that cannot be imported are listed
         in `skipped` too. Each list holds at most 200 entries; a final
         warning counts the rest.

@@ -110,8 +110,8 @@ const baseMap = {
   feetPerSquare: 5, diagonalRule: 'flat', annotations: [], wallSegments: walls, fogData, lightingEnabled: true, lights,
 };
 
-/** How every map from before 1.10.0 is laid out and measured, whatever its scale. */
-const LAID_OUT = { gridType: 'square', distanceUnit: 'ft', distancePerCell: null };
+/** How every map from before 1.10.0 is laid out and measured, whatever its scale, its picture stretched across it. */
+const LAID_OUT = { gridType: 'square', distanceUnit: 'ft', distancePerCell: null, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 };
 
 let userId: string;
 
