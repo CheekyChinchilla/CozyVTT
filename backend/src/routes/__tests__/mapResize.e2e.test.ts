@@ -152,6 +152,46 @@ describe('resizing a map', () => {
     expect(await stored(map.id)).toEqual({ walls: [{ ...WALL, x1: 90000 }], lights: [{ ...LAMP, y: -90000 }] });
   });
 
+  // Maps from before the limit of 500 squares can be wider than any made now:
+  // this one is 300,000 pixels across.
+  describe('stored larger than a map may be now', () => {
+    const wall = { ...WALL, x1: 260000, y1: 1000, x2: 299000, y2: 72000 };
+    const lamp = { ...LAMP, x: 280000, y: 36000 };
+    const oversized = async () => (await prisma.map.create({
+      data: {
+        campaignId, name: 'Old road', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
+        width: 2500, height: 600, gridSize: 120, tokens: [], annotations: [], wallSegments: toJson([wall]), lights: toJson([lamp]),
+      },
+    })).id;
+
+    it('moves its walls and lights down alone when its height alone changes', async () => {
+      const mapId = await oversized();
+      expect((await edit(mapId, { height: 500 })).status).toBe(200);
+      expect(await stored(mapId)).toEqual({ walls: [{ ...wall, y1: 833, y2: 60000 }], lights: [{ ...lamp, y: 30000 }] });
+    });
+
+    it('scales them as far as its new edge with the grid size', async () => {
+      const mapId = await oversized();
+      expect((await edit(mapId, { gridSize: 150 })).status).toBe(200);
+      expect(await stored(mapId)).toEqual({
+        walls: [{ ...wall, x1: 325000, y1: 1250, x2: 373750, y2: 90000 }], lights: [{ ...lamp, x: 350000, y: 45000 }],
+      });
+    });
+  });
+
+  it('leaves a side that keeps its size as it is, however far out a wall or a light stands', async () => {
+    const wall = { ...WALL, x1: 90000.5, y1: 10, x2: 5, y2: 10 };
+    const map = await prisma.map.create({
+      data: {
+        campaignId, name: 'Closet', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
+        width: 1, height: 1, gridSize: 20, tokens: [], annotations: [],
+        wallSegments: toJson([wall]), lights: toJson([{ ...LAMP, x: -90000, y: 10 }]),
+      },
+    });
+    expect((await edit(map.id, { height: 2 })).status).toBe(200);
+    expect(await stored(map.id)).toEqual({ walls: [{ ...wall, y1: 20, y2: 20 }], lights: [{ ...LAMP, x: -90000, y: 20 }] });
+  });
+
   it('leaves walls and lights alone for any other change', async () => {
     const mapId = await newMap();
     expect((await edit(mapId, { name: 'Great Hall', feetPerSquare: 10 })).status).toBe(200);

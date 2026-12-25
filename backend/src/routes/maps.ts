@@ -61,7 +61,7 @@ import {
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
-import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
+import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, geometryRegion, type Region, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
  * The largest UVTT file accepted. The picture travels as base64 text, about
@@ -256,23 +256,21 @@ function withReadLists(map: MapRow): Omit<MapRow, 'tokens' | 'wallSegments' | 'l
   };
 }
 
-/** The box a map's walls, lights and drawings are kept in when an edit moves them (geometryRegion). */
-type Region = ReturnType<typeof geometryRegion>;
-
 /**
  * One stored coordinate moved, to a whole pixel from `min` to `max`, read as
- * sight reads it (storedNumber); one that gives no number stays as it is
- * stored.
+ * sight reads it (storedNumber). One on a side nothing moves along, or that
+ * gives no number, stays as it is stored.
  */
 const movedTo = (stored: number, { by, plus }: PictureMove['x'], min: number, max: number): number => {
   const at = coordinateAsRead(stored);
-  return Number.isFinite(at) ? Math.min(Math.max(Math.round(at * by + plus), min), max) : at;
+  if ((by === 1 && plus === 0) || !Number.isFinite(at)) return stored;
+  return Math.min(Math.max(Math.round(at * by + plus), min), max);
 };
 
 /**
  * A map's stored walls, to be written back, with every end moved and kept
- * inside `region`, as its drawings are. An entry that is no wall stays as it
- * is stored.
+ * inside `region` (aroundMap). An entry that is no wall stays as it is
+ * stored.
  */
 function movedWalls(stored: unknown, move: PictureMove, region: Region): unknown[] {
   const across = (x: number) => movedTo(x, move.x, region.minX, region.maxX);
@@ -1470,13 +1468,13 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       if (!moves(inPixels)) {
         return { updatedMap: await tx.map.update({ where: { id }, data }), before: current, moved: null, tokensMoved };
       }
-      // All of them kept to the region the map's new size lets them reach
-      // (validators/maps.ts), the drawings in one statement.
-      const region = geometryRegion(next);
-      const walls = movedWalls(current.wallSegments, inPixels, region);
-      const lights = movedLights(current.lights, inPixels, region);
+      const around = aroundMap(next);
+      const walls = movedWalls(current.wallSegments, inPixels, around);
+      const lights = movedLights(current.lights, inPixels, around);
       const updated = await tx.map.update({ where: { id }, data: { ...data, wallSegments: toJson(walls), lights: toJson(lights) } });
-      const drawingsMoved = await moveDrawings(tx, id, inPixels, region);
+      // The drawings in one statement, kept to the region the map's new
+      // size lets them reach (validators/maps.ts).
+      const drawingsMoved = await moveDrawings(tx, id, inPixels, geometryRegion(next));
       return {
         updatedMap: updated,
         before: current,

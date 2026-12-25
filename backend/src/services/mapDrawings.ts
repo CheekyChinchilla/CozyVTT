@@ -14,6 +14,7 @@ import { prisma } from '../config/database';
 import { getSocketInstance, emitToMapReadersAs } from '../websocket/utils';
 import { drawingSentTo } from '../utils/drawingRules';
 import { DRAWING_LIMITS } from '../validators/drawingLimits';
+import type { Region } from '../validators/maps';
 import { withMapsLocked } from '../utils/mapTokens';
 import { readJsonArray, toJson } from '../utils/prisma-json';
 import { storedNumber } from '../utils/storedGeometry';
@@ -200,9 +201,6 @@ export async function markupHeld(
     FROM "MapDrawing" WHERE "mapId" = ${mapId} AND layer = 'MARKUP' AND ${inShare}`;
   return { share, drawings, points: summed?.points ?? 0 };
 }
-
-/** The box a map's drawings may lie in, in map pixels. */
-interface Region { minX: number; minY: number; maxX: number; maxY: number }
 
 /**
  * Whether a stored drawing's points are all pairs of numbers, as `drawing:add`

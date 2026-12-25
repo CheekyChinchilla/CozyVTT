@@ -192,18 +192,32 @@ export interface MapExtent { width: number; height: number; gridSize: number }
 interface WallLike { id: string; x1: number; y1: number; x2: number; y2: number }
 interface LightLike { id: string; x: number; y: number }
 
-/** The box, in map pixels, that a map's walls and lights must lie in. */
-export function geometryRegion(map: MapExtent): { minX: number; minY: number; maxX: number; maxY: number } {
+/** A box in map pixels. */
+export interface Region { minX: number; minY: number; maxX: number; maxY: number }
+
+/**
+ * The box that ends GEOMETRY_MARGIN_SQUARES past each of a map's edges, which
+ * an edit that moves its walls and lights keeps them in. The whole map is in
+ * it whatever its size, which geometryRegion cannot say of a map stored
+ * before the size limits.
+ */
+export function aroundMap(map: MapExtent): Region {
   const margin = GEOMETRY_MARGIN_SQUARES * map.gridSize;
+  return { minX: -margin, minY: -margin, maxX: map.width * map.gridSize + margin, maxY: map.height * map.gridSize + margin };
+}
+
+/** The box that a map's walls and lights must lie in when they are sent: aroundMap, no further out than MAX_COORDINATE. */
+export function geometryRegion(map: MapExtent): Region {
+  const { minX, minY, maxX, maxY } = aroundMap(map);
   return {
-    minX: Math.max(-MAX_COORDINATE, -margin),
-    minY: Math.max(-MAX_COORDINATE, -margin),
-    maxX: Math.min(MAX_COORDINATE, map.width * map.gridSize + margin),
-    maxY: Math.min(MAX_COORDINATE, map.height * map.gridSize + margin),
+    minX: Math.max(-MAX_COORDINATE, minX),
+    minY: Math.max(-MAX_COORDINATE, minY),
+    maxX: Math.min(MAX_COORDINATE, maxX),
+    maxY: Math.min(MAX_COORDINATE, maxY),
   };
 }
 
-function pointInRegion(x: number, y: number, r: ReturnType<typeof geometryRegion>): boolean {
+function pointInRegion(x: number, y: number, r: Region): boolean {
   return x >= r.minX && x <= r.maxX && y >= r.minY && y <= r.maxY;
 }
 
