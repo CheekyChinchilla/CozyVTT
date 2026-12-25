@@ -103,6 +103,10 @@ import { labelFontSize } from './map/drawingGeometry';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt, pressPutsBack } from './map/tokenHold';
 import { gridDistanceLabel } from '@/utils/geometry';
+import { distanceText, STARTING_SCALE } from '@/utils/distance';
+import { mapScale } from '@/utils/rules/mapGrid';
+import { areaSizes } from './map/aoeSize';
+import DistanceBox from './DistanceBox';
 import type { DoorViewer } from './map/doorAccess';
 import { announcedStanding, standingAt, standingThereNote, tokenStanding } from './map/standing';
 import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, mapCells, mapGrid, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
@@ -473,6 +477,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const drawLayerRef = useRef<(layer: MapLayer) => void>(() => {});
   const { markDirty } = useRenderLoop(drawLayerRef);
 
+  // How far a square is on the map on screen, and in which unit.
+  const scale = useMemo(() => (currentMap ? mapScale(currentMap) : STARTING_SCALE), [currentMap]);
+
   // The ruler and the AoE template (map/tools/useMeasureTools.ts).
   const {
     tool: measuring, track: trackMeasure,
@@ -480,7 +487,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     rulerOrigin, rulerEnd, rulerStartByTouch, rulerColor, setRulerColor,
     aoeConfig, setAoEConfig, aoeAnchor, setAoEAnchor, aoeAltHeldRef, aoeAimRef, aoeSnap, setAoESnap,
   } = useMeasureTools({
-    isGM, markDirty, gridType: currentMap?.gridType ?? 'square',
+    isGM, markDirty, gridType: currentMap?.gridType ?? 'square', scale,
     // Asked at a press, by when all three are known.
     measuresFromToken: () => effectiveRulerOrigin !== null,
     picksUpAt: (at) => getMovableTokenAtPosition(at.x, at.y) !== null,
@@ -2223,7 +2230,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             // edge of the map is legitimate.
             aimMapPx: aoeAimRef.current,
             hoverExact: aoeAltHeldRef.current || !aoeSnap,
-            feetPerSquare: currentMap.feetPerSquare ?? 5,
+            scale: mapScale(currentMap),
             coneRule: systemEntry(campaign?.gameSystem).coneRule,
           }, viewport);
         }
@@ -4088,6 +4095,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const putPaintAway = useEffectEvent(() => {
     if (paint.on) paint.close();
   });
+  const areas = areaSizes(scale);
   const otherToolUp = drawKind !== null || gmTool !== null || showRuler || showAoE || pingArmed || pictureKind === 'uploaded';
   useEffect(() => {
     if (otherToolUp) putPaintAway();
@@ -5037,16 +5045,16 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
           {/* Size input */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-stone-gray">
-              {aoeConfig.shape === 'sphere' ? 'Radius' : 'Length'} (ft)
+            <label htmlFor="aoe-size" className="text-xs font-medium text-stone-gray">
+              {aoeConfig.shape === 'sphere' ? 'Radius' : 'Length'} ({scale.unit})
             </label>
-            <input
-              type="number"
-              min={5}
-              max={500}
-              step={5}
-              value={aoeConfig.sizeFt}
-              onChange={(e) => setAoEConfig((prev) => ({ ...prev, sizeFt: Math.max(5, parseInt(e.target.value) || 5) }))}
+            <DistanceBox
+              id="aoe-size"
+              min={areas.smallest}
+              max={areas.largest}
+              step={areas.smallest}
+              value={aoeConfig.size}
+              onChange={(size) => setAoEConfig((prev) => ({ ...prev, size }))}
               className="w-full input-cozy text-sm py-1"
             />
           </div>
@@ -5054,14 +5062,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           {/* Width input (line only) */}
           {aoeConfig.shape === 'line' && (
             <div className="space-y-1">
-              <label className="text-xs font-medium text-stone-gray">Width (ft)</label>
-              <input
-                type="number"
-                min={5}
-                max={100}
-                step={5}
-                value={aoeConfig.widthFt ?? 5}
-                onChange={(e) => setAoEConfig((prev) => ({ ...prev, widthFt: Math.max(5, parseInt(e.target.value) || 5) }))}
+              <label htmlFor="aoe-width" className="text-xs font-medium text-stone-gray">Width ({scale.unit})</label>
+              <DistanceBox
+                id="aoe-width"
+                min={areas.smallest}
+                max={areas.largest}
+                step={areas.smallest}
+                value={aoeConfig.width ?? areas.lineWidth}
+                onChange={(width) => setAoEConfig((prev) => ({ ...prev, width }))}
                 className="w-full input-cozy text-sm py-1"
               />
             </div>
@@ -5071,13 +5079,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           <div className="space-y-1">
             <p className="text-xs font-medium text-stone-gray">Presets</p>
             <div className="flex flex-wrap gap-1">
-              {[10, 15, 20, 30, 60].map((ft) => (
+              {areas.presets.map((size) => (
                 <button
-                  key={ft}
-                  onClick={() => setAoEConfig((prev) => ({ ...prev, sizeFt: ft }))}
+                  key={size}
+                  onClick={() => setAoEConfig((prev) => ({ ...prev, size }))}
                   className="touch-target text-xs px-1.5 py-0.5 rounded-sm bg-moss-green/10 hover:bg-moss-green/15 text-brand-ink border border-moss-green/20 transition-colors"
                 >
-                  {ft} ft
+                  {distanceText(size, scale.unit)}
                 </button>
               ))}
             </div>

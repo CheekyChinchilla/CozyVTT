@@ -6,6 +6,8 @@
 // ============================================
 
 import type { FogState, WallSegment, WallType } from '@/types/walls';
+import { distanceText } from '@/utils/distance';
+import type { MapScale } from '@/utils/rules/mapGrid';
 import { gridDistanceLabel, gridMeasure, type MeasuredMap } from '@/utils/geometry';
 import { viewportGrid, type Viewport } from './types';
 import { gridSquaresToPx, mapPxToFogCell, positionPx, snapPx } from '../coords';
@@ -364,13 +366,16 @@ export function drawRuler(
 }
 
 import { cubeRect, squareExitPoint, squaresFor, coneOutline, type ConeRule } from '../aoeGeometry';
+import { areaSizes } from '../aoeSize';
 
 export type AoEShape = 'sphere' | 'cylinder' | 'cone' | 'line' | 'cube';
 
 export interface AoEConfig {
   shape: AoEShape;
-  sizeFt: number;
-  widthFt?: number; // line only, default 5
+  /** A circle's radius, and any other shape's length, in the map's unit. */
+  size: number;
+  /** A line's width; without one, the scale's own (areaSizes). */
+  width?: number;
 }
 
 /**
@@ -408,7 +413,7 @@ export interface AoEOverlayState {
   aimMapPx: Pt | null;
   /** True while Alt is held, so the un-pinned preview matches what a click does. */
   hoverExact: boolean;
-  feetPerSquare: number;
+  scale: MapScale;
   /** The campaign's game system's cone (aoeGeometry.ts). */
   coneRule: ConeRule;
 }
@@ -420,7 +425,8 @@ export function drawAoEOverlay(
   viewport: Viewport
 ): void {
   const { zoom } = viewport;
-  const fps = state.feetPerSquare;
+  const { perCell, unit } = state.scale;
+  const { size, width = areaSizes(state.scale).lineWidth } = state.config;
 
   // The anchor is the pivot the template turns about. Once pinned it is fixed —
   // deriving it from the aim is what used to make a rotating cone's apex jump
@@ -438,8 +444,8 @@ export function drawAoEOverlay(
     ? anchor.point
     : snapPx(viewportGrid(viewport), anchor.point, 'centre');
 
-  const sizeSquares = squaresFor(state.config.sizeFt, fps);
-  const widthSquares = squaresFor(state.config.widthFt ?? 5, fps);
+  const sizeSquares = squaresFor(size, perCell);
+  const widthSquares = squaresFor(width, perCell);
   const sizeInPx = gridSquaresToPx(sizeSquares, viewport.gridSize);
   const widthInPx = gridSquaresToPx(widthSquares, viewport.gridSize);
 
@@ -534,8 +540,8 @@ export function drawAoEOverlay(
 
   // Size label
   const label = state.config.shape === 'line'
-    ? `${state.config.sizeFt} ft × ${state.config.widthFt ?? 5} ft`
-    : `${state.config.sizeFt} ft`;
+    ? `${distanceText(size, unit)} × ${distanceText(width, unit)}`
+    : distanceText(size, unit);
   const fontSize = Math.max(10, 12 / zoom);
   ctx.font = `bold ${fontSize}px sans-serif`;
   ctx.fillStyle = 'rgba(0,0,0,0.65)';

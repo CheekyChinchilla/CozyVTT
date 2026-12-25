@@ -520,7 +520,7 @@ Two tools in the toolbar above the map answer "can I actually reach that?" befor
 
 On a touch screen, which has no cursor, tap the square you want to measure to, or slide one finger to it: the line stays when you lift, and the next tap moves its end. While the ruler is up, one finger measures and two fingers move and zoom the map. A tap on your own token still picks it up and puts the ruler away, and while you hold it a tap puts it down, as it would with the ruler away. A stylus taps the same way.
 
-**AoE Shape** (the lightning icon) — draws a spell area. Pick **Circle**, **Cone**, **Line** or **Cube**, set the size in feet or use one of the presets, and move the cursor to position it. A cone has your game's shape: in 5E as wide at its far end as it is long, in Fantasy d20 a quarter circle.
+**AoE Shape** (the lightning icon): draws a spell area. Pick **Circle**, **Cone**, **Line** or **Cube**, set the size in the map's unit or use one of the presets, and move the cursor to position it. The smallest size is one square's worth, or 5 ft on a map in feet with larger squares. A cone has your game's shape: in 5E as wide at its far end as it is long, in Fantasy d20 a quarter circle.
 
 For a cone or a line, **click your own token first**. That square becomes the pivot, and moving the cursor swings the shape around it — the point it comes out of slides around the square's edge to follow your aim, so it always leaves on the side you're pointing and never cuts back across you. Keep turning until you can see what the attack catches.
 

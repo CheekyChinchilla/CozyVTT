@@ -20,7 +20,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AoEAnchor, AoEConfig } from '../layers';
 import { standsAnywhere } from '../coords';
 import { TAP_SLOP_PX } from '../gestures';
-import type { GridType } from '@/utils/rules/mapGrid';
+import { areaSizes, areaOnScale } from '../aoeSize';
+import type { GridType, MapScale } from '@/utils/rules/mapGrid';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapTool, PointerAt } from './types';
 
@@ -31,6 +32,8 @@ interface UseMeasureToolsArgs {
   isGM: boolean;
   /** The map's kind of grid. */
   gridType: GridType;
+  /** The map's scale, which a spell area's size is in. */
+  scale: MapScale;
   markDirty: (...layers: MapLayer[]) => void;
   /** A player has a token on the map for their ruler to start from; asked at a press. */
   measuresFromToken?: () => boolean;
@@ -42,7 +45,7 @@ interface UseMeasureToolsArgs {
 
 const sameSquare = (a: Place, b: Place) => a.x === b.x && a.y === b.y;
 
-export function useMeasureTools({ isGM, gridType, markDirty, measuresFromToken = () => false, picksUpAt = () => false, holdsToken = () => false }: UseMeasureToolsArgs) {
+export function useMeasureTools({ isGM, gridType, scale, markDirty, measuresFromToken = () => false, picksUpAt = () => false, holdsToken = () => false }: UseMeasureToolsArgs) {
   const [measureTool, setMeasureTool] = useState<'ruler' | 'aoe' | null>(null);
   const showRuler = measureTool === 'ruler';
   const showAoE = measureTool === 'aoe';
@@ -60,7 +63,7 @@ export function useMeasureTools({ isGM, gridType, markDirty, measuresFromToken =
   const [rulerColor, setRulerColor] = useState<'amber' | 'purple' | 'black'>('amber');
 
   // AoE tool
-  const [aoeConfig, setAoEConfig] = useState<AoEConfig>({ shape: 'sphere', sizeFt: 20 });
+  const [aoeConfig, setAoEConfig] = useState<AoEConfig>(() => ({ shape: 'sphere', size: areaSizes(scale).start }));
   // Held in map pixels, not grid coords, so an Alt-placed anchor can sit
   // part-way into a square. Once set it is a fixed pivot — aiming a cone or
   // line must never move it.
@@ -86,6 +89,13 @@ export function useMeasureTools({ isGM, gridType, markDirty, measuresFromToken =
     setRulerOrigin(null);
     setRulerEnd(null);
     setRulerStartByTouch(false);
+  }
+
+  // A spell area's size is a number in one map's unit (areaOnScale).
+  const [sizedFor, setSizedFor] = useState(scale);
+  if (sizedFor.unit !== scale.unit || sizedFor.perCell !== scale.perCell) {
+    setSizedFor(scale);
+    setAoEConfig((area) => areaOnScale(area, sizedFor, scale));
   }
 
   // Ruler and AoE are mutually exclusive — turning either on closes the other

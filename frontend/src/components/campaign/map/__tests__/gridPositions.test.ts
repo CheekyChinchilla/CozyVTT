@@ -277,23 +277,23 @@ describe('a spell area', () => {
     const { ctx, calls } = recordingContext(document.createElement('canvas'));
     drawAoEOverlay(ctx, {
       config, anchor: { point: { x: 130, y: 260 }, exact }, hoverMapPx: null, aimMapPx: null, hoverExact: false,
-      feetPerSquare: 5, coneRule: 'width-equals-distance',
+      scale: { perCell: 5, unit: 'ft' }, coneRule: 'width-equals-distance',
     }, view);
     return calls;
   };
 
   it('is centred on the square it is placed in, its radius in squares', () => {
-    const calls = draw({ shape: 'sphere', sizeFt: 20 }, false, viewport);
+    const calls = draw({ shape: 'sphere', size: 20 }, false, viewport);
     expect(calls.find((c) => c.method === 'arc')?.args.slice(0, 3)).toEqual([125, 275, 200]);
   });
 
   it('sits on the exact point where it is placed freely', () => {
-    const calls = draw({ shape: 'cube', sizeFt: 10 }, true, viewport);
+    const calls = draw({ shape: 'cube', size: 10 }, true, viewport);
     expect(calls.find((c) => c.method === 'rect')?.args).toEqual([80, 210, 100, 100]);
   });
 
   it('leaves its square by the middle of the side it is aimed at, as wide as its squares', () => {
-    const calls = draw({ shape: 'line', sizeFt: 30, widthFt: 10 }, false, viewport);
+    const calls = draw({ shape: 'line', size: 30, width: 10 }, false, viewport);
     const corners = calls.filter((c) => c.method === 'moveTo' || c.method === 'lineTo').map((c) => c.args.map(Number));
     [[150, 325], [450, 325], [450, 225], [150, 225]].forEach(([x, y], i) => {
       expect(corners[i][0]).toBeCloseTo(x);

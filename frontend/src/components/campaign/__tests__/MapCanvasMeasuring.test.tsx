@@ -296,3 +296,75 @@ describe('the ruler on a map of squares', () => {
     expect(labels(calls)).toEqual(['25 ft  (5 sq)']);
   });
 });
+
+const AOE = 'AoE Shape - area of effect overlay';
+const METRES = { distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 } as const;
+const sizeBox = (name: string) => screen.getByRole<HTMLInputElement>('spinbutton', { name });
+const presets = () => [...(screen.getByText('Presets').nextElementSibling?.querySelectorAll('button') ?? [])].map((b) => b.textContent);
+
+describe("a spell area's size", () => {
+  it('is in feet on a map in feet, as it was', async () => {
+    await open(mapWith({ gridType: 'square' }));
+    press(AOE);
+    expect(sizeBox('Radius (ft)').value).toBe('20');
+    expect(presets()).toEqual(['10 ft', '15 ft', '20 ft', '30 ft', '60 ft']);
+    mouse.move(surface(), at(8.5, 5.24));
+    expect(labels(await overlay())).toEqual(['20 ft']);
+    press('Line');
+    expect(sizeBox('Length (ft)').value).toBe('20');
+    expect(sizeBox('Width (ft)').value).toBe('5');
+    expect(labels(await overlay())).toEqual(['20 ft × 5 ft']);
+  });
+
+  it("is in the map's unit, and drawn by its scale", async () => {
+    await open(mapWith({ gridType: 'square', ...METRES }));
+    press(AOE);
+    expect(sizeBox('Radius (m)').value).toBe('6');
+    expect(presets()).toEqual(['3 m', '4.5 m', '6 m', '9 m', '18 m']);
+    press('4.5 m');
+    mouse.move(surface(), at(8.5, 5.24));
+    const calls = await overlay();
+    expect(labels(calls)).toEqual(['4.5 m']);
+    // Three squares of 50 pixels.
+    expect(calls.find((c) => c.method === 'arc')?.args[2]).toBe(150);
+    press('Line');
+    expect(sizeBox('Width (m)').value).toBe('1.5');
+    expect(labels(await overlay())).toEqual(['4.5 m × 1.5 m']);
+  });
+
+  it('takes a decimal typed in either box, and brings a size too small to the smallest when the box is left', async () => {
+    await open(mapWith({ gridType: 'square', ...METRES }));
+    press(AOE);
+    press('Line');
+    for (const [name, text] of [['Length (m)', '7.5'], ['Width (m)', '4.5']]) {
+      for (let i = 1; i <= text.length; i++) fireEvent.change(sizeBox(name), { target: { value: text.slice(0, i) } });
+      expect(sizeBox(name).value).toBe(text);
+    }
+    mouse.move(surface(), at(8.5, 5.24));
+    expect(labels(await overlay())).toEqual(['7.5 m × 4.5 m']);
+    fireEvent.change(sizeBox('Width (m)'), { target: { value: '0.5' } });
+    fireEvent.blur(sizeBox('Width (m)'));
+    expect(sizeBox('Width (m)').value).toBe('1.5');
+  });
+
+  it('may be 5 ft on a map in feet with larger squares', async () => {
+    await open(mapWith({ gridType: 'square', feetPerSquare: 10 }));
+    press(AOE);
+    fireEvent.change(sizeBox('Radius (ft)'), { target: { value: '5' } });
+    fireEvent.blur(sizeBox('Radius (ft)'));
+    expect(sizeBox('Radius (ft)').value).toBe('5');
+    fireEvent.change(sizeBox('Radius (ft)'), { target: { value: '2' } });
+    fireEvent.blur(sizeBox('Radius (ft)'));
+    expect(sizeBox('Radius (ft)').value).toBe('5');
+  });
+
+  it("keeps its number on another map in the same unit, and starts at four squares' worth in another", async () => {
+    await open(mapWith({ gridType: 'square' }));
+    press(AOE);
+    press('30 ft');
+    act(() => { h.set({ currentMap: mapWith({ id: 'map-b', gridType: 'square', feetPerSquare: 10 }) }); });
+    expect(sizeBox('Radius (ft)').value).toBe('30');
+    act(() => { h.set({ currentMap: mapWith({ id: 'map-c', gridType: 'square', ...METRES }) }); });
+    expect(sizeBox('Radius (m)').value).toBe('6');
+  });
+});

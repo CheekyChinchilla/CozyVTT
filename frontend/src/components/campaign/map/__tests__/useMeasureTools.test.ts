@@ -43,6 +43,7 @@ function setup(who: 'GM' | 'PLAYER', options: { hasToken?: boolean; movableAt?: 
   const view = renderHook(() => useMeasureTools({
     isGM: who === 'GM',
     gridType: map.gridType,
+    scale: { perCell: 5, unit: 'ft' },
     markDirty: vi.fn(),
     measuresFromToken: () => options.hasToken ?? true,
     picksUpAt: (s) => options.movableAt !== undefined && s.x === options.movableAt.x && s.y === options.movableAt.y,
