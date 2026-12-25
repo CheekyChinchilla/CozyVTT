@@ -6,7 +6,7 @@
 // ============================================
 
 import { useState, useEffect, useCallback, useId } from 'react';
-import { MapPin, Loader2, ZoomIn, ZoomOut, Sparkles } from 'lucide-react';
+import { MapPin, Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, CreateMapRequest } from '@/types';
@@ -14,22 +14,27 @@ import { AssetType } from '@/types';
 import { newMapSettings } from '@/constants/game-systems';
 import type { GridType } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
-import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
-import { withinMapLimits } from '@/utils/mapSize';
+import { gridSizeNearest } from '@/utils/mapSize';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { DRAWN_MAP_BACKGROUND, DRAWN_MAP_GRID_SIZE, drawnPictureSize, drawnSizeNote } from './map/paint/drawnMapSize';
 import { blankPicture, pictureToPng, releaseCanvas } from './map/paint/blankPicture';
 import { PAINT_COLOURS, pickedColour } from './map/paint/paintColours';
 import { DrawnPictureRefused, uploadDrawnPicture } from '@/services/drawnPicture';
-import MapGridPreview from './MapGridPreview';
+import { isDrawnPicture } from './map/paint/mapPicture';
+import { STRETCHED, placementFields } from './map/picturePlacement';
+import { hasGridLines } from './map/coords';
+import MapPreviewPanel from './MapPreviewPanel';
+import MapLineUpField from './MapLineUpField';
+import { useGridDetection } from './useGridDetection';
+import { useLineUp } from './useLineUp';
 import { useMapPicture } from './useMapPicture';
 import MapDimensionField from './MapDimensionField';
 import MapGridTypeField from './MapGridTypeField';
 import MapScaleField from './MapScaleField';
 import MapDiagonalRuleField from './MapDiagonalRuleField';
-import { mapFormWords } from './mapFormWords';
+import { GRID_SIZE_HINT, mapFormWords } from './mapFormWords';
 import { STARTING_CHOICE } from './mapScaleChoice';
 
 interface CreateMapModalProps {
@@ -67,7 +72,9 @@ export default function CreateMapModal({
   const [background, setBackground] = useState(DRAWN_MAP_BACKGROUND);
 
   // Asset selection
-  const [mapAssetId, setMapAssetId] = useState<string | null>(null);
+  const [mapAsset, setMapAsset] = useState<Asset | null>(null);
+  const mapAssetId = mapAsset?.id ?? null;
+  const [picks, setPicks] = useState(0);
   const [spiritAssetId, setSpiritAssetId] = useState<string | null>(null);
 
   // Map metadata
@@ -80,18 +87,24 @@ export default function CreateMapModal({
   const [diagonalRule, setDiagonalRule] = useState<'flat' | 'alternating'>(startingDiagonalRule);
   const [gridType, setGridType] = useState<GridType>(startingGridType);
 
-  // Preview zoom (1 = fit-to-preview, higher zooms in)
-  const [previewZoom, setPreviewZoom] = useState(1);
-
-  // Auto-detected grid suggestion
-  const [detectedGrid, setDetectedGrid] = useState<GridDetectionResult | null>(null);
-  const [isDetecting, setIsDetecting] = useState(false);
-
   const words = mapFormWords(gridType, scale);
 
   // Submit state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The picture under the grid. One drawn in CozyVTT is on its own squares already.
+  const picture = useMapPicture(mapAssetId ? api.getAssetUrl(mapAssetId, 'maps') : null, picks);
+  const drawnPicture = isDrawnPicture(mapAsset, campaignId);
+  const offersLineUp = !drawing && mapAssetId !== null && !drawnPicture;
+  const lineUp = useLineUp({ picture, pictureId: mapAssetId, squaresAcross: width, drawn: drawnPicture });
+  const detection = useGridDetection(picture, offersLineUp);
+  const { reset: resetLineUp } = lineUp;
+  const liningUp = offersLineUp && lineUp.on;
+  const placement = liningUp ? lineUp.placement : STRETCHED;
+  // A lined-up picture says how many squares its map has.
+  const size = (liningUp && lineUp.squares) || { width, height };
+  const linedUp = placement !== null && lineUp.squares !== null && !lineUp.tooLarge && !lineUp.reading;
 
   // Reset all state when the modal closes
   useEffect(() => {
@@ -99,7 +112,8 @@ export default function CreateMapModal({
       setMaking('picture');
       setDetail(DRAWN_MAP_GRID_SIZE);
       setBackground(DRAWN_MAP_BACKGROUND);
-      setMapAssetId(null);
+      setMapAsset(null);
+      resetLineUp(STRETCHED, null);
       setSpiritAssetId(null);
       setName('');
       setWidth(20);
@@ -108,51 +122,24 @@ export default function CreateMapModal({
       setScale(STARTING_CHOICE);
       setDiagonalRule(startingDiagonalRule);
       setGridType(startingGridType);
-      setPreviewZoom(1);
-      setDetectedGrid(null);
-      setIsDetecting(false);
       setError(null);
     }
-  }, [isOpen, startingDiagonalRule, startingGridType]);
-
-  const picture = useMapPicture(mapAssetId ? api.getAssetUrl(mapAssetId, 'maps') : null);
-
-  // When the map image changes, attempt to auto-detect the grid
-  useEffect(() => {
-    setDetectedGrid(null);
-    setIsDetecting(false);
-    if (picture.state !== 'ready') return;
-    let cancelled = false;
-    setIsDetecting(true);
-    detectMapGrid(picture.image)
-      .then((result) => {
-        if (!cancelled) setDetectedGrid(result);
-      })
-      .catch(() => { /* detection failure is non-fatal */ })
-      .finally(() => { if (!cancelled) setIsDetecting(false); });
-    return () => { cancelled = true; };
-  }, [picture]);
+  }, [isOpen, startingDiagonalRule, startingGridType, resetLineUp]);
 
   const handleMapAssetSelect = (asset: Asset | null) => {
-    setMapAssetId(asset?.id ?? null);
-    setPreviewZoom(1); // reset zoom when switching images
+    setMapAsset(asset);
+    if (picture.state === 'failed') setPicks((n) => n + 1); // the same picture again: ask for it again
   };
 
-  // The squares the detected size makes of the picture, inside the map's limits.
-  const detectedSquares = detectedGrid && picture.state === 'ready'
-    ? withinMapLimits({
-      width: picture.width / detectedGrid.cellSize,
-      height: picture.height / detectedGrid.cellSize,
-      gridSize: detectedGrid.cellSize,
-    })
-    : null;
+  const handleTick = () => {
+    const found = hasGridLines(gridType) && !detection.settled ? detection.grid : null;
+    lineUp.tick(found?.cellSize ?? null);
+  };
 
-  const applyDetectedGrid = () => {
-    if (!detectedSquares) return;
-    setWidth(detectedSquares.width);
-    setHeight(detectedSquares.height);
-    setGridSize(detectedSquares.gridSize);
-    setDetectedGrid(null); // dismiss banner after applying
+  const applyDetectedGrid = (cellSize: number) => {
+    lineUp.apply(cellSize);
+    setGridSize(gridSizeNearest(cellSize));
+    detection.settle();
   };
 
   const handleSpiritAssetSelect = (asset: Asset | null) => {
@@ -163,7 +150,7 @@ export default function CreateMapModal({
   const drawnSize = drawnPictureSize(width, height, detail);
   const drawnNote = drawnSizeNote(drawnSize);
 
-  const canSubmit = (drawing ? drawnSize.fits : !!mapAssetId) && name.trim().length > 0 && !isSubmitting;
+  const canSubmit = (drawing ? drawnSize.fits : !!mapAssetId && (!liningUp || linedUp)) && name.trim().length > 0 && !isSubmitting;
 
   const handleClose = useCallback(() => onClose(), [onClose]);
 
@@ -231,9 +218,9 @@ export default function CreateMapModal({
       const data: CreateMapRequest = {
         name: name.trim(),
         imageUrl: mapAssetId,
-        width,
-        height,
+        ...size,
         gridSize,
+        ...(placement ? placementFields(placement) : {}),
         distanceUnit: scale.unit,
         distancePerCell: scale.perCell,
         diagonalRule,
@@ -364,20 +351,35 @@ export default function CreateMapModal({
                       Map Dimensions
                     </label>
                     <div className="space-y-3">
-                      <MapDimensionField
-                        label={words.width}
-                        value={width}
-                        onChange={setWidth}
-                        min={MAP_LIMITS.minSide}
-                        max={MAP_LIMITS.maxSide}
-                      />
-                      <MapDimensionField
-                        label={words.height}
-                        value={height}
-                        onChange={setHeight}
-                        min={MAP_LIMITS.minSide}
-                        max={MAP_LIMITS.maxSide}
-                      />
+                      {offersLineUp && (
+                        <MapLineUpField
+                          lineUp={lineUp}
+                          picture={picture}
+                          map={size}
+                          gridType={gridType}
+                          scale={scale}
+                          tooLarge={lineUp.tooLarge}
+                          onTick={handleTick}
+                        />
+                      )}
+                      {!liningUp && (
+                        <>
+                          <MapDimensionField
+                            label={words.width}
+                            value={width}
+                            onChange={setWidth}
+                            min={MAP_LIMITS.minSide}
+                            max={MAP_LIMITS.maxSide}
+                          />
+                          <MapDimensionField
+                            label={words.height}
+                            value={height}
+                            onChange={setHeight}
+                            min={MAP_LIMITS.minSide}
+                            max={MAP_LIMITS.maxSide}
+                          />
+                        </>
+                      )}
                       {drawing ? (
                         <MapDimensionField
                           label="Detail (pixels per square)"
@@ -408,9 +410,14 @@ export default function CreateMapModal({
                         )}
                       </>
                     ) : (
-                      <p className="text-xs text-stone-gray/50 mt-2">
-                        Canvas will be {width * gridSize}×{height * gridSize}px
-                      </p>
+                      <>
+                        {liningUp && hasGridLines(gridType) && <p className="text-xs text-stone-gray/50 mt-1">{GRID_SIZE_HINT}</p>}
+                        {(!liningUp || linedUp) && (
+                          <p className="text-xs text-stone-gray/50 mt-2">
+                            Canvas will be {size.width * gridSize}×{size.height * gridSize}px
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
 
@@ -480,90 +487,17 @@ export default function CreateMapModal({
                     </p>
                   </div>
                 ) : (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-sm font-medium text-stone-gray">{words.preview}</label>
-                    <div className="flex items-center gap-2">
-                      {isDetecting && (
-                        <span className="flex items-center gap-1 text-xs text-stone-gray/50">
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                          Analysing…
-                        </span>
-                      )}
-                      <span className="text-xs text-stone-gray/50 tabular-nums">{previewZoom.toFixed(2)}×</span>
-                    </div>
-                  </div>
-
-                  <MapGridPreview
-                    picture={picture}
-                    width={width}
-                    height={height}
-                    gridSize={gridSize}
-                    gridType={gridType}
-                    zoom={previewZoom}
-                  />
-
-                  {/* Zoom control */}
-                  <div className="flex items-center gap-2">
-                    <ZoomOut className="w-4 h-4 text-stone-gray/50 shrink-0" />
-                    <input
-                      type="range"
-                      min="0.1"
-                      max="4"
-                      step="0.05"
-                      value={previewZoom}
-                      onChange={(e) => setPreviewZoom(parseFloat(e.target.value))}
-                      className="flex-1 accent-moss-green cursor-pointer"
-                      aria-label="Preview zoom level"
-                    />
-                    <ZoomIn className="w-4 h-4 text-stone-gray/50 shrink-0" />
-                  </div>
-
-                  {/* Auto-detect suggestion banner. A grid found in the picture is offered for a map of squares alone, and kept for when Square is chosen again. */}
-                  {gridType === 'square' && detectedGrid && detectedSquares && (
-                    <div className="flex items-start gap-2 p-2.5 bg-warning/10 border border-warning/30 rounded-lg">
-                      <Sparkles className="w-4 h-4 text-warning-ink shrink-0 mt-0.5" />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium text-warning-ink">Grid detected</p>
-                        <p className="text-xs text-warning-ink mt-0.5">
-                          {detectedSquares.width}×{detectedSquares.height} squares · {detectedGrid.cellSize}px/sq
-                          <span className="text-warning-ink ml-1">
-                            ({Math.round(detectedGrid.confidence * 100)}% confidence)
-                          </span>
-                        </p>
-                      </div>
-                      <div className="flex gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={applyDetectedGrid}
-                          className="text-xs px-2 py-1 bg-warning/15 border border-warning/30 text-warning-ink rounded-sm hover:bg-warning/25 transition-colors"
-                        >
-                          Apply
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDetectedGrid(null)}
-                          className="text-xs px-2 py-1 text-warning-ink hover:text-warning-ink transition-colors"
-                          aria-label="Dismiss suggestion"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {gridType === 'square' && !isDetecting && !detectedGrid && picture.state === 'ready' && (
-                    <p className="text-xs text-stone-gray/50 text-center leading-relaxed">
-                      No grid detected automatically.<br />Use the sliders to align manually.
-                    </p>
-                  )}
-
-                  {gridType === 'square' && !mapAssetId && (
-                    <p className="text-xs text-stone-gray/50 text-center leading-relaxed">
-                      Zoom in to verify the grid aligns<br />with the lines on your map image.
-                    </p>
-                  )}
-                </div>
+                <MapPreviewPanel
+                  key={mapAssetId}
+                  title={words.preview}
+                  picture={picture}
+                  {...size}
+                  gridType={gridType}
+                  placement={placement}
+                  liningUp={liningUp}
+                  detection={detection}
+                  onApply={applyDetectedGrid}
+                />
                 )}
               </div>
             </div>

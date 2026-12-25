@@ -149,7 +149,7 @@ describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
     open();
     await pickPicture();
     expect(await screen.findByText('Grid detected')).toBeInTheDocument();
-    expect(screen.getByText(/24×18 squares · 70px\/sq/)).toBeInTheDocument();
+    expect(screen.getByText(/Squares of 70 px in the picture, about 24 across and 18 down/)).toBeInTheDocument();
     fireEvent.click(grid('None'));
     expect(screen.queryByText('Grid detected')).toBeNull();
     fireEvent.click(grid('Square'));

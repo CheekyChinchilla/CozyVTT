@@ -1,0 +1,161 @@
+// ============================================
+// useLineUp
+// The grid lined up with the map's picture, as Create Map and Edit Map hold
+// it: whether it is, the size of a printed square and where the first one
+// starts, and what they come to on the picture chosen.
+//
+// The values belong to the picture they were entered for, by its size in
+// pixels. Another picture of that size keeps them. One of another size is
+// not lined up, and picking one of the first size again brings them back.
+// Where the first picture had not loaded when the other was picked, it is
+// loaded here for its size.
+// ============================================
+
+import { useCallback, useEffect, useState } from 'react';
+import { MAP_LIMITS } from '@/constants/mapLimits';
+import { api } from '@/services/api';
+import { toHundredths } from '@/utils/distance';
+import { squareSizeAcross, squaresToHold, toFirstLine } from '@/utils/mapSize';
+import type { PicturePlacement } from './map/picturePlacement';
+import { useMapPicture, type MapPicture } from './useMapPicture';
+
+type LinedUp = NonNullable<PicturePlacement>;
+export type OffsetSide = 'offsetX' | 'offsetY';
+
+interface Held {
+  on: boolean;
+  /** Null until it is known: ticked while the picture is still loading. */
+  cellSize: number | null;
+  /** As typed, which may be the distance to a later line. */
+  offsetX: number;
+  offsetY: number;
+  /** The picture the values were entered for, and its size once it has loaded. */
+  pictureId: string | null;
+  pictureSize: { width: number; height: number } | null;
+}
+
+const NEVER: Held = { on: false, cellSize: null, offsetX: 0, offsetY: 0, pictureId: null, pictureSize: null };
+
+export interface LineUp {
+  /** The picture is lined up. */
+  on: boolean;
+  /** What the boxes show. */
+  cellSize: number | null;
+  offsetX: number;
+  offsetY: number;
+  /** What the map is saved with: each offset the one to the first line. Null for a stretched picture, or while the square size is not known. */
+  placement: PicturePlacement;
+  /** The squares the picture needs, once it has loaded. */
+  squares: { width: number; height: number } | null;
+  tooLarge: boolean;
+  /** A picture's size is still being read, so what the form says of it may change. */
+  reading: boolean;
+  /** The picture was changed: for one of the same size, which stays lined up as it was, or of another, which is not. */
+  changedPicture: 'same size' | 'other size' | null;
+  /** Lined up from now on, with the size `found` in the picture where nothing was entered for it before. */
+  tick: (found: number | null) => void;
+  untick: () => void;
+  /** Lined up with this size, whatever was entered. */
+  apply: (cellSize: number) => void;
+  setCellSize: (cellSize: number) => void;
+  setOffset: (side: OffsetSide, offset: number) => void;
+  /** One press of a box's − or +. */
+  stepCellSize: (by: number) => void;
+  stepOffset: (side: OffsetSide, by: number) => void;
+  /** A box was left: offsets past the first line are brought back to it. */
+  settle: () => void;
+  /** Start again from what a map is saved with, or from nothing. */
+  reset: (placement: PicturePlacement, pictureId: string | null) => void;
+}
+
+const withinSize = (cellSize: number) =>
+  Math.min(MAP_LIMITS.maxImageCellSize, Math.max(MAP_LIMITS.minImageCellSize, toHundredths(cellSize)));
+
+const atFirstLines = (held: Held): Held => (held.cellSize === null ? held : {
+  ...held,
+  offsetX: toFirstLine(held.offsetX, held.cellSize),
+  offsetY: toFirstLine(held.offsetY, held.cellSize),
+});
+
+/**
+ * @param squaresAcross The form's own Width, which a square size starts from.
+ * @param drawn The picture was drawn in CozyVTT, on its own squares: picked, it is never lined up.
+ */
+export function useLineUp({ picture, pictureId, squaresAcross, drawn }: {
+  picture: MapPicture; pictureId: string | null; squaresAcross: number; drawn: boolean;
+}): LineUp {
+  const [held, setHeld] = useState<Held>(NEVER);
+  const [width, height] = picture.state === 'ready' ? [picture.width, picture.height] : [0, 0];
+  const loaded = width > 0;
+
+  const own = held.pictureId === pictureId;
+  const sizeUnknown = held.on && held.pictureSize === null;
+  const first = useMapPicture(sizeUnknown && !own && pictureId && held.pictureId ? api.getAssetUrl(held.pictureId, 'maps') : null);
+  const otherSize = loaded && held.pictureSize !== null && (held.pictureSize.width !== width || held.pictureSize.height !== height);
+  const on = held.on && pictureId !== null && !otherSize && (own || !drawn);
+
+  // The size of the picture the values were entered for, once it is known.
+  const source = own ? picture : first;
+  const [ownWidth, ownHeight] = source.state === 'ready' ? [source.width, source.height] : [0, 0];
+  useEffect(() => {
+    if (!sizeUnknown || !(ownWidth > 0)) return;
+    setHeld((before) => (before.pictureSize === null ? { ...before, pictureSize: { width: ownWidth, height: ownHeight } } : before));
+  }, [sizeUnknown, ownWidth, ownHeight]);
+
+  const cellSize = !on ? null : held.cellSize ?? (loaded ? squareSizeAcross(width, squaresAcross) : null);
+  const placement: LinedUp | null = cellSize === null ? null : {
+    cellSize,
+    offsetX: toFirstLine(held.offsetX, cellSize),
+    offsetY: toFirstLine(held.offsetY, cellSize),
+  };
+  const squares = placement && loaded
+    ? { width: squaresToHold(width, placement.cellSize, placement.offsetX), height: squaresToHold(height, placement.cellSize, placement.offsetY) }
+    : null;
+
+  /** The values changed by hand: they are this picture's from now on. */
+  const change = (made: (before: Held) => Partial<Held>) => setHeld((before) => {
+    const now = { ...before, cellSize: before.cellSize ?? cellSize };
+    return { ...now, ...made(now), pictureId, pictureSize: loaded ? { width, height } : own ? before.pictureSize : null };
+  });
+  /** Ticked: with the values from before where they fit this picture, a size given as `sure` over them, and otherwise from `found` or the squares across. */
+  const start = (sure: number | null, found: number | null) => change((before) => {
+    const again = before.cellSize !== null && !otherSize && (own || before.pictureSize !== null);
+    const size = sure ?? (again ? before.cellSize : found);
+    return atFirstLines({
+      ...before,
+      on: true,
+      cellSize: size !== null ? withinSize(size) : loaded ? squareSizeAcross(width, squaresAcross) : null,
+      offsetX: again ? before.offsetX : 0,
+      offsetY: again ? before.offsetY : 0,
+    });
+  });
+
+  const reset = useCallback((saved: PicturePlacement, id: string | null) => {
+    setHeld(saved ? { on: true, ...saved, pictureId: id, pictureSize: null } : { ...NEVER, pictureId: id });
+  }, []);
+
+  return {
+    on,
+    cellSize,
+    offsetX: held.offsetX,
+    offsetY: held.offsetY,
+    placement,
+    squares,
+    tooLarge: squares !== null && Math.max(squares.width, squares.height) > MAP_LIMITS.maxSide,
+    reading: picture.state === 'loading' || first.state === 'loading',
+    changedPicture: !held.on || own || !loaded || held.pictureSize === null ? null : otherSize ? 'other size' : on ? 'same size' : null,
+    tick: (found) => start(null, found),
+    untick: () => setHeld((before) => ({ ...atFirstLines(before), on: false })),
+    apply: (size) => start(size, null),
+    setCellSize: (size) => change(() => ({ cellSize: size })),
+    setOffset: (side, offset) => change(() => ({ [side]: offset })),
+    stepCellSize: (by) => change((before) => atFirstLines({ ...before, cellSize: withinSize((before.cellSize ?? 0) + by) })),
+    stepOffset: (side, by) => change((before) => {
+      // One back from the picture's edge is one short of the next line in.
+      const size = before.cellSize ?? 0;
+      return size > 0 ? { [side]: toFirstLine(toHundredths(toFirstLine(before[side], size) + by + size), size) } : {};
+    }),
+    settle: () => setHeld(atFirstLines),
+    reset,
+  };
+}

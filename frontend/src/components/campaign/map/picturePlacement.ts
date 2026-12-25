@@ -50,6 +50,11 @@ export function placementOf(map: StoredPlacement | null | undefined): PicturePla
   return offsetX < cellSize && offsetY < cellSize ? { cellSize, offsetX, offsetY } : STRETCHED;
 }
 
+/** A placement as a save sends it: all three fields, since one alone would be stored beside the others as the server has them. */
+export function placementFields(placement: PicturePlacement): { imageCellSize: number | null; imageOffsetX: number; imageOffsetY: number } {
+  return { imageCellSize: placement?.cellSize ?? null, imageOffsetX: placement?.offsetX ?? 0, imageOffsetY: placement?.offsetY ?? 0 };
+}
+
 /**
  * The rectangle of the map the whole picture covers, in map pixels. It may
  * reach past the map's edge; one with no size of its own covers the map.

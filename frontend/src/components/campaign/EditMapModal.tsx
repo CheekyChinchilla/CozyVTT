@@ -4,25 +4,29 @@
 // ============================================
 
 import { useState, useEffect, useCallback, useId, useRef } from 'react';
-import { MapPin, Loader2, ZoomIn, ZoomOut, Sparkles } from 'lucide-react';
+import { MapPin, Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, UpdateMapRequest } from '@/types';
 import { AssetType } from '@/types';
 import { gridTypeOf, mapScale, type DistanceUnit, type GridType } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
-import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
-import { withinMapLimits } from '@/utils/mapSize';
 import { Button, Modal } from '@/components/ui';
 import { extractAssetId } from '@/utils/assetUrl';
-import MapGridPreview from './MapGridPreview';
+import { hasGridLines } from './map/coords';
+import { isDrawnPicture, usePictureIsDrawn } from './map/paint/mapPicture';
+import { placementFields, placementOf } from './map/picturePlacement';
+import MapPreviewPanel from './MapPreviewPanel';
+import MapLineUpField from './MapLineUpField';
+import { useGridDetection } from './useGridDetection';
+import { useLineUp } from './useLineUp';
 import { useMapPicture } from './useMapPicture';
 import MapDimensionField from './MapDimensionField';
 import MapGridTypeField from './MapGridTypeField';
 import MapScaleField from './MapScaleField';
 import MapDiagonalRuleField from './MapDiagonalRuleField';
-import { mapFormWords } from './mapFormWords';
+import { GRID_SIZE_HINT, mapFormWords } from './mapFormWords';
 import { STARTING_CHOICE, scaleChoice } from './mapScaleChoice';
 
 interface EditMapModalProps {
@@ -44,6 +48,9 @@ interface OpenedValues {
   width: number;
   height: number;
   gridSize: number;
+  imageCellSize: number | null;
+  imageOffsetX: number;
+  imageOffsetY: number;
   distanceUnit: DistanceUnit;
   distancePerCell: number;
   diagonalRule: 'flat' | 'alternating';
@@ -63,6 +70,7 @@ function openedValues(map: CampaignMap): OpenedValues {
     width: map.width,
     height: map.height,
     gridSize: map.gridSize,
+    ...placementFields(placementOf(map)),
     distanceUnit: unit,
     distancePerCell: perCell,
     diagonalRule: (map.diagonalRule as 'flat' | 'alternating') ?? 'flat',
@@ -83,6 +91,8 @@ function changedFields(opened: OpenedValues | null, current: OpenedValues): Upda
   return changed;
 }
 
+const PLACEMENT = ['imageCellSize', 'imageOffsetX', 'imageOffsetY'] as const satisfies readonly (keyof OpenedValues)[];
+
 export default function EditMapModal({
   isOpen,
   map,
@@ -91,6 +101,11 @@ export default function EditMapModal({
   onUpdated,
 }: EditMapModalProps) {
   const [mapAssetId, setMapAssetId] = useState<string | null>(null);
+  // The picture picked in this window, which says itself whether it was drawn in CozyVTT.
+  const [picked, setPicked] = useState<Asset | null>(null);
+  const [picks, setPicks] = useState(0);
+  // Line the grid up was ticked here, which starts the search for a grid.
+  const [ticked, setTicked] = useState(false);
   const [spiritAssetId, setSpiritAssetId] = useState<string | null>(null);
   const nameId = useId();
   const [name, setName] = useState('');
@@ -107,26 +122,47 @@ export default function EditMapModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Preview zoom (1 = fit-to-preview, higher zooms in)
-  const [previewZoom, setPreviewZoom] = useState(1);
-
-  // Auto-detected grid suggestion (only offered when the GM switches to a different image)
-  const [detectedGrid, setDetectedGrid] = useState<GridDetectionResult | null>(null);
-  const [isDetecting, setIsDetecting] = useState(false);
-
   const words = mapFormWords(gridType, scale);
 
   // What the form opened with, so a save sends only what the GM changed: a
   // field sent unchanged from a list entry that lacks it, or from an older
   // copy of the map, would overwrite the stored value.
-  const opened = useRef<OpenedValues | null>(null);
+  const [opened, setOpened] = useState<OpenedValues | null>(null);
   // The spirit layer picture is sent only once the GM has touched its picker.
   const spiritTouched = useRef(false);
+
+  // The picture under the grid. One drawn in CozyVTT is on its own squares
+  // already, so lining it up is not offered; the picture the map is saved
+  // with is asked about, and until that is known only a map that is lined up
+  // shows the choice.
+  const picture = useMapPicture(isOpen && mapAssetId ? api.getAssetUrl(mapAssetId, 'maps') : null, picks);
+  const savedDrawn = usePictureIsDrawn(isOpen ? map.imageUrl : null, campaignId);
+  const newPicture = opened !== null && mapAssetId !== null && mapAssetId !== opened.imageUrl;
+  const drawn = newPicture ? isDrawnPicture(picked, campaignId) : savedDrawn;
+  const lineUp = useLineUp({ picture, pictureId: mapAssetId, squaresAcross: width, drawn: drawn === true });
+  const { reset: resetLineUp } = lineUp;
+  const offersLineUp = mapAssetId !== null && (drawn === null ? lineUp.on : !drawn);
+  const liningUp = offersLineUp && lineUp.on;
+  const detection = useGridDetection(picture, offersLineUp && (newPicture || ticked));
+
+  // The size of the map, which a lined-up picture says. A map whose picture
+  // is left as it was saved keeps the size it was saved with.
+  const laid = placementFields(lineUp.placement);
+  const moved = opened !== null && PLACEMENT.some((key) => laid[key] !== opened[key]);
+  const asSaved = opened !== null && lineUp.placement !== null && !newPicture && !moved;
+  const size = !liningUp ? { width, height }
+    : asSaved ? { width: opened.width, height: opened.height }
+      : lineUp.squares ?? { width, height };
+  const tooLarge = lineUp.tooLarge && !asSaved;
+  const laidOut = !liningUp || asSaved || (lineUp.squares !== null && !tooLarge && !lineUp.reading);
 
   // Pre-fill fields from map prop whenever the modal opens
   useEffect(() => {
     if (isOpen && map) {
-      opened.current = openedValues(map);
+      setOpened(openedValues(map));
+      setPicked(null);
+      setTicked(false);
+      resetLineUp(placementOf(map), extractAssetId(map.imageUrl));
       spiritTouched.current = false;
       setName(map.name);
       setWidth(map.width);
@@ -141,56 +177,25 @@ export default function EditMapModal({
       setFogEnabled(map.fogEnabled ?? true);
       setGlobalIllumination(map.globalIllumination ?? true);
       setExplorationEnabled(map.explorationEnabled ?? true);
-      setPreviewZoom(1);
-      setDetectedGrid(null);
-      setIsDetecting(false);
       setError(null);
     }
-  }, [isOpen, map]);
-
-  const picture = useMapPicture(isOpen && mapAssetId ? api.getAssetUrl(mapAssetId, 'maps') : null);
-
-  // When the map image is swapped to a different one, attempt auto-detection
-  // (Don't run on initial open — the existing settings are already correct)
-  const initialAssetId = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isOpen) { initialAssetId.current = null; return; }
-    if (initialAssetId.current === null) {
-      initialAssetId.current = mapAssetId; // record the pre-filled ID
-      return;
-    }
-    setDetectedGrid(null);
-    setIsDetecting(false);
-    if (picture.state !== 'ready' || mapAssetId === initialAssetId.current) return;
-    let cancelled = false;
-    setIsDetecting(true);
-    detectMapGrid(picture.image)
-      .then((result) => { if (!cancelled) setDetectedGrid(result); })
-      .catch(() => { /* non-fatal */ })
-      .finally(() => { if (!cancelled) setIsDetecting(false); });
-    return () => { cancelled = true; };
-  }, [mapAssetId, isOpen, picture]);
+  }, [isOpen, map, resetLineUp]);
 
   const handleMapAssetSelect = (asset: Asset | null) => {
     setMapAssetId(asset?.id ?? null);
-    setPreviewZoom(1); // reset zoom when switching images
+    setPicked(asset);
+    if (picture.state === 'failed') setPicks((n) => n + 1); // the same picture again: ask for it again
   };
 
-  // The squares the detected size makes of the picture, inside the map's limits.
-  const detectedSquares = detectedGrid && picture.state === 'ready'
-    ? withinMapLimits({
-      width: picture.width / detectedGrid.cellSize,
-      height: picture.height / detectedGrid.cellSize,
-      gridSize: detectedGrid.cellSize,
-    })
-    : null;
+  const handleTick = () => {
+    const found = hasGridLines(gridType) && !detection.settled ? detection.grid : null;
+    lineUp.tick(found?.cellSize ?? null);
+    setTicked(true);
+  };
 
-  const applyDetectedGrid = () => {
-    if (!detectedSquares) return;
-    setWidth(detectedSquares.width);
-    setHeight(detectedSquares.height);
-    setGridSize(detectedSquares.gridSize);
-    setDetectedGrid(null);
+  const applyDetectedGrid = (cellSize: number) => {
+    lineUp.apply(cellSize);
+    detection.settle();
   };
 
   const handleSpiritAssetSelect = (asset: Asset | null) => {
@@ -198,7 +203,7 @@ export default function EditMapModal({
     setSpiritAssetId(asset?.id ?? null);
   };
 
-  const canSubmit = !!mapAssetId && name.trim().length > 0 && !isSubmitting;
+  const canSubmit = !!mapAssetId && name.trim().length > 0 && !isSubmitting && laidOut;
 
   const handleClose = useCallback(() => onClose(), [onClose]);
 
@@ -211,9 +216,9 @@ export default function EditMapModal({
       const current: OpenedValues = {
         name: name.trim(),
         imageUrl: mapAssetId,
-        width,
-        height,
+        ...size,
         gridSize,
+        ...laid,
         distanceUnit: scale.unit,
         distancePerCell: scale.perCell,
         diagonalRule,
@@ -223,7 +228,7 @@ export default function EditMapModal({
         globalIllumination,
         explorationEnabled,
       };
-      const data: UpdateMapRequest = changedFields(opened.current, current);
+      const data: UpdateMapRequest = changedFields(opened, current);
       // The unit and the scale go together when either is changed. One alone
       // would be stored beside the other as the server has it, which another
       // tab may have saved since this form was opened: 10 ft picked here on a
@@ -330,20 +335,35 @@ export default function EditMapModal({
                       Map Dimensions
                     </label>
                     <div className="space-y-3">
-                      <MapDimensionField
-                        label={words.width}
-                        value={width}
-                        onChange={setWidth}
-                        min={MAP_LIMITS.minSide}
-                        max={MAP_LIMITS.maxSide}
-                      />
-                      <MapDimensionField
-                        label={words.height}
-                        value={height}
-                        onChange={setHeight}
-                        min={MAP_LIMITS.minSide}
-                        max={MAP_LIMITS.maxSide}
-                      />
+                      {offersLineUp && (
+                        <MapLineUpField
+                          lineUp={lineUp}
+                          picture={picture}
+                          map={size}
+                          gridType={gridType}
+                          scale={scale}
+                          tooLarge={tooLarge}
+                          onTick={handleTick}
+                        />
+                      )}
+                      {!liningUp && (
+                        <>
+                          <MapDimensionField
+                            label={words.width}
+                            value={width}
+                            onChange={setWidth}
+                            min={MAP_LIMITS.minSide}
+                            max={MAP_LIMITS.maxSide}
+                          />
+                          <MapDimensionField
+                            label={words.height}
+                            value={height}
+                            onChange={setHeight}
+                            min={MAP_LIMITS.minSide}
+                            max={MAP_LIMITS.maxSide}
+                          />
+                        </>
+                      )}
                       <MapDimensionField
                         label={words.cellSize}
                         value={gridSize}
@@ -352,9 +372,12 @@ export default function EditMapModal({
                         max={MAP_LIMITS.maxGridSize}
                       />
                     </div>
-                    <p className="text-xs text-stone-gray/50 mt-2">
-                      Canvas will be {width * gridSize}×{height * gridSize}px
-                    </p>
+                    {liningUp && hasGridLines(gridType) && <p className="text-xs text-stone-gray/50 mt-1">{GRID_SIZE_HINT}</p>}
+                    {laidOut && (
+                      <p className="text-xs text-stone-gray/50 mt-2">
+                        Canvas will be {size.width * gridSize}×{size.height * gridSize}px
+                      </p>
+                    )}
                   </div>
 
                   {/* Grid Settings */}
@@ -377,84 +400,17 @@ export default function EditMapModal({
                 </div>
 
                 {/* ── Right: Grid Preview + Zoom ── */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-sm font-medium text-stone-gray">{words.preview}</label>
-                    <div className="flex items-center gap-2">
-                      {isDetecting && (
-                        <span className="flex items-center gap-1 text-xs text-stone-gray/50">
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                          Analysing…
-                        </span>
-                      )}
-                      <span className="text-xs text-stone-gray/50 tabular-nums">{previewZoom.toFixed(2)}×</span>
-                    </div>
-                  </div>
-
-                  <MapGridPreview
-                    picture={picture}
-                    width={width}
-                    height={height}
-                    gridSize={gridSize}
-                    gridType={gridType}
-                    zoom={previewZoom}
-                  />
-
-                  {/* Zoom control */}
-                  <div className="flex items-center gap-2">
-                    <ZoomOut className="w-4 h-4 text-stone-gray/50 shrink-0" />
-                    <input
-                      type="range"
-                      min="0.1"
-                      max="4"
-                      step="0.05"
-                      value={previewZoom}
-                      onChange={(e) => setPreviewZoom(parseFloat(e.target.value))}
-                      className="flex-1 accent-moss-green cursor-pointer"
-                      aria-label="Preview zoom level"
-                    />
-                    <ZoomIn className="w-4 h-4 text-stone-gray/50 shrink-0" />
-                  </div>
-
-                  {/* Auto-detect suggestion banner shown when the picture is changed, for a map of squares alone; kept for when Square is chosen again */}
-                  {gridType === 'square' && detectedGrid && detectedSquares && (
-                    <div className="flex items-start gap-2 p-2.5 bg-warning/10 border border-warning/30 rounded-lg">
-                      <Sparkles className="w-4 h-4 text-warning-ink shrink-0 mt-0.5" />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium text-warning-ink">Grid detected</p>
-                        <p className="text-xs text-warning-ink mt-0.5">
-                          {detectedSquares.width}×{detectedSquares.height} squares · {detectedGrid.cellSize}px/sq
-                          <span className="text-warning-ink ml-1">
-                            ({Math.round(detectedGrid.confidence * 100)}% confidence)
-                          </span>
-                        </p>
-                      </div>
-                      <div className="flex gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={applyDetectedGrid}
-                          className="text-xs px-2 py-1 bg-warning/15 border border-warning/30 text-warning-ink rounded-sm hover:bg-warning/25 transition-colors"
-                        >
-                          Apply
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDetectedGrid(null)}
-                          className="text-xs px-2 py-1 text-warning-ink hover:text-warning-ink transition-colors"
-                          aria-label="Dismiss suggestion"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {gridType === 'square' && (
-                    <p className="text-xs text-stone-gray/50 text-center leading-relaxed">
-                      Zoom in to verify the grid aligns<br />with the lines on your map image.
-                    </p>
-                  )}
-                </div>
+                <MapPreviewPanel
+                  key={mapAssetId}
+                  title={words.preview}
+                  picture={picture}
+                  {...size}
+                  gridType={gridType}
+                  placement={lineUp.placement}
+                  liningUp={liningUp}
+                  detection={detection}
+                  onApply={applyDetectedGrid}
+                />
               </div>
 
               {/* Lighting and fog: their own section under the grid and its

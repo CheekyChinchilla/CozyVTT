@@ -1,9 +1,13 @@
 // ============================================
 // MapGridPreview
 // Renders the selected map image with a grid overlay so the GM
-// can verify their Width/Height/GridSize settings line up with
+// can verify their Width/Height settings line up with
 // any existing grid baked into the image. A map with no grid shows
-// its picture alone. Create Map and Edit Map both draw it.
+// its picture alone. Create Map and Edit Map both draw it, in
+// MapPreviewPanel.
+//
+// The picture lies on the map where the map's own canvas draws it
+// (map/picturePlacement.ts), and is cut at the map's edge the same.
 //
 // It draws in a 280 by 280 space of CSS pixels, held at the ratio
 // the map's own canvases use (effectiveDpr), so the picture and the
@@ -11,29 +15,52 @@
 // ============================================
 
 import { useEffect, useRef } from 'react';
+import { MAP_LIMITS } from '@/constants/mapLimits';
 import type { GridType } from '@/utils/rules/mapGrid';
 import { hasGridLines } from './map/coords';
 import { effectiveDpr } from './map/layerCanvas';
+import { drawPictureOver, pictureArea, type PicturePlacement } from './map/picturePlacement';
 import type { MapPicture } from './useMapPicture';
 
 const PREVIEW_PX = 280;
+
+/** Which part of a map larger than the preview is shown: its middle, or the corner at that side. */
+export interface PreviewPart { x: 'left' | 'middle' | 'right'; y: 'top' | 'middle' | 'bottom' }
+
+export const PREVIEW_MIDDLE: PreviewPart = { x: 'middle', y: 'middle' };
+
+/** Where the map starts in the preview, along one side. A map that fits is centred, whichever part is asked for. */
+function startOf(drawn: number, side: PreviewPart['x'] | PreviewPart['y']): number {
+  if (drawn <= PREVIEW_PX || side === 'middle') return (PREVIEW_PX - drawn) / 2;
+  return side === 'left' || side === 'top' ? 0 : PREVIEW_PX - drawn;
+}
+
+/** How much of the map the preview shows along one side: from where, and how far. All of one that fits it, but for the last digits of the sum. */
+function shownOf(start: number, drawn: number): [from: number, length: number] {
+  if (drawn <= PREVIEW_PX + 0.001) return [start, drawn];
+  const from = Math.max(0, start);
+  return [from, Math.min(PREVIEW_PX, start + drawn) - from];
+}
 
 export default function MapGridPreview({
   picture,
   width,
   height,
-  gridSize,
   gridType,
+  placement,
   zoom,
+  part = PREVIEW_MIDDLE,
 }: {
   picture: MapPicture;
   width: number;
   height: number;
-  gridSize: number;
   gridType: GridType;
+  placement: PicturePlacement;
   zoom: number;
+  part?: PreviewPart;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { x, y } = part;
   const dpr = effectiveDpr(window.devicePixelRatio, PREVIEW_PX, PREVIEW_PX);
 
   useEffect(() => {
@@ -59,25 +86,27 @@ export default function MapGridPreview({
     }
     if (picture.state !== 'ready') return;
 
-    const mapPixelW = width * gridSize;
-    const mapPixelH = height * gridSize;
+    // A size on its way to being typed may make thousands of squares.
+    const columns = Math.min(width, MAP_LIMITS.maxSide);
+    const rows = Math.min(height, MAP_LIMITS.maxSide);
 
-    // Scale the entire map to fit inside PREVIEW_PX, then apply zoom on top
-    const baseScale = Math.min(PREVIEW_PX / mapPixelW, PREVIEW_PX / mapPixelH);
-    const scale = baseScale * zoom;
+    // Scale the entire map to fit inside PREVIEW_PX, then apply zoom on top.
+    // How large a square is drawn on the map itself makes no difference here.
+    const cellSize = Math.min(PREVIEW_PX / columns, PREVIEW_PX / rows) * zoom;
+    const drawW = columns * cellSize;
+    const drawH = rows * cellSize;
+    const offsetX = startOf(drawW, x);
+    const offsetY = startOf(drawH, y);
 
-    const drawW = mapPixelW * scale;
-    const drawH = mapPixelH * scale;
-    // Center the scaled map in the preview canvas
-    const offsetX = (PREVIEW_PX - drawW) / 2;
-    const offsetY = (PREVIEW_PX - drawH) / 2;
-
-    ctx.drawImage(picture.image, offsetX, offsetY, drawW, drawH);
+    // The picture, drawn as far as the map and the preview both go
+    const area = pictureArea({ width: columns, height: rows, gridSize: cellSize }, placement, picture);
+    const [left, across] = shownOf(offsetX, drawW);
+    const [top, down] = shownOf(offsetY, drawH);
+    drawPictureOver(ctx, picture.image, { ...area, x: offsetX + area.x, y: offsetY + area.y }, { x: left, y: top, w: across, h: down });
 
     if (!hasGridLines(gridType)) return;
 
     // Grid overlay, clipped to the map bounds so lines don't bleed outside
-    const cellSize = gridSize * scale;
     ctx.save();
     ctx.beginPath();
     ctx.rect(offsetX, offsetY, drawW, drawH);
@@ -86,21 +115,21 @@ export default function MapGridPreview({
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
     ctx.lineWidth = 1;
 
-    for (let x = 0; x <= width; x++) {
+    for (let column = 0; column <= columns; column++) {
       ctx.beginPath();
-      ctx.moveTo(offsetX + x * cellSize, offsetY);
-      ctx.lineTo(offsetX + x * cellSize, offsetY + drawH);
+      ctx.moveTo(offsetX + column * cellSize, offsetY);
+      ctx.lineTo(offsetX + column * cellSize, offsetY + drawH);
       ctx.stroke();
     }
-    for (let y = 0; y <= height; y++) {
+    for (let row = 0; row <= rows; row++) {
       ctx.beginPath();
-      ctx.moveTo(offsetX, offsetY + y * cellSize);
-      ctx.lineTo(offsetX + drawW, offsetY + y * cellSize);
+      ctx.moveTo(offsetX, offsetY + row * cellSize);
+      ctx.lineTo(offsetX + drawW, offsetY + row * cellSize);
       ctx.stroke();
     }
 
     ctx.restore();
-  }, [picture, width, height, gridSize, gridType, zoom, dpr]);
+  }, [picture, width, height, gridType, placement, zoom, x, y, dpr]);
 
   return (
     <canvas
