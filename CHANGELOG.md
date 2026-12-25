@@ -85,6 +85,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A creature's CR stays on one line on a phone.** Beside a long creature type in the **Creature Library**, a rating such as "CR 1/4" broke onto two lines.
 
+- **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.
+
 - **The AoE Shape panel leaves a phone's map in view.** It covered more than half its width, and a selected token's details lay over its foot. It now sits across the top, or at the left on a phone turned sideways, clear of the details, and folds to its row of shapes. See [The campaign page on a phone or tablet](docs/USER_GUIDE.md#the-campaign-page-on-a-phone-or-tablet).
 
 - **The magnifying glass in a search box can be seen.** It was a pale smudge in the **Creature Library**, **Token Templates**, the Character Templates page and the Admin Panel, because the box blurred it.

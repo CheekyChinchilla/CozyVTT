@@ -4232,9 +4232,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   );
   // 48 pixels on a touch screen, room for "300%", so a GM's toolbar of
   // 44-pixel buttons keeps one row on an iPad in landscape with both side
-  // panels at their minimums.
+  // panels at their minimums. On a phone under 384 pixels wide it is 40, and
+  // the toolbar's gaps smaller, so the row ends inside a 320-pixel screen.
   const zoomReadout = (
-    <span className="text-xs text-stone-gray font-mono min-w-16 pointer-coarse:min-w-12 text-center">
+    <span className="text-xs text-stone-gray font-mono min-w-16 pointer-coarse:min-w-12 pointer-coarse:max-[24rem]:min-w-10 text-center">
       {Math.round(mapControls.zoom * 100)}%
     </span>
   );
@@ -4618,7 +4619,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         {compact ? (
           // Across the map on a phone, with More at its far end; from a
           // small tablet up as wide as its buttons, More beside Draw.
-          <div ref={toolbarRef} role="group" aria-label="Map tools" className="glass-panel w-full sm:w-auto p-1.5 flex items-center gap-1.5 bg-parchment/90 backdrop-blur-xs pointer-events-auto">
+          <div ref={toolbarRef} role="group" aria-label="Map tools" className="glass-panel w-full sm:w-auto p-1.5 flex items-center gap-1.5 max-[24rem]:gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto">
             {zoomOutButton}
             {zoomReadout}
             {zoomInButton}

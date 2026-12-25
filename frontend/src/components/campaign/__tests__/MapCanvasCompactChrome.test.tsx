@@ -241,6 +241,14 @@ describe("the band's one row", () => {
     expect(classesOf(mapControlsButton())).toEqual(expect.arrayContaining(['ml-auto', 'sm:ml-0']));
   });
 
+  // Five 44-pixel buttons, the zoom and their gaps came to 305 pixels in a
+  // band with room for 290 at 320: the last ran past the band to the screen's edge.
+  it('takes less between its buttons on a screen under 384 pixels wide, so the last keeps its margin', () => {
+    render(<MapCanvas />);
+    expect(classesOf(toolbar())).toEqual(expect.arrayContaining(['gap-1.5', 'max-[24rem]:gap-1']));
+    expect(classesOf(screen.getByText('100%'))).toEqual(expect.arrayContaining(['pointer-coarse:min-w-12', 'pointer-coarse:max-[24rem]:min-w-10']));
+  });
+
   it('sizes every button for a finger', () => {
     render(<MapCanvas />);
     for (const button of within(toolbar()).getAllByRole('button')) expect(classesOf(button)).toContain('touch-target');
