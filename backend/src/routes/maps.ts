@@ -1949,13 +1949,13 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       if (updates.statBlock !== undefined) refuseLosing(hold, sentBlock, sent.drawn, current.statBlock);
 
       // What the map takes, the whole footprint on it at the size the token
-      // will have.
-      // TODO(play): a `size` sent with no `position` is stored as it is, so a
-      // token beside the far edge that grows hangs off the map until it is
-      // next moved. The token should be brought inside here too.
-      const placed = requested ? positionOnMap(fresh, requested, shapes.value.size ?? current.size) : undefined;
+      // will have. A position sent is refused where the map does not take it;
+      // a size sent alone moves the token only as far as it now needs to go
+      // to stand on the map.
+      const size = shapes.value.size ?? current.size;
+      const placed = requested ? positionOnMap(fresh, requested, size) : undefined;
       if (placed?.problem) return positionRefusal('Position', placed.problem, fresh);
-      const position = placed?.position;
+      const position = placed?.position ?? (shapes.value.size ? positionOnMap(fresh, current.position, size).position : undefined);
 
       // Metadata is merged into what the token already holds, so the size
       // limit has to be checked against the result. Checking only the
