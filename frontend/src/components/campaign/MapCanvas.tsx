@@ -4,7 +4,7 @@
 // ============================================
 
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { ZoomIn, ZoomOut, Maximize2, Grid3x3, Palette, Ghost, Ruler, Zap, MapPin, Pencil, Paintbrush, Plus, SlidersHorizontal } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, Grid3x3, Palette, Ghost, Ruler, Zap, MapPin, Pencil, Paintbrush, Plus, SlidersHorizontal, ChevronDown, ChevronUp } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -390,6 +390,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // The compact layout's dock at the map's foot, and its height.
   const dockContentRef = useRef<HTMLDivElement>(null);
   const dockHeight = useMeasuredHeight(dockContentRef, compact);
+  /** On a phone: the spell area panel is folded to its row of shapes. */
+  const [aoeFolded, setAoeFolded] = useState(false);
+  const aoeOptionsId = useId();
   // A sheet left open as the layout turns to the desktop's does not come
   // back with the compact layout.
   useEffect(() => {
@@ -4056,6 +4059,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const putBackShown = draggedToken !== null && putBackOffered && !fingerCarrying;
   const heldBarBottom = useMeasuredBottom(heldBarRef, containerRef, putBackShown, underToolbar);
   const aoeTop = heldBarBottom !== null ? heldBarBottom + BAND_GAP : belowBand(topBand);
+  const aoeMaxHeight = compact && dockHeight !== null
+    ? `max(8rem, calc(100% - ${aoeTop ?? 0}px - ${dockHeight + BAND_GAP}px))`
+    : `calc(100% - ${aoeTop ?? 0}px - 1rem)`;
 
   /**
    * Open Draw with the pen, putting away what would take its presses (a GM
@@ -5034,17 +5040,20 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       )}
 
       {/* AoE panel, under the toolbar's band (top-12 until the band is
-          measured), and under Put back while that shows. */}
+          measured), and under Put back while that shows. On a phone it lies
+          across the map, its controls side by side, and folds to its row of
+          shapes, so the map stays in sight under it; and it stops above
+          what the dock holds, such as a token's details. */}
       {showAoE && currentMap && (
         <div
-          className="absolute top-12 left-2 z-10 p-3 space-y-3 w-52 shadow-xl rounded-xl border border-moss-green/30 bg-parchment/95 backdrop-blur-xs"
+          className="absolute top-12 left-2 z-10 p-3 space-y-3 w-52 max-sm:left-[max(0.5rem,env(safe-area-inset-left))] max-sm:right-[max(0.5rem,env(safe-area-inset-right))] max-sm:w-auto max-sm:p-2 max-sm:space-y-2 shadow-xl rounded-xl border border-moss-green/30 bg-parchment/95 backdrop-blur-xs"
           // Moved down, it keeps to the map, scrolling inside where it is
           // taller than the room below it.
           style={aoeTop !== null
-            ? { top: aoeTop, maxHeight: `calc(100% - ${aoeTop}px - 1rem)`, overflowY: 'auto', overscrollBehavior: 'contain' }
+            ? { top: aoeTop, maxHeight: aoeMaxHeight, overflowY: 'auto', overscrollBehavior: 'contain' }
             : undefined}
         >
-          <p className="text-xs font-semibold text-brand-ink">AoE Shape</p>
+          <p className="text-xs font-semibold text-brand-ink max-sm:sr-only">AoE Shape</p>
 
           {/* Shape selector */}
           <div className="flex flex-wrap gap-1.5">
@@ -5061,10 +5070,25 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                 {shape === 'sphere' ? 'Circle' : shape.charAt(0).toUpperCase() + shape.slice(1)}
               </button>
             ))}
+            {compact && (
+              <button
+                type="button"
+                onClick={() => setAoeFolded((prev) => !prev)}
+                aria-expanded={!aoeFolded}
+                aria-controls={aoeOptionsId}
+                aria-label="Size and placement"
+                title="Size and placement"
+                className="touch-target ml-auto inline-flex items-center justify-center rounded border border-stone-gray/30 text-stone-gray hover:text-brand-ink sm:hidden"
+              >
+                {aoeFolded ? <ChevronDown className="w-4 h-4" aria-hidden="true" /> : <ChevronUp className="w-4 h-4" aria-hidden="true" />}
+              </button>
+            )}
           </div>
 
+          <div id={aoeOptionsId} className={`space-y-3 max-sm:space-y-2${aoeFolded ? ' max-sm:hidden' : ''}`}>
+          <div className="space-y-3 max-sm:flex max-sm:gap-2 max-sm:space-y-0">
           {/* Size input */}
-          <div className="space-y-1">
+          <div className="space-y-1 max-sm:flex-1 max-sm:min-w-0">
             <label htmlFor="aoe-size" className="text-xs font-medium text-stone-gray">
               {aoeConfig.shape === 'sphere' ? 'Radius' : 'Length'} ({scale.unit})
             </label>
@@ -5081,7 +5105,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
           {/* Width input (line only) */}
           {aoeConfig.shape === 'line' && (
-            <div className="space-y-1">
+            <div className="space-y-1 max-sm:flex-1 max-sm:min-w-0">
               <label htmlFor="aoe-width" className="text-xs font-medium text-stone-gray">Width ({scale.unit})</label>
               <DistanceBox
                 id="aoe-width"
@@ -5095,9 +5119,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             </div>
           )}
 
+          </div>
+
           {/* Quick-size presets */}
           <div className="space-y-1">
-            <p className="text-xs font-medium text-stone-gray">Presets</p>
+            <p className="text-xs font-medium text-stone-gray max-sm:sr-only">Presets</p>
             <div className="flex flex-wrap gap-1">
               {areas.presets.map((size) => (
                 <button
@@ -5111,6 +5137,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             </div>
           </div>
 
+          {(hasGrid || aoeAnchor) && (
+          <div className="space-y-3 max-sm:flex max-sm:flex-wrap max-sm:gap-x-4 max-sm:space-y-0">
           {/* Alt's free placement, for a finger or a pen. With no grid every
               shape is placed so. */}
           {hasGrid && (
@@ -5134,6 +5162,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               × Clear placement
             </button>
           )}
+          </div>
+          )}
 
           <p className="text-xs text-stone-gray/70">
             {aoeAnchor ? 'Click map to reposition' : 'Click map to place shape'}
@@ -5153,6 +5183,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                   : coarsePointer ? 'Untick Snap to grid to place it freely, off the grid' : 'Alt+click to place it freely, off the grid'}
             </p>
           )}
+          </div>
         </div>
       )}
 
