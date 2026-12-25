@@ -267,6 +267,50 @@ describe('the wall draw tool', () => {
     ]);
   });
 
+  describe('on a map with no grid', () => {
+    const grid = () => screen.queryByRole('checkbox', { name: 'Snap wall points to grid' });
+    const endpoint = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Snap wall points to nearest existing endpoint' });
+    const added = () => sentOf('wall:add').map((p) => (p as { segment: WallSegment }).segment);
+    beforeEach(() => { h.set({ currentMap: mapWith({ gridType: 'none' }) }); });
+
+    it('puts each point exactly where it is clicked, and does not offer Snap to grid', () => {
+      render(<MapCanvas />);
+      wallTool('Wall draw mode');
+      expect(grid()).toBeNull();
+      expect(screen.getByRole('button', { name: 'Brush wall mode' }).title).not.toMatch(/snap/i);
+
+      click(px(102, 298));
+      click(px(248, 252));
+
+      expect(added()).toEqual([expect.objectContaining({ x1: 102, y1: 298, x2: 248, y2: 252 })]);
+    });
+
+    it('offers Snap to endpoint from the start, which puts a point on the end of the wall beside it', () => {
+      render(<MapCanvas />);
+      wallTool('Wall draw mode');
+      expect(endpoint()).toBeEnabled();
+      expect(endpoint().checked).toBe(false);
+      fireEvent.click(endpoint());
+
+      click(px(205, 107));
+      click(px(248, 252));
+
+      expect(added()).toEqual([expect.objectContaining({ x1: 200, y1: 100, x2: 248, y2: 252 })]);
+    });
+
+    it('leaves Snap to grid as it was for the next map of squares, and Snap to endpoint off while it is on', () => {
+      render(<MapCanvas />);
+      wallTool('Wall draw mode');
+      fireEvent.click(endpoint());
+
+      act(() => { h.set({ currentMap: mapWith({ gridType: 'square', id: 'map-b' }) }); });
+      if (!grid()) fireEvent.click(screen.getByText('Walls'));
+      expect((grid() as HTMLInputElement).checked).toBe(true);
+      expect(endpoint()).toBeDisabled();
+      expect(endpoint().checked).toBe(false);
+    });
+  });
+
   it('ends the line on a double-click, so the next click starts a new one', () => {
     render(<MapCanvas />);
     wallTool('Wall draw mode');

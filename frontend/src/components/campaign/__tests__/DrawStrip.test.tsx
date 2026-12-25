@@ -15,7 +15,7 @@ import { layScrollRow, readScrollCue } from '@/test/scrollCue';
 
 function strip(extra: Partial<DrawControlsProps> = {}) {
   const props: DrawControlsProps = {
-    kind: 'pen', onKindChange: vi.fn(), settings: DEFAULT_DRAW_SETTINGS, onSettingsChange: vi.fn(), isGM: false,
+    kind: 'pen', onKindChange: vi.fn(), settings: DEFAULT_DRAW_SETTINGS, onSettingsChange: vi.fn(), canSnap: true, isGM: false,
     polygonCorners: 0, onPolygonDone: vi.fn(), onPolygonCancel: vi.fn(), clearable: 2, onClear: vi.fn(), onClose: vi.fn(),
     members: [], onClearMember: vi.fn(),
     ...extra,
@@ -204,6 +204,12 @@ describe('the chips', () => {
     expect(props.onSettingsChange).toHaveBeenCalledWith({ fill: true });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Snap to grid' }));
     expect(props.onSettingsChange).toHaveBeenCalledWith({ snap: true });
+  });
+
+  it('leaves Snap to grid out on a map with no grid', () => {
+    strip({ kind: 'rect', canSnap: false });
+    expect(screen.queryByRole('checkbox', { name: 'Snap to grid' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Fill shapes' })).toBeInTheDocument();
   });
 
   it('offers neither on the pen', () => {

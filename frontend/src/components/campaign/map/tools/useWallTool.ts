@@ -15,7 +15,7 @@ import { TOO_MANY_WALLS_MESSAGE } from '@/constants/mapLimits';
 import { carryChange } from '@/hooks/useWallHistory';
 import { rectFromDrag, segmentsInRect } from '../mapSelection';
 import { useWallSelection } from '../useWallSelection';
-import { mapGrid, snapPx } from '../coords';
+import { hasGridLines, mapGrid, snapPx } from '../coords';
 import { distToSegment, translateWallSegments, gridSquaresToPx } from '../mapGeometry';
 import type { OwnEdits } from '../ownEdits';
 import { answeredWithin, pastWallCap, refusalIn, WallSendLog, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
@@ -92,8 +92,14 @@ export function useWallTool({
 }: UseWallToolArgs) {
   // Wall tool state (GM only)
   const [wallType, setWallType] = useState<WallType>('wall');
-  const [snapToGrid, setSnapToGrid] = useState(true);
-  const [snapToEndpoint, setSnapToEndpoint] = useState(false);
+  // On a map with no grid Snap to grid is not offered and is off, whatever
+  // it was set to: a switch nobody sees must not move a point. It is off
+  // that lets Snap to endpoint work.
+  const canSnapToGrid = !currentMap || hasGridLines(currentMap.gridType);
+  const [snapToGridSet, setSnapToGrid] = useState(true);
+  const snapToGrid = canSnapToGrid && snapToGridSet;
+  const [snapToEndpointSet, setSnapToEndpoint] = useState(false);
+  const snapToEndpoint = snapToEndpointSet && !snapToGrid;
   const [wallInProgress, setWallInProgress] = useState<{ x: number; y: number }[]>([]); // current polyline points
   const [hoveredWallId, setHoveredWallId] = useState<string | null>(null);
   const [wallColor, setWallColor] = useState('#f97316'); // default orange
@@ -980,6 +986,7 @@ export function useWallTool({
     },
     wallType,
     onWallTypeChange: setWallType,
+    canSnapToGrid,
     snapToGrid,
     onSnapToGridChange: (v) => { setSnapToGrid(v); if (v) setSnapToEndpoint(false); },
     snapToEndpoint,

@@ -721,8 +721,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     () => mapDrawings.drawings.filter((d) => drawingSentTo(isGM && !previewing ? 'GM' : 'PLAYER', d)),
     [mapDrawings.drawings, isGM, previewing],
   );
+  // On a map with no grid there are no lines to show, hide or colour, and
+  // none to snap to: Snap to grid is not offered there, and is off.
+  const hasGrid = !currentMap || hasGridLines(currentMap.gridType);
+  const drawingWith = useMemo(() => (hasGrid ? drawSettings : { ...drawSettings, snap: false }), [hasGrid, drawSettings]);
   const drawTool = useDrawTool({
-    kind: drawKind, setKind: setDrawKind, settings: drawSettings, mapId: currentMap?.id, gridSize: currentMap?.gridSize ?? 50,
+    kind: drawKind, setKind: setDrawKind, settings: drawingWith, mapId: currentMap?.id, gridSize: currentMap?.gridSize ?? 50,
     role: userRole, userId: user?.id, drawnDrawings: drawingsShown, mapControls, markDirty, drawings: mapDrawings,
     hoverAt: () => hoverMapPxRef.current, hint: (message) => showToast(message, 'info'),
   });
@@ -4083,8 +4087,6 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     if (paintTextAt) paintTextRef.current?.focus({ preventScroll: true });
   }, [paintTextAt]);
 
-  // On a map with no grid there are no lines to show, hide or colour.
-  const hasGrid = !currentMap || hasGridLines(currentMap.gridType);
   // The rows of Map controls on the compact layout, which its tooltip names.
   const mapControlRows = mapControlItems({
     isGM,
@@ -4235,6 +4237,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     onKindChange: setDrawKind,
     settings: drawSettings,
     onSettingsChange: (patch) => setDrawSettings((prev) => ({ ...prev, ...patch })),
+    canSnap: hasGrid,
     isGM,
     onlyErase: eraseOnly,
     polygonCorners: drawTool.polygonCorners,
