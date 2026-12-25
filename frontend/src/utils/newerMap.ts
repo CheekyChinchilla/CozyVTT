@@ -14,3 +14,9 @@ import type { CampaignMap } from '@/types';
 export function newerMap<T extends Pick<CampaignMap, 'updatedAt'>>(held: T, map: T): T {
   return held.updatedAt > map.updatedAt ? held : map;
 }
+
+/** The campaign's list of maps as just read, but for those the page has `held` a later change of since: it heard of it while the answer was on its way. */
+export function newerMaps<T extends Pick<CampaignMap, 'id' | 'updatedAt'>>(held: readonly T[] | undefined, read: readonly T[]): T[] {
+  const byId = new Map(held?.map((map) => [map.id, map]));
+  return read.map((map) => newerMap(byId.get(map.id) ?? map, map));
+}
