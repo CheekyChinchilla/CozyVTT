@@ -44,28 +44,45 @@ const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;
 let playerId: string;
+let spectatorId: string;
+let otherGmId: string;
 let campaignId: string;
+let otherCampaignId: string;
 let imageUrl: string;
 let gm: ReturnType<typeof request.agent>;
 let player: ReturnType<typeof request.agent>;
+let spectator: ReturnType<typeof request.agent>;
+let otherGm: ReturnType<typeof request.agent>;
 
 beforeAll(async () => {
   const stamp = randomUUID().slice(0, 8);
   const gmUser = await createTestUser({ email: `placement-gm-${stamp}@test.cozyvtt.local`, displayName: 'GM' });
   const playerUser = await createTestUser({ email: `placement-player-${stamp}@test.cozyvtt.local`, displayName: 'Player' });
+  const spectatorUser = await createTestUser({ email: `placement-spectator-${stamp}@test.cozyvtt.local`, displayName: 'Spectator' });
+  const otherGmUser = await createTestUser({ email: `placement-other-gm-${stamp}@test.cozyvtt.local`, displayName: 'Other GM' });
   gmId = gmUser.id;
   playerId = playerUser.id;
+  spectatorId = spectatorUser.id;
+  otherGmId = otherGmUser.id;
   campaignId = (await createTestCampaign(gmId, { name: `Placement ${stamp}` })).id;
+  otherCampaignId = (await createTestCampaign(otherGmId, { name: `Placement elsewhere ${stamp}` })).id;
   await prisma.campaignMembership.createMany({
     data: [
       { userId: gmId, campaignId, role: 'GM', characterIds: [] },
       { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] },
+      { userId: spectatorId, campaignId, role: 'SPECTATOR', characterIds: [] },
+      { userId: otherGmId, campaignId: otherCampaignId, role: 'GM', characterIds: [] },
     ],
   });
-  gm = request.agent(app);
-  expect((await gm.post('/api/auth/login').send({ email: gmUser.email, password: TEST_PASSWORD })).status).toBe(200);
-  player = request.agent(app);
-  expect((await player.post('/api/auth/login').send({ email: playerUser.email, password: TEST_PASSWORD })).status).toBe(200);
+  const signedIn = async (user: { email: string }) => {
+    const agent = request.agent(app);
+    expect((await agent.post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD })).status).toBe(200);
+    return agent;
+  };
+  gm = await signedIn(gmUser);
+  player = await signedIn(playerUser);
+  spectator = await signedIn(spectatorUser);
+  otherGm = await signedIn(otherGmUser);
   const imported = await importUvtt();
   expect(imported.status).toBe(201);
   imageUrl = imported.body.map.imageUrl;
@@ -76,8 +93,8 @@ afterAll(async () => {
   await server.close();
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: null } });
   await prisma.asset.deleteMany({ where: { uploadedById: gmId } });
-  await cleanupCampaigns([campaignId]);
-  await cleanupUsers([gmId, playerId]);
+  await cleanupCampaigns([campaignId, otherCampaignId]);
+  await cleanupUsers([gmId, playerId, spectatorId, otherGmId]);
   await prisma.$disconnect();
 });
 
@@ -302,11 +319,29 @@ describe('who is sent the three', () => {
     }
   });
 
-  it('and only the GM may set them', async () => {
+  // The other GM names the map under this campaign, then under the one they
+  // are the GM of.
+  it.each([
+    ['a player', () => player, () => campaignId, 403],
+    ['a spectator', () => spectator, () => campaignId, 403],
+    ['the GM of another campaign', () => otherGm, () => campaignId, 403],
+    ['the GM of another campaign, by their own campaign', () => otherGm, () => otherCampaignId, 404],
+  ] as const)('and they are not set by %s', async (_who, sender, campaign, status) => {
     const mapId = await newMap();
+    // The map the table is on, so a player and a spectator may read it.
     await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
-    expect((await player.put(`${maps()}/${mapId}`).send({ imageCellSize: 70 })).status).toBe(403);
-    expect((await player.post(maps()).send({ name: 'Moor', imageUrl, width: 10, height: 10, imageCellSize: 70 })).status).toBe(403);
+    const address = `/api/campaigns/${campaign()}/maps`;
+    for (const body of [{ imageCellSize: 70 }, { imageOffsetX: 26 }, { imageOffsetY: 26 }, { imageCellSize: 70, imageOffsetX: 26, imageOffsetY: 1 }]) {
+      expect((await sender().put(`${address}/${mapId}`).send(body)).status).toBe(status);
+    }
     expect(await stored(mapId)).toEqual(STRETCHED);
+  });
+
+  it('and a map is made with them by the campaign\'s GM alone', async () => {
+    const before = await prisma.map.count({ where: { campaignId } });
+    for (const sender of [player, spectator, otherGm]) {
+      expect((await sender.post(maps()).send({ name: 'Moor', imageUrl, width: 10, height: 10, imageCellSize: 70 })).status).toBe(403);
+    }
+    expect(await prisma.map.count({ where: { campaignId } })).toBe(before);
   });
 });
