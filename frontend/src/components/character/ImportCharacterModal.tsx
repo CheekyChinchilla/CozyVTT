@@ -83,6 +83,15 @@ export default function ImportCharacterModal({
     if (loaded && title && (focused === null || focused.contains(title))) title.focus();
   }, [loaded]);
 
+  // The notice of what was kept off the sheet takes the preview away, and
+  // Import with it. Close, the one control left, takes the focus Import had.
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const told = keptOff !== null;
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (told && (focused === null || focused === document.body)) closeRef.current?.focus();
+  }, [told]);
+
   // Handle file selection
   const handleFileSelect = async (selectedFile: File) => {
     const read = ++readCount.current;
@@ -293,7 +302,7 @@ export default function ImportCharacterModal({
               </div>
             </div>
             <div className="flex justify-end">
-              <Button onClick={onClose}>Close</Button>
+              <Button ref={closeRef} onClick={onClose}>Close</Button>
             </div>
           </div>
         )}
