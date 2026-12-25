@@ -762,8 +762,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         }
         const hadPlace = placeOf(tokens[index].position) !== null;
         tokens[index] = { ...tokens[index], position };
-        const row = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, tokens[index])) } });
-        return { written: tokens[index], stored: { ...fresh, tokens }, putInPlace: hadPlace ? null : row };
+        await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, tokens[index])) } });
+        return { written: tokens[index], stored: { ...fresh, tokens }, hadPlace };
       });
       if ('refused' in dropped) {
         // A drop the map does not take, such as one past the edge after the
@@ -774,7 +774,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         if (dropped.held) await putBack(dropped.held);
         return;
       }
-      const { written, stored, putInPlace } = dropped;
+      const { written, stored, hadPlace } = dropped;
       const updatedTokens = stored.tokens;
       const currentMapId = stored.campaign.currentMapId;
       const { x, y } = written.position;
@@ -857,8 +857,12 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         );
       }
       // A token that had no place was the GM's alone, and what it sees
-      // begins here: players are sent the map as it is now.
-      if (putInPlace) await broadcastMapData(io, socket.campaignId, putInPlace, 'players');
+      // begins here: players are sent the map, read again after the telling
+      // above so that a token hidden meanwhile is not among what they get.
+      if (!hadPlace) {
+        const now = await prisma.map.findUnique({ where: { id: mapId } });
+        if (now) await broadcastMapData(io, campaignId, now, 'players');
+      }
 
       logger.debug('token.move.end', { tokenId, x, y, userId: socket.userId });
     } catch (error) {
