@@ -82,6 +82,7 @@ const MOVES = "Saving moves this map's walls, doors, lights and drawings with th
 const FOR_GOOD = 'Changing it back later does not undo this.';
 const FOG_KEPT = 'Fog of war and explored areas stay on the same squares of the grid, and the picture moves a little under them.';
 const FOG_RESET = 'The map goes from 21 by 12 squares to 22 by 12, so its fog of war goes back to fully covered and what your players have explored is forgotten.';
+const FOG_RESET_MOVED = "The picture moves by a square or more, so the map's fog of war goes back to fully covered and what your players have explored is forgotten.";
 
 beforeEach(() => {
   h.updateMap.mockReset().mockResolvedValue(STORED);
@@ -175,6 +176,33 @@ describe('the same picture, lying otherwise under the grid', () => {
     await save();
     await agree();
     expect(sent()).toEqual({ width: 22, height: 12, ...STRETCHED });
+  });
+
+  // A script, or a file it came from, can leave a map larger than its picture.
+  it('says that the fog is reset where the picture moves by a square or more, though the map keeps its squares', async () => {
+    await open({ ...LINED_UP, width: 40, height: 30 });
+    await tick();
+    expect(said()).toBe(`${MOVES} ${FOR_GOOD}${FOG_RESET_MOVED}`);
+    await save();
+    expect(question()).toHaveTextContent(`Saving moves this map's walls, doors, lights, drawings and tokens with the picture. ${FOR_GOOD} ${FOG_RESET_MOVED}`);
+    await agree();
+    expect(sent()).toEqual({ width: 40, height: 30, ...STRETCHED });
+  });
+
+  it('says it is where the picture has no size to tell how far it moves by', async () => {
+    await act(async () => {
+      render(<EditMapModal isOpen map={{ ...STORED, ...LINED_UP }} campaignId="campaign-1" onClose={vi.fn()} onUpdated={vi.fn()} />);
+    });
+    await act(async () => { pictures[pictures.length - 1].fail(); });
+    await tick();
+    expect(said()).toBe(`${MOVES} ${FOR_GOOD}${FOG_RESET_MOVED}`);
+  });
+
+  it('says how far in the words of a map with no grid there', async () => {
+    await open({ ...LINED_UP, width: 40, height: 30, gridType: 'none' });
+    await tick("Set the picture's scale");
+    expect(said()).toContain("The picture moves by 5 ft or more, so the map's fog of war goes back to fully covered and what your players have explored is forgotten.");
+    expect(said()).not.toContain('moves a little');
   });
 
   it('says it in the words of a map with no grid there', async () => {

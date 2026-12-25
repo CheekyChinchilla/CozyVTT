@@ -14,7 +14,7 @@ import {
   lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, MAP_SELECT_SENT_TO_EVERYONE,
   wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo,
 } from '../utils/spirit-layer';
-import { emitToMapReaders, emitToMapReadersAs, getSocketInstance, sendToMapReaders, type MapReaderEvent, type SendForReader } from '../websocket/utils';
+import { bestEffort, emitToMapReaders, emitToMapReadersAs, getSocketInstance, sendToMapReaders, type MapReaderEvent, type SendForReader } from '../websocket/utils';
 import { normalizeAssetUrl, extractAssetId, isSamePicture } from '../utils/asset-urls';
 import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
@@ -24,7 +24,7 @@ import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NO
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
 import { withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import { placeOf } from '../utils/tokenCentre';
-import { cellsKept, lightMoved, moves, needsPictureSize, pictureMove, tokenWithPicture, wallMoved, type PictureMove, type PictureSize } from '../utils/picturePlacement';
+import { cellsKept, lightMoved, movedASquare, moves, needsPictureSize, pictureMove, tokenWithPicture, wallMoved, type PictureMove, type PictureSize } from '../utils/picturePlacement';
 import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
@@ -50,6 +50,7 @@ import { errorMessage } from '../utils/errors';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
+import { deleteExplored, forgetExplored } from '../websocket/handlers/exploration';
 import {
   isLight, isWall, readFog, readJsonArray, readLights, readTokens, readWalls, replaceStored, replaceToken, toJson, withoutStored, withoutTokens,
 } from '../utils/prisma-json';
@@ -58,7 +59,7 @@ import {
   campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, drawnOnRefused, refuseDrawnEarlier, refusePlacedEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
-import type { Map as MapRow, Prisma } from '@prisma/client';
+import { Prisma, type Map as MapRow } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
@@ -1398,12 +1399,17 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       // cells. A stretched map is as it was: its size alone moves things.
       const linedUp = current.imageCellSize !== null || next.imageCellSize !== null;
       const newPicture = linedUp && typeof updateData.imageUrl === 'string' && !isSamePicture(updateData.imageUrl, current.imageUrl);
+      const sameSquares = next.width === current.width && next.height === current.height;
       let picture: PictureSize | null = null;
-      if (!newPicture && needsPictureSize(current, next)) {
+      if (!newPicture && (needsPictureSize(current, next) || (sameSquares && next.imageCellSize !== current.imageCellSize))) {
         if (measured?.imageUrl !== current.imageUrl) return { measure: current.imageUrl };
         picture = measured.size;
-        if (!picture && next.imageCellSize !== null) return { refused: PICTURE_UNREADABLE_MESSAGE };
+        if (!picture && needsPictureSize(current, next) && next.imageCellSize !== null) return { refused: PICTURE_UNREADABLE_MESSAGE };
       }
+      // Fog and explored areas stay on the squares of the grid, and start
+      // again as they do for another number of squares (loadFogState) once
+      // the picture under them has moved by one.
+      const startsAgain = !newPicture && sameSquares && movedASquare(current, next, picture);
       const moveIn = (gridSizes: { before: number; after: number }): PictureMove => {
         const [from, to] = [{ ...current, gridSize: gridSizes.before }, { ...next, gridSize: gridSizes.after }];
         return newPicture ? cellsKept(from, to) : pictureMove(from, to, picture);
@@ -1427,7 +1433,9 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       const { imageCellSize, imageOffsetX, imageOffsetY } = next;
       const data: Prisma.MapUpdateInput = {
         distancePerCell: current.distancePerCell, ...updateData, ...(sendsPlacement ? { imageCellSize, imageOffsetX, imageOffsetY } : {}),
+        ...(startsAgain ? { fogData: Prisma.DbNull } : {}),
       };
+      if (startsAgain) await deleteExplored(tx, id);
       let tokensMoved: Token[] = [];
       if (becomesSquare || smaller || withPicture) {
         const stored = await tx.map.findUniqueOrThrow({ where: { id }, select: { tokens: true } });
@@ -1437,7 +1445,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       }
       const inPixels = moveIn({ before: current.gridSize, after: next.gridSize });
       if (!moves(inPixels)) {
-        return { updatedMap: await tx.map.update({ where: { id }, data }), before: current, moved: null, tokensMoved };
+        return { updatedMap: await tx.map.update({ where: { id }, data }), before: current, moved: null, tokensMoved, startsAgain };
       }
       // To be written back, so an entry that is no wall or light stays as it
       // is stored.
@@ -1452,12 +1460,23 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         before: current,
         moved: { wallsBefore: current.wallSegments, walls, lightsBefore: current.lights, lights, drawingsMoved },
         tokensMoved,
+        startsAgain,
       };
     });
     let edit = await save(null);
     while (edit.measure !== undefined) edit = await save({ imageUrl: edit.measure, size: await mapPictureSize(req, edit.measure) });
     if (edit.refused !== undefined) return res.status(400).json({ error: 'Validation Error', message: edit.refused });
-    const { updatedMap, before, moved, tokensMoved } = edit;
+    const { updatedMap, before, moved, tokensMoved, startsAgain } = edit;
+
+    const tellFog = async () => {
+      try {
+        await broadcastFogState(getSocketInstance(), campaignId, id, loadFogState(updatedMap, updatedMap.fogData));
+      } catch { /* non-fatal */ }
+    };
+    // Fog that starts again is told before anything else of the edit: over
+    // the squares a page still held, the picture drawn where it now is would
+    // show players what the GM has not revealed.
+    if (startsAgain && updatedMap.fogEnabled) await tellFog();
 
     // Open pages hold the walls and lights they loaded, and would go on
     // drawing them where they were, and send them back with their next bulk
@@ -1476,11 +1495,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // Fog switched on: push the fog state at once. A client asks for it when
     // its flag flips, but the flip it sees first is its own optimistic one,
     // sent before this row was written, and the server had nothing to answer.
-    if (updatedMap.fogEnabled && !before.fogEnabled) {
-      try {
-        await broadcastFogState(getSocketInstance(), campaignId, id, loadFogState(updatedMap, updatedMap.fogData));
-      } catch { /* non-fatal */ }
-    }
+    if (updatedMap.fogEnabled && !before.fogEnabled && !startsAgain) await tellFog();
 
     // Every client gets the map again as they can now see it when the edit
     // changes what it draws or which tokens a player is sent.
@@ -1496,6 +1511,11 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
           .map(({ id: tokenId, position: { x, y } }) => ({ event: 'token.moved', data: { tokenId, mapId: id, x, y, movedBy: null } })));
       }
     }
+
+    // Explored areas are forgotten with the save, and again once every page
+    // has the map: until then a page went on seeing it as it was, and
+    // reported that as explored.
+    if (startsAgain) await bestEffort('exploration:state', () => forgetExplored(getSocketInstance(), campaignId, id));
 
     return res.status(200).json({ map: withReadLists(updatedMap) });
   } catch (error) {

@@ -14,6 +14,7 @@
 // ============================================
 
 import { Server } from 'socket.io';
+import type { Prisma } from '@prisma/client';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import { ExplorationRevealSchema } from '../../validators/walls';
@@ -64,6 +65,8 @@ interface QueuedReveal {
   lastWrite: number;
   timer: WaitingWork | null;
   writing: boolean;
+  /** How many times the map's memory was forgotten since this was made: a write under way then writes nothing. */
+  forgotten: number;
 }
 const queuedReveals = new Map<string, QueuedReveal>();
 
@@ -71,7 +74,7 @@ function queueReveal(io: Server, campaignId: string, mapId: string, userId: stri
   const key = `${mapId}:${userId}`;
   let queued = queuedReveals.get(key);
   if (!queued) {
-    queued = { campaignId, mapId, userId, cells: new Set(), lastWrite: 0, timer: null, writing: false };
+    queued = { campaignId, mapId, userId, cells: new Set(), lastWrite: 0, timer: null, writing: false, forgotten: 0 };
     queuedReveals.set(key, queued);
   }
   for (const cell of cells) queued.cells.add(cell);
@@ -90,7 +93,7 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
   queued.lastWrite = Date.now();
   const cells = [...queued.cells];
   queued.cells.clear();
-  const { campaignId, mapId, userId } = queued;
+  const { campaignId, mapId, userId, forgotten } = queued;
   try {
     // Read again: memory can be turned off, or the map moved or resized past
     // what memory can hold, within the second.
@@ -106,6 +109,7 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
     // the lock is released when the transaction ends.
     const cellsNow = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${userId}))`;
+      if (queued.forgotten !== forgotten) return null;
       const row = await tx.mapExploration.findUnique({
         where: { mapId_userId: { mapId, userId } },
         select: { explored: true },
@@ -140,15 +144,41 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
   }
 }
 
-/** Drop what is waiting to be written for a map, when the GM forgets its memory. */
+/** Drop what is waiting to be written for a map whose memory is forgotten. */
 function forgetQueuedReveals(mapId: string): void {
   for (const [key, queued] of queuedReveals) {
     if (queued.mapId !== mapId) continue;
     queued.timer?.cancel();
     queued.timer = null;
     queued.cells.clear();
+    queued.forgotten += 1;
     if (!queued.writing) queuedReveals.delete(key);
   }
+}
+
+/**
+ * Delete what every player has explored of a map. Each player's memory goes
+ * under that player's lock, the one a write of it holds: a write that had
+ * read the old row before the delete wrote it back after, and the player kept
+ * what was cleared. A player whose first memory of the map is being written
+ * has no row yet, so theirs is waited for too. In a fixed order, so two of
+ * these cannot wait on each other. What is reported and not yet written goes
+ * with it.
+ */
+export async function deleteExplored(tx: Prisma.TransactionClient, mapId: string): Promise<void> {
+  forgetQueuedReveals(mapId);
+  const rows = await tx.mapExploration.findMany({ where: { mapId }, select: { userId: true } });
+  const beingWritten = [...queuedReveals.values()].filter((queued) => queued.mapId === mapId && queued.writing);
+  for (const userId of [...new Set([...rows, ...beingWritten].map((held) => held.userId))].sort()) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${userId}))`;
+  }
+  await tx.mapExploration.deleteMany({ where: { mapId } });
+}
+
+/** Forget every player's explored areas on a map, and tell each page that may read it to forget what it holds. */
+export async function forgetExplored(io: Server, campaignId: string, mapId: string): Promise<void> {
+  await prisma.$transaction((tx) => deleteExplored(tx, mapId));
+  await emitToMapReaders(io, campaignId, mapId, 'exploration:state', { mapId, userId: null, cells: [] });
 }
 
 export function registerExplorationHandlers(io: Server, socket: AuthenticatedSocket): void {
@@ -280,19 +310,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         socket.emit('error', { message: 'Map not found' });
         return;
       }
-      forgetQueuedReveals(mapId);
-      // Each player's memory under that player's lock, the one a write of it
-      // holds: a write that had read the old row before the delete wrote it
-      // back after, and the player kept what the GM cleared. In a fixed
-      // order, so two resets cannot wait on each other.
-      await prisma.$transaction(async (tx) => {
-        const rows = await tx.mapExploration.findMany({ where: { mapId }, select: { userId: true }, orderBy: { userId: 'asc' } });
-        for (const { userId } of rows) {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${userId}))`;
-        }
-        await tx.mapExploration.deleteMany({ where: { mapId } });
-      });
-      await emitToMapReaders(io, socket.campaignId, mapId, 'exploration:state', { mapId, userId: null, cells: [] });
+      await forgetExplored(io, socket.campaignId, mapId);
     } catch (error) {
       logger.error('exploration:reset failed', { err: error });
       socket.emit('error', { message: 'Failed to reset explored areas' });

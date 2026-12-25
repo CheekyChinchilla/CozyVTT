@@ -129,12 +129,25 @@ export interface SaveMoves {
   scale: MapScale;
   from: Size;
   to: Size;
+  /** The same picture moves by a square or more under the grid (movedASquare). */
+  bySquare: boolean;
 }
 
 const sameSquares = ({ from, to }: SaveMoves) => from.width === to.width && from.height === to.height;
 
+const FOG_RESET = 'fog of war goes back to fully covered and what your players have explored is forgotten.';
+
 const fogReset = ({ gridType, scale, from, to }: SaveMoves) =>
-  `The map goes from ${from.width} by ${from.height} ${squaresOf(gridType, scale)} to ${to.width} by ${to.height}, so its fog of war goes back to fully covered and what your players have explored is forgotten.`;
+  `The map goes from ${from.width} by ${from.height} ${squaresOf(gridType, scale)} to ${to.width} by ${to.height}, so its ${FOG_RESET}`;
+
+/** What is said of the fog where the same picture lies otherwise under the grid, or null where all of it stays. */
+const fogOfMoved = (moves: SaveMoves): string | null => {
+  if (!sameSquares(moves)) return fogReset(moves);
+  const { gridType, scale: { perCell, unit } } = moves;
+  return moves.bySquare
+    ? `The picture moves by ${hasGridLines(gridType) ? 'a square' : distanceText(perCell, unit)} or more, so the map's ${FOG_RESET}`
+    : null;
+};
 
 const CANNOT_UNDO = 'Changing it back later does not undo this.';
 
@@ -153,7 +166,7 @@ export function pictureMovesNotice(moves: SaveMoves): string[] {
   const kept = squares
     ? 'Fog of war and explored areas stay on the same squares of the grid, and the picture moves a little under them.'
     : 'Fog of war and explored areas stay where they are on the map, and the picture moves a little under them.';
-  return [`${what} ${CANNOT_UNDO}`, sameSquares(moves) ? kept : fogReset(moves)];
+  return [`${what} ${CANNOT_UNDO}`, fogOfMoved(moves) ?? kept];
 }
 
 /** Another picture, on a map lined up before the save or by it: nothing follows it. */
@@ -168,9 +181,10 @@ export function newPictureNotice(moves: SaveMoves, wasLinedUp: boolean): string[
 
 /** The question asked before a save that moves what is on the map. */
 export function pictureMovesQuestion(moves: SaveMoves): { title: string; message: string; confirm: string } {
+  const fog = fogOfMoved(moves);
   return {
     title: 'Move what is on this map?',
-    message: `Saving moves this map's walls, doors, lights, drawings and tokens with the picture. ${CANNOT_UNDO}${sameSquares(moves) ? '' : ` ${fogReset(moves)}`}`,
+    message: `Saving moves this map's walls, doors, lights, drawings and tokens with the picture. ${CANNOT_UNDO}${fog === null ? '' : ` ${fog}`}`,
     confirm: 'Move and Save',
   };
 }

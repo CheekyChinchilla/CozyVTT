@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { recordingContext } from '@/test/recordingCanvas';
-import { drawPictureOver, partWithin, pictureArea, placementOf, STRETCHED, type StoredPlacement } from '../picturePlacement';
+import { drawPictureOver, movedASquare, partWithin, pictureArea, placementOf, STRETCHED, type StoredPlacement } from '../picturePlacement';
 import type { PxRect } from '../coords';
 
 const map = (width: number, height: number, gridSize: number, placed: StoredPlacement = {}) =>
@@ -124,5 +124,27 @@ describe('drawing it', () => {
   it('draws nothing outside the map, nor a picture of no size that would have to be cut', () => {
     expect(drawn(picture(100, 100), { x: 1400, y: 0, w: 100, h: 100 })).toEqual([]);
     expect(drawn(picture(0, 0), { x: 1300, y: 0, w: 200, h: 100 })).toEqual([]);
+  });
+});
+
+// Every case where the page and the server could differ is in keepInStep.test.ts.
+describe('whether it moves by a square or more', () => {
+  const lying = (width: number, height: number, stored: StoredPlacement = {}) => ({ width, height, placement: placementOf(stored) });
+  const picture = { width: 1400, height: 700 };
+
+  it.each<[string, ReturnType<typeof lying>, ReturnType<typeof lying>, boolean]>([
+    ['nothing changed', lying(20, 10, lined(70)), lying(20, 10, lined(70)), false],
+    ['an offset', lying(20, 10, lined(70)), lying(20, 10, lined(70, 0.01, 69.99)), false],
+    ['a far edge by just under one', lying(20, 10, lined(70)), lying(20, 10, lined(66.67)), false],
+    ['a far edge by just over one', lying(20, 10, lined(70)), lying(20, 10, lined(66.66)), true],
+    ['stretched over a larger map than it needs', lying(40, 30, lined(70)), lying(40, 30), true],
+    ['stretched where it already was', lying(20, 10, lined(70)), lying(20, 10), false],
+  ])('%s', (_what, before, after, moved) => {
+    expect(movedASquare(before, after, picture)).toBe(moved);
+  });
+
+  it('is said to where its size is not known and that decides it', () => {
+    expect(movedASquare(lying(20, 10, lined(70)), lying(20, 10), null)).toBe(true);
+    expect(movedASquare(lying(20, 10, lined(70)), lying(20, 10, lined(70, 26)), null)).toBe(false);
   });
 });

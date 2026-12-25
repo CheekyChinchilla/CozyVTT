@@ -73,6 +73,31 @@ export function pictureArea(
   return { x: start(offsetX), y: start(offsetY), w: drawn(picture.width), h: drawn(picture.height) };
 }
 
+/** A map as its picture lies on it: its size in squares, and the placement. */
+export interface PictureLying extends PictureSize { placement: PicturePlacement }
+
+/** How far from one square a move of one may come out, worked out in fractions. */
+const NEARLY = 1e-6;
+
+/**
+ * Whether a save moves any corner of the picture by a square or more, across
+ * or down. The server then covers the fog of war and forgets explored areas,
+ * by the same rule (movedASquare in its picturePlacement.ts), and Edit Map
+ * says so first. With no `picture`, a new square size is taken to move it
+ * that far, since nobody can say it does not.
+ */
+export function movedASquare(before: PictureLying, after: PictureLying, picture: PictureSize | null): boolean {
+  if (!picture && before.placement?.cellSize !== after.placement?.cellSize) return true;
+  // At one square size any picture gives the same answer: all of it moves alike.
+  const size = picture ?? { width: 1, height: 1 };
+  const edges = ({ width, height, placement }: PictureLying) => {
+    const { x, y, w, h } = pictureArea({ width, height, gridSize: 1 }, placement, size);
+    return [x, y, x + w, y + h];
+  };
+  const to = edges(after);
+  return edges(before).some((from, edge) => Math.abs(to[edge] - from) >= 1 - NEARLY);
+}
+
 /** The part of a picture covering `area` that lies inside `window`, or null where none does. */
 export function partWithin(area: PxRect, window: PxRect): PicturePart | null {
   const left = Math.max(area.x, window.x);

@@ -240,7 +240,7 @@ import ts from 'typescript';
 import { flexibleBasicTemplate } from '../utils/character-templates/flexible-templates';
 import { IMPORT_LIMITS } from '../validators/campaignImport';
 import { DistanceUnitSchema, GridTypeSchema, MAP_LIMITS, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, type PicturePlacement } from '../validators/maps';
-import { pictureMove, pictureStart } from '../utils/picturePlacement';
+import { movedASquare, pictureMove, pictureStart } from '../utils/picturePlacement';
 import { WallSegmentSchema, LightSourceSchema } from '../validators/walls';
 import { CHAT_TYPES, ChatMessageSchema } from '../validators/chat';
 import { DRAWING_AUDIENCES, DRAWING_KINDS, DRAWING_LAYERS } from '../validators/drawingLimits';
@@ -2135,8 +2135,10 @@ describe('what a finished restore says of the session', () => {
 
 describe('where a map\'s picture is drawn', () => {
   interface Area { x: number; y: number; w: number; h: number }
+  interface Lying { width: number; height: number; placement: unknown }
   interface PageModule {
     placementOf(map: Record<string, unknown>): unknown;
+    movedASquare(before: Lying, after: Lying, picture: { width: number; height: number } | null): boolean;
     pictureArea(map: { width: number; height: number; gridSize: number }, placement: unknown, picture: { width: number; height: number }): Area;
   }
 
@@ -2150,9 +2152,9 @@ describe('where a map\'s picture is drawn', () => {
       return { MAP_LIMITS };
     };
     vm.runInNewContext(outputText, { exports: page, require: load });
-    const { placementOf, pictureArea } = page;
-    if (!placementOf || !pictureArea) throw new Error(`${rel} no longer has placementOf and pictureArea; update this test with the file`);
-    return { placementOf, pictureArea };
+    const { placementOf, pictureArea, movedASquare: moved } = page;
+    if (!placementOf || !pictureArea || !moved) throw new Error(`${rel} no longer has placementOf, pictureArea and movedASquare; update this test with the file`);
+    return { placementOf, pictureArea, movedASquare: moved };
   }
   const page = pageModule();
 
@@ -2187,6 +2189,31 @@ describe('where a map\'s picture is drawn', () => {
         expect(Math.abs(area.y + area.h - far[1])).toBeLessThan(1e-6);
       }
     }
+  });
+
+  // The server starts the fog again on this answer, and Edit Map says so
+  // before it saves.
+  it('has moved by a square or more for the page wherever it has for the server', () => {
+    const answers = { yes: 0, no: 0 };
+    const agree = (sides: [number, number], from: PicturePlacement, to: PicturePlacement, picture: { width: number; height: number } | null) => {
+      const [width, height] = sides;
+      const server = movedASquare({ width, height, gridSize: 70, ...from }, { width, height, gridSize: 35, ...to }, picture);
+      const lying = (placement: PicturePlacement) => ({ width, height, placement: page.placementOf({ ...placement }) });
+      expect({ sides, from, to, picture, moved: page.movedASquare(lying(from), lying(to), picture) }).toEqual({ sides, from, to, picture, moved: server });
+      answers[server ? 'yes' : 'no'] += 1;
+    };
+    for (const sides of [[22, 12], [36, 25], [1, 500]] as [number, number][]) {
+      for (const picture of [{ width: 1464, height: 845 }, { width: 3874, height: 2700 }, { width: 5, height: 5 }, null]) {
+        for (const from of placements) for (const to of placements) agree(sides, from, to, picture);
+      }
+    }
+    expect(Math.min(answers.yes, answers.no)).toBeGreaterThan(1000);
+    // One square exactly, as it comes out: a hair less, and even.
+    const of = (imageCellSize: number): PicturePlacement => ({ imageCellSize, imageOffsetX: 0, imageOffsetY: 0 });
+    const before = answers.yes;
+    agree([33, 2], of(18), of(17.46), { width: 582, height: 20 });
+    agree([2, 1], of(1400), of(700), { width: 1400, height: 700 });
+    expect(answers.yes - before).toBe(2);
   });
 
   it('is at the picture\'s own shape for each placement the server takes, and stretched for each it refuses', () => {

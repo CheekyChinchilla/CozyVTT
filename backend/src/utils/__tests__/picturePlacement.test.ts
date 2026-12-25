@@ -7,7 +7,7 @@
  * where there is no cell size. `drawnAt` below writes it out on its own.
  */
 
-import { cellsKept, lightMoved, moves, needsPictureSize, pictureMove, pictureStart, wallMoved, type PictureMove, type PicturedMap } from '../picturePlacement';
+import { cellsKept, lightMoved, movedASquare, moves, needsPictureSize, pictureMove, pictureStart, wallMoved, type PictureMove, type PicturedMap } from '../picturePlacement';
 import type { WallSegment } from '../../types/walls';
 
 const map = (width: number, height: number, gridSize: number, imageCellSize: number | null = null, imageOffsetX = 0, imageOffsetY = 0): PicturedMap =>
@@ -144,6 +144,42 @@ describe('a wall an edit moves', () => {
       }
     }
     expect(shortened).toBeGreaterThan(200);
+  });
+});
+
+describe('whether an edit moves the picture by a square or more', () => {
+  const picture = { width: 1400, height: 700 };
+  const square = (over: Partial<PicturedMap> = {}) => ({ ...map(20, 10, 70, 70), ...over });
+
+  it.each<[string, PicturedMap, PicturedMap, boolean]>([
+    ['the same placement', square(), square(), false],
+    ['another grid size alone, which draws the same squares larger', square(), square({ gridSize: 140 }), false],
+    ['an offset, which always moves it by less', square(), square({ imageOffsetX: 0.01, imageOffsetY: 0.01 }), false],
+    ['its far edge by just under a square', square(), square({ imageCellSize: 66.67 }), false],
+    ['its far edge by just over one', square(), square({ imageCellSize: 66.66 }), true],
+    ['its far edge by one exactly', map(2, 1, 70, 700), map(2, 1, 70, 1400), true],
+    ['its lower edge alone, by one', map(20, 9, 70), map(20, 9, 70, 70), true],
+    ['both its edges, each by less', square({ imageCellSize: 100 }), square({ imageCellSize: 104, imageOffsetX: 1 }), false],
+    ['from stretched, to where it already was', map(20, 10, 70), square(), false],
+    ['from stretched, a square in', map(21, 10, 70), square({ width: 21 }), true],
+    ['back to stretched', square({ width: 21 }), map(21, 10, 70), true],
+    ['stretched over another number of squares', map(20, 10, 70), map(21, 10, 70), true],
+  ])('%s', (_what, before, after, moved) => {
+    expect(movedASquare(before, after, picture)).toBe(moved);
+    expect(movedASquare(after, before, picture)).toBe(moved);
+  });
+
+  // 582 / 17.46 is one more than 582 / 18, and comes out a hair less.
+  it('counts a move of one square that the arithmetic puts just under it', () => {
+    expect(582 / 17.46 - 582 / 18).toBeLessThan(1);
+    expect(movedASquare(map(33, 2, 70, 18), map(33, 2, 70, 17.46), { width: 582, height: 20 })).toBe(true);
+  });
+
+  it('says it does where nobody knows how large the picture is and that decides it', () => {
+    expect(movedASquare(square(), square({ imageCellSize: 70.01 }), null)).toBe(true);
+    expect(movedASquare(square(), map(20, 10, 70), null)).toBe(true);
+    expect(movedASquare(square(), square({ imageOffsetX: 69.99 }), null)).toBe(false);
+    expect(movedASquare(map(20, 10, 70), map(20, 10, 70), null)).toBe(false);
   });
 });
 

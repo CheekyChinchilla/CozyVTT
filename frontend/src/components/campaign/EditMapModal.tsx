@@ -17,7 +17,7 @@ import { Button, Modal } from '@/components/ui';
 import { extractAssetId } from '@/utils/assetUrl';
 import { hasGridLines } from './map/coords';
 import { isDrawnPicture, usePictureIsDrawn } from './map/paint/mapPicture';
-import { placementFields, placementOf, type PicturePlacement } from './map/picturePlacement';
+import { movedASquare, placementFields, placementOf, type PicturePlacement } from './map/picturePlacement';
 import MapPreviewPanel from './MapPreviewPanel';
 import MapLineUpField from './MapLineUpField';
 import { useGridDetection } from './useGridDetection';
@@ -236,7 +236,11 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
   // What the save does to the map. The same picture lying otherwise takes
   // everything on the map with it, and that is asked about first.
   const wasLinedUp = saved.imageCellSize !== null;
-  const moves = { gridType, scale, from: { width: saved.width, height: saved.height }, to: size };
+  const from = { width: saved.width, height: saved.height };
+  const bySquare = movedASquare(
+    { ...from, placement: savedLie.placement }, { ...size, placement: lineUp.placement }, picture.state === 'ready' ? picture : null,
+  );
+  const moves = { gridType, scale, from, to: size, bySquare };
   const movesContent = moved && !newPicture;
   const notices = !mapAssetId || !laidOut ? []
     : movesContent ? pictureMovesNotice(moves)
