@@ -130,6 +130,7 @@ import { CHARACTER_TOKEN_SIZE, characterTokenRequest, readCharacterTokenDrag } f
 import { controlsToken } from '@/utils/tokenOwnership';
 import { ROTATION_STEP, turned } from '@/utils/tokenRotation';
 import { createTokenChanges } from './map/tokenChanges';
+import { createDrawFailures } from './map/drawFailures';
 import { publishViewCentre, forgetViewCentre } from './map/viewCentre';
 import { tokenMenuHasItems, tokenMenuItems, type TokenMenuActions, type TokenMenuView } from './map/tokenMenuItems';
 import { doorMenuItems } from './map/doorMenuItems';
@@ -649,6 +650,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // allocated on first use, and which they were in the overlay's last frame.
   const tokensOverFogOffscreenRef = useRef<HTMLCanvasElement | null>(null);
   const tokensOverFogRef = useRef<ReadonlySet<string>>(NONE_OVER_FOG);
+  const [drawFailures] = useState(createDrawFailures);
 
   // Raw map-pixel position from last mousemove — ghost line uses this when snap is off.
   // hoverCoords holds whole squares, so it can't be used for free-draw.
@@ -2305,10 +2307,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               dpr,
             }, viewport);
           }
-        } catch {
-          // The token layer is drawn from the same state, so it has failed on
-          // the same token and the render loop has logged it. The fog is whole;
-          // the drawings and the pings are still to come.
+          drawFailures.drawn('tokens over the fog');
+        } catch (error) {
+          // The fog is whole, and covers what it covered of them before; the
+          // drawings and the pings are still to come.
+          drawFailures.failed('tokens over the fog', error);
         }
       }
 
@@ -2348,7 +2351,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         drawPings(ctx, { pings, now: Date.now(), reducedMotion: prefersReducedMotion }, viewport);
       }
     });
-  }, [currentMap, mapShown, mapControls.zoom, mapControls.panOffset, dpr, campaign?.gameSystem, tokens, lightSources, selectedLightId, lightMode, wallSegments, wallColor, hoveredWallId, selectedWallIds, hoveredDoorId, wallMode, selectedEndpoint, wallInProgress, wallType, brushSize, splitHoverPoint, polygonPoints, showRuler, rulerColor, effectiveRulerOrigin, rulerEnd, rulerStartByTouch, showAoE, aoeConfig, aoeAnchor, aoeSnap, hoverCoords, fogMode, isGM, fogState, viewerRevealed, viewerOwn, previewing, ruleFor, ownTokenCells, tokenDrawState, explorationEnabled, exploringAs, exploredCells, exploredRaster, socket, fogDragCurrent, wallMarquee, pings, prefersReducedMotion, POLYGON_CLOSE_RADIUS, WALL_ERASE_RADIUS, addExplored, aoeAimRef, aoeAltHeldRef, findWallAtPoint, fogDragAnchorRef, revealOpacityRef, snapPoint, wallBrushPointsRef, wallDragEndpointRef, wallErasedIdsRef, mapDrawings.previews, mapDrawings.drawings, drawingCache, canvasSize.width, canvasSize.height, drawTool, paintStrokes]);
+  }, [currentMap, mapShown, mapControls.zoom, mapControls.panOffset, dpr, campaign?.gameSystem, tokens, lightSources, selectedLightId, lightMode, wallSegments, wallColor, hoveredWallId, selectedWallIds, hoveredDoorId, wallMode, selectedEndpoint, wallInProgress, wallType, brushSize, splitHoverPoint, polygonPoints, showRuler, rulerColor, effectiveRulerOrigin, rulerEnd, rulerStartByTouch, showAoE, aoeConfig, aoeAnchor, aoeSnap, hoverCoords, fogMode, isGM, fogState, viewerRevealed, viewerOwn, previewing, ruleFor, ownTokenCells, tokenDrawState, explorationEnabled, exploringAs, exploredCells, exploredRaster, socket, fogDragCurrent, wallMarquee, pings, prefersReducedMotion, POLYGON_CLOSE_RADIUS, WALL_ERASE_RADIUS, addExplored, aoeAimRef, aoeAltHeldRef, findWallAtPoint, fogDragAnchorRef, revealOpacityRef, snapPoint, wallBrushPointsRef, wallDragEndpointRef, wallErasedIdsRef, mapDrawings.previews, mapDrawings.drawings, drawingCache, canvasSize.width, canvasSize.height, drawTool, paintStrokes, drawFailures]);
 
   // ── Layer draw dispatch + dirty-flag scheduling ──────────
   // A single rAF coalesces every repaint request; only the dirty layers

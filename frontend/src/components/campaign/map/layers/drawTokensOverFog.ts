@@ -43,7 +43,7 @@ const ONE_CELL = { width: 1, height: 1 };
 /** How far a token's rings, bar and badges reach past its edge, in screen pixels. */
 const DECORATION_REACH_PX = 56;
 
-/** Draws them, and gives their ids. */
+/** Draws them, and gives their ids. Throws, with the overlay as it was, when the browser gives no canvas to draw them on. */
 export function drawTokensOverFog(
   ctx: CanvasRenderingContext2D,
   state: TokensOverFogState,
@@ -81,7 +81,8 @@ export function drawTokensOverFog(
   if (shown.length === 0) return ids;
 
   const scratch = ensureCanvas(state.scratch, ctx.canvas.width, ctx.canvas.height);
-  const scratchCtx = scratch.getContext('2d')!;
+  const scratchCtx = scratch.getContext('2d');
+  if (!scratchCtx) throw new Error('no canvas to draw the tokens over the fog on');
   clearLayer(scratchCtx);
   drawSaved(scratchCtx, () => {
     applyViewport(scratchCtx, viewport, state.dpr);

@@ -5,7 +5,7 @@
  * shown, and one carried or on its way through the fog, stays under it.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { recordDrawing, type Call } from '@/test/recordingCanvas';
@@ -167,5 +167,17 @@ describe('a token drawn over the fog', () => {
     for (const calls of [drawn.overlay, drawn.scratch]) {
       expect(args(calls, 'restore').length).toBe(args(calls, 'save').length);
     }
+  });
+
+  // A browser out of canvas memory gives a canvas no context. The page says
+  // so and keeps its fog (MapCanvasLayerFault.test.tsx).
+  it('touches nothing on the overlay when there is no canvas to draw it on', () => {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d')!;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    expect(() => drawTokensOverFog(ctx, {
+      tokens: tokensState(half), exemptCells: new Set(), revealOpacity: new Map(), coverage: null, scratch: { current: null }, dpr: 1,
+    }, viewport)).toThrow('no canvas');
+    expect(drawing.take(canvas)).toEqual([]);
   });
 });
