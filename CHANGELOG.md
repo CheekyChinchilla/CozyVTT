@@ -43,7 +43,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A map can have no grid.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Set **Grid** to **None** in **Create Map** or **Edit Map**, and tokens go exactly where they are put, by mouse, finger or arrow key. Every map you have keeps its squares. See [Maps with no grid](docs/GM_GUIDE.md#maps-with-no-grid).
 
-- **A map can be in feet, metres, miles or kilometres.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Choose its **Distance Unit** in **Create Map** or **Edit Map**, and its **Grid Scale** from that unit's own, such as 1.5 m a square. **Custom** takes a decimal scale, from 0.1 to 1,000. The ruler, carried tokens and spell areas read in the map's unit. Every map you have stays in feet, at the scale it has. See [A map's unit and scale](docs/GM_GUIDE.md#a-maps-unit-and-scale).
+- **A map can be in feet, metres, miles or kilometres.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Choose its **Distance Unit** and **Grid Scale** in **Create Map** or **Edit Map**; **Custom** takes a decimal scale from 0.1 to 1,000. The ruler, carried tokens and spell areas read in that unit, and every map you have stays in feet. See [A map's unit and scale](docs/GM_GUIDE.md#a-maps-unit-and-scale).
 
 - **On a map with no grid, distances are a straight line, and spell areas go exactly where you click.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) The **Ruler** and the distance shown while you carry a token read "17 ft", with no count of squares. A player's ruler starts at the middle of their token. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
 
@@ -89,7 +89,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token put down stays where it was put on everyone's screen.** After a quick move, other people at the table could go on seeing it where it had been carried, until it next moved.
 
-- **A map with a damaged entry among its tokens, walls or lights opens, and all three can be used.** Players could not open such a map, and nobody could add to, change or delete from the list the entry was in. CozyVTT now passes over the entry, which stays stored until an edit replaces all the map's walls or lights at once.
+- **A map with a damaged entry among its tokens, walls or lights opens, and all three can be used.** Players could not open such a map, and nobody could change the list the entry was in. CozyVTT now passes over it, and it stays stored until an edit replaces all the map's walls or lights at once.
 
 - **A token whose stored position is damaged no longer sees from the wrong spot.** On a lit map its player could be shown what can be seen from a corner. Until the GM puts it down, only the GM is sent it, its details say **No place on the map**, and it cannot be duplicated.
 
