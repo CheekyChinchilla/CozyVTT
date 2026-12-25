@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import AssetUploadModal from '../AssetUploadModal';
 import { DRAWN_MAP_TAG } from '@/constants/assetLimits';
 import { AssetType } from '@/types';
@@ -334,3 +334,28 @@ describe('upload progress', () => {
   });
 });
 
+
+// The labels were only text: a screen reader read the boxes by the examples
+// in them, the list by no name, and nothing said what the buttons choose.
+describe('the labels of the upload dialog', () => {
+  beforeEach(() => { campaigns = [campaign('home', 'GM')]; });
+
+  it('name its boxes, its list, and each set of choices', async () => {
+    render(<AssetUploadModal isOpen onClose={() => undefined} onSuccess={() => undefined} />);
+    fireEvent.click(await screen.findByText('Campaign'));
+
+    expect(screen.getByRole('textbox', { name: 'Name' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Description (Optional)' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Tags (Optional)' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Select Campaign' })).toHaveValue('home');
+    expect(within(screen.getByRole('group', { name: 'Asset Type' })).getAllByRole('button')).toHaveLength(4);
+    expect(within(screen.getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'Personal' })).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: /^File/ })).getByText('Drag and drop your file here')).toBeInTheDocument();
+  });
+
+  it('name the choices of where to save a picture for a map', () => {
+    render(<AssetUploadModal isOpen onClose={() => undefined} onSuccess={() => undefined} defaultType={AssetType.MAP} campaignOption="home" />);
+
+    expect(within(screen.getByRole('group', { name: 'Save to' })).getAllByRole('button')).toHaveLength(2);
+  });
+});

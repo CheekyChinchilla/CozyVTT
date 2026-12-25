@@ -7,7 +7,7 @@
  * Shows session summary (duration, session number).
  */
 
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { Square, Save, Clock, Hash } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 import { formatDuration } from '@/utils/format';
@@ -44,6 +44,7 @@ export default function EndSessionModal({
 }: EndSessionModalProps) {
   const [saveState, setSaveState] = useState(true);
   const [notes, setNotes] = useState('');
+  const notesId = useId();
 
   const duration = formatDuration(timeSince(session.startedAt), 'words');
 
@@ -104,12 +105,12 @@ export default function EndSessionModal({
 
           {/* Session Notes */}
           <div>
-            {/* TODO(ui): this label names no box; tie it to the textarea with an id. */}
-            <label className="block text-xs font-medium text-stone-gray mb-1.5">
+            <label htmlFor={notesId} className="block text-xs font-medium text-stone-gray mb-1.5">
               Session Notes
               <span className="ml-1 font-normal text-warm-gray">(optional)</span>
             </label>
             <textarea
+              id={notesId}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               disabled={isSubmitting}

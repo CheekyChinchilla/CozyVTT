@@ -174,3 +174,14 @@ describe('the asset details panel as a dialog', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('the campaign list under Move to', () => {
+  it('is named by the label over it', async () => {
+    const art = { ...asset, type: AssetType.TOKEN, canChange: true } as unknown as Asset;
+    myCampaigns.list = [{ id: 'c1', name: 'Friday', userRole: 'GM' }];
+    render(<AssetDetailPanel asset={art} onClose={vi.fn()} onDelete={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Campaign' }));
+    expect(screen.getByRole('combobox', { name: 'Select campaign' })).toHaveValue('');
+  });
+});

@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Asset, Campaign } from '@/types';
 import { AssetScope, AssetType } from '@/types';
@@ -155,5 +155,42 @@ describe('ConfigureVibeModal', () => {
     render(<ConfigureVibeModal onClose={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Save Periods' }));
     await waitFor(() => expect(updateVibeSettings).toHaveBeenCalledWith({ enabled: true, periods: [{ ...day, name: 'Noon' }] }, null));
+  });
+});
+
+// The labels were only text, so a screen reader read the boxes and sliders of
+// a period with no name, and a click on a label did nothing.
+describe('the labels of a vibe period', () => {
+  const night = { name: 'Night', hue: '#1A1A2E', filter: 'none', audio: null };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listAssets.mockResolvedValue({ assets: [OWN] });
+    mockState.campaign = { id: 'c1', vibeSettings: { enabled: true, periods: [day, night] } };
+  });
+
+  it('name the boxes and sliders of each period', async () => {
+    render(<ConfigureVibeModal onClose={vi.fn()} />);
+    await waitFor(() => expect(listAssets).toHaveBeenCalled());
+
+    const names = screen.getAllByRole('textbox', { name: 'Period Name' });
+    expect(names.map((box) => (box as HTMLInputElement).value)).toEqual(['Day', 'Night']);
+    const hues = screen.getAllByRole('group', { name: 'Hue Color' });
+    expect(hues).toHaveLength(2);
+    expect(within(hues[1]).getByLabelText('Color picker')).toHaveValue('#1a1a2e');
+    expect(within(hues[1]).getByRole('textbox', { name: 'Hex code' })).toHaveValue('#1A1A2E');
+    for (const name of ['Brightness', 'Saturation', 'Contrast', 'Hue Shift']) {
+      expect(screen.getAllByRole('slider', { name })).toHaveLength(2);
+    }
+  });
+
+  it('takes a click on the Audio Track label to that period\'s list', async () => {
+    render(<ConfigureVibeModal onClose={vi.fn()} />);
+    const list = screen.getByRole('combobox', { name: 'Audio track for Night' });
+    await waitFor(() => expect(list).toBeEnabled());
+
+    await userEvent.click(screen.getAllByText('Audio Track (optional)')[1]);
+
+    expect(list).toHaveFocus();
   });
 });

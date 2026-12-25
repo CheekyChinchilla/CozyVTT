@@ -8,7 +8,7 @@
 //   Step 3: Save backup codes (shown once)
 // ============================================
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import ServerUnreachablePanel from '@/components/ServerUnreachablePanel';
@@ -39,6 +39,7 @@ export default function MFASetupPage() {
   const [starting, setStarting] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [token, setToken] = useState('');
+  const codeBoxId = useId();
   const [verifying, setVerifying] = useState(false);
   const [tokenError, setTokenError] = useState('');
   const [secretCopy, setSecretCopy] = useState<CopyState>('idle');
@@ -266,11 +267,11 @@ export default function MFASetupPage() {
             {/* Verification Form */}
             <form onSubmit={handleVerify} className="space-y-4">
               <div>
-                {/* TODO(accounts): this label names no box; tie it to the input with an id. */}
-                <label className="block text-sm font-medium text-stone-gray mb-1.5">
+                <label htmlFor={codeBoxId} className="block text-sm font-medium text-stone-gray mb-1.5">
                   Verification Code
                 </label>
                 <input
+                  id={codeBoxId}
                   type="text"
                   inputMode="numeric"
                   pattern="[0-9]*"

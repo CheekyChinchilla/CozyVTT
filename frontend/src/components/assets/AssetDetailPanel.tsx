@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
 import { campaignsToPlaceAssetIn } from '@/utils/campaignRoles';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import {
@@ -44,6 +44,7 @@ interface AssetDetailPanelProps {
 export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }: AssetDetailPanelProps) {
   const { user } = useAuth();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const campaignListId = useId();
 
   // Local asset state so scope changes reflect immediately
   const [currentAsset, setCurrentAsset] = useState<Asset>(asset);
@@ -343,11 +344,11 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
                 {/* Campaign picker */}
                 {moveScope === AssetScope.CAMPAIGN && (
                   <div>
-                    {/* TODO(ui): this label names no list; tie it to the select with an id. */}
-                    <label className="block text-sm text-stone-gray/70 mb-1">
+                    <label htmlFor={campaignListId} className="block text-sm text-stone-gray/70 mb-1">
                       Select campaign
                     </label>
                     <select
+                      id={campaignListId}
                       value={moveCampaignId}
                       onChange={(e) => setMoveCampaignId(e.target.value)}
                       className="w-full px-3 py-2 bg-paper-white border border-moss-green/30 rounded-lg text-stone-gray text-sm focus:outline-hidden focus:border-moss-green"

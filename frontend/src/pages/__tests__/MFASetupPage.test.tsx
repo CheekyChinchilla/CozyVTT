@@ -124,3 +124,15 @@ describe('MFASetupPage', () => {
     expect(screen.queryByAltText('MFA QR Code')).not.toBeInTheDocument();
   });
 });
+
+describe('the code box of MFA setup', () => {
+  it('is named by the label over it', async () => {
+    const setupMFA = vi.fn().mockResolvedValue({ message: 'ok', qrCodeUrl: 'data:image/png;base64,AA', secret: 'SECRETKEY' });
+    mockUseAuth.mockReturnValue(authState({ setupMFA }));
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'MyPassword123!' } });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
+    expect(await screen.findByRole('textbox', { name: 'Verification Code' })).toHaveValue('');
+  });
+});

@@ -345,6 +345,9 @@ export default function ProfilePage() {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // The labels below name their boxes by ids made from this.
+  const fieldId = useId();
+
   // ── Profile info edit ──
   const [editingProfile, setEditingProfile] = useState(false);
   const [displayName, setDisplayName] = useState('');
@@ -835,13 +838,13 @@ export default function ProfilePage() {
 
               {/* Bio */}
               <div>
-                {/* TODO(accounts): Bio, and the three boxes of Change Password below, are not named by their labels; tie each with an id. */}
-                <label className="block text-xs font-medium text-stone-gray mb-1">
+                <label htmlFor={`${fieldId}-bio`} className="block text-xs font-medium text-stone-gray mb-1">
                   Bio <span className="font-normal text-warm-gray">(optional)</span>
                 </label>
                 {editingProfile ? (
                   <>
                     <textarea
+                      id={`${fieldId}-bio`}
                       value={bio}
                       onChange={(e) => setBio(e.target.value)}
                       maxLength={500}
@@ -905,9 +908,10 @@ export default function ProfilePage() {
               )}
 
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
+                <label htmlFor={`${fieldId}-current-password`} className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
                 <div className="relative">
                   <input
+                    id={`${fieldId}-current-password`}
                     type={showPwCurrent ? 'text' : 'password'}
                     value={pwCurrent}
                     onChange={(e) => setPwCurrent(e.target.value)}
@@ -927,9 +931,10 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">New Password</label>
+                <label htmlFor={`${fieldId}-new-password`} className="block text-xs font-medium text-stone-gray mb-1">New Password</label>
                 <div className="relative">
                   <input
+                    id={`${fieldId}-new-password`}
                     type={showPwNew ? 'text' : 'password'}
                     value={pwNew}
                     onChange={(e) => setPwNew(e.target.value)}
@@ -949,8 +954,9 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Confirm New Password</label>
+                <label htmlFor={`${fieldId}-confirm-password`} className="block text-xs font-medium text-stone-gray mb-1">Confirm New Password</label>
                 <input
+                  id={`${fieldId}-confirm-password`}
                   type="password"
                   value={pwConfirm}
                   onChange={(e) => setPwConfirm(e.target.value)}
@@ -1094,10 +1100,11 @@ export default function ProfilePage() {
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-danger-ink mb-1">
+                  <label htmlFor={`${fieldId}-delete-word`} className="block text-xs font-medium text-danger-ink mb-1">
                     Type <strong>DELETE</strong> to confirm
                   </label>
                   <input
+                    id={`${fieldId}-delete-word`}
                     type="text"
                     aria-label="Type DELETE to confirm"
                     value={deleteConfirmText}
@@ -1109,8 +1116,9 @@ export default function ProfilePage() {
                 </div>
 
                 <div>
-                  <CurrentPasswordLabel className="block text-xs font-medium text-danger-ink mb-1">Your Password</CurrentPasswordLabel>
+                  <CurrentPasswordLabel htmlFor={`${fieldId}-delete-password`} className="block text-xs font-medium text-danger-ink mb-1">Your Password</CurrentPasswordLabel>
                   <CurrentPasswordInput
+                    id={`${fieldId}-delete-password`}
                     value={deletePassword}
                     onValue={setDeletePassword}
                     className="input-cozy w-full border-danger/30 focus:ring-danger"
