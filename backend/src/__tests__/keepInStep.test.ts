@@ -194,7 +194,8 @@
  * document's Map schema describe what the first two lists send, and the API
  * document's map list and campaign fetch what the first list selects.
  * The grid types and units of distance those name are the lists in
- * utils/rules/mapGrid.ts, and so are the ones a refusal names.
+ * utils/rules/mapGrid.ts, and so are the ones a refusal names. The
+ * limits the document gives distancePerCell are those in MAP_LIMITS.
  *
  * The Universal VTT import's longest wait. An import waits for its turn and
  * then runs, each up to a limit (services/uvttImportQueue.ts), so the GM is
@@ -231,7 +232,7 @@ import { sheetTypeMismatches } from './helpers/sheetTypeParity';
 import ts from 'typescript';
 import { flexibleBasicTemplate } from '../utils/character-templates/flexible-templates';
 import { IMPORT_LIMITS } from '../validators/campaignImport';
-import { DistanceUnitSchema, GridTypeSchema } from '../validators/maps';
+import { DistanceUnitSchema, GridTypeSchema, MAP_LIMITS } from '../validators/maps';
 import { WallSegmentSchema, LightSourceSchema } from '../validators/walls';
 import { CHAT_TYPES, ChatMessageSchema } from '../validators/chat';
 import { DRAWING_AUDIENCES, DRAWING_KINDS, DRAWING_LAYERS } from '../validators/drawingLimits';
@@ -1809,6 +1810,17 @@ describe('the columns of a map and who is sent them', () => {
 
     const refusal = schema.safeParse('').error?.issues[0].message ?? '';
     expect(refusal.replace(/^.* must be /, '').split(/, | or /)).toEqual([...values]);
+  });
+
+  // The limits of the decimal scale are validators/mapLimits.ts's. The API
+  // document writes them for the map and both request bodies.
+  it('hold distancePerCell to the same limits in the code and the API document', () => {
+    const documented = [...read('backend/docs/API_DOCUMENTATION.yaml').matchAll(/\n( +)distancePerCell:\n((?:\1 +.*\n)+)/g)].map(([, , schema]) => ({
+      minimum: Number(/^ +minimum: (.+)$/m.exec(schema)?.[1]),
+      maximum: Number(/^ +maximum: (.+)$/m.exec(schema)?.[1]),
+    }));
+    const limits = { minimum: MAP_LIMITS.minDistancePerCell, maximum: MAP_LIMITS.maxDistancePerCell };
+    expect(documented).toEqual([limits, limits, limits]);
   });
 });
 
