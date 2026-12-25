@@ -4,7 +4,7 @@ import type { Map as MapRow, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { computeVisibility, isPointVisible, type VisibilityPolygon } from './raycasting';
 import { isSeen, type Viewer, type Lit, type InsideFn } from './visibilityRule';
-import { tokenCentre } from './tokenCentre';
+import { ownReach, tokenCentre } from './tokenCentre';
 import type { WallSegment, LightSource } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { readTokens } from './prisma-json';
@@ -511,8 +511,6 @@ export function playerSightOnLitMap(
     // Token grid coords use Y=0 at bottom (VTT standard); wall pixel coords use
     // Y=0 at top. tokenCentre puts both in the same pixel space, at the point
     // the client draws sight from.
-    const w = t.size?.width ?? 1;
-    const h = t.size?.height ?? 1;
     const { x: cx, y: cy } = tokenCentre(t, gridSize, mapHeight);
     return {
       cx,
@@ -521,7 +519,7 @@ export function playerSightOnLitMap(
       // 0 means none: a token with no sight radius makes nothing out in the
       // dark and relies on light (or global illumination).
       darkvisionPx: (t.sightRadius ?? 0) * gridSize,
-      selfPx: (Math.max(w, h) / 2) * gridSize,
+      selfPx: ownReach(t.size) * gridSize,
     };
   });
 

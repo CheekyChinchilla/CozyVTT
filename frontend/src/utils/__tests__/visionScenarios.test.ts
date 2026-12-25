@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest';
 import fixture from '../__fixtures__/vision-scenarios.json';
 import { computeVisibility, isPointVisible } from '../raycasting';
 import { tierAt, isSeen, type Viewer, type Lit, type InsideFn } from '../visibilityRule';
-import { tokenCentre } from '../tokenCentre';
+import { ownReach, tokenCentre } from '../tokenCentre';
 import type { WallSegment } from '@/types/walls';
 
 const { width, height, gridSize } = fixture.map;
@@ -21,12 +21,9 @@ const inside: InsideFn = (p, poly) => poly.points.length >= 3 && isPointVisible(
 type ScenarioToken = (typeof fixture.scenarios)[number]['tokens'][number] & { controlledBy?: string; sightRadius?: number; size?: { width: number; height: number } };
 
 // Token grid coordinates count y from the bottom row; pixels count from the top.
-// The centre is the server's, from the file both packages share.
-const centre = (t: ScenarioToken) => {
-  const w = t.size?.width ?? 1;
-  const h = t.size?.height ?? 1;
-  return { ...tokenCentre({ position: { x: t.x, y: t.y }, size: { width: w, height: h } }, gridSize, height), w, h };
-};
+// The centre and the token's own reach are the server's, from the file both
+// packages share.
+const centre = (t: ScenarioToken) => tokenCentre({ position: { x: t.x, y: t.y }, size: t.size }, gridSize, height);
 
 describe('vision scenarios (client: tiers and what is seen)', () => {
   it.each(fixture.scenarios.map((s) => [s.name, s] as const))('%s', (_name, s) => {
@@ -38,7 +35,7 @@ describe('vision scenarios (client: tiers and what is seen)', () => {
         cx: c.x, cy: c.y,
         sight: computeVisibility({ x: c.x, y: c.y }, walls, mapW, mapH, 0),
         darkvisionPx: (t.sightRadius ?? 0) * gridSize,
-        selfPx: (Math.max(c.w, c.h) / 2) * gridSize,
+        selfPx: ownReach(t.size) * gridSize,
       };
     });
     const lits: Lit[] = s.lights.map((l) => ({

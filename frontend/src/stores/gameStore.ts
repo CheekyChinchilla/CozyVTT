@@ -38,6 +38,7 @@ import { useStoreWithEqualityFn } from 'zustand/traditional';
 import type { CombatState, Position, Token } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
 import type { Drawing } from '@/types/drawings';
+import { sizeInCells } from '@/utils/tokenCentre';
 import { drawingOrder } from '@/components/campaign/map/drawingGeometry';
 import { isSessionTab, type SessionTab } from '@/components/campaign/sessionTabs';
 import { optionalStorage } from '@/utils/optionalStorage';
@@ -244,6 +245,16 @@ interface GameState {
 }
 
 /**
+ * A token as this store keeps it. Its size is stored JSON, so one that cannot
+ * be read is made one cell here (sizeInCells), and everything on the page that
+ * draws, picks or places the token finds a size it can use.
+ */
+function withReadableSize(token: Token): Token {
+  const size = sizeInCells(token.size);
+  return token.size?.width === size.width && token.size.height === size.height ? token : { ...token, size };
+}
+
+/**
  * The most token events kept while a map's tokens are fetched. A fetch ends
  * within the request's timeout, and drag frames are not kept, so a table
  * makes far fewer than this in that time.
@@ -274,7 +285,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const expected = mapId !== null && get().loadingTokensOf === mapId;
     const held = expected ? get().heldTokenEvents : [];
     set((s) => ({
-      tokens: Object.fromEntries(list.map((t) => [t.id, t])),
+      tokens: Object.fromEntries(list.map((t) => [t.id, withReadableSize(t)])),
       tokensMapId: mapId,
       tokenOrder: list.map((t) => t.id),
       heldAt: {},
@@ -315,7 +326,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   addToken: (token, mapId) =>
     set((s) => (mapId !== undefined && mapId !== s.tokensMapId ? s : {
-      tokens: { ...s.tokens, [token.id]: token },
+      tokens: { ...s.tokens, [token.id]: withReadableSize(token) },
       tokenOrder: s.tokenOrder.includes(token.id) ? s.tokenOrder : [...s.tokenOrder, token.id],
     })),
 
@@ -346,12 +357,12 @@ export const useGameStore = create<GameState>((set, get) => ({
   patchToken: (tokenId, patch, mapId) => {
     const token = get().tokens[tokenId];
     if (!token || (mapId !== undefined && mapId !== get().tokensMapId)) return;
-    set({ tokens: { ...get().tokens, [tokenId]: { ...token, ...patch } } });
+    set({ tokens: { ...get().tokens, [tokenId]: withReadableSize({ ...token, ...patch }) } });
   },
 
   replaceToken: (token, mapId) => {
     if (!get().tokens[token.id] || (mapId !== undefined && mapId !== get().tokensMapId)) return;
-    set({ tokens: { ...get().tokens, [token.id]: token } });
+    set({ tokens: { ...get().tokens, [token.id]: withReadableSize(token) } });
   },
 
   setCombatState: (combat) => set({ combat }),

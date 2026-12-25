@@ -17005,6 +17005,10 @@ components:
               type: number
         size:
           type: object
+          description: >-
+            As stored. A side that is not a number above 0, which only an older
+            map can hold, counts as one cell wherever the token is seen from,
+            seen or placed.
           required:
             - width
             - height

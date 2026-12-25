@@ -12,7 +12,7 @@
 import type { Token } from '@/types';
 import type { LightSource } from '@/types/walls';
 import { gridSquaresToPx } from '../coords';
-import { tokenCentre } from '@/utils/tokenCentre';
+import { ownReach, tokenCentre } from '@/utils/tokenCentre';
 import type { LightToolMode } from '@/components/campaign/GmLightControls';
 import { mapSizePx, type Viewport } from './types';
 import type { VisionSource } from '../vision';
@@ -479,7 +479,7 @@ function drawComposite(
     // even with no darkvision and no light, so it can see and drag itself.
     for (const token of state.myTokens) {
       const { x: cx, y: cy } = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
-      const selfPx = gridSquaresToPx(Math.max(token.size.width, token.size.height) / 2, viewport.gridSize);
+      const selfPx = gridSquaresToPx(ownReach(token.size), viewport.gridSize);
       covCtx.beginPath();
       covCtx.arc(cx, cy, selfPx, 0, Math.PI * 2);
       covCtx.fill();

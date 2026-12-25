@@ -17,6 +17,7 @@ import { prisma } from '../config/database';
 import type { Token } from '../websocket/shared';
 import { changeTokens } from './prisma-json';
 import { roundPosition } from './rules/mapGrid';
+import { sizeInCells, type StoredSize } from './tokenCentre';
 import { createTurnQueue } from './turnQueue';
 
 /**
@@ -79,19 +80,16 @@ export async function withMapsLocked<T>(
 
 interface Point { x: number; y: number }
 interface Footprint { width: number; height: number }
-/** A token's size as its map's list holds it, which nothing has checked since it was written. */
-type StoredSize = { width?: unknown; height?: unknown } | null | undefined;
 
 /**
- * The cells a token covers along each side, by the size stored for it: a
- * part of a cell counts as the whole of it, and a side that is no size at
- * all, or none stored, as one cell. Everything that asks what a token covers
- * to place it asks this, so no stored size can give a position that is no
- * number, or leave part of a token off the map.
+ * The cells a token covers along each side, by the size stored for it
+ * (sizeInCells), a part of a cell counted as the whole of it. Everything that
+ * asks what a token covers to place it asks this, so no stored size can give
+ * a position that is no number, or leave part of a token off the map.
  */
 export function footprintOf(size: StoredSize): Footprint {
-  const cells = (side: unknown): number => (typeof side === 'number' && Number.isFinite(side) && side > 0 ? Math.ceil(side) : 1);
-  return { width: cells(size?.width), height: cells(size?.height) };
+  const { width, height } = sizeInCells(size);
+  return { width: Math.ceil(width), height: Math.ceil(height) };
 }
 
 /** What decides the positions a map takes: how it is laid out, as its row says, and its size in cells. */
@@ -158,8 +156,9 @@ export function tokenOnMap<T extends { position?: Partial<Point> | null; size?: 
 
 /**
  * A map's stored token list, to be written back, with every token where `map`
- * takes it (tokenOnMap), and those of them that moved. A token whose position cannot be read stays as it
- * is stored: an edit of the map is no reason to put it somewhere it never was.
+ * takes it (tokenOnMap), and those of them that moved. A token whose position
+ * cannot be read stays as it is stored: an edit of the map is no reason to
+ * put it somewhere it never was.
  */
 export function tokensOnMap(stored: unknown, map: PositionedMap): { tokens: unknown[]; moved: Token[] } {
   const moved: Token[] = [];

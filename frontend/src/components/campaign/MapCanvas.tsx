@@ -104,7 +104,7 @@ import { gridExtentPx, gridSquaresToPx, keptOnMap, mapCells, mapGrid, tokenFogCe
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
-import { tokenCentre } from '@/utils/tokenCentre';
+import { ownReach, tokenCentre } from '@/utils/tokenCentre';
 import { createOwnEdits } from './map/ownEdits';
 import mapService from '@/services/map.service';
 import { isHexColor, isSafeVibeFilter, parseSpiritStyle } from '@/utils/styleAllowlists';
@@ -1810,7 +1810,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       cy: vision.tokenSight[i].cy,
       sight: vision.tokenSight[i].poly,
       darkvisionPx: gridSquaresToPx(t.sightRadius ?? 0, viewport.gridSize),
-      selfPx: gridSquaresToPx(Math.max(t.size.width, t.size.height) / 2, viewport.gridSize),
+      selfPx: gridSquaresToPx(ownReach(t.size), viewport.gridSize),
     }));
     const lits: Lit[] = enabledLights.map((l, i) => ({
       cx: l.x,

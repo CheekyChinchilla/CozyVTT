@@ -57,6 +57,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A map with a damaged entry among its tokens opens, and its tokens can be used.** Players could not open such a map, and nobody could add, move or delete a token on it. CozyVTT passes over the entry and leaves it stored.
 
+- **A token whose stored size is damaged counts as one square everywhere.** The map's tokens could fail to draw, or a player's token could see from the wrong spot.
+
 ### Security
 
 - **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.
