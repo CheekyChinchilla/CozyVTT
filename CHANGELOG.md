@@ -61,7 +61,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A map with a damaged entry among its tokens, walls or lights opens, and all three can be used.** Players could not open such a map, and nobody could add to, change or delete from the list the entry was in. CozyVTT now passes over the entry, which stays stored until an edit replaces all the map's walls or lights at once.
 
-- **A token whose stored position is damaged no longer sees from the wrong spot.** On a lit map its player could be shown what can be seen from a corner. Until the GM puts it down on the map, only the GM is sent it.
+- **A token whose stored position is damaged no longer sees from the wrong spot.** On a lit map its player could be shown what can be seen from a corner. Until the GM puts it down on the map, only the GM is sent it, and it cannot be duplicated.
 
 - **A damaged wall no longer shows players what stands behind the others.** With lighting on, one stored without readable ends could open a gap in every other wall for a player's token. CozyVTT now passes over it when it works out sight.
 

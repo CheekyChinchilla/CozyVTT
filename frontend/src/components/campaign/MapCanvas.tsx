@@ -106,7 +106,7 @@ import { gridExtentPx, gridSquaresToPx, keptOnMap, mapCells, mapGrid, tokenFogCe
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
-import { clampTokenPosition, ownReach, tokenCentre } from '@/utils/tokenCentre';
+import { ownReach, placeOf, tokenCentre } from '@/utils/tokenCentre';
 import { createOwnEdits } from './map/ownEdits';
 import mapService from '@/services/map.service';
 import { isHexColor, isSafeVibeFilter, parseSpiritStyle } from '@/utils/styleAllowlists';
@@ -125,7 +125,7 @@ import { publishViewCentre, forgetViewCentre } from './map/viewCentre';
 import { tokenMenuHasItems, tokenMenuItems, type TokenMenuActions, type TokenMenuView } from './map/tokenMenuItems';
 import { doorMenuItems } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
-import { tokenCopyRequest, copyController } from '@/utils/tokenCopy';
+import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { useRenderLoop, type MapLayer } from './map/useRenderLoop';
 import { applyViewport, clearLayer, drawSaved, effectiveDpr, resetLayer, sizeBackingStore } from './map/layerCanvas';
@@ -3474,7 +3474,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     if (!currentMap || !canMoveToken(token)) return;
     const held = draggedToken?.id === token.id;
     const sent = arrowSentRef.current.get(token.id) ?? [];
-    const from = sent[sent.length - 1] ?? token.position;
+    // One with no place on the map stands nowhere to be moved a square from.
+    const from = sent[sent.length - 1] ?? placeOf(token.position);
+    if (!from) return;
     const square = squareFromArrow(from, token.size, key, squares, currentMap);
     if (!held && square.x === from.x && square.y === from.y) return;
     if (!putDown(token, square, { start: !held })) return;
@@ -3613,13 +3615,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     addToInitiative: (token, mapId) => socket?.emitInitiativeAdd({ tokenId: token.id, mapId }),
     duplicate: async (token) => {
       if (!campaign?.id || !currentMap?.id) return;
+      const position = copyPosition(token, currentMap);
+      if (!position) {
+        showToast(NO_PLACE_TO_COPY, 'warning');
+        return;
+      }
       try {
-        // Place the copy one cell along, clamped to the map
-        const position = clampTokenPosition(
-          { x: token.position.x + 1, y: token.position.y + 1 },
-          token.size,
-          currentMap
-        );
         const result = await api.addToken(campaign.id, currentMap.id, {
           ...tokenCopyRequest(token, position),
           ...placedDrawnOn(token),

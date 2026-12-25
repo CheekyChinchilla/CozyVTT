@@ -98,6 +98,13 @@ describe('tokens between maps', () => {
     await prisma.$disconnect();
   });
 
+  const signedIn = async (userId: string) => {
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    const agent = request.agent(app);
+    await agent.post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD });
+    return agent;
+  };
+
   const move = (tokenIds: string[], targetMapId = targetId) =>
     gm.post(`/api/campaigns/${campaignId}/maps/${sourceId}/tokens/move`).send({ tokenIds, targetMapId });
 
@@ -118,6 +125,30 @@ describe('tokens between maps', () => {
       });
       expect(target.find((t) => t.id === 'goblin')?.position).toEqual({ x: 2, y: 2 });
       expect((await tokensOf(sourceId)).map((t) => t.id)).toEqual(['stays']);
+    });
+
+    it.each([
+      ['a null side', { x: null, y: 1 }],
+      ['sides that are text', { x: '3', y: '1' }],
+    ])('carries a token stored with %s as it is stored, and sends it to no player', async (_name, position) => {
+      const lost = { ...base, id: 'lost', name: 'Lost', position, controlledBy: playerId };
+      await prisma.map.update({ where: { id: sourceId }, data: { tokens: [lost] } });
+
+      const res = await move(['lost']);
+      expect(res.status).toBe(200);
+      expect(res.body.moved).toEqual([expect.objectContaining({ id: 'lost', position })]);
+      expect(await tokensOf(targetId)).toEqual([lost]);
+      expect(await tokensOf(sourceId)).toEqual([]);
+
+      await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: targetId } });
+      try {
+        const player = await signedIn(playerId);
+        const seen = await player.get(`/api/campaigns/${campaignId}/maps/${targetId}`);
+        expect(seen.status).toBe(200);
+        expect(seen.body.map.tokens).toEqual([]);
+      } finally {
+        await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: sourceId } });
+      }
     });
 
     it('moves nothing when a token named is not on the map', async () => {
@@ -155,9 +186,7 @@ describe('tokens between maps', () => {
     });
 
     it('is the GM\'s alone', async () => {
-      const playerUser = await prisma.user.findUniqueOrThrow({ where: { id: playerId } });
-      const player = request.agent(app);
-      await player.post('/api/auth/login').send({ email: playerUser.email, password: TEST_PASSWORD });
+      const player = await signedIn(playerId);
       const res = await player.post(`/api/campaigns/${campaignId}/maps/${sourceId}/tokens/move`).send({ tokenIds: ['stays'], targetMapId: targetId });
       expect(res.status).toBe(403);
     });

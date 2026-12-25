@@ -512,6 +512,18 @@ describe('the arrow keys', () => {
     expect(sentOf('token.move.end')).toEqual([{ tokenId: 'tok-goblin', mapId: 'map-a', x: 5, y: 15 }]);
   });
 
+  it.each(['{"x":null,"y":10}', '{"x":"5","y":"10"}'])('leave a token with no place on the map where it is stored (%s)', (position) => {
+    render(<MapCanvas />);
+    show({ ...token('tok-goblin', 'Goblin', 5, 10), position: JSON.parse(position) });
+    select('tok-goblin');
+
+    press('ArrowRight');
+
+    expect(sentOf('token.move.start')).toEqual([]);
+    expect(sentOf('token.move.end')).toEqual([]);
+    expect(positionOf('tok-goblin')).toEqual(JSON.parse(position));
+  });
+
   it('end the hold of a token picked up by a click one square over from where it stood', () => {
     render(<MapCanvas />);
     show(token('tok-goblin', 'Goblin', 5, 10));

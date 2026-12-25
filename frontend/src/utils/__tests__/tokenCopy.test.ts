@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { tokenCopyRequest, copyController, tokenControllerStanding } from '../tokenCopy';
+import { tokenCopyRequest, copyController, copyPosition, tokenControllerStanding } from '../tokenCopy';
 import type { Token } from '@/types';
 import { CampaignRole, TokenLayer, TokenType, TokenDisposition } from '@/types';
 
@@ -59,6 +59,22 @@ describe('tokenCopyRequest', () => {
 
   it('never carries the id, so the copy is its own token', () => {
     expect((tokenCopyRequest(full, { x: 0, y: 0 }) as unknown as Record<string, unknown>).id).toBeUndefined();
+  });
+});
+
+describe('copyPosition', () => {
+  const map = { width: 20, height: 10 };
+  const size = { width: 2, height: 2 };
+
+  it('is one cell along and one up, with the whole footprint on the map', () => {
+    expect(copyPosition({ position: { x: 3, y: 4 }, size }, map)).toEqual({ x: 4, y: 5 });
+    expect(copyPosition({ position: { x: 18, y: 8 }, size }, map)).toEqual({ x: 18, y: 8 });
+  });
+
+  it('is none for a token with no place', () => {
+    for (const position of [{ x: null, y: 1 }, { x: '3', y: '1' }, null]) {
+      expect(copyPosition({ position, size }, map)).toBeNull();
+    }
   });
 });
 

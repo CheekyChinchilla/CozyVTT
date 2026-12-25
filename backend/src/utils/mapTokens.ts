@@ -137,23 +137,25 @@ export function positionOnMap(
   };
 }
 
-/** A token that already stands somewhere, at the position `map` takes for it (positionOnMap), and otherwise as stored. */
-export function tokenOnMap<T extends { position?: Partial<Point> | null; size?: StoredSize }>(token: T, map: PositionedMap): T & { position: Point } {
-  return { ...token, position: positionOnMap(map, token.position, token.size).position };
+/**
+ * A token that already stands somewhere, at the position `map` takes for it
+ * (positionOnMap), and otherwise as stored. One with no place (placeOf) stays
+ * as it is stored altogether: neither an edit of its map nor a move to another
+ * is a reason to put it somewhere it never was.
+ */
+export function tokenOnMap(token: Token, map: PositionedMap): Token {
+  return placeOf(token.position) ? { ...token, position: positionOnMap(map, token.position, token.size).position } : token;
 }
 
 /**
  * A map's stored token list, to be written back, with every token where `map`
- * takes it (tokenOnMap), and those of them that moved. A token with no place
- * (placeOf) stays as it is stored: an edit of the map is no reason to put it
- * somewhere it never was.
+ * takes it (tokenOnMap), and those of them that moved.
  */
 export function tokensOnMap(stored: unknown, map: PositionedMap): { tokens: unknown[]; moved: Token[] } {
   const moved: Token[] = [];
   const tokens = changeTokens(stored, (token) => {
-    if (!placeOf(token.position)) return token;
     const placed = tokenOnMap(token, map);
-    if (placed.position.x === token.position.x && placed.position.y === token.position.y) return token;
+    if (placed === token || (placed.position.x === token.position.x && placed.position.y === token.position.y)) return token;
     moved.push(placed);
     return placed;
   });

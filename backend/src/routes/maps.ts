@@ -2147,8 +2147,9 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
  * Requires: GM role
  *
  * Each token travels as it is stored, under its own id, to the position the
- * target map takes (positionOnMap): inside its edges, and on the nearest
- * whole square where it is a map of squares. A copy and a delete per token used to race (tokens lost or
+ * target map takes (tokenOnMap): inside its edges, and on the nearest whole
+ * square where it is a map of squares. One with no place keeps its position
+ * as it is stored. A copy and a delete per token used to race (tokens lost or
  * doubled), gave the token a new id (a combatant dropped out of the order)
  * and rebuilt it through the create route's defaults.
  */

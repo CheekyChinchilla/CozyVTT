@@ -154,6 +154,7 @@ vi.mock('@/services/api', () => {
 import MapCanvas from '../MapCanvas';
 import CampaignRoster from '../CampaignRoster';
 import { useGameStore } from '@/stores/gameStore';
+import { NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import { MAP_REFRESHED } from '../npc-stat-blocks/statBlockReload';
 
 function mapNamed(id: string, extra: Partial<CampaignMap> = {}): CampaignMap {
@@ -712,6 +713,15 @@ describe('what each item does', () => {
     }));
     expect(useGameStore.getState().tokens['tok-copy']).toBeDefined();
     expect(closed).toBe(true);
+  });
+
+  it('Duplicate Token of a token with no place on the map adds nothing, and says to put it down first', async () => {
+    render(<MapCanvas />);
+    show(goblin({ position: JSON.parse('{"x":null,"y":10}') }));
+    fireEvent.contextMenu(surface(), at(0, 10));
+    await choose('Duplicate Token');
+    expect(await screen.findByText(NO_PLACE_TO_COPY)).toBeInTheDocument();
+    expect(h.api.addToken).not.toHaveBeenCalled();
   });
 
   it('Duplicate Token of a package creature names the definition the page lists its package by', async () => {

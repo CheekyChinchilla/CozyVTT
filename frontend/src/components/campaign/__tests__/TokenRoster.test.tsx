@@ -14,6 +14,7 @@ import userEvent from '@testing-library/user-event';
 import TokenRoster from '../TokenRoster';
 import { MAP_REFRESHED } from '../npc-stat-blocks/statBlockReload';
 import { useGameStore } from '@/stores/gameStore';
+import { NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
@@ -137,6 +138,18 @@ describe('the roster row actions', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Obscure identity of Goblin' }));
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/identity/i), 'error'));
+  });
+});
+
+describe('duplicating a token with no place on the map', () => {
+  it.each(['{"x":null,"y":1}', '{"x":"3","y":"1"}'])('adds nothing, and says to put it down first (%s)', async (position) => {
+    useGameStore.getState().setTokens([{ ...goblin, position: JSON.parse(position) }], 'map-1');
+    render(<TokenRoster />);
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Goblin' }));
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(NO_PLACE_TO_COPY, 'warning'));
+    expect(api.addToken).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Duplicate Goblin' })).toBeEnabled();
   });
 });
 
