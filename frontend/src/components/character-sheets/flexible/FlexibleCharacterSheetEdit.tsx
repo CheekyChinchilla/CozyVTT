@@ -69,6 +69,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
   const [isSaving, setIsSaving] = useState(false);
   const [showAddMenu, setShowAddMenu] = useState(false);
   const addMenuId = useId();
+  const addButtonRef = useRef<HTMLButtonElement>(null);
   const [tokenImageFile, setTokenImageFile] = useState<File | null>(null);
   const [tokenImagePreview, setTokenImagePreview] = useState<string | null>(
     character.tokenImageUrl
@@ -275,10 +276,9 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
       )}
 
       {/* Add Section Button */}
-      {/* TODO(sheets): pressed with a pointer while the menu is open, this leaves it open: the menu closes on the press
-          outside it and the click opens it again. It should close; the menu's outside check needs to pass over this button. */}
       <div className="relative">
         <button
+          ref={addButtonRef}
           onClick={() => setShowAddMenu(!showAddMenu)}
           disabled={sectionsFull}
           aria-expanded={showAddMenu && !sectionsFull}
@@ -288,7 +288,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
           <Plus className="w-4 h-4" />
           Add Section
         </button>
-        {showAddMenu && !sectionsFull && <AddSectionMenu id={addMenuId} onSelect={addSection} onClose={() => setShowAddMenu(false)} />}
+        {showAddMenu && !sectionsFull && <AddSectionMenu id={addMenuId} toggleRef={addButtonRef} onSelect={addSection} onClose={() => setShowAddMenu(false)} />}
         <ListLimitNote full={sectionsFull} max={FLEXIBLE_MAX_SECTIONS} />
       </div>
     </div>

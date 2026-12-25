@@ -137,6 +137,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A screen reader reads more notices as they come up.** A failed **Copy**, saved sign-in settings, a full list on a sheet and the outcome of importing a map, creatures or a character file were often passed over.
 
+- **A second press of Add Section closes its list.** On a Flexible sheet, pressing **Add Section** with a mouse or finger while the list was open left it open.
+
 - **A screen reader names the boxes of the token template form, the creature form and Add Token.** The same goes for the asset screens, vibe periods, **End Session**, two-factor setup, **Profile** and **Edit Token**. Boxes, lists and rows of buttons there had no name or were read by their example, and clicking a label now goes to its box.
 
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
