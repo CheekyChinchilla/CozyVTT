@@ -108,6 +108,16 @@ it('shows a size of the token\'s own under Other, to go back to until the editor
   expect(lit()).toEqual(['Other 2×1']);
 });
 
+it('does not go back to a size the server no longer takes', async () => {
+  updateToken.mockImplementation((_c: string, _m: string, _id: string, changes: Partial<Token>) =>
+    Promise.resolve({ token: { ...useGameStore.getState().tokens['ogre'], ...changes } }));
+  open({ ...ogre, size: { width: 12, height: 12 } });
+  expect(lit()).toEqual(['Other 12×12']);
+  await userEvent.click(button('Large 2×2'));
+  expect(lit()).toEqual(['Large 2×2']);
+  expect(within(sizes()).queryByRole('button', { name: /Other/ })).not.toBeInTheDocument();
+});
+
 it('does not offer one token\'s own size to the next', () => {
   const next = { ...ogre, id: 'cart', name: 'Hay Cart' };
   const { rerender } = open({ ...ogre, size: { width: 4, height: 4 } }, [next]);

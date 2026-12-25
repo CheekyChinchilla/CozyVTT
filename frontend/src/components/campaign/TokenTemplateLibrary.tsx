@@ -25,6 +25,7 @@ import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
+import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import type { TokenTemplate, NpcStatBlock, Campaign } from '@/types';
 import { TokenType, AssetType, AssetScope, CampaignRole } from '@/types';
 import type { TokenDisplayMode } from '@/types';
@@ -565,6 +566,11 @@ function TemplateRow({
 /** The most hit points a token can have, as the server allows. */
 const MAX_TEMPLATE_HP = 99999;
 
+/** A side of the token as typed, brought inside the limits; the least for no number. */
+function sideFrom(typed: string): number {
+  return Math.max(TOKEN_LIMITS.minSideCells, Math.min(TOKEN_LIMITS.maxSideCells, parseInt(typed, 10) || TOKEN_LIMITS.minSideCells));
+}
+
 /**
  * The Max HP box as a number: null when it is empty, meaning no hit points,
  * and undefined when it holds something that is not a valid maximum.
@@ -844,11 +850,11 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
       <div className="grid grid-cols-3 gap-2">
         <div>
           <label className="text-[10px] text-stone-gray block mb-0.5">Width</label>
-          <input type="number" value={width} onChange={(e) => setWidth(Math.max(1, Math.min(10, parseInt(e.target.value, 10) || 1)))} min={1} max={10} className="input-cozy input-cozy-number w-full text-xs text-center" />
+          <input type="number" value={width} onChange={(e) => setWidth(sideFrom(e.target.value))} min={TOKEN_LIMITS.minSideCells} max={TOKEN_LIMITS.maxSideCells} className="input-cozy input-cozy-number w-full text-xs text-center" />
         </div>
         <div>
           <label className="text-[10px] text-stone-gray block mb-0.5">Height</label>
-          <input type="number" value={height} onChange={(e) => setHeight(Math.max(1, Math.min(10, parseInt(e.target.value, 10) || 1)))} min={1} max={10} className="input-cozy input-cozy-number w-full text-xs text-center" />
+          <input type="number" value={height} onChange={(e) => setHeight(sideFrom(e.target.value))} min={TOKEN_LIMITS.minSideCells} max={TOKEN_LIMITS.maxSideCells} className="input-cozy input-cozy-number w-full text-xs text-center" />
         </div>
         <div>
           <label className="text-[10px] text-stone-gray block mb-0.5">Disposition</label>

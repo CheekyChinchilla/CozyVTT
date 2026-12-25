@@ -17,7 +17,6 @@ import { NpcStatBlockSchema } from './statBlock';
 import { TOKEN_LIMITS } from './tokenLimits';
 import { MAX_TEMPORARY_HIT_POINTS } from '../utils/rules/hitPoints';
 
-/** How many squares a token occupies. */
 /**
  * The kinds, dispositions and display modes a token may have. The token
  * routes check against these and the campaign importer falls back to a
@@ -41,9 +40,12 @@ export const TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE = 'The token image must be 
  */
 export const TOKEN_NO_TEMPORARY_HIT_POINTS = "This creature's game system keeps no temporary hit points.";
 
+const TokenSideSchema = z.number().int().min(TOKEN_LIMITS.minSideCells).max(TOKEN_LIMITS.maxSideCells);
+
+/** How many squares a token covers, across and up. */
 export const TokenSizeSchema = z.object({
-  width: z.number().int().min(1).max(10),
-  height: z.number().int().min(1).max(10),
+  width: TokenSideSchema,
+  height: TokenSideSchema,
 });
 
 /**

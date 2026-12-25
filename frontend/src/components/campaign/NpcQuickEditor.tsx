@@ -1149,6 +1149,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             onChange={(chosen) => quickChange({ size: chosen })}
             labelledBy={sizeHeadingId}
             describedBy={sizeHintId}
+            savesAtOnce
           />
           <p id={sizeHintId} className="text-[10px] text-stone-gray/60 mt-1">
             The token grows up and to the right from its bottom left corner, and is kept inside the map.

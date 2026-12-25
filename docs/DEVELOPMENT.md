@@ -752,9 +752,9 @@ Some of those deserve a note:
   (`backend/src/validators/statBlockLimits.ts`, copied as
   `frontend/src/constants/statBlockLimits.ts` for the Creature Library, Token
   Templates and stat block editor) differs between the two, when the token
-  condition limits file (`backend/src/validators/tokenLimits.ts`, copied as
+  limits file (`backend/src/validators/tokenLimits.ts`, copied as
   `frontend/src/constants/tokenLimits.ts` for the token editor's condition
-  box) differs between the two, when the campaign limits file
+  box and the size a token may be given) differs between the two, when the campaign limits file
   (`backend/src/validators/campaignLimits.ts`, copied as
   `frontend/src/constants/campaignLimits.ts` for the campaign dialogs)
   differs between the two, when the chat limit file
