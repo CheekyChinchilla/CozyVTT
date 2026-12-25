@@ -9,6 +9,7 @@
  */
 
 import { prisma } from '../../__tests__/helpers/db';
+import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import { CELL, COLS, foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
 
@@ -228,6 +229,87 @@ describe('the map’s own settings', () => {
     }
     expect(table.player.storyOf(SCOUT)).toEqual(['map']);
     expectNothingOf(table.members(), GOBLIN, OGRE, AMBUSHER, GHOST);
+  });
+});
+
+// Each change is saved while the one before it may still be on its way to the
+// players, so what a change covers is not always what they were given.
+describe('changes that come right after one another', () => {
+  /** Have these changes waiting for the map in this order, then let them go one straight after the other. */
+  async function together(...changes: Array<() => void>): Promise<void> {
+    let letGo!: () => void;
+    const held = new Promise<void>((resolve) => { letGo = resolve; });
+    let holding!: Promise<void>;
+    await new Promise<void>((locked) => { holding = withMapsLocked([table.mapId], () => { locked(); return held; }); });
+    try {
+      for (const [before, change] of changes.entries()) {
+        change();
+        const deadline = Date.now() + 5000;
+        while (writersWaitingFor(table.mapId) <= before) {
+          if (Date.now() > deadline) throw new Error('a change never asked for the map');
+          await new Promise((resolve) => { setTimeout(resolve, 5); });
+        }
+      }
+    } finally {
+      letGo();
+      await holding;
+    }
+    await table.settled();
+  }
+  const fog = (op: string, cells?: number[]) => () => { table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op, ...(cells && { cells }) } }); };
+  const drop = (x: number, y: number) => () => { table.gm.client.emit('token.move.end', { mapId: table.mapId, tokenId: GOBLIN, x, y }); };
+  /** Never told that a token has gone that they were not given, and left without it. */
+  const expectNoneNamedInVain = (...ids: string[]) => {
+    for (const member of table.members()) {
+      for (const id of ids) {
+        const story = member.storyOf(id);
+        expect(story.filter((told, i) => told === 'gone' && (i === 0 || story[i - 1] === 'gone'))).toEqual([]);
+        expect(member.holds(id)).toBe(false);
+      }
+    }
+  };
+
+  it('a reveal and a hide name no token as gone that was never given', async () => {
+    await table.set({ tokens: tokens() });
+    await together(fog('reveal_all'), fog('hide_all'), fog('reveal', box(3, 3)), fog('hide', box(3, 3)));
+    expectNoneNamedInVain(GOBLIN, OGRE);
+    expectNothingOf(table.members(), AMBUSHER, GHOST);
+  });
+
+  it('nor do a reveal by a script and a hide at the table', async () => {
+    await table.set({ tokens: tokens() });
+    let answered: Promise<{ status: number }> | undefined;
+    await together(() => { answered = table.rest.gm.post(`${mapPath()}/fog/operation`).send({ op: 'reveal_all' }).then((res) => res); }, fog('hide_all'));
+    expect((await answered)?.status).toBe(200);
+    expectNoneNamedInVain(GOBLIN, OGRE);
+  });
+
+  it('nor does a hide over a token just put down in the clear', async () => {
+    await table.set({ tokens: [token(GOBLIN, 13, 7)], revealed: box(3, 3) });
+    await together(drop(3, 3), fog('hide_all'));
+    expectNoneNamedInVain(GOBLIN);
+  });
+
+  it('nor does putting a token down under the fog from a square just revealed', async () => {
+    await table.set({ tokens: [token(GOBLIN, 3, 3)] });
+    await together(fog('reveal', box(3, 3)), drop(13, 7));
+    expectNoneNamedInVain(GOBLIN);
+    for (const member of table.members()) expect(JSON.stringify(member.events())).not.toContain('"x":13');
+  });
+
+  it('nor does a hide over a token a script has just moved there, which the map sent next leaves out', async () => {
+    await table.set({ tokens: [token(GOBLIN, 13, 7)], revealed: box(3, 3) });
+    expect((await table.rest.gm.put(`${mapPath()}/tokens/${GOBLIN}`).send({ position: { x: 3, y: 3 } })).status).toBe(200);
+    await operate({ op: 'hide_all' });
+    expectNoneNamedInVain(GOBLIN);
+    expectNothingOf(table.members(), GOBLIN);
+  });
+
+  it('but a token they had goes though a script has just changed it', async () => {
+    await table.set({ tokens: [token(GOBLIN, 3, 3)], revealed: box(3, 3) });
+    expect((await table.rest.gm.put(`${mapPath()}/tokens/${GOBLIN}`).send({ name: 'Renamed' })).status).toBe(200);
+    await operate({ op: 'hide_all' });
+    for (const member of table.members()) expect(member.holds(GOBLIN, true)).toBe(false);
   });
 });
 

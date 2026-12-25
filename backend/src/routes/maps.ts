@@ -61,7 +61,7 @@ import {
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import { Prisma, type Map as MapRow } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type MapAudience, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
-import { fogCrossings, noteSightChange, tellFogChange, tokenNews, type FogCrossings } from '../websocket/fogTokens';
+import { fogCrossings, noteSightChange, tellFogChange, tokenNews, tokensToTell, type FogCrossings } from '../websocket/fogTokens';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
@@ -362,20 +362,18 @@ async function tellGmOfTokens(campaignId: string, mapId: string, tokenIds: Reado
  * (tokenNews), and the map goes to all whom any of the burst is.
  */
 const TOKEN_RESEND_MS = 100;
-const pendingTokenResends = new Map<string, { changed: Set<string>; news: ReturnType<typeof tokenNews> }>();
 
 function tellOfTokensSoon(campaignId: string, mapId: string, tokenIds: readonly string[], news: ReturnType<typeof tokenNews>): void {
-  const key = `${campaignId}:${mapId}`;
-  const waiting = pendingTokenResends.get(key);
+  const waiting = tokensToTell.get(mapId);
   if (waiting) {
     for (const id of tokenIds) waiting.changed.add(id);
     waiting.news = waiting.news === 'everyone' || news === 'everyone' ? 'everyone' : [...waiting.news, ...news];
     return;
   }
   const told = { changed: new Set(tokenIds), news };
-  pendingTokenResends.set(key, told);
+  tokensToTell.set(mapId, told);
   inBackgroundAfter('the map re-sent after a token change', TOKEN_RESEND_MS, async () => {
-    pendingTokenResends.delete(key);
+    tokensToTell.delete(mapId);
     try {
       const map = await prisma.map.findUnique({ where: { id: mapId } });
       if (!map || map.campaignId !== campaignId) return;
@@ -1929,7 +1927,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
           }
         : { ...newToken, position };
       return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...readJsonArray(fresh.tokens), token]) } }), token } };
-    }, labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS));
+    }, { first: labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS }));
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken } = appended.done;
     tellOfTokensSoon(campaignId, mapId, [addedToken.id], tokenNews(updatedMap, [addedToken]));
@@ -2204,7 +2202,10 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       const token: Token = { ...current, ...changes, ...(position && { position }), ...(metadata && { metadata }) };
       const map = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } });
       return { done: { was: current, token, map } };
-    }, updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS));
+    }, {
+      first: updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined,
+      timeout: GUARDED_TRANSACTION_MS,
+    }));
     if (!('done' in written)) return sendRefusal(res, written);
     const { was, token: updatedToken, map: updatedMap } = written.done;
     tellOfTokensSoon(campaignId, mapId, [tokenId], tokenNews(updatedMap, [was, updatedToken]));
@@ -2300,7 +2301,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         data: { tokens: toJson(targetTokens) },
       });
       return { moved, updatedSource, updatedTarget, news: new Map([[sourceId, tokenNews(source, left)], [targetMapId, tokenNews(target, moved)]]) };
-    }, named.length > 0 ? (tx) => lockPackageRows(tx, named) : undefined, GUARDED_TRANSACTION_MS));
+    }, { first: named.length > 0 ? (tx) => lockPackageRows(tx, named) : undefined, timeout: GUARDED_TRANSACTION_MS }));
     if ('refused' in outcome) {
       return res.status(404).json({ error: 'Not Found', message: outcome.refused });
     }
@@ -3023,17 +3024,16 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
       applyWsFogOperation(fog, op);
       await tx.map.update({ where: { id }, data: { fogData: toJson(fog) } });
       return { done: { fog, crossings: fogCrossings(fresh, fog) } };
+    }, {
+      // Same broadcast as the socket path, so a reveal made here reaches the
+      // table at once.
+      tell: async (edit) => {
+        if ('done' in edit) await tellFogChange(getSocketInstance(), campaignId, id, edit.done.fog, edit.done.crossings);
+      },
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
-    const { fog, crossings } = outcome.done;
 
-    // Same broadcast as the socket path, so a reveal made here reaches the
-    // table at once. No socket server (some tests) means nobody to tell.
-    try {
-      await tellFogChange(getSocketInstance(), campaignId, id, fog, crossings);
-    } catch { /* non-fatal */ }
-
-    return res.status(200).json({ fogState: fog });
+    return res.status(200).json({ fogState: outcome.done.fog });
   } catch (error) {
     if (error instanceof FogTooLargeError) {
       return res.status(409).json({ error: 'Conflict', message: error.message });

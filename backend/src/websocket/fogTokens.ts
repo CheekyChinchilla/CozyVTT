@@ -14,7 +14,6 @@ import type { FogState } from '../types/walls';
 import type { AuthenticatedSocket } from './auth';
 import { fogHidesTokens, filterTokensByRole, getSpiritVisibilityBatch, outOfFog, tokensSentTo, viewerIdFor, type MapTokenSight, type TokenAsItStood } from '../utils/spirit-layer';
 import { canReadMap } from '../services/permissions';
-import { withMapsLocked } from '../utils/mapTokens';
 import { readTokens } from '../utils/prisma-json';
 import { prisma } from '../config/database';
 import { broadcastFogState, fogFits, loadFogState, sendFogTo, type MapAudience } from './shared';
@@ -65,13 +64,13 @@ export async function readOnceSettled<T>(mapId: string, read: () => Promise<T>):
 }
 
 /** The connections in a campaign, and which of its players and spectators are on the spirit plane. */
-export async function tableOf(io: Server, campaignId: string, db: Prisma.TransactionClient = prisma): Promise<{ members: CampaignSocket[]; spiritVisibility: Map<string, boolean> }> {
+export async function tableOf(io: Server, campaignId: string): Promise<{ members: CampaignSocket[]; spiritVisibility: Map<string, boolean> }> {
   const members = await campaignSockets(io, campaignId);
   const playerIds = members
     .map((s) => s as unknown as AuthenticatedSocket)
     .filter((a) => a.role !== 'GM' && a.userId)
     .map((a) => a.userId as string);
-  return { members, spiritVisibility: await getSpiritVisibilityBatch(campaignId, playerIds, db) };
+  return { members, spiritVisibility: await getSpiritVisibilityBatch(campaignId, playerIds) };
 }
 
 /**
@@ -86,6 +85,13 @@ export function tokenNews(map: Pick<MapRow, 'lightingEnabled' | 'fogEnabled' | '
   if (!fogHidesTokens(map) || versions.some(outOfFog(map))) return 'everyone';
   return versions.filter(({ controlledBy }) => controlledBy);
 }
+
+/**
+ * By a map's id, the tokens of it changed a moment ago, and whom the map is
+ * about to be sent to again for them (tellOfTokensSoon). Until it is, players
+ * may not have one of them that now stands in the clear.
+ */
+export const tokensToTell = new Map<string, { changed: Set<string>; news: ReturnType<typeof tokenNews> }>();
 
 /** The tokens a change of a map's fog uncovers and covers, by id, where fog decides who is sent a token. */
 export interface FogCrossings {
@@ -117,16 +123,18 @@ export function fogCrossings(
 
 /**
  * Tell those who may read a map that its fog is now `fog`, and players which
- * tokens that uncovers and covers. Called as soon as the fog is saved: the
- * change is counted (sightChangesOf) before anything is awaited.
+ * tokens that uncovers and covers. Called in the map's turn, as soon as the
+ * fog is saved (withMapsLocked's `tell`), so the change before was told
+ * before this one was worked out, and the tokens it covers are ones players
+ * have: a hide right after a reveal would else name, as gone, a token they
+ * were never given. The change is counted (sightChangesOf) before anything is
+ * awaited.
  *
- * Where a token changes, the map is read again and everyone told with its
- * lock held, so no other change of the fog or of a token is saved in
- * between, and the last to be told is the last that was saved. Each
- * connection has the fog first, then each token now clear of it as the map
- * fetch gives it (`token:appeared`), and the id of each one covered that
- * they were sent (`token:disappeared`). Where none changes, the fog is all
- * there is to tell, and nothing is read again.
+ * Where a token changes, the map is read again. Each connection has the fog
+ * first, then each token now clear of it as the map fetch gives it
+ * (`token:appeared`), and the id of each one covered that they were sent
+ * (`token:disappeared`). Where none changes, the fog is all there is to tell,
+ * and nothing is read again.
  */
 export async function tellFogChange(io: Server, campaignId: string, mapId: string, fog: FogState, crossings: FogCrossings | null): Promise<void> {
   if (crossings) noteSightChange(mapId);
@@ -134,19 +142,17 @@ export async function tellFogChange(io: Server, campaignId: string, mapId: strin
     await broadcastFogState(io, campaignId, mapId, fog);
     return;
   }
-  await withMapsLocked([mapId], async (tx) => {
-    const map = await tx.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
-    if (!map) return;
-    const now = map.fogEnabled && fogFits(map) ? loadFogState(map, map.fogData) : null;
-    const { members, spiritVisibility } = await tableOf(io, campaignId, tx);
-    for (const s of stillInCampaign(members, campaignId)) {
-      const member = s as unknown as AuthenticatedSocket;
-      if (!canReadMap(member.role, mapId, map.campaign.currentMapId)) continue;
-      if (now) sendFogTo(member, mapId, now);
-      if (member.role === 'GM' || !member.userId) continue;
-      tellCrossings(member, map, crossings, spiritVisibility.get(member.userId) ?? false);
-    }
-  });
+  const { members, spiritVisibility } = await tableOf(io, campaignId);
+  const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
+  if (!map) return;
+  const now = map.fogEnabled && fogFits(map) ? loadFogState(map, map.fogData) : null;
+  for (const s of stillInCampaign(members, campaignId)) {
+    const member = s as unknown as AuthenticatedSocket;
+    if (!canReadMap(member.role, mapId, map.campaign.currentMapId)) continue;
+    if (now) sendFogTo(member, mapId, now);
+    if (member.role === 'GM' || !member.userId) continue;
+    tellCrossings(member, map, crossings, spiritVisibility.get(member.userId) ?? false);
+  }
   // The order names a combatant's character only where the map sends its token.
   if (getCombatState(campaignId).combatants.some((c) => crossings.uncovered.has(c.tokenId) || crossings.covered.has(c.tokenId))) {
     await resendInitiativeState(io, campaignId);
@@ -158,12 +164,15 @@ function tellCrossings(member: AuthenticatedSocket, map: MapSeen, { uncovered, c
   const role = member.role ?? 'PLAYER';
   const viewer = viewerIdFor(role, member.userId);
   const sent = new Map(tokensSentTo(map, role, spiritVisible, member.userId).map((t) => [t.id, t]));
+  // The map on its way to everyone for one of these leaves it out.
+  const due = tokensToTell.get(map.id);
+  const leftToMap = (id: string) => due?.news === 'everyone' && due.changed.has(id);
   // Only tokens the role filter keeps for them: no word names a hidden one,
   // or one on the other plane. Their own they had all along.
   for (const { id, controlledBy } of filterTokensByRole(map.tokens, role, spiritVisible, member.userId)) {
     if (viewer !== undefined && controlledBy === viewer) continue;
     const token = sent.get(id);
     if (token && (uncovered.has(id) || covered.has(id))) member.emit('token:appeared', { token, mapId: map.id });
-    else if (!token && covered.has(id)) member.emit('token:disappeared', { tokenId: id, mapId: map.id });
+    else if (!token && covered.has(id) && !leftToMap(id)) member.emit('token:disappeared', { tokenId: id, mapId: map.id });
   }
 }

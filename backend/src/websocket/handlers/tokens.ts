@@ -810,6 +810,11 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         const written: Token = { ...was, position };
         const { tokens: saved } = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, written)) }, select: { tokens: true } });
         return { was, written, stored: { ...fresh, tokens: saved }, changes: lockedAt };
+      }, {
+        // On a lit map each player's sight is worked out for it, below.
+        tell: async (drop) => {
+          if (!('refused' in drop) && !drop.stored.lightingEnabled) await emitDrop(campaignId, tokenId, drop.stored, drop.was, sawTheDrag, drop.changes);
+        },
       });
       if ('refused' in dropped) {
         // A drop the map does not take, such as one past the edge after the
@@ -896,8 +901,6 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
             }
           }
         }
-      } else {
-        await emitDrop(campaignId, tokenId, stored, was, sawTheDrag, dropped.changes);
       }
       // A token that had no place was the GM's alone, and what it sees
       // begins here: players are sent the map, read again after the telling

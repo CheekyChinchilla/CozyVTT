@@ -64,4 +64,26 @@ describe('withMapsLocked', () => {
     await expect(failed).rejects.toThrow('refused');
     await expect(next).resolves.toBe('ran');
   });
+
+  it('has a change told, with no transaction open, before the next writer goes', async () => {
+    const mapId = randomUUID();
+    const order: string[] = [];
+    const most = await mostOpenAtOnce(async () => {
+      const first = withMapsLocked([mapId], async () => 'reveal', { tell: async (change) => { await pause(20); order.push(`told of ${change}`); } });
+      const second = withMapsLocked([mapId], async () => { order.push('saved the hide'); });
+      await expect(first).resolves.toBe('reveal');
+      await second;
+    });
+    expect(most).toBe(1);
+    expect(order).toEqual(['told of reveal', 'saved the hide']);
+  });
+
+  it('keeps a change that could not be told, and tells nobody of one that failed', async () => {
+    const mapId = randomUUID();
+    const tell = jest.fn(async () => { throw new Error('no connection'); });
+    await expect(withMapsLocked([mapId], async () => 'saved', { tell })).resolves.toBe('saved');
+    await expect(withMapsLocked([mapId], async () => { throw new Error('refused'); }, { tell })).rejects.toThrow('refused');
+    expect(tell).toHaveBeenCalledTimes(1);
+    await expect(withMapsLocked([mapId], async () => 'ran')).resolves.toBe('ran');
+  });
 });

@@ -10498,9 +10498,9 @@ paths:
         for the map the campaign is showing; for any other map, only the GM's
         connections are told. On the map the campaign is showing, with
         `lightingEnabled` off, every other member is then sent
-        `token:appeared` for each token the operation uncovered and
-        `token:disappeared` for each it covered, of those they may have and
-        do not control. The body is checked first, so one that is not
+        `token:appeared` for each token the operation uncovered, of those
+        they may have, and `token:disappeared` for each it covered that they
+        had, their own apart. The body is checked first, so one that is not
         a valid operation answers 400 even while fog is off. A `reveal` or
         `hide` naming more than 250,000 cells, the most grid squares any map
         has, is not valid: it answers 400 (`A fog operation can name at most

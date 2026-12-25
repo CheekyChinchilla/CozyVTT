@@ -18,6 +18,7 @@ import type { Token } from '../websocket/shared';
 import { changeTokens } from './prisma-json';
 import { roundPosition } from './rules/mapGrid';
 import { clampTokenPosition, placeOf, type StoredPosition, type StoredSize } from './tokenCentre';
+import logger from './logger';
 import { createTurnQueue } from './turnQueue';
 
 /**
@@ -36,6 +37,32 @@ export function writersWaitingFor(mapId: string): number {
   return mapTurns.waitingFor(mapId);
 }
 
+/** What withMapsLocked may be given beside the change itself. */
+export interface MapChange<T> {
+  /**
+   * Runs in the transaction before any map is locked: a write of a stat
+   * block takes its package's row there (holdToPackage in
+   * services/statBlockInCampaign.ts), as a change of the package takes the
+   * row before the maps, so the two never wait on each other. It does not
+   * wait there: where a change holds the row it undoes the transaction, which
+   * gives the turn back, and the caller tries again from outside
+   * (untilPackageFree), so a write waiting for the package holds no map's
+   * turn and no connection.
+   */
+  first?: (tx: Prisma.TransactionClient) => Promise<void>;
+  /** How many milliseconds the transaction is given. */
+  timeout?: number;
+  /**
+   * Tells the pages of the change, once it is committed and before any other
+   * writer of these maps has its turn, so what the next change starts from is
+   * what the pages have been told. It holds no connection and no database
+   * lock but those of its own reads, and is given what the change answered. A
+   * failure is logged and the change stands. It may not write to these maps:
+   * it would wait for itself.
+   */
+  tell?: (result: T) => Promise<void>;
+}
+
 /**
  * Run `fn` inside a transaction that holds a lock on each of the given maps
  * for its duration. The locks are taken in one order whoever asks, so two
@@ -45,34 +72,27 @@ export function writersWaitingFor(mapId: string): number {
  * Writers in this process take their turn for each map first (mapTurns), so
  * only one of them per map holds a connection; the advisory lock still
  * covers any other process writing the same database.
- *
- * `first` runs in the transaction before any map is locked: a write of a
- * stat block takes its package's row there (holdToPackage in
- * services/statBlockInCampaign.ts), as a change of the package takes the
- * row before the maps, so the two never wait on each other. It does not
- * wait there: where a change holds the row it undoes the transaction, which
- * gives the turn back, and the caller tries again from outside
- * (untilPackageFree), so a write waiting for the package holds no map's
- * turn and no connection. Such a transaction is given `timeout`
- * milliseconds.
  */
 export async function withMapsLocked<T>(
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  first?: (tx: Prisma.TransactionClient) => Promise<void>,
-  timeout?: number,
+  { first, timeout, tell }: MapChange<T> = {},
 ): Promise<T> {
   const ids = [...new Set(mapIds)].sort();
   const releases: Array<() => void> = [];
   try {
     for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId));
-    return await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       if (first !== undefined) await first(tx);
       for (const mapId of ids) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
       }
       return fn(tx);
     }, timeout === undefined ? undefined : { timeout });
+    await tell?.(result).catch((error: unknown) => {
+      logger.warn('The table was not told of a change of a map; the change stands', { err: error });
+    });
+    return result;
   } finally {
     for (const release of releases.reverse()) release();
   }

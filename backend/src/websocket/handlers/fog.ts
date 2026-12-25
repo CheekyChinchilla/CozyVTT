@@ -12,7 +12,6 @@ import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, app
 import { fogCrossings, readOnceSettled, tellFogChange, TOKEN_SIGHT_SELECT, type FogCrossings } from '../fogTokens';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
-import { bestEffort } from '../utils';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { fogHidesTokens, getSpiritVisibility, tokensSentTo } from '../../utils/spirit-layer';
 
@@ -63,14 +62,13 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         applyWsFogOperation(fog, op);
         await tx.map.update({ where: { id: mapId }, data: { fogData: toJson(fog) } });
         return { fog, crossings: fogCrossings(map, fog) };
+      }, {
+        // Saved: failing to tell the table is logged, not reported as failed.
+        tell: async (edit) => {
+          if ('fog' in edit) await tellFogChange(io, campaignId, mapId, edit.fog, edit.crossings);
+        },
       });
-      if ('refused' in outcome) {
-        socket.emit('error', { message: outcome.refused });
-        return;
-      }
-
-      // Saved: failing to tell the table is logged, not reported as failed.
-      await bestEffort('fog:cells', () => tellFogChange(io, campaignId, mapId, outcome.fog, outcome.crossings));
+      if ('refused' in outcome) socket.emit('error', { message: outcome.refused });
     } catch (error) {
       if (error instanceof FogTooLargeError) {
         socket.emit('error', { message: error.message });
