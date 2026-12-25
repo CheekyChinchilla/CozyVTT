@@ -8929,7 +8929,8 @@ paths:
         Walls, doors and lights are stored in map pixels and the picture is
         drawn across `width` × `gridSize` by `height` × `gridSize`, so a change
         to either side of that moves every wall end and light by the same
-        factor on that axis, rounded to whole pixels, under the map's lock.
+        factor on that axis, rounded to whole pixels and kept within 500
+        squares of the resized map's edges, under the map's lock.
         Light radii are in squares and do not change, nor do token positions,
         except on a map made smaller: a token whose footprint would be past
         the new edge is moved inside it in the same write.

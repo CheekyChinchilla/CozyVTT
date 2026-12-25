@@ -119,6 +119,39 @@ describe('resizing a map', () => {
     expect(lights).toEqual([{ ...LAMP, x: 300 }]);
   });
 
+  // The box a wall sent by a GM must lie in, and a resize keeps drawings in:
+  // 500 squares past the edges. A point there on a small map used to be taken
+  // as far past the resized one as the picture grew.
+  it('keeps a wall and a light within 500 squares of the edges of a map made larger', async () => {
+    const far = { ...WALL, id: 'far', x1: 11000, y1: -10000, x2: 30, y2: 10 };
+    const map = await prisma.map.create({
+      data: {
+        campaignId, name: 'Closet', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
+        width: 1, height: 1, gridSize: 20, tokens: [], annotations: [],
+        wallSegments: toJson([far, { ...WALL, id: 'text', x1: '1e308', y1: 5, x2: '-1e308', y2: 'a' }]), lights: toJson([{ ...LAMP, x: -10000, y: 11000 }]),
+      },
+    });
+    expect((await edit(map.id, { width: 20, height: 10 })).status).toBe(200);
+    const { walls, lights } = await stored(map.id);
+    expect(walls).toEqual([
+      { ...far, x1: 10400, y1: -10000, x2: 600, y2: 100 },
+      { ...WALL, id: 'text', x1: 10400, y1: 50, x2: -10000, y2: 'a' },
+    ]);
+    expect(lights).toEqual([{ ...LAMP, x: -10000, y: 10200 }]);
+  });
+
+  it('leaves a wall and a light past that where they are when the map keeps its size', async () => {
+    const map = await prisma.map.create({
+      data: {
+        campaignId, name: 'Closet', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
+        width: 1, height: 1, gridSize: 20, tokens: [], annotations: [],
+        wallSegments: toJson([{ ...WALL, x1: 90000 }]), lights: toJson([{ ...LAMP, y: -90000 }]),
+      },
+    });
+    expect((await edit(map.id, { name: 'Cupboard', width: 1, gridSize: 20 })).status).toBe(200);
+    expect(await stored(map.id)).toEqual({ walls: [{ ...WALL, x1: 90000 }], lights: [{ ...LAMP, y: -90000 }] });
+  });
+
   it('leaves walls and lights alone for any other change', async () => {
     const mapId = await newMap();
     expect((await edit(mapId, { name: 'Great Hall', feetPerSquare: 10 })).status).toBe(200);

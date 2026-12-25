@@ -255,30 +255,35 @@ function withReadLists(map: MapRow): Omit<MapRow, 'tokens' | 'wallSegments' | 'l
   };
 }
 
+/** The box a map's walls, lights and drawings are kept in when an edit moves them (geometryRegion). */
+type Region = ReturnType<typeof geometryRegion>;
+
 /**
- * One stored coordinate moved, to a whole pixel, read as sight reads it
- * (storedNumber); one that gives no number stays as it is stored.
+ * One stored coordinate moved, to a whole pixel from `min` to `max`, read as
+ * sight reads it (storedNumber); one that gives no number stays as it is
+ * stored.
  */
-const scaledTo = (stored: number, k: number): number => {
+const scaledTo = (stored: number, k: number, min: number, max: number): number => {
   const at = coordinateAsRead(stored);
-  return Number.isFinite(at) ? Math.round(at * k) : at;
+  return Number.isFinite(at) ? Math.min(Math.max(Math.round(at * k), min), max) : at;
 };
 
 /**
  * A map's stored walls, to be written back, with every end moved by `kx`
- * across and `ky` down. An entry that is no wall stays as it is stored.
+ * across and `ky` down and kept inside `region`, as its drawings are. An
+ * entry that is no wall stays as it is stored.
  */
-function scaledWalls(stored: unknown, kx: number, ky: number): unknown[] {
-  return readJsonArray(stored).map((w) => (isWall(w) ? {
-    ...w,
-    x1: scaledTo(w.x1, kx), y1: scaledTo(w.y1, ky),
-    x2: scaledTo(w.x2, kx), y2: scaledTo(w.y2, ky),
-  } : w));
+function scaledWalls(stored: unknown, kx: number, ky: number, region: Region): unknown[] {
+  const across = (x: number) => scaledTo(x, kx, region.minX, region.maxX);
+  const down = (y: number) => scaledTo(y, ky, region.minY, region.maxY);
+  return readJsonArray(stored).map((w) => (isWall(w) ? { ...w, x1: across(w.x1), y1: down(w.y1), x2: across(w.x2), y2: down(w.y2) } : w));
 }
 
 /** A map's lights moved the same way; their radii are in squares and stay. */
-function scaledLights(stored: unknown, kx: number, ky: number): unknown[] {
-  return readJsonArray(stored).map((l) => (isLight(l) ? { ...l, x: scaledTo(l.x, kx), y: scaledTo(l.y, ky) } : l));
+function scaledLights(stored: unknown, kx: number, ky: number, region: Region): unknown[] {
+  return readJsonArray(stored).map((l) => (isLight(l) ? {
+    ...l, x: scaledTo(l.x, kx, region.minX, region.maxX), y: scaledTo(l.y, ky, region.minY, region.maxY),
+  } : l));
 }
 
 /**
@@ -1389,12 +1394,13 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       if (kx === 1 && ky === 1) {
         return { updatedMap: await tx.map.update({ where: { id }, data }), before: current, moved: null, tokensMoved };
       }
-      const walls = scaledWalls(current.wallSegments, kx, ky);
-      const lights = scaledLights(current.lights, kx, ky);
+      // All of them kept to the region the map's new size lets them reach
+      // (validators/maps.ts), the drawings in one statement.
+      const region = geometryRegion({ width: next.width, height: next.height, gridSize: size('gridSize') });
+      const walls = scaledWalls(current.wallSegments, kx, ky, region);
+      const lights = scaledLights(current.lights, kx, ky, region);
       const updated = await tx.map.update({ where: { id }, data: { ...data, wallSegments: toJson(walls), lights: toJson(lights) } });
-      // The drawings in one statement, kept to the region the map's new
-      // size lets them reach (validators/maps.ts).
-      const drawingsScaled = await scaleDrawings(tx, id, kx, ky, geometryRegion(updated));
+      const drawingsScaled = await scaleDrawings(tx, id, kx, ky, region);
       return {
         updatedMap: updated,
         before: current,

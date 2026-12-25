@@ -107,6 +107,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A map with a damaged drawing on it can be resized again.** **Edit Map** could not save a new size, and near the drawing limit nobody could draw. What can be read of the drawing is now shown and moves with the map.
 
+- **Making a map much larger keeps its walls and lights within reach.** One standing far past the map's edge could be moved millions of pixels away, and an archive of the campaign then left it behind. It now stays within 500 squares of the map.
+
 - **Importing a campaign keeps the fog of a map whose Grid Size was changed.** Such a map came in with every square hidden.
 
 - **Damaged fog no longer shows players a square the GM did not reveal.** A square stored as anything but revealed or hidden counted as revealed. It now counts as hidden, and so do explored areas stored that way.
