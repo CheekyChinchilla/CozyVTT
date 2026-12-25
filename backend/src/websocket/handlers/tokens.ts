@@ -86,15 +86,16 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
   const moveTurns = createTurnQueue();
   /**
    * The drag each token is in on this connection: from the arrival of its
-   * token.move.start to the arrival of the next token.move.end, or until the
-   * connection leaves the campaign. A frame takes the drag it arrived in and
-   * is passed on only while that drag goes on, asked again right before it
-   * is sent. A drop does not wait for the frames before it, which may still
-   * be held by the throttle or reading the map, and one sent after it drew
-   * the token back where it had been carried, over the drop's own word or
-   * its put-back. So a frame the drop overtook goes to nobody, and so does
-   * one sent with no pick-up before it. Both ends are noted as the events
-   * arrive, before anything is awaited, so no order of reads lets a frame by.
+   * token.move.start to the arrival of the next token.move.end, or until a
+   * frame finds the token gone or the connection leaves the campaign. A
+   * frame takes the drag it arrived in and is passed on only while that drag
+   * goes on, asked again right before it is sent. A drop does not wait for
+   * the frames before it, which may still be held by the throttle or reading
+   * the map, and one sent after it drew the token back where it had been
+   * carried, over the drop's own word or its put-back. So a frame the drop
+   * overtook goes to nobody, and so does one sent with no pick-up before it.
+   * Both ends are noted as the events arrive, before anything is awaited, so
+   * no order of reads lets a frame by.
    *
    * A drop ends the drag whatever else becomes of it: over its flood
    * ceiling, or with a map id that is none, it is still the mover putting
@@ -103,10 +104,14 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * is being read, and taken out again if there is none.
    */
   const carrying = new Map<string, Drag>();
+  /** A token gone from this map leaves nobody to put it back for. */
+  function forgetAudience(tokenId: string, mapId: string): void {
+    if (drags.get(tokenId)?.mapId === mapId) drags.delete(tokenId);
+  }
   function dragAudienceFor(mapId: string, token: Token): Promise<DragAudience> {
     const cached = drags.get(token.id);
     const now = Date.now();
-    const sameSight = cached !== undefined && cached.seenAs === seenAs(token);
+    const sameSight = cached !== undefined && cached.mapId === mapId && cached.seenAs === seenAs(token);
     if (sameSight && now - cached.at < DRAG_DECISION_MS) return cached.deciding;
     // The promise is cached, not its result, so frames that arrive while the
     // first one is still being decided wait for it instead of deciding again.
@@ -346,8 +351,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       }));
     }
   }
-  // For the helpers that take the socket out of its campaign
-  // (clearCampaignFromLiveSockets, and `authenticate` into another one).
+  // For the helpers that take the socket out of its campaign, each of which
+  // calls it (clearCampaignFromLiveSockets, clearDeletedCampaignFromLiveSockets,
+  // and `authenticate` into another one).
   socket.releaseHeldTokens = releaseHeldTokens;
 
   socket.on('disconnect', () => {
@@ -507,6 +513,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // silent because this fires up to 60 times a second and an error per
       // frame would be its own problem; token.move.end answers properly.
       if (!movingToken) {
+        // Deleted, or sent to another map, while it was carried: its drag is
+        // over, and one put back needs a pick-up of its own.
+        if (carrying.get(tokenId) === drag) carrying.delete(tokenId);
+        forgetAudience(tokenId, mapId);
         return;
       }
 
@@ -595,6 +605,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       const tokenIndex = tokensArray.findIndex((t) => t.id === tokenId);
 
       if (tokenIndex === -1) {
+        forgetAudience(tokenId, mapId);
         socket.emit('error', { message: 'Token not found' });
         return;
       }

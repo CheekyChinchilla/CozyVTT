@@ -37,6 +37,8 @@ jest.mock('../../utils/spirit-layer', () => {
 import { prisma } from '../../config/database';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { SOCKET_CEILINGS } from '../shared';
+import { clearDeletedCampaignFromLiveSockets } from '../utils';
+import { DRAG_DECISION_MS } from '../handlers/tokens';
 
 jest.setTimeout(30000);
 
@@ -117,17 +119,15 @@ beforeAll(async () => {
   [gm, other] = await Promise.all([gmId, otherId].map(async (id) => server.connectAndAuth(await server.loginAs(id), campaignId)));
 });
 
+const heroAtHome = () => [{
+  id: HERO, name: 'Hero', imageUrl: '', position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, layer: 'token',
+  visible: true, controlledBy: playerId, rotation: 0, conditions: [], metadata: {},
+}];
+const setTokens = (tokens: ReturnType<typeof heroAtHome>) => prisma.map.update({ where: { id: mapId }, data: { tokens } });
+
 beforeEach(async () => {
   mockHold = null;
-  await prisma.map.update({
-    where: { id: mapId },
-    data: {
-      tokens: [{
-        id: HERO, name: 'Hero', imageUrl: '', position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, layer: 'token',
-        visible: true, controlledBy: playerId, rotation: 0, conditions: [], metadata: {},
-      }],
-    },
-  });
+  await setTokens(heroAtHome());
   player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
 });
 
@@ -352,5 +352,66 @@ describe('a connection that joins in the middle of a drag', () => {
     screens = watching();
     player.disconnect();
     for (const moves of await screens.settled()) expect(moves).toEqual([expect.objectContaining(STORED)]);
+  });
+});
+
+it('is sent to nobody once a frame has found the token deleted, though it is put back', async () => {
+  await carry();
+  await setTokens([]);
+  frame(6, 6);
+  await pause(100);
+  await setTokens(heroAtHome());
+  let screens = watching();
+  frame(8, 8);
+  expect(await screens.settled()).toEqual([[], []]);
+  screens = watching();
+  start();
+  frame(5, 5);
+  for (const moves of await screens.settled()) expect(moves).toEqual([expect.objectContaining({ x: 5, y: 5 })]);
+});
+
+describe('a connection that carries a token in another campaign', () => {
+  let elsewhereId: string;
+  let elsewhereMapId: string;
+
+  /** Another campaign of the same three, its map holding a token with the same id, and the player carrying it there. */
+  beforeEach(async () => {
+    elsewhereId = (await prisma.campaign.create({ data: { name: `Elsewhere ${runId}`, ownerId: gmId, vibeSettings: {}, status: 'ACTIVE' } })).id;
+    await prisma.campaignMembership.create({ data: { userId: playerId, campaignId: elsewhereId, role: 'PLAYER', characterIds: [] } });
+    elsewhereMapId = (await prisma.map.create({
+      data: {
+        campaignId: elsewhereId, name: 'Elsewhere', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
+        width: 10, height: 10, gridSize: 50, annotations: [], tokens: heroAtHome(),
+      },
+    })).id;
+    await prisma.campaign.update({ where: { id: elsewhereId }, data: { currentMapId: elsewhereMapId } });
+    await join(elsewhereId);
+    player.emit('token.move.start', { tokenId: HERO, mapId: elsewhereMapId });
+    player.emit('token.move', { tokenId: HERO, mapId: elsewhereMapId, x: 6, y: 6 });
+    await pause(100);
+  });
+
+  afterEach(async () => {
+    await prisma.campaign.updateMany({ where: { id: elsewhereId }, data: { currentMapId: null } });
+    await prisma.map.deleteMany({ where: { campaignId: elsewhereId } });
+    await prisma.campaign.deleteMany({ where: { id: elsewhereId } });
+  });
+
+  /** The same connection joins a campaign. */
+  async function join(id: string): Promise<void> {
+    const joined = waitForEvent(player, 'authenticated');
+    player.emit('authenticate', { campaignId: id });
+    await joined;
+  }
+
+  it('is sent to nobody here before a pick-up here, after that campaign was deleted', async () => {
+    await clearDeletedCampaignFromLiveSockets(elsewhereId);
+    await join(campaignId);
+    // Past the time the other table's audience, which holds nobody here, is reused for.
+    await pause(DRAG_DECISION_MS);
+    const screens = watching();
+    frame(8, 8);
+    expect(await screens.settled()).toEqual([[], []]);
+    await carry();
   });
 });

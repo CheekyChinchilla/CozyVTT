@@ -653,10 +653,10 @@ is read: the token stays where it is stored, and only the sender is answered. A
 then judged by their own checks: a player who picked a token up while the
 session was paused is let through once it resumes. It opens none when it was
 past its flood ceiling, or named a map the sender may not read or a token that
-is not on that map. A drag also ends when its connection closes or leaves the
-campaign, so after a reconnect send `token.move.start` again before more frames,
-once `authenticated` has arrived. The web client does so for a token held
-through the reconnect.
+is not on that map. A drag also ends when one of its frames finds the token gone
+from the map, and when its connection closes or leaves the campaign, so after a
+reconnect send `token.move.start` again before more frames, once `authenticated`
+has arrived. The web client does so for a token held through the reconnect.
 
 **In order:** a drag's frames go out in the order they were sent. One the server
 is still reading when a later frame of the same drag goes out is dropped without

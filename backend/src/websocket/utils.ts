@@ -536,6 +536,9 @@ export async function clearDeletedCampaignFromLiveSockets(campaignId: string): P
     const authed = socket as unknown as AuthenticatedFields;
     socket.leave(campaignId);
     if (authed.campaignId === campaignId) {
+      // Its maps are gone, so there is nothing to put back: this ends the
+      // drags, or they would go on in the next campaign the socket joins.
+      authed.releaseHeldTokens?.(campaignId);
       authed.campaignId = undefined;
       authed.role = undefined;
     }
