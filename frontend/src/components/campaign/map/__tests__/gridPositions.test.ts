@@ -292,6 +292,14 @@ describe('a spell area', () => {
     expect(calls.find((c) => c.method === 'rect')?.args).toEqual([80, 210, 100, 100]);
   });
 
+  it('sits on the exact point, its size in squares of the scale, on a map with no grid however it was placed', () => {
+    const free: Viewport = { ...viewport, gridType: 'none' };
+    expect(draw({ shape: 'sphere', size: 20 }, false, free).find((c) => c.method === 'arc')?.args.slice(0, 3)).toEqual([130, 260, 200]);
+    expect(draw({ shape: 'cube', size: 10 }, false, free).find((c) => c.method === 'rect')?.args).toEqual([80, 210, 100, 100]);
+    // A cone or a line starts at the point itself.
+    expect(draw({ shape: 'cone', size: 10 }, false, free).find((c) => c.method === 'moveTo')?.args).toEqual([130, 260]);
+  });
+
   it('leaves its square by the middle of the side it is aimed at, as wide as its squares', () => {
     const calls = draw({ shape: 'line', size: 30, width: 10 }, false, viewport);
     const corners = calls.filter((c) => c.method === 'moveTo' || c.method === 'lineTo').map((c) => c.args.map(Number));

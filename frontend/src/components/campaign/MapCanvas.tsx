@@ -5091,16 +5091,19 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             </div>
           </div>
 
-          {/* Alt's free placement, for a finger or a pen. */}
-          <label className="flex items-center gap-2 cursor-pointer touch-target">
-            <input
-              type="checkbox"
-              checked={aoeSnap}
-              onChange={(e) => setAoESnap(e.target.checked)}
-              className="accent-moss-green"
-            />
-            <span className="text-xs font-medium text-stone-gray">Snap to grid</span>
-          </label>
+          {/* Alt's free placement, for a finger or a pen. With no grid every
+              shape is placed so. */}
+          {hasGrid && (
+            <label className="flex items-center gap-2 cursor-pointer touch-target">
+              <input
+                type="checkbox"
+                checked={aoeSnap}
+                onChange={(e) => setAoESnap(e.target.checked)}
+                className="accent-moss-green"
+              />
+              <span className="text-xs font-medium text-stone-gray">Snap to grid</span>
+            </label>
+          )}
 
           {/* Clear the anchor */}
           {aoeAnchor && (
@@ -5119,11 +5122,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               time you want them on your token. Alt, or Snap to grid off, is
               the escape hatch for an effect cast at a distance — a wall of
               fire, say. */}
-          {(aoeConfig.shape === 'cone' || aoeConfig.shape === 'line') && (
+          {(aoeConfig.shape === 'cone' || aoeConfig.shape === 'line') && (hasGrid || aoeAnchor) && (
             <p className="text-xs text-stone-gray/70">
               {/* A finger has no hover to aim with, nor an Alt key. */}
               {aoeAnchor
-                ? (coarsePointer ? 'Drag from its square to aim it' : 'Move the cursor to aim it around that square')
+                ? (coarsePointer
+                  ? (hasGrid ? 'Drag from its square to aim it' : 'Drag from that point to aim it')
+                  : `Move the cursor to aim it around that ${hasGrid ? 'square' : 'point'}`)
                 : !aoeSnap ? 'Placed freely, off the grid'
                   : coarsePointer ? 'Untick Snap to grid to place it freely, off the grid' : 'Alt+click to place it freely, off the grid'}
             </p>

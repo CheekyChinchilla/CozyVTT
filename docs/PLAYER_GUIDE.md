@@ -435,7 +435,7 @@ On a tablet or a phone your finger does what the mouse does, and a little more:
 | Point at the map | Tap the spot twice, quickly, on empty ground: everyone sees your ping where the second tap lands, as with **Tab**. It works while no tool is up; two taps on a token do what they always do, and ping nothing. Or press and hold the spot for half a second, on empty ground or on a token that has no menu for you. Or tap **Ping** in the map's toolbar, then tap the spot; you can move the map first. Tap **Ping** again to put it away. |
 | Draw on the map | With **Draw** up, one finger draws and two fingers move and pinch the map; with the eraser, the text label or the polygon, one finger moves the map too, and a tap acts. Holding a finger still opens no menu (see [Drawing and pointing](#drawing-and-pointing)). |
 
-On a map with no grid, your token goes down exactly where you lift your finger, or where you tap. While you hold a token you tapped, a tap on the faded token puts it back; to move it only a little, slide it.
+On a map with no grid, your token goes down exactly where you lift your finger, or where you tap. While you hold a token you tapped, a tap on the faded token puts it back; to move it only a little, slide it. The **Ruler** ends, and a spell area is placed, exactly where your finger is too, and there is no **Snap to grid** to untick.
 
 A stylus works as a mouse, and opens no menu by holding: use a finger for that. Tap your token with it to pick it up and tap the square to put it down. On a tablet that can tell a stylus hovering just above it, the token follows the stylus meanwhile; take the stylus away and the token waits, faded, on its own square.
 
@@ -525,6 +525,8 @@ On a touch screen, which has no cursor, tap the square you want to measure to, o
 For a cone or a line, **click your own token first**. That square becomes the pivot, and moving the cursor swings the shape around it — the point it comes out of slides around the square's edge to follow your aim, so it always leaves on the side you're pointing and never cuts back across you. Keep turning until you can see what the attack catches.
 
 For something you cast at a distance rather than from yourself — a wall of fire, say — hold **Alt** while clicking, or untick **Snap to grid** in the AoE panel. That drops the grid snapping and pins the shape exactly where you clicked, and it turns about that point instead.
+
+On a map with no grid, every shape goes exactly where you click, so there is no **Snap to grid** and no need for **Alt**. A cone or a line starts at that point: click the edge of your token on the side you are aiming.
 
 On a touch screen, which has no cursor to aim with, put your finger on the square the cone or line comes from and slide it towards your target: the shape is pinned on that square and turns to follow your finger, and stays aimed when you lift. A tap moves a shape to the square you tap.
 

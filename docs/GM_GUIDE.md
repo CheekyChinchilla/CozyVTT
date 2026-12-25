@@ -243,6 +243,7 @@ A map does not need squares. Set **Grid** to **None** in **Create Map** or **Edi
 | Fog of war | You still paint it in squares of the map's scale. A token is under fog when the square its centre is in is under fog |
 | **Walls** and **Draw** | Points go exactly where you click, and **Snap to grid** is not offered. **Mapmaker** still has it, and still paints rooms and stamps on squares |
 | Measuring | The **Ruler** and the distance shown while you carry a token are a straight line from point to point, such as "17 ft", with no count of squares |
+| Spell areas | **AoE Shape** puts a shape exactly where you click, and **Snap to grid** is not offered |
 
 **The map keeps its scale.** The squares are not drawn, but the map is still sized by them: a token's size, its darkvision, lights, fog and the arrow keys all count in squares. **Grid Scale** says how many feet one is. The other boxes in the form are named after it: at 5 ft, **Grid Size** becomes **Pixels per 5 ft**, and the map's sides are in **squares of 5 ft**. The [size limits](#adding-maps-to-your-campaign) are the same.
 
@@ -1098,6 +1099,8 @@ Two tools in the map toolbar help you work out what a spell or a move actually r
 **Aiming a cone or line.** Click the square the effect comes from — usually the caster's token — and that square becomes the pivot. Moving the cursor then swings the shape around it, and the point it starts from slides around that square's edge to follow: straight out the middle of an edge when you aim along a row or column, out the corner when you aim diagonally. It always leaves on the side you're aiming at, so the shape sweeps *around* the token rather than back through it. The pivot stays put however far you swing, so you can keep turning until you've found what the attack actually catches.
 
 **Placing something away from the caster.** Some effects aren't measured from anyone — a wall of fire is a line you drop wherever you like within range. **Alt+click** places the shape freely: it ignores the grid and pins the origin exactly where you clicked, and the shape then turns about that point. Unticking **Snap to grid** in the AoE panel does the same for every click or tap until you tick it again, which is the way on a touch screen.
+
+**On a map with no grid** every shape is placed that way: it goes exactly where you click, with no need for **Alt**, and **Snap to grid** is not offered. A circle or a cube is centred on that point, and a cone or a line starts there and turns about it. To aim one from a creature, click the edge of its token on the side it is aiming.
 
 Otherwise templates snap to your map's grid, so a shape covers whole squares rather than straddling them:
 

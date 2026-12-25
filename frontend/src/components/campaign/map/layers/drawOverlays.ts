@@ -10,7 +10,7 @@ import { distanceText } from '@/utils/distance';
 import type { MapScale } from '@/utils/rules/mapGrid';
 import { gridDistanceLabel, gridMeasure, type MeasuredMap } from '@/utils/geometry';
 import { viewportGrid, type Viewport } from './types';
-import { gridSquaresToPx, mapPxToFogCell, positionPx, snapPx } from '../coords';
+import { gridSquaresToPx, hasGridLines, mapPxToFogCell, positionPx, snapPx } from '../coords';
 import { fogRectFromDrag, fogRectToPx, fogRectSize } from '../fogSelection';
 import type { SelectionRect } from '../mapSelection';
 
@@ -439,8 +439,10 @@ export function drawAoEOverlay(
   if (!anchor) return;
 
   // A free-placed template pivots about the exact point; otherwise about the
-  // centre of the square it was placed in.
-  const pivot = anchor.exact
+  // centre of the square it was placed in. With no grid there is no square to
+  // take, and every template is placed freely.
+  const exact = anchor.exact || !hasGridLines(viewport.gridType);
+  const pivot = exact
     ? anchor.point
     : snapPx(viewportGrid(viewport), anchor.point, 'centre');
 
@@ -463,7 +465,7 @@ export function drawAoEOverlay(
   // pivot; otherwise it snaps to cover whole squares (see aoeGeometry.ts).
   let cube: { x: number; y: number; size: number } | null = null;
   if (state.config.shape === 'cube') {
-    cube = anchor.exact
+    cube = exact
       ? { x: pivot.x - sizeInPx / 2, y: pivot.y - sizeInPx / 2, size: sizeInPx }
       : cubeRect(pivot, viewport.gridSize, sizeSquares);
   }
@@ -479,7 +481,7 @@ export function drawAoEOverlay(
   if (cube) {
     ox = cube.x + cube.size / 2;
     oy = cube.y + cube.size / 2;
-  } else if (isAimed && !anchor.exact) {
+  } else if (isAimed && !exact) {
     ({ x: ox, y: oy } = squareExitPoint(pivot, viewport.gridSize, angle));
   }
 

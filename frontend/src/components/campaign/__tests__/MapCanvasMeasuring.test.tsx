@@ -146,9 +146,11 @@ class StillResizeObserver {
   disconnect() { return undefined; }
 }
 
+/** The screen is a finger's. */
+let byTouch = false;
 function stillMatchMedia(query: string): MediaQueryList {
   return {
-    matches: false, media: query, onchange: null,
+    matches: byTouch && query === '(pointer: coarse)', media: query, onchange: null,
     addEventListener: () => undefined, removeEventListener: () => undefined,
     addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
   } as unknown as MediaQueryList;
@@ -176,6 +178,7 @@ const drawing = recordDrawing();
 const layers = () => [...document.querySelectorAll('canvas')];
 
 beforeEach(() => {
+  byTouch = false;
   h.sent.length = 0;
   h.handlers.clear();
   act(() => { useGameStore.getState().clearGameState(); });
@@ -366,5 +369,45 @@ describe("a spell area's size", () => {
     expect(sizeBox('Radius (ft)').value).toBe('30');
     act(() => { h.set({ currentMap: mapWith({ id: 'map-c', gridType: 'square', ...METRES }) }); });
     expect(sizeBox('Radius (m)').value).toBe('6');
+  });
+});
+
+describe('placing a spell area', () => {
+  const snapSwitch = () => screen.queryByRole('checkbox', { name: 'Snap to grid' });
+
+  it('puts it exactly where the map is clicked with no grid, and offers no Snap to grid', async () => {
+    await open(mapWith());
+    press(AOE);
+    expect(snapSwitch()).toBeNull();
+    mouse.move(surface(), at(8.5, 5.24));
+    expect(placeOfCall(await overlay(), 'arc')).toEqual({ x: 8.5, y: 5.24 });
+    click(at(8.7, 5.3));
+    mouse.move(surface(), at(2, 2));
+    expect(placeOfCall(await overlay(), 'arc')).toEqual({ x: 8.7, y: 5.3 });
+  });
+
+  it('snaps it to a square on a map of squares, where the switch is', async () => {
+    await open(mapWith({ gridType: 'square' }));
+    press(AOE);
+    expect(snapSwitch()).toBeChecked();
+    click(at(8.7, 5.3));
+    expect(placeOfCall(await overlay(), 'arc')).toEqual({ x: 8.5, y: 5.5 });
+  });
+
+  // What the lines under a cone or a line say, before it is placed and after.
+  it.each([
+    ['none', false, null, 'Move the cursor to aim it around that point'],
+    ['none', true, null, 'Drag from that point to aim it'],
+    ['square', false, 'Alt+click to place it freely, off the grid', 'Move the cursor to aim it around that square'],
+    ['square', true, 'Untick Snap to grid to place it freely, off the grid', 'Drag from its square to aim it'],
+  ] as const)('says how to aim a cone on a map of kind %s (by touch: %s)', async (gridType, touch, before, after) => {
+    byTouch = touch;
+    await open(mapWith({ gridType }));
+    press(AOE);
+    press('Cone');
+    const hint = () => screen.getByText(/^Click map to/).nextElementSibling?.textContent ?? null;
+    expect(hint()).toBe(before);
+    click(at(8.7, 5.3));
+    expect(hint()).toBe(after);
   });
 });
