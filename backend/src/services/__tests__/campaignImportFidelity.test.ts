@@ -20,6 +20,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import sharp from 'sharp';
+import { z } from 'zod';
 
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-import-fidelity-'));
 const UPLOAD_DIR = path.join(SCRATCH, 'uploads');
@@ -28,8 +29,8 @@ process.env.UPLOAD_DIR = UPLOAD_DIR;
 import { importCampaign } from '../campaignImporter';
 import { prepareCampaignExport } from '../campaignExporter';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers } from '../../__tests__/helpers/db';
-import { writeZip, type FixtureEntry } from '../../__tests__/helpers/zipFixtures';
-import { readTokens } from '../../utils/prisma-json';
+import { readZip, writeZip, type FixtureEntry } from '../../__tests__/helpers/zipFixtures';
+import { readJsonArray, readTokens, toJson } from '../../utils/prisma-json';
 
 const PNG = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
@@ -428,6 +429,68 @@ describe('walls and lights', () => {
       'Map "Cellar": left out 1 wall or door more than 500 squares outside the map.',
       'Map "Cellar": left out 1 light the app cannot store.',
     ]);
+  });
+
+  // A wall left out of the copy would let its players see through there.
+  describe('stored as text or null', () => {
+    const color = '#ffcc66';
+    const held = {
+      wallSegments: [
+        { id: 'a', x1: '250', y1: null, x2: '250', y2: 500, type: 'wall' },
+        null,
+        { id: 'b', x1: 100, y1: 400, x2: '150.5', y2: '400', type: 'door-locked' },
+        { id: 'c', x1: 'left', y1: 0, x2: 100, y2: 0, type: 'wall' },
+      ],
+      lights: [
+        { id: 'd', x: '100', y: null, brightRadius: '1', dimRadius: '8', color, enabled: true },
+        'lamp',
+        { id: 'e', x: 100, y: 450, brightRadius: 4, color, enabled: true },
+        { id: 'f', x: {}, y: 450, brightRadius: 1, dimRadius: 2, color, enabled: true },
+      ],
+    };
+    const read = {
+      wallSegments: [{ x1: 250, y1: 0, x2: 250, y2: 500, type: 'wall' }, { x1: 100, y1: 400, x2: 150.5, y2: 400, type: 'door-locked' }],
+      lights: [{ x: 100, y: 0, brightRadius: 1, dimRadius: 8, color, enabled: true }, { x: 100, y: 450, brightRadius: 4, dimRadius: 4, color, enabled: true }],
+    };
+    const warnings = (name: string) => [
+      `Map "${name}": left out 2 walls or doors the app cannot store.`,
+      `Map "${name}": left out 2 lights the app cannot store.`,
+    ];
+    const withoutIds = (list: unknown) => readJsonArray(list).map((entry) => {
+      const { id, ...rest } = z.looseObject({ id: z.string() }).parse(entry);
+      expect(id).toMatch(UUID);
+      return rest;
+    });
+
+    it('come in from an archive as the numbers they are read as', async () => {
+      const result = await importCampaign(await archive([map(held)]), userId);
+      const [stored] = await importedMaps(result.campaignId);
+      expect({ wallSegments: withoutIds(stored.wallSegments), lights: withoutIds(stored.lights) }).toEqual(read);
+      expect(result.warnings).toEqual(warnings('Cellar'));
+    });
+
+    it('go into an archive as those numbers, with the entries that give none as they are stored', async () => {
+      const source = await createTestCampaign(userId, { name: 'Held as text' });
+      await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
+      await prisma.map.create({
+        data: {
+          campaignId: source.id, name: 'Vault', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: [], annotations: [],
+          wallSegments: toJson(held.wallSegments), lights: toJson(held.lights),
+        },
+      });
+      const file = path.join(SCRATCH, 'held-as-text.cozyvtt');
+      await (await prepareCampaignExport(source.id, { userId, isAdmin: false })).writeTo(fs.createWriteStream(file));
+
+      const written = (await readZip(file)).find((entry) => entry.path === 'maps/map-0.json');
+      expect(JSON.parse(written?.data.toString('utf8') ?? 'null')).toMatchObject({
+        wallSegments: [{ id: 'a', ...read.wallSegments[0] }, null, { id: 'b', ...read.wallSegments[1] }, held.wallSegments[3]],
+        lights: [{ id: 'd', ...read.lights[0] }, 'lamp', { id: 'e', ...read.lights[1] }, held.lights[3]],
+      });
+      const result = await importCampaign(file, userId);
+      const [stored] = await importedMaps(result.campaignId);
+      expect({ wallSegments: withoutIds(stored.wallSegments), lights: withoutIds(stored.lights) }).toEqual(read);
+      expect(result.warnings).toEqual(warnings('Vault'));
+    });
   });
 });
 

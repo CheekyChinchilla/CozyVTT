@@ -157,6 +157,18 @@ export function readLights(stored: unknown): LightSource[] {
   return readJsonArray(stored).filter(isLight).map(lightAsRead);
 }
 
+/**
+ * A stored wall or light list for an archive: every entry in its place, each
+ * wall or light as it is read, and one that is neither as it is, so an import
+ * can count what it leaves out.
+ */
+export function wallEntriesAsRead(stored: unknown): unknown[] {
+  return readJsonArray(stored).map((entry) => (isWall(entry) ? wallAsRead(entry) : entry));
+}
+export function lightEntriesAsRead(stored: unknown): unknown[] {
+  return readJsonArray(stored).map((entry) => (isLight(entry) ? lightAsRead(entry) : entry));
+}
+
 /** Whether a stored wall or light list's entry is the one with this id. */
 const hasId = (entry: unknown, id: string): boolean => (isWall(entry) || isLight(entry)) && entry.id === id;
 

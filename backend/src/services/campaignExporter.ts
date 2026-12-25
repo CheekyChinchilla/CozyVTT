@@ -25,7 +25,7 @@ import logger from '../utils/logger';
 import { writeZipTo, type ZipEntrySource } from '../utils/zipWriter';
 import { storedFilePath } from '../utils/storedPath';
 import { getCampaignArchiveSizeLimit, megabytes } from '../utils/campaignArchiveSize';
-import { readTokens, readJsonObject } from '../utils/prisma-json';
+import { lightEntriesAsRead, readJsonObject, readTokens, wallEntriesAsRead } from '../utils/prisma-json';
 import { extractAssetId } from '../utils/asset-urls';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
 import { canReadAsset } from './permissions';
@@ -234,13 +234,13 @@ export async function prepareCampaignExport(
       // The map's drawings, in drawing order and without their authors, each
       // with the share of the markup layer it counts to.
       drawings: (await prisma.mapDrawing.findMany({ where: { mapId: map.id }, orderBy: [...DRAWING_ORDER] })).map((row) => drawingForArchive(row, gmId)),
-      wallSegments: map.wallSegments || [],
+      wallSegments: wallEntriesAsRead(map.wallSegments),
       fogData: map.fogData || null,
       lightingEnabled: map.lightingEnabled,
       fogEnabled: map.fogEnabled,
       globalIllumination: map.globalIllumination,
       explorationEnabled: map.explorationEnabled,
-      lights: map.lights || [],
+      lights: lightEntriesAsRead(map.lights),
     });
   }
 

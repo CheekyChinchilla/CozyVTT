@@ -38,6 +38,7 @@ import { MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, feetBesideDistance, wallWithinMap,
 import { WallSegmentSchema, LightSourceSchema, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES } from '../validators/walls';
 import { NewDrawingSchema, drawingOutsideMap, markupLimitReached, archiveShare, DRAWING_LIMITS, MARKUP_SHARES, type MarkupShare } from '../validators/drawings';
 import { positionOnMap, type PositionedMap } from '../utils/mapTokens';
+import { lightEntriesAsRead, wallEntriesAsRead } from '../utils/prisma-json';
 import { roundPosition } from '../utils/rules/mapGrid';
 import { cutText } from '../utils/cutText';
 import { RETIRED_GAME_SYSTEM } from '../legacy/retiredGameSystem';
@@ -611,7 +612,8 @@ type MapGeometry = { width: number; height: number; gridSize: number };
 /**
  * A map's walls and doors, each as the wall routes store one, with a new
  * id: ids from an archive were never checked, and two walls sharing one
- * were each edited and deleted as the other.
+ * were each edited and deleted as the other. An end held as text or null is
+ * first read as the number it gives (wallAsRead), as a map's own walls are.
  */
 function prepareWalls(raw: unknown, map: MapGeometry, say: (what: string) => void): unknown[] {
   if (raw === undefined || raw === null) return [];
@@ -622,7 +624,7 @@ function prepareWalls(raw: unknown, map: MapGeometry, say: (what: string) => voi
   const walls: z.infer<typeof WallSegmentSchema>[] = [];
   let invalid = 0;
   let outside = 0;
-  for (const entry of raw) {
+  for (const entry of wallEntriesAsRead(raw)) {
     const parsed = WallSegmentSchema.safeParse({ ...(entry !== null && typeof entry === 'object' ? entry : {}), id: randomUUID() });
     if (!parsed.success) invalid++;
     else if (!wallWithinMap(parsed.data, map)) outside++;
@@ -710,7 +712,7 @@ function prepareDrawings(sources: Array<[unknown, string]>, map: MapGeometry, sa
   return drawings;
 }
 
-/** A map's lights, each as the light routes store one, with a new id. */
+/** A map's lights, each as the light routes store one, with a new id, and read first as a map's own are (lightAsRead). */
 function prepareLights(raw: unknown, map: MapGeometry, say: (what: string) => void): unknown[] {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) {
@@ -720,7 +722,7 @@ function prepareLights(raw: unknown, map: MapGeometry, say: (what: string) => vo
   const lights: z.infer<typeof LightSourceSchema>[] = [];
   let invalid = 0;
   let outside = 0;
-  for (const entry of raw) {
+  for (const entry of lightEntriesAsRead(raw)) {
     const parsed = LightSourceSchema.safeParse({ ...(entry !== null && typeof entry === 'object' ? entry : {}), id: randomUUID() });
     if (!parsed.success) invalid++;
     else if (!lightWithinMap(parsed.data, map)) outside++;
