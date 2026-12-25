@@ -9570,8 +9570,10 @@ paths:
         (GM only). Each token travels as it is stored, under its own id, to
         the position the target map takes: moved back from the far edge until
         its footprint fits, and on a `square` map put on the nearest whole
-        square. A combatant keeps its place in the initiative order. All named tokens move or none does: an
-        id that is not on this map answers 404 (`Token not found on this map:
+        square. One with no place on the map (a stored side of its position
+        that is not a finite number) keeps its position as stored. A
+        combatant keeps its place in the initiative order. All named tokens
+        move or none does: an id that is not on this map answers 404 (`Token not found on this map:
         <ids>`) and nothing changes, as does a `targetMapId` that is not a map
         of this campaign (`Target map not found in this campaign`).
         `targetMapId` naming the source map itself answers 400, and so does a
