@@ -12,6 +12,33 @@ Game systems and the game master's role are called by their current names throug
 
 ## [Unreleased]
 
+### Upgrading from 1.9.0
+
+**This release changes your database.** The change is made on its own the first time the new version starts, and nothing you have is changed or removed. A backup before any upgrade is still wise: see [Database Backups](docs/DEPLOYMENT.md#database-backups).
+
+```bash
+git pull origin main
+docker compose up -d --build
+```
+
+Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
+
+On the first start one database migration runs before CozyVTT answers anyone. It gives every map three new fields: the kind of grid it has, the unit its distances are in, and a scale that can be a decimal number. Every map you have stays a map of squares measured in feet, at the scale it has now, with its tokens where they stand. If any part of the migration fails, all of it is undone. To see how it went:
+
+```bash
+docker compose logs backend | grep -i migrat
+```
+
+You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
+
+There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs the migration.
+
+Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
+
+To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring: 1.9.0 does not read the new fields, and going back changes nothing that is stored. To upgrade again later, run `git checkout main` before `git pull origin main`.
+
+**If you gave a map no grid, another unit or a decimal scale and then go back,** 1.9.0 shows it as a map of squares, in feet, with its scale as the nearest whole number from 1 to 100. A token standing between squares stays there until someone drags it, which puts it on a whole square; the arrow keys do not move it before that. Upgrading again brings back the map's grid, unit and scale.
+
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).

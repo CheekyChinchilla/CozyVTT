@@ -430,9 +430,9 @@ about; the list is not exhaustive.
   **Going back.** No reverse script is needed: the version before reads none
   of the three, its `migrate deploy` reports nothing to apply, and a map it
   makes takes the defaults. It reads the scale from `feetPerSquare`, which
-  holds the nearest whole number wherever a decimal scale is set. A scale
-  changed there leaves `distancePerCell` as it was, and a later upgrade
-  reads that again.
+  holds the nearest whole number wherever a decimal scale is set, and shows
+  it in feet whatever `distanceUnit` holds. A scale changed there leaves
+  `distancePerCell` as it was, and a later upgrade reads that again.
 
   1.9.0 reads every map as one of squares, a map with no grid included,
   whose tokens may stand on a fraction of a cell. It moves none of them on
