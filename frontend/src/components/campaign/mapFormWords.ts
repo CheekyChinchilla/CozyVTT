@@ -10,6 +10,7 @@
 import type { CampaignMap } from '@/types';
 import { UNIT_NAMES, distanceText, type ScaledMap } from '@/utils/distance';
 import { mapScale, type GridType, type MapScale } from '@/utils/rules/mapGrid';
+import { hasGridLines } from './map/coords';
 
 export interface MapFormWords {
   width: string;
@@ -22,7 +23,7 @@ export interface MapFormWords {
 /** The forms' words for a map of this kind of grid, at the scale chosen. */
 export function mapFormWords(gridType: GridType, { perCell, unit }: MapScale): MapFormWords {
   const units = UNIT_NAMES[unit].toLowerCase();
-  if (gridType === 'none') {
+  if (!hasGridLines(gridType)) {
     const cell = distanceText(perCell, unit);
     return {
       width: `Width (squares of ${cell})`,
@@ -43,7 +44,7 @@ export function mapFormWords(gridType: GridType, { perCell, unit }: MapScale): M
 
 /** A map's size as its card in the Map Library says it. */
 export function mapSizeLine(map: ScaledMap & Pick<CampaignMap, 'width' | 'height' | 'gridSize' | 'gridType'>): string {
-  if (map.gridType !== 'none') return `${map.width}×${map.height} grid · ${map.gridSize}px/sq`;
+  if (hasGridLines(map.gridType)) return `${map.width}×${map.height} grid · ${map.gridSize}px/sq`;
   const { perCell, unit } = mapScale(map);
   const cell = distanceText(perCell, unit);
   return `${map.width}×${map.height} squares of ${cell} · ${map.gridSize}px per ${cell}`;

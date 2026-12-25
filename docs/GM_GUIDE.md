@@ -1259,7 +1259,7 @@ Every key in the player guide's [Keyboard Shortcuts](PLAYER_GUIDE.md#keyboard-sh
 | Action | Shortcut |
 |--------|---------|
 | Nudge the selected walls one pixel | `Arrow keys` |
-| Nudge the selected walls one square | `Shift + arrow keys` |
+| Nudge the selected walls one square, or as far on a map with no grid | `Shift + arrow keys` |
 | Select every wall, in **Select** mode | `Ctrl + A` |
 | Add a wall to the selection, or take it out | `Shift + click` |
 | Delete the selected walls | `Delete` `Backspace` |

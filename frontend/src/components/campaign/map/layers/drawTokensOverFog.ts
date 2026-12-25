@@ -20,7 +20,7 @@ import { applyViewport, clearLayer, drawSaved } from '../layerCanvas';
 import { isTokenVisibleTo } from '../tokenHitTest';
 import { ensureCanvas, type CanvasHolder } from './drawLights';
 import { drawTokens, tokenDrawnAt, type TokenDrawState } from './drawTokens';
-import type { FogDrawState } from './drawFog';
+import { fogColour, type FogDrawState } from './drawFog';
 import { mapSizePx, viewportGrid, type Viewport } from './types';
 
 export interface TokensOverFogState extends Required<Pick<FogDrawState, 'exemptCells' | 'revealOpacity'>> {
@@ -115,7 +115,7 @@ export function drawTokensOverFog(
     for (const { at, token, fog } of fading) {
       const { x, y, w, h } = tokenRectPx(grid, at, token.size);
       const past = gridSquaresToPx(reach, viewport.gridSize);
-      scratchCtx.fillStyle = `rgba(15, 12, 25, ${fog})`;
+      scratchCtx.fillStyle = fogColour(fog);
       scratchCtx.fillRect(x - past, y - past, w + 2 * past, h + 2 * past);
     }
 

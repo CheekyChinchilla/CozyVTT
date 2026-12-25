@@ -157,7 +157,7 @@ export const MAP_SHORTCUTS: readonly MapShortcut[] = [
   { keys: ['Alt + click'], does: 'Place a spell area off the grid, with the AoE tool', who: 'everyone' },
   { keys: ['?'], does: 'Show these shortcuts', who: 'everyone' },
   { keys: ['Arrow keys'], does: 'Nudge the selected walls one pixel', who: 'gm' },
-  { keys: ['Shift + arrow keys'], does: 'Nudge the selected walls one square', who: 'gm' },
+  { keys: ['Shift + arrow keys'], does: 'Nudge the selected walls one square, or as far on a map with no grid', who: 'gm' },
   { keys: ['Ctrl + A'], does: 'Select every wall, in Select mode', who: 'gm' },
   { keys: ['Shift + click'], does: 'Add a wall to the selection, or take it out', who: 'gm' },
   { keys: ['Delete', 'Backspace'], does: 'Delete the selected walls', who: 'gm' },
