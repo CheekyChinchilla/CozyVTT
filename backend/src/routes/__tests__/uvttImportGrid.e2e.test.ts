@@ -134,10 +134,17 @@ describe('a file whose square size cannot be used', () => {
 });
 
 it('a picture over the limits is refused whatever size the file gives it, and leaves nothing', async () => {
-  const before = await prisma.map.count({ where: { campaignId } });
+  /** The rows and files there are. The upload itself is gone once it is answered. */
+  const kept = async () => ({
+    maps: await prisma.map.count({ where: { campaignId } }),
+    assets: await prisma.asset.count({ where: { uploadedById: gmId } }),
+    files: fs.readdirSync(UPLOAD_DIR, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name).sort(),
+  });
+  const before = await kept();
+  expect(before.files.length).toBeGreaterThan(0);
   const file = fileOf(await plain(16400, 10).png().toBuffer(), { map_size: { x: 200, y: 1 }, pixels_per_grid: 82 });
   const res = await importFile(file).field('confirm', 'true');
   expect(res.status).toBe(400);
   expect((res.body as { message: string }).message).toContain('16,384');
-  expect(await prisma.map.count({ where: { campaignId } })).toBe(before);
+  expect(await kept()).toEqual(before);
 });
