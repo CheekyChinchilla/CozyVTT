@@ -215,6 +215,58 @@ describe('PUT /tokens/:tokenId', () => {
   });
 });
 
+/**
+ * Send `write` while the lock of the map `mapId`, one with no grid, is held;
+ * once it waits, having read the map, make the map one of squares and let it
+ * go on. Resolves with its answer.
+ */
+async function whileMapBecomesSquare<T>(mapId: string, write: () => Promise<T>): Promise<T> {
+  const { answer } = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
+    const waiting = write();
+    await untilBlockedBy(prisma, await sessionOf(tx), 'The request');
+    await tx.map.update({ where: { id: mapId }, data: { gridType: 'square' } });
+    return { answer: waiting };
+  }, { timeout: 15_000 });
+  return answer;
+}
+
+describe('a map that becomes one of squares while a request waits for its lock', () => {
+  it('refuses a token added at a fraction, and stores none', async () => {
+    const mapId = await newMap('none');
+    const res = await whileMapBecomesSquare(mapId, () => gm.post(tokensOf(mapId)).send({ name: 'Heron', position: { x: 3.5, y: 4 } }).then((r) => r));
+    expect([res.status, res.body.message]).toEqual([400, `Invalid token position (x): ${WHOLE}`]);
+    expect(await storedTokens(mapId)).toEqual([]);
+  });
+
+  it('refuses one to be put at the nearest free square to a fraction', async () => {
+    const mapId = await newMap('none');
+    const res = await whileMapBecomesSquare(mapId, () => gm.post(tokensOf(mapId)).send({ name: 'Heron', position: { x: 3, y: 4.25 }, autoPlace: true }).then((r) => r));
+    expect([res.status, res.body.message]).toEqual([400, `Invalid token position (y): ${WHOLE}`]);
+    expect(await storedTokens(mapId)).toEqual([]);
+  });
+
+  it('takes one added on a whole square', async () => {
+    const mapId = await newMap('none');
+    const res = await whileMapBecomesSquare(mapId, () => gm.post(tokensOf(mapId)).send({ name: 'Heron', position: { x: 3, y: 4 } }).then((r) => r));
+    expect([res.status, res.body.token.position]).toEqual([201, { x: 3, y: 4 }]);
+  });
+
+  it.each(['the target', 'the source'])('gives tokens sent from another map whole squares when it is %s, and only then', async (which) => {
+    const moving = [token({ position: { x: 3.5, y: 4.25 } }), token({ position: { x: 7.4, y: 8.6 }, size: TWO })];
+    const source = await newMap('none', moving);
+    const target = await newMap('none', [], { width: 8, height: 8 });
+    const changing = which === 'the target' ? target : source;
+    const at = which === 'the target' ? [{ x: 4, y: 4 }, { x: 6, y: 6 }] : [{ x: 3.5, y: 4.25 }, { x: 6, y: 6 }];
+    const res = await whileMapBecomesSquare(changing, () =>
+      gm.post(`${tokensOf(source)}/move`).send({ tokenIds: moving.map((t) => t.id), targetMapId: target }).then((r) => r));
+    expect(res.status).toBe(200);
+    expect(res.body.moved.map((t: { position: Sent }) => t.position)).toEqual(at);
+    expect((await storedTokens(target)).map((t) => t.position)).toEqual(at);
+    expect(await storedTokens(source)).toEqual([]);
+  });
+});
+
 describe('POST /tokens/move', () => {
   it.each([
     ['none', 'square', 'to the nearest whole square', { x: 3.5, y: 4.25 }, ONE, { x: 4, y: 4 }],
