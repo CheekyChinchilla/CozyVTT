@@ -231,9 +231,14 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const offeredConditions = conditionsOffered(campaign?.gameSystem);
   const offeredEffects = effectsOffered(campaign?.gameSystem);
   const effectsHeadingId = useId();
+  const hitPointsHeadingId = useId();
+  const dispositionHeadingId = useId();
+  const initiativeHeadingId = useId();
   const sizeHeadingId = useId();
   const sizeHintId = useId();
   const conditionsFullId = useId();
+  const notesHeadingId = useId();
+  const actionsHeadingId = useId();
   const conditionCarriedId = useId();
   const duplicateNameId = useId();
   // Hidden and obscured are shown from the table alone, never ahead of it: a
@@ -873,7 +878,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         {/* ── HP Section (NPC only) ── */}
         {isNpc && (
           <section>
-            <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2 wrap-anywhere">
+            <h3 id={hitPointsHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2 wrap-anywhere">
               {hpWords.title}
             </h3>
             {hp && hp.max > 0 ? (
@@ -904,7 +909,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 </div>
 
                 {/* HP buttons */}
-                <div className="flex gap-1 mb-2">
+                <div role="group" aria-labelledby={hitPointsHeadingId} className="flex gap-1 mb-2">
                   {([-10, -5, -1] as const).map((d) => (
                     <button
                       key={d}
@@ -964,6 +969,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                       min={1}
                       value={newHpMax}
                       onChange={(e) => setNewHpMax(e.target.value)}
+                      aria-label={`Max ${hpWords.short}`}
                       placeholder={`Max ${hpWords.short}`}
                       className="input-cozy input-cozy-number text-sm w-24"
                     />
@@ -1086,10 +1092,10 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         {/* ── Disposition (NPC only) ── */}
         {isNpc && (
           <section>
-            <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
+            <h3 id={dispositionHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
               Disposition
             </h3>
-            <div className="flex gap-2">
+            <div role="group" aria-labelledby={dispositionHeadingId} className="flex gap-2">
               {([
                 { d: TokenDisposition.FRIENDLY, label: 'Friendly', activeClass: DISPOSITION_PICKED.friendly },
                 { d: TokenDisposition.NEUTRAL,  label: 'Neutral',  activeClass: DISPOSITION_PICKED.neutral },
@@ -1114,11 +1120,12 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
         {/* ── Initiative ── */}
         <section>
-          <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
+          <h3 id={initiativeHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
             Initiative <span className="font-normal normal-case opacity-60">(optional)</span>
           </h3>
           <input
             type="number"
+            aria-labelledby={initiativeHeadingId}
             value={initiative}
             onChange={(e) => setInitiativeDraft(e.target.value)}
             onBlur={handleInitiativeBlur}
@@ -1175,7 +1182,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
           {/* Active conditions */}
           {conditions.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mb-2">
+            <div role="group" aria-label="Conditions on this token" className="flex flex-wrap gap-1.5 mb-2">
               {conditions.map((c) => (
                 <button
                   key={c}
@@ -1251,10 +1258,11 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
         {/* ── GM Notes ── */}
         <section>
-          <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
+          <h3 id={notesHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
             GM Notes <span className="font-normal normal-case opacity-60">(not shown to players)</span>
           </h3>
           <textarea
+            aria-labelledby={notesHeadingId}
             value={notes}
             onChange={(e) => setNotesDraft(e.target.value)}
             onBlur={handleNotesBlur}
@@ -1305,11 +1313,11 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
         {/* ── Quick Actions ── */}
         <section>
-          <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
+          <h3 id={actionsHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
             Quick Actions
           </h3>
 
-          <div className="flex gap-2">
+          <div role="group" aria-labelledby={actionsHeadingId} className="flex gap-2">
             <button
               onClick={toggleVisible}
               disabled={savingVisibility}
