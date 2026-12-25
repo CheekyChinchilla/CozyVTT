@@ -10,8 +10,8 @@ import type { AuthenticatedFields } from './auth';
 import { emitNewestState } from './outgoingQueue';
 import { NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 
-/** The events that carry a map's whole list of walls, lights or drawings. */
-const WHOLE_LIST_EVENTS: ReadonlySet<string> = new Set(['walls:replaced', 'lights:replaced', 'drawings:state']);
+/** The events that carry a map's whole list of walls, lights or drawings, or its whole fog. */
+const WHOLE_LIST_EVENTS: ReadonlySet<string> = new Set(['walls:replaced', 'lights:replaced', 'drawings:state', 'fog:updated', 'fog:cells']);
 
 /**
  * WebSocket Utility Functions
@@ -126,6 +126,27 @@ export async function bestEffort(what: string, tell: () => Promise<void>): Promi
   }
 }
 
+/** How long after a failure the table is told once more. */
+const TELL_AGAIN_MS = 250;
+
+/**
+ * Run `tell`, and once more a moment later if it fails. It reads what it
+ * sends from the database, which can fail for a moment (no free connection,
+ * a dropped one), and nothing else would tell the pages: they would stay on
+ * what they had until they next connect. Only for a `tell` that reads the
+ * whole state again each time, so doing it twice is the same as once. It
+ * fails as `tell` does when the second try fails too.
+ */
+export async function tellTwice<T>(tell: () => Promise<T>): Promise<T> {
+  try {
+    return await tell();
+  } catch (error) {
+    logger.warn('The table could not be told of a change; trying once more', { err: error });
+    await new Promise((resolve) => setTimeout(resolve, TELL_AGAIN_MS));
+    return tell();
+  }
+}
+
 /**
  * Those of `sockets` that still belong to the campaign. campaignSockets
  * checks when it fetches; a fan-out that awaits anything after that, a
@@ -222,7 +243,7 @@ export async function sendToMapReaders(
     const role = (s as unknown as AuthenticatedFields).role;
     if (!canReadMap(role, mapId, currentMapId)) continue;
     for (const send of [sendFor(role, currentMapId === mapId) ?? []].flat()) {
-      // A whole list of the map's walls, lights or drawings: the newest is all a reader needs.
+      // A whole list of the map's walls, lights or drawings, or its fog: the newest is all a reader needs.
       if (WHOLE_LIST_EVENTS.has(send.event)) emitNewestState(s, send.event, send.data, mapId);
       else s.emit(send.event, send.data);
     }

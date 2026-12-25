@@ -857,12 +857,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         );
       }
       // A token that had no place was the GM's alone, and what it sees
-      // begins here: players are sent the map, read again after the telling
-      // above so that a token hidden meanwhile is not among what they get.
-      if (!hadPlace) {
-        const now = await prisma.map.findUnique({ where: { id: mapId } });
-        if (now) await broadcastMapData(io, campaignId, now, 'players');
-      }
+      // begins here: players are sent the map, which is read after the telling
+      // above, so a token hidden meanwhile is not among what they get.
+      if (!hadPlace) await broadcastMapData(io, campaignId, mapId, 'players');
 
       logger.debug('token.move.end', { tokenId, x, y, userId: socket.userId });
     } catch (error) {

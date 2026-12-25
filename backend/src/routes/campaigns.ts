@@ -1142,12 +1142,11 @@ async function followNewRoles(campaignId: string, userIds: string[]): Promise<vo
   for (const userId of userIds) announceRosterChange(userId, [campaignId], 'member.role');
   await resendInitiative(campaignId);
   const shown = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-  const map = shown?.currentMapId ? await prisma.map.findUnique({ where: { id: shown.currentMapId } }) : null;
-  if (!map) return;
-  await broadcastMapData(getSocketInstance(), campaignId, map);
+  if (!shown?.currentMapId) return;
+  await broadcastMapData(getSocketInstance(), campaignId, shown.currentMapId);
   // A drawing for the GM alone goes with the seat: the new GM's page is sent
   // it, and the old GM's page is sent the list without it.
-  await resendDrawings(campaignId, map.id);
+  await resendDrawings(campaignId, shown.currentMapId);
 }
 
 /**

@@ -14,7 +14,7 @@ import {
   lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, MAP_SELECT_SENT_TO_EVERYONE,
   wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo,
 } from '../utils/spirit-layer';
-import { bestEffort, emitToMapReaders, emitToMapReadersAs, getSocketInstance, sendToMapReaders, type MapReaderEvent, type SendForReader } from '../websocket/utils';
+import { bestEffort, emitToMapReaders, emitToMapReadersAs, getSocketInstance, sendToMapReaders, tellTwice, type MapReaderEvent, type SendForReader } from '../websocket/utils';
 import { normalizeAssetUrl, extractAssetId, isSamePicture } from '../utils/asset-urls';
 import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
@@ -60,7 +60,7 @@ import {
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import { Prisma, type Map as MapRow } from '@prisma/client';
-import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
+import { loadFogState, applyWsFogOperation, broadcastFogState, fogSentTo, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
@@ -224,7 +224,8 @@ async function tellMapReadersAs(
  * tellMapReadersAs, with what they are told taken from the map's row as it
  * stands when they are told: it is read and sent with the map's lock held,
  * so no change of the map can be saved, and announced, in between, and be
- * undone on their screens by older news arriving after it.
+ * undone on their screens by older news arriving after it. A failed read is
+ * tried once more (tellTwice).
  */
 async function tellMapReadersAsItStands<Row extends { campaign: { currentMapId: string | null } }>(
   campaignId: string,
@@ -234,10 +235,11 @@ async function tellMapReadersAsItStands<Row extends { campaign: { currentMapId: 
   sendFor: (row: Row) => SendForReader
 ): Promise<void> {
   try {
-    await withMapsLocked([mapId], async (tx) => {
+    const io = getSocketInstance();
+    await tellTwice(() => withMapsLocked([mapId], async (tx) => {
       const row = await read(tx);
-      if (row) await sendToMapReaders(getSocketInstance(), campaignId, mapId, row.campaign.currentMapId, sendFor(row));
-    });
+      if (row) await sendToMapReaders(io, campaignId, mapId, row.campaign.currentMapId, sendFor(row));
+    }));
   } catch (err) {
     logger.warn('Map change not broadcast', { err, event: what, mapId });
   }
@@ -288,15 +290,14 @@ async function mapPictureSize(req: AuthenticatedRequest, imageUrl: string): Prom
 /**
  * Send the map to the table again when it is the one on screen, after a
  * change to what players are sent. The change is saved by then, so a failure
- * here is logged, never answered as the change having failed.
- * Answers whether the map was sent.
+ * here, the second of two tries (broadcastMapData), is logged, never answered
+ * as the change having failed. Answers whether the map was sent.
  */
-async function resendIfCurrent(campaignId: string, map: Parameters<typeof broadcastMapData>[2]): Promise<boolean> {
+async function resendIfCurrent(campaignId: string, mapId: string): Promise<boolean> {
   try {
-    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-    return campaign?.currentMapId === map.id && await broadcastMapData(getSocketInstance(), campaignId, map);
+    return await broadcastMapData(getSocketInstance(), campaignId, mapId);
   } catch (err) {
-    logger.warn('Map not re-sent to the table; the change stands', { err, mapId: map.id });
+    logger.warn('Map not re-sent to the table; the change stands', { err, mapId });
     return false;
   }
 }
@@ -374,9 +375,7 @@ function tellOfTokensSoon(campaignId: string, mapId: string, tokenIds: readonly 
   inBackgroundAfter('the map re-sent after a token change', TOKEN_RESEND_MS, async () => {
     pendingTokenResends.delete(key);
     try {
-      const map = await prisma.map.findUnique({ where: { id: mapId } });
-      if (!map || map.campaignId !== campaignId) return;
-      if (!(await resendIfCurrent(campaignId, map))) await tellGmOfTokens(campaignId, mapId, changed);
+      if (!(await resendIfCurrent(campaignId, mapId))) await tellGmOfTokens(campaignId, mapId, changed);
     } catch (err) {
       logger.warn('Map not re-sent to the table after a token change; the change stands', { err, mapId });
     }
@@ -1481,11 +1480,19 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     if (edit.refused !== undefined) return res.status(400).json({ error: 'Validation Error', message: edit.refused });
     const { updatedMap, before, moved, tokensMoved, startsAgain } = edit;
 
-    const tellFog = async () => {
-      try {
-        await broadcastFogState(getSocketInstance(), campaignId, id, loadFogState(updatedMap, updatedMap.fogData));
-      } catch { /* non-fatal */ }
-    };
+    const tellFog = () => tellMapReadersAsItStands(
+      campaignId, id, 'fog:cells',
+      (tx) => tx.map.findUnique({
+        where: { id, campaignId },
+        select: { width: true, height: true, gridSize: true, fogData: true, campaign: { select: { currentMapId: true } } },
+      }),
+      (map) => {
+        // One stored before the size limits can be too large for fog.
+        if (!fogFits(map)) return () => null;
+        const fog = loadFogState(map, map.fogData);
+        return (role) => fogSentTo(role, id, fog);
+      }
+    );
     // Fog that starts again is told before anything else of the edit: the
     // squares a page still held would show players what the GM has not
     // revealed, over the picture where it now is or numbered in other rows.
@@ -1517,7 +1524,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       // nobody's canvas, and map.changed would put every client onto it. The
       // GM may have it open in another tab, though, whose tokens would stand
       // where they were: their pages are told where each one moved to.
-      if (!(await resendIfCurrent(campaignId, updatedMap)) && tokensMoved.length > 0) {
+      if (!(await resendIfCurrent(campaignId, id)) && tokensMoved.length > 0) {
         const movedIds = new Set(tokensMoved.map((token) => token.id));
         await tellGmFromTokens(campaignId, id, ['token.moved'], (tokens) => tokens
           .filter((token) => movedIds.has(token.id))
@@ -1674,7 +1681,7 @@ router.put('/:id/set-current', campaignGM, async (req: AuthenticatedRequest, res
     // Every page goes onto the new map, each member's as they may see it,
     // whoever asked: the GM's page, another tab or a script.
     try {
-      await broadcastMapData(getSocketInstance(), campaignId, map);
+      await broadcastMapData(getSocketInstance(), campaignId, id);
     } catch (err) {
       logger.warn('Map not sent to the table; it is current all the same', { err, mapId: id });
     }
@@ -2290,15 +2297,15 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       if (standing > MAP_LIMITS.maxTokens) {
         return { full: standing };
       }
-      const updatedSource = await tx.map.update({
+      await tx.map.update({
         where: { id: sourceId },
         data: { tokens: toJson(withoutTokens(source.tokens, wanted)) },
       });
-      const updatedTarget = await tx.map.update({
+      await tx.map.update({
         where: { id: targetMapId },
         data: { tokens: toJson(targetTokens) },
       });
-      return { moved, updatedSource, updatedTarget };
+      return { moved };
     }, named.length > 0 ? (tx) => lockPackageRows(tx, named) : undefined, GUARDED_TRANSACTION_MS));
     if ('refused' in outcome) {
       return res.status(404).json({ error: 'Not Found', message: outcome.refused });
@@ -2306,7 +2313,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     if (outcome.full !== undefined) {
       return res.status(400).json({ error: 'Limit Exceeded', message: tooManyTokensMessage(outcome.full) });
     }
-    const { moved, updatedSource, updatedTarget } = outcome;
+    const { moved } = outcome;
 
     // A combatant follows its token: the order names the map each entry's
     // token is on, and the tracker looks for it there.
@@ -2323,11 +2330,9 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     // member may see it; the other is the GM's alone until they switch, and
     // their pages are told which tokens left it or came to it.
     try {
-      const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
       const io = getSocketInstance();
-      for (const map of [updatedSource, updatedTarget]) {
-        if (campaign?.currentMapId === map.id) await broadcastMapData(io, campaignId, map);
-        else tellOfTokensSoon(campaignId, map.id, tokenIds);
+      for (const mapId of [sourceId, targetMapId]) {
+        if (!(await broadcastMapData(io, campaignId, mapId))) tellOfTokensSoon(campaignId, mapId, tokenIds);
       }
       // Any token, not only a combatant's: moving a player's spirit-layer
       // token onto or off the map the table is on moves them between
@@ -3077,7 +3082,7 @@ router.put('/:id/lighting', campaignGM, async (req: AuthenticatedRequest, res: R
     // See PUT /:id: a lighting change alters which tokens players are sent,
     // and only the map the table is on is anyone's canvas.
     if (updated.lightingEnabled !== map.lightingEnabled) {
-      await resendIfCurrent(campaignId, updated);
+      await resendIfCurrent(campaignId, id);
     }
 
     return res.status(200).json({ lightingEnabled: updated.lightingEnabled });

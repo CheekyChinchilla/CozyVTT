@@ -8,8 +8,7 @@ import { prisma } from '../../config/database';
 import { FogOperationSchema, fogOperationFits, SeenMapSchema } from '../../validators/walls';
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
-import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, revealedCellIndices, broadcastFogState, FogTooLargeError } from '../shared';
-import { emitNewestState } from '../outgoingQueue';
+import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, sendFogTo, broadcastFogState, FogTooLargeError } from '../shared';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { bestEffort } from '../utils';
@@ -116,19 +115,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // Fog off: nothing to send. A client that receives no reply draws no fog.
       if (!map.fogEnabled) return;
 
-      const fog: FogState = loadFogState(map, map.fogData);
-
-      if (socket.role === 'GM') {
-        emitNewestState(socket, 'fog:updated', { mapId, fogState: fog }, mapId);
-      } else {
-        emitNewestState(socket, 'fog:cells', {
-          mapId,
-          revealedCells: revealedCellIndices(fog),
-          fogCols: fog.fogCols,
-          fogRows: fog.fogRows,
-          cellPx: fog.cellPx,
-        }, mapId);
-      }
+      sendFogTo(socket, mapId, loadFogState(map, map.fogData));
     } catch (error) {
       // A map stored before the size limits can be too large for fog. Say
       // so, once per request, rather than leaving the page without fog and

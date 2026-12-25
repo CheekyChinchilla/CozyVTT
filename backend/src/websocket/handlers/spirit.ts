@@ -64,8 +64,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
           select: { currentMapId: true },
         });
         if (!campaignForMap?.currentMapId) return;
-        const currentMap = await prisma.map.findUnique({ where: { id: campaignForMap.currentMapId } });
-        if (currentMap) await broadcastMapData(io, campaignId, currentMap);
+        await broadcastMapData(io, campaignId, campaignForMap.currentMapId);
         // Which plane a player sees decides which combatants they are sent
         if (getCombatState(campaignId).combatants.length > 0) {
           await resendInitiativeState(io, campaignId);
@@ -133,8 +132,8 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         return;
       }
 
-      // Whose map it is, and nothing else: what the table is sent is the
-      // row the locked write below returns.
+      // Whose map it is, and nothing else: what the table is sent is read
+      // again when it is sent.
       const map = await prisma.map.findUnique({
         where: { id: mapId },
         select: { campaignId: true },
@@ -153,7 +152,8 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
         if (!held) return null;
         const token: Token = { ...held, visible };
-        return { token, row: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } }) };
+        await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } });
+        return token;
       });
 
       if (!updated) {
@@ -166,7 +166,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
       // sent the token only if the map fetch would send it (visible, on
       // their plane, in their sight on a lit map), and never with the GM's
       // notes. This used to hand every player the whole token.
-      const toggled = { mapId, tokenId, visible, token: updated.token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
+      const toggled = { mapId, tokenId, visible, token: updated, toggledBy: socket.userId, timestamp: new Date().toISOString() };
       const campaignId = socket.campaignId;
       // The token is saved by now: a failure to tell the table is logged,
       // not reported to the GM as a failed toggle.
@@ -174,12 +174,8 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         for (const s of await campaignSockets(io, campaignId)) {
           if ((s as unknown as AuthenticatedSocket).role === 'GM') s.emit('spirit_layer.token.toggled', toggled);
         }
-        // Only when this is the map the table is on: map.changed puts every
-        // client onto the map it carries.
-        const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-        if (campaign?.currentMapId === mapId) {
-          await broadcastMapData(io, campaignId, updated.row);
-        }
+        // Nobody is, when this is not the map the table is on.
+        await broadcastMapData(io, campaignId, mapId);
         // Any token: revealing or hiding a player's own spirit-plane token
         // moves them between planes, which changes what they are sent of the
         // whole order, not only an entry of that token.

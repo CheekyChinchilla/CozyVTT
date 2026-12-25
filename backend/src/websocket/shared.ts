@@ -10,16 +10,17 @@ import type { FogState, FogOperation } from '../types/walls';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
-import type { Map as MapRow } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { getSpiritVisibilityBatch, filterMapData } from '../utils/spirit-layer';
 import { readFog } from '../utils/prisma-json';
-import { campaignSockets, stillInCampaign } from './utils';
+import { campaignSockets, stillInCampaign, tellTwice, type MapReaderEvent } from './utils';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import logger from '../utils/logger';
 import { inBackgroundAfter, type WaitingWork } from '../utils/backgroundWork';
 import { MAP_LIMITS, MAX_FOG_CELLS } from '../validators/maps';
 import { emitNewestState } from './outgoingQueue';
+import { withMapsLocked } from '../utils/mapTokens';
 
 /**
  * A token as stored in the `Map.tokens` JSON column.
@@ -486,6 +487,23 @@ export function applyWsFogOperation(fog: FogState, operation: FogOperation): voi
   }
 }
 
+/** A map's fog as `fog:cells` gives it to anyone but the GM: the revealed cells, never the full grid. */
+function fogForPlayers(mapId: string, fog: FogState) {
+  return { mapId, revealedCells: revealedCellIndices(fog), fogCols: fog.fogCols, fogRows: fog.fogRows, cellPx: fog.cellPx };
+}
+
+/** A map's fog as a reader of it is sent it, by role. */
+export function fogSentTo(role: string | undefined, mapId: string, fog: FogState): MapReaderEvent {
+  if (role === 'GM') return { event: 'fog:updated', data: { mapId, fogState: fog } };
+  return { event: 'fog:cells', data: fogForPlayers(mapId, fog) };
+}
+
+/** Send one socket a map's fog, by role. Whoever asks has checked that it may read the map. */
+export function sendFogTo(socket: Pick<AuthenticatedSocket, 'id' | 'role' | 'emit'>, mapId: string, fog: FogState): void {
+  if (socket.role === 'GM') emitNewestState(socket, 'fog:updated', { mapId, fogState: fog }, mapId);
+  else emitNewestState(socket, 'fog:cells', fogForPlayers(mapId, fog), mapId);
+}
+
 /**
  * Send a map's fog to every socket in the campaign, by role: the GM gets the
  * full grid, everyone else their revealed cells. The socket handler and the
@@ -497,19 +515,8 @@ export async function broadcastFogState(io: Server, campaignId: string, mapId: s
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
   const sockets = await campaignSockets(io, campaignId);
   for (const s of sockets) {
-    const role = (s as unknown as AuthenticatedSocket).role;
-    if (!canReadMap(role, mapId, campaign?.currentMapId)) continue;
-    if (role === 'GM') {
-      emitNewestState(s, 'fog:updated', { mapId, fogState: fog }, mapId);
-    } else {
-      emitNewestState(s, 'fog:cells', {
-        mapId,
-        revealedCells: revealedCellIndices(fog),
-        fogCols: fog.fogCols,
-        fogRows: fog.fogRows,
-        cellPx: fog.cellPx,
-      }, mapId);
-    }
+    const member = s as unknown as AuthenticatedSocket;
+    if (canReadMap(member.role, mapId, campaign?.currentMapId)) sendFogTo(member, mapId, fog);
   }
 }
 
@@ -564,30 +571,51 @@ export interface HandlerContext {
  * them, or missing one it now would. `players` leaves out the GM, who is
  * sent everything whatever the light. Answers whether the map was sent: only
  * the table's is.
+ *
+ * It sends the map as it stands, read and sent with the map's lock held, so
+ * of two edits told at once the later one's map is always the last to
+ * arrive, and no page goes back to an older map. A caller has therefore let
+ * go of the map's lock before it calls this. A failed read is tried once
+ * more (tellTwice).
  */
 export async function broadcastMapData(
   io: Server,
   campaignId: string,
-  map: MapRow,
+  mapId: string,
   audience: 'everyone' | 'players' = 'everyone'
+): Promise<boolean> {
+  return tellTwice(async () => {
+    // Most changes of a map the table is not on end here, waiting for nobody.
+    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
+    return campaign?.currentMapId === mapId && withMapsLocked([mapId], (tx) => sendTableMap(tx, io, campaignId, mapId, audience));
+  });
+}
+
+/** What broadcastMapData sends, with the map's lock held. Answers false when the table has left the map. */
+async function sendTableMap(
+  tx: Prisma.TransactionClient,
+  io: Server,
+  campaignId: string,
+  mapId: string,
+  audience: 'everyone' | 'players'
 ): Promise<boolean> {
   const members = await campaignSockets(io, campaignId);
   const visibility = await getSpiritVisibilityBatch(
     campaignId,
-    members.map((s) => (s as unknown as AuthenticatedSocket).userId).filter((id): id is string => !!id)
+    members.map((s) => (s as unknown as AuthenticatedSocket).userId).filter((id): id is string => !!id),
+    tx
   );
   // map.changed puts every page onto the map it carries, so it only ever
-  // carries the table's. Asked here, after the reads above, as well as by
-  // each caller: a resend that passed its caller's check can still be under
-  // way when the GM switches maps, and would put the table back.
-  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-  if (campaign?.currentMapId !== map.id) return false;
+  // carries the table's. Asked last, with the map: the GM may have switched
+  // maps since the caller's change, and it would put the table back.
+  const map = await tx.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: { currentMapId: true } } } });
+  if (!map || map.campaign.currentMapId !== mapId) return false;
   for (const s of stillInCampaign(members, campaignId)) {
     const member = s as unknown as AuthenticatedSocket;
     if (audience === 'players' && member.role === 'GM') continue;
     const spiritVisible = member.role === 'GM' ? true : member.userId ? (visibility.get(member.userId) ?? false) : false;
     const mapData = filterMapData(map, member.role || 'PLAYER', spiritVisible, member.userId);
-    s.emit('map.changed', { mapId: map.id, mapData, spiritVisible });
+    s.emit('map.changed', { mapId, mapData, spiritVisible });
   }
   return true;
 }
@@ -619,12 +647,8 @@ export function resendSightAfterChange(io: Server, campaignId: string, mapId: st
   pendingSightResends.set(key, inBackgroundAfter('sight re-sent after a light or wall change', SIGHT_RESEND_MS, async () => {
     pendingSightResends.delete(key);
     try {
-      const [map, campaign] = await Promise.all([
-        prisma.map.findUnique({ where: { id: mapId } }),
-        prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),
-      ]);
-      if (!map || map.campaignId !== campaignId || !map.lightingEnabled || campaign?.currentMapId !== mapId) return;
-      await broadcastMapData(io, campaignId, map, 'players');
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { lightingEnabled: true } });
+      if (map?.lightingEnabled) await broadcastMapData(io, campaignId, mapId, 'players');
     } catch (err) {
       logger.warn('Players not sent their sight after a light or wall change; the change stands', { err, mapId });
     }
