@@ -241,6 +241,32 @@ describe('pickTokenAt', () => {
   });
 });
 
+describe('picking by a point, on a map with no grid', () => {
+  const elf = makeToken('elf', { position: { x: 3.5, y: 4.25 } });
+  const ogre = makeToken('ogre', { position: { x: 4.1, y: 4.6 }, size: { width: 2, height: 2 } });
+
+  it.each([
+    ['its middle', 4, 4.75, 'elf'],
+    ['just inside its left side', 3.501, 4.75, 'elf'],
+    ['just past its left side, in the same square', 3.499, 4.75, undefined],
+    ['just under its bottom', 4, 4.249, undefined],
+    ['just past its right side', 4.501, 4.3, undefined],
+  ])('finds the token under the pointer: %s', (_where, x, y, id) => {
+    expect(pickTokenAt([elf], x, y)?.id).toBe(id);
+  });
+
+  it('takes the top one where two overlap, and each where only it is', () => {
+    expect(pickTokenAt([elf, ogre], 4.3, 4.8)?.id).toBe('ogre');
+    expect(pickTokenAt([ogre, elf], 4.3, 4.8)?.id).toBe('elf');
+    expect(pickTokenAt([elf, ogre], 3.8, 4.8)?.id).toBe('elf');
+    expect(pickTokenAt([ogre, elf], 5.5, 6)?.id).toBe('ogre');
+  });
+
+  it("reaches a player's own token under another's", () => {
+    expect(pickMovableTokenAt([elf, ogre], 4.3, 4.8, (t) => t.id === 'elf')?.id).toBe('elf');
+  });
+});
+
 describe('pickMovableTokenAt', () => {
   // The reported bug, in one test.
   it('reaches the player token underneath an NPC', () => {
@@ -271,28 +297,29 @@ describe('pickMovableTokenAt', () => {
 
 describe('blockingTokensAt', () => {
   const mover = makeToken('mover', { position: { x: 0, y: 0 } });
+  const player = { isGM: false, gridType: 'square' } as const;
 
   it('reports a living token standing on the target square', () => {
     const guard = makeToken('guard', { position: { x: 3, y: 3 }, hp: alive });
-    expect(blockingTokensAt([mover, guard], mover, { x: 3, y: 3 }, {}).map((t) => t.id)).toEqual([
+    expect(blockingTokensAt([mover, guard], mover, { x: 3, y: 3 }, {}, player).map((t) => t.id)).toEqual([
       'guard',
     ]);
   });
 
   it('lets a body be stood on', () => {
     const corpse = makeToken('corpse', { position: { x: 3, y: 3 }, hp: downed });
-    expect(blockingTokensAt([mover, corpse], mover, { x: 3, y: 3 }, {})).toEqual([]);
+    expect(blockingTokensAt([mover, corpse], mover, { x: 3, y: 3 }, {}, player)).toEqual([]);
   });
 
   it('treats a token with no hit points as solid', () => {
     const crate = makeToken('crate', { position: { x: 3, y: 3 } });
-    expect(blockingTokensAt([mover, crate], mover, { x: 3, y: 3 }, {}).map((t) => t.id)).toEqual([
+    expect(blockingTokensAt([mover, crate], mover, { x: 3, y: 3 }, {}, player).map((t) => t.id)).toEqual([
       'crate',
     ]);
   });
 
   it('never blocks on the moving token itself', () => {
-    expect(blockingTokensAt([mover], mover, { x: 0, y: 0 }, {})).toEqual([]);
+    expect(blockingTokensAt([mover], mover, { x: 0, y: 0 }, {}, player)).toEqual([]);
   });
 
   it('ignores tokens on the other layer', () => {
@@ -301,14 +328,14 @@ describe('blockingTokensAt', () => {
       hp: alive,
       layer: TokenLayer.SPIRIT,
     });
-    expect(blockingTokensAt([mover, spirit], mover, { x: 3, y: 3 }, {})).toEqual([]);
+    expect(blockingTokensAt([mover, spirit], mover, { x: 3, y: 3 }, {}, player)).toEqual([]);
   });
 
   // A player is never sent hidden tokens, so this can only ever run on tokens
   // the mover can already see. Blocking on one would also leak its position.
   it('ignores hidden tokens', () => {
     const lurker = makeToken('lurker', { position: { x: 3, y: 3 }, hp: alive, visible: false });
-    expect(blockingTokensAt([mover, lurker], mover, { x: 3, y: 3 }, {})).toEqual([]);
+    expect(blockingTokensAt([mover, lurker], mover, { x: 3, y: 3 }, {}, player)).toEqual([]);
   });
 
   it('blocks on any overlap, not just the anchor cell', () => {
@@ -318,7 +345,7 @@ describe('blockingTokensAt', () => {
       hp: alive,
     });
     // A 1x1 mover targeting the ogre's far corner still collides.
-    expect(blockingTokensAt([mover, ogre], mover, { x: 1, y: 1 }, {}).map((t) => t.id)).toEqual([
+    expect(blockingTokensAt([mover, ogre], mover, { x: 1, y: 1 }, {}, player).map((t) => t.id)).toEqual([
       'ogre',
     ]);
   });
@@ -326,18 +353,88 @@ describe('blockingTokensAt', () => {
   it('lets a large mover be caught by anything under its footprint', () => {
     const big = makeToken('big', { position: { x: 8, y: 8 }, size: { width: 2, height: 2 } });
     const guard = makeToken('guard', { position: { x: 4, y: 3 }, hp: alive });
-    expect(blockingTokensAt([big, guard], big, { x: 3, y: 3 }, {}).map((t) => t.id)).toEqual([
+    expect(blockingTokensAt([big, guard], big, { x: 3, y: 3 }, {}, player).map((t) => t.id)).toEqual([
       'guard',
     ]);
   });
 
   it('reports an empty target square as free', () => {
     const guard = makeToken('guard', { position: { x: 9, y: 9 }, hp: alive });
-    expect(blockingTokensAt([mover, guard], mover, { x: 3, y: 3 }, {})).toEqual([]);
+    expect(blockingTokensAt([mover, guard], mover, { x: 3, y: 3 }, {}, player)).toEqual([]);
   });
 
   it('follows the character sheet when deciding a bound token is down', () => {
     const ally = makeToken('ally', { position: { x: 3, y: 3 }, characterId: 'char-2', hp: alive });
-    expect(blockingTokensAt([mover, ally], mover, { x: 3, y: 3 }, { 'char-2': downed })).toEqual([]);
+    expect(blockingTokensAt([mover, ally], mover, { x: 3, y: 3 }, { 'char-2': downed }, player)).toEqual([]);
+  });
+
+  it('stops nothing the GM moves', () => {
+    const guard = makeToken('guard', { position: { x: 3, y: 3 }, hp: alive });
+    expect(blockingTokensAt([mover, guard], mover, { x: 3, y: 3 }, {}, { isGM: true, gridType: 'square' })).toEqual([]);
+    expect(blockingTokensAt([mover, guard], mover, { x: 3.2, y: 3 }, {}, { isGM: true, gridType: 'none' })).toEqual([]);
+  });
+
+  // Every whole square and size, against the rule written out by hand: the
+  // two cover a square between them.
+  it('blocks on a map of squares exactly where the two cover a square between them', () => {
+    const squares = (at: { x: number; y: number }, size: { width: number; height: number }) => {
+      const covered: string[] = [];
+      for (let x = 0; x < size.width; x++) for (let y = 0; y < size.height; y++) covered.push(`${at.x + x},${at.y + y}`);
+      return covered;
+    };
+    for (const own of [1, 2, 3]) for (const other of [1, 2, 3]) {
+      const moving = makeToken('moving', { size: { width: own, height: own } });
+      const guard = makeToken('guard', { position: { x: 4, y: 4 }, size: { width: other, height: other } });
+      for (let x = 0; x < 9; x++) for (let y = 0; y < 9; y++) {
+        const taken = new Set(squares(guard.position, guard.size));
+        const meets = squares({ x, y }, moving.size).some((s) => taken.has(s));
+        expect(blockingTokensAt([moving, guard], moving, { x, y }, {}, player).length, `${own} on ${other} at ${x},${y}`).toBe(meets ? 1 : 0);
+      }
+    }
+  });
+
+  describe('on a map with no grid', () => {
+    const free = { isGM: false, gridType: 'none' } as const;
+    const guard = (extra: Partial<Token> = {}) => makeToken('guard', { position: { x: 3, y: 3 }, hp: alive, ...extra });
+    const blocked = (target: { x: number; y: number }, moving = mover, other = guard()) =>
+      blockingTokensAt([moving, other], moving, target, {}, free).map((t) => t.id);
+
+    it.each([
+      ['right on it', { x: 3, y: 3 }],
+      ['half over its side', { x: 3.5, y: 3 }],
+      ['over its corner', { x: 3.85, y: 3.85 }],
+      ['just past the room allowed', { x: 3.899, y: 3 }],
+      ['the same from the left', { x: 2.101, y: 3 }],
+      ['the same from above', { x: 3, y: 3.899 }],
+    ])('refuses a drop %s', (_where, target) => {
+      expect(blocked(target)).toEqual(['guard']);
+    });
+
+    // Up to a tenth of a square is let through, so two can stand shoulder to shoulder.
+    it.each([
+      ['beside it, edge to edge', { x: 4, y: 3 }],
+      ['a tenth of a square over its right side', { x: 3.9, y: 3 }],
+      ['a tenth over its left side', { x: 2.1, y: 3 }],
+      ['a tenth over its top', { x: 3, y: 3.9 }],
+      ['a tenth over its bottom', { x: 3, y: 2.1 }],
+      ['deep over one way and a sliver the other, at its corner', { x: 3.5, y: 3.95 }],
+      ['clear of it', { x: 6.25, y: 1.5 }],
+    ])('allows one %s', (_where, target) => {
+      expect(blocked(target)).toEqual([]);
+    });
+
+    it('allows the same tenth beside a large creature, wherever the two stand', () => {
+      const ogre = guard({ position: { x: 3.37, y: 2.713 }, size: { width: 2, height: 2 } });
+      expect(blocked({ x: 5.27, y: 3 }, mover, ogre)).toEqual([]);
+      expect(blocked({ x: 5.269, y: 3 }, mover, ogre)).toEqual(['guard']);
+      expect(blocked({ x: 2.47, y: 3 }, mover, ogre)).toEqual([]);
+      expect(blocked({ x: 2.471, y: 3 }, mover, ogre)).toEqual(['guard']);
+    });
+
+    it('lets a body be stood on, and passes over the other layer and a hidden token', () => {
+      expect(blocked({ x: 3.2, y: 3 }, mover, guard({ hp: downed }))).toEqual([]);
+      expect(blocked({ x: 3.2, y: 3 }, mover, guard({ layer: TokenLayer.SPIRIT }))).toEqual([]);
+      expect(blocked({ x: 3.2, y: 3 }, mover, guard({ visible: false }))).toEqual([]);
+    });
   });
 });

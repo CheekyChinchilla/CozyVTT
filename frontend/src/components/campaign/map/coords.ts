@@ -25,7 +25,7 @@
 
 import type { CampaignMap, Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
-import type { GridType } from '@/utils/rules/mapGrid';
+import { roundPosition, type GridType } from '@/utils/rules/mapGrid';
 import { clampTokenPosition } from '@/utils/tokenCentre';
 import type { Point } from './mapGeometry';
 
@@ -259,4 +259,25 @@ export function stepFrom(cells: GridCells, from: Position, key: ArrowKey, steps:
   const dx = key === 'ArrowLeft' ? -steps : key === 'ArrowRight' ? steps : 0;
   const dy = key === 'ArrowDown' ? -steps : key === 'ArrowUp' ? steps : 0;
   return keptOnMap(cells, { x: from.x + dx, y: from.y + dy }, size);
+}
+
+/** How much of a square two tokens may share, across or up, and still stand side by side where there is no grid. */
+const SHOULDER_ROOM = 0.1;
+
+/**
+ * Whether two tokens stand in each other's space: on a map of squares, when
+ * they cover a square between them; with no grid, when they share more than
+ * a tenth of a square both across and up. What they share is counted to a
+ * thousandth, as positions are kept, so a tenth is a tenth wherever they stand.
+ */
+export function footprintsOverlap(
+  type: GridType,
+  a: { position: Position; size: Size },
+  b: { position: Position; size: Size }
+): boolean {
+  const allowed = type === 'none' ? SHOULDER_ROOM : 0;
+  const shares = (from: number, length: number, otherFrom: number, otherLength: number): boolean =>
+    roundPosition(Math.min(from + length, otherFrom + otherLength) - Math.max(from, otherFrom)) > allowed;
+  return shares(a.position.x, a.size.width, b.position.x, b.size.width)
+    && shares(a.position.y, a.size.height, b.position.y, b.size.height);
 }

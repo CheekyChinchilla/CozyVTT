@@ -2511,31 +2511,18 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
    */
   const putDown = (token: Token, square: Position, { start = false }: { start?: boolean } = {}): boolean => {
     if (!currentMap) return false;
-    // Two creatures do not share a square. The rules are blunt about it
-    // (SRD 5.1, "Moving Around Other Creatures"): "Whether a creature is a
-    // friend or an enemy, you can't willingly end your move in its space."
-    // A token at zero hit points is treated as no longer holding its space,
-    // so a body can be stood on — that part is a house rule, not something
-    // the rules spell out.
-    //
-    // The GM is exempt. Stacking tokens on purpose — a rider on a mount, a
-    // swarm, scenery being arranged — is ordinary GM work, and refusing it
-    // would be an obstacle rather than a rule.
-    //
-    // Checked here on the client and nowhere else, deliberately: see
-    // `blockingTokensAt`, which explains why enforcing this server-side would
-    // turn a refused move into a way to find hidden creatures.
-    if (userRole !== 'GM') {
-      const blockedBy = blockingTokensAt(tokens, token, square, characterHpCache);
-      if (blockedBy.length > 0) {
-        // A creature under the player's fog still holds its square, but the
-        // note names only one this screen draws, so it gives none away.
-        const seen = blockedBy.find((t) => drawnIds.has(t.id));
-        showToast(`${seen ? tokenDisplayName(seen) : 'Someone'} is already standing there.`, 'info');
-        if (draggedToken?.id === token.id) cancelHold();
-        markDirty('tokens');
-        return false;
-      }
+    // Two creatures do not stand in one space, unless the GM puts them there
+    // (`blockingTokensAt`, which also says why this is checked on the client
+    // and nowhere else).
+    const blockedBy = blockingTokensAt(tokens, token, square, characterHpCache, { isGM, gridType: currentMap.gridType });
+    if (blockedBy.length > 0) {
+      // A creature under the player's fog still holds its square, but the
+      // note names only one this screen draws, so it gives none away.
+      const seen = blockedBy.find((t) => drawnIds.has(t.id));
+      showToast(`${seen ? tokenDisplayName(seen) : 'Someone'} is already standing there.`, 'info');
+      if (draggedToken?.id === token.id) cancelHold();
+      markDirty('tokens');
+      return false;
     }
 
     // Emit token.move.end event
