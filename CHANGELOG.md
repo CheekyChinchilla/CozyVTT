@@ -187,6 +187,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **An email address written to look like one domain while being delivered to another is no longer sent to.** The mail library read some malformed addresses differently from other mail software. Such an address now gets no email.
 
+- **Nobody outside a campaign can hold up its table.** Someone running a campaign of their own on the same server could send changes naming your map, and yours waited behind them. They were always refused, and are now refused before they wait.
+
 - **The live table's connection now sends the same security headers as the rest of the backend.** Among other things, they tell a browser to stay on HTTPS once it has used it, and to treat each answer only as the kind of content it is sent as.
 
 ## [1.9.0] - 2026-12-20

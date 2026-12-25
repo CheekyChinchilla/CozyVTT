@@ -19,7 +19,7 @@ import { emitNewestState } from '../outgoingQueue';
 import { readJsonArray, readLights, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { lightOutsideMap, LIGHT_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
-import { withMapsLocked } from '../../utils/mapTokens';
+import { NOT_THEIR_MAP, withMapLockedFor } from '../mapAccess';
 import { echoedOpId } from '../opId';
 import { ackFrom, refuseRequest } from '../ack';
 
@@ -66,7 +66,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
 
       const campaignId = socket.campaignId;
       const added = parsed.data;
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<Locked> => {
+      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<Locked> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, lights: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
         if (lightOutsideMap([added], map)) return { refused: LIGHT_OUTSIDE_MAP_MESSAGE };
@@ -87,7 +87,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
             role === 'GM' || lightReachesPlayers(added) ? { event: 'light:added', data: { mapId, light: added, ...echoedOpId(data) } } : null
           );
         },
-      });
+      })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         refuse(outcome.refused);
         return;
@@ -115,7 +115,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       if (!mapId || !lightId) { socket.emit('error', { message: 'mapId and lightId required' }); return; }
 
       const campaignId = socket.campaignId;
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<{ refused: string } | { done: LightSource | undefined }> => {
+      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<{ refused: string } | { done: LightSource | undefined }> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { campaignId: true, lights: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
 
@@ -130,7 +130,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
             lightRemovalSentTo(role, mapId, lightId, edit.done, echoedOpId(data))
           );
         },
-      });
+      })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
         return;
@@ -165,7 +165,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
 
       const campaignId = socket.campaignId;
       const updated = parsed.data;
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<{ refused: string } | { done: LightSource }> => {
+      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<{ refused: string } | { done: LightSource }> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, lights: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
 
@@ -188,7 +188,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
             lightChangeSentTo(role, mapId, edit.done, updated, echoedOpId(data))
           );
         },
-      });
+      })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
         return;
@@ -224,7 +224,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       const campaignId = socket.campaignId;
       const next = parsed.data;
       // Answers the list it replaced, so each member is told only of a change to their copy.
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<{ refused: string } | { done: unknown }> => {
+      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<{ refused: string } | { done: unknown }> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, lights: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
         if (lightOutsideMap(next, map, map.lights)) return { refused: LIGHT_OUTSIDE_MAP_MESSAGE };
@@ -240,7 +240,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
             lightsReplacedSentTo(role, mapId, edit.done, next, echoedOpId(data))
           );
         },
-      });
+      })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
         return;

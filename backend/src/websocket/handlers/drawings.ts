@@ -18,7 +18,7 @@ import type { MapDrawing, Prisma } from '@prisma/client';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import logger from '../../utils/logger';
-import { withMapsLocked } from '../../utils/mapTokens';
+import { NOT_THEIR_MAP, withMapLockedFor } from '../mapAccess';
 import { ackFrom, refuseRequest } from '../ack';
 import { echoedOpId } from '../opId';
 import { campaignSockets, emitToMapReadersAs } from '../utils';
@@ -62,7 +62,7 @@ export function currentMapChanged(campaignId: string): void {
   currentMapChanges.set(campaignId, (currentMapChanges.get(campaignId) ?? 0) + 1);
 }
 
-const MAP_NOT_FOUND = 'Map not found';
+const MAP_NOT_FOUND = NOT_THEIR_MAP.refused;
 const DRAWING_NOT_FOUND = 'Drawing not found';
 const CLEAR_GM_ONLY = 'Only the GM can clear the drawings';
 
@@ -119,7 +119,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       const role = socket.role;
       const userId = socket.userId!;
 
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<Locked<MapDrawing>> => {
+      const outcome = (await withMapLockedFor(mapId, { campaignId, role }, async (tx): Promise<Locked<MapDrawing>> => {
         const map = await readableMap(tx, mapId, campaignId, role);
         if (!map) return { refused: MAP_NOT_FOUND };
         if (!canDraw(role, map.campaign)) return { refused: drawRefusal(role, map.campaign) };
@@ -164,7 +164,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
             drawingSentTo(reader, row) ? { event: 'drawing:added', data: { mapId, drawing: sent, ...labels } satisfies DrawingAddedBroadcast } : null
           );
         },
-      });
+      })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         refuse(outcome.refused);
         return;
@@ -199,7 +199,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       const campaignId = socket.campaignId;
       const role = socket.role;
 
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<Locked<MapDrawing>> => {
+      const outcome = (await withMapLockedFor(mapId, { campaignId, role }, async (tx): Promise<Locked<MapDrawing>> => {
         if (!(await readableMap(tx, mapId, campaignId, role))) return { refused: MAP_NOT_FOUND };
         const drawing = await tx.mapDrawing.findUnique({ where: { id: drawingId } });
         if (!drawing || drawing.mapId !== mapId || !drawingSentTo(role, drawing)) return { refused: DRAWING_NOT_FOUND };
@@ -213,7 +213,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
             drawingSentTo(reader, edit.done) ? { event: 'drawing:removed', data: { mapId, drawingId, ...echoedOpId(data) } satisfies DrawingRemovedBroadcast } : null
           );
         },
-      });
+      })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         refuse(outcome.refused);
         return;
@@ -255,7 +255,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       const { mapId } = parsed.data;
       const campaignId = socket.campaignId;
 
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<Locked<{ all: number; forEveryone: number }>> => {
+      const outcome = (await withMapLockedFor(mapId, { campaignId, role }, async (tx): Promise<Locked<{ all: number; forEveryone: number }>> => {
         if (!(await readableMap(tx, mapId, campaignId, role))) return { refused: MAP_NOT_FOUND };
         return { done: await clearWhere(tx, { mapId, layer: 'MARKUP', authorId: userId, ...(role === 'GM' ? {} : { audience: 'ALL' as const }) }) };
       }, {
@@ -267,7 +267,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
             (reader === 'GM' ? all : forEveryone) > 0 ? { event: 'drawings:cleared', data: cleared } : null
           );
         },
-      });
+      })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         refuse(outcome.refused);
         return;
@@ -311,7 +311,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         ? {}
         : { authorId, ...(authorId === socket.userId ? {} : { audience: 'ALL' as const }) };
 
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<Locked<{ all: number; forEveryone: number }>> => {
+      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<Locked<{ all: number; forEveryone: number }>> => {
         if (!(await readableMap(tx, mapId, campaignId, 'GM'))) return { refused: MAP_NOT_FOUND };
         return { done: await clearWhere(tx, { mapId, layer, ...whose }) };
       }, {
@@ -323,7 +323,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
             (reader === 'GM' ? all : forEveryone) > 0 ? { event: 'drawings:cleared', data: cleared } : null
           );
         },
-      });
+      })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         refuse(outcome.refused);
         return;

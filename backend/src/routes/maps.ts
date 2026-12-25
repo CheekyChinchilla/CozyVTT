@@ -2152,6 +2152,9 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
   }
 });
 
+const MOVE_SOURCE_NOT_FOUND = 'Map not found in this campaign';
+const MOVE_TARGET_NOT_FOUND = 'Target map not found in this campaign';
+
 /**
  * POST /api/campaigns/:campaignId/maps/:id/tokens/move
  * Move tokens to another map of the campaign, in one step
@@ -2176,6 +2179,12 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       return res.status(400).json({ error: 'Validation Error', message: 'The target must be another map' });
     }
     const wanted = new Set(tokenIds);
+    // Whose maps they are, before either is waited for: a map of another
+    // campaign's is not this one's to hold up. Asked again under the lock.
+    const theirs = await prisma.map.findMany({ where: { id: { in: [sourceId, targetMapId] }, campaignId }, select: { id: true } });
+    const foreign = [{ id: sourceId, message: MOVE_SOURCE_NOT_FOUND }, { id: targetMapId, message: MOVE_TARGET_NOT_FOUND }]
+      .find(({ id }) => !theirs.some((map) => map.id === id));
+    if (foreign) return res.status(404).json({ error: 'Not Found', message: foreign.message });
     // The rows of the packages the moved tokens' stat blocks name, taken before the maps, so a token is moved as the last change of its package left it.
     const before = await prisma.map.findUnique({ where: { id: sourceId }, select: { tokens: true } });
     const named = packagesNamed(before === null ? [] : readTokens(before.tokens).filter((token) => wanted.has(token.id)).map((token) => token.statBlock));
@@ -2183,11 +2192,11 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     const outcome = await untilPackageFree(() => withMapsLocked([sourceId, targetMapId], async (tx) => {
       const source = await tx.map.findUnique({ where: { id: sourceId } });
       if (!source || source.campaignId !== campaignId) {
-        return { refused: 'Map not found in this campaign' };
+        return { refused: MOVE_SOURCE_NOT_FOUND };
       }
       const target = await tx.map.findUnique({ where: { id: targetMapId } });
       if (!target || target.campaignId !== campaignId) {
-        return { refused: 'Target map not found in this campaign' };
+        return { refused: MOVE_TARGET_NOT_FOUND };
       }
       const sourceTokens = readTokens(source.tokens);
       const missing = tokenIds.filter((id) => !sourceTokens.some((t) => t.id === id));

@@ -136,7 +136,10 @@ export interface MapChange<T> {
  *
  * Writers in this process take their turn for each map first (mapTurns), so
  * only one of them per map holds a connection; the advisory lock still
- * covers any other process writing the same database.
+ * covers any other process writing the same database. So a caller has already
+ * been shown to belong to the campaign of every map it names: one that has
+ * not would hold up another campaign's table (withMapLockedFor in
+ * websocket/mapAccess.ts, for the socket events that name a map).
  *
  * News of the change that is not read again as it is sent goes in `tell`, not
  * after this returns: by then a later change of the map may have been told.

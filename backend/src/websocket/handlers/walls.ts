@@ -21,7 +21,7 @@ import { emitNewestState } from '../outgoingQueue';
 import { readJsonArray, readWalls, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
 import { canReadMap, canToggleDoor } from '../../services/permissions';
 import { wallOutsideMap, WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
-import { withMapsLocked } from '../../utils/mapTokens';
+import { NOT_THEIR_MAP, withMapLockedFor } from '../mapAccess';
 import { echoedOpId } from '../opId';
 import { ackFrom, refuseRequest } from '../ack';
 
@@ -121,7 +121,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
 
       const campaignId = socket.campaignId;
       const added = parsed.data;
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<Locked<null>> => {
+      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<Locked<null>> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, wallSegments: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
         if (wallOutsideMap([added], map)) return { refused: WALL_OUTSIDE_MAP_MESSAGE };
@@ -141,7 +141,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
             event: 'wall:added', data: { mapId, segment: wallSentTo(role, added), ...echoedOpId(data) },
           }));
         },
-      });
+      })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         refuse(outcome.refused);
         return;
@@ -169,7 +169,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       if (!mapId || !segmentId) { socket.emit('error', { message: 'mapId and segmentId required' }); return; }
 
       const campaignId = socket.campaignId;
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<Locked<null>> => {
+      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<Locked<null>> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { campaignId: true, wallSegments: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
 
@@ -183,7 +183,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         tell: async (edit) => {
           if ('done' in edit) await emitToMapReaders(io, campaignId, mapId, 'wall:removed', { mapId, segmentId, ...echoedOpId(data) });
         },
-      });
+      })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
         return;
@@ -226,7 +226,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       // so no edit of this map waits on it; the door is judged against it
       // under the lock, where it is and as it is then.
       const sight = role === 'GM' ? null : await doorSightFor(mapId, campaignId, role, userId);
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<Locked<{ before: WallSegment; after: WallSegment }>> => {
+      const outcome: Locked<{ before: WallSegment; after: WallSegment }> = (await withMapLockedFor(mapId, { campaignId, role }, async (tx): Promise<Locked<{ before: WallSegment; after: WallSegment }>> => {
         // A player may toggle doors only on the map the campaign is showing;
         // a prepared map is the GM's until they switch to it.
         const map = await tx.map.findUnique({
@@ -296,7 +296,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
             wallChangeSentTo(reader, mapId, before, after, echoedOpId(data))
           );
         },
-      });
+      })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
         // The wall as this socket may see it, with no operation id, so its page
@@ -344,7 +344,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       const campaignId = socket.campaignId;
       const next = parsed.data;
       // Answers the list it replaced, so each member is told only of a change to their copy.
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<Locked<unknown>> => {
+      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<Locked<unknown>> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, wallSegments: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
         if (wallOutsideMap(next, map, map.wallSegments)) return { refused: WALL_OUTSIDE_MAP_MESSAGE };
@@ -361,7 +361,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
             wallsReplacedSentTo(role, mapId, edit.done, next, echoedOpId(data))
           );
         },
-      });
+      })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         refuse(outcome.refused);
         return;

@@ -12,7 +12,7 @@ import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, app
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { sendMapToGm } from '../mapNews';
-import { withMapsLocked } from '../../utils/mapTokens';
+import { NOT_THEIR_MAP, withMapLockedFor } from '../mapAccess';
 
 export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -56,7 +56,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // writing the earlier one's cells away.
       const campaignId = socket.campaignId;
       const op = parsed.data;
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<{ refused: string } | { fog: FogState } | null> => {
+      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<{ refused: string } | { fog: FogState } | { stale: true }> => {
         const map = await tx.map.findUnique({
           where: { id: mapId },
           select: {
@@ -76,17 +76,17 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         const fits = fogOperationFits(op, seen.data, map);
         if (!fits && socket.campaignId === campaignId && socket.role === 'GM') sendFogTo(socket, mapId, fog);
         if (!isOfMapAsItIs(seen.data, map)) await sendMapToGm(tx, socket, campaignId, mapId);
-        if (!fits) return null;
+        if (!fits) return { stale: true };
         applyWsFogOperation(fog, op);
         await tx.map.update({ where: { id: mapId }, data: { fogData: toJson(fog) } });
         return { fog };
       }, {
         // Saved: failing to tell the table is logged, not reported as failed.
         tell: async (edit) => {
-          if (edit && 'fog' in edit) await broadcastFogState(io, campaignId, mapId, edit.fog);
+          if ('fog' in edit) await broadcastFogState(io, campaignId, mapId, edit.fog);
         },
-      });
-      if (outcome && 'refused' in outcome) socket.emit('error', { message: outcome.refused });
+      })) ?? NOT_THEIR_MAP;
+      if ('refused' in outcome) socket.emit('error', { message: outcome.refused });
     } catch (error) {
       if (error instanceof FogTooLargeError) {
         socket.emit('error', { message: error.message });
