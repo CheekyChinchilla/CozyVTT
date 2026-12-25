@@ -138,6 +138,12 @@ const fogReset = ({ gridType, scale, from, to }: SaveMoves) =>
 
 const CANNOT_UNDO = 'Changing it back later does not undo this.';
 
+/** Edit Map's map was changed on another screen, while something of how its picture lies was changed in the form and not saved. */
+export const CHANGED_ELSEWHERE = {
+  picture: 'This map was given another picture on another screen, and this form now shows it. Check the numbers and the preview before you save.',
+  lie: "This map's picture, or how it lies on the map, was changed on another screen. What you changed here is kept, and the rest of this form shows the map as it is now. Check the preview before you save.",
+} as const;
+
 /** The same picture lies otherwise under the grid: everything on the map follows it. */
 export function pictureMovesNotice(moves: SaveMoves): string[] {
   const squares = hasGridLines(moves.gridType);

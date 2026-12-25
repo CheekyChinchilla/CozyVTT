@@ -63,7 +63,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Two of your tabs on one map you are preparing show the same thing.** An **Edit Map** save, and a token placed, changed or removed, shows in the other tab at once. You had to open the map again there before. See [Preparing a map while the table plays](docs/GM_GUIDE.md#preparing-a-map-while-the-table-plays).
 
-- **The Map Library keeps up with your other tabs.** A map you create, import, rename or delete in one tab shows at once in the others, in an open Map Library too. You had to open it again, or reload the page, there before. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+- **The Map Library and Edit Map keep up with your other tabs.** A map you create, import, rename or delete in one tab shows at once in the others, in an open Map Library too. An open **Edit Map** shows what was saved elsewhere and keeps what you have changed in it. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
 - **The library behind the backend's security headers moved to a new major version.** The headers sent are the same.
 

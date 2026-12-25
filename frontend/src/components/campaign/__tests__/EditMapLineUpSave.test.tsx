@@ -5,9 +5,10 @@
  * The server moves what is on the map with the same picture, and leaves it on
  * its squares with a new one. Neither is undone by changing it back, so the
  * form says which it will be, and asks before a save that moves anything. The
- * form is a copy of the map from when it was opened: the map's size and the
- * three numbers of its picture are sent together or not at all, since one of
- * them alone would be stored beside another tab's.
+ * map's size and the three numbers of its picture are sent together or not at
+ * all, since one of them alone would be stored beside what another tab saved
+ * a moment before. EditMapChangedElsewhere.test.tsx has the form following
+ * such a save.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';

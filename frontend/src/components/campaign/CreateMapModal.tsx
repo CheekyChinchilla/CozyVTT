@@ -113,7 +113,7 @@ export default function CreateMapModal({
       setDetail(DRAWN_MAP_GRID_SIZE);
       setBackground(DRAWN_MAP_BACKGROUND);
       setMapAsset(null);
-      resetLineUp(STRETCHED, null, null);
+      resetLineUp(null);
       setSpiritAssetId(null);
       setName('');
       setWidth(20);

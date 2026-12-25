@@ -11,7 +11,8 @@
 // Where the first picture had not loaded when the other was picked, it is
 // loaded here for its size. One that cannot be loaded leaves only what its
 // map was saved with: the other is lined up if that gives it the squares of
-// the map, as it does for the same file uploaded again.
+// the map, as it does for the same file uploaded again. The map's own
+// picture never keeps values of another size: it lies as the map is saved.
 // ============================================
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -26,6 +27,9 @@ type LinedUp = NonNullable<PicturePlacement>;
 export type OffsetSide = 'offsetX' | 'offsetY';
 
 interface Size { width: number; height: number }
+
+/** A map as it is saved: how its picture lies, which picture it is, and its size in squares. */
+export interface SavedLie { placement: PicturePlacement; pictureId: string | null; mapSize: Size }
 
 interface Held {
   on: boolean;
@@ -42,6 +46,10 @@ interface Held {
 }
 
 const NEVER: Held = { on: false, cellSize: null, offsetX: 0, offsetY: 0, pictureId: null, pictureSize: null, saved: null };
+
+const heldOf = ({ placement, pictureId, mapSize }: SavedLie): Held => (placement
+  ? { on: true, ...placement, pictureId, pictureSize: null, saved: { placement, mapSize } }
+  : { ...NEVER, pictureId });
 
 export interface LineUp {
   /** The picture is lined up. */
@@ -71,8 +79,10 @@ export interface LineUp {
   stepOffset: (side: OffsetSide, by: number) => void;
   /** A box was left: offsets past the first line are brought back to it. */
   settle: () => void;
-  /** Start again from what a map of this size is saved with, or from nothing. */
-  reset: (placement: PicturePlacement, pictureId: string | null, mapSize: Size | null) => void;
+  /** What is entered is not how a map saved with this lies. */
+  differsFrom: (placement: PicturePlacement) => boolean;
+  /** Start again from a map as it is saved, or from nothing. */
+  reset: (saved: SavedLie | null) => void;
 }
 
 const withinSize = (cellSize: number) =>
@@ -97,11 +107,12 @@ const atFirstLines = (held: Held): Held => (held.cellSize === null ? held : {
 /**
  * @param squaresAcross The form's own Width, which a square size starts from.
  * @param drawn The picture was drawn in CozyVTT, on its own squares: picked, it is never lined up.
+ * @param saved The map the form edits, which it starts from. A later one is taken with `reset`.
  */
-export function useLineUp({ picture, pictureId, squaresAcross, drawn }: {
-  picture: MapPicture; pictureId: string | null; squaresAcross: number; drawn: boolean;
+export function useLineUp({ picture, pictureId, squaresAcross, drawn, saved = null }: {
+  picture: MapPicture; pictureId: string | null; squaresAcross: number; drawn: boolean; saved?: SavedLie | null;
 }): LineUp {
-  const [held, setHeld] = useState<Held>(NEVER);
+  const [held, setHeld] = useState<Held>(() => (saved ? heldOf(saved) : NEVER));
   const [width, height] = picture.state === 'ready' ? [picture.width, picture.height] : [0, 0];
   const loaded = width > 0;
 
@@ -114,6 +125,7 @@ export function useLineUp({ picture, pictureId, squaresAcross, drawn }: {
     return isSize(held.saved.mapSize, squaresOf({ width, height }, held.saved.placement));
   };
   const otherSize = loaded && !fits();
+  if (otherSize && !own && saved && pictureId === saved.pictureId) setHeld(heldOf(saved));
   const on = held.on && pictureId !== null && !otherSize && (own || !drawn);
 
   // The size of the picture the values were entered for, once it is known.
@@ -152,11 +164,13 @@ export function useLineUp({ picture, pictureId, squaresAcross, drawn }: {
     });
   });
 
-  const reset = useCallback((saved: PicturePlacement, id: string | null, mapSize: Size | null) => {
-    setHeld(saved
-      ? { on: true, ...saved, pictureId: id, pictureSize: null, saved: mapSize && { placement: saved, mapSize } }
-      : { ...NEVER, pictureId: id });
-  }, []);
+  const differsFrom = (from: PicturePlacement) => {
+    if (!held.on || !from) return held.on !== (from !== null);
+    if (held.cellSize === null) return true;
+    const now = placementAt(held, held.cellSize);
+    return now.cellSize !== from.cellSize || now.offsetX !== from.offsetX || now.offsetY !== from.offsetY;
+  };
+  const reset = useCallback((from: SavedLie | null) => setHeld(from ? heldOf(from) : NEVER), []);
 
   return {
     on,
@@ -180,6 +194,7 @@ export function useLineUp({ picture, pictureId, squaresAcross, drawn }: {
       return size > 0 ? { [side]: toFirstLine(toHundredths(toFirstLine(before[side], size) + by + size), size) } : {};
     }),
     settle: () => setHeld(atFirstLines),
+    differsFrom,
     reset,
   };
 }
