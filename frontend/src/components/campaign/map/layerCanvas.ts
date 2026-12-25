@@ -106,6 +106,21 @@ export function pixelsUnder(rect: PxRect, viewport: Pick<Viewport, 'zoom' | 'pan
   return { x, y, w: past(rect.x + rect.w, viewport.panOffset.x) - x, h: past(rect.y + rect.h, viewport.panOffset.y) - y };
 }
 
+/** The part of a rectangle of the map made of canvas pixels wholly inside it, drawn through `applyViewport`; still in map pixels. */
+export function wholePixelsIn(rect: PxRect, viewport: Pick<Viewport, 'zoom' | 'panOffset'>, dpr: number): PxRect {
+  const scale = dpr * viewport.zoom;
+  const first = (from: number, pan: number) => (Math.ceil(from * scale + dpr * pan - NO_PART_OF_A_PIXEL) - dpr * pan) / scale;
+  const past = (to: number, pan: number) => (Math.floor(to * scale + dpr * pan + NO_PART_OF_A_PIXEL) - dpr * pan) / scale;
+  const x = first(rect.x, viewport.panOffset.x);
+  const y = first(rect.y, viewport.panOffset.y);
+  return {
+    x,
+    y,
+    w: Math.max(0, past(rect.x + rect.w, viewport.panOffset.x) - x),
+    h: Math.max(0, past(rect.y + rect.h, viewport.panOffset.y) - y),
+  };
+}
+
 /** The identity transform, then a clear of every pixel the canvas holds. */
 export function clearLayer(ctx: CanvasRenderingContext2D): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
