@@ -288,6 +288,32 @@ describe('an edit that changes the picture itself', () => {
     expect(await standing(mapId)).toEqual({ ...tracedAt([500, 500], [0, 0]), tokens: { ash: [10, 3] } });
   });
 
+  // A copy of the picture at twice the size, so each point of it is at twice
+  // the pixels: 1000, 500 of the first is 2000, 1000 of the copy.
+  describe('for a copy at twice the size', () => {
+    const at = () => ({ width: 20, height: 10, gridSize: 70, imageUrl: small, baseLayerUrl: small });
+    const placed = { imageCellSize: 140, imageOffsetX: 52, imageOffsetY: 0 };
+    const copy = async () => picture(await plain(2800, 1400).png().toBuffer());
+    /** Which pixel of the copy, lined up as `placed`, the far end of the map's wall is on. */
+    const wallOnCopy = async (mapId: string) => {
+      const [[x, y]] = (await standing(mapId)).walls;
+      return [((x - 44) * 140) / 70, (y * 140) / 70];
+    };
+
+    it('keeps walls on the same point of it when a lined-up map takes the copy and its placement in one request', async () => {
+      const mapId = await newMap({ ...at(), imageCellSize: 70, imageOffsetX: 26 }, { wallSegments: [wall('w', 1044, 500, 44, 0)] });
+      expect((await edit(mapId, { imageUrl: await copy(), ...placed })).status).toBe(200);
+      expect(await wallOnCopy(mapId)).toEqual([2000, 1000]);
+    });
+
+    it('keeps them there when a stretched map takes the copy first and is lined up after', async () => {
+      const mapId = await newMap(at(), { wallSegments: [wall('w', 1000, 500, 0, 0)] });
+      expect((await edit(mapId, { imageUrl: await copy() })).status).toBe(200);
+      expect((await edit(mapId, placed)).status).toBe(200);
+      expect(await wallOnCopy(mapId)).toEqual([2000, 1000]);
+    });
+  });
+
   it('does not read the picture', async () => {
     const mapId = await newMap({});
     const lost = await picture(null);

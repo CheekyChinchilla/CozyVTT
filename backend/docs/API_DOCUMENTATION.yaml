@@ -8938,7 +8938,8 @@ paths:
         null` stretches the picture across the map again and sets both
         offsets to 0. Lining up a map whose picture's size cannot be read
         answers 400 (`The map's picture could not be read, so its grid cannot
-        be lined up with it.`).
+        be lined up with it.`), unless the request changes `imageUrl` as
+        well: no picture is read then.
 
         Turning `fogEnabled` or `explorationEnabled` on from off answers 400,
         and changes nothing, when the map would have more than 250,000 grid
@@ -8992,7 +8993,11 @@ paths:
         top left corner, and so does one that stretches a picture whose size
         cannot be read. Another asset is a change, and so is a `?v=` the map
         does not hold; the map's own asset in another form of its address, or
-        without its `?v=`, is not.
+        without its `?v=`, is not. To swap a picture for a copy of it at
+        another size and keep everything on the same spot of it, send the new
+        `imageUrl` with its `imageCellSize` and offsets in one request on a
+        map that is lined up. On one whose picture is stretched, send
+        `imageUrl` alone, and line the map up in a second request.
 
         While the picture is stretched before and after, a token keeps its
         position, except on a map made smaller: a token whose footprint would

@@ -1104,9 +1104,14 @@ An offset above 0 on a map with no `imageCellSize` answers `400` with `An image 
 
 `width` and `height` are stored as sent. To hold a whole picture, a map needs its width divided by `imageCellSize`, plus `1 - imageOffsetX / imageCellSize` when `imageOffsetX` is above 0, rounded up; and the same down. A map smaller than that shows the part of the picture that fits.
 
-An update that lines up a stretched map reads the size of its picture from the stored file. Where it cannot, it answers `400` with `The map's picture could not be read, so its grid cannot be lined up with it.`
+An update that lines up a stretched map reads the size of its picture from the stored file. Where it cannot, it answers `400` with `The map's picture could not be read, so its grid cannot be lined up with it.` One that changes `imageUrl` as well reads no picture, and is not refused for it.
 
-When an update moves the picture under the grid, walls, lights and drawings move with it, and each token goes to where it stood on the picture: the nearest whole square on a `square` map, that exact place on any other. An update that changes `imageUrl` too leaves them all on their cells. Fog and explored areas stay on their cells while `width` and `height` stay, and start again when either changes.
+When an update moves the picture under the grid, walls, lights and drawings move with it, and each token goes to where it stood on the picture: the nearest whole square on a `square` map, that exact place on any other. Fog and explored areas stay on their cells while `width` and `height` stay, and start again when either changes.
+
+An update that changes `imageUrl` on a map lined up before or after it leaves walls, lights, drawings and tokens on their cells. To swap a picture for a copy of it at another size and keep them on the same spot:
+
+- On a map that is lined up, send the new `imageUrl` with its `imageCellSize` and offsets in one update. In two updates, the second moves them off that spot.
+- On a map whose picture is stretched, send the new `imageUrl` alone, then line the map up in a second update. In one update, they keep their cells and the picture moves away under them.
 
 A token's `position` is in cells from the map's bottom-left corner. On a `square` map the server accepts and stores only whole numbers for `x` and `y`. On a map of any other type they may hold a fraction, kept to a thousandth of a cell (3.12345 is stored as 3.123). On every map the whole footprint is kept inside the map: an update that sends a `size` and no `position` moves the token back from the far edge until it fits, and on a `square` map puts one that stood on a fraction on the nearest whole square. This holds for a token added, updated or moved to another map, and for a drop at the live table (`token.move.end`). `Invalid token position (x): must be a whole number of squares` answers a fraction on a `square` map, and `Invalid token position (x): must be a number` anything that is not a finite number, on any map; both are `400`, naming the side.
 
