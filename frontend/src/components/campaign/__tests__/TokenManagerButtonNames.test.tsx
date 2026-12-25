@@ -2,11 +2,13 @@
  * A Token Manager row's icon buttons are named as their tooltips are.
  *
  * Obscure, hide, the spirit realm and the move to another map showed only an
- * icon, with the name in a tooltip; Remove already had its own.
+ * icon, with the name in a tooltip; Remove already had its own. And the
+ * choices above them say which one is picked: only their colour did.
  */
 
 import { it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
@@ -61,4 +63,16 @@ it('names them by what they would do now', () => {
   for (const title of ['Reveal identity', 'Show to players', 'Return to Material Plane']) {
     expect(screen.getByTitle(title)).toHaveAttribute('aria-label', title);
   }
+});
+
+it.each([
+  ['Token Type', 'NPC / Creature', 'Player'],
+  ['Disposition', 'Hostile', 'Neutral'],
+  ['Place on Layer', 'Material Plane', 'Spirit Realm'],
+])('says which %s is picked', async (label, first, next) => {
+  render(<TokenManager isOpen onClose={() => {}} />);
+  const picked = () => within(screen.getByRole('group', { name: label })).getAllByRole('button', { pressed: true }).map((b) => b.textContent);
+  expect(picked()).toEqual([first]);
+  await userEvent.click(within(screen.getByRole('group', { name: label })).getByRole('button', { name: next }));
+  expect(picked()).toEqual([next]);
 });

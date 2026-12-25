@@ -10,7 +10,7 @@
  */
 
 import { DISPOSITION_PICKED, tokenPlaceholder } from '@/utils/tokenColours';
-import { useState, useEffect, useEffectEvent, useCallback, useRef, type RefObject } from 'react';
+import { useState, useEffect, useEffectEvent, useCallback, useId, useRef, type RefObject } from 'react';
 import {
   X,
   Search,
@@ -31,7 +31,7 @@ import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from '@/constants/statBlockLimits';
-import type { CreatureTemplate, NpcStatBlock } from '@/types';
+import type { CreatureTemplate, NpcStatBlock, Size, TokenDisplayMode } from '@/types';
 import { TokenType, AssetType, TokenDisposition } from '@/types';
 import {
   StatBlockViewer,
@@ -66,7 +66,10 @@ import { SRD_ATTRIBUTION, SRD_MODIFIED } from '@/constants/gameContentNotices';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { extractAssetId } from '@/utils/assetUrl';
 import { cn } from '@/utils/cn';
+import { sizeInCells } from '@/utils/tokenCentre';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
+import TokenDisplayModeField from './TokenDisplayModeField';
+import TokenSizeField from './TokenSizeField';
 import { autoPlacement } from './map/viewCentre';
 
 // ============================================
@@ -1106,6 +1109,12 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
   const [disposition, setDisposition] = useState<TokenDisposition>(
     editingCreature?.disposition ?? TokenDisposition.HOSTILE
   );
+  // The size and display mode of the tokens placed from it.
+  const [size, setSize] = useState<Size>(() => sizeInCells(editingCreature?.size));
+  const [displayMode, setDisplayMode] = useState<TokenDisplayMode>(editingCreature?.displayMode ?? 'pog');
+  const sizeLabelId = useId();
+  const displayModeLabelId = useId();
+  const dispositionLabelId = useId();
 
   // ── Image field ──
   const [imageUrl, setImageUrl] = useState(editingCreature?.imageUrl ?? '');
@@ -1226,6 +1235,10 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
     // and saved as one with no system.
     const packageRow = editing.kind === 'package' && editing.entry.id === campaignSystem ? editing.entry.id : null;
     const rowSystem = editing.kind === 'package' ? packageRow : isGameSystem(gameSystem) ? gameSystem : null;
+    // A size left as stored is not sent: one from an earlier release can be
+    // larger than the server takes now, and sending it would refuse the save.
+    const storedSize = editingCreature?.size;
+    const sizeKept = storedSize?.width === size.width && storedSize.height === size.height;
     const payload = {
       name: name.trim(),
       ...(keepStoredSystem ? {} : { gameSystem: rowSystem }),
@@ -1234,9 +1247,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       alignment: alignment || null,
       imageUrl: imageUrl || null,
       statBlock,
-      size: editingCreature?.size ?? { width: 1, height: 1 },
+      ...(sizeKept ? {} : { size }),
       disposition,
-      displayMode: editingCreature?.displayMode ?? 'pog' as const,
+      displayMode,
     };
 
     try {
@@ -1534,10 +1547,18 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
 
       </>)}
 
+      {/* Size, disposition and display mode: what a token placed from the
+          creature starts with, so every creature has them, whatever its stat
+          block. */}
+      <div>
+        <span id={sizeLabelId} className="text-[10px] text-stone-gray block mb-0.5">Size (grid cells)</span>
+        <TokenSizeField value={size} onChange={setSize} labelledBy={sizeLabelId} />
+      </div>
+
       {/* Disposition */}
       <div>
-        <label className="text-[10px] text-stone-gray block mb-0.5">Disposition</label>
-        <div className="flex gap-2">
+        <span id={dispositionLabelId} className="text-[10px] text-stone-gray block mb-0.5">Disposition</span>
+        <div role="group" aria-labelledby={dispositionLabelId} className="flex gap-2">
           {([
             { d: TokenDisposition.FRIENDLY, label: 'Friendly', color: 'teal' },
             { d: TokenDisposition.NEUTRAL, label: 'Neutral', color: 'amber' },
@@ -1546,6 +1567,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
             <button
               key={d}
               type="button"
+              aria-pressed={disposition === d}
               onClick={() => setDisposition(d)}
               className={`flex-1 py-1 text-[10px] rounded-cozy border transition-all ${
                 disposition === d
@@ -1559,6 +1581,12 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
             </button>
           ))}
         </div>
+      </div>
+
+      {/* Display mode */}
+      <div>
+        <span id={displayModeLabelId} className="text-[10px] text-stone-gray block mb-0.5">Display Mode</span>
+        <TokenDisplayModeField value={displayMode} onChange={setDisplayMode} labelledBy={displayModeLabelId} />
       </div>
 
       {/* ── Advanced Stats (collapsible) ── */}

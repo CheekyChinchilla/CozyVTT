@@ -120,7 +120,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 - **Apply a roll to a token.** Damage and healing are typed on the roster or in **Edit Token**. A button on a damage roll in the dice log could take it off the selected tokens, or heal them by it.
 - **Roll initiative for every creature at once.** Each combatant's die is pressed one by one. One button could roll for every creature in the order without a value, as a secret roll where the token is hidden.
 - **A Previous Turn button.** **Next Turn** cannot be taken back, so a turn passed by mistake is put right by hand.
-- **Resize a token after it is placed.** **Edit Token** has no size, so an enlarged creature, or a wrong pick, is placed again.
 - **Show a handout on every screen.** Each player opens a document or picture from the list themselves. A GM's **Show to everyone** could open it on each screen at once.
 - **Invite by link or code.** An invitation finds an existing account by its display name. A link or a code the GM hands out would let a player join, and sign up, from it. Needs: a decision on who may sign up through one, and when it expires.
 - **A creature at 0 hit points leaves the turn order.** It stays in the order, drawn faded, and its turn comes round until the GM removes it. The tracker could mark it defeated and skip it, with **Remove** one click away.

@@ -432,7 +432,7 @@ Each token has:
 - **Image** — Choose from your asset library (TOKEN type assets), or leave blank for a colored-letter placeholder
 - **Type** — Player, NPC / Creature, or Object
 - **HP** — Hit points, which players see only for their own token or once the GM turns on the token's HP bar
-- **Size** — How many grid squares the token occupies (default 1×1)
+- **Size**: How many grid squares the token occupies (default 1×1). The GM can change it later in **Edit Token**
 - **Display Mode** — **Pog** (circular), **Top-Down** (overhead art), or **Full-Art** (full rectangular image)
 - **Disposition** — Hostile (red), Friendly (teal), or Neutral (amber) — affects a creature's placeholder color and ring
 - **Conditions** — Two-letter amber badges above the token for status effects (**PO**isoned, **ST**unned, and so on; a game system your administrator installed gives codes of its own, up to four characters). Hover any token, or tap it on a touch screen, to read its conditions in full

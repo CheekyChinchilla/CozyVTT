@@ -47,6 +47,10 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **On a map with no grid, distances are a straight line, and spell areas go exactly where you click.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) The **Ruler** and the distance shown while you carry a token read "17 ft", with no count of squares. A player's ruler starts at the middle of their token. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
 
+- **Edit Token changes a token's size.** Choose another under **Size**, for a creature that is enlarged or a size picked wrong when the token was made. The token grows from its bottom left corner and is kept inside the map. See [Changing a Token's Size](docs/GM_GUIDE.md#changing-a-tokens-size).
+
+- **You choose a custom creature's size and display mode.** The Creature Library's form has **Size** and **Display Mode**, which tokens placed from the creature take. One made from scratch was always 1×1 and Pog before. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
+
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
@@ -70,6 +74,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **The map can no longer be narrowed to a sliver on a computer.** It now keeps at least 30% of the width. Double-clicking a divider, which could hide the party panel or squeeze the map, now puts a column back to its usual width.
 
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
+- **A screen reader says which choice is picked in the Token Manager and the creature form.** The **Token Type**, **Disposition** and **Place on Layer** buttons showed it by colour alone.
 
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
 

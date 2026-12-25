@@ -492,7 +492,7 @@ Tokens support three display modes that control how they appear on the map:
 | **Top-Down** | Image rendered from above, no border | Overhead dungeon art, top-down tokens |
 | **Full-Art** | Full rectangular image shown at token size | Character portraits, scenic tokens |
 
-Choose the display mode in the Token Manager's **Add Token** section when you place a token. It can't be changed once the token is on the map.
+Choose the display mode in the Token Manager's **Add Token** section when you place a token. A token placed from the Creature Library or a token template takes the one set there. It can't be changed once the token is on the map.
 
 **Colored-Letter Placeholders:** Tokens without an image show a colored circle with the first letter of the token's name. Player tokens are blue; creatures are red when hostile, teal when friendly and amber when neutral; objects and creatures with no disposition are grey — making it easy to distinguish dispositions at a glance. An obscured token keeps its color and letter on your own map, with a small **?** badge as a reminder; players who do not control it, and **Preview Player View**, see a grey circle with a question mark whatever it is.
 
@@ -516,6 +516,7 @@ Right-click any token on the map and choose **Edit Token**, or click the pencil 
 - **Hide from Players** or **Show to Players**, the same switch as the eye in the roster and as **Hide from Players** / **Reveal to Players** on the right-click menu
 - **Obscure Identity** or **Reveal Identity**, the same switch as on the right-click menu, in the roster and in the Token Manager (see [Obscuring a Token's Identity](#obscuring-a-tokens-identity))
 - Set which way the token faces in **Facing**, in degrees clockwise (see [Turning a Token](#turning-a-token))
+- Change how many squares the token covers in **Size** (see [Changing a Token's Size](#changing-a-tokens-size))
 - Apply or remove conditions. A 5E campaign is offered all fifteen 5E conditions, the same set the character sheet uses, and a Horror d100 campaign the sheet's four: Major Wound, Dying, Unconscious and Temporary Insanity. A token that carries a condition offered before 1.7.0 keeps it, shown as one you typed. A campaign of a game system your administrator installed is offered the conditions that system lists, as soon as the table has loaded the system; until then, as in a campaign with no system, you type them. Its badges show the code the system gives each condition, of up to four characters; a long code's badge is up to twice as wide, and its letters are narrowed to fit. A condition the system doesn't list, one you typed or one a token kept after the system was updated, still shows, with its first two letters as its badge. Under the 5E conditions, an **Effects** group offers the states a spell, a class feature or an action leaves a creature in, which the rules do not count as conditions: **Baned**, **Blessed**, **Concentrating**, **Dodging**, **Hasted**, **Hunter's Mark**, **Raging** and **Slowed**. An effect goes on and comes off as a condition does. A token marked **Hexed** before 1.7.0 keeps it, shown as a condition of your own. In every game system you can also type a condition of your own, such as *Frightened 2* or *Marked*, and press Enter or **+** to add it; it can be up to 60 characters, and a token can carry up to 50 conditions and effects. At 50, the listed ones it doesn't carry and the **+** button are greyed out, with a note saying so, until you take one off. Typing a listed condition or effect adds the listed one, in any capitals and with a straight or a curly apostrophe, and one the token already has, spelled either way, is not added twice: a line under the box says it is already on this token, and **+** is greyed out. Click a condition above the list to take it off. Each one shows as a small amber badge above the token — a two-letter code, so **PA**ralyzed, **PO**isoned, **PE**trified and **PR**one stay distinguishable at a glance. The effects have codes of their own: **BA** Baned, **BS** Blessed, **CO** Concentrating, **DO** Dodging, **HA** Hasted, **HM** Hunter's Mark, **RG** Raging and **SL** Slowed. Past four, the rest collapse into a grey **+N** badge, which keeps the row short, though it can still reach past the sides of a small token. Anyone can hover a token to read its conditions in full, or tap it on a touch screen, players included — they can't act around a condition they can't identify
 
 If a change cannot be saved, for example while the connection is down, a message says why. A button or a list goes back to what it was; what you typed into a box (the name, initiative, notes or the stat block) stays there, so you can put it right and save it again. Changes made to the token elsewhere while the editor is open, by you in another tab or by a player on their own token, show as they arrive. If your administrator changes the campaign's game system while a stat block edit is still waiting to be saved, that edit is not saved, a message says so, the stat block shows what the change left (an update may have written some of its values into its notes), and the editor lists what you had typed until you dismiss it; check your edit there. A number still in its box is saved into the stat block as the change left it when you leave the box. **Hide from Players** and **Obscure Identity** change only once the change is saved, and always show the token as your players have it, however it was last changed.
@@ -543,6 +544,19 @@ A token can face any direction, to show which way a creature is looking or a car
 - **For an exact angle,** open **Edit Token** and type it in **Facing**, in degrees clockwise: 0 is the picture as uploaded, 90 a quarter turn to the right. A full turn wraps round, so 405 becomes 45.
 
 The token's picture turns, or its letter when it has no picture. Its rings, hit point bar and condition badges stay upright so they stay readable. Everyone at the table sees the turn at once. Quick turns are sent one after another, so the token ends facing the way it was turned last; a turn the server refuses goes back to the facing it last stored, with a message saying why. A player can turn a token they control the same way, from its right-click menu or with **[** and **]**, whenever they can move it; while the session is paused or has ended, as with moving, they can't. Players who don't control an obscured token see it facing straight up, since which way it faces could give it away. **Duplicate Token**, **Move to Map…** and a campaign export keep the facing; a token placed from a token template starts facing up.
+
+#### Changing a Token's Size
+
+For a creature that is enlarged, or a size picked wrong when the token was made, open **Edit Token** and choose another under **Size**: **Small/Med** covers 1×1 squares, **Large** 2×2 and **Huge** 3×3. The choice is saved at once and everyone at the table sees it. It works for creatures, players' characters and objects, and only you can do it.
+
+- **It grows up and to the right.** The square at the token's bottom left stays where it is. Near the top or right edge of the map, a token that would hang over is moved inside.
+- **Nothing else moves.** A larger token can cover one standing beside it, so move either of them afterwards if you need to.
+- **Sight and light follow the new middle.** A token sees, and is seen, from the middle of the squares it covers, so with dynamic lighting on, what its player can see may change a little.
+- **Only this token changes.** The creature or token template it came from keeps its own size, and so does every other token of the same character.
+
+A token placed from a token template or the Creature Library can have a size of its own, up to 10×10. **Edit Token** then shows a fourth button, **Other**, with that size, so you can go back to it until you close the editor.
+
+On a [map with no grid](#maps-with-no-grid) the sizes are the same, counted in squares of the map's scale, and the token grows from its bottom left corner in the same way.
 
 #### Changing a Token's Image
 
@@ -692,6 +706,7 @@ Click any creature in the library to expand its details, then click **Place on M
 - Its HP bar **shown to players**; untick **Show HP bar to players** in Edit Token to keep its hit points secret
 - Its image (if one has been associated)
 - Default disposition from the template (hostile, friendly, or neutral)
+- Size from the template, in grid squares
 - Display mode from the template (pog, top-down, or full-art)
 
 ### Creating Custom Creatures
@@ -705,11 +720,11 @@ Click **Create Custom** at the top of the Creature Library to create a custom cr
 - **Saves & Skills** — Tick which ones the creature is proficient or expert in; the bonuses are worked out for you
 - **Creature Type** — Optional (e.g., beast, undead, fiend)
 - **Token Image** — Optional. Click **Browse Assets** to pick from token images already in your asset library, or **Upload New** to add one. See [Creature Token Images](#creature-token-images) below
-- **Size** — Grid size (default 1×1)
+- **Size**: How many squares its tokens cover: **Small/Med** (1×1, the default), **Large** (2×2) or **Huge** (3×3). A creature of any other size, such as a copy of a 4×4 SRD creature, shows it under a fourth button, **Other**
 - **Disposition** — Hostile, friendly, or neutral
-- **Display Mode** — Pog, top-down, or full-art
+- **Display Mode**: How its tokens are drawn: **Pog** (the default), **Top-Down** or **Full Art** (see [Token Display Modes](#token-display-modes))
 
-In a campaign on a game system your administrator installed that describes its own creatures, the form shows that game system's creature in place of the stat block boxes: see [Creatures of a game system your administrator installed](#creatures-of-a-game-system-your-administrator-installed).
+In a campaign on a game system your administrator installed that describes its own creatures, the form shows that game system's creature in place of the stat block boxes: see [Creatures of a game system your administrator installed](#creatures-of-a-game-system-your-administrator-installed). **Size**, **Disposition** and **Display Mode** are the same in every game system.
 
 Custom creatures are scoped to your campaign and fully editable. **Delete** on a custom creature asks first, naming it; tokens already on a map keep their own copy of its stats. A custom creature belongs to the campaign: if the account that made it is deleted, it stays in the campaign's library, and whoever runs the campaign can still edit or delete it.
 
@@ -798,7 +813,7 @@ EDU yet.
 
 ### Editing Custom Creatures
 
-Click the **pencil icon** (Edit creature) next to any custom creature in the library to open it for editing. You can update any field — name, stat block, saving throws and skills, image, disposition, display mode, and all advanced stats (traits, actions, legendary actions, etc.).
+Click the **pencil icon** (Edit creature) next to any custom creature in the library to open it for editing. You can update any field — name, stat block, saving throws and skills, image, size, disposition, display mode, and all advanced stats (traits, actions, legendary actions, etc.). A new size or display mode is for the tokens you place from then on; tokens already on a map keep theirs.
 
 SRD creatures cannot be edited directly. Duplicate them first, then edit the copy.
 
@@ -821,7 +836,7 @@ AC, speed, the six ability scores, Challenge Rating, creature type, alignment an
 - **If you were editing a creature when the update came**, in the Creature Library, a token template or **Edit Token**, saving it doesn't write over what the update wrote: the editor says "The game system was updated, so this creature was reloaded and your change to its stat block was not saved.", shows the creature as the update left it, and lists what you had changed, under the names the boxes had, so you can copy it back where it still belongs; the list stays until you press **Dismiss** or close the editor. A new creature you were making in the Creature Library is redrawn on the new version instead: what you typed is kept where the new version has a place for it, anything it has no place for is listed, and **Create Creature** makes it on the new version. In **Edit Token**, a number still in its box is saved into the creature as the update left it when you leave the box. The same holds for an edit you start in the moment between the update and your map being read again.
 - **If you place a creature or a token template on the map, or duplicate a token, from what your screen read before the update**, it isn't placed: the Creature Library or the token templates say "The game system was updated, so the list was refreshed. Place it again.", and a duplicate says "The game system was updated, so the map was read again. Duplicate the token again." Do it again: it goes on the map as the update left it. A Creature Library or token template list open when your screen hears of the update reads itself again. Hit points worked out from the creature's numbers show what the new version's formula comes to, and are stored the next time you change the creature; a token already on a map keeps its own. If the administrator goes back to the earlier version, the boxes come back empty and the values stay in the notes.
 - **A number outside what the game system allows now**, which a creature saved at the moment of an update can still hold, is shown with what the box takes, and kept until you change it. A note at the top of the stat block lists each one; the creature can't be saved until you change them.
-- **While the game system is loading**, a creature of it shows "Loading game system…" and can't be edited yet. A creature of a game system that isn't available to you, or of one that no longer describes creatures, says its stat block can't be edited here. (Removing a game system takes its creatures off it first: see [A game system your administrator removed](#a-game-system-your-administrator-removed).) Nothing is written over its numbers: in the Creature Library you can still change its name, picture and disposition, and its stat block is saved as it was.
+- **While the game system is loading**, a creature of it shows "Loading game system…" and can't be edited yet. A creature of a game system that isn't available to you, or of one that no longer describes creatures, says its stat block can't be edited here. (Removing a game system takes its creatures off it first: see [A game system your administrator removed](#a-game-system-your-administrator-removed).) Nothing is written over its numbers: in the Creature Library you can still change its name, picture, size, disposition and display mode, and its stat block is saved as it was.
 - **Before the table has loaded the game system, and on one that doesn't describe creatures**, creatures are made and edited with the 5E boxes, as in a campaign with no game system.
 
 Their rolls, their initiative and the stat block **Edit Token** shows when you're not editing follow the game system too: see [Rolling for NPC Tokens](#rolling-for-npc-tokens) and [Combat and Initiative](#combat-and-initiative).
