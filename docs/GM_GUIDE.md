@@ -1492,7 +1492,7 @@ Click **End combat** (the circled ✕ beside **Next Turn**) and confirm with **E
 
 Fog of war covers your map and lets you reveal it a piece at a time, so players discover a dungeon room by room instead of seeing the whole floor plan at once. You control it by hand — nothing is revealed until you say so.
 
-**Under fog, players' screens show nothing at all**: not the map artwork, not the tokens standing there, not the walls, doors or light glows. The one exception is a player's own token, which is always drawn wherever it stands. You see fogged areas as a translucent tint instead, so you can keep working under it. Without dynamic lighting, a token under fog isn't sent to their browsers at all; the rest is, and is only not drawn. [What players' browsers receive](#what-players-browsers-receive) below says exactly what reaches them.
+**Under fog, players' screens show nothing at all**: not the map artwork, not the tokens standing there, not the walls, doors or light glows. The one exception is a player's own token, which is always drawn wherever it stands. You see fogged areas as a translucent tint instead, so you can keep working under it. Without dynamic lighting, a token under fog stays out of their browsers too, though the initiative tracker still names one that is in the fight. The rest is sent, and only not drawn. [What players' browsers receive](#what-players-browsers-receive) below says exactly what reaches them.
 
 > 💡 **Fog of war and dynamic lighting are two different things.** Fog is manual: you decide what has been revealed, and it stays revealed. Dynamic lighting (the next section) is automatic and depends on where each character is standing and what walls block their view. You can use either on its own, or both together.
 
@@ -1535,9 +1535,9 @@ On a map with no grid a token can stand across several squares. The one its cent
 
 **Entirely** means the details panel too. Pointing at an unrevealed square tells a player nothing — no name, no picture, no hit points, no conditions. A player's own token is the one exception, and is always shown to them wherever it stands.
 
-A token under fog also stays out of the players' browsers: it is sent when you reveal the square its centre is in, and taken back when you cover that square again. Two things to know:
+On a map without dynamic lighting, a token under fog also stays out of the players' browsers: it is sent when you reveal the square its centre is in, and taken back when you cover that square again. Two things to know:
 
-- **The initiative tracker still names it.** A combatant under fog is listed for your players with its name and picture. Set it **hidden** to keep it off their list until you are ready.
+- **A fight and its rolls still name it.** A combatant under fog is listed for your players with its name, its picture and its place in the order, and with its hit points while its HP bar is on. A roll you make from it, its initiative included, is in the dice log with its name. Set it **hidden** to keep it off their list, and its initiative roll out of their log, until you are ready.
 - **On a map with dynamic lighting too, sight decides.** A token a player's character can see is sent to that player's browser even where fog covers it, though their screen doesn't draw it. Set it **hidden** if a determined player must not find it.
 
 A **hidden** token is never sent to anyone but you, whatever is revealed.
@@ -1550,6 +1550,7 @@ Fog is drawn over the map in each player's browser, so the picture, the walls, t
 |---|---|
 | **The map picture** | The whole picture, fogged areas included. |
 | **Tokens** | Every token on the plane they are on that is not **hidden**. With fog of war on, only those whose centre is on a revealed square, and the player's own. With dynamic lighting on, only the tokens their own characters can see, under fog or not. Never your token notes or stat blocks, a creature's hit points only when its HP bar is on, and an obscured token only as a shape. |
+| **The initiative order** | Every combatant on this map and on the plane they are on that is not **hidden**, even one under fog or out of their sight: its name, picture, disposition and place in the order, and its hit points only when its HP bar is on. An obscured one is listed as an unknown creature. |
 | **Walls, windows and doors** | Every one, because their browser works out what their characters can see from them. Each door arrives open or closed. A **locked** door arrives as an ordinary closed door, so the lock is not given away, and locking or unlocking a closed door sends them nothing at all, whether you change one door or a whole selection with **Change type**; a player who tries it is told it is locked. |
 | **Lights** | Every light that is on: where it is, how far it reaches and its colour. A light you have switched off is not sent until you switch it on, and adding, moving or deleting one that is off sends them nothing at all, **Clear All** included when every light left is off. |
 | **Fog** | Only which squares are revealed to them. |

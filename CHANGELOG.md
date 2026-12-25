@@ -175,7 +175,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 ### Security
 
-- **A creature under fog of war is sent to your players only once you reveal it.** On a map without dynamic lighting, players' browsers were sent it before and left it undrawn. It now arrives when you reveal the square its centre is in, and goes when you cover it. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
+- **On a map without dynamic lighting, your creatures' tokens under fog of war stay out of players' browsers until you reveal them.** They were sent before and left undrawn. A creature in the initiative order is still listed for players, with its name and picture, unless you set it **hidden**. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
 
 - **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.
 

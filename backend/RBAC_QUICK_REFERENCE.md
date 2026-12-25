@@ -342,6 +342,13 @@ since whatever reaches the browser can be read there.
 | everything else on a token they may see at all | always |
 | a token's move events (`token.move.start`, `token.moved`, `token:appeared`) | the map fetch would send them the token where the event puts it (visible, on a plane they can see, and in their sight or out of the fog) |
 
+The initiative order is apart from the two rows on fog and lighting.
+`initiative.state` lists every combatant on the map the campaign is showing
+that is neither hidden nor on the other plane, under the fog or out of the
+player's sight too, with its id, name, picture, type, disposition, initiative
+and hit points as the other rows allow them; only its `characterId` is `null`
+there. The dice log's entry for an initiative roll names it as well.
+
 `fogData` on a map is GM-only likewise (`filterMapData`), and so is `updatedAt`,
 which moves with every change of what a player is not sent; `spiritLayerUrl` goes
 to a player only while they can see the spirit layer (crossed over, or the GM
@@ -351,13 +358,14 @@ rule. **A new token field a player must not read goes into
 write goes into `restrictedFields`.
 
 The map itself is built from lists the same way. `filterMapData` sends each
-member the columns in `MAP_FIELDS_SENT_TO_EVERYONE` as stored, decides each
-column in `MAP_FIELDS_DECIDED_PER_RECIPIENT` for them (tokens, walls, lights,
-fog, the spirit layer, and the annotations, which members get as an empty
-list), and sends nothing else. Four replies only the GM receives return the
+member the columns in `MAP_FIELDS_SENT_TO_EVERYONE` as stored, sends the GM
+those in `MAP_FIELDS_FOR_THE_GM` too, decides each column in
+`MAP_FIELDS_DECIDED_PER_RECIPIENT` for them (tokens, walls, lights, fog, the
+spirit layer, and the annotations, which members get as an empty list), and
+sends nothing else. Four replies only the GM receives return the
 stored row whole: `POST /maps`, `POST /maps/import-uvtt`, `PUT /maps/:id` and
-`POST /maps/:id/tokens`. **A new map column goes into one of the three lists in
-`spirit-layer.ts`**, `MAP_FIELDS_NEVER_SENT` being the third; the suite fails
+`POST /maps/:id/tokens`. **A new map column goes into one of the four lists in
+`spirit-layer.ts`**, `MAP_FIELDS_NEVER_SENT` being the fourth; the suite fails
 until it is in one (`keepInStep.test.ts`).
 
 #### Check Campaign Deletion Permission
