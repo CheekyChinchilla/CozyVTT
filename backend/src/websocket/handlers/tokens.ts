@@ -19,6 +19,7 @@ import { tellInMapTurn, withMapsLocked, positionOnMap, type MapTurn } from '../.
 import { placeOf } from '../../utils/tokenCentre';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { bestEffort, campaignSockets, oncePerMember, stillInCampaign } from '../utils';
+import { roleNow } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
 import { createTurnQueue } from '../../utils/turnQueue';
 
@@ -52,6 +53,8 @@ interface Drag {
 }
 
 /** Why a socket may not move a token, in the words the client already shows. */
+const OTHER_PLANE_REFUSAL = 'You cannot interact with spirit layer tokens';
+
 const moveRefusal = (role: string | undefined): string =>
   role === 'SPECTATOR' ? 'Spectators cannot move tokens' : 'You do not have permission to move this token';
 
@@ -531,7 +534,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // The same plane rule the REST update route applies.
       if (!(await canActOnTokenPlane(socket.role, token, socket.campaignId, socket.userId!))) {
-        socket.emit('error', { message: 'You cannot interact with spirit layer tokens' });
+        socket.emit('error', { message: OTHER_PLANE_REFUSAL });
         return;
       }
 
@@ -764,7 +767,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // The same plane rule the REST update route applies.
       if (!(await canActOnTokenPlane(socket.role, token, socket.campaignId, socket.userId!))) {
-        socket.emit('error', { message: 'You cannot interact with spirit layer tokens' });
+        socket.emit('error', { message: OTHER_PLANE_REFUSAL });
         await putBackAsItStands();
         return;
       }
@@ -788,17 +791,28 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // and on a lit map what each player sees, is judged by the token and
       // the map as they are there too: a token the GM hid, a map the GM lit
       // or a door the GM closed meanwhile was judged as it had been.
+      const { userId, role } = socket;
       const dropped = await withMapsLocked([mapId], async (tx) => {
         const fresh = await tx.map.findUniqueOrThrow({
           where: { id: mapId },
           select: {
             tokens: true, gridType: true, width: true, height: true, gridSize: true,
             lightingEnabled: true, wallSegments: true, lights: true, globalIllumination: true,
+            campaign: { select: { status: true, ...PLANES_SELECT } },
           },
         });
         const tokens = readTokens(fresh.tokens);
         const index = tokens.findIndex((t) => t.id === tokenId);
         if (index === -1) return { refused: 'Token not found', stands: false };
+        // The rules above, asked again of a mover who may do less by now.
+        const now = await roleNow(tx, { campaignId, userId, role });
+        if (now !== role) {
+          const refused = !canReadMap(now, mapId, fresh.campaign.currentMapId) ? 'Map not found'
+            : !canControlToken(now, tokens[index].controlledBy, userId) ? moveRefusal(now)
+              : tokens[index].layer === 'spirit' && !planesOn(tokens, fresh.campaign)(userId) ? OTHER_PLANE_REFUSAL
+                : !canMoveTokensNow(now, fresh.campaign.status) ? PAUSED_MOVE_REFUSAL : null;
+          if (refused) return { refused, stands: true };
+        }
         const { position, problem } = positionOnMap(fresh, { x: dropX, y: dropY }, tokens[index].size);
         if (problem) {
           return {

@@ -341,6 +341,8 @@ Specific events also check role:
 - Player can only move tokens they control
 - Spectator can send chat messages, whispers among them, and map pings but cannot roll dice, roll initiative, move tokens, open or close doors, draw on the map or erase a drawing, or change a character's hit points or hit dice
 
+A change of a map waits for the changes of that map ahead of it, and its sender's role is read again when it is made. One who may do less by then (a GM who handed the role over, a player made a spectator or removed) is answered as that role is, and nothing is changed; one who may do more is held to the role they sent it with.
+
 ---
 
 ## Event Reference

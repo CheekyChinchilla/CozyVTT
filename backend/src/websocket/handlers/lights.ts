@@ -18,7 +18,7 @@ import { emitNewestState } from '../outgoingQueue';
 import { readJsonArray, readLights, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { lightOutsideMap, LIGHT_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
-import { NOT_THEIR_MAP, withMapLockedFor } from '../mapAccess';
+import { withMapLockedFor } from '../mapAccess';
 import { echoedOpId } from '../opId';
 import { ackFrom, refuseRequest } from '../ack';
 
@@ -33,6 +33,14 @@ const EXTENT = { campaignId: true, width: true, height: true, gridSize: true } a
  * wall edit does (walls.ts). A refusal is returned as its message.
  */
 type Locked<T = object> = { refused: string } | ({ list: unknown } & T);
+
+/** What anyone but the GM is answered. */
+const GM_ONLY = {
+  add: 'Only GMs can add light sources',
+  remove: 'Only GMs can remove light sources',
+  update: 'Only GMs can update light sources',
+  replace: 'Only GMs can replace light sources',
+} as const;
 
 export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -50,7 +58,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
         return;
       }
       if (socket.role !== 'GM') {
-        refuse('Only GMs can add light sources');
+        refuse(GM_ONLY.add);
         return;
       }
 
@@ -65,7 +73,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
 
       const campaignId = socket.campaignId;
       const added = parsed.data;
-      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<Locked> => {
+      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, lights: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
         if (lightOutsideMap([added], map)) return { refused: LIGHT_OUTSIDE_MAP_MESSAGE };
@@ -77,13 +85,15 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
         await tx.map.update({ where: { id: mapId }, data: { lights: toJson([...readJsonArray(map.lights), added]) } });
         return { list: map.lights };
       }, {
+        gmOnly: GM_ONLY.add,
+        // Stored: answered now, whatever becomes of telling the table.
+        saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
         // A light that is off goes to the GM alone, and players are not sent
         // the map again for it.
-        saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
-        telling: (edit) => ('refused' in edit ? null : tellingChange(io, campaignId, mapId, 'light:added', (role) => (
+        telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'light:added', (role) => (
           role === 'GM' || lightReachesPlayers(added) ? { event: 'light:added', data: { mapId, light: added, ...echoedOpId(data) } } : null
-        ), { lights: { before: edit.list } })),
-      })) ?? NOT_THEIR_MAP;
+        ), { lights: { before: edit.list } }),
+      });
       if ('refused' in outcome) {
         refuse(outcome.refused);
         return;
@@ -103,7 +113,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       if (!socket.campaignId) return;
       if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) return; // flood ceiling, per user
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only GMs can remove light sources' });
+        socket.emit('error', { message: GM_ONLY.remove });
         return;
       }
 
@@ -111,7 +121,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       if (!mapId || !lightId) { socket.emit('error', { message: 'mapId and lightId required' }); return; }
 
       const campaignId = socket.campaignId;
-      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<Locked<{ removed: LightSource | undefined }>> => {
+      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked<{ removed: LightSource | undefined }>> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { campaignId: true, lights: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
 
@@ -119,10 +129,11 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
         await tx.map.update({ where: { id: mapId }, data: { lights: toJson(withoutStored(map.lights, lightId)) } });
         return { list: map.lights, removed: existing.find((l) => l.id === lightId) };
       }, {
+        gmOnly: GM_ONLY.remove,
         // A light that was off was the GM's alone, so its going is too.
         telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'light:removed', (role) =>
           lightRemovalSentTo(role, mapId, lightId, edit.removed, echoedOpId(data)), { lights: { before: edit.list } }),
-      })) ?? NOT_THEIR_MAP;
+      });
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
         return;
@@ -142,7 +153,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       if (!socket.campaignId) return;
       if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) return; // flood ceiling, per user
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only GMs can update light sources' });
+        socket.emit('error', { message: GM_ONLY.update });
         return;
       }
 
@@ -157,7 +168,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
 
       const campaignId = socket.campaignId;
       const updated = parsed.data;
-      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<Locked<{ before: LightSource }>> => {
+      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked<{ before: LightSource }>> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, lights: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
 
@@ -171,12 +182,13 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
         await tx.map.update({ where: { id: mapId }, data: { lights: toJson(replaceStored(map.lights, updated)) } });
         return { list: map.lights, before: existing[idx] };
       }, {
+        gmOnly: GM_ONLY.update,
         // Anyone but the GM has only the lights that are on: one turned on
         // appears for them, one turned off goes, and one that stays off is
         // neither sent nor followed by the map.
         telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'light:updated', (role) =>
           lightChangeSentTo(role, mapId, edit.before, updated, echoedOpId(data)), { lights: { before: edit.list } }),
-      })) ?? NOT_THEIR_MAP;
+      });
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
         return;
@@ -196,7 +208,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       if (!socket.campaignId) return;
       if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) return; // flood ceiling, per user
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only GMs can replace light sources' });
+        socket.emit('error', { message: GM_ONLY.replace });
         return;
       }
 
@@ -212,7 +224,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       const campaignId = socket.campaignId;
       const next = parsed.data;
       // Answers the list it replaced, so each member is told only of a change to their copy.
-      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<Locked> => {
+      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, lights: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
         if (lightOutsideMap(next, map, map.lights)) return { refused: LIGHT_OUTSIDE_MAP_MESSAGE };
@@ -220,11 +232,12 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
         await tx.map.update({ where: { id: mapId }, data: { lights: toJson(next) } });
         return { list: map.lights };
       }, {
+        gmOnly: GM_ONLY.replace,
         // A player whose lights that are on are as they were, as after Clear
         // All on lights that are off, is told nothing, and is not sent the map again.
         telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'lights:replaced', (role) =>
           lightsReplacedSentTo(role, mapId, edit.list, next, echoedOpId(data)), { lights: { before: edit.list } }),
-      })) ?? NOT_THEIR_MAP;
+      });
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
         return;

@@ -12,7 +12,10 @@ import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, app
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { sendMapToGm } from '../mapNews';
-import { NOT_THEIR_MAP, withMapLockedFor } from '../mapAccess';
+import { withMapLockedFor } from '../mapAccess';
+
+/** What anyone but the GM is answered. */
+const GM_ONLY = 'Only GMs can modify fog of war';
 
 export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -27,7 +30,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
     try {
       if (!socket.campaignId) return;
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only GMs can modify fog of war' });
+        socket.emit('error', { message: GM_ONLY });
         return;
       }
 
@@ -56,7 +59,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // writing the earlier one's cells away.
       const campaignId = socket.campaignId;
       const op = parsed.data;
-      const outcome = (await withMapLockedFor(mapId, { campaignId, role: 'GM' }, async (tx): Promise<{ refused: string } | { fog: FogState } | { stale: true }> => {
+      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<{ refused: string } | { fog: FogState } | { stale: true }> => {
         const map = await tx.map.findUnique({
           where: { id: mapId },
           select: {
@@ -81,8 +84,9 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         await tx.map.update({ where: { id: mapId }, data: { fogData: toJson(fog) } });
         return { fog };
       }, {
+        gmOnly: GM_ONLY,
         telling: (edit) => 'fog' in edit ? tellingFog(io, campaignId, mapId, edit.fog) : null,
-      })) ?? NOT_THEIR_MAP;
+      });
       if ('refused' in outcome) socket.emit('error', { message: outcome.refused });
     } catch (error) {
       if (error instanceof FogTooLargeError) {
