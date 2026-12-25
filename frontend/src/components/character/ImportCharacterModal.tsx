@@ -70,6 +70,7 @@ export default function ImportCharacterModal({
   // Counts the files chosen, so a file still being read when another is
   // chosen (a slow check of the server's game systems) changes nothing.
   const readCount = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Handle file selection
   const handleFileSelect = async (selectedFile: File) => {
@@ -231,18 +232,16 @@ export default function ImportCharacterModal({
               Drag and drop a JSON file, or click to browse
             </p>
             <input
+              ref={fileInputRef}
               type="file"
               accept=".json,application/json"
               onChange={handleFileInputChange}
               className="hidden"
               id="character-file-input"
             />
-            <label
-              htmlFor="character-file-input"
-              className="btn-primary inline-block cursor-pointer"
-            >
+            <Button type="button" onClick={() => fileInputRef.current?.click()} className="cursor-pointer">
               Choose File
-            </label>
+            </Button>
             <p className="text-xs text-ink-muted mt-4">
               Maximum file size: 5MB
             </p>
