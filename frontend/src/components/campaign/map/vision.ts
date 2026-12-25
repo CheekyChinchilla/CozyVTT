@@ -11,7 +11,7 @@ import type { LightSource, WallSegment } from '@/types/walls';
 import { computeVisibility, type VisibilityPolygon } from '@/utils/raycasting';
 import { gridSquaresToPx } from './coords';
 import { mapSizePx, type Viewport } from './layers/types';
-import { tokenCentre } from '@/utils/tokenCentre';
+import { placeOf, tokenCentre } from '@/utils/tokenCentre';
 
 /**
  * A visibility polygon plus its source center. The center is kept so
@@ -56,13 +56,23 @@ export interface VisionOptions {
 const NO_REACH: VisibilityPolygon = { points: [] };
 
 /**
+ * The lights that light anything: on, and with a place on the map. A stored
+ * light whose position is no pair of numbers reaches nothing on the server
+ * either, and a canvas throws when asked for a glow round no point.
+ */
+export function lightsThatShine(lights: readonly LightSource[]): LightSource[] {
+  return lights.filter((l) => l.enabled && placeOf(l) !== null);
+}
+
+/**
  * Token center (canvas px) + sight radius (px) for a viewer token. The centre
  * is the one the server judges sight from, so what is sent and what is drawn
- * start from the same point.
+ * start from the same point. A token with no place on the map (placeOf) has
+ * no centre, and computeVisibility sees nothing from one that is no number.
  */
 function tokenSource(token: Token, viewport: Viewport): { cx: number; cy: number; r: number } {
-  const { x, y } = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
-  return { cx: x, cy: y, r: gridSquaresToPx(token.sightRadius ?? 0, viewport.gridSize) };
+  const centre = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
+  return { cx: centre?.x ?? NaN, cy: centre?.y ?? NaN, r: gridSquaresToPx(token.sightRadius ?? 0, viewport.gridSize) };
 }
 
 /**

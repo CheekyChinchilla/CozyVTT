@@ -63,7 +63,7 @@ import {
   viewportOf,
   type Viewport,
 } from './map/layers';
-import { createVisionCache } from './map/vision';
+import { createVisionCache, lightsThatShine } from './map/vision';
 import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, isTokenVisibleTo, tokenCoversCell } from './map/tokenHitTest';
 import { cachedTokenImage } from './map/layers/drawTokens';
 import { revealedSetFromFogState } from './map/fogSelection';
@@ -1813,7 +1813,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
    * lighting layer and the door filter all ask this, so they cannot disagree.
    */
   const ruleFor = useCallback((myTokens: readonly Token[], viewport: Viewport) => {
-    const enabledLights = lightSources.filter((l) => l.enabled);
+    const enabledLights = lightsThatShine(lightSources);
     const globalIllumination = currentMap?.globalIllumination ?? true;
     const vision = visionCacheRef.current.compute(myTokens, enabledLights, wallSegments, viewport, { globalIllumination });
     const viewers: Viewer[] = myTokens.map((t, i) => ({
@@ -3429,6 +3429,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const keepInView = (token: Token, area: { width: number; height: number } = canvasSize): { dx: number; dy: number } => {
     if (!currentMap) return { dx: 0, dy: 0 };
     const centre = tokenCentre(token, currentMap.gridSize, currentMap.height);
+    if (!centre) return { dx: 0, dy: 0 };
     const onScreen = {
       x: centre.x * mapControls.zoom + mapControls.panOffset.x,
       y: centre.y * mapControls.zoom + mapControls.panOffset.y,
@@ -3510,8 +3511,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     focusMenuOnOpenRef.current = true;
     setDoorContextMenu(null);
     setTokenMenuSubmenu(null);
-    const x = rect.left + centre.x * mapControls.zoom + mapControls.panOffset.x + dx;
-    const y = rect.top + centre.y * mapControls.zoom + mapControls.panOffset.y + dy;
+    // One with no place on the map opens its menu in the middle of the view.
+    const x = rect.left + (centre ? centre.x * mapControls.zoom + mapControls.panOffset.x + dx : canvasSize.width / 2);
+    const y = rect.top + (centre ? centre.y * mapControls.zoom + mapControls.panOffset.y + dy : canvasSize.height / 2);
     rememberMenuPoint(x, y);
     setContextMenu({ token, x, y, fromKeyboard: true });
   };

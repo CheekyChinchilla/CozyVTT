@@ -23,7 +23,11 @@ type ScenarioToken = (typeof fixture.scenarios)[number]['tokens'][number] & { co
 // Token grid coordinates count y from the bottom row; pixels count from the top.
 // The centre and the token's own reach are the server's, from the file both
 // packages share.
-const centre = (t: ScenarioToken) => tokenCentre({ position: { x: t.x, y: t.y }, size: t.size }, gridSize, height);
+const centre = (t: ScenarioToken) => {
+  const at = tokenCentre({ position: { x: t.x, y: t.y }, size: t.size }, gridSize, height);
+  if (!at) throw new Error(`${t.id} has no place on the map`);
+  return at;
+};
 
 describe('vision scenarios (client: tiers and what is seen)', () => {
   it.each(fixture.scenarios.map((s) => [s.name, s] as const))('%s', (_name, s) => {

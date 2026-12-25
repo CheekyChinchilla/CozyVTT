@@ -16900,7 +16900,9 @@ components:
             for them as the Token schema describes. A stored entry that is no
             token (null, text, a number, a list, or an object with no `id` or
             no `position`) is sent to nobody, the GM included, and stays
-            stored as it is.
+            stored as it is. A token whose stored `position` has a side that is
+            not a finite number has no place on the map: the GM alone is sent
+            it, until it is put down.
         annotations:
           type: array
           items:

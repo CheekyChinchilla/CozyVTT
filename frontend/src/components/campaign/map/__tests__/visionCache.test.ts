@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { createVisionCache, computeVisionState } from '../vision';
+import { createVisionCache, computeVisionState, lightsThatShine } from '../vision';
 import type { Viewport } from '../layers/types';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
@@ -114,5 +114,26 @@ describe('createVisionCache', () => {
     const out = cache.compute([token('a', 1, 1)], [], [wall], viewport, { globalIllumination: true });
     expect(out.tokenVision[0].poly.points).toHaveLength(0);
     expect(out.tokenSight[0].poly.points.length).toBeGreaterThan(2);
+  });
+});
+
+// A stored position is whatever the map's list holds. One side that is no
+// number and there is no point to see or shine from.
+describe('a token or a light with no place on the map', () => {
+  const nowhere = (stored: string) => ({ ...token('lost', 0, 0), ...JSON.parse(`{"position":${stored}}`) });
+
+  it.each(['{"x":"3","y":1}', '{"x":null,"y":null}', '{"x":3}', '{}'])('a token at %s sees nothing', (stored) => {
+    for (const globalIllumination of [false, true]) {
+      const out = createVisionCache().compute([nowhere(stored), token('a', 1, 1)], [], [wall], viewport, { globalIllumination });
+      expect(out).toEqual(computeVisionState([nowhere(stored), token('a', 1, 1)], [], [wall], viewport, { globalIllumination }));
+      expect(out.tokenSight[0].poly.points).toEqual([]);
+      expect(out.tokenVision[0].poly.points).toEqual([]);
+      expect(out.tokenSight[1].poly.points.length).toBeGreaterThan(2);
+    }
+  });
+
+  it('a light shines only where it is on and somewhere', () => {
+    const odd = JSON.parse('[{"enabled":true},{"enabled":true,"x":"3","y":4},{"enabled":true,"x":3,"y":null}]');
+    expect(lightsThatShine([...odd, { ...light, enabled: false }, light])).toEqual([light]);
   });
 });

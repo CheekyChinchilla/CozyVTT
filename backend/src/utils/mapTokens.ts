@@ -17,7 +17,7 @@ import { prisma } from '../config/database';
 import type { Token } from '../websocket/shared';
 import { changeTokens } from './prisma-json';
 import { roundPosition } from './rules/mapGrid';
-import { sizeInCells, type StoredSize } from './tokenCentre';
+import { placeOf, sizeInCells, type StoredPosition, type StoredSize } from './tokenCentre';
 import { createTurnQueue } from './turnQueue';
 
 /**
@@ -126,7 +126,7 @@ export interface PositionProblem {
  */
 export function positionOnMap(
   map: PositionedMap,
-  sent: { x?: unknown; y?: unknown } | null | undefined,
+  sent: StoredPosition,
   size: StoredSize,
 ): { position: Point; problem: PositionProblem | null } {
   const square = map.gridType === 'square';
@@ -156,14 +156,14 @@ export function tokenOnMap<T extends { position?: Partial<Point> | null; size?: 
 
 /**
  * A map's stored token list, to be written back, with every token where `map`
- * takes it (tokenOnMap), and those of them that moved. A token whose position
- * cannot be read stays as it is stored: an edit of the map is no reason to
- * put it somewhere it never was.
+ * takes it (tokenOnMap), and those of them that moved. A token with no place
+ * (placeOf) stays as it is stored: an edit of the map is no reason to put it
+ * somewhere it never was.
  */
 export function tokensOnMap(stored: unknown, map: PositionedMap): { tokens: unknown[]; moved: Token[] } {
   const moved: Token[] = [];
   const tokens = changeTokens(stored, (token) => {
-    if (!Number.isFinite(token.position.x) || !Number.isFinite(token.position.y)) return token;
+    if (!placeOf(token.position)) return token;
     const placed = tokenOnMap(token, map);
     if (placed.position.x === token.position.x && placed.position.y === token.position.y) return token;
     moved.push(placed);

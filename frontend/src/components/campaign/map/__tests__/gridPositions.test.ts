@@ -340,6 +340,29 @@ describe('the lights', () => {
     expect(covered.find((c) => c.method === 'arc')?.args.slice(0, 3)).toEqual([cx, cy, (size / 2) * cell]);
   });
 
+  it('leave out a viewer with no place on the map, whose glow a canvas would refuse', () => {
+    const { calls, covered } = light(token(JSON.parse('{"x":null,"y":"2"}'), sized(1), { sightRadius: 12 }), viewport);
+    const drawn = calls.filter((c) => c.method === 'createRadialGradient').map((c) => c.args);
+    expect(drawn).toEqual([[100, 100, 0, 100, 100, 100], [100, 100, 80, 100, 100, 200]]);
+    expect(covered.filter((c) => c.method === 'arc')).toEqual([]);
+  });
+
+  it('are drawn where a stored colour cannot be read', () => {
+    const { color: _color, ...uncoloured } = lamp;
+    for (const odd_ of [uncoloured, { ...lamp, color: 'red' }, { ...lamp, color: 5 }]) {
+      const lights = JSON.parse(JSON.stringify([odd_])) as LightSource[];
+      const viewer = token({ x: 0, y: 0 }, sized(1));
+      const { ctx, calls } = recordingContext(document.createElement('canvas'));
+      drawDynamicLighting(ctx, {
+        myTokens: [viewer], enabledLights: lights, ...computeVisionState([viewer], lights, [], viewport), globalIllumination: false,
+        lightingCanvas: { current: null }, coverageCanvas: { current: null }, lightCanvas: { current: null },
+        explored: null, terrainCanvas: null, memoryMaskCanvas: { current: null }, memoryCanvas: { current: null },
+        dpr: 1, compositeCache: { current: null },
+      }, viewport);
+      expect(calls.filter((c) => c.method === 'createRadialGradient')).toHaveLength(3);
+    }
+  });
+
   it('glow out to their bright and dim radii', () => {
     const { calls } = light(token({ x: 0, y: 0 }, sized(1)), viewport);
     const glows = calls.filter((c) => c.method === 'createRadialGradient').map((c) => c.args);

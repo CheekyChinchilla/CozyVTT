@@ -4,7 +4,7 @@ import type { Map as MapRow, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { computeVisibility, isPointVisible, type VisibilityPolygon } from './raycasting';
 import { isSeen, type Viewer, type Lit, type InsideFn } from './visibilityRule';
-import { ownReach, tokenCentre } from './tokenCentre';
+import { ownReach, placeOf, tokenCentre } from './tokenCentre';
 import type { WallSegment, LightSource } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { readLights, readTokens, readWalls } from './prisma-json';
@@ -215,6 +215,8 @@ export async function getSpiritVisibilityAcrossCampaigns(
  * - GM always sees all tokens on both layers
  * - Players/spectators only see spirit layer tokens when spirit visibility is enabled
  * - Hidden tokens (visible: false) are only visible to the GM
+ * - A token with no place on the map (placeOf) goes to the GM alone, who can
+ *   put it down; no page could draw it, and it stands in nobody's sight
  *
  * @param tokens - Raw token array from the map
  * @param userRole - The user's stored campaign role: `'GM'`, `'PLAYER'` or `'SPECTATOR'`
@@ -301,7 +303,7 @@ export function filterTokensByRole(
       return false;
     }
 
-    return true;
+    return placeOf(token.position) !== null;
   });
 
   // Then only the fields this recipient may see of each; a spectator is
@@ -448,7 +450,8 @@ function litsFor(
 export interface PlayerSight {
   /**
    * Whether a token is seen where it stands: always one the player controls,
-   * otherwise when the visibility rule says its centre is seen. A drag asks
+   * otherwise when the visibility rule says its centre is seen, and never one
+   * with no place on the map. A drag asks
    * it of the carried token at each frame's position.
    */
   seesToken(token: Pick<Token, 'position' | 'size' | 'controlledBy'>): boolean;
@@ -506,12 +509,14 @@ export function playerSightOnLitMap(
    * than baked into the polygon, and the polygon answers only "is there a wall
    * in the way".
    */
-  const viewers: Viewer[] = myTokens.map((t) => {
+  const viewers: Viewer[] = myTokens.flatMap((t) => {
     // Token grid coords use Y=0 at bottom (VTT standard); wall pixel coords use
     // Y=0 at top. tokenCentre puts both in the same pixel space, at the point
-    // the client draws sight from.
-    const { x: cx, y: cy } = tokenCentre(t, gridSize, mapHeight);
-    return {
+    // the client draws sight from. A token with no place sees nothing.
+    const centre = tokenCentre(t, gridSize, mapHeight);
+    if (!centre) return [];
+    const { x: cx, y: cy } = centre;
+    return [{
       cx,
       cy,
       sight: computeVisibility({ x: cx, y: cy }, wallSegs, mapWidthPx, mapHeightPx, 0),
@@ -519,7 +524,7 @@ export function playerSightOnLitMap(
       // dark and relies on light (or global illumination).
       darkvisionPx: (t.sightRadius ?? 0) * gridSize,
       selfPx: ownReach(t.size) * gridSize,
-    };
+    }];
   });
 
   // What each light reaches, bounded by its own walls: the same for every
@@ -538,9 +543,11 @@ export function playerSightOnLitMap(
   // your behalf. Then Global Illumination, darkvision, the token's own square,
   // and light.
   return {
-    seesToken: (t) =>
-      t.controlledBy === playerUserId
-      || isSeen(tokenCentre(t, gridSize, mapHeight), viewers, lits, globalIllumination, inside),
+    seesToken: (t) => {
+      const centre = tokenCentre(t, gridSize, mapHeight);
+      return centre !== null
+        && (t.controlledBy === playerUserId || isSeen(centre, viewers, lits, globalIllumination, inside));
+    },
     seesPoint: (x, y) => viewers.some((v) => {
       const dx = v.cx - x;
       const dy = v.cy - y;

@@ -155,6 +155,9 @@ function sameComposite(a: LightingComposite | null, b: LightingComposite): boole
 /** How far the darkness's edge is softened, in CSS pixels. */
 const DARKNESS_BLUR_CSS_PX = 4;
 
+/** What a stored light glows in where its own colour cannot be read, which a canvas would refuse. */
+const UNREAD_LIGHT_COLOR = '#ffcc66';
+
 /**
  * Player-view darkness pass. Assumes the caller has already decided the
  * viewer should see fog (actual player, or GM in preview mode).
@@ -269,7 +272,9 @@ export function drawDynamicLighting(
   // Cozy torch-glow: warm radial gradient around each controlled token
   ctx.save();
   for (const token of state.myTokens) {
-    const { x: cx, y: cy } = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
+    const centre = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
+    if (!centre) continue;
+    const { x: cx, y: cy } = centre;
     const glowR = Math.max(
       gridSquaresToPx(2, viewport.gridSize),
       gridSquaresToPx(token.sightRadius ?? 3, viewport.gridSize) * 0.25
@@ -311,9 +316,10 @@ export function drawDynamicLighting(
   for (const light of state.enabledLights) {
     const brightPx = gridSquaresToPx(light.brightRadius, viewport.gridSize);
     const dimPx = gridSquaresToPx(light.dimRadius, viewport.gridSize);
-    const r = parseInt(light.color.slice(1, 3), 16);
-    const g = parseInt(light.color.slice(3, 5), 16);
-    const b = parseInt(light.color.slice(5, 7), 16);
+    const color = /^#[0-9a-f]{6}$/i.test(light.color) ? light.color : UNREAD_LIGHT_COLOR;
+    const r = parseInt(color.slice(1, 3), 16);
+    const g = parseInt(color.slice(3, 5), 16);
+    const b = parseInt(color.slice(5, 7), 16);
 
     if (brightPx > 0) {
       const brightGlow = ctx.createRadialGradient(
@@ -478,10 +484,11 @@ function drawComposite(
     // ...and a token always knows where it stands: its own square is dim
     // even with no darkvision and no light, so it can see and drag itself.
     for (const token of state.myTokens) {
-      const { x: cx, y: cy } = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
+      const centre = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
+      if (!centre) continue;
       const selfPx = gridSquaresToPx(ownReach(token.size), viewport.gridSize);
       covCtx.beginPath();
-      covCtx.arc(cx, cy, selfPx, 0, Math.PI * 2);
+      covCtx.arc(centre.x, centre.y, selfPx, 0, Math.PI * 2);
       covCtx.fill();
     }
   }

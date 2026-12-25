@@ -13,9 +13,10 @@ import {
 } from '../../utils/spirit-layer';
 import type { Map as MapRow } from '@prisma/client';
 import logger from '../../utils/logger';
-import { Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
+import { broadcastMapData, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked, positionOnMap } from '../../utils/mapTokens';
+import { placeOf } from '../../utils/tokenCentre';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { bestEffort, campaignSockets, stillInCampaign } from '../utils';
 import { inBackground } from '../../utils/backgroundWork';
@@ -680,9 +681,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
             held: { map: { ...map, ...fresh }, tokens, token: tokens[index] },
           };
         }
+        const hadPlace = placeOf(tokens[index].position) !== null;
         tokens[index] = { ...tokens[index], position };
-        await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, tokens[index])) } });
-        return { written: tokens[index], stored: { ...fresh, tokens } };
+        const row = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, tokens[index])) } });
+        return { written: tokens[index], stored: { ...fresh, tokens }, putInPlace: hadPlace ? null : row };
       });
       if ('refused' in dropped) {
         // A drop the map does not take, such as one past the edge after the
@@ -693,7 +695,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         if (dropped.held) await putBack(dropped.held);
         return;
       }
-      const { written, stored } = dropped;
+      const { written, stored, putInPlace } = dropped;
       const updatedTokens = stored.tokens;
       const currentMapId = stored.campaign.currentMapId;
       const { x, y } = written.position;
@@ -775,6 +777,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           'token.moved', written, mapId, currentMapId, { tokenId, mapId, x, y }, true
         );
       }
+      // A token that had no place was the GM's alone, and what it sees
+      // begins here: players are sent the map as it is now.
+      if (putInPlace) await broadcastMapData(io, socket.campaignId, putInPlace, 'players');
 
       logger.debug('token.move.end', { tokenId, x, y, userId: socket.userId });
     } catch (error) {

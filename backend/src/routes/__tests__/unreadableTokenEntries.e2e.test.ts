@@ -139,19 +139,6 @@ describe('opening the map', () => {
     expect(idsOf(res.body.map.tokens)).toEqual(IDS);
   });
 
-  it.each([['player', false], ['player', true], ['gm', true]] as const)('answers a %s where a token has a position and a size that cannot be read (lit: %s)', async (who, lit) => {
-    const bent = [{ position: {}, size: null }, { position: { x: null, y: 'a' }, size: {} }, { position: [] }]
-      .map((over, i) => token(`bent-${i}`, 0, 0, { controlledBy: playerId, ...over }));
-    await prisma.map.update({
-      where: { id: mapId }, data: { lightingEnabled: lit, globalIllumination: true, tokens: toJson(listOf(HERO(), WOLF(), ...bent)) },
-    });
-    const res = await agents[who].get(at());
-    expect(res.status).toBe(200);
-    expect(idsOf(res.body.map.tokens)).toEqual([...IDS, 'bent-0', 'bent-1', 'bent-2']);
-    expect((await agents.gm.post(at('/tokens')).send({ name: 'bat', position: { x: 1, y: 1 }, autoPlace: true })).status).toBe(201);
-    expect((await agents.gm.put(at()).send({ width: 9 })).status).toBe(200);
-  });
-
   it("works out a player's spirit plane from the tokens", async () => {
     const sight = await getSpiritVisibilityAcrossCampaigns(playerId, [campaignId]);
     expect(sight.get(campaignId)).toBe(false);
@@ -162,6 +149,49 @@ describe('opening the map', () => {
     const told = [gm, player].map((s) => waitForEvent<{ mapData: { tokens: { id: string }[] } }>(s, 'map.changed'));
     expect((await agents.gm.put(at('/set-current', other))).status).toBe(200);
     for (const { mapData } of await Promise.all(told)) expect(idsOf(mapData.tokens)).toEqual(IDS);
+  });
+});
+
+// A position with a side that is no finite number is no place on the map: the
+// token sees nothing and no player is sent it, its own controller included,
+// until somebody puts it down.
+describe('a token with no place on the map', () => {
+  const NO_PLACE: Array<[string, unknown]> = [
+    ['text', { x: '3', y: 1 }], ['null', { x: null, y: null }], ['a missing side', { x: 3 }], ['nothing', {}], ['a list', []],
+  ];
+  const lost = (position: unknown, over: Record<string, unknown> = {}) => token('lost', 0, 0, { ...over, position });
+  const put = (tokens: unknown[], over: Record<string, unknown> = {}) =>
+    prisma.map.update({ where: { id: mapId }, data: { ...over, tokens: toJson(tokens) } });
+
+  it.each(NO_PLACE)('is sent to the GM as stored, and to no player, its position being %s', async (_what, position) => {
+    for (const lit of [false, true]) {
+      await put([HERO(), WOLF(), lost(position, { controlledBy: playerId, size: null })], { lightingEnabled: lit, globalIllumination: true });
+      const [asGm, asPlayer] = [await agents.gm.get(at()), await agents.player.get(at())];
+      expect([asGm.status, asPlayer.status]).toEqual([200, 200]);
+      expect(asGm.body.map.tokens[2].position).toEqual(position);
+      expect(idsOf(asPlayer.body.map.tokens)).toEqual(IDS);
+    }
+    expect((await agents.gm.put(at()).send({ width: 9 })).status).toBe(200);
+  });
+
+  it.each(NO_PLACE)('sees nothing, its position being %s', async (_what, position) => {
+    await put([lost(position, { controlledBy: playerId }), token('wolf', 0, 0), token('bat', 3, 1)], { lightingEnabled: true, globalIllumination: true });
+    expect((await agents.player.get(at())).body.map.tokens).toEqual([]);
+  });
+
+  it.each(NO_PLACE)('takes no square from a token placed at the nearest free one, its position being %s', async (_what, position) => {
+    await put([lost(position)]);
+    for (const at_ of [{ x: 0, y: 1 }, { x: 3, y: 1 }, { x: 5, y: 1 }]) {
+      const res = await agents.gm.post(at('/tokens')).send({ name: 'bat', position: at_, autoPlace: true });
+      expect(res.body.token.position).toEqual(at_);
+    }
+  });
+
+  it.each([false, true])('reaches the players whole once it is put down (lit: %s)', async (lit) => {
+    await put([HERO(), lost({ x: null, y: 1 })], { lightingEnabled: lit, globalIllumination: true });
+    const told = waitForEvent<{ mapData: { tokens: { id: string; position: unknown }[] } }>(player, 'map.changed');
+    gm.emit('token.move.end', { tokenId: 'lost', mapId, x: 5, y: 5 });
+    expect((await told).mapData.tokens).toEqual([expect.objectContaining({ id: 'hero' }), expect.objectContaining({ id: 'lost', position: { x: 5, y: 5 } })]);
   });
 });
 

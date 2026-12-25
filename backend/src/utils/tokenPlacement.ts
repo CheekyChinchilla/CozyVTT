@@ -7,6 +7,7 @@
  */
 
 import { clampTokenPosition, footprintOf } from './mapTokens';
+import { placeOf } from './tokenCentre';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -49,11 +50,14 @@ export function nearestFreePosition(
   const covered = new Uint8Array(cols * rows);
   for (const other of others) {
     if ((other.layer ?? 'token') !== layer) continue;
+    // One with no place on the map covers none of it.
+    const place = placeOf(other.position);
+    if (!place) continue;
     const { width, height } = footprintOf(other.size);
-    const x0 = Math.max(0, Math.floor(other.position.x));
-    const y0 = Math.max(0, Math.floor(other.position.y));
-    const x1 = Math.min(cols, Math.ceil(other.position.x + width));
-    const y1 = Math.min(rows, Math.ceil(other.position.y + height));
+    const x0 = Math.max(0, Math.floor(place.x));
+    const y0 = Math.max(0, Math.floor(place.y));
+    const x1 = Math.min(cols, Math.ceil(place.x + width));
+    const y1 = Math.min(rows, Math.ceil(place.y + height));
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) covered[y * cols + x] = 1;
   }
   const stride = cols + 1;

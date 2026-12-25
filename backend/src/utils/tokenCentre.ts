@@ -1,5 +1,6 @@
 // ============================================
-// How large a token is, and where its centre is in map pixels
+// How large a token is, where it stands, and where its centre is in map
+// pixels
 //
 // The point a token sees from, and the point at which others see it. The
 // server decides which tokens to send a player from it; the client draws
@@ -15,8 +16,11 @@
 /** A token's size as its map's list holds it, which nothing has checked since it was written. */
 export type StoredSize = { width?: unknown; height?: unknown } | null | undefined;
 
+/** A token's position as its map's list holds it, unchecked in the same way. */
+export type StoredPosition = { x?: unknown; y?: unknown } | null | undefined;
+
 export interface CentredToken {
-  position: { x: number; y: number };
+  position: StoredPosition;
   size?: StoredSize;
 }
 
@@ -40,11 +44,25 @@ export function ownReach(size: StoredSize): number {
   return Math.max(width, height) / 2;
 }
 
-/** The centre of a token's box, in map pixels with y counted from the top. */
-export function tokenCentre(token: CentredToken, gridSize: number, mapHeight: number): { x: number; y: number } {
+/**
+ * Where a token stands, by the position stored for it, or null where a side
+ * is no finite number. Such a token has no place: it sees nothing, no player
+ * is sent it, and it takes no square from another, until somebody puts it
+ * down. A side is never guessed at, since a token at a point it was never put
+ * would show its player what can be seen from there.
+ */
+export function placeOf(position: StoredPosition): { x: number; y: number } | null {
+  const { x, y } = position ?? {};
+  return typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y) ? { x, y } : null;
+}
+
+/** The centre of a token's box, in map pixels with y counted from the top, or null for one with no place (placeOf). */
+export function tokenCentre(token: CentredToken, gridSize: number, mapHeight: number): { x: number; y: number } | null {
+  const place = placeOf(token.position);
+  if (!place) return null;
   const { width, height } = sizeInCells(token.size);
   return {
-    x: (token.position.x + width / 2) * gridSize,
-    y: (mapHeight - token.position.y - height / 2) * gridSize,
+    x: (place.x + width / 2) * gridSize,
+    y: (mapHeight - place.y - height / 2) * gridSize,
   };
 }

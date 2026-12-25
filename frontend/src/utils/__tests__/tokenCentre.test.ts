@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ownReach, sizeInCells, tokenCentre } from '../tokenCentre';
+import { ownReach, placeOf, sizeInCells, tokenCentre, type StoredPosition } from '../tokenCentre';
 
 // What a map's stored list may hold where a size belongs: nothing has checked
 // it since it was written.
@@ -35,5 +35,30 @@ describe('a stored size', () => {
     expect(sizeInCells({ width: 0.5, height: 0.5 })).toEqual({ width: 0.5, height: 0.5 });
     expect(tokenCentre(stored({ width: 0.5, height: 0.5 }), 100, 20)).toEqual({ x: 525, y: 1475 });
     expect(tokenCentre(stored({ width: 3, height: 3 }), 100, 20)).toEqual({ x: 650, y: 1350 });
+  });
+});
+
+// The same for a position: one side that is no finite number and the token is
+// nowhere, never at a point made of what the other side says.
+const NO_PLACE: Array<[string, unknown]> = [
+  ['nothing', undefined],
+  ['null', null],
+  ['an empty object', {}],
+  ['a list', [2, 2]],
+  ['a side that is text', { x: '3', y: 1 }],
+  ['a side that is null', { x: 3, y: null }],
+  ['a missing side', { y: 1 }],
+  ['a side that is no number', { x: NaN, y: 1 }],
+  ['a side that is not finite', { x: 3, y: -Infinity }],
+];
+
+describe('a stored position', () => {
+  it.each(NO_PLACE)('is no place where it is %s', (_name, position) => {
+    expect(placeOf(position as StoredPosition)).toBeNull();
+    expect(tokenCentre({ position: position as StoredPosition, size: { width: 1, height: 1 } }, 100, 20)).toBeNull();
+  });
+
+  it('is a place where both sides are numbers, a part of a cell and one off the map included', () => {
+    expect(placeOf({ x: 2.5, y: -1 })).toEqual({ x: 2.5, y: -1 });
   });
 });

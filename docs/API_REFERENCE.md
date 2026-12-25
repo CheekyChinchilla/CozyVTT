@@ -1094,6 +1094,8 @@ A token's `position` is in cells from the map's bottom-left corner. On a `square
 
 An entry of the stored token list that is no token (null, text, a number, a list, or an object with no `id` or no `position`) is left out of every answer, and stays stored as it is through every change of the map and its tokens. A side of a stored token's `size` that is not a number above 0 counts as one cell wherever the token is seen from, seen or placed; the answers carry it as it is stored.
 
+A stored token whose `position` has a side that is not a finite number has no place on the map. The GM is sent it as it is stored, and no player or spectator is, its own controller included; it sees nothing on a lit map, and takes no square from a token placed at the nearest free one. A `position` sent for it, or a `token.move.end`, puts it down like any other.
+
 An entry of the stored wall or light list that is no object (null, text, a number, a list) is no wall and no light: it is left out of every answer and event, is not counted in a `total` or towards a limit, and stays stored as it is through every change of a single wall or light and of the map. A whole list sent (`PUT .../walls`, `PUT .../lights`, `walls:replace`, `lights:replace`) takes the place of everything stored.
 
 A stored wall whose `x1`, `y1`, `x2` and `y2` are not all numbers has no place: it blocks no sight, and a stored light whose `x` and `y` are not both numbers lights nothing. Both are sent as they are stored, and left out of a Universal VTT export.
