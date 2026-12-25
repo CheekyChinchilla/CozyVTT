@@ -596,6 +596,14 @@ model Map {
   width    Int // In grid units
   height   Int // In grid units
   gridSize      Int    @default(50) // Pixels per grid square
+  // How the picture lies under the grid. The size of one cell in the
+  // picture's own pixels, 4 to 2,000 to two decimal places; null for a
+  // picture stretched across the whole map. The offsets are where the first
+  // whole cell starts in the picture, in its pixels, from 0 to less than one
+  // cell, and 0 where the cell size is null.
+  imageCellSize Float?
+  imageOffsetX  Float  @default(0)
+  imageOffsetY  Float  @default(0)
   feetPerSquare Int    @default(5)  // The map's scale as a whole number, in its unit (distanceUnit)
   diagonalRule  String @default("flat") // "flat" (5E: every diagonal one square) or "alternating" (Fantasy d20: 5 then 10 feet)
   // How the map is laid out: "square" or "none" (GRID_TYPES in

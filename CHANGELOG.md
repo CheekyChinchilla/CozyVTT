@@ -23,7 +23,7 @@ docker compose up -d --build
 
 Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
 
-On the first start one database migration runs before CozyVTT answers anyone. It gives every map three new fields: the kind of grid it has, the unit its distances are in, and a scale that can be a decimal number. Every map you have stays a map of squares measured in feet, at the scale it has now, with its tokens where they stand. If any part of the migration fails, all of it is undone. To see how it went:
+On the first start two database migrations run before CozyVTT answers anyone. They give every map six new fields: the kind of grid it has, the unit its distances are in, a scale that can be a decimal number, and three that say how its picture lies under its grid. Every map you have stays a map of squares measured in feet, at the scale it has now, with its picture and its tokens where they are. If any part of a migration fails, all of that migration is undone. To see how it went:
 
 ```bash
 docker compose logs backend | grep -i migrat
@@ -31,13 +31,15 @@ docker compose logs backend | grep -i migrat
 
 You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
 
-There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs the migration.
+There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs both.
 
 Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
 To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring: 1.9.0 does not read the new fields, and going back changes nothing that is stored. To upgrade again later, run `git checkout main` before `git pull origin main`.
 
 **If you gave a map no grid, another unit or a decimal scale and then go back,** 1.9.0 shows it as a map of squares, in feet, with its scale as the nearest whole number from 1 to 100. A token standing between squares stays there until someone drags it, which puts it on a whole square; the arrow keys may not move it before that. Upgrading again brings back the map's grid and unit. Its scale comes back too, decimals included, unless you changed **Grid Scale** on 1.9.0. The one you chose there is then kept, in the map's own unit: 10 ft chosen for a map in metres becomes 10 m.
+
+**If you lined a map's grid up with its picture and then go back,** 1.9.0 stretches the picture across the map again, so the walls, lights and tokens no longer sit on it. Leave that map's **Width**, **Height** and picture alone there, and upgrading again puts everything back. If you did change one of them, open **Edit Map** after the upgrade and line the grid up again.
 
 ### Added
 

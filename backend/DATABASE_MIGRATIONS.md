@@ -468,6 +468,33 @@ about; the list is not exhaustive.
 
   `src/__tests__/mapGridTypeColumns.test.ts` checks the defaults and that the
   file only adds.
+- `20261225112551_add_map_picture_placement` - How a map's picture lies under
+  its grid: `Map.imageCellSize`, the size of one cell in the picture's own
+  pixels, and `Map.imageOffsetX` and `Map.imageOffsetY`, where the first whole
+  cell starts in it. One `ALTER TABLE ... ADD COLUMN` for the three. The first
+  is `DOUBLE PRECISION` with no default, and the offsets are `DOUBLE PRECISION
+  NOT NULL` with a constant default of 0, so every existing map has its
+  picture stretched across it, which is how it was drawn before. Purely
+  additive: no existing row or column is changed, and PostgreSQL adds a
+  column with a constant default without writing the table again. The limits
+  are the validators' (`validators/maps.ts`). The statement is in one `DO`
+  block, so a failure leaves none of the three behind, and the recovery is
+  the one under
+  [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data).
+  **Going back.** No reverse script is needed: the version before reads none
+  of the three, its `migrate deploy` reports nothing to apply, and a map it
+  makes takes the defaults. It stretches every picture across its map, so on
+  a map lined up here the picture sits differently under the walls, lights,
+  drawings and tokens, which stay stored where they are. A later upgrade
+  finds the three as they were, and the picture is back under them, unless
+  the map was edited in between. 1.9.0 moves walls, lights and drawings when
+  it changes a map's `width` or `height`, and changes `imageUrl`, and leaves
+  the three as they are in both cases, so such a map has to be lined up again
+  in Edit Map after the upgrade. A changed `gridSize` needs nothing: it
+  scales the picture and what is on it alike.
+
+  `src/__tests__/mapPicturePlacementColumns.test.ts` checks the defaults and
+  that the file only adds.
 
 ## Data migrations (one-off scripts)
 
