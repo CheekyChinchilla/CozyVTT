@@ -1614,7 +1614,7 @@ The **Brush** tool lets you paint over the map to quickly trace walls:
 1. Select **Brush** mode from the Walls panel
 2. Adjust the **Brush size** slider as needed
 3. Click and drag over the map where walls should be
-4. On release, the brush stroke is simplified into straight wall segments using Douglas-Peucker line simplification
+4. When you let go, the stroke becomes a few straight walls that follow it. Small wobbles of your hand are left out
 
 **Tips for the brush tool:**
 - Enable **Snap to grid** for straight, grid-aligned walls (recommended for dungeon maps)
