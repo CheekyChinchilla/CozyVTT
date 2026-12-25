@@ -16927,12 +16927,19 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Wall'
-          description: Every wall of the map. For anyone but the GM, a `door-locked` door is sent as `door-closed`.
+          description: >
+            Every wall of the map. For anyone but the GM, a `door-locked` door
+            is sent as `door-closed`. A stored entry that is no object (null,
+            text, a number, a list) is no wall: it is sent to nobody, the GM
+            included, and stays stored as it is until a whole list replaces it.
         lights:
           type: array
           items:
             $ref: '#/components/schemas/LightSource'
-          description: Every light for the GM; for anyone else, only those with `enabled` true.
+          description: >
+            Every light for the GM; for anyone else, only those with `enabled`
+            true. A stored entry that is no object is no light, as for
+            `wallSegments`.
         fogData:
           allOf:
             - $ref: '#/components/schemas/FogState'

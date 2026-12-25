@@ -47,7 +47,9 @@ import { errorMessage } from '../utils/errors';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
-import { readJsonArray, readTokens, replaceToken, toJson, withoutTokens } from '../utils/prisma-json';
+import {
+  isLight, isWall, readJsonArray, readLights, readTokens, readWalls, replaceStored, replaceToken, toJson, withoutStored, withoutTokens,
+} from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
 import {
   campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, drawnOnRefused, refuseDrawnEarlier, refusePlacedEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
@@ -214,25 +216,32 @@ async function tellMapReadersAs(
   }
 }
 
-/** A stored map as the GM who changed it is answered: the row, with the tokens of its list alone, as the map fetch gives them. */
-function withReadTokens(map: MapRow): Omit<MapRow, 'tokens'> & { tokens: Token[] } {
-  return { ...map, tokens: readTokens(map.tokens) };
+/**
+ * A stored map as the GM who changed it is answered: the row, with the
+ * tokens, walls and lights of its lists alone, as the map fetch gives them.
+ */
+function withReadLists(map: MapRow): Omit<MapRow, 'tokens' | 'wallSegments' | 'lights'> & { tokens: Token[]; wallSegments: WallSegment[]; lights: LightSource[] } {
+  return { ...map, tokens: readTokens(map.tokens), wallSegments: readWalls(map.wallSegments), lights: readLights(map.lights) };
 }
 
-/** A map's walls with every end moved by `kx` across and `ky` down, to whole pixels. */
-function scaledWalls(stored: unknown, kx: number, ky: number): WallSegment[] {
-  const walls = (Array.isArray(stored) ? stored : []) as WallSegment[];
-  return walls.map((w) => ({
+/** One stored coordinate moved, to a whole pixel; one that is no number stays as it is stored. */
+const scaledTo = (at: number, k: number): number => (Number.isFinite(at) ? Math.round(at * k) : at);
+
+/**
+ * A map's stored walls, to be written back, with every end moved by `kx`
+ * across and `ky` down. An entry that is no wall stays as it is stored.
+ */
+function scaledWalls(stored: unknown, kx: number, ky: number): unknown[] {
+  return readJsonArray(stored).map((w) => (isWall(w) ? {
     ...w,
-    x1: Math.round(w.x1 * kx), y1: Math.round(w.y1 * ky),
-    x2: Math.round(w.x2 * kx), y2: Math.round(w.y2 * ky),
-  }));
+    x1: scaledTo(w.x1, kx), y1: scaledTo(w.y1, ky),
+    x2: scaledTo(w.x2, kx), y2: scaledTo(w.y2, ky),
+  } : w));
 }
 
 /** A map's lights moved the same way; their radii are in squares and stay. */
-function scaledLights(stored: unknown, kx: number, ky: number): LightSource[] {
-  const lights = (Array.isArray(stored) ? stored : []) as LightSource[];
-  return lights.map((l) => ({ ...l, x: Math.round(l.x * kx), y: Math.round(l.y * ky) }));
+function scaledLights(stored: unknown, kx: number, ky: number): unknown[] {
+  return readJsonArray(stored).map((l) => (isLight(l) ? { ...l, x: scaledTo(l.x, kx), y: scaledTo(l.y, ky) } : l));
 }
 
 /**
@@ -910,15 +919,12 @@ router.get(
           return res.status(422).json({ error: 'Unprocessable Entity', message: UVTT_EXPORT_NOT_A_PICTURE_MESSAGE });
         }
 
-        const wallSegments = (Array.isArray(map.wallSegments) ? map.wallSegments : []) as unknown as WallSegment[];
-        const lights = (Array.isArray(map.lights) ? map.lights : []) as unknown as LightSource[];
-
         const uvttBuffer = buildUVTT({
           mapWidth: map.width,
           mapHeight: map.height,
           gridSizePx: map.gridSize,
-          wallSegments,
-          lights,
+          wallSegments: readWalls(map.wallSegments),
+          lights: readLights(map.lights),
           imageBuffer,
           imageWidthPx,
         });
@@ -1370,7 +1376,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       }
     }
 
-    return res.status(200).json({ map: withReadTokens(updatedMap) });
+    return res.status(200).json({ map: withReadLists(updatedMap) });
   } catch (error) {
     logger.error('Error updating map', { err: error });
     return res.status(500).json({
@@ -1769,7 +1775,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     return res.status(201).json({
       message: 'Token added successfully',
       token: addedToken,
-      map: withReadTokens(updatedMap),
+      map: withReadLists(updatedMap),
     });
   } catch (error) {
     const conflict = statBlockConflict(error);
@@ -2408,14 +2414,14 @@ router.post('/:id/walls', campaignGM, async (req: AuthenticatedRequest, res: Res
       if (wallOutsideMap([segment], fresh)) {
         return { status: 400, error: 'Validation Error', message: WALL_OUTSIDE_MAP_MESSAGE };
       }
-      const existing = (Array.isArray(fresh.wallSegments) ? fresh.wallSegments : []) as unknown as WallSegment[];
+      const existing = readWalls(fresh.wallSegments);
       if (existing.length >= MAX_WALL_SEGMENTS) {
         return { status: 400, error: 'Limit Exceeded', message: TOO_MANY_WALLS_MESSAGE };
       }
       if (existing.some((w) => w.id === segment.id)) {
         return { status: 400, error: 'Validation Error', message: DUPLICATE_WALL_ID_MESSAGE };
       }
-      await tx.map.update({ where: { id }, data: { wallSegments: toJson([...existing, segment]) } });
+      await tx.map.update({ where: { id }, data: { wallSegments: toJson([...readJsonArray(fresh.wallSegments), segment]) } });
       return { done: existing.length + 1 };
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
@@ -2474,7 +2480,7 @@ router.post('/:id/walls/batch', campaignGM, async (req: AuthenticatedRequest, re
     const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<{ before: WallSegment[]; after: WallSegment[]; added: WallSegment[]; skipped: SkippedWall[] }>> => {
       const fresh = await tx.map.findUnique({ where: { id }, select: { ...GEOMETRY, wallSegments: true } });
       if (!fresh) return MAP_GONE;
-      const before = (Array.isArray(fresh.wallSegments) ? fresh.wallSegments : []) as unknown as WallSegment[];
+      const before = readWalls(fresh.wallSegments);
       const after = [...before];
       const ids = new Set(before.map((w) => w.id));
       const added: WallSegment[] = [];
@@ -2490,7 +2496,7 @@ router.post('/:id/walls/batch', campaignGM, async (req: AuthenticatedRequest, re
           added.push(segment);
         }
       });
-      if (added.length > 0) await tx.map.update({ where: { id }, data: { wallSegments: toJson(after) } });
+      if (added.length > 0) await tx.map.update({ where: { id }, data: { wallSegments: toJson([...readJsonArray(fresh.wallSegments), ...added]) } });
       return { done: { before, after, added, skipped } };
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
@@ -2529,12 +2535,11 @@ router.delete('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, r
     const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<null>> => {
       const fresh = await tx.map.findUnique({ where: { id }, select: { wallSegments: true } });
       if (!fresh) return MAP_GONE;
-      const existing = (Array.isArray(fresh.wallSegments) ? fresh.wallSegments : []) as unknown as WallSegment[];
-      const filtered = existing.filter((s) => s.id !== sid);
-      if (filtered.length === existing.length) {
+      const existing = readWalls(fresh.wallSegments);
+      if (!existing.some((s) => s.id === sid)) {
         return { status: 404, error: 'Not Found', message: 'Wall segment not found' };
       }
-      await tx.map.update({ where: { id }, data: { wallSegments: toJson(filtered) } });
+      await tx.map.update({ where: { id }, data: { wallSegments: toJson(withoutStored(fresh.wallSegments, sid)) } });
       return { done: null };
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
@@ -2569,15 +2574,14 @@ router.patch('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, re
     const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<{ before: WallSegment; after: WallSegment }>> => {
       const fresh = await tx.map.findUnique({ where: { id }, select: { wallSegments: true } });
       if (!fresh) return MAP_GONE;
-      const existing = (Array.isArray(fresh.wallSegments) ? fresh.wallSegments : []) as unknown as WallSegment[];
-      const segIndex = existing.findIndex((s) => s.id === sid);
-      if (segIndex === -1) {
+      const existing = readWalls(fresh.wallSegments);
+      const before = existing.find((s) => s.id === sid);
+      if (!before) {
         return { status: 404, error: 'Not Found', message: 'Wall segment not found' };
       }
-      const before = existing[segIndex];
-      existing[segIndex] = { ...before, type: type.data };
-      await tx.map.update({ where: { id }, data: { wallSegments: toJson(existing) } });
-      return { done: { before, after: existing[segIndex] } };
+      const after = { ...before, type: type.data };
+      await tx.map.update({ where: { id }, data: { wallSegments: toJson(replaceStored(fresh.wallSegments, after)) } });
+      return { done: { before, after } };
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
@@ -2677,14 +2681,14 @@ router.post('/:id/lights', campaignGM, async (req: AuthenticatedRequest, res: Re
       if (lightOutsideMap([added], fresh)) {
         return { status: 400, error: 'Validation Error', message: LIGHT_OUTSIDE_MAP_MESSAGE };
       }
-      const existing = (Array.isArray(fresh.lights) ? fresh.lights : []) as unknown as LightSource[];
+      const existing = readLights(fresh.lights);
       if (existing.length >= MAX_LIGHT_SOURCES) {
         return { status: 400, error: 'Limit Exceeded', message: TOO_MANY_LIGHTS_MESSAGE };
       }
       if (existing.some((l) => l.id === added.id)) {
         return { status: 400, error: 'Validation Error', message: DUPLICATE_LIGHT_ID_MESSAGE };
       }
-      await tx.map.update({ where: { id }, data: { lights: toJson([...existing, added]) } });
+      await tx.map.update({ where: { id }, data: { lights: toJson([...readJsonArray(fresh.lights), added]) } });
       return { done: existing.length + 1 };
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
@@ -2723,7 +2727,7 @@ router.patch('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReques
     const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<LightSource>> => {
       const fresh = await tx.map.findUnique({ where: { id }, select: { ...GEOMETRY, lights: true } });
       if (!fresh) return MAP_GONE;
-      const existing = (Array.isArray(fresh.lights) ? fresh.lights : []) as unknown as LightSource[];
+      const existing = readLights(fresh.lights);
       const idx = existing.findIndex((l) => l.id === lightId);
       before = existing[idx];
       if (idx === -1) {
@@ -2743,8 +2747,7 @@ router.patch('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReques
       if (lightOutsideMap([merged], fresh, [existing[idx]])) {
         return { status: 400, error: 'Validation Error', message: LIGHT_OUTSIDE_MAP_MESSAGE };
       }
-      existing[idx] = merged;
-      await tx.map.update({ where: { id }, data: { lights: toJson(existing) } });
+      await tx.map.update({ where: { id }, data: { lights: toJson(replaceStored(fresh.lights, merged)) } });
       return { done: merged };
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
@@ -2775,12 +2778,12 @@ router.delete('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReque
     const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<LightSource>> => {
       const fresh = await tx.map.findUnique({ where: { id }, select: { lights: true } });
       if (!fresh) return MAP_GONE;
-      const existing = (Array.isArray(fresh.lights) ? fresh.lights : []) as unknown as LightSource[];
+      const existing = readLights(fresh.lights);
       const removed = existing.find((l) => l.id === lightId);
       if (!removed) {
         return { status: 404, error: 'Not Found', message: 'Light source not found' };
       }
-      await tx.map.update({ where: { id }, data: { lights: toJson(existing.filter((l) => l.id !== lightId)) } });
+      await tx.map.update({ where: { id }, data: { lights: toJson(withoutStored(fresh.lights, lightId)) } });
       return { done: removed };
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);

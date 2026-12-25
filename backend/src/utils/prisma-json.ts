@@ -20,8 +20,9 @@
  * the element type, because that is what the previous code did. Validating here
  * would reject rows written by earlier versions of the app and turn a typing
  * change into a data migration — a self-hosted instance upgrading with years of
- * maps must keep loading them. Tokens are the one exception, and only so far as
- * every reader needs: an entry that is no token at all is passed over (isToken).
+ * maps must keep loading them. A map's tokens, walls and lights are the
+ * exception, and only so far as every reader needs: an entry that is none at
+ * all is passed over (isToken, isWall, isLight).
  *
  * What they buy is a single named place per shape. When a blob's structure is
  * eventually worth validating, there is one function to add it to rather than
@@ -29,6 +30,7 @@
  */
 
 import { Prisma } from '@prisma/client';
+import type { LightSource, WallSegment } from '../types/walls';
 import type { Token } from '../websocket/shared';
 
 // ---------------------------------------------------------------------------
@@ -129,6 +131,48 @@ export function replaceToken(stored: unknown, token: Token): unknown[] {
 /** The stored list without the tokens `gone` names. */
 export function withoutTokens(stored: unknown, gone: ReadonlySet<string>): unknown[] {
   return readJsonArray(stored).filter((entry) => !isToken(entry) || !gone.has(entry.id));
+}
+
+/**
+ * Whether an entry of a map's stored wall or light list is one: any object.
+ * No more is asked, an id included: an older map's wall blocks sight without
+ * one, and a wall passed over would show a player what stands behind it.
+ */
+export const isWall = (entry: unknown): entry is WallSegment => typeof entry === 'object' && entry !== null && !Array.isArray(entry);
+export const isLight = (entry: unknown): entry is LightSource => typeof entry === 'object' && entry !== null && !Array.isArray(entry);
+
+/**
+ * The walls or the lights on a map, in the order stored. Every reader of
+ * either list goes through these, as through `readTokens` for the tokens. The
+ * stored array itself is returned where there is nothing to pass over.
+ */
+export function readWalls(stored: unknown): WallSegment[] {
+  const list = readJsonArray(stored);
+  return list.every(isWall) ? list : list.filter(isWall);
+}
+export function readLights(stored: unknown): LightSource[] {
+  const list = readJsonArray(stored);
+  return list.every(isLight) ? list : list.filter(isLight);
+}
+
+/** Whether a stored wall or light list's entry is the one with this id. */
+const hasId = (entry: unknown, id: string): boolean => (isWall(entry) || isLight(entry)) && entry.id === id;
+
+/**
+ * A map's stored wall or light list, to be written back, with `item` in the
+ * place of the first it holds under that id. An entry that is neither stays
+ * as it is stored and in its place, as in a write of the tokens.
+ */
+export function replaceStored(stored: unknown, item: WallSegment | LightSource): unknown[] {
+  const list = [...readJsonArray(stored)];
+  const at = list.findIndex((entry) => hasId(entry, item.id));
+  if (at !== -1) list[at] = item;
+  return list;
+}
+
+/** The stored wall or light list without those under `id`. */
+export function withoutStored(stored: unknown, id: string): unknown[] {
+  return readJsonArray(stored).filter((entry) => !hasId(entry, id));
 }
 
 /**

@@ -13,6 +13,7 @@
 import { z } from 'zod';
 import { DISTANCE_UNITS, GRID_TYPES } from '../utils/rules/mapGrid';
 import { MAP_LIMITS, MAX_COORDINATE, MAX_FOG_CELLS } from './mapLimits';
+import { readLights, readWalls } from '../utils/prisma-json';
 
 export { MAP_LIMITS, MAX_COORDINATE, MAX_FOG_CELLS };
 
@@ -165,7 +166,7 @@ const lightKey = (l: LightLike) => `${l.id}|${l.x}|${l.y}`;
  */
 export function wallOutsideMap(walls: WallLike[], map: MapExtent, stored: unknown = []): WallLike | undefined {
   const region = geometryRegion(map);
-  const kept = new Set((Array.isArray(stored) ? (stored as WallLike[]) : []).map(wallKey));
+  const kept = new Set(readWalls(stored).map(wallKey));
   return walls.find((w) =>
     !(pointInRegion(w.x1, w.y1, region) && pointInRegion(w.x2, w.y2, region)) && !kept.has(wallKey(w))
   );
@@ -174,7 +175,7 @@ export function wallOutsideMap(walls: WallLike[], map: MapExtent, stored: unknow
 /** The first light outside the map's region, or undefined; as wallOutsideMap. */
 export function lightOutsideMap(lights: LightLike[], map: MapExtent, stored: unknown = []): LightLike | undefined {
   const region = geometryRegion(map);
-  const kept = new Set((Array.isArray(stored) ? (stored as LightLike[]) : []).map(lightKey));
+  const kept = new Set(readLights(stored).map(lightKey));
   return lights.find((l) => !pointInRegion(l.x, l.y, region) && !kept.has(lightKey(l)));
 }
 

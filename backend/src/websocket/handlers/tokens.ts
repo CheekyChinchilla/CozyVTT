@@ -12,7 +12,6 @@ import {
   tokenForRecipient, viewerIdFor,
 } from '../../utils/spirit-layer';
 import type { Map as MapRow } from '@prisma/client';
-import type { WallSegment } from '../../types/walls';
 import logger from '../../utils/logger';
 import { Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
@@ -167,7 +166,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const shown = (t: Token) => tokenForRecipient(t, viewer);
     if (!map.lightingEnabled) return { sees: () => true, shown };
     const sight = playerSightOnLitMap(
-      forRole, viewer, map.wallSegments as unknown as WallSegment[],
+      forRole, viewer, map.wallSegments,
       map.width, map.height, map.gridSize, map.lights, map.globalIllumination
     );
     return { sees: (t) => sight.seesToken(t), shown };
@@ -730,7 +729,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           const visible = filterTokensByLighting(
             forRole,
             viewer,
-            stored.wallSegments as unknown as WallSegment[],
+            stored.wallSegments,
             stored.width,
             stored.height,
             stored.gridSize,

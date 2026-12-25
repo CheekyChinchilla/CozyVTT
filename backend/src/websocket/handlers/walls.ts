@@ -17,7 +17,7 @@ import {
 } from '../../utils/spirit-layer';
 import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed, resendSightAfterChange, loadFogState, FogTooLargeError } from '../shared';
 import { emitNewestState } from '../outgoingQueue';
-import { toJson } from '../../utils/prisma-json';
+import { readJsonArray, readWalls, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
 import { canReadMap, canToggleDoor } from '../../services/permissions';
 import { wallOutsideMap, WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
 import { withMapsLocked } from '../../utils/mapTokens';
@@ -123,11 +123,11 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
         if (wallOutsideMap([added], map)) return { refused: WALL_OUTSIDE_MAP_MESSAGE };
 
-        const existing = (Array.isArray(map.wallSegments) ? map.wallSegments : []) as unknown as WallSegment[];
+        const existing = readWalls(map.wallSegments);
         if (existing.length >= MAX_WALL_SEGMENTS) return { refused: TOO_MANY_WALLS_MESSAGE };
         if (existing.some((w) => w.id === added.id)) return { refused: DUPLICATE_WALL_ID_MESSAGE };
 
-        await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson([...existing, added]) } });
+        await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson([...readJsonArray(map.wallSegments), added]) } });
         return { done: null };
       });
       if ('refused' in outcome) {
@@ -167,12 +167,11 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { campaignId: true, wallSegments: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
 
-        const existing = (Array.isArray(map.wallSegments) ? map.wallSegments : []) as unknown as WallSegment[];
+        const existing = readWalls(map.wallSegments);
         // As the REST route answers 404: a wall the map does not have is not
         // written over, and nobody is told it went.
         if (!existing.some((s) => s.id === segmentId)) return { refused: 'Wall segment not found' };
-        const filtered = existing.filter((s) => s.id !== segmentId);
-        await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson(filtered) } });
+        await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson(withoutStored(map.wallSegments, segmentId)) } });
         return { done: null };
       });
       if ('refused' in outcome) {
@@ -229,7 +228,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
           return { refused: 'Map not found' };
         }
 
-        const existing = (Array.isArray(map.wallSegments) ? map.wallSegments : []) as unknown as WallSegment[];
+        const existing = readWalls(map.wallSegments);
         const idx = existing.findIndex((s) => s.id === sent.id);
         if (idx === -1) return { refused: 'Wall segment not found' };
 
@@ -274,10 +273,8 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
           updated = sent;
         }
 
-        const before = existing[idx];
-        existing[idx] = updated;
-        await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson(existing) } });
-        return { done: { before, after: updated } };
+        await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson(replaceStored(map.wallSegments, updated)) } });
+        return { done: { before: existing[idx], after: updated } };
       });
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });

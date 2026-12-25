@@ -1094,6 +1094,8 @@ A token's `position` is in cells from the map's bottom-left corner. On a `square
 
 An entry of the stored token list that is no token (null, text, a number, a list, or an object with no `id` or no `position`) is left out of every answer, and stays stored as it is through every change of the map and its tokens. A side of a stored token's `size` that is not a number above 0 counts as one cell wherever the token is seen from, seen or placed; the answers carry it as it is stored.
 
+An entry of the stored wall or light list that is no object (null, text, a number, a list) is no wall and no light: it is left out of every answer and event, is not counted in a `total` or towards a limit, and stays stored as it is through every change of a single wall or light and of the map. A whole list sent (`PUT .../walls`, `PUT .../lights`, `walls:replace`, `lights:replace`) takes the place of everything stored.
+
 Changing `gridType` from `none` to `square` moves every token on the map to the nearest whole square inside the map, in the same write. Changing it from `square` to `none` moves nothing. A smaller `width` or `height` moves every token past the new edge inside it, in the same write.
 
 The answer's `map` carries the new positions. Who else is told depends on the map. If it is the one the table is on, every member is sent the map again, once (`map.changed`), and no `token.moved`. If it is any other, players are told nothing, and each of the GM's open pages is sent one `token.moved` for each token that moved, with its new `x` and `y` and `movedBy` null.

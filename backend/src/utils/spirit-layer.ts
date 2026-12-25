@@ -7,7 +7,7 @@ import { isSeen, type Viewer, type Lit, type InsideFn } from './visibilityRule';
 import { ownReach, tokenCentre } from './tokenCentre';
 import type { WallSegment, LightSource } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
-import { readTokens } from './prisma-json';
+import { readLights, readTokens, readWalls } from './prisma-json';
 import logger from './logger';
 import type { Token } from '../websocket/shared';
 
@@ -478,9 +478,8 @@ export function playerSightOnLitMap(
   lights: unknown,
   globalIllumination: boolean
 ): PlayerSight {
-  const wallSegs = (Array.isArray(walls) ? walls : []) as unknown as WallSegment[];
-  const lightSources = (Array.isArray(lights) ? lights : []) as unknown as LightSource[];
-  const enabledLights = lightSources.filter((l) => l.enabled);
+  const wallSegs = readWalls(walls);
+  const enabledLights = readLights(lights).filter((l) => l.enabled);
 
   // Find all tokens controlled by this player. Nobody's viewpoint matches
   // nothing, not the tokens that carry no controller at all.
@@ -599,14 +598,9 @@ export function wallChangeSentTo(
   return { event: 'wall:updated', data: { mapId, segment: wallSentTo(role, after), ...extra } };
 }
 
-/** A stored JSON list (a map's walls or lights), or an empty one for anything else. */
-function storedList<T>(value: unknown): T[] {
-  return (Array.isArray(value) ? value : []) as unknown as T[];
-}
-
 /** A map's walls as a member is sent them (wallSentTo). */
 export function wallsSentTo(role: string | undefined, walls: unknown): WallSegment[] {
-  const list = storedList<WallSegment>(walls);
+  const list = readWalls(walls);
   return role === 'GM' ? list : list.map(playersWall);
 }
 
@@ -617,8 +611,8 @@ export function wallsSentTo(role: string | undefined, walls: unknown): WallSegme
  * Change type locks or unlocks closed doors.
  */
 export function wallListChangeReachesPlayers(before: unknown, after: unknown): boolean {
-  const was = storedList<WallSegment>(before).map(playersWall);
-  const now = storedList<WallSegment>(after).map(playersWall);
+  const was = readWalls(before).map(playersWall);
+  const now = readWalls(after).map(playersWall);
   return was.length !== now.length || was.some((wall, i) => !sameWall(wall, now[i]));
 }
 
@@ -646,7 +640,7 @@ export function wallsReplacedSentTo(
  * where it is.
  */
 export function lightsSentTo(role: string | undefined, lights: unknown): LightSource[] {
-  const list = storedList<LightSource>(lights);
+  const list = readLights(lights);
   return role === 'GM' ? list : list.filter(lightReachesPlayers);
 }
 
@@ -683,8 +677,8 @@ function sameLight(a: LightSource, b: LightSource): boolean {
  * are off.
  */
 export function lightListChangeReachesPlayers(before: unknown, after: unknown): boolean {
-  const was = storedList<LightSource>(before).filter(lightReachesPlayers);
-  const now = storedList<LightSource>(after).filter(lightReachesPlayers);
+  const was = readLights(before).filter(lightReachesPlayers);
+  const now = readLights(after).filter(lightReachesPlayers);
   return was.length !== now.length || was.some((light, i) => !sameLight(light, now[i]));
 }
 
