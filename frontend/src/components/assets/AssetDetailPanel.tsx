@@ -365,19 +365,10 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
                   </div>
                 )}
 
-                {/* Error / success */}
+                {/* Error */}
                 {moveError && (
                   <p role="alert" className="text-sm text-danger-ink">{moveError}</p>
                 )}
-                {/* It stays in the page, so that a screen reader reads what comes into it. */}
-                <p role="status" className={moveSuccess ? 'flex items-center gap-1 text-sm text-brand-ink' : 'empty:no-room'}>
-                  {moveSuccess ? (
-                    <>
-                      <Check className="w-4 h-4" />
-                      Asset moved successfully.
-                    </>
-                  ) : null}
-                </p>
 
                 {/* Confirm button */}
                 {moveScope && !moveSuccess && (
@@ -397,6 +388,17 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
               </div>
             </div>
           )}
+
+          {/* It stays in the page, so that a screen reader reads what comes into
+              it, and outside Move to, which goes when nothing is left to move to. */}
+          <p role="status" className={moveSuccess ? 'flex items-center gap-1 text-sm text-brand-ink' : 'empty:no-room'}>
+            {moveSuccess ? (
+              <>
+                <Check className="w-4 h-4" />
+                Asset moved successfully.
+              </>
+            ) : null}
+          </p>
 
           {/* Scope is fixed notice for avatars */}
           {isScopeFixed && (

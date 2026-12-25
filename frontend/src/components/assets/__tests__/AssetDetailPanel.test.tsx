@@ -204,9 +204,12 @@ describe('the campaign list under Move to', () => {
 });
 
 describe('a move that goes through', () => {
-  it('is said in a region already in the page', async () => {
-    // With a campaign to move it on to, the Move to part stays after the move.
-    myCampaigns.list = [{ id: 'c2', name: 'The Table', userRole: 'GM' }];
+  // With nowhere left to move it, the Move to part goes, and the note stays.
+  it.each([
+    ['somewhere else to move it', [{ id: 'c2', name: 'The Table', userRole: 'GM' }]],
+    ['nowhere left to move it', []],
+  ])('is said in a region already in the page, with %s', async (_case, campaigns) => {
+    myCampaigns.list = campaigns;
     const art = { ...asset, type: AssetType.TOKEN, scope: AssetScope.CAMPAIGN, campaignId: 'c1', canChange: true } as unknown as Asset;
     patchAssetScope.mockResolvedValue({ asset: { ...art, scope: AssetScope.USER, campaignId: null } });
     render(<AssetDetailPanel asset={art} onClose={vi.fn()} onDelete={vi.fn()} />);
