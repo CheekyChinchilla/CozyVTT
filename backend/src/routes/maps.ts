@@ -1406,10 +1406,10 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         picture = measured.size;
         if (!picture && needsPictureSize(current, next) && next.imageCellSize !== null) return { refused: PICTURE_UNREADABLE_MESSAGE };
       }
-      // Fog and explored areas stay on the squares of the grid, and start
-      // again as they do for another number of squares (loadFogState) once
-      // the picture under them has moved by one.
-      const startsAgain = !newPicture && sameSquares && movedASquare(current, next, picture);
+      // Fog and explored areas are squares of the grid, and stay on them. For
+      // another number of squares, or once the picture under them has moved
+      // by one, they start again.
+      const startsAgain = !sameSquares || (!newPicture && movedASquare(current, next, picture));
       const moveIn = (gridSizes: { before: number; after: number }): PictureMove => {
         const [from, to] = [{ ...current, gridSize: gridSizes.before }, { ...next, gridSize: gridSizes.after }];
         return newPicture ? cellsKept(from, to) : pictureMove(from, to, picture);
@@ -1473,9 +1473,9 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         await broadcastFogState(getSocketInstance(), campaignId, id, loadFogState(updatedMap, updatedMap.fogData));
       } catch { /* non-fatal */ }
     };
-    // Fog that starts again is told before anything else of the edit: over
-    // the squares a page still held, the picture drawn where it now is would
-    // show players what the GM has not revealed.
+    // Fog that starts again is told before anything else of the edit: the
+    // squares a page still held would show players what the GM has not
+    // revealed, over the picture where it now is or numbered in other rows.
     if (startsAgain && updatedMap.fogEnabled) await tellFog();
 
     // Open pages hold the walls and lights they loaded, and would go on

@@ -107,6 +107,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The Spirit Layer panel follows a spirit token that moves.** It went on naming the square the token stood on before. The words beside its two switches also no longer touch the buttons.
 
+- **A new width or height covers the map again on every screen at once.** A page already on the map kept the squares that were revealed and explored before, so players could see parts you had not revealed until they reloaded it. Putting the old size back no longer brings those squares back. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
 - **A screen reader says which choice is picked in the Token Manager, the creature form and the asset screens.** **Token Type**, **Disposition**, **Place on Layer**, an asset's type, where to save or move it and the tag filters showed it by colour alone. A tag's remove button now has a name.

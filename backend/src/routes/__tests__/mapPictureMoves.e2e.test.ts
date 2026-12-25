@@ -613,10 +613,24 @@ describe('fog and explored areas, when a picture moves', () => {
     expect(await kept(mapId)).toEqual(AS_IT_WAS);
   });
 
-  it('start again when its size changes', async () => {
-    const mapId = await explored(fogged());
-    expect((await edit(mapId, { imageCellSize: 60, width: 24 })).status).toBe(200);
-    expect(await revealedTo(gm, mapId)).toEqual([]);
+  // A page draws the squares it holds by their numbers, row by row, so over
+  // another number of columns they are other squares.
+  it.each<[string, Record<string, unknown>, () => Record<string, unknown>]>([
+    ['stretched', { imageCellSize: null }, () => ({ width: 24 })],
+    ['lined up, and moved with it', {}, () => ({ imageCellSize: 60, width: 24 })],
+    ['given another picture', {}, () => ({ imageUrl: wide, width: 24 })],
+  ])('start again when the map has another number of squares, and each page is told: %s', async (_what, over, body) => {
+    const mapId = await explored(fogged({ lightingEnabled: true, ...over }));
+    const { toGm, toPlayer } = await save(mapId, body());
+    expect(toPlayer[0]).toEqual(['fog:cells', { mapId, revealedCells: [], fogCols: 24, fogRows: 10, cellPx: 70 }]);
+    expect(about(toGm, 'fog:updated')).toEqual([{ mapId, fogState: { ...grid([]), fogCols: 24, revealed: Array(240).fill(false) } }]);
+    for (const sent of [toGm, toPlayer]) {
+      expect(about(sent, 'exploration:state')).toEqual([{ mapId, userId: null, cells: [] }]);
+      expect(sent.findIndex(([event]) => event === 'exploration:state')).toBeGreaterThan(sent.findIndex(([event]) => event === 'map.changed'));
+    }
+    // And the number it had before brings nothing back.
+    await save(mapId, { width: 20 });
+    expect([await revealedTo(player, mapId), await exploredBy(player, mapId, playerId)]).toEqual([[], []]);
   });
 });
 
