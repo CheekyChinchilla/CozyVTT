@@ -168,7 +168,7 @@ export async function prepareCampaignExport(
    * Register an asset for inclusion. Returns the UUID reference key. With
    * `onlyType`, an asset of any other type is left out.
    */
-  async function registerAsset(url: string | null | undefined, onlyType?: 'AUDIO'): Promise<string | null> {
+  async function registerAsset(url: unknown, onlyType?: 'AUDIO'): Promise<string | null> {
     const id = extractAssetId(url);
     if (!id) return null;
     if (!assetMap.has(id)) {
@@ -202,10 +202,10 @@ export async function prepareCampaignExport(
     // Register token image assets
     const tokens = includeTokens ? readTokens(map.tokens) : [];
     for (const token of tokens) {
-      if (token.imageUrl) {
-        const tokenAssetRef = await registerAsset(token.imageUrl);
-        if (tokenAssetRef) token.imageUrl = tokenAssetRef;
-      }
+      const tokenAssetRef = await registerAsset(token.imageUrl);
+      if (tokenAssetRef) token.imageUrl = tokenAssetRef;
+      // A stored picture that is not text is no picture: an archive has none.
+      else if (typeof token.imageUrl !== 'string') token.imageUrl = '';
       // Strip server-specific fields
       delete token.characterId;
       delete token.controlledBy;

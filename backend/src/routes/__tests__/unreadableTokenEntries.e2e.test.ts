@@ -17,6 +17,7 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { readZip } from '../../__tests__/helpers/zipFixtures';
 import { toJson } from '../../utils/prisma-json';
 import { captureGameState } from '../../services/sessionState';
 import { canReadAssetById, canReferenceAsset } from '../../services/permissions';
@@ -318,15 +319,32 @@ describe('what else reads the tokens', () => {
     await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson(listOf(HERO(), { ...WOLF(), imageUrl: PICTURE() })) } });
   });
 
-  it('the archive carries them', async () => {
+  /** The map's tokens as an archive of the campaign with no other map carries them. */
+  async function archivedTokens(): Promise<Array<{ id: string; imageUrl: unknown }>> {
+    await prisma.map.deleteMany({ where: { campaignId, id: { not: mapId } } });
     const res = await agents.gm.get(`/api/campaigns/${campaignId}/export`).buffer(true).parse((r, done) => {
-      let bytes = 0;
-      r.on('data', (chunk: Buffer) => { bytes += chunk.length; });
-      r.on('end', () => done(null, bytes));
+      const chunks: Buffer[] = [];
+      r.on('data', (chunk: Buffer) => { chunks.push(chunk); });
+      r.on('end', () => done(null, Buffer.concat(chunks)));
     });
     expect(res.status).toBe(200);
-    expect(res.body).toBeGreaterThan(0);
+    const file = (await readZip(res.body)).find((entry) => entry.path.startsWith('maps/') && entry.path.endsWith('.json'));
+    if (!file) throw new Error('No map in the archive');
+    return JSON.parse(file.data.toString()).tokens;
+  }
+
+  it('the archive carries them', async () => {
+    expect(idsOf(await archivedTokens())).toEqual(IDS);
   });
+
+  it.each([['a number', 7], ['an object', { url: 'x' }], ['a list', ['x']], ['true', true], ['null', null]])(
+    'the archive carries a token whose picture is %s, with no picture',
+    async (_what, imageUrl) => {
+      await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([HERO(), { ...WOLF(), imageUrl }]) } });
+      expect((await archivedTokens()).map((t) => [t.id, t.imageUrl])).toEqual([['hero', ''], ['wolf', '']]);
+      expect(await storedList()).toEqual([HERO(), { ...WOLF(), imageUrl }]);
+    }
+  );
 
   it('a saved session state holds them', async () => {
     expect(idsOf((await captureGameState(campaignId)).tokens)).toEqual(IDS);

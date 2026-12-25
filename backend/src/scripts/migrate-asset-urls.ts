@@ -14,11 +14,10 @@
 
 // Loads backend/.env, which the database client does not read itself.
 import 'dotenv/config';
-import { createPrismaClient } from '../config/prismaClient';
+import { prisma } from '../config/database';
 import { normalizeAssetUrl } from '../utils/asset-urls';
+import { withMapsLocked } from '../utils/mapTokens';
 import { changeTokens, toJson } from '../utils/prisma-json';
-
-const prisma = createPrismaClient();
 
 async function migrateAssetUrls() {
   console.log('🔄 Starting asset URL migration...\n');
@@ -69,31 +68,30 @@ async function migrateAssetUrls() {
         tokens: {
           not: []
         }
-      }
+      },
+      select: { id: true, name: true },
     });
 
     let tokensUpdated = 0;
-    for (const map of mapsWithTokens) {
-      let mapHasUpdates = false;
-
-      const updatedTokens = changeTokens(map.tokens, (token) => {
-        if (token.imageUrl && !token.imageUrl.startsWith('/api/')) {
+    for (const { id, name } of mapsWithTokens) {
+      // Read and written with the map's lock held, as every change of its
+      // tokens is: a token moved at the table meanwhile keeps its place.
+      tokensUpdated += await withMapsLocked([id], async (tx) => {
+        const map = await tx.map.findUnique({ where: { id }, select: { tokens: true } });
+        if (!map) return 0;
+        let changed = 0;
+        const updatedTokens = changeTokens(map.tokens, (token) => {
+          // A stored picture that is not text is left as it is.
+          if (typeof token.imageUrl !== 'string' || !token.imageUrl || token.imageUrl.startsWith('/api/')) return token;
           const normalizedUrl = normalizeAssetUrl(token.imageUrl, 'tokens');
-          console.log(`  ✅ Updated token "${token.name}" on map "${map.name}"`);
+          console.log(`  ✅ Updated token "${token.name}" on map "${name}"`);
           console.log(`     imageUrl: ${token.imageUrl} → ${normalizedUrl}`);
-          tokensUpdated++;
-          mapHasUpdates = true;
+          changed++;
           return { ...token, imageUrl: normalizedUrl ?? token.imageUrl };
-        }
-        return token;
-      });
-
-      if (mapHasUpdates) {
-        await prisma.map.update({
-          where: { id: map.id },
-          data: { tokens: toJson(updatedTokens) },
         });
-      }
+        if (changed > 0) await tx.map.update({ where: { id }, data: { tokens: toJson(updatedTokens) } });
+        return changed;
+      });
     }
     console.log(`✅ Tokens migrated: ${tokensUpdated}\n`);
 
