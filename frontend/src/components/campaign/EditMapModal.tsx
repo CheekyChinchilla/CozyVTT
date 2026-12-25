@@ -12,6 +12,7 @@ import { AssetType } from '@/types';
 import { gridTypeOf, mapScale, type DistanceUnit, type GridType } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { MAP_LIMITS } from '@/constants/mapLimits';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button, Modal } from '@/components/ui';
 import { extractAssetId } from '@/utils/assetUrl';
 import { hasGridLines } from './map/coords';
@@ -26,7 +27,7 @@ import MapDimensionField from './MapDimensionField';
 import MapGridTypeField from './MapGridTypeField';
 import MapScaleField from './MapScaleField';
 import MapDiagonalRuleField from './MapDiagonalRuleField';
-import { GRID_SIZE_HINT, mapFormWords } from './mapFormWords';
+import { GRID_SIZE_HINT, mapFormWords, newPictureNotice, pictureMovesNotice, pictureMovesQuestion } from './mapFormWords';
 import { STARTING_CHOICE, scaleChoice } from './mapScaleChoice';
 
 interface EditMapModalProps {
@@ -91,6 +92,8 @@ function changedFields(opened: OpenedValues | null, current: OpenedValues): Upda
   return changed;
 }
 
+/** How the picture lies under the grid, and how many squares the map has: each is worked out from the others. */
+const LAID_TOGETHER = ['width', 'height', 'imageCellSize', 'imageOffsetX', 'imageOffsetY'] as const satisfies readonly (keyof OpenedValues)[];
 const PLACEMENT = ['imageCellSize', 'imageOffsetX', 'imageOffsetY'] as const satisfies readonly (keyof OpenedValues)[];
 
 export default function EditMapModal({
@@ -106,6 +109,7 @@ export default function EditMapModal({
   const [picks, setPicks] = useState(0);
   // Line the grid up was ticked here, which starts the search for a grid.
   const [ticked, setTicked] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [spiritAssetId, setSpiritAssetId] = useState<string | null>(null);
   const nameId = useId();
   const [name, setName] = useState('');
@@ -162,6 +166,7 @@ export default function EditMapModal({
       setOpened(openedValues(map));
       setPicked(null);
       setTicked(false);
+      setAsking(false);
       resetLineUp(placementOf(map), extractAssetId(map.imageUrl));
       spiritTouched.current = false;
       setName(map.name);
@@ -205,10 +210,27 @@ export default function EditMapModal({
 
   const canSubmit = !!mapAssetId && name.trim().length > 0 && !isSubmitting && laidOut;
 
+  // What the save does to the map. The same picture lying otherwise takes
+  // everything on the map with it, and that is asked about first.
+  const wasLinedUp = opened !== null && opened.imageCellSize !== null;
+  const moves = opened && { gridType, scale, from: { width: opened.width, height: opened.height }, to: size };
+  const movesContent = moved && !newPicture;
+  const notices = !moves || !mapAssetId || !laidOut ? []
+    : movesContent ? pictureMovesNotice(moves)
+      : newPicture && (wasLinedUp || laid.imageCellSize !== null) ? newPictureNotice(moves, wasLinedUp) : [];
+  const question = moves && pictureMovesQuestion(moves);
+
   const handleClose = useCallback(() => onClose(), [onClose]);
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
+    if (!canSubmit) return;
+    if (movesContent) setAsking(true);
+    else void save();
+  };
+
+  const save = async () => {
     if (!canSubmit || !mapAssetId) return;
+    setAsking(false);
     setIsSubmitting(true);
     setError(null);
 
@@ -236,6 +258,12 @@ export default function EditMapModal({
       if ('distanceUnit' in data || 'distancePerCell' in data) {
         data.distanceUnit = scale.unit;
         data.distancePerCell = scale.perCell;
+      }
+      // So do the map's size and how its picture lies under its grid, for the
+      // same reason; and with a new picture on a map lined up before or now,
+      // which the server then changes in one go.
+      if (LAID_TOGETHER.some((key) => key in data) || ('imageUrl' in data && (wasLinedUp || laid.imageCellSize !== null))) {
+        Object.assign(data, size, laid);
       }
       if (spiritTouched.current) data.spiritLayerUrl = spiritAssetId ?? null;
       const updatedMap = await mapService.updateMap(campaignId, map.id, data);
@@ -277,6 +305,7 @@ export default function EditMapModal({
   );
 
   return (
+    <>
     <Modal open={isOpen} onClose={handleClose} title="Edit Map" icon={MapPin} size="xl" closeDisabled={isSubmitting} fitViewport footer={footer}>
             {/* Body: it scrolls, between the header and the Modal's footer */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-6">
@@ -377,6 +406,12 @@ export default function EditMapModal({
                       <p className="text-xs text-stone-gray/50 mt-2">
                         Canvas will be {size.width * gridSize}×{size.height * gridSize}px
                       </p>
+                    )}
+                    {/* The server moves what is on the map as it is saved. */}
+                    {notices.length > 0 && (
+                      <div role="status" className="mt-3 p-2.5 space-y-2 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">
+                        {notices.map((notice) => <p key={notice}>{notice}</p>)}
+                      </div>
                     )}
                   </div>
 
@@ -501,5 +536,17 @@ export default function EditMapModal({
             </div>
 
     </Modal>
+    {question && (
+      <ConfirmDialog
+        isOpen={asking}
+        title={question.title}
+        message={question.message}
+        confirmLabel={question.confirm}
+        variant="warning"
+        onConfirm={() => void save()}
+        onCancel={() => setAsking(false)}
+      />
+    )}
+    </>
   );
 }

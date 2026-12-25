@@ -4,8 +4,8 @@
 // depend on the kind of grid chosen. A map with no grid is still sized
 // by squares, which nobody sees, so its boxes are named after the
 // map's scale: "Width (squares of 5 ft)". The same for lining the grid up
-// with the picture. And the line under a map's name in the Map Library,
-// which says its size in the same words.
+// with the picture, and for what a save does to the map. And the line under
+// a map's name in the Map Library, which says its size in the same words.
 //
 // A name between two pairs of asterisks is shown in bold (BoldNames.tsx).
 // ============================================
@@ -121,4 +121,50 @@ export function tooManySquares(gridType: GridType, scale: MapScale, { width, hei
   const side = width > MAP_LIMITS.maxSide ? `${count(width)} ${squaresOf(gridType, scale)} across` : `${count(height)} ${squaresOf(gridType, scale)} down`;
   const remedy = hasGridLines(gridType) ? 'enter a larger square size' : `enter more pixels per ${distanceText(scale.perCell, scale.unit)}`;
   return `At this size the map would be ${side}. A map can have up to ${MAP_LIMITS.maxSide} on each side, so ${remedy}.`;
+}
+
+/** What a save does to a map whose picture is lined up, moved or let go. */
+export interface SaveMoves {
+  gridType: GridType;
+  scale: MapScale;
+  from: Size;
+  to: Size;
+}
+
+const sameSquares = ({ from, to }: SaveMoves) => from.width === to.width && from.height === to.height;
+
+const fogReset = ({ gridType, scale, from, to }: SaveMoves) =>
+  `The map goes from ${from.width} by ${from.height} ${squaresOf(gridType, scale)} to ${to.width} by ${to.height}, so its fog of war goes back to fully covered and what your players have explored is forgotten.`;
+
+const CANNOT_UNDO = 'Changing it back later does not undo this.';
+
+/** The same picture lies otherwise under the grid: everything on the map follows it. */
+export function pictureMovesNotice(moves: SaveMoves): string[] {
+  const squares = hasGridLines(moves.gridType);
+  const what = squares
+    ? "Saving moves this map's walls, doors, lights and drawings with the picture. Each token goes to the square nearest to where it stood on the picture, so two that are close together may land on the same one."
+    : "Saving moves this map's tokens, walls, doors, lights and drawings with the picture.";
+  const kept = squares
+    ? 'Fog of war and explored areas stay on the same squares of the grid, and the picture moves a little under them.'
+    : 'Fog of war and explored areas stay where they are on the map, and the picture moves a little under them.';
+  return [`${what} ${CANNOT_UNDO}`, sameSquares(moves) ? kept : fogReset(moves)];
+}
+
+/** Another picture, on a map lined up before the save or by it: nothing follows it. */
+export function newPictureNotice(moves: SaveMoves, wasLinedUp: boolean): string[] {
+  const squares = hasGridLines(moves.gridType);
+  const stay = `Walls, lights, drawings and tokens ${squares ? 'keep their squares' : 'stay where they are on the map'} when the picture changes.`;
+  const follow = wasLinedUp
+    ? `If this is a sharper copy of the same picture, ${squares ? 'line the grid up with it' : 'set its scale'} before you save, and they stay on the same spots of it.`
+    : `To have them follow the picture, save it first, then ${squares ? 'line the grid up' : 'set its scale'}.`;
+  return [`${stay} ${follow}`, ...(sameSquares(moves) ? [] : [fogReset(moves)])];
+}
+
+/** The question asked before a save that moves what is on the map. */
+export function pictureMovesQuestion(moves: SaveMoves): { title: string; message: string; confirm: string } {
+  return {
+    title: 'Move what is on this map?',
+    message: `Saving moves this map's walls, doors, lights, drawings and tokens with the picture. ${CANNOT_UNDO}${sameSquares(moves) ? '' : ` ${fogReset(moves)}`}`,
+    confirm: 'Move and Save',
+  };
 }
