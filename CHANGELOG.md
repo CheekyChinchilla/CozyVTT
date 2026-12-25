@@ -145,7 +145,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A Universal VTT file gives the right square size for a photo taken with the camera on its side.** It was worked out from the photo before it was turned upright, so another program's grid did not fit the picture. See [Exporting a Universal VTT file](docs/GM_GUIDE.md#exporting-a-universal-vtt-file).
 
-- **A Universal VTT file with nothing in it is refused with a reason that can be read.** The Map Library showed an internal error text for one that holds only `null`.
+- **A damaged Universal VTT file is refused with a reason that can be read.** The Map Library showed an internal error text for one that holds only `null`, and for some with a map height that is not a number. Others of those were imported at a height guessed from it.
 
 - **A token whose stored position is damaged no longer sees from the wrong spot.** On a lit map its player could be shown what can be seen from a corner. Until the GM puts it down, only the GM is sent it, its details say **No place on the map**, and it cannot be duplicated.
 

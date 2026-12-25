@@ -36,42 +36,33 @@ interface UVTTPoint {
   y: number;
 }
 
-interface UVTTResolution {
-  /** Where this picture sits in the source map's grid space. Often absent. */
-  map_origin?: UVTTPoint;
-  map_size: UVTTPoint;      // grid dimensions (columns × rows)
-  pixels_per_grid: number;
-}
-
-interface UVTTPortal {
-  position: UVTTPoint;
-  bounds: UVTTPoint[];
-  closed?: boolean;
-  freestanding?: boolean;
-}
-
-interface UVTTLight {
-  position: UVTTPoint;
-  range: number;          // radius in grid squares
-  intensity?: number;     // 0.0–1.0
-  color?: string;         // hex color string (may or may not have #)
-  /** Written by CozyVTT: the bright radius, in grid squares. Other tools omit it. */
-  bright_range?: number;
-  /** Written by CozyVTT: false for a light that is switched off. */
-  enabled?: boolean;
-}
-
-interface UVTTFile {
-  format?: number;
-  resolution: UVTTResolution;
-  line_of_sight: UVTTPoint[][];
+/** What a file may hold. Nothing in it is taken for a number, a point or a list until numberAt, pointOf or listOf says it is one. */
+type UVTTFile = Partial<Record<
+  | 'format'
+  | 'resolution'
+  | 'line_of_sight'
   /** Walls belonging to objects: furniture, pillars, crates. Dungeondraft 1.0+. */
-  objects_line_of_sight?: UVTTPoint[][];
-  portals?: UVTTPortal[];
-  lights?: unknown[];
-  image: string;              // base64-encoded image data
-  environment?: unknown;
+  | 'objects_line_of_sight'
+  | 'portals'
+  | 'lights'
+  | 'image', unknown>>;
+
+const isObject = (raw: unknown): raw is Record<string, unknown> => typeof raw === 'object' && raw !== null;
+
+/** The number under `key`, or null for anything else: text, true, a list and an object can all pass for one in arithmetic. */
+function numberAt(raw: unknown, key: string): number | null {
+  const value = isObject(raw) ? raw[key] : undefined;
+  return typeof value === 'number' ? value : null;
 }
+
+/** The point an object states with a number for x and one for y, or null. */
+function pointOf(raw: unknown): UVTTPoint | null {
+  const x = numberAt(raw, 'x');
+  const y = numberAt(raw, 'y');
+  return x === null || y === null ? null : { x, y };
+}
+
+const listOf = (raw: unknown): unknown[] => (Array.isArray(raw) ? raw : []);
 
 // ── Parse result ───────────────────────────────────────────────────────────────
 
@@ -117,7 +108,16 @@ export interface UVTTParseResult {
 
 /** A file read and counted, before anything is made of it. */
 interface UVTTContents {
-  data: UVTTFile;
+  format: number | null;
+  /** The map in squares: NaN down where the file gives no number. */
+  mapSize: UVTTPoint;
+  /** Where the picture's corner stands in the file's grid. Absent on most files, and zero on a whole-map export. See toMapSpace. */
+  origin: UVTTPoint;
+  pixelsPerGrid: unknown;
+  walls: unknown[];
+  objectWalls: unknown[];
+  portals: unknown[];
+  lights: unknown[];
   includeObjectWalls: boolean;
   /** As in UVTTParseResult. */
   objectWallCount: number;
@@ -229,8 +229,8 @@ export const LINED_UP_TOO_LARGE_WARNING =
  * of the way through a square, as in an export of a map lined up here, the
  * first whole square starts inside the picture.
  */
-function linedUp({ map_size: size, pixels_per_grid }: UVTTResolution, origin: UVTTPoint, picture: PictureSize): MapLaidOut | string {
-  const cell = PicturePlacementSentSchema.safeParse({ imageCellSize: pixels_per_grid }).data?.imageCellSize ?? null;
+function linedUp({ mapSize: size, pixelsPerGrid, origin }: UVTTContents, picture: PictureSize): MapLaidOut | string {
+  const cell = PicturePlacementSentSchema.safeParse({ imageCellSize: pixelsPerGrid }).data?.imageCellSize ?? null;
   if (cell === null) return NO_SQUARE_SIZE_WARNING;
 
   const pixels = { x: toHundredths(size.x * cell), y: toHundredths(size.y * cell) };
@@ -260,19 +260,13 @@ function linedUp({ map_size: size, pixels_per_grid }: UVTTResolution, origin: UV
 }
 
 /** The map a file makes: lined up with its picture where it can be, and otherwise the file's own whole number of squares with the picture stretched across them. */
-function layOut(resolution: UVTTResolution, picture: PictureSize | null): MapLaidOut {
-  // Absent on most files, and zero on a whole-map export. See toMapSpace.
-  const rawOrigin = resolution.map_origin;
-  const origin: UVTTPoint = {
-    x: typeof rawOrigin?.x === 'number' ? rawOrigin.x : 0,
-    y: typeof rawOrigin?.y === 'number' ? rawOrigin.y : 0,
-  };
-  const lined = picture ? linedUp(resolution, origin, picture) : SQUARE_SIZE_DOES_NOT_FIT_WARNING;
+function layOut(contents: UVTTContents, picture: PictureSize | null): MapLaidOut {
+  const lined = picture ? linedUp(contents, picture) : SQUARE_SIZE_DOES_NOT_FIT_WARNING;
   if (typeof lined !== 'string') return lined;
   return {
-    width: Math.round(resolution.map_size.x),
-    height: Math.round(resolution.map_size.y),
-    corner: origin,
+    width: Math.round(contents.mapSize.x),
+    height: Math.round(contents.mapSize.y),
+    corner: contents.origin,
     margin: 0,
     placement: STRETCHED_PICTURE,
     stretchedBecause: lined,
@@ -472,13 +466,17 @@ export function readUVTT(fileBuffer: Buffer, options: UVTTParseOptions = {}): UV
   }
 
   // Validate required fields
-  if (!data?.resolution) {
+  const resolution = data?.resolution;
+  if (!data || !resolution) {
     throw new Error('Invalid UVTT file: missing "resolution" field');
   }
-  if (!data.resolution.map_size || typeof data.resolution.map_size.x !== 'number') {
+  const statedSize = isObject(resolution) ? resolution.map_size : undefined;
+  const across = numberAt(statedSize, 'x');
+  if (across === null) {
     throw new Error('Invalid UVTT file: missing or invalid "resolution.map_size"');
   }
-  if (!picture && (!data.image || typeof data.image !== 'string')) {
+  const { image } = data;
+  if (!picture && (!image || typeof image !== 'string')) {
     throw new Error('Invalid UVTT file: missing "image" field');
   }
   if (!Array.isArray(data.line_of_sight)) {
@@ -489,15 +487,18 @@ export function readUVTT(fileBuffer: Buffer, options: UVTTParseOptions = {}): UV
   // A file can hold many more points than a map takes and still pass the
   // count above. Counting from the parsed arrays costs nothing; making a
   // segment and an id for each one first would double what parsing built.
-  const objectWallsRaw = Array.isArray(data.objects_line_of_sight) ? data.objects_line_of_sight : [];
+  const walls: unknown[] = data.line_of_sight;
+  const objectWalls = listOf(data.objects_line_of_sight);
+  const portals = listOf(data.portals);
+  const lights = listOf(data.lights);
   const countSegments = (polylines: unknown[]): number =>
     polylines.reduce<number>(
       (total, polyline) => total + (Array.isArray(polyline) ? Math.max(0, polyline.length - 1) : 0),
       0
     );
-  const lineWallTotal = countSegments(data.line_of_sight);
-  const objectWallTotal = countSegments(objectWallsRaw);
-  const doorTotal = Array.isArray(data.portals) ? data.portals.length : 0;
+  const lineWallTotal = countSegments(walls);
+  const objectWallTotal = countSegments(objectWalls);
+  const doorTotal = portals.length;
   const wallTotal = lineWallTotal + doorTotal + (options.includeObjectWalls ? objectWallTotal : 0);
   if (wallTotal > MAX_WALL_SEGMENTS) {
     throw new Error(
@@ -507,7 +508,7 @@ export function readUVTT(fileBuffer: Buffer, options: UVTTParseOptions = {}): UV
           : 'Split it into smaller maps in the tool that made it.')
     );
   }
-  const lightTotal = Array.isArray(data.lights) ? data.lights.length : 0;
+  const lightTotal = lights.length;
   if (lightTotal > MAX_LIGHT_SOURCES) {
     throw new Error(
       `This file has ${lightTotal} lights, more than a map can hold (${MAX_LIGHT_SOURCES} lights). ` +
@@ -525,7 +526,7 @@ export function readUVTT(fileBuffer: Buffer, options: UVTTParseOptions = {}): UV
   if (picture) {
     imageBuffer = picture;
   } else {
-    let imageBase64 = data.image;
+    let imageBase64 = String(image);
     if (imageBase64.startsWith('data:')) {
       const comma = imageBase64.indexOf(',');
       if (comma !== -1 && comma < imageBase64.length - 1) imageBase64 = imageBase64.slice(comma + 1);
@@ -542,7 +543,20 @@ export function readUVTT(fileBuffer: Buffer, options: UVTTParseOptions = {}): UV
     imageBuffer = Buffer.from(imageBase64, 'base64');
   }
 
-  return { data, imageBuffer, includeObjectWalls: options.includeObjectWalls === true, objectWallCount: objectWallTotal };
+  const statedOrigin = isObject(resolution) ? resolution.map_origin : undefined;
+  return {
+    format: numberAt(data, 'format'),
+    mapSize: { x: across, y: numberAt(statedSize, 'y') ?? NaN },
+    origin: { x: numberAt(statedOrigin, 'x') ?? 0, y: numberAt(statedOrigin, 'y') ?? 0 },
+    pixelsPerGrid: isObject(resolution) ? resolution.pixels_per_grid : undefined,
+    walls,
+    objectWalls,
+    portals,
+    lights,
+    imageBuffer,
+    includeObjectWalls: options.includeObjectWalls === true,
+    objectWallCount: objectWallTotal,
+  };
 }
 
 /**
@@ -550,17 +564,17 @@ export function readUVTT(fileBuffer: Buffer, options: UVTTParseOptions = {}): UV
  * size the picture really has, as it is shown, or null when it cannot be read.
  */
 export function mapFromUVTT(contents: UVTTContents, gridSizePx: number, picture: PictureSize | null): UVTTParseResult {
-  const { data, includeObjectWalls, objectWallCount } = contents;
-  const map = layOut(data.resolution, picture);
+  const { format, walls, objectWalls, portals, lights, includeObjectWalls, objectWallCount } = contents;
+  const map = layOut(contents, picture);
   const { width: mapWidth, height: mapHeight, corner, placement, stretchedBecause } = map;
 
   // The format has been 0.2 or 0.3 in the wild and the fields we read have not
   // moved between them. A version we have never seen is worth a line in the log
   // rather than a refusal: the file may well be readable, and refusing outright
   // would strand a user on a tool that upgraded before we did.
-  if (typeof data.format === 'number' && data.format > 0.3) {
+  if (format !== null && format > 0.3) {
     logger.warn(
-      `[uvtt-parser] Unfamiliar UVTT format ${data.format}; reading it as 0.3. ` +
+      `[uvtt-parser] Unfamiliar UVTT format ${format}; reading it as 0.3. ` +
       'Some of the file may be ignored.'
     );
   }
@@ -568,7 +582,7 @@ export function mapFromUVTT(contents: UVTTContents, gridSizePx: number, picture:
   logger.info(
     `[uvtt-parser] Parsing UVTT: ${mapWidth}×${mapHeight} grid, ` +
     `picture ${placement.imageCellSize === null ? 'stretched' : `at ${placement.imageCellSize} px/grid`}, ` +
-    `${data.line_of_sight.length} polylines`
+    `${walls.length} polylines`
   );
 
   // ── Convert line_of_sight polylines → WallSegments ─────────────────────────
@@ -576,18 +590,15 @@ export function mapFromUVTT(contents: UVTTContents, gridSizePx: number, picture:
   let wallCount = 0;
   const outOfBounds: UVTTOutOfBounds = { walls: 0, doors: 0, lights: 0 };
 
-  const polylines = includeObjectWalls && Array.isArray(data.objects_line_of_sight)
-    ? [...data.line_of_sight, ...data.objects_line_of_sight]
-    : data.line_of_sight;
+  const polylines = includeObjectWalls ? [...walls, ...objectWalls] : walls;
 
   for (const polyline of polylines) {
     if (!Array.isArray(polyline) || polyline.length < 2) continue;
 
     for (let i = 0; i < polyline.length - 1; i++) {
-      const rawA = polyline[i];
-      const rawB = polyline[i + 1];
-      if (typeof rawA?.x !== 'number' || typeof rawA?.y !== 'number') continue;
-      if (typeof rawB?.x !== 'number' || typeof rawB?.y !== 'number') continue;
+      const rawA = pointOf(polyline[i]);
+      const rawB = pointOf(polyline[i + 1]);
+      if (!rawA || !rawB) continue;
       const a = toMapSpace(rawA, corner);
       const b = toMapSpace(rawB, corner);
 
@@ -609,29 +620,26 @@ export function mapFromUVTT(contents: UVTTContents, gridSizePx: number, picture:
   // ── Convert portals → door WallSegments ────────────────────────────────────
   let portalCount = 0;
 
-  if (Array.isArray(data.portals)) {
-    for (const portal of data.portals) {
-      if (!Array.isArray(portal?.bounds) || portal.bounds.length < 2) continue;
+  for (const portal of portals) {
+    if (!isObject(portal)) continue;
+    const bounds = listOf(portal.bounds);
+    const rawA = pointOf(bounds[0]);
+    const rawB = pointOf(bounds[1]);
+    if (!rawA || !rawB) continue;
+    const a = toMapSpace(rawA, corner);
+    const b = toMapSpace(rawB, corner);
 
-      const rawA = portal.bounds[0];
-      const rawB = portal.bounds[1];
-      if (typeof rawA?.x !== 'number' || typeof rawA?.y !== 'number') continue;
-      if (typeof rawB?.x !== 'number' || typeof rawB?.y !== 'number') continue;
-      const a = toMapSpace(rawA, corner);
-      const b = toMapSpace(rawB, corner);
-
-      wallSegments.push({
-        id: randomUUID(),
-        x1: Math.round(a.x * gridSizePx),
-        y1: Math.round(a.y * gridSizePx),
-        x2: Math.round(b.x * gridSizePx),
-        y2: Math.round(b.y * gridSizePx),
-        type: portal.closed === false ? 'door-open' : 'door-closed',
-      });
-      portalCount++;
-      if (isOutside(a, map) && isOutside(b, map)) {
-        outOfBounds.doors++;
-      }
+    wallSegments.push({
+      id: randomUUID(),
+      x1: Math.round(a.x * gridSizePx),
+      y1: Math.round(a.y * gridSizePx),
+      x2: Math.round(b.x * gridSizePx),
+      y2: Math.round(b.y * gridSizePx),
+      type: portal.closed === false ? 'door-open' : 'door-closed',
+    });
+    portalCount++;
+    if (isOutside(a, map) && isOutside(b, map)) {
+      outOfBounds.doors++;
     }
   }
 
@@ -639,35 +647,31 @@ export function mapFromUVTT(contents: UVTTContents, gridSizePx: number, picture:
   const lightSources: LightSource[] = [];
   let lightCount = 0;
 
-  if (Array.isArray(data.lights)) {
-    for (const raw of data.lights) {
-      const light = raw as UVTTLight;
-      if (typeof light?.position?.x !== 'number' || typeof light?.position?.y !== 'number') continue;
-      if (typeof light?.range !== 'number' || light.range <= 0) continue;
+  for (const light of lights) {
+    if (!isObject(light)) continue;
+    const rawPosition = pointOf(light.position);
+    // UVTT files provide a single range — treat as dim (total) radius,
+    // bright is half that (matching 5E torch pattern: 20ft bright / 40ft dim).
+    const dimR = numberAt(light, 'range');
+    if (!rawPosition || dimR === null || dimR <= 0) continue;
 
-      // UVTT files provide a single range — treat as dim (total) radius,
-      // bright is half that (matching 5E torch pattern: 20ft bright / 40ft dim).
-      const dimR = light.range;
-      // CozyVTT's own export carries the real bright radius and whether the
-      // light was on. Files from other tools have neither.
-      const brightR =
-        typeof light.bright_range === 'number' && light.bright_range >= 0
-          ? Math.min(light.bright_range, dimR)
-          : Math.max(0, dimR * 0.5);
-      const position = toMapSpace(light.position, corner);
-      lightSources.push({
-        id: randomUUID(),
-        x: Math.round(position.x * gridSizePx),
-        y: Math.round(position.y * gridSizePx),
-        brightRadius: brightR,
-        dimRadius: dimR,
-        color: normalizeColor(light.color, '#ffcc66'),
-        enabled: light.enabled !== false,
-      });
-      lightCount++;
-      if (isOutside(position, map)) {
-        outOfBounds.lights++;
-      }
+    // CozyVTT's own export carries the real bright radius and whether the
+    // light was on. Files from other tools have neither.
+    const brightRange = numberAt(light, 'bright_range');
+    const brightR = brightRange !== null && brightRange >= 0 ? Math.min(brightRange, dimR) : dimR * 0.5;
+    const position = toMapSpace(rawPosition, corner);
+    lightSources.push({
+      id: randomUUID(),
+      x: Math.round(position.x * gridSizePx),
+      y: Math.round(position.y * gridSizePx),
+      brightRadius: brightR,
+      dimRadius: dimR,
+      color: normalizeColor(light.color, '#ffcc66'),
+      enabled: light.enabled !== false,
+    });
+    lightCount++;
+    if (isOutside(position, map)) {
+      outOfBounds.lights++;
     }
   }
 

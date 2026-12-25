@@ -469,7 +469,7 @@ describe('lining the grid up with the picture', () => {
 
   // The route refuses a map with no such size, or one of none.
   it.each([
-    ['{"x":20,"y":"10"}', [20, 10]],
+    ...['"10"', 'true', '[10]', 'null', '{"valueOf":1,"toString":1}'].map((y): [string, number[]] => [`{"x":20,"y":${y}}`, [20, NaN]]),
     ['{"x":20}', [20, NaN]],
     ['{"x":1e999,"y":10}', [Infinity, 10]],
     ['{"x":0,"y":0}', [0, 0]],
