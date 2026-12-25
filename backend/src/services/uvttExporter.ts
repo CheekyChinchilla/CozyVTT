@@ -16,6 +16,7 @@
 
 import type { WallSegment, LightSource } from '../types/walls';
 import logger from '../utils/logger';
+import { wallHasPlace } from '../utils/spatialIndex';
 
 // ── UVTT output types ─────────────────────────────────────────────────────────
 
@@ -155,7 +156,11 @@ function mergeWallPolylines(segments: WallSegment[]): UVTTPoint[][] {
  * @returns Buffer containing the JSON UVTT file content
  */
 export function buildUVTT(input: UVTTExportInput): Buffer {
-  const { mapWidth, mapHeight, gridSizePx, wallSegments, lights, imageBuffer, imageWidthPx } = input;
+  const { mapWidth, mapHeight, gridSizePx, imageBuffer, imageWidthPx } = input;
+  // A wall or a light with no place has none to write, and would go out as
+  // null, which another program may read as the map's corner.
+  const wallSegments = input.wallSegments.filter(wallHasPlace);
+  const lights = input.lights.filter((l) => Number.isFinite(l.x) && Number.isFinite(l.y));
 
   // Calculate pixels_per_grid from actual image dimensions if available
   const ppg = imageWidthPx && mapWidth > 0

@@ -197,6 +197,33 @@ describe('sight through the ray grid gives the polygon testing every wall gives'
   });
 });
 
+/** A wall as its stored list may hold it, with ends nothing has checked. */
+const storedWall = (ends: object): WallSegment => ({ ...JSON.parse(JSON.stringify(ends)), id: 'odd', type: 'wall' });
+const NO_PLACE = [{ x1: 'a', y1: null }, { x1: 0, y1: 0, x2: 10 }, { x1: 0, y1: 0, x2: 10, y2: '10' }, {}].map(storedWall);
+
+// One end that is no number, in the angles sight is cast along, sorts
+// nowhere and leaves the outline open on the viewer's left.
+describe('a wall with no place, and a viewer with none', () => {
+  it.each([['a few walls', 20], ['walls enough for the grid', 400]])('leaves the polygon as it is without the wall, among %s', (_name, count) => {
+    const walls = randomWalls(seeded(count), count, 1400, 1400, 70);
+    const view = { x: 933, y: 710 };
+    for (const radius of [0, 350]) {
+      const without = computeVisibility(view, walls, 1400, 1400, radius);
+      expect(computeVisibility(view, [...walls, ...NO_PLACE], 1400, 1400, radius)).toEqual(without);
+      expect(computeVisibility(view, [...NO_PLACE, ...walls], 1400, 1400, radius)).toEqual(without);
+    }
+  });
+
+  it('is not filed in the wall grid', () => {
+    expect(new WallGrid(NO_PLACE, 256, 1400, 1400).query(700, 700, 2000)).toEqual([]);
+  });
+
+  it.each([{ x: NaN, y: 5 }, { x: 5, y: Infinity }, JSON.parse('{"x":"100","y":100}') as Point, JSON.parse('{}') as Point])('sees nothing from %j', (view) => {
+    expect(computeVisibility(view, [], 1400, 1400, 0).points).toEqual([]);
+    expect(computeVisibility(view, [], 1400, 1400, 350).points).toEqual([]);
+  });
+});
+
 /** The fastest of five runs, in milliseconds, so one slow tick does not decide. */
 function fastest(fn: () => void): number {
   let best = Infinity;

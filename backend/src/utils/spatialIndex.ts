@@ -18,6 +18,15 @@
 
 import type { WallSegment } from '../types/walls';
 
+/**
+ * Whether a wall is anywhere: all four of its ends are numbers. A stored wall
+ * is whatever its map's list holds, and one without them has no place, so it
+ * stands in nobody's way.
+ */
+export function wallHasPlace(wall: Pick<WallSegment, 'x1' | 'y1' | 'x2' | 'y2'>): boolean {
+  return Number.isFinite(wall.x1) && Number.isFinite(wall.y1) && Number.isFinite(wall.x2) && Number.isFinite(wall.y2);
+}
+
 /** The most cells the grid has along either side of the map. */
 const MAX_CELLS_PER_SIDE = 128;
 
@@ -34,7 +43,7 @@ export class WallGrid {
     this.cols = Math.max(1, Math.ceil(width / this.cellSize));
     this.rows = Math.max(1, Math.ceil(height / this.cellSize));
     for (const wall of walls) {
-      this.insert(wall);
+      if (wallHasPlace(wall)) this.insert(wall);
     }
   }
 

@@ -110,3 +110,16 @@ describe('buildUVTT windows, doors and lights', () => {
     expect(lights[0]).toMatchObject({ range: 6, bright_range: 3 });
   });
 });
+
+describe('buildUVTT with a stored wall or light that has no place', () => {
+  it('writes the others alone', () => {
+    const odd = (entry: string) => JSON.parse(entry);
+    const out = exportOf(
+      [seg(0, 0, 1, 0), odd('{"type":"wall","x1":"a","y1":null}'), odd('{"type":"door-closed","x1":70,"y1":70}')],
+      [light(), odd('{"enabled":true,"dimRadius":5}')],
+    );
+    expect(out.line_of_sight).toEqual([[{ x: 0, y: 0 }, { x: 1, y: 0 }]]);
+    expect(out.portals).toEqual([]);
+    expect(out.lights).toHaveLength(1);
+  });
+});

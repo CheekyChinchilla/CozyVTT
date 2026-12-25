@@ -136,6 +136,24 @@ describe('opening the map', () => {
     expect(res.body.map.wallSegments[0]).toEqual(unnamed);
   });
 
+  // Its ends reach the angles sight is cast along, and one that is no number
+  // among them left the outline open on the viewer's left.
+  it.each([
+    ['text and null for ends', { type: 'wall', x1: 'a', y1: null }],
+    ['one end missing', { type: 'door-closed', x1: 10, y1: 10, x2: 20 }],
+  ])('a wall with %s, stored last, shows a player nothing behind the others', async (_what, wall) => {
+    await prisma.map.update({
+      where: { id: mapId },
+      data: {
+        tokens: toJson([token('hero', 7, 1, playerId), token('cat', 8, 1), token('wolf', 1, 1)]),
+        wallSegments: toJson([WALL, DOOR, wall]), lights: toJson([LAMP, { ...LAMP, id: SPARE_ID, x: 450 }]),
+      },
+    });
+    const res = await agents.player.get(at());
+    expect(res.status).toBe(200);
+    expect(res.body.map.tokens.map((t: { id: string }) => t.id)).toEqual(['hero', 'cat']);
+  });
+
   it.each(['gm', 'player'] as const)('answers the lists alone to a %s', async (who) => {
     const [walls, lights] = [await agents[who].get(at('/walls')), await agents[who].get(at('/lights'))];
     expect([walls.status, lights.status]).toEqual([200, 200]);
