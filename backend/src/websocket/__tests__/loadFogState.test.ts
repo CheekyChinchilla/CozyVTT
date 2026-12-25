@@ -36,12 +36,13 @@ describe('loadFogState', () => {
     expect(loadFogState(map, null).revealed).toEqual(new Array(12).fill(false));
   });
 
-  // The column is JSON nothing checks as it is read. A square is open only
-  // where that is stored as true, so nothing else shows a player what is under it.
-  it('reads its columns, rows and cell size as a wall\'s ends are read, and a square as open only where it is true', () => {
-    const revealed = [true, 'true', 1, {}, null, true, 'false', 0, false, [], true, false];
+  // The column is JSON nothing checks as it is read. A square is open where
+  // it is stored as true, 1 or "true", and nothing else shows a player what
+  // is under it.
+  it('reads its columns, rows and cell size as a wall\'s ends are read, and a square as open where it is true, 1 or "true"', () => {
+    const revealed = [true, 'true', 1, {}, null, 'yes', 'false', 0, 2, [], '1', false];
     expect(loadFogState(map, { fogCols: '4', fogRows: '3', cellPx: '50', revealed })).toEqual({
-      fogCols: 4, fogRows: 3, cellPx: 50, revealed: revealed.map((cell) => cell === true),
+      fogCols: 4, fogRows: 3, cellPx: 50, revealed: [true, true, true, ...new Array(9).fill(false)],
     });
     expect(loadFogState(map, { fogCols: 4, fogRows: 3, revealed }).cellPx).toBe(50);
   });

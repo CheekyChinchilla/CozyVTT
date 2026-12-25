@@ -102,13 +102,13 @@ describe('exploration:reveal', () => {
     p1.disconnect();
   });
 
-  it('keeps memory whose sizes are stored as text, and remembers only squares stored as true', async () => {
-    const revealed = Array.from({ length: 100 }, (_, cell): unknown => cell === 6 || (cell === 7 ? 'false' : 0));
+  it('keeps memory whose sizes are stored as text, and remembers the squares stored as open', async () => {
+    const revealed = Array.from({ length: 100 }, (_, cell): unknown => cell === 6 || (cell === 7 ? 'false' : cell === 8 ? 1 : 0));
     await prisma.mapExploration.create({ data: { mapId, userId: p1Id, explored: toJson({ fogCols: '10', fogRows: '10', cellPx: '50', revealed }) } });
     const p1 = await server.connectAndAuth(p1Cookie, campaignId);
     const state = waitForEvent<StateEvent>(p1, 'exploration:state');
     p1.emit('exploration:reveal', { mapId, cells: [7] });
-    expect((await state).cells).toEqual([6, 7]);
+    expect((await state).cells).toEqual([6, 7, 8]);
     p1.disconnect();
   });
 

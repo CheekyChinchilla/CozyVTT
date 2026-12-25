@@ -491,8 +491,8 @@ describe('walls and lights', () => {
     });
 
     it('fog comes back with its squares, its sizes held as text', async () => {
-      const revealed = Array.from({ length: 100 }, (_, cell): unknown => cell < 10 || (cell === 10 ? 'yes' : false));
-      const fogData = { fogCols: 10, fogRows: 10, cellPx: 50, revealed: revealed.map((cell) => cell === true) };
+      const revealed = Array.from({ length: 100 }, (_, cell): unknown => cell < 10 || (cell === 10 ? 'yes' : cell === 11 ? 1 : cell === 12 ? 'true' : false));
+      const fogData = { fogCols: 10, fogRows: 10, cellPx: 50, revealed: Array.from({ length: 100 }, (_, cell) => cell < 10 || cell === 11 || cell === 12) };
       const source = await createTestCampaign(userId, { name: 'Fog held as text' });
       await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
       await prisma.map.create({

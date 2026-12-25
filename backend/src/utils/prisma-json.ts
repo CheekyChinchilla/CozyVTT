@@ -160,8 +160,9 @@ export function readLights(stored: unknown): LightSource[] {
 /**
  * A map's fog, or a player's explored areas, as every reader has it, or null
  * where what is stored is no grid. Its columns, rows and cell size are read
- * as a wall's ends are (storedNumber). A square is open only where it is
- * stored as true, so nothing else shows a player what is under it.
+ * as a wall's ends are (storedNumber). A square is open where it is stored as
+ * true, or as the 1 or "true" a program may have written for it, and nothing
+ * else shows a player what is under it. Every write stores true or false.
  */
 export function readFog(stored: unknown): FogState | null {
   if (typeof stored !== 'object' || stored === null) return null;
@@ -171,7 +172,7 @@ export function readFog(stored: unknown): FogState | null {
     fogCols: storedNumber(fogCols),
     fogRows: storedNumber(fogRows),
     cellPx: storedNumber(cellPx),
-    revealed: revealed.map((cell: unknown) => cell === true),
+    revealed: revealed.map((cell: unknown) => cell === true || cell === 1 || cell === 'true'),
   };
 }
 
