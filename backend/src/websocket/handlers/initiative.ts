@@ -74,10 +74,10 @@ async function recipientsSentToken(
 /**
  * A player's or a spectator's copy of the table map's tokens, with a token's
  * character named only where the map sends them that token (tokensSentTo,
- * which the map's own copy asks too): on a lit map, one in their sight, and
- * on any other map, every one the role filter keeps. The order still lists
- * a combatant out of their sight, so its name and picture stay; its
- * character goes, so the order tells them no more than the map does.
+ * which the map's own copy asks too): on a lit map one in their sight, and
+ * under fog alone one on a revealed square, or their own. The order still
+ * lists a combatant out of their sight or under fog, so its name and picture
+ * stay; its character goes, as the map does not tell them of it.
  */
 function tokensForOrder(map: MapTokenSight | undefined, role: string, spiritVisible: boolean, userId: string): CombatantSource[] {
   if (!map) return [];
@@ -124,7 +124,7 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
   const [maps, campaign] = await Promise.all([
     prisma.map.findMany({
       where: { id: { in: mapIds }, campaignId },
-      select: { id: true, tokens: true, lightingEnabled: true, globalIllumination: true, wallSegments: true, lights: true, width: true, height: true, gridSize: true },
+      select: { id: true, tokens: true, lightingEnabled: true, globalIllumination: true, wallSegments: true, lights: true, width: true, height: true, gridSize: true, fogEnabled: true, fogData: true },
     }),
     prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),
   ]);

@@ -57,7 +57,7 @@ const tokensA = () => [
   { ...base, id: HIDDEN, name: 'Ambusher', position: { x: 4, y: 4 }, visible: false },
 ];
 const mapData = (name: string) => ({
-  campaignId, name, imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none', width: 10, height: 10, gridSize: 50, annotations: [],
+  campaignId, name, imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none', width: 10, height: 10, gridSize: 50, fogEnabled: false, annotations: [],
 });
 
 beforeAll(async () => {

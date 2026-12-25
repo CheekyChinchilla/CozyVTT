@@ -112,7 +112,7 @@ beforeAll(async () => {
   mapId = (await prisma.map.create({
     data: {
       campaignId, name: 'Landing', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-      width: 10, height: 10, gridSize: 50, annotations: [], tokens: [],
+      width: 10, height: 10, gridSize: 50, fogEnabled: false, annotations: [], tokens: [],
     },
   })).id;
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
@@ -399,7 +399,7 @@ describe('a connection that carries a token in another campaign', () => {
     elsewhereMapId = (await prisma.map.create({
       data: {
         campaignId: elsewhereId, name: 'Elsewhere', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-        width: 10, height: 10, gridSize: 50, annotations: [], tokens: heroAtHome(),
+        width: 10, height: 10, gridSize: 50, fogEnabled: false, annotations: [], tokens: heroAtHome(),
       },
     })).id;
     await prisma.campaign.update({ where: { id: elsewhereId }, data: { currentMapId: elsewhereMapId } });

@@ -97,7 +97,7 @@ beforeAll(async () => {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Toggle Map', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-      width: 20, height: 20, tokens: [], annotations: [], lightingEnabled: true,
+      width: 20, height: 20, tokens: [], fogEnabled: false, annotations: [], lightingEnabled: true,
     },
   });
   mapId = map.id;
@@ -210,7 +210,7 @@ describe('spirit_layer.token.toggle on a map the table is not on', () => {
     const prepared = await prisma.map.create({
       data: {
         campaignId, name: 'Prepared Toggle Map', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-        width: 20, height: 20, annotations: [], lightingEnabled: false,
+        width: 20, height: 20, fogEnabled: false, annotations: [], lightingEnabled: false,
         tokens: [token(OWN, 5, playerId, true), token(TARGET, 6, null, false, 'dm eyes only')],
       },
     });

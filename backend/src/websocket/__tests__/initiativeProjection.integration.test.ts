@@ -57,7 +57,7 @@ beforeAll(async () => {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Init Map', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-      width: 10, height: 10, gridSize: 50, annotations: [],
+      width: 10, height: 10, gridSize: 50, fogEnabled: false, annotations: [],
       tokens: [
         { ...base, id: HERO, name: 'Hero', position: { x: 1, y: 1 }, visible: true, controlledBy: p1Id, hp: hp(4, 10), showHpBar: false },
         { ...base, id: GOBLIN, name: 'Goblin', position: { x: 2, y: 2 }, visible: true, controlledBy: null, hp: hp(7, 7), showHpBar: false },
@@ -75,7 +75,7 @@ beforeAll(async () => {
   cryptId = (await prisma.map.create({
     data: {
       campaignId, name: 'The Crypt', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-      width: 10, height: 10, gridSize: 50, annotations: [],
+      width: 10, height: 10, gridSize: 50, fogEnabled: false, annotations: [],
       tokens: [{ ...base, id: LURKER, name: 'Crypt Lurker', position: { x: 1, y: 1 }, visible: true, controlledBy: null, hp: hp(9, 9), showHpBar: true }],
     },
   })).id;

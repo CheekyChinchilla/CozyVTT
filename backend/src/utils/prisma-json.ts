@@ -33,6 +33,7 @@
 
 import { Prisma } from '@prisma/client';
 import type { FogState, LightSource, WallSegment } from '../types/walls';
+import { MAX_FOG_CELLS } from '../validators/mapLimits';
 import { lightAsRead, storedNumber, wallAsRead } from './storedGeometry';
 import type { Token } from '../websocket/shared';
 
@@ -158,22 +159,48 @@ export function readLights(stored: unknown): LightSource[] {
 }
 
 /**
- * A map's fog, or a player's explored areas, as every reader has it, or null
- * where what is stored is no grid. Its columns, rows and cell size are read
- * as a wall's ends are (storedNumber). A square is open where it is stored as
- * true, or as the 1 or "true" a program may have written for it, and nothing
- * else shows a player what is under it. Every write stores true or false.
+ * Whether a square of a stored fog or explored grid is open: stored as true,
+ * or as the 1 or "true" a program may have written for it. Nothing else shows
+ * a player what is under it. Every write stores true or false.
  */
-export function readFog(stored: unknown): FogState | null {
+const isOpenSquare = (square: unknown): boolean => square === true || square === 1 || square === 'true';
+
+/** A stored grid as it is held, its squares unread, or null where it is no grid. */
+function storedGrid(stored: unknown): { fogCols: number; fogRows: number; cellPx: number; squares: unknown[] } | null {
   if (typeof stored !== 'object' || stored === null) return null;
   const { fogCols, fogRows, cellPx, revealed }: { [K in keyof FogState]?: unknown } = stored;
   if (!Array.isArray(revealed)) return null;
-  return {
-    fogCols: storedNumber(fogCols),
-    fogRows: storedNumber(fogRows),
-    cellPx: storedNumber(cellPx),
-    revealed: revealed.map((cell: unknown) => cell === true || cell === 1 || cell === 'true'),
-  };
+  return { fogCols: storedNumber(fogCols), fogRows: storedNumber(fogRows), cellPx: storedNumber(cellPx), squares: revealed };
+}
+
+/**
+ * A map's fog, or a player's explored areas, as every reader has it, or null
+ * where what is stored is no grid. Its columns, rows and cell size are read
+ * as a wall's ends are (storedNumber), and its squares by isOpenSquare.
+ */
+export function readFog(stored: unknown): FogState | null {
+  const grid = storedGrid(stored);
+  if (!grid) return null;
+  const { squares, ...size } = grid;
+  return { ...size, revealed: squares.map(isOpenSquare) };
+}
+
+/** Whether a grid is a map's: one square for each of its cells. Any other is read as fully hidden. */
+export function isGridOf(grid: { fogCols: number; fogRows: number }, squares: number, map: { width: number; height: number }): boolean {
+  return grid.fogCols === map.width && grid.fogRows === map.height && squares === map.width * map.height;
+}
+
+/**
+ * Whether a square of a map's stored fog is revealed, asked one square at a
+ * time: what readFog and loadFogState answer of it, without reading the rest
+ * of the grid, which on the largest map is a quarter of a million squares.
+ * A map too large for fog (MAX_FOG_CELLS) has none revealed: its page is sent
+ * no fog, and hides every square.
+ */
+export function revealedSquares(stored: unknown, map: { width: number; height: number }): (square: number) => boolean {
+  const grid = storedGrid(stored);
+  if (!grid || grid.squares.length > MAX_FOG_CELLS || !isGridOf(grid, grid.squares.length, map)) return () => false;
+  return (square) => isOpenSquare(grid.squares[square]);
 }
 
 /**

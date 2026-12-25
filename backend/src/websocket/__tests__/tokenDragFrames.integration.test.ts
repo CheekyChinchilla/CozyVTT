@@ -82,7 +82,7 @@ beforeAll(async () => {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Frames Map', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-      width: 20, height: 20, tokens: [], annotations: [], lightingEnabled: true,
+      width: 20, height: 20, tokens: [], fogEnabled: false, annotations: [], lightingEnabled: true,
     },
   });
   mapId = map.id;

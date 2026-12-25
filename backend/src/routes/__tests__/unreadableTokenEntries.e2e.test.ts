@@ -71,7 +71,7 @@ async function newMap(over: Record<string, unknown> = {}): Promise<string> {
   return (await prisma.map.create({
     data: {
       campaignId, name: 'Ledger', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: 10, height: 10, gridSize: 50, annotations: [], ...over, tokens: toJson(listOf(HERO(), WOLF())),
+      width: 10, height: 10, gridSize: 50, fogEnabled: false, annotations: [], ...over, tokens: toJson(listOf(HERO(), WOLF())),
     },
   })).id;
 }

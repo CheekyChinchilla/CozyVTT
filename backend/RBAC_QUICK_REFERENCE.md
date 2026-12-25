@@ -330,6 +330,8 @@ since whatever reaches the browser can be read there.
 | `hp` | the player controls the token, or its `showHpBar` is on |
 | `sightRadius`, `creatureTemplateId` | the player controls the token |
 | the identity of an `obscured` token: name, picture, conditions, metadata, HP, disposition, character and template links, controller, kind, facing, initiative and display mode (`utils/tokenMask.ts` builds the masked token from a list of what may be known) | the player controls the token |
+| any of a token's fields, on a map with fog of war on and lighting off | the square its centre is in is revealed, or the player controls it |
+| any of a token's fields, on a map with lighting on | it is in the sight of a token the player controls, or the player controls it |
 | everything else on a token they may see at all | always |
 | a token's move events (`token.move.start`, `token.moved`, `token:appeared`) | the map fetch would send them the token (visible, on a plane they can see), and on a lit map they could see it when the drag began |
 
