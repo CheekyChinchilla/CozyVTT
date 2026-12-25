@@ -11,6 +11,9 @@ import { roundPosition, type DistanceUnit, type MapScale } from '@/utils/rules/m
 /** The fields of a stored map its scale is read from, by mapScale. */
 export type ScaledMap = Pick<CampaignMap, 'feetPerSquare' | 'distancePerCell' | 'distanceUnit'>;
 
+/** The units' names, as the map forms offer them. */
+export const UNIT_NAMES: Record<DistanceUnit, string> = { ft: 'Feet', m: 'Metres', mi: 'Miles', km: 'Kilometres' };
+
 /** The scale a map starts with, and what is shown while there is no map. */
 export const STARTING_SCALE: MapScale = { perCell: 5, unit: 'ft' };
 

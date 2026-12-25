@@ -8,7 +8,8 @@
 // ============================================
 
 import type { CampaignMap } from '@/types';
-import { mapScale, type GridType } from '@/utils/rules/mapGrid';
+import { UNIT_NAMES, distanceText, type ScaledMap } from '@/utils/distance';
+import { mapScale, type GridType, type MapScale } from '@/utils/rules/mapGrid';
 
 export interface MapFormWords {
   width: string;
@@ -18,14 +19,16 @@ export interface MapFormWords {
   preview: string;
 }
 
-/** The forms' words for a map of this kind of grid, at `feetPerSquare`. */
-export function mapFormWords(gridType: GridType, feetPerSquare: number): MapFormWords {
+/** The forms' words for a map of this kind of grid, at the scale chosen. */
+export function mapFormWords(gridType: GridType, { perCell, unit }: MapScale): MapFormWords {
+  const units = UNIT_NAMES[unit].toLowerCase();
   if (gridType === 'none') {
+    const cell = distanceText(perCell, unit);
     return {
-      width: `Width (squares of ${feetPerSquare} ft)`,
-      height: `Height (squares of ${feetPerSquare} ft)`,
-      cellSize: `Pixels per ${feetPerSquare} ft`,
-      scaleHint: "How many feet one square of the map's scale is.",
+      width: `Width (squares of ${cell})`,
+      height: `Height (squares of ${cell})`,
+      cellSize: `Pixels per ${cell}`,
+      scaleHint: `How many ${units} one square of the map's scale is.`,
       preview: 'Map Preview',
     };
   }
@@ -33,14 +36,15 @@ export function mapFormWords(gridType: GridType, feetPerSquare: number): MapForm
     width: 'Width (grid squares)',
     height: 'Height (grid squares)',
     cellSize: 'Grid Size (px/square)',
-    scaleHint: 'How many feet each grid square represents.',
+    scaleHint: `How many ${units} each grid square represents.`,
     preview: 'Grid Preview',
   };
 }
 
 /** A map's size as its card in the Map Library says it. */
-export function mapSizeLine(map: Pick<CampaignMap, 'width' | 'height' | 'gridSize' | 'gridType' | 'feetPerSquare' | 'distancePerCell' | 'distanceUnit'>): string {
+export function mapSizeLine(map: ScaledMap & Pick<CampaignMap, 'width' | 'height' | 'gridSize' | 'gridType'>): string {
   if (map.gridType !== 'none') return `${map.width}×${map.height} grid · ${map.gridSize}px/sq`;
   const { perCell, unit } = mapScale(map);
-  return `${map.width}×${map.height} squares of ${perCell} ${unit} · ${map.gridSize}px per ${perCell} ${unit}`;
+  const cell = distanceText(perCell, unit);
+  return `${map.width}×${map.height} squares of ${cell} · ${map.gridSize}px per ${cell}`;
 }

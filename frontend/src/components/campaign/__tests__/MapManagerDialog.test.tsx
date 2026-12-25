@@ -30,7 +30,10 @@ vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: n
 vi.mock('@/components/assets/AssetPicker', () => ({ default: () => null }));
 
 const client = (api as unknown as { client: AxiosInstance }).client;
-const cave = { id: 'map-1', campaignId: 'campaign-1', name: 'Cave', imageUrl: '', width: 10, height: 10, gridSize: 50, tokens: [] };
+const cave = {
+  id: 'map-1', campaignId: 'campaign-1', name: 'Cave', imageUrl: '', width: 10, height: 10, gridSize: 50, tokens: [],
+  distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5,
+};
 
 const listMaps: AxiosAdapter = (config) =>
   Promise.resolve({ data: { maps: [cave] }, status: 200, statusText: '', headers: {}, config } as AxiosResponse);
@@ -111,10 +114,12 @@ it('opens no Create Map of its own accord otherwise', async () => {
 
 it("says each map's size by its kind of grid: in grid squares, or in squares of the scale where it has none", async () => {
   const shore = { ...cave, id: 'map-2', name: 'Shore', width: 30, height: 20, gridType: 'none', feetPerSquare: 10, distancePerCell: null, distanceUnit: 'ft' };
+  const moor = { ...shore, id: 'map-3', name: 'Moor', feetPerSquare: 2, distancePerCell: 1.5, distanceUnit: 'm' };
   client.defaults.adapter = (config) =>
-    Promise.resolve({ data: { maps: [{ ...cave, gridType: 'square' }, shore] }, status: 200, statusText: '', headers: {}, config } as AxiosResponse);
+    Promise.resolve({ data: { maps: [{ ...cave, gridType: 'square' }, shore, moor] }, status: 200, statusText: '', headers: {}, config } as AxiosResponse);
   render(<MapManager isOpen onClose={vi.fn()} />);
   await screen.findByText('Shore');
   expect(screen.getByText('10×10 grid · 50px/sq')).toBeInTheDocument();
   expect(screen.getByText('30×20 squares of 10 ft · 50px per 10 ft')).toBeInTheDocument();
+  expect(screen.getByText('30×20 squares of 1.5 m · 50px per 1.5 m')).toBeInTheDocument();
 });

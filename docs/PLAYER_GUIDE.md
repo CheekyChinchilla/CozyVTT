@@ -516,6 +516,15 @@ If a session shows no notes, your GM simply didn't write any that night.
 
 Two tools in the toolbar above the map answer "can I actually reach that?" before you commit to a turn. Both are private — they draw on your screen only, so nobody sees you working out whether the fireball catches your own party.
 
+Distances are in the unit your GM chose for the map: feet, metres, miles or kilometres. Your character sheet does not change with it: its speeds and ranges stay as they are written, in feet in 5E and Fantasy d20. On a map in metres, count in squares. At 1.5 m a square, one square is 5 ft on your sheet:
+
+| On your sheet | Squares | On a map at 1.5 m a square |
+|---|---|---|
+| 5 ft | 1 | 1.5 m |
+| 20 ft | 4 | 6 m |
+| 30 ft | 6 | 9 m |
+| 60 ft | 12 | 18 m |
+
 **Ruler** (the ruler icon): measures from **your own token**, so there's nothing to click: turn it on and move the cursor, and the distance follows, using the map's scale and its diagonal rule, such as "15 ft (3 sq)" or "4.5 m (3 sq)". On a map with no grid it is the straight line from the middle of your token to the cursor, with no squares: "17 ft". If your GM hasn't placed your token on the map yet, the ruler has nothing to measure from and won't draw.
 
 On a touch screen, which has no cursor, tap the square you want to measure to, or slide one finger to it: the line stays when you lift, and the next tap moves its end. While the ruler is up, one finger measures and two fingers move and zoom the map. A tap on your own token still picks it up and puts the ruler away, and while you hold it a tap puts it down, as it would with the ruler away. A stylus taps the same way.

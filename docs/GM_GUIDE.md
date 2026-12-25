@@ -195,7 +195,7 @@ Once your map is in the asset library:
 
 1. Inside your campaign, click **Map Library** (the map icon) in the header
 2. The Map Library panel opens
-3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
+3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)). **Distance Unit** and **Grid Scale** start at 5 ft a square; a map can also be in metres, miles or kilometres (see [A map's unit and scale](#a-maps-unit-and-scale)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
 4. The map is now available to switch to at any time
 
 With the campaign open in more than one tab or device, a map you create, import, rename or delete in one of them shows in the Map Library of the others at once. Your players are told nothing of it, unless it is the map they are on.
@@ -217,7 +217,7 @@ You can change a map's **Width**, **Height** and **Grid Size** later with the **
 |---|---|---|
 | Width and Height (grid squares) | 1 | 500 |
 | Grid Size (pixels per square) | 10 | 500 |
-| Feet per square (**Grid Scale**) | 1 | 100 |
+| Distance per square (**Grid Scale**), in the map's unit | 0.1 | 1,000 |
 
 Create Map and Edit Map offer nothing outside these, and applying a **Grid detected** suggestion keeps it inside them. A Universal VTT file whose map is more than 500 squares on a side is refused when you import it. A map you draw in CozyVTT has a limit of its own besides (see [Drawing a map](#drawing-a-map)).
 
@@ -226,6 +226,25 @@ A map holds up to **1,000 tokens**. Adding one more, or moving tokens onto a map
 A map made before version 1.5.1 may be larger than this. It still opens, and Edit Map still saves changes that leave its size alone, but fog of war and explored areas cannot be turned on for a map with more than 250,000 squares (500 by 500). Turning either on there says so, and a map that already had fog on shows none. To use fog on it, make it 500 squares or fewer on each side in Edit Map.
 
 *Screenshot pending — Map Library panel with multiple maps.*
+
+### A map's unit and scale
+
+Each map has a unit its distances are shown in, and a scale that says how far one square is. Set them in **Create Map** or **Edit Map**, under **Grid Settings**. A new map is in feet, at 5 ft a square.
+
+| Distance Unit | What Grid Scale offers |
+|---|---|
+| **Feet** | **5 ft**, **10 ft** or **Custom** |
+| **Metres** | **1.5 m**, **2 m** or **Custom** |
+| **Miles** | **1 mi**, **6 mi** or **Custom** |
+| **Kilometres** | **1 km**, **10 km** or **Custom** |
+
+**Custom** opens a box for any other scale from 0.1 to 1,000, with up to two decimal places, such as 2.5 ft or 0.25 km.
+
+**Changing the unit converts nothing.** When you choose another unit, **Grid Scale** goes to the first scale in that unit's row: a map at 5 ft a square becomes 1.5 m a square when you choose **Metres**. Check it before you save. Choosing the unit the map was saved in puts its saved scale back. Nothing on the map moves or changes size: tokens, walls, lights, fog and darkvision all count in squares.
+
+Everyone at the table then reads the map's distances in its unit: the **Ruler**, the distance shown while a token is carried, the sizes of spell areas and, on a [map with no grid](#maps-with-no-grid), where a token stands. So do the **Diagonal Movement** choices in the form and the hint under **Darkvision**.
+
+**Character sheets do not change.** Speeds and ranges stay as each sheet has them, in feet in 5E and Fantasy d20. For a table that plays in metres, 1.5 m a square is the scale to choose: one square is then 5 ft on a sheet and 1.5 m on the map, so a speed of 30 ft is 6 squares, or 9 m.
 
 ### Maps with no grid
 
@@ -244,8 +263,9 @@ A map does not need squares. Set **Grid** to **None** in **Create Map** or **Edi
 | **Walls** and **Draw** | Points go exactly where you click, and **Snap to grid** is not offered. **Mapmaker** still has it, and still paints rooms and stamps on squares |
 | Measuring | The **Ruler** and the distance shown while you carry a token are a straight line from point to point, such as "17 ft", with no count of squares |
 | Spell areas | **AoE Shape** puts a shape exactly where you click, and **Snap to grid** is not offered |
+| **Diagonal Movement** | Not offered in **Create Map** or **Edit Map**, since a straight line has no diagonal steps. A map you change to **None** keeps its rule for when you change it back |
 
-**The map keeps its scale.** The squares are not drawn, but the map is still sized by them: a token's size, its darkvision, lights, fog and the arrow keys all count in squares. **Grid Scale** says how many feet one is. The other boxes in the form are named after it: at 5 ft, **Grid Size** becomes **Pixels per 5 ft**, and the map's sides are in **squares of 5 ft**. The [size limits](#adding-maps-to-your-campaign) are the same.
+**The map keeps its scale.** The squares are not drawn, but the map is still sized by them: a token's size, its darkvision, lights, fog and the arrow keys all count in squares. **Distance Unit** and **Grid Scale** say how far one is (see [A map's unit and scale](#a-maps-unit-and-scale)). The other boxes in the form are named after it: at 5 ft, **Grid Size** becomes **Pixels per 5 ft**, and the map's sides are in **squares of 5 ft**; at 1.5 m they are **Pixels per 1.5 m** and **squares of 1.5 m**. The [size limits](#adding-maps-to-your-campaign) are the same.
 
 **Changing a map later.** Open **Edit Map** (the **pencil** in the Map Library) and choose the other setting under **Grid**.
 
@@ -1109,7 +1129,7 @@ Otherwise templates snap to your map's grid, so a shape covers whole squares rat
 - **Cone** — its point sits on the edge of the square you pinned, so the cone leaves that square evenly. Its shape follows your campaign's system: in 5E it is as wide at its far end as it is long, and in Fantasy d20 it is a quarter circle. The spreading edges are at an angle, so they'll still cut across squares — that's the shape, not a bug. Judge affected squares by how much of each is covered, as you would at the table
 - **Circle** — centred on the square under the cursor
 
-> Sizes use the map's **feet per square** setting (**Grid Scale** in Edit Map), which defaults to 5 ft. If your templates look twice or half the size you expect, check that value first.
+> Sizes use the map's **Distance Unit** and **Grid Scale**, both in Edit Map, which start at 5 ft a square. If your templates look twice or half the size you expect, check those first. A spell written in feet has to be converted on a map in another unit: at 1.5 m a square, 20 ft is 4 squares, or 6 m.
 
 ### Drawing on the map
 
