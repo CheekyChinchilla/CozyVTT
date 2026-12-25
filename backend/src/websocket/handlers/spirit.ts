@@ -147,13 +147,24 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
       // Find and update the token, in the list as it is under the map's
       // lock, like every other write to a map's tokens: a move or an add
       // landing meanwhile used to be written away.
-      const updated = await withMapsLocked([mapId], async (tx) => {
+      const campaignId = socket.campaignId;
+      const updated = await withMapsLocked([mapId], async (tx): Promise<Token | null> => {
         const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
         const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
         if (!held) return null;
         const token: Token = { ...held, visible };
         await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } });
         return token;
+      }, {
+        // The GM's own clients get the toggle with the token, in the map's
+        // turn: it says where the token stands, which a later edit may change.
+        tell: async (token) => {
+          if (!token) return;
+          const toggled = { mapId, tokenId, visible, token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
+          for (const s of await campaignSockets(io, campaignId)) {
+            if ((s as unknown as AuthenticatedSocket).role === 'GM') s.emit('spirit_layer.token.toggled', toggled);
+          }
+        },
       });
 
       if (!updated) {
@@ -161,19 +172,13 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         return;
       }
 
-      // The GM's own clients get the toggle with the token. Then everyone,
-      // the GM included, gets the map again as they may see it: a player is
-      // sent the token only if the map fetch would send it (visible, on
-      // their plane, in their sight on a lit map), and never with the GM's
-      // notes. This used to hand every player the whole token.
-      const toggled = { mapId, tokenId, visible, token: updated, toggledBy: socket.userId, timestamp: new Date().toISOString() };
-      const campaignId = socket.campaignId;
+      // Then everyone, the GM included, gets the map again as they may see
+      // it: a player is sent the token only if the map fetch would send it
+      // (visible, on their plane, in their sight on a lit map), and never
+      // with the GM's notes. This used to hand every player the whole token.
       // The token is saved by now: a failure to tell the table is logged,
       // not reported to the GM as a failed toggle.
       await bestEffort('spirit_layer.token.toggle re-send', async () => {
-        for (const s of await campaignSockets(io, campaignId)) {
-          if ((s as unknown as AuthenticatedSocket).role === 'GM') s.emit('spirit_layer.token.toggled', toggled);
-        }
         // Nobody is, when this is not the map the table is on.
         await broadcastMapData(io, campaignId, mapId);
         // Any token: revealing or hiding a player's own spirit-plane token

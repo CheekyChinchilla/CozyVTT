@@ -264,6 +264,90 @@ describe('a change saved first and slow to be sent', () => {
     expect(row.points).toEqual([[200, 100], [400, 200]]);
     expect([...drawn]).toEqual([[row.id, row.points]]);
   });
+
+  describe('with a token on the map', () => {
+    const TOKEN = { id: randomUUID(), name: 'Rook', position: { x: 8, y: 2 }, size: { width: 1, height: 1 }, visible: true, controlledBy: null };
+    type Held = { id: string; position: { x: number; y: number } };
+    beforeEach(() => prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([TOKEN]) } }));
+
+    /** Where a page has the token, by the last it was sent of it, and what sent it there. */
+    function tokenHeldBy(page: Socket): { x?: number; by: string[] } {
+      const held: { x?: number; by: string[] } = { by: [] };
+      page.onAny((name: string, data?: { mapId?: string; tokenId?: string; x?: number; token?: Held; mapData?: { tokens: Held[] } }) => {
+        if (data?.mapId !== mapId) return;
+        const x = data.mapData?.tokens.find(({ id }) => id === TOKEN.id)?.position.x ?? data.token?.position.x ?? (data.tokenId === TOKEN.id ? data.x : undefined);
+        if (x !== undefined) { held.x = x; held.by.push(name); }
+      });
+      return held;
+    }
+    /** The first question asked of who is connected, or of what each player sees, once a change is saved: answered late. */
+    function slowly(ask: 'sockets' | 'planes'): void {
+      const wait = () => new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+      if (ask === 'planes') {
+        const planes = spiritLayer.getSpiritVisibilityBatch;
+        jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockImplementationOnce(async (...args) => { await wait(); return planes(...args); });
+        return;
+      }
+      const room = server.io.in.bind(server.io);
+      jest.spyOn(server.io, 'in').mockImplementationOnce((name) => {
+        const those = room(name);
+        const fetch = those.fetchSockets.bind(those);
+        those.fetchSockets = async () => { await wait(); return fetch(); };
+        return those;
+      });
+    }
+
+    it.each([['unlit', false], ['lit', true]])('does not put a token dropped on an %s map back past the edge an edit gave it', async (_name, lightingEnabled) => {
+      await prisma.map.update({ where: { id: mapId }, data: { lightingEnabled, globalIllumination: true } });
+      const held = [gm, otherGm].map(tokenHeldBy);
+      slowly('planes');
+      await inLine(() => gm.emit('token.move.end', { tokenId: TOKEN.id, mapId, x: 9, y: 2 }), () => resize({ width: 5 }));
+      await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+      for (const page of held) expect(page).toEqual({ x: 4, by: ['token.moved', 'map.changed'] });
+    });
+
+    it('does not put a token back where a drop past the edge found it', async () => {
+      const held = tokenHeldBy(gm);
+      slowly('planes');
+      await inLine(() => gm.emit('token.move.end', { tokenId: TOKEN.id, mapId, x: 40, y: 2 }), () => resize({ width: 5 }));
+      await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+      expect(held).toEqual({ x: 4, by: ['token.moved', 'map.changed'] });
+    });
+
+    it.each([
+      ['a drag whose page has gone', (page: Socket) => { page.disconnect(); }],
+      ['a drop refused for who made it', (page: Socket) => { page.emit('token.move.end', { tokenId: TOKEN.id, mapId, x: 9, y: 2 }); }],
+    ])('does not put a token back where %s found it', async (_name, end) => {
+      const carrier = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+      try {
+        const tokens = [{ ...TOKEN, controlledBy: playerId }];
+        await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
+        const lifted = new Promise((resolve) => { gm.once('token.move.start', resolve); });
+        carrier.emit('token.move.start', { tokenId: TOKEN.id, mapId });
+        await lifted;
+        await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([{ ...TOKEN, controlledBy: gmId }]) } });
+        const held = tokenHeldBy(gm);
+        slowly('planes');
+        end(carrier);
+        await until('the question', () => jest.mocked(spiritLayer.getSpiritVisibilityBatch).mock.calls.length > 0);
+        await resize({ width: 5 });
+        await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+        await settled();
+        expect(held).toEqual({ x: 4, by: ['token.moved', 'map.changed'] });
+      } finally {
+        carrier.disconnect();
+      }
+    });
+
+    it('does not put a hidden token of a prepared map back where it was before an edit', async () => {
+      await tableIsOn(null);
+      const held = [gm, otherGm].map(tokenHeldBy);
+      slowly('sockets');
+      await inLine(() => gm.emit('spirit_layer.token.toggle', { mapId, tokenId: TOKEN.id, visible: false }), () => resize({ width: 5 }));
+      await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+      for (const page of held) expect(page).toEqual({ x: 4, by: ['spirit_layer.token.toggled', 'token.moved'] });
+    });
+  });
 });
 
 describe('while the pages are told', () => {
