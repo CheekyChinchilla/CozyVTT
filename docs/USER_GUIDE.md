@@ -1011,7 +1011,7 @@ When a GM enables dynamic lighting on a map, players only see what their tokens 
 - **Bright radius** — full visibility, strong glow (e.g. the inner 20 ft of a torch)
 - **Dim radius** — reduced visibility with a fainter glow (e.g. the outer 20 ft of a torch)
 
-Where two dim light zones overlap, the area is treated as bright light. This matches the light rules in 5E, Fantasy d20, and most other TTRPG systems.
+Where two dim light zones overlap, the area is treated as bright light, and so is dim light inside a token's darkvision. The overlap is CozyVTT's own rule: the SRD 5.1 says nothing of dim lights adding up, so a GM who plays 5E by the book can place lights whose dim zones do not meet.
 
 **Light does not see for you.** A lit area is only visible to you if your token
 could actually see it — walls block sight as well as light, so a lamp burning

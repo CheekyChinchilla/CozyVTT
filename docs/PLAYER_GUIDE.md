@@ -453,7 +453,7 @@ If your token ends up underneath another one anyway — your GM can place tokens
 
 ### Pointing at a token
 
-Hover any token and a card appears in the bottom-left with a large view of its picture, its **HP**, any **conditions** it has, and its **Initiative** if it is in the current fight. It stays useful while you are holding a token: the card follows the square under your cursor, so you can see who is already standing where you are about to land. On a touch screen, which has no hover, tap a token instead: the card shows the token you selected, and taps on the map under it still reach the map. Close it with **✕**; it shows again the next time you tap a token.
+Hover any token and a card appears in the bottom-left with a large view of its picture, its name, on a map of squares the numbers of the square you are pointing at, such as (4, 7), its **HP**, any **conditions** it has, and its **Initiative** if it is in the current fight. It stays useful while you are holding a token: the card follows the square under your cursor, so you can see who is already standing where you are about to land. On a touch screen, which has no hover, tap a token instead: the card shows the token you selected, and taps on the map under it still reach the map. Close it with **✕**; it shows again the next time you tap a token.
 
 On a map with no grid, the card also says where the token stands: "20 ft across, 76 ft down" means its centre is 20 ft from the left edge of the map and 76 ft from the top.
 
