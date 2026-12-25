@@ -426,14 +426,17 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
   const wallSegments = prepareWalls(map.wallSegments, map, say);
   const lights = prepareLights(map.lights, map, say);
 
-  // Fog whose grid is not the map's would be rebuilt fully hidden the first
-  // time it is used, so it is left behind without a word; fog that cannot be
-  // read at all is worth mentioning.
+  // Fog whose columns or rows are not the map's would be rebuilt fully hidden
+  // the first time it is used, so it is left behind without a word; fog that
+  // cannot be read at all is worth mentioning. Its cells are the map's
+  // squares whatever cell size is stored, as loadFogState has them: a change
+  // of Grid Size leaves the stored one as it was.
   let fogData: Prisma.InputJsonValue | typeof Prisma.JsonNull = Prisma.JsonNull;
   if (map.fogData !== undefined && map.fogData !== null) {
-    const fog = ImportFogSchema.safeParse(readFog(map.fogData));
+    const held = readFog(map.fogData);
+    const fog = ImportFogSchema.safeParse(held && { ...held, cellPx: map.gridSize });
     if (!fog.success) say('reset its fog, which could not be read; every square starts hidden.');
-    else if (fog.data.fogCols === map.width && fog.data.fogRows === map.height && fog.data.cellPx === map.gridSize) fogData = fog.data;
+    else if (fog.data.fogCols === map.width && fog.data.fogRows === map.height) fogData = fog.data;
   }
 
   const drawings = prepareDrawings([[map.drawings, 'drawings'], [map.annotations, 'annotations']], map, say);
