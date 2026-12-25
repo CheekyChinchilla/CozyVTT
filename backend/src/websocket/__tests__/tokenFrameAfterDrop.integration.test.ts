@@ -251,3 +251,33 @@ it('is sent to nobody once the connection that sent it has closed', async () => 
   held.letGo();
   for (const moves of await screens.settled()) expect(moves).toEqual([expect.objectContaining(STORED)]);
 });
+
+describe('a connection that joins in the middle of a drag', () => {
+  const joinAgain = async () => {
+    player.disconnect();
+    await pause(100);
+    player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+  };
+
+  it('has its frames passed on once it says the token is picked up, and its drop taken', async () => {
+    await carry();
+    await joinAgain();
+    // carry() waits until both screens have drawn the frame.
+    await carry();
+    const screens = watching();
+    drop(3, 4);
+    for (const moves of await screens.settled()) expect(moves).toEqual([expect.objectContaining({ x: 3, y: 4 })]);
+  });
+
+  it('has none passed on before that, and is put back if it closes after it', async () => {
+    await carry();
+    await joinAgain();
+    let screens = watching();
+    frame(8, 8);
+    expect(await screens.settled()).toEqual([[], []]);
+    await carry();
+    screens = watching();
+    player.disconnect();
+    for (const moves of await screens.settled()) expect(moves).toEqual([expect.objectContaining(STORED)]);
+  });
+});

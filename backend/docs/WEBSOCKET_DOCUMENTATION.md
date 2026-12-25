@@ -652,7 +652,8 @@ the drag, unless it named a map or token that is not there, and the frames are
 then judged by their own checks: a player who picked a token up while the
 session was paused is let through once it resumes. A drag also ends when its
 connection closes or leaves the campaign, so after a reconnect send
-`token.move.start` again before more frames.
+`token.move.start` again before more frames, once `authenticated` has arrived.
+The web client does so for a token held through the reconnect.
 
 **Permission:** the same as `token.move.start`, and checked again here on every
 event, since control can be taken away during a drag.

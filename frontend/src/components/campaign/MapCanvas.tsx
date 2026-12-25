@@ -850,9 +850,18 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     setFollowedTokenId(null);
     setPingArmed(false);
   }, [currentMap?.id]);
-  // And when the map leaves the page. The server lets go of a carry only when
-  // the connection drops, so a map taken away while it stays open would leave
-  // the token where it was last carried on every other screen.
+  // The server passes on a token's frames only inside a drag it was told of
+  // on the same connection, so a token held as the connection joins the
+  // table, for the first time or after a drop, is picked up again there.
+  // Below the map switch: a token that one puts back is not held any more.
+  useEffect(() => {
+    if (!joinedEpoch || !heldIdRef.current || !heldOnMapRef.current) return;
+    socket?.emitTokenMoveStart({ tokenId: heldIdRef.current, mapId: heldOnMapRef.current });
+  }, [socket, joinedEpoch]);
+  // A held token goes back when the map leaves the page too. The server lets
+  // go of a carry only when the connection drops, so a map taken away while
+  // it stays open would leave the token where it was last carried on every
+  // other screen.
   useEffect(() => () => putBackHeldToken(), []);
   // The token and door menus, and the Roll... pickers the token menu opens,
   // close when the map changes. Each holds the token or the door it was
