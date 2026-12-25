@@ -2166,7 +2166,13 @@ describe('where a map\'s picture is drawn', () => {
       }))),
   ];
 
-  it.each(placements)('is the same place for the page and the server: %o', (placement) => {
+  const onEachGrid = GRID_TYPES.flatMap((gridType) => placements.filter((placement) => picturePlacementProblem(placement, gridType) === null).map((placement) => ({ gridType, ...placement })));
+
+  it('is compared on every kind of grid', () => {
+    expect([...new Set(onEachGrid.filter(({ imageCellSize }) => imageCellSize !== null).map(({ gridType }) => gridType))]).toEqual([...GRID_TYPES]);
+  });
+
+  it.each(onEachGrid)('is the same place for the page and the server: %o', (placement) => {
     for (const [width, height, gridSize] of [[22, 12, 70], [36, 25, 112], [1, 500, 10], [500, 3, 500]]) {
       for (const picture of [{ width: 1464, height: 845 }, { width: 16384, height: 1 }, { width: 3874, height: 2700 }]) {
         const map = { width, height, gridSize, ...placement };
@@ -2190,8 +2196,10 @@ describe('where a map\'s picture is drawn', () => {
         const sent = { imageCellSize, imageOffsetX, imageOffsetY };
         const parsed = PicturePlacementSentSchema.safeParse(sent);
         const kept = parsed.success ? picturePlacementAfter(STRETCHED_PICTURE, parsed.data) : STRETCHED_PICTURE;
-        const taken = kept.imageCellSize !== null && picturePlacementProblem(kept, 'square') === null;
-        expect({ sent, linedUp: page.placementOf(sent) !== null }).toEqual({ sent, linedUp: taken });
+        for (const gridType of GRID_TYPES) {
+          const taken = kept.imageCellSize !== null && picturePlacementProblem(kept, gridType) === null;
+          expect({ gridType, sent, linedUp: page.placementOf(sent) !== null }).toEqual({ gridType, sent, linedUp: taken });
+        }
       }
     }
   });
