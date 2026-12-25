@@ -8990,7 +8990,9 @@ paths:
         changes `imageUrl` on a map lined up before or after it leaves walls,
         lights, drawings and tokens on their cells, counted from the map's
         top left corner, and so does one that stretches a picture whose size
-        cannot be read.
+        cannot be read. Another asset is a change, and so is a `?v=` the map
+        does not hold; the map's own asset in another form of its address, or
+        without its `?v=`, is not.
 
         While the picture is stretched before and after, a token keeps its
         position, except on a map made smaller: a token whose footprint would

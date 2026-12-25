@@ -15,7 +15,7 @@ import {
   wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo,
 } from '../utils/spirit-layer';
 import { emitToMapReaders, emitToMapReadersAs, getSocketInstance, sendToMapReaders, type MapReaderEvent, type SendForReader } from '../websocket/utils';
-import { normalizeAssetUrl, extractAssetId } from '../utils/asset-urls';
+import { normalizeAssetUrl, extractAssetId, isSamePicture } from '../utils/asset-urls';
 import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
@@ -1396,7 +1396,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       // another one, so no point of it is the same and all of it keeps its
       // cells. A stretched map is as it was: its size alone moves things.
       const linedUp = current.imageCellSize !== null || next.imageCellSize !== null;
-      const newPicture = linedUp && updateData.imageUrl !== undefined && updateData.imageUrl !== current.imageUrl;
+      const newPicture = linedUp && typeof updateData.imageUrl === 'string' && !isSamePicture(updateData.imageUrl, current.imageUrl);
       let picture: PictureSize | null = null;
       if (!newPicture && needsPictureSize(current, next)) {
         if (measured?.imageUrl !== current.imageUrl) return { measure: current.imageUrl };

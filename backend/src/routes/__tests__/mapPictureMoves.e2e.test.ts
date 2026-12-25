@@ -168,6 +168,20 @@ describe('a stretched picture lined up with the grid', () => {
     expect((await standing(mapId)).tokens).toEqual({ ash: [10.645, 7.926], elm: [3.968, 21.491] });
   });
 
+  // An older map holds the id alone, and a drawn one the version its picture
+  // was saved at. The same picture sent in another form is still the same.
+  it.each([
+    ['its id, sent as its address', (id: string) => id, (id: string) => `/api/assets/maps/${id}`],
+    ['its id, sent as it is', (id: string) => id, (id: string) => id],
+    ['a version, sent as its id', (id: string) => `/api/assets/maps/${id}?v=5`, (id: string) => id],
+    ['a version, sent as it is', (id: string) => `/api/assets/maps/${id}?v=5`, (id: string) => `/api/assets/maps/${id}?v=5`],
+  ])('takes everything with it where the map holds %s with the edit', async (_what, held, sent) => {
+    const id = wide.split('/').pop() ?? '';
+    const mapId = await newMap({ imageUrl: held(id), baseLayerUrl: held(id) }, { tokens: [token('ash', 10, 7)] });
+    expect((await edit(mapId, { ...LINE_UP, imageUrl: sent(id) })).status).toBe(200);
+    expect(await standing(mapId)).toEqual({ ...tracedAt([1074, 1004], [86, 0]), tokens: { ash: [11, 8] } });
+  });
+
   it('goes back to where it was when it is stretched again', async () => {
     const mapId = await newMap({ width: 36, height: 25, imageCellSize: 112, imageOffsetX: 26 }, {
       wallSegments: [wall('w', 1074, 1004, 86, 0)], lights: [light('l', 1074, 1004)], points: [[1074, 1004], [86, 0]], tokens: [token('ash', 11, 8)],
@@ -281,9 +295,9 @@ describe('an edit that changes the picture itself', () => {
     expect(await standing(mapId)).toMatchObject(tracedAt([1000, 1000], [0, 0]));
   });
 
-  it('is a drawn map\'s picture saved over, its address given a new version', async () => {
-    const mapId = await newMap({ imageCellSize: 112 }, { tokens: [token('ash', 10, 7)] });
-    expect((await edit(mapId, { imageUrl: `${wide}?v=2`, imageCellSize: null })).status).toBe(200);
+  it.each([['', '?v=2'], ['?v=1', '?v=2']])('is a drawn map\'s picture saved over, its address given a new version: "%s", then "%s"', async (held, sent) => {
+    const mapId = await newMap({ imageCellSize: 112, imageUrl: `${wide}${held}`, baseLayerUrl: `${wide}${held}` }, { tokens: [token('ash', 10, 7)] });
+    expect((await edit(mapId, { imageUrl: `${wide}${sent}`, imageCellSize: null })).status).toBe(200);
     expect(await standing(mapId)).toEqual({ ...tracedAt([1000, 1000], [0, 0]), tokens: { ash: [10, 7] } });
   });
 

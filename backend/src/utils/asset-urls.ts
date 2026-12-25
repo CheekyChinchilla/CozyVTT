@@ -94,6 +94,23 @@ export function mapPictureAddress(assetId: string, version: number): string {
   return `/api/assets/maps/${assetId}?v=${version}`;
 }
 
+/** What follows the `?` of an address, or null for one with none: a map picture's version. */
+const queryOf = (url: string): string | null => (url.includes('?') ? url.slice(url.indexOf('?') + 1) : null);
+
+/**
+ * Whether an address sent for a map's picture names the picture the map has:
+ * the same asset at the same version, in whichever form each address is. An
+ * older map holds the asset's id alone. One sent with no version is that
+ * asset's picture as it is; one sent with a version the map does not hold is
+ * a picture saved over the one before (mapPictureAddress).
+ */
+export function isSamePicture(sent: string, held: string): boolean {
+  if (sent === held) return true;
+  const id = extractAssetId(sent);
+  if (id === null || id !== extractAssetId(held)) return false;
+  return queryOf(sent) === null || queryOf(sent) === queryOf(held);
+}
+
 /** Exactly `/api/assets/{dir}/{uuid}` for one of the asset directories. */
 const EXACT_ASSET_ADDRESS = /^\/api\/assets\/(?:maps|tokens|avatars|audio|documents)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
