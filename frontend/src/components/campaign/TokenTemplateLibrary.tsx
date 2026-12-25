@@ -105,6 +105,16 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   // Every way out of the form but a save asks first once something was typed.
   const { onUnsavedChange, leave, question } = useUnsavedForm('template');
 
+  // Closed with its form up, whichever way, the panel opens again on its list.
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      setShowForm(false);
+      setEditingTemplate(null);
+    }
+  }
+
   // ── Fetch templates ──
   const fetchTemplates = useCallback(async () => {
     if (!campaign) return;
@@ -224,8 +234,9 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
 
   // ── Create or edit (null opens an empty form) ──
   // A wide screen folds the row away to make room for the form under the
-  // list. On a small one the list is out of sight while the form is open,
-  // and the row stays open so its Edit button can take focus back.
+  // list, and has it open again as the form closes, so its Edit button can
+  // take focus back. On a small one the list is out of sight meanwhile, and
+  // the row stays open.
   const openForm = (template: TokenTemplate | null, opener: HTMLElement) => {
     const open = () => {
       setEditingTemplate(template);
@@ -240,8 +251,9 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   const closeForm = useCallback(() => {
     setShowForm(false);
     setEditingTemplate(null);
+    if (editingTemplate) setExpandedId(editingTemplate.id);
     formClosed();
-  }, [formClosed]);
+  }, [formClosed, editingTemplate]);
 
   // ── Copy to campaign ──
   const handleCopyToCampaign = useCallback(async (template: TokenTemplate, target: Campaign) => {
@@ -429,7 +441,7 @@ interface TemplateRowProps {
   gmCampaigns: Campaign[];
   onToggle: () => void;
   onPlace: () => void;
-  /** Called with the Edit button, which takes focus back when the form's step closes. */
+  /** Called with the Edit button, which takes focus back when the form closes. */
   onEdit: (opener: HTMLElement) => void;
   onDelete: () => void;
   onToggleCopyMenu: () => void;
@@ -511,6 +523,7 @@ function TemplateRow({
               {isPlacing ? 'Placing...' : 'Place on Map'}
             </button>
             <button
+              data-form-opener={template.id}
               onClick={(e) => onEdit(e.currentTarget)}
               className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-brand-ink hover:bg-moss-green/10 transition-colors"
               title="Edit template"

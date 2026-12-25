@@ -196,6 +196,16 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // Every way out of the form but a save asks first once something was typed.
   const { onUnsavedChange, leave, question } = useUnsavedForm('creature');
 
+  // Closed with its form up, whichever way, the panel opens again on its list.
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      setShowCreateForm(false);
+      setEditingCreature(null);
+    }
+  }
+
   // ── Favorites state ──
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const [favoriteCreatures, setFavoriteCreatures] = useState<CreatureTemplate[]>([]);
@@ -409,8 +419,9 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
   // ── Create or edit a creature (null opens an empty form) ──
   // A wide screen folds the row away to make room for the form under the
-  // list. On a small one the list is out of sight while the form is open,
-  // and the row stays open so its Edit button can take focus back.
+  // list, and has it open again as the form closes, so its Edit button can
+  // take focus back. On a small one the list is out of sight meanwhile, and
+  // the row stays open.
   const openForm = (creature: CreatureTemplate | null, opener: HTMLElement) => {
     const open = () => {
       setEditingCreature(creature);
@@ -425,8 +436,9 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const closeForm = useCallback(() => {
     setShowCreateForm(false);
     setEditingCreature(null);
+    if (editingCreature) setExpandedId(editingCreature.id);
     formClosed();
-  }, [formClosed]);
+  }, [formClosed, editingCreature]);
 
   // ── Handle edit completion ──
   const handleEdited = useCallback((updated: CreatureTemplate) => {
@@ -689,6 +701,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                     onDelete={() => setCreatureToDelete(creature)}
                     onToggleFavorite={() => handleToggleFavorite(creature.id)}
                     onEdit={(opener) => openForm(creature, opener)}
+                    openerName={`fav-${creature.id}`}
                   />
                 ))
               )}
@@ -776,6 +789,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 onDelete={() => setCreatureToDelete(creature)}
                 onToggleFavorite={() => handleToggleFavorite(creature.id)}
                 onEdit={(opener) => openForm(creature, opener)}
+                openerName={creature.id}
               />
             ))}
 
@@ -866,8 +880,10 @@ interface CreatureRowProps {
   onDuplicate: () => void;
   onDelete: () => void;
   onToggleFavorite: () => void;
-  /** Called with the Edit button, which takes focus back when the form's step closes. */
+  /** Called with the Edit button, which takes focus back when the form closes. */
   onEdit: (opener: HTMLElement) => void;
+  /** Names this row's Edit button among all listed; a favorite is listed twice. */
+  openerName: string;
 }
 
 function CreatureRow({
@@ -882,6 +898,7 @@ function CreatureRow({
   onDelete,
   onToggleFavorite,
   onEdit,
+  openerName,
 }: CreatureRowProps) {
   const statBlock = creature.statBlock as NpcStatBlock;
   const detailsId = useId();
@@ -979,6 +996,7 @@ function CreatureRow({
             </button>
             {creature.source !== 'srd' && (
               <button
+                data-form-opener={openerName}
                 onClick={(e) => onEdit(e.currentTarget)}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-brand-ink hover:bg-moss-green/10 transition-colors"
                 title="Edit creature"

@@ -6,11 +6,15 @@
  * the form takes the list's place instead: the panel hides the list while
  * `asStep`, shows <BackToList> above the form, and calls `opened` and
  * `closed` as the form opens and closes. Focus then moves to the form's
- * heading as it opens, and back to the control that opened it as it closes,
- * whichever way it closes; when that control has gone, as an Edit button does
- * when its row folds or the panel is closed and opened again, to the list's
- * own create button (`createButtonRef`). On a bigger screen the form opens
- * under the list and no focus moves.
+ * heading as it opens. On a bigger screen the form opens under the list, and
+ * focus moves to the heading only when the control that opened it goes, as an
+ * Edit button does when its row folds.
+ *
+ * On every screen focus goes back to the control that opened the form as it
+ * closes, whichever way it closes. An Edit button that went with its row is
+ * found again by its `data-form-opener`, once the panel has opened the row
+ * again; where its row is no longer listed, the list's own create button
+ * (`createButtonRef`) takes focus.
  *
  * Narrow is the campaign page's width (COMPACT_LAYOUT_QUERY), and a phone on
  * its side always counts. Any other window is asked for its room: the list
@@ -48,6 +52,14 @@ function partsBeside(list: HTMLElement | null): number | null {
   return panel.clientHeight - list.offsetHeight;
 }
 
+/** The control that opened the form, or the one drawn in its place since; null where neither is on the page. */
+function openerNow(opener: HTMLElement | null, list: HTMLElement | null): HTMLElement | null {
+  if (opener?.isConnected) return opener;
+  const name = opener?.dataset.formOpener;
+  if (!name || !list) return null;
+  return Array.from(list.querySelectorAll<HTMLElement>('[data-form-opener]')).find((el) => el.dataset.formOpener === name) ?? null;
+}
+
 function onWindowResize(changed: () => void): () => void {
   window.addEventListener('resize', changed);
   return () => window.removeEventListener('resize', changed);
@@ -64,7 +76,7 @@ export interface LibraryFormStep {
   headingRef: RefObject<HTMLHeadingElement | null>;
   /** For the list's create button, which takes focus when the control that opened the form has gone. */
   createButtonRef: RefObject<HTMLButtonElement | null>;
-  /** Call as the form opens, with the control that opened it. Answers whether the form is a step of its own. */
+  /** Call as the form opens, also in place of another, with the control that opened it. Answers whether the form is a step of its own. */
   opened: (opener: HTMLElement) => boolean;
   /** Call as the form closes: by Back, Cancel or a save. */
   closed: () => void;
@@ -89,35 +101,42 @@ export function useLibraryFormStep(formOpen: boolean, reserve = 0): LibraryFormS
   const createButtonRef = useRef<HTMLButtonElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   // Where focus goes once the form has opened or closed, asked for by
-  // `opened` and `closed` on such a screen; a screen crossing the size
-  // while the form is open moves nothing.
-  const focusNext = useRef<'heading' | 'opener' | null>(null);
+  // `opened` and `closed`; a screen crossing the size while the form is open
+  // moves nothing.
+  const focusNext = useRef<'heading' | 'heading unless the opener stays' | 'opener' | null>(null);
+  // Counts the openings, as one in place of another leaves `formOpen` as it was.
+  const [openings, setOpenings] = useState(0);
 
   useEffect(() => {
     const target = focusNext.current;
     focusNext.current = null;
-    if (target === 'heading') headingRef.current?.focus();
+    if (target === 'heading' || (target !== null && target !== 'opener' && !opener.current?.isConnected)) headingRef.current?.focus();
     if (target === 'opener') {
-      (opener.current?.isConnected ? opener.current : createButtonRef.current)?.focus();
+      // A save can close the form after focus has gone on to the search box.
+      const panel = listRef.current?.closest('[role="dialog"]');
+      if (!panel?.contains(document.activeElement)) (openerNow(opener.current, listRef.current) ?? createButtonRef.current)?.focus();
       opener.current = null;
     }
-  }, [formOpen]);
+  }, [formOpen, openings]);
 
   const opened = (control: HTMLElement) => {
     opener.current = control;
-    // Opened again in place of another, the form is where that one was.
-    if (formOpen) return asStep;
-    const beside = partsBeside(listRef.current);
-    const measured = beside === null ? null : beside + reserve;
-    setParts(measured);
-    const step = isStep(measured);
-    if (step) focusNext.current = 'heading';
+    setOpenings((count) => count + 1);
+    // Opened in place of another, the form is where that one was.
+    let step = asStep;
+    if (!formOpen) {
+      const beside = partsBeside(listRef.current);
+      const measured = beside === null ? null : beside + reserve;
+      setParts(measured);
+      step = isStep(measured);
+    }
+    focusNext.current = step ? 'heading' : 'heading unless the opener stays';
     return step;
   };
 
   const closed = useCallback(() => {
-    if (asStep) focusNext.current = 'opener';
-  }, [asStep]);
+    focusNext.current = 'opener';
+  }, []);
 
   const listStyle = formOpen && !asStep ? { minHeight: listRoom(windowHeight) } : undefined;
 

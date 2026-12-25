@@ -10,7 +10,8 @@
  * heading as it opens, and back to the control that opened it as it closes,
  * by Back, Cancel or a save, or to the list's own create button when that
  * control has gone. From 1,024 px up the form opens under the list as before,
- * with its own X, its border and its height cap, and no focus moves; in a
+ * with its own X, its border and its height cap, and focus goes back the same
+ * way as it closes; in a
  * window too low for the list and the form together it is a step there too.
  */
 
@@ -206,7 +207,7 @@ describe('the Creature Library on a narrow screen', () => {
 });
 
 describe('the Creature Library when the control that opened the form has gone', () => {
-  it('gives focus to Create Custom after an Edit opened wide is left on a narrow screen', async () => {
+  it('gives focus back to an Edit opened wide and left on a narrow screen', async () => {
     const turn = liveScreen('wide');
     await openCreatureLibrary();
     await userEvent.click(screen.getByText('Boss Bat'));
@@ -215,22 +216,49 @@ describe('the Creature Library when the control that opened the form has gone', 
     turn('narrow');
     await userEvent.click(screen.getByRole('button', { name: 'Back to the list' }));
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Create Custom' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByTitle('Edit creature')).toHaveFocus());
   });
 
-  it('gives focus to Create Custom after the panel was closed and opened again on the step', async () => {
-    liveScreen('narrow');
-    const { rerender } = render(<CreatureLibrary isOpen onClose={() => {}} />);
-    await waitForDialogFocus();
-    await screen.findByText('Boss Bat');
-    await userEvent.click(screen.getByRole('button', { name: 'Create Custom' }));
-    rerender(<CreatureLibrary isOpen={false} onClose={() => {}} />);
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    rerender(<CreatureLibrary isOpen onClose={() => {}} />);
-    await waitForDialogFocus(await screen.findByRole('dialog'));
-    await userEvent.click(screen.getByRole('button', { name: 'Back to the list' }));
+  it('gives focus to Create Custom when the row edited is no longer listed', async () => {
+    screenIs('wide');
+    await openCreatureLibrary();
+    await userEvent.click(screen.getByText('Boss Bat'));
+    await userEvent.click(screen.getByTitle('Edit creature'));
+    api.listCreatures.mockResolvedValue({ creatures: [], total: 0 });
+    await userEvent.type(screen.getByPlaceholderText('Search creatures...'), 'eel');
+    await waitFor(() => expect(screen.queryByText('Boss Bat')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Create Custom' })).toHaveFocus());
+  });
+});
+
+// The form was still up when the panel was opened again, empty or holding the
+// creature last edited, and on a phone it was in place of the list.
+describe.each([
+  { name: 'the Creature Library', Library: CreatureLibrary, row: 'Boss Bat', create: 'Create Custom', edit: 'Edit creature', headings: /^(Create Custom|Edit) Creature$/ },
+  { name: 'Token Templates', Library: TokenTemplateLibrary, row: 'Treasure Chest', create: 'New Template', edit: 'Edit template', headings: /^(New Token|Edit) Template$/ },
+])('$name closed with its form up', ({ Library, row, create, edit, headings }) => {
+  it.each(['narrow', 'wide'] as const)('opens again on its list on a %s screen', async (kind) => {
+    screenIs(kind);
+    const panel = (open: boolean) => <Library isOpen={open} onClose={() => {}} />;
+    const { rerender } = render(panel(true));
+    const reopen = async () => {
+      expect(screen.getByRole('heading', { name: headings })).toBeInTheDocument();
+      rerender(panel(false));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      rerender(panel(true));
+      expect((await screen.findAllByText(row))[0]).toBeVisible();
+      await waitForDialogFocus(screen.getByRole('dialog'));
+      expect(screen.queryByRole('heading', { name: headings })).toBeNull();
+    };
+    await waitForDialogFocus();
+    await screen.findByText(row);
+    await userEvent.click(screen.getByRole('button', { name: create }));
+    await reopen();
+    if (!screen.queryByTitle(edit)) await userEvent.click(screen.getByText(row));
+    await userEvent.click(screen.getByTitle(edit));
+    await reopen();
   });
 });
 
@@ -297,17 +325,47 @@ describe('the Creature Library on a wide screen', () => {
     expect(screen.queryByRole('heading', { name: 'Create Custom Creature' })).toBeNull();
   });
 
-  it('moves no focus as the form closes, on Cancel or a save', async () => {
+  // Focus was on nothing, so Tab started again at the panel's Close.
+  it('gives focus back to what opened the form as it closes, by Cancel, its X or a save', async () => {
     await openCreatureLibrary();
-    await userEvent.click(screen.getByRole('button', { name: 'Create Custom' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('button', { name: 'Create Custom' })).not.toHaveFocus();
+    for (const way of ['Cancel', 'Close form']) {
+      await userEvent.click(screen.getByRole('button', { name: 'Create Custom' }));
+      await userEvent.click(screen.getByRole('button', { name: way }));
+      expect(screen.getByRole('button', { name: 'Create Custom' })).toHaveFocus();
+    }
 
     await userEvent.click(screen.getByText('Boss Bat'));
+    for (const way of ['Cancel', 'Close form', 'Save Changes']) {
+      await userEvent.click(screen.getByTitle('Edit creature'));
+      await userEvent.click(screen.getByRole('button', { name: way }));
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit Creature' })).toBeNull());
+      // The row the form folded away is open again.
+      expect(screen.getByTitle('Edit creature')).toHaveFocus();
+    }
+  });
+
+  it('gives focus back to the row it was opened from, where a favorite is listed twice', async () => {
+    api.listCreatureFavorites.mockResolvedValue({ favoriteIds: ['c1'], creatures: [bat] });
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    await waitForDialogFocus();
+    const rows = () => screen.queryAllByText('Boss Bat');
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    await userEvent.click(rows()[1]);
+    await userEvent.click(screen.getAllByTitle('Edit creature')[1]);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getAllByTitle('Edit creature')[1]).toHaveFocus();
+  });
+
+  // Edit goes as its row folds, and focus with it.
+  it('moves focus to the form as Edit opens it, also in place of another', async () => {
+    await openCreatureLibrary();
+    await userEvent.click(screen.getByText('Boss Bat'));
     await userEvent.click(screen.getByTitle('Edit creature'));
-    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit Creature' })).toBeNull());
-    expect(screen.getByRole('button', { name: 'Create Custom' })).not.toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Edit Creature' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Create Custom' }));
+    await userEvent.click(screen.getByText('Boss Bat'));
+    await userEvent.click(screen.getByTitle('Edit creature'));
+    expect(screen.getByRole('heading', { name: 'Edit Creature' })).toHaveFocus();
   });
 
   it('folds the row away as it opens a creature to edit, as before', async () => {
@@ -467,7 +525,7 @@ describe('Token Templates on a narrow screen', () => {
 });
 
 describe('Token Templates when the control that opened the form has gone', () => {
-  it('gives focus to New Template after an Edit opened wide is left on a narrow screen', async () => {
+  it('gives focus back to an Edit opened wide and left on a narrow screen', async () => {
     const turn = liveScreen('wide');
     await openTemplates();
     await userEvent.click(screen.getByText('Treasure Chest'));
@@ -475,7 +533,7 @@ describe('Token Templates when the control that opened the form has gone', () =>
     turn('narrow');
     await userEvent.click(screen.getByRole('button', { name: 'Back to the list' }));
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'New Template' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByTitle('Edit template')).toHaveFocus());
   });
 });
 
@@ -501,17 +559,22 @@ describe('Token Templates on a wide screen', () => {
     expect(screen.queryByRole('heading', { name: 'New Token Template' })).toBeNull();
   });
 
-  it('moves no focus as the form closes, on Cancel or a save', async () => {
+  it('gives focus back to what opened the form as it closes, by Cancel, its X or a save', async () => {
     await openTemplates();
-    await userEvent.click(screen.getByRole('button', { name: 'New Template' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('button', { name: 'New Template' })).not.toHaveFocus();
+    for (const way of ['Cancel', 'Close form']) {
+      await userEvent.click(screen.getByRole('button', { name: 'New Template' }));
+      await userEvent.click(screen.getByRole('button', { name: way }));
+      expect(screen.getByRole('button', { name: 'New Template' })).toHaveFocus();
+    }
 
     await userEvent.click(screen.getByText('Treasure Chest'));
-    await userEvent.click(screen.getByTitle('Edit template'));
-    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit Template' })).toBeNull());
-    expect(screen.getByRole('button', { name: 'New Template' })).not.toHaveFocus();
+    for (const way of ['Cancel', 'Close form', 'Save Changes']) {
+      await userEvent.click(screen.getByTitle('Edit template'));
+      expect(screen.getByRole('heading', { name: 'Edit Template' })).toHaveFocus();
+      await userEvent.click(screen.getByRole('button', { name: way }));
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit Template' })).toBeNull());
+      expect(screen.getByTitle('Edit template')).toHaveFocus();
+    }
   });
 
   it('opens the form under the list, as before', async () => {
