@@ -372,6 +372,20 @@ tags:
       again when it is made. A GM who handed the role over meanwhile, or a
       member who has left, is answered 403 as they would be any day, and
       nothing is changed.
+
+      The live table is told of changes in the order they are stored. A
+      request that changes the map itself, its walls, lights or fog is
+      answered once it has been told, once a first try to tell it has failed,
+      or a second after the change is stored, whichever comes first; one that
+      adds, changes or deletes a token is answered at once, and told up to
+      100 ms later. So the
+      answer can come before the event. What the server cannot tell in two
+      tries reaches the table later as the map then stands:
+      `walls:replaced` or `lights:replaced` with the whole list,
+      `drawings:state`, the whole fog, `map.changed` or
+      `map:settings:updated` (`token:appeared` or `token:disappeared` to the
+      GM for a map the table is not on), `map.deleted`. A client that keeps a
+      copy of a map takes these at any time.
   - name: Creatures
     description: Creature template library — SRD and custom creatures, favorites, seeding
   - name: Token Templates

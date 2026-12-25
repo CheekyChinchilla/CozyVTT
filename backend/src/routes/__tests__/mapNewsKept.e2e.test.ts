@@ -24,7 +24,8 @@ import { backgroundWork } from '../../utils/backgroundWork';
 import { MAP_TURN_LIMITS, withMapsLocked } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
-import { mapsWithUntoldNews } from '../../websocket/shared';
+import { keepNews, mapsWithUntoldNews } from '../../websocket/shared';
+import { applyRoleToLiveSockets } from '../../websocket/utils';
 
 jest.setTimeout(20000);
 
@@ -236,14 +237,176 @@ describe('news that is kept', () => {
     expect(second).toBeGreaterThanOrEqual(1980);
   });
 
-  it('goes with its map', async () => {
+  it("ends with its map: the GM's pages are told that it is gone, and players nothing", async () => {
     await tableIsOn(null);
-    whenPagesAreRead(() => Promise.reject(new Error('the database is down')));
+    const [toGm, toPlayer] = [eventsOf(otherGm), eventsOf(player)];
+    const failing = failReadsOfTellings();
     ok(await agent.put(address()).send({ width: 20 }));
     await until('the news kept', () => mapsWithUntoldNews().includes(mapId));
     ok(await agent.delete(address()));
-    expect(mapsWithUntoldNews()).not.toContain(mapId);
+    await lineIsFree();
+    expect([...toGm, ...toPlayer]).toEqual([]);
+    failing.mend();
+    await until('that it is gone', () => names(toGm).includes('map.deleted'));
     await backgroundWork.finished();
+    expect(names(toGm)).toEqual(['map.deleted']);
+    expect(toPlayer).toEqual([]);
+    expect(mapsWithUntoldNews()).not.toContain(mapId);
+  });
+
+  it('of a map told just before it was deleted comes before that it is gone', async () => {
+    await tableIsOn(null);
+    const toGm = eventsOf(otherGm);
+    let letGo!: () => void;
+    const free = new Promise<void>((resolve) => { letGo = resolve; });
+    const reads = whenPagesAreRead(async (read) => { const row = await read(); await free; return row; }, 1);
+    const edited = agent.put(address()).send({ name: 'Renamed' }).then(ok);
+    await until('its read', () => reads.calls === 1);
+    const deleted = agent.delete(address()).then(ok);
+    await until('the delete', () => names(toGm).includes('map.deleted')).catch(() => undefined);
+    letGo();
+    await Promise.all([edited, deleted]);
+    await until('that it is gone', () => names(toGm).includes('map.deleted'));
+    await backgroundWork.finished();
+    expect(names(toGm).at(-1)).toBe('map.deleted');
+  });
+
+  it('that came while the pages were told is not dropped with what they were told', async () => {
+    const toPlayer = eventsOf(player);
+    whenPagesAreRead((read) => {
+      // As a save given up on is, once it is found to have been stored.
+      keepNews(server.io, campaignId, mapId, { drawings: true });
+      return read();
+    }, 1);
+    ok(await agent.put(address()).send({ name: 'Renamed' }));
+    await until('the map', () => names(toPlayer).includes('map.changed'));
+    await until('the drawings', () => names(toPlayer).includes('drawings:state'));
+  });
+
+  it('is tried soon however many changes of the map were missed', async () => {
+    const failing = failReadsOfTellings();
+    for (let added = 0; added < 5; added += 1) {
+      await sendAndSave('wall:add', { segment: { ...WALL, id: randomUUID(), y1: 100 + added } });
+      await lineIsFree();
+    }
+    failing.mend();
+    const [mended, toPlayer] = [Date.now(), eventsOf(player)];
+    await until('the walls', () => names(toPlayer).includes('walls:replaced'));
+    expect(Date.now() - mended).toBeLessThan(2500);
+  });
+
+  describe('of two changes', () => {
+    /** Miss the first change, have the player read the map as it then is, and miss the second. */
+    async function missedAround(first: () => Promise<void>, ask: [event: string, answer: string], second: () => Promise<void>) {
+      const failing = failReadsOfTellings();
+      await first();
+      await lineIsFree();
+      const read = new Promise((resolve) => { player.once(ask[1], resolve); });
+      player.emit(ask[0], { mapId });
+      await read;
+      await second();
+      await lineIsFree();
+      const [toGm, toPlayer] = [eventsOf(otherGm), eventsOf(player)];
+      failing.mend();
+      await until('the news', () => !mapsWithUntoldNews().includes(mapId));
+      await backgroundWork.finished();
+      return { toGm, toPlayer };
+    }
+
+    it('reaches a page that read the map between them: a wall that came and went', async () => {
+      const { toPlayer } = await missedAround(
+        () => sendAndSave('wall:add', { segment: NEW_WALL }), ['walls:request', 'walls:replaced'], () => sendAndSave('wall:remove', { segmentId: NEW_WALL.id })
+      );
+      expect((last(toPlayer, 'walls:replaced')?.segments as Array<{ id: string }>).map(({ id }) => id)).toEqual([WALL.id, DOOR.id]);
+    });
+
+    it('reaches a page that read the map between them: a light that came and went', async () => {
+      const { toPlayer } = await missedAround(
+        () => sendAndSave('light:add', { light: NEW_LIGHT }), ['lights:request', 'lights:replaced'], () => sendAndSave('light:remove', { lightId: NEW_LIGHT.id })
+      );
+      expect((last(toPlayer, 'lights:replaced')?.lights as Array<{ id: string }>).map(({ id }) => id)).toEqual([LIGHT.id]);
+    });
+
+    it('says nothing to players of a door locked and unlocked', async () => {
+      const { toGm, toPlayer } = await missedAround(
+        () => sendAndSave('wall:update', { segment: { ...DOOR, type: 'door-locked' } }), ['walls:request', 'walls:replaced'], () => sendAndSave('wall:update', { segment: { ...DOOR, type: 'door-closed' } })
+      );
+      expect(names(toGm)).toContain('walls:replaced');
+      expect(toPlayer).toEqual([]);
+    });
+  });
+
+  describe('goes to each as they may see it when it is sent', () => {
+    const LOCKED = { ...DOOR, type: 'door-locked' };
+    /** Miss a change, make `meanwhile` true, and hear what the pages are sent once they can be. */
+    async function toldAfter(change: () => Promise<unknown>, meanwhile: () => Promise<unknown>, also: Socket[] = []) {
+      const failing = failReadsOfTellings();
+      await change();
+      await until('the news kept', () => mapsWithUntoldNews().includes(mapId));
+      await meanwhile();
+      const heard = [otherGm, player, ...also].map(eventsOf);
+      failing.mend();
+      await until('the news', () => !mapsWithUntoldNews().includes(mapId));
+      await backgroundWork.finished();
+      const pong = new Promise((resolve) => { player.once('pong', resolve); });
+      player.emit('ping');
+      await pong;
+      return heard;
+    }
+
+    it('without a token hidden since', async () => {
+      const [toGm, toPlayer] = await toldAfter(
+        () => sendAndSave('token.move.end', { tokenId: TOKEN.id, x: 7, y: 2 }),
+        () => prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([{ ...TOKEN, visible: false }]) } })
+      );
+      expect(last(toGm, 'map.changed')?.mapData).toMatchObject({ tokens: [{ id: TOKEN.id }] });
+      expect(last(toPlayer, 'map.changed')?.mapData).toMatchObject({ tokens: [] });
+      expect(JSON.stringify(toPlayer)).not.toContain(TOKEN.id);
+    });
+
+    it('to nobody but the GM once the table has gone to another map', async () => {
+      const elsewhere = await prisma.map.create({ data: { campaignId, name: 'Elsewhere', imageUrl: '', baseLayerUrl: '', width: 5, height: 5, gridSize: 50, tokens: [], annotations: [] } });
+      const [toGm, toPlayer] = await toldAfter(() => agent.put(address()).send({ width: 20 }).then(ok), () => tableIsOn(elsewhere.id));
+      expect(names(toGm)).toEqual(expect.arrayContaining(['fog:updated', 'walls:replaced', 'map:settings:updated']));
+      expect(names(toGm)).not.toContain('map.changed');
+      expect(toPlayer).toEqual([]);
+    });
+
+    it('as a player, to a GM who handed the seat over', async () => {
+      const seat = { userId_campaignId: { userId: gmId, campaignId } };
+      const become = async (role: 'GM' | 'PLAYER') => {
+        await prisma.campaignMembership.update({ where: seat, data: { role } });
+        await applyRoleToLiveSockets(gmId, campaignId, role);
+      };
+      try {
+        const [toGm] = await toldAfter(() => sendAndSave('walls:replace', { segments: [WALL, LOCKED, NEW_WALL] }), () => become('PLAYER'));
+        expect(names(toGm)).toContain('walls:replaced');
+        expect(JSON.stringify(toGm)).not.toContain('door-locked');
+        await tableIsOn(null);
+        await become('GM');
+        const [prepared] = await toldAfter(() => agent.put(address()).send({ name: 'Renamed' }).then(ok), () => become('PLAYER'));
+        expect(prepared).toEqual([]);
+      } finally {
+        await become('GM');
+      }
+    });
+
+    it('and not to a member who has been removed', async () => {
+      const user = await createTestUser({ email: `kept-removed-${Date.now()}@test.cozyvtt.local`, displayName: 'Removed' });
+      await prisma.campaignMembership.create({ data: { userId: user.id, campaignId, role: 'PLAYER', characterIds: [] } });
+      const removed = await server.connectAndAuth(await server.loginAs(user.id), campaignId);
+      try {
+        const [, toPlayer, toRemoved] = await toldAfter(
+          () => sendAndSave('wall:add', { segment: NEW_WALL }),
+          () => agent.delete(`/api/campaigns/${campaignId}/members/${user.id}`).then(ok), [removed]
+        );
+        expect(names(toPlayer)).toContain('walls:replaced');
+        expect(toRemoved).toEqual([]);
+      } finally {
+        removed.disconnect();
+        await cleanupUsers([user.id]);
+      }
+    });
   });
 
   it('is told without a part that cannot be worked out', async () => {

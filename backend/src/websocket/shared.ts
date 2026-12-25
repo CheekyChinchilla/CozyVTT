@@ -10,7 +10,7 @@ import type { FogState, FogOperation } from '../types/walls';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
-import { filterMapData, lightsReplacedSentTo, planesOn, PLANES_SELECT, wallsReplacedSentTo } from '../utils/spirit-layer';
+import { filterMapData, lightListChangeReachesPlayers, lightsReplacedSentTo, lightsSentTo, planesOn, PLANES_SELECT, wallListChangeReachesPlayers, wallsReplacedSentTo, wallsSentTo } from '../utils/spirit-layer';
 import { readFog, readTokens } from '../utils/prisma-json';
 import { drawingSentTo } from '../utils/drawingRules';
 import { drawingsFor, type DrawingsStateBroadcast } from '../services/mapDrawings';
@@ -567,6 +567,9 @@ export interface HandlerContext {
   socket: import('./auth').AuthenticatedSocket;
 }
 
+/** A whole list to be sent, which was `before` when the pages were last told. `apart` where it was missed twice and players had another before each: one who read the map between them holds a list that `before` says nothing of. */
+interface ReplacedList { before: unknown; apart?: true }
+
 /** What a map's pages are told of a change to it, by tellMap. Each part is sent as the map stands. */
 export interface MapNews {
   /**
@@ -577,9 +580,9 @@ export interface MapNews {
    */
   fog?: 'covered' | 'shown';
   /** Its whole list of walls, which was `before` when the pages were last told: who holds the same list still is told nothing. */
-  walls?: { before: unknown };
+  walls?: ReplacedList;
   /** Its whole list of lights, as `walls`. */
-  lights?: { before: unknown };
+  lights?: ReplacedList;
   /** Its drawings. */
   drawings?: true;
   /** What it is drawn from, to the GM where the table is not on it; `flags` tells everyone its four flags too. */
@@ -592,6 +595,18 @@ export interface MapNews {
   tokens?: readonly string[];
   /** What each page holds of explored areas: it forgets all of it, and is sent what is stored for the player it shows. */
   explored?: true;
+  /** It has been deleted: the GM's pages are told so, and nothing else of it is told to anyone. */
+  deleted?: true;
+}
+
+/**
+ * A list missed twice, as one. It is sent to players where it differs from
+ * any list they may have been sent since, and only there: they would learn
+ * that something they are not told of had changed (a closed door locked).
+ */
+function bothLists(older: ReplacedList | undefined, news: ReplacedList | undefined, reachesPlayers: (before: unknown, after: unknown) => boolean): ReplacedList | undefined {
+  if (!older || !news) return older ?? news;
+  return older.apart || news.apart || reachesPlayers(older.before, news.before) ? { ...older, apart: true } : older;
 }
 
 /** Two pieces of news of one map, as one: whoever was to be told of either is. */
@@ -601,8 +616,9 @@ function bothNews(older: MapNews | undefined, news: MapNews): MapNews {
     drawings: news.drawings ?? older.drawings,
     explored: news.explored ?? older.explored,
     fog: older.fog === 'covered' ? 'covered' : news.fog ?? older.fog,
-    walls: older.walls ?? news.walls,
-    lights: older.lights ?? news.lights,
+    walls: bothLists(older.walls, news.walls, wallListChangeReachesPlayers),
+    lights: bothLists(older.lights, news.lights, lightListChangeReachesPlayers),
+    deleted: news.deleted ?? older.deleted,
     settings: older.settings === 'flags' ? 'flags' : news.settings ?? older.settings,
     map: older.map === 'everyone' ? 'everyone' : news.map ?? older.map,
     tokensMoved: [...new Set([...(older.tokensMoved ?? []), ...(news.tokensMoved ?? [])])],
@@ -613,6 +629,7 @@ function bothNews(older: MapNews | undefined, news: MapNews): MapNews {
 /** What a map's pages have not been told, and when they are told next. */
 interface UntoldNews {
   news: MapNews;
+  /** How often it was tried on its own. */
   tries: number;
   due: number;
   waiting: WaitingWork;
@@ -637,13 +654,19 @@ export function mapsWithUntoldNews(): string[] {
   return [...untold.keys()];
 }
 
-/** Keep news the pages of a map could not be told (MapTelling's `missed`). */
-export function keepNews(io: Server, campaignId: string, mapId: string, news: MapNews): void {
+/**
+ * Keep news the pages of a map could not be told (MapTelling's `missed`). It
+ * is tried a second later, or when what is kept already is, however many
+ * changes are missed meanwhile. `ownTry` where it is that try which failed:
+ * the next one comes later.
+ */
+export function keepNews(io: Server, campaignId: string, mapId: string, news: MapNews, ownTry = false): void {
   const held = untold.get(mapId);
   held?.waiting.cancel();
-  const tries = (held?.tries ?? 0) + 1;
-  const wait = Math.min(TELL_LATER_MS * 2 ** Math.min(tries - 1, 10), TELL_LATER_AT_MOST_MS);
-  waitToTell(io, campaignId, mapId, { news: bothNews(held?.news, news), tries, due: Date.now() + wait });
+  const tries = (held?.tries ?? 0) + (ownTry ? 1 : 0);
+  const next = Date.now() + Math.min(TELL_LATER_MS * 2 ** Math.min(tries, 10), TELL_LATER_AT_MOST_MS);
+  const due = !ownTry && held && held.due > Date.now() ? held.due : next;
+  waitToTell(io, campaignId, mapId, { news: bothNews(held?.news, news), tries, due });
 }
 
 /**
@@ -656,14 +679,16 @@ function waitToTell(io: Server, campaignId: string, mapId: string, held: Omit<Un
     if (untold.get(mapId)?.waiting !== waiting) return;
     if (connected?.length === 0) untold.delete(mapId);
     else if (Date.now() < held.due) waitToTell(io, campaignId, mapId, held);
-    else await tellNews(io, campaignId, mapId, {});
+    else await tellInMapTurn(mapId, { tell: (turn) => tellMap(io, campaignId, mapId, turn, {}), missed: () => keepNews(io, campaignId, mapId, {}, true) });
   });
   untold.set(mapId, { ...held, waiting });
 }
 
-/** Drop what the pages of a map have missed: they have been told, or the map is gone. */
-export function forgetNews(mapId: string): void {
-  untold.get(mapId)?.waiting.cancel();
+/** Drop what the pages of a map have missed, now that they were told `told`. What was kept since that was read is of a later change, and stays. */
+function forgetNews(mapId: string, told: MapNews | undefined): void {
+  const held = untold.get(mapId);
+  if (!held || held.news !== told) return;
+  held.waiting.cancel();
   untold.delete(mapId);
 }
 
@@ -716,9 +741,13 @@ export function tellingOr(io: Server, campaignId: string, mapId: string, orElse:
  * connection is held while each player's sight is worked out.
  */
 export async function tellMap(io: Server, campaignId: string, mapId: string, turn: MapTurn, asked: MapNews, own?: (members: readonly CampaignSocket[]) => void): Promise<void> {
-  const news = bothNews(untold.get(mapId)?.news, asked);
+  const missed = untold.get(mapId)?.news;
+  const news = bothNews(missed, asked);
   const holds = news.explored ? [tableOf(campaignId), exploredOf(mapId)] : [tableOf(campaignId)];
-  await sendAsRead(holds, () => readForPages(io, campaignId, mapId, news), (read) => sendToPages(campaignId, mapId, turn, news, read, own));
+  await sendAsRead(holds, () => readForPages(io, campaignId, mapId, news), (read) => {
+    turn.send(() => sendToPages(campaignId, mapId, news, read, own));
+    forgetNews(mapId, missed);
+  });
 }
 
 /** What tellMap sends `news` from. */
@@ -738,101 +767,102 @@ async function readForPages(io: Server, campaignId: string, mapId: string, news:
   return { members, drawings, memories, row };
 }
 
-/** Send a map's pages `news` of it from what was read, in one step. */
+/** Send a map's pages `news` of it from what was read. Waits for nothing. */
 function sendToPages(
-  campaignId: string, mapId: string, turn: MapTurn, news: MapNews,
+  campaignId: string, mapId: string, news: MapNews,
   { members, drawings, memories, row }: Awaited<ReturnType<typeof readForPages>>,
   own?: (members: readonly CampaignSocket[]) => void
 ): void {
+  const here = stillInCampaign(members, campaignId);
+  const currentMapId = row?.campaign.currentMapId ?? null;
+  // Named as the event it sends, which the list of events is read from. One
+  // that a stored value keeps from being worked out is left out: another try
+  // would do no better, and the pages are still told the rest.
+  const attempt = (what: string, send: () => void) => {
+    try {
+      send();
+    } catch (error) {
+      logger.error('Part of what the pages are told of a map could not be worked out; the rest is sent', { err: error, event: what, mapId });
+    }
+  };
+  const tellMapReadersAs = (what: string, sendFor: SendForReader) => attempt(what, () => sendToReadersAmong(here, mapId, currentMapId, sendFor));
   if (!row) {
-    forgetNews(mapId);
+    if (news.deleted) tellMapReadersAs('map.deleted', (role) => (role === 'GM' ? { event: 'map.deleted', data: { mapId } } : null));
     return;
   }
   const { campaign, ...map } = row;
-  const { currentMapId } = campaign;
   const onTable = currentMapId === mapId;
-  turn.send(() => {
-    const here = stillInCampaign(members, campaignId);
-    // Named as the event it sends, which the list of events is read from. One
-    // that a stored value keeps from being worked out is left out: another try
-    // would do no better, and the pages are still told the rest.
-    const attempt = (what: string, send: () => void) => {
-      try {
-        send();
-      } catch (error) {
-        logger.error('Part of what the pages are told of a map could not be worked out; the rest is sent', { err: error, event: what, mapId });
-      }
-    };
-    const tellMapReadersAs = (what: string, sendFor: SendForReader) => attempt(what, () => sendToReadersAmong(here, mapId, currentMapId, sendFor));
 
-    // One stored before the size limits can be too large for fog.
-    const tellFog = () => {
-      if (!map.fogEnabled || !fogFits(map)) return;
-      const fog = loadFogState(map, map.fogData);
-      const cells = fogForPlayers(mapId, fog);
-      tellMapReadersAs('fog:updated', (role) => (role === 'GM' ? { event: 'fog:updated', data: { mapId, fogState: fog } } : null));
-      tellMapReadersAs('fog:cells', (role) => (role === 'GM' ? null : { event: 'fog:cells', data: cells }));
-    };
+  // One stored before the size limits can be too large for fog.
+  const tellFog = () => {
+    if (!map.fogEnabled || !fogFits(map)) return;
+    const fog = loadFogState(map, map.fogData);
+    const cells = fogForPlayers(mapId, fog);
+    tellMapReadersAs('fog:updated', (role) => (role === 'GM' ? { event: 'fog:updated', data: { mapId, fogState: fog } } : null));
+    tellMapReadersAs('fog:cells', (role) => (role === 'GM' ? null : { event: 'fog:cells', data: cells }));
+  };
 
-    if (news.fog === 'covered') tellFog();
-    // Open pages hold the walls and lights they loaded, and would go on drawing
-    // them where they were, and send them back with their next bulk edit. They
-    // are told as a bulk replace is, with no operation id, so the page that made
-    // the change takes them too.
-    const { walls, lights } = news;
-    if (walls) tellMapReadersAs('walls:replaced', (role) => wallsReplacedSentTo(role, mapId, walls.before, map.wallSegments));
-    if (lights) tellMapReadersAs('lights:replaced', (role) => lightsReplacedSentTo(role, mapId, lights.before, map.lights));
-    if (news.drawings) {
-      tellMapReadersAs('drawings:state', (role) => ({
-        event: 'drawings:state', data: { mapId, drawings: drawings.filter((d) => drawingSentTo(role, d)) } satisfies DrawingsStateBroadcast,
-      }));
+  if (news.fog === 'covered') tellFog();
+  // Open pages hold the walls and lights they loaded, and would go on drawing
+  // them where they were, and send them back with their next bulk edit. They
+  // are told as a bulk replace is, with no operation id, so the page that made
+  // the change takes them too.
+  const { walls, lights } = news;
+  if (walls) tellMapReadersAs('walls:replaced', (role) => (
+    walls.apart ? { event: 'walls:replaced', data: { mapId, segments: wallsSentTo(role, map.wallSegments) } } : wallsReplacedSentTo(role, mapId, walls.before, map.wallSegments)
+  ));
+  if (lights) tellMapReadersAs('lights:replaced', (role) => (
+    lights.apart ? { event: 'lights:replaced', data: { mapId, lights: lightsSentTo(role, map.lights) } } : lightsReplacedSentTo(role, mapId, lights.before, map.lights)
+  ));
+  if (news.drawings) {
+    tellMapReadersAs('drawings:state', (role) => ({
+      event: 'drawings:state', data: { mapId, drawings: drawings.filter((d) => drawingSentTo(role, d)) } satisfies DrawingsStateBroadcast,
+    }));
+  }
+  // The table has what the map is drawn from in map.changed, which is never
+  // sent for another map: that one's columns are the GM's alone, as it is.
+  if (news.settings) {
+    // With when it was changed: a page's own older answer is known by it, and
+    // a change of the fog or explored areas flag alone sends no map that would say so.
+    const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled, updatedAt } = map;
+    const flags = { mapId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled, updatedAt };
+    tellMapReadersAs('map:settings:updated', (role) => {
+      if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: preparedMapSettings(mapId, map) };
+      return news.settings === 'flags' ? { event: 'map:settings:updated', data: flags } : null;
+    });
+  }
+  if (news.fog === 'shown') tellFog();
+  own?.(here);
+  if (onTable && news.map) {
+    const seesSpirits = planesOn(map.tokens, campaign);
+    const sentTo = oncePerMember((role, userId) => {
+      const spiritVisible = role === 'GM' || seesSpirits(userId);
+      return { mapId, mapData: filterMapData(map, role || 'PLAYER', spiritVisible, userId), spiritVisible };
+    });
+    for (const s of here) {
+      if (news.map === 'players' && (s as unknown as AuthenticatedSocket).role === 'GM') continue;
+      attempt('map.changed', () => s.emit('map.changed', sentTo(s)));
     }
-    // The table has what the map is drawn from in map.changed, which is never
-    // sent for another map: that one's columns are the GM's alone, as it is.
-    if (news.settings) {
-      // With when it was changed: a page's own older answer is known by it, and
-      // a change of the fog or explored areas flag alone sends no map that would say so.
-      const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled, updatedAt } = map;
-      const flags = { mapId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled, updatedAt };
-      tellMapReadersAs('map:settings:updated', (role) => {
-        if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: preparedMapSettings(mapId, map) };
-        return news.settings === 'flags' ? { event: 'map:settings:updated', data: flags } : null;
-      });
-    }
-    if (news.fog === 'shown') tellFog();
-    own?.(here);
-    if (onTable && news.map) {
-      const seesSpirits = planesOn(map.tokens, campaign);
-      const sentTo = oncePerMember((role, userId) => {
-        const spiritVisible = role === 'GM' || seesSpirits(userId);
-        return { mapId, mapData: filterMapData(map, role || 'PLAYER', spiritVisible, userId), spiritVisible };
-      });
-      for (const s of here) {
-        if (news.map === 'players' && (s as unknown as AuthenticatedSocket).role === 'GM') continue;
-        attempt('map.changed', () => s.emit('map.changed', sentTo(s)));
+  } else if (!onTable) {
+    const tokens = new Map(readTokens(map.tokens).map((token) => [token.id, token]));
+    // A page that holds the token takes the one it is sent in its place.
+    const changed = news.tokens ?? [];
+    const moved = (news.tokensMoved ?? []).filter((id) => !changed.includes(id));
+    tellMapReadersAs('token.moved', () => moved.flatMap((id) => tokens.get(id) ?? []).map(({ id: tokenId, position: { x, y } }) => (
+      { event: 'token.moved', data: { tokenId, mapId, x, y, movedBy: null } }
+    )));
+    tellMapReadersAs('token:appeared', () => changed.flatMap((id) => tokens.get(id) ?? []).map((token) => ({ event: 'token:appeared', data: { token, mapId } })));
+    tellMapReadersAs('token:disappeared', () => changed.filter((id) => !tokens.has(id)).map((tokenId) => ({ event: 'token:disappeared', data: { tokenId, mapId } })));
+  }
+  if (news.explored) {
+    toldApart(exploredOf(mapId));
+    tellMapReadersAs('exploration:state', () => ({ event: 'exploration:state', data: { mapId, userId: null, cells: [] } }));
+    if (map.explorationEnabled && fogFits(map)) {
+      for (const { userId, explored } of memories) {
+        attempt('exploration:state', () => sendMemoryTo(here, mapId, currentMapId, userId, revealedCellIndices(loadFogState(map, explored))));
       }
-    } else if (!onTable) {
-      const tokens = new Map(readTokens(map.tokens).map((token) => [token.id, token]));
-      // A page that holds the token takes the one it is sent in its place.
-      const changed = news.tokens ?? [];
-      const moved = (news.tokensMoved ?? []).filter((id) => !changed.includes(id));
-      tellMapReadersAs('token.moved', () => moved.flatMap((id) => tokens.get(id) ?? []).map(({ id: tokenId, position: { x, y } }) => (
-        { event: 'token.moved', data: { tokenId, mapId, x, y, movedBy: null } }
-      )));
-      tellMapReadersAs('token:appeared', () => changed.flatMap((id) => tokens.get(id) ?? []).map((token) => ({ event: 'token:appeared', data: { token, mapId } })));
-      tellMapReadersAs('token:disappeared', () => changed.filter((id) => !tokens.has(id)).map((tokenId) => ({ event: 'token:disappeared', data: { tokenId, mapId } })));
     }
-    if (news.explored) {
-      toldApart(exploredOf(mapId));
-      tellMapReadersAs('exploration:state', () => ({ event: 'exploration:state', data: { mapId, userId: null, cells: [] } }));
-      if (map.explorationEnabled && fogFits(map)) {
-        for (const { userId, explored } of memories) {
-          attempt('exploration:state', () => sendMemoryTo(here, mapId, currentMapId, userId, revealedCellIndices(loadFogState(map, explored))));
-        }
-      }
-    }
-    forgetNews(mapId);
-  });
+  }
 }
 
 /**

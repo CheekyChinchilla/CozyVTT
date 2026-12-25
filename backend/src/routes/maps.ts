@@ -15,7 +15,7 @@ import {
   lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, MAP_SELECT_SENT_TO_EVERYONE, planesOn, PLANES_SELECT,
   wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo,
 } from '../utils/spirit-layer';
-import { bestEffort, emitToMapReaders, getSocketInstance, hasSocketInstance } from '../websocket/utils';
+import { bestEffort, getSocketInstance, hasSocketInstance } from '../websocket/utils';
 import { normalizeAssetUrl, extractAssetId, isSamePicture } from '../utils/asset-urls';
 import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
@@ -63,7 +63,7 @@ import {
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client';
-import { loadFogState, applyWsFogOperation, tellingFog, tellingChange, tellingNews, tellMap, tellNews, keepNews, forgetNews, type MapNews, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
+import { loadFogState, applyWsFogOperation, tellingFog, tellingChange, tellingNews, tellMap, tellNews, keepNews, type MapNews, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
@@ -190,20 +190,6 @@ const router = Router({ mergeParams: true }); // Important: Merge params from pa
 function usable<T>(schema: { safeParse: (value: unknown) => { success: true; data: T } | { success: false } }, value: unknown): T | undefined {
   const parsed = schema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
-}
-
-/**
- * Tell those who may read a map of a change to it (emitToMapReaders): the
- * whole campaign for the map on screen, the GM for a prepared one. The write
- * has already happened, so a failure to tell anyone is logged and the
- * request still succeeds.
- */
-async function tellMapReaders(campaignId: string, mapId: string, event: string, data: unknown): Promise<void> {
-  try {
-    await emitToMapReaders(getSocketInstance(), campaignId, mapId, event, data);
-  } catch (err) {
-    logger.warn('Map change not broadcast', { err, event, mapId });
-  }
 }
 
 /**
@@ -1431,17 +1417,15 @@ router.delete('/:id', campaignGM, async (req: AuthenticatedRequest, res: Respons
       });
     }
 
-    // Nothing its pages have missed is to be told any more.
-    forgetNews(id);
-
     // Combatants that stood on it leave the order with it.
     if (removeCombatants(campaignId, (c) => c.mapId === id)) {
       await resendInitiative(campaignId, { evenWhenEmpty: true });
     }
 
     // A page of the GM's may be preparing it. It was never the table's map,
-    // so this reaches the GM's sockets alone.
-    await tellMapReaders(campaignId, id, 'map.deleted', { mapId: id });
+    // so this reaches the GM's sockets alone, and in the map's turn: after
+    // whatever was being told of it.
+    if (hasSocketInstance()) await tellNews(getSocketInstance(), campaignId, id, { deleted: true });
 
     return res.status(200).json({
       message: 'Map deleted successfully',
