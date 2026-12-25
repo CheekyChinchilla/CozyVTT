@@ -1428,6 +1428,7 @@ Some details worth knowing:
 - **Cancel a drag** with **Esc**, or by right-dragging (which pans the map instead). On a touch screen, put a second finger down: the box is dropped and the two fingers zoom the map. None of these reveals anything.
 - **Dragging off the edge is fine** — the box clamps to the map.
 - Only the GM sees the fog controls and the selection box. Players just see areas appear.
+- **On a map with no grid** you still reveal and hide whole squares, of the map's scale. The square under your cursor is outlined as on any map.
 
 ### Revealing or Hiding Everything
 
@@ -1436,6 +1437,8 @@ The panel's **Reveal all** and **Hide all** buttons apply to the entire map. Bot
 ### Fog and Tokens
 
 A token standing in an unrevealed area is hidden from players entirely, even if the token itself is set to visible. That is what makes fog useful for staging: you can place a room full of monsters in advance and your players will not see them until you reveal the square they are standing in.
+
+On a map with no grid a token can stand across several squares. The one its centre is in decides: reveal that square and the whole token shows.
 
 **Entirely** means the details panel too. Pointing at an unrevealed square tells a player nothing — no name, no picture, no hit points, no conditions. A player's own token is the one exception, and is always shown to them wherever it stands.
 

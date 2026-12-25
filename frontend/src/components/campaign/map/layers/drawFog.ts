@@ -3,6 +3,8 @@
 // GM sees semi-transparent fog from the full fogState; players see opaque
 // fog everywhere outside their revealed cell set: nothing under an
 // unrevealed cell shows through, not the artwork and not what stands on it.
+// A token standing on clear ground that reaches past it is drawn again over
+// this fog (drawTokensOverFog.ts).
 // Pure: no React, no component closures.
 // ============================================
 

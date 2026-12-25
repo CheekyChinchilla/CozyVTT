@@ -57,6 +57,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 ### Fixed
 
+- **Fog no longer cuts a creature that is partly in the open.** A player sees all of a large creature once the square its centre is in is revealed, and the map around it stays covered. See [Fog and Tokens](docs/GM_GUIDE.md#fog-and-tokens).
+
 - **The map can no longer be narrowed to a sliver on a computer.** It now keeps at least 30% of the width. Double-clicking a divider, which could hide the party panel or squeeze the map, now puts a column back to its usual width.
 
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).

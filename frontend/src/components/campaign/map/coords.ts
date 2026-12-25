@@ -156,11 +156,32 @@ export function tokenFogCell(cells: Pick<MapGrid, 'cols' | 'rows'>, position: Po
   return fogCellIndex(gridXToFogCol(position.x, size.width), row, { fogCols: cells.cols });
 }
 
+/** A cell of the map: its fog index, and its position as a token's is counted. */
+export interface MapCell { index: number; position: Position }
+
+/** The cells a token at a position covers any of, and those up to `reach` cells about it; none off the map. */
+export function cellsUnder(cells: Pick<MapGrid, 'cols' | 'rows'>, position: Position, size: Size, reach = 0): MapCell[] {
+  const first = (from: number) => Math.max(0, Math.floor(roundPosition(from - reach)));
+  const past = (from: number, length: number, limit: number) => Math.min(limit, Math.ceil(roundPosition(from + length + reach)));
+  const found: MapCell[] = [];
+  for (let y = first(position.y); y < past(position.y, size.height, cells.rows); y++) {
+    for (let x = first(position.x); x < past(position.x, size.width, cells.cols); x++) {
+      found.push({ index: fogCellIndex(x, flipGridY(y, cells.rows), { fogCols: cells.cols }), position: { x, y } });
+    }
+  }
+  return found;
+}
+
 // ── Positions and pixels ────────────────────────────────────────────────────
 
 /** A length in cells, in map pixels: a radius, a width, a tolerance. */
 export function gridSquaresToPx(squares: number, cellPx: number): number {
   return squares * cellPx;
+}
+
+/** A length in map pixels, in cells. */
+export function pxToGridSquares(px: number, cellPx: number): number {
+  return px / cellPx;
 }
 
 /** The size of the whole map, in map pixels. */

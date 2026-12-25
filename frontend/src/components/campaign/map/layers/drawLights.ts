@@ -107,7 +107,8 @@ export interface CompositeHolder {
  */
 const blanked = new WeakSet<HTMLCanvasElement>();
 
-function ensureCanvas(holder: CanvasHolder, w: number, h: number): HTMLCanvasElement {
+/** The holder's canvas at this size, made again when it is another. */
+export function ensureCanvas(holder: CanvasHolder, w: number, h: number): HTMLCanvasElement {
   if (!holder.current || holder.current.width !== w || holder.current.height !== h) {
     const canvas = document.createElement('canvas');
     canvas.width = w;
