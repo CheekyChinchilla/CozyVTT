@@ -610,6 +610,21 @@ describe('fog and explored areas, when a picture moves', () => {
       const { toGm, toPlayer } = await saveWithNoDeleteAfter(await explored(lit()));
       for (const sent of [toGm, toPlayer]) expect(about(sent, 'exploration:state')).toHaveLength(1);
     });
+
+    it('they have gone all the same, in the write that saved the map', async () => {
+      const mapId = await explored(lit());
+      await saveWithNoDeleteAfter(mapId);
+      expect(await kept(mapId)).toEqual(FORGOTTEN);
+    });
+  });
+
+  it('are as they were, and nobody is told, where they cannot be deleted and the map is not saved', async () => {
+    const mapId = await explored(lit());
+    deleteExplored.mockRejectedValueOnce(new Error('The database has gone away'));
+    const { toGm, toPlayer } = await sentWhile(async () => { expect((await edit(mapId, FAR)).status).toBe(500); });
+    expect([...toGm, ...toPlayer]).toEqual([]);
+    expect(await kept(mapId)).toEqual(AS_IT_WAS);
+    expect((await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).imageCellSize).toBe(70);
   });
 
   it('are as they were while it moves by less', async () => {
