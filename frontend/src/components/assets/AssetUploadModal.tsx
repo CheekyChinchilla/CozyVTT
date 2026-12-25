@@ -524,7 +524,6 @@ export default function AssetUploadModal({
                   max {formatUploadLimit(getUploadLimit(serverConfig, assetType))}
                 </span>
               </span>
-              {/* TODO(ui): the file can be chosen only by a pointer; this area takes no focus and no key press. */}
               <div
                 role="group"
                 aria-labelledby={`${fieldId}-file`}
@@ -549,10 +548,21 @@ export default function AssetUploadModal({
                   accept={UPLOAD_EXTENSIONS[assetType].length > 0 ? UPLOAD_EXTENSIONS[assetType].join(',') : undefined}
                 />
 
+                {/* The keyboard's way to the picker: a press is a click, which the
+                    area above answers. Pointers go straight through it. */}
+                <button
+                  type="button"
+                  disabled={uploading}
+                  aria-describedby={selectedFile ? `${fieldId}-chosen` : undefined}
+                  className="pointer-events-none absolute inset-0 rounded-lg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  <span className="sr-only">Choose a file</span>
+                </button>
+
                 {selectedFile ? (
                   <>
                     <FileImage className="w-12 h-12 mx-auto mb-3 text-brand-ink" />
-                    <p className="text-brand-ink font-medium">{selectedFile.name}</p>
+                    <p id={`${fieldId}-chosen`} className="text-brand-ink font-medium">{selectedFile.name}</p>
                     <p className="text-sm text-stone-gray mt-1">
                       {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
                     </p>

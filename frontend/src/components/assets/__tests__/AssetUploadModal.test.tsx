@@ -9,6 +9,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import AssetUploadModal from '../AssetUploadModal';
 import { DRAWN_MAP_TAG } from '@/constants/assetLimits';
 import { AssetType } from '@/types';
@@ -357,5 +358,42 @@ describe('the labels of the upload dialog', () => {
     render(<AssetUploadModal isOpen onClose={() => undefined} onSuccess={() => undefined} defaultType={AssetType.MAP} campaignOption="home" />);
 
     expect(within(screen.getByRole('group', { name: 'Save to' })).getAllByRole('button')).toHaveLength(2);
+  });
+});
+
+// The file could be chosen with a pointer only: the drop area took no focus
+// and no key press, and its file box is hidden.
+describe('choosing a file from the keyboard', () => {
+  beforeEach(() => { campaigns = []; });
+
+  it('reaches a button by Tab that opens the file picker with Enter and with Space', async () => {
+    const user = userEvent.setup();
+    open();
+    const picker = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const opened = vi.fn();
+    picker.addEventListener('click', opened);
+    const button = screen.getByRole('button', { name: 'Choose a file' });
+    for (let presses = 0; presses < 20 && document.activeElement !== button; presses++) await user.tab();
+    expect(button).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    expect(opened).toHaveBeenCalledTimes(1);
+    await user.keyboard(' ');
+    expect(opened).toHaveBeenCalledTimes(2);
+
+    // A click in the area opens it once, as before.
+    await user.click(screen.getByText('or click to browse'));
+    expect(opened).toHaveBeenCalledTimes(3);
+  });
+
+  it('says which file is chosen', () => {
+    open();
+    const picker = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const button = screen.getByRole('button', { name: 'Choose a file' });
+    expect(button).not.toHaveAccessibleDescription();
+
+    fireEvent.change(picker, { target: { files: [new File(['x'], 'hero.png', { type: 'image/png' })] } });
+
+    expect(button).toHaveAccessibleDescription('hero.png');
   });
 });
