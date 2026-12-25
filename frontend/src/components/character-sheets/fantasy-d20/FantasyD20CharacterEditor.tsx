@@ -398,6 +398,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
   const sheetTabsId = useId();
   const [isSaving, setIsSaving] = useState(false);
   const [showColorPicker, setShowColorPicker] = useState(false);
+  const colorPickerId = useId();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { data: serverConfig } = useServerConfigQuery();
 
@@ -1023,12 +1024,12 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
           </button>
         </div>
 
-        <button onClick={() => setShowColorPicker(!showColorPicker)} className={`absolute top-4 right-4 p-2 ${ink.button} rounded-lg transition-colors`} title="Change theme color">
+        <button onClick={() => setShowColorPicker(!showColorPicker)} className={`absolute top-4 right-4 p-2 ${ink.button} rounded-lg transition-colors`} title="Change theme color" aria-expanded={showColorPicker} aria-controls={colorPickerId}>
           <Palette className="w-5 h-5" />
         </button>
 
         {showColorPicker && (
-          <div className="absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
+          <div id={colorPickerId} className="absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
             <h4 className="font-semibold mb-3">Theme Color</h4>
             <div className="grid grid-cols-3 gap-2 mb-4">
               {COLOR_PRESETS.map((color) => (

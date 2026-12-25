@@ -204,10 +204,11 @@ describe('the order of the list', () => {
   });
 });
 
-it('tells a screen reader that Roll mode opens a menu, and whether it is open', async () => {
+it('tells a screen reader whether the roll modes are open, and calls the list no menu', async () => {
   render(<NpcRollPicker token={token({})} gameSystem="FIFTH_EDITION" onRoll={vi.fn()} onClose={vi.fn()} anchorX={0} anchorY={0} />);
-  // The menu holds a Normal of its own, after the button that opens it.
+  // The list holds a Normal of its own, after the button that opens it.
   const control = () => screen.getAllByRole('button', { name: 'Normal' })[0];
-  expect(control()).toHaveAttribute('aria-haspopup', 'true');
+  // A menu would promise arrow keys, which these plain buttons do not have.
+  expect(control()).not.toHaveAttribute('aria-haspopup');
   await expectFolds(control, () => screen.getByRole('button', { name: 'Advantage' }), false);
 });

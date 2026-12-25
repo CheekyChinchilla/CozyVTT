@@ -94,10 +94,11 @@ it('sends one copy at a time', async () => {
   await waitFor(() => expect(screen.getByText('Copied "Goblin" to Curse of the Crow.')).toBeInTheDocument());
 });
 
-it('tells a screen reader that Copy opens a menu, and whether it is open', async () => {
+it('tells a screen reader whether Copy\'s list is open, and calls it no menu', async () => {
   render(<TokenTemplateLibrary isOpen onClose={() => {}} />);
   await userEvent.click(await screen.findByText('Goblin'));
   await waitFor(() => expect(api.listCampaigns).toHaveBeenCalled());
-  expect(screen.getByRole('button', { name: 'Copy' })).toHaveAttribute('aria-haspopup', 'true');
+  // A menu would promise arrow keys, which these plain buttons do not have.
+  expect(screen.getByRole('button', { name: 'Copy' })).not.toHaveAttribute('aria-haspopup');
   await expectFolds('Copy', () => screen.getByRole('button', { name: 'Curse of the Crow' }), false);
 });

@@ -18,6 +18,8 @@ import type { SectionTemplate } from '../../../../types/flexible-character-sheet
 import { getCommonTemplates, getBlankTemplates } from '../utils/section-templates';
 
 interface AddSectionMenuProps {
+  /** For the button that opens it to name it by. */
+  id: string;
   onSelect: (template: SectionTemplate) => void;
   onClose: () => void;
 }
@@ -35,7 +37,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Table,
 };
 
-export const AddSectionMenu: React.FC<AddSectionMenuProps> = ({ onSelect, onClose }) => {
+export const AddSectionMenu: React.FC<AddSectionMenuProps> = ({ id, onSelect, onClose }) => {
   const menuRef = useRef<HTMLDivElement>(null);
 
   // Close menu when clicking outside
@@ -77,6 +79,7 @@ export const AddSectionMenu: React.FC<AddSectionMenuProps> = ({ onSelect, onClos
 
   return (
     <div
+      id={id}
       ref={menuRef}
       className="absolute z-50 mt-2 w-full max-w-md bg-paper border border-moss-green/30 rounded-lg shadow-lg max-h-96 overflow-y-auto"
     >

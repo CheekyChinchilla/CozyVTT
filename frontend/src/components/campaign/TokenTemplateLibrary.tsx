@@ -534,7 +534,7 @@ function TemplateRow({
             <div className="relative">
               <button
                 onClick={onToggleCopyMenu}
-                aria-haspopup="true"
+               
                 aria-expanded={showCopyMenu}
                 aria-controls={copyMenuId}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-stone-gray hover:border-moss-green/40 transition-colors"

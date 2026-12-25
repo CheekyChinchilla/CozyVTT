@@ -8,6 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import CharacterCard from '../CharacterCard';
+import { expectFolds } from '@/test/foldingHeading';
 import type { Character } from '@/types';
 
 const character = {
@@ -37,6 +38,16 @@ describe('the character card menu', () => {
     expect(screen.queryByText('Edit Character')).not.toBeInTheDocument();
     expect(screen.getByText('Copy/Duplicate')).toBeInTheDocument();
   });
+});
+
+it('tells a screen reader whether the card menu is open', async () => {
+  render(
+    <CharacterCard
+      character={character} campaign={null} onView={noop} onEdit={noop}
+      onCopy={noop} onDelete={noop} onAssign={noop} onExport={noop}
+    />
+  );
+  await expectFolds('Character actions', () => screen.getByText('Copy/Duplicate'), false);
 });
 
 // A name too long for the card was cut with nothing to show the rest.

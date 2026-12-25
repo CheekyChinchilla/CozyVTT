@@ -235,7 +235,7 @@ export default function NpcRollPicker({
           <div className="relative">
             <button
               onClick={() => setModeOpen((o) => !o)}
-              aria-haspopup="true"
+             
               aria-expanded={modeOpen}
               aria-controls={modeMenuId}
               className={`w-full flex items-center justify-between px-2 py-1.5 rounded-sm border border-moss-green/30 bg-paper/60 text-sm text-ink-secondary hover:bg-paper/80 transition-colors${compact ? ' min-h-11' : ''}`}

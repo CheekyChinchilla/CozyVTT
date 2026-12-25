@@ -49,3 +49,8 @@ it('names each section\'s button after it, and says whether the section is open'
   expect(screen.getByRole('button', { name: 'Collapse Stats section' })).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByRole('button', { name: 'Collapse Gear section' })).toHaveAttribute('aria-expanded', 'true');
 });
+
+it('says whether the sections to add are open', async () => {
+  render(<FlexibleCharacterSheetEdit character={character} onSave={vi.fn()} onCancel={vi.fn()} />);
+  await expectFolds(/Add Section$/, () => screen.getByText('Common Templates'), false);
+});
