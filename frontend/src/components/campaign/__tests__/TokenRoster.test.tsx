@@ -18,6 +18,7 @@ import { NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import type { Token } from '@/types';
 import { TokenDisposition, TokenLayer, TokenType } from '@/types';
 import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { expectFolds } from '@/test/foldingHeading';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
 const showToast = vi.fn();
@@ -55,6 +56,12 @@ beforeEach(() => {
   api.deleteToken.mockResolvedValue({ message: 'ok' });
   api.updateToken.mockResolvedValue({ token: goblin });
   useGameStore.getState().setTokens([goblin], 'map-1');
+});
+
+it('says whether the roster and each group in it are open, to a screen reader', async () => {
+  render(<TokenRoster />);
+  await expectFolds(/^Token Roster/, () => screen.getByText('Goblin'), true);
+  await expectFolds(/^NPCs/, () => screen.getByText('Goblin'), true);
 });
 
 describe('removing a token from the roster', () => {
