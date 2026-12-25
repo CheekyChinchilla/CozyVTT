@@ -364,13 +364,20 @@ tags:
   - name: Assets
     description: File upload and asset management
   - name: Maps
-    description: Map management and token manipulation
+    description: |
+      Map management and token manipulation.
+
+      A change of a map, its tokens, walls, lights and fog included, waits
+      for the changes of that map ahead of it, and the caller's role is read
+      again when it is made. A GM who handed the role over meanwhile, or a
+      member who has left, is answered 403 as they would be any day, and
+      nothing is changed.
   - name: Creatures
     description: Creature template library — SRD and custom creatures, favorites, seeding
   - name: Token Templates
     description: Reusable token configurations savable per-campaign and copyable across campaigns the GM owns
   - name: Walls & Lighting
-    description: Per-map wall segments, light sources, and fog-of-war state (GM-only writes)
+    description: Per-map wall segments, light sources, and fog-of-war state (GM-only writes). See Maps for how changes of one map follow each other
   - name: Invitations
     description: Campaign invitation lifecycle (send, list, accept, decline)
   - name: Campaign Export/Import

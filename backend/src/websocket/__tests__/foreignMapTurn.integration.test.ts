@@ -190,9 +190,9 @@ const REQUESTS: Request[] = [
   ['put', `/tokens/${randomUUID()}`, { name: 'Rook' }],
   ['delete', `/tokens/${randomUUID()}`],
   ['get', '/walls'],
-  ['put', '/walls', { wallSegments: [WALL] }],
+  ['put', '/walls', { segments: [WALL] }],
   ['post', '/walls', WALL],
-  ['post', '/walls/batch', { wallSegments: [WALL] }],
+  ['post', '/walls/batch', { segments: [WALL] }],
   ['patch', `/walls/${WALL.id}`, { type: 'door-open' }],
   ['delete', `/walls/${WALL.id}`],
   ['get', '/lights'],
@@ -203,7 +203,7 @@ const REQUESTS: Request[] = [
   ['get', '/drawings'],
   ['get', '/fog'],
   ['post', '/fog/operation', { op: 'reveal_all' }],
-  ['put', '/lighting', { lightingEnabled: true }],
+  ['put', '/lighting', { enabled: true }],
 ];
 
 it.each(REQUESTS)("%s maps/:id%s for another campaign's map is answered before its line, as for a map that does not exist", async (...[method, path, body]) => {

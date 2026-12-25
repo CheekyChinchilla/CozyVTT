@@ -209,9 +209,16 @@ if (!canControlToken(role, token.controlledBy, userId)) {
 `canMoveTokensNow(role, campaign.status)` holds a player's move while the
 session is paused or has ended (`PAUSED`, `INACTIVE`), on the same four paths,
 and their turn (`rotation`) on the REST one; the GM moves and turns tokens at
-any time. A player's `conditions` are not held. The spectator
-clause matters: `controlledBy` is set once and is not cleared when someone is
-demoted, so a spectator can still hold a token from their time as a player.
+any time. A player's `conditions` are not held.
+
+A change of a map waits for the ones ahead of it, so the role read as it
+arrived is read again under the map's lock (`roleNow` in
+`websocket/mapAccess.ts`), and the lower of the two decides. A new write of a
+map gets this by going through `withMapLockedFor` (a socket event) or
+`withMapsLockedForGm` (a route in `routes/maps.ts`).
+
+The spectator clause matters: `controlledBy` is set once and is not cleared when
+someone is demoted, so a spectator can still hold a token from their time as a player.
 Such a token is nobody's for what the spectator is sent, too: the
 per-recipient filters ask `viewerIdFor(role, userId)`, which is undefined for
 anyone but a player, so they get no hit points, darkvision or obscured

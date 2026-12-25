@@ -35,6 +35,9 @@ export interface AuthenticatedRequest<P = Record<string, string>> extends Reques
  */
 export const NOT_A_MEMBER_MESSAGE = 'You are not a member of this campaign';
 
+/** What anyone but the GM is told by a route that is the GM's: requireGM, and a map's change whose sender handed the role over while it waited (routes/maps.ts). */
+export const GM_ROLE_NEEDED_MESSAGE = 'This action requires the GM role';
+
 /**
  * Load campaign membership for authenticated user
  * Attaches membership info to req.campaignMembership
@@ -115,7 +118,7 @@ export function requireGM(req: AuthenticatedRequest, res: Response, next: NextFu
   if (req.campaignMembership.role !== 'GM') {
     return res.status(403).json({
       error: 'Forbidden',
-      message: 'This action requires the GM role',
+      message: GM_ROLE_NEEDED_MESSAGE,
     });
   }
 
