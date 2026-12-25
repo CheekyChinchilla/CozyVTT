@@ -388,6 +388,7 @@ describe('picking a token up and putting it down', () => {
     expect(told).toHaveLength(1);
 
     // The drops did not spend the drag frames' allowance.
+    client.emit('token.move.start', { tokenId: player.tokenId, mapId });
     client.emit('token.move', { tokenId: player.tokenId, mapId, x: 3, y: 3 });
     await settle(() => moved.some((m) => m.dragging === true), 3000);
     expect(moved.some((m) => m.dragging === true)).toBe(true);

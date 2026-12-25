@@ -640,9 +640,22 @@ socket.on('token.move.start', (data) => {
 }
 ```
 
+**Only inside a drag:** a frame is passed on only while its drag goes on, which
+is from the connection's `token.move.start` for that token to its next
+`token.move.end` for it, as the server receives them. A frame sent with no
+`token.move.start` before it, one sent after the drop, and one the drop
+overtook while the server was still reading it are dropped without an answer,
+so no frame of a drag follows its drop's `token.moved`, a refused drop's
+included. A `token.move.end` past its flood ceiling is not read, and ends
+nothing. A `token.move.start` that was refused still opens
+the drag, unless it named a map or token that is not there, and the frames are
+then judged by their own checks: a player who picked a token up while the
+session was paused is let through once it resumes. A drag also ends when its
+connection closes or leaves the campaign, so after a reconnect send
+`token.move.start` again before more frames.
+
 **Permission:** the same as `token.move.start`, and checked again here on every
-event. Nothing server-side ties a start event to the moves that follow it, so
-the check on the start cannot stand in for this one.
+event, since control can be taken away during a drag.
 - GM can move any token
 - Player can move tokens where `controlledBy === userId`
 - Spectator cannot move tokens
@@ -656,7 +669,7 @@ answers properly.
 - Coordinates must be finite numbers, counted in grid squares. A fraction is passed on as it is sent, on a map of any type: the drop decides what is stored
 - X must be >= 0 and < map.width (the map's width in squares)
 - Y must be >= 0 and < map.height (the map's height in squares)
-- A position off the map is answered with `error` "Token position out of bounds" on every frame, and this check comes before the permission check, so a sender who may not move the token gets it too. Other invalid data (a missing id, a coordinate that is not a finite number, a map the sender may not read) is ignored without an answer, and nobody is sent the frame
+- A position off the map is answered with `error` "Token position out of bounds" on every frame, and this check comes before the permission check, so a sender who may not move the token gets it too. Other invalid data (a frame outside a drag, a missing id, a coordinate that is not a finite number, a map the sender may not read) is ignored without an answer, and nobody is sent the frame
 
 **Broadcast:** `token.moved` to the members the map fetch would send this token to (every GM; a player only if the token is visible and on a plane they can see), the sender excluded. On a lit map each frame goes to the GM and to the players whose tokens can see the token at that frame's position, tested against the line of sight decided for the drag (see `token.move.start`). A player who had the token and cannot see the frame's position is sent `token:disappeared` instead, once, and no frames while it stays out of their sight. A player who does not have the token and can see the frame's position is sent `token:appeared` first, with the token at that position and only the fields they may have, then the frame; this is also how a cancelled drag's last frame gives the token back to a player who lost sight of it on the way. The drop (`token.move.end`) then decides as before.
 **Broadcast Payload:**
@@ -679,12 +692,13 @@ last frame of a drag is never lost.
 
 ```typescript
 // Server-side (utils/throttle.ts), one per connection
-const handleTokenMove = throttle(async (socket, data) => {
-  // Validate and broadcast
+const handleTokenMove = throttle(async (socket, data, drag) => {
+  // Validate, and broadcast while `drag` still goes on
 }, 16); // 16ms = ~60fps
 
 socket.on('token.move', (data) => {
-  handleTokenMove(socket, data);
+  const drag = carrying.get(data.tokenId); // set by token.move.start, cleared by token.move.end
+  if (drag) handleTokenMove(socket, data, drag);
 });
 ```
 
@@ -759,7 +773,7 @@ socket.on('token.moved', (data) => {
 - User must have permission
 - A drop whose footprint (the token's `size`) would hang off the far edge is moved back until it fits, as the client does before sending; the stored position and every `token.moved` carry the corrected `x` and `y`
 
-**A refused drop:** a drop refused for control, for the spirit layer, for a paused session, for a position off the map or for one the map does not take (a fraction on a `square` map, or a coordinate that is not a finite number) is answered with `error`, and then with a `token.moved` giving the token's stored `x` and `y`, with `movedBy` null since nobody moved it. Who is told is the sender, whose screen has drawn the drop, and every connection the drag's frames reached, each judged by the token as it stands: its plane, whether it is hidden and, on a lit map, the connection's sight. A connection that may have the token there is sent the `token.moved`, with `token:appeared` first if a frame had carried the token out of its view. One that may not is sent `token:disappeared` if it still had the token, and the sender is sent nothing more than the `error`. A map the GM made smaller during a drag is how a drop the client checked ends up off the map; the position sent back is the one the map holds at that moment.
+**A refused drop:** a drop refused for control, for the spirit layer, for a paused session, for a position off the map or for one the map does not take (a fraction on a `square` map, or a coordinate that is not a finite number) is answered with `error`, and then with a `token.moved` giving the token's stored `x` and `y`, with `movedBy` null since nobody moved it. No frame of the drag follows it. Who is told is the sender, whose screen has drawn the drop, and every connection the drag's frames reached, each judged by the token as it stands: its plane, whether it is hidden and, on a lit map, the connection's sight. A connection that may have the token there is sent the `token.moved`, with `token:appeared` first if a frame had carried the token out of its view. One that may not is sent `token:disappeared` if it still had the token, and the sender is sent nothing more than the `error`. A map the GM made smaller during a drag is how a drop the client checked ends up off the map; the position sent back is the one the map holds at that moment.
 
 **Database Update:**
 - Updates `Map.tokens` JSON array

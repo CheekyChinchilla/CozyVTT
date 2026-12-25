@@ -78,6 +78,22 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * nothing ends. Another token's events do not wait.
    */
   const moveTurns = createTurnQueue();
+  /**
+   * The drag each token is in on this connection: from the arrival of its
+   * token.move.start to the arrival of the next token.move.end, or until the
+   * connection leaves the campaign. A frame takes the drag it arrived in and
+   * is passed on only while that drag goes on, asked again right before it
+   * is sent. A drop does not wait for the frames before it, which may still
+   * be held by the throttle or reading the map, and one sent after it drew
+   * the token back where it had been carried, over the drop's own word or
+   * its put-back. So a frame the drop overtook goes to nobody, and so does
+   * one sent with no pick-up before it. Both ends are noted as the events
+   * arrive, before anything is awaited, so no order of reads lets a frame by.
+   *
+   * Holds only tokens there are, and pick-ups still being read: one that
+   * names no token here is taken out again.
+   */
+  const carrying = new Map<string, symbol>();
   function dragAudienceFor(mapId: string, token: Token): Promise<DragAudience> {
     const cached = drags.get(token.id);
     const now = Date.now();
@@ -231,12 +247,17 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * it is told it has gone, and sent nothing more until it comes back.
    * `currentMapId` is the campaign's as this frame read it: the audience is
    * kept for up to DRAG_DECISION_MS, and a map the table has left since is
-   * the GM's again from the next frame on.
+   * the GM's again from the next frame on. `goesOn` says whether the frame's
+   * drag still does (`carrying`).
    */
-  async function emitDragFrame(token: Token, mapId: string, currentMapId: string | null, x: number, y: number): Promise<void> {
+  async function emitDragFrame(token: Token, mapId: string, currentMapId: string | null, x: number, y: number, goesOn: () => boolean): Promise<void> {
+    if (!goesOn()) return;
     const audience = await dragAudienceFor(mapId, token);
     const there: Token = { ...token, position: { x, y } };
-    for (const s of await campaignSockets(io, socket.campaignId!)) {
+    const members = await campaignSockets(io, socket.campaignId!);
+    // The last wait is over: what follows is sent before anything else runs.
+    if (!goesOn()) return;
+    for (const s of members) {
       const recipient = audience.recipients.get(s.id);
       if (!recipient) continue;
       // Their page is on the new map, and holds nothing of this one to put back.
@@ -273,6 +294,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
   function releaseHeldTokens(campaignId: string): void {
     const held = [...drags.entries()];
     drags.clear();
+    carrying.clear();
     for (const [tokenId, drag] of held) {
       inBackground('a token let go when its carrier left', () => bestEffort('token drag release', async () => {
         const audience = await drag.deciding;
@@ -325,6 +347,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    */
   socket.on('token.move.start', async (data: { tokenId: unknown; mapId: unknown }) => {
     let done: (() => void) | undefined;
+    let forgetUnlessFound: (() => void) | undefined;
     try {
       if (!socket.campaignId) {
         socket.emit('error', { message: 'Not authenticated to a campaign' });
@@ -343,6 +366,15 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         socket.emit('error', { message: 'tokenId and mapId required' });
         return;
       }
+
+      // Its frames count from here. A pick-up refused below for any other
+      // reason than naming no token leaves them to their own checks, which
+      // are the same: a session resumed mid-drag lets the rest through.
+      const drag = Symbol('a drag');
+      carrying.set(tokenId, drag);
+      forgetUnlessFound = () => {
+        if (carrying.get(tokenId) === drag) carrying.delete(tokenId);
+      };
 
       // After this token's last drop has been judged, which reads the drag.
       done = await moveTurns.turnFor(tokenId);
@@ -374,6 +406,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         socket.emit('error', { message: 'Token not found' });
         return;
       }
+      forgetUnlessFound = undefined;
 
       // The same rule the REST update route applies, so the channels cannot
       // drift: the GM, or a player (never a spectator) who controls it.
@@ -401,6 +434,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       logger.error('token.move.start failed', { err: error });
       socket.emit('error', { message: 'Failed to start token movement' });
     } finally {
+      forgetUnlessFound?.();
       done?.();
     }
   });
@@ -409,7 +443,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * TOKEN.MOVE - Position updates during drag (throttled to 60/s)
    * Validates coordinates and broadcasts to campaign
    */
-  const handleTokenMove = throttle(async (socket: AuthenticatedSocket, data: { tokenId: string; mapId: string; x: number; y: number }) => {
+  const handleTokenMove = throttle(async (socket: AuthenticatedSocket, data: { tokenId: string; mapId: string; x: number; y: number }, drag: symbol) => {
     try {
       if (!socket.campaignId) {
         return; // Silently ignore if not authenticated
@@ -452,11 +486,11 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       const movingTokens = readTokens(map.tokens);
       const movingToken = movingTokens.find((t) => t.id === tokenId);
 
-      // Who may move this token, the same checks token.move.start makes.
-      // Nothing server-side ties a start event to the moves that follow it,
-      // so this cannot lean on that one. Refusals are silent because this
-      // fires up to 60 times a second and an error per frame would be its own
-      // problem; token.move.end answers properly.
+      // Who may move this token, the same checks token.move.start makes. A
+      // pick-up it refused still opens the drag, and control can be taken
+      // away during one, so this cannot lean on that one. Refusals are
+      // silent because this fires up to 60 times a second and an error per
+      // frame would be its own problem; token.move.end answers properly.
       if (!movingToken) {
         return;
       }
@@ -482,14 +516,16 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // draws the token where it is being carried but leaves where it
       // stands, which decides sight and explored memory, until the drop, so
       // carrying a player's token about reveals nothing on the way.
-      await emitDragFrame(movingToken, mapId, map.campaign.currentMapId, x, y);
+      await emitDragFrame(movingToken, mapId, map.campaign.currentMapId, x, y, () => carrying.get(tokenId) === drag);
     } catch (error) {
       logger.error('token.move failed', { err: error });
     }
   }, 16); // 16ms = ~60fps (1000ms / 60fps = 16.67ms)
 
-  socket.on('token.move', (data: { tokenId: string; mapId: string; x: number; y: number }) => {
-    handleTokenMove(socket, data);
+  socket.on('token.move', (data: { tokenId: string; mapId: string; x: number; y: number } | null | undefined) => {
+    // Outside a drag, or naming no token: dropped before it costs a read.
+    const drag = data ? carrying.get(data.tokenId) : undefined;
+    if (data && drag) handleTokenMove(socket, data, drag);
   });
 
   /**
@@ -518,6 +554,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         socket.emit('error', { message: 'Invalid token move data' });
         return;
       }
+
+      // The drag ends here for its frames, whatever becomes of the drop.
+      carrying.delete(tokenId);
 
       // After this token's pick-up, so the drag it began is recorded.
       done = await moveTurns.turnFor(tokenId);

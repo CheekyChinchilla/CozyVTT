@@ -206,6 +206,7 @@ describe('on an unlit map', () => {
     const player = await server.connectAndAuth(playerCookie, campaignId);
 
     const nothing = expectNoEvent(player, 'token.moved', 500);
+    gm.emit('token.move.start', { tokenId: HIDDEN, mapId });
     gm.emit('token.move', { tokenId: HIDDEN, mapId, x: 8, y: 5 });
     await nothing;
 
@@ -269,6 +270,7 @@ describe('spirit-plane and hidden tokens on the move', () => {
 
     const silence = expectNoEvent(player, received, 500);
     const noAppear = expectNoEvent(player, 'token:appeared', 500);
+    if (sent === 'token.move') gm.emit('token.move.start', { tokenId: WRAITH, mapId });
     gm.emit(sent, { tokenId: WRAITH, mapId, ...coords });
     await Promise.all([silence, noAppear]);
 
