@@ -227,6 +227,22 @@ describe('a map made smaller', () => {
   });
 });
 
+// A list written before sizes were checked, or edited by hand.
+describe.each([
+  ['made one of squares', 'none', { gridType: 'square' }],
+  ['made smaller', 'square', { height: 9 }],
+] as const)('a token stored with a size that is none, on a map %s', (_what, gridType, body) => {
+  it.each([
+    [{}, { x: 3, y: 4 }, { x: 3, y: 4 }],
+    [{ width: null, height: 'tall' }, { x: 3, y: 4 }, { x: 3, y: 4 }],
+    [{ width: 1.5, height: 1 }, { x: 9, y: 2 }, { x: 8, y: 2 }],
+  ])('%j at %j stands at %j, its size as it was', async (size, position, at) => {
+    const mapId = await newMap({ gridType }, [token('odd', position, { size })]);
+    expect((await edit(mapId, body)).status).toBe(200);
+    expect((await stored(mapId)).tokens).toEqual([token('odd', at, { size })]);
+  });
+});
+
 describe('an edit that does not make a map one of squares, or smaller', () => {
   it.each([
     ['a map of squares made one with no grid', 'square', { gridType: 'none' }],

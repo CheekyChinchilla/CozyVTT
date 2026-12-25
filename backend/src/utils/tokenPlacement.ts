@@ -6,7 +6,7 @@
  * cannot take the same square or the same number.
  */
 
-import { clampTokenPosition } from './mapTokens';
+import { clampTokenPosition, footprintOf } from './mapTokens';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -49,8 +49,7 @@ export function nearestFreePosition(
   const covered = new Uint8Array(cols * rows);
   for (const other of others) {
     if ((other.layer ?? 'token') !== layer) continue;
-    const width = other.size?.width ?? 1;
-    const height = other.size?.height ?? 1;
+    const { width, height } = footprintOf(other.size);
     const x0 = Math.max(0, Math.floor(other.position.x));
     const y0 = Math.max(0, Math.floor(other.position.y));
     const x1 = Math.min(cols, Math.ceil(other.position.x + width));

@@ -11,6 +11,10 @@ const one = { width: 1, height: 1 };
 const at = (x: number, y: number, size = one, layer = 'token') => ({ position: { x, y }, size, layer });
 
 describe('nearestFreePosition', () => {
+  it.each([[0, 1], [-2, 1], [0.5, 0.5]])('counts a token stored with the size %p by %p as standing on its square', (width, height) => {
+    expect(nearestFreePosition({ x: 5, y: 5 }, one, 'token', map, [at(5, 5, { width, height })])).not.toEqual({ x: 5, y: 5 });
+  });
+
   it('keeps the square asked for when it is free', () => {
     expect(nearestFreePosition({ x: 5, y: 5 }, one, 'token', map, [])).toEqual({ x: 5, y: 5 });
   });

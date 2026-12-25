@@ -59,6 +59,19 @@ describe.each(['square', 'none'])('on a %s map', (type) => {
     expect(on(type, 4, 5, { width: 12, height: 12 })).toEqual({ position: { x: 0, y: 0 }, problem: null });
   });
 
+  // What a list written before sizes were checked, or edited by hand, may hold.
+  it.each<[Parameters<typeof positionOnMap>[2], { x: number; y: number }]>([
+    [{}, { x: 9, y: 5 }],
+    [{ width: 'wide', height: null }, { x: 9, y: 5 }],
+    [{ width: NaN, height: Infinity }, { x: 9, y: 5 }],
+    [{ width: 0, height: -4 }, { x: 9, y: 5 }],
+    [{ width: 3 }, { x: 7, y: 5 }],
+    [{ width: 1.5, height: 0.5 }, { x: 8, y: 5 }],
+    [null, { x: 9, y: 5 }],
+  ])('counts a side of the size %j that is no size as one cell, and part of a cell as the whole of it', (size, position) => {
+    expect(positionOnMap({ gridType: type, width: 10, height: 6 }, { x: 9, y: 5 }, size)).toEqual({ position, problem: null });
+  });
+
   it.each([1e300, -1e300, Number.MAX_VALUE, Number.MIN_VALUE, -Number.MIN_VALUE, -0])('%p comes to a finite position inside', (value) => {
     const { position } = on(type, value, value);
     for (const [side, last] of [[position.x, 9], [position.y, 5]]) {

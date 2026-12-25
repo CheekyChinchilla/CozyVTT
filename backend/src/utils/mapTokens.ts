@@ -77,6 +77,20 @@ export async function withMapsLocked<T>(
 
 interface Point { x: number; y: number }
 interface Footprint { width: number; height: number }
+/** A token's size as its map's list holds it, which nothing has checked since it was written. */
+type StoredSize = { width?: unknown; height?: unknown } | null | undefined;
+
+/**
+ * The cells a token covers along each side, by the size stored for it: a
+ * part of a cell counts as the whole of it, and a side that is no size at
+ * all, or none stored, as one cell. Everything that asks what a token covers
+ * to place it asks this, so no stored size can give a position that is no
+ * number, or leave part of a token off the map.
+ */
+export function footprintOf(size: StoredSize): Footprint {
+  const cells = (side: unknown): number => (typeof side === 'number' && Number.isFinite(side) && side > 0 ? Math.ceil(side) : 1);
+  return { width: cells(size?.width), height: cells(size?.height) };
+}
 
 /** What decides the positions a map takes: how it is laid out, as its row says, and its size in cells. */
 export interface PositionedMap {
@@ -113,7 +127,7 @@ export interface PositionProblem {
 export function positionOnMap(
   map: PositionedMap,
   sent: { x?: unknown; y?: unknown } | null | undefined,
-  size: Footprint | null | undefined,
+  size: StoredSize,
 ): { position: Point; problem: PositionProblem | null } {
   const square = map.gridType === 'square';
   const problems: PositionProblem[] = [];
@@ -129,14 +143,14 @@ export function positionOnMap(
   };
   const at = { x: taken('x', map.width), y: taken('y', map.height) };
   return {
-    position: clampTokenPosition(at, size ?? { width: 1, height: 1 }, map),
+    position: clampTokenPosition(at, footprintOf(size), map),
     // A side that is not a position at all is named before one off the map.
     problem: problems.find(({ reason }) => reason !== 'outside') ?? problems[0] ?? null,
   };
 }
 
 /** Tokens that already stand somewhere, each at the position `map` takes for it (positionOnMap), and otherwise as stored. */
-export function tokensOnMap<T extends { position?: Partial<Point> | null; size?: Footprint | null }>(
+export function tokensOnMap<T extends { position?: Partial<Point> | null; size?: StoredSize }>(
   tokens: T[],
   map: PositionedMap,
 ): (T & { position: Point })[] {
