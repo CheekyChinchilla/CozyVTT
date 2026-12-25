@@ -748,6 +748,12 @@ describe('what each item does', () => {
     expect(closed).toBe(true);
   });
 
+  it.each<[string, number | null]>([['"12"', 12], ['"far"', 0], ['-3', 0], ['12', 12], ['null', null]])(
+    'Save as Template saves a sight radius stored as %s as the number the server reads', async (held, saved) => {
+      await chooseOn(goblin({ sightRadius: JSON.parse(held) }), 'Save as Template');
+      expect(h.api.saveTokenAsTemplate).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ sightRadius: saved }));
+    });
+
   it.each([
     ['Hide from Players', {}, { visible: false }],
     ['Reveal to Players', { visible: false }, { visible: true }],

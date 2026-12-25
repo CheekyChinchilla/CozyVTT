@@ -14,10 +14,42 @@
 
 // Loads backend/.env, which the database client does not read itself.
 import 'dotenv/config';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { withMapsLocked } from '../utils/mapTokens';
 import { changeTokens, toJson } from '../utils/prisma-json';
+
+/** Give the tokens' pictures on the maps `where` picks, or on every map, their full path. Answers how many it changed. */
+export async function migrateTokenAssetUrls(where: Prisma.MapWhereInput = {}): Promise<number> {
+  const mapsWithTokens = await prisma.map.findMany({
+    where: { ...where, tokens: { not: [] } },
+    select: { id: true, name: true },
+  });
+
+  let tokensUpdated = 0;
+  for (const { id, name } of mapsWithTokens) {
+    // Read and written with the map's lock held, as every change of its
+    // tokens is: a token moved at the table meanwhile keeps its place.
+    tokensUpdated += await withMapsLocked([id], async (tx) => {
+      const map = await tx.map.findUnique({ where: { id }, select: { tokens: true } });
+      if (!map) return 0;
+      let changed = 0;
+      const updatedTokens = changeTokens(map.tokens, (token) => {
+        // A stored picture that is not text is left as it is.
+        if (typeof token.imageUrl !== 'string' || !token.imageUrl || token.imageUrl.startsWith('/api/')) return token;
+        const normalizedUrl = normalizeAssetUrl(token.imageUrl, 'tokens');
+        console.log(`  ✅ Updated token "${token.name}" on map "${name}"`);
+        console.log(`     imageUrl: ${token.imageUrl} → ${normalizedUrl}`);
+        changed++;
+        return { ...token, imageUrl: normalizedUrl ?? token.imageUrl };
+      });
+      if (changed > 0) await tx.map.update({ where: { id }, data: { tokens: toJson(updatedTokens) } });
+      return changed;
+    });
+  }
+  return tokensUpdated;
+}
 
 async function migrateAssetUrls() {
   console.log('🔄 Starting asset URL migration...\n');
@@ -63,36 +95,7 @@ async function migrateAssetUrls() {
     // 2. Migrate Tokens (in map.tokens JSON array)
     // ============================================
     console.log('🎭 Migrating token asset URLs...');
-    const mapsWithTokens = await prisma.map.findMany({
-      where: {
-        tokens: {
-          not: []
-        }
-      },
-      select: { id: true, name: true },
-    });
-
-    let tokensUpdated = 0;
-    for (const { id, name } of mapsWithTokens) {
-      // Read and written with the map's lock held, as every change of its
-      // tokens is: a token moved at the table meanwhile keeps its place.
-      tokensUpdated += await withMapsLocked([id], async (tx) => {
-        const map = await tx.map.findUnique({ where: { id }, select: { tokens: true } });
-        if (!map) return 0;
-        let changed = 0;
-        const updatedTokens = changeTokens(map.tokens, (token) => {
-          // A stored picture that is not text is left as it is.
-          if (typeof token.imageUrl !== 'string' || !token.imageUrl || token.imageUrl.startsWith('/api/')) return token;
-          const normalizedUrl = normalizeAssetUrl(token.imageUrl, 'tokens');
-          console.log(`  ✅ Updated token "${token.name}" on map "${name}"`);
-          console.log(`     imageUrl: ${token.imageUrl} → ${normalizedUrl}`);
-          changed++;
-          return { ...token, imageUrl: normalizedUrl ?? token.imageUrl };
-        });
-        if (changed > 0) await tx.map.update({ where: { id }, data: { tokens: toJson(updatedTokens) } });
-        return changed;
-      });
-    }
+    const tokensUpdated = await migrateTokenAssetUrls();
     console.log(`✅ Tokens migrated: ${tokensUpdated}\n`);
 
     // ============================================
@@ -141,13 +144,14 @@ async function migrateAssetUrls() {
   }
 }
 
-// Run migration
-migrateAssetUrls()
-  .then(() => {
-    console.log('\n👍 All done!');
-    process.exit(0);
-  })
-  .catch((error) => {
-    console.error('\n❌ Migration failed:', error);
-    process.exit(1);
-  });
+if (require.main === module) {
+  migrateAssetUrls()
+    .then(() => {
+      console.log('\n👍 All done!');
+      process.exit(0);
+    })
+    .catch((error) => {
+      console.error('\n❌ Migration failed:', error);
+      process.exit(1);
+    });
+}

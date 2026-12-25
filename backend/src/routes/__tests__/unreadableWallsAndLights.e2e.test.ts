@@ -226,10 +226,15 @@ describe('an edit over REST keeps what else the list holds', () => {
     expect(await stored(column)).toEqual(left);
   });
 
-  it('answers a change of the map with the walls and the lights alone', async () => {
+  it('answers a change of the map with the walls and the lights alone, and its fog as it is read', async () => {
+    const revealed = Array.from({ length: 100 }, (_, cell) => (cell === 3 ? 'true' : cell === 4 ? 'false' : cell === 5));
+    await prisma.map.update({ where: { id: mapId }, data: { fogData: toJson({ fogCols: '10', fogRows: '10', cellPx: '50', revealed }) } });
     const res = await agents.gm.put(at()).send({ name: 'Crypt' });
     expect(res.status).toBe(200);
-    expect(res.body.map).toMatchObject({ wallSegments: [WALL, DOOR], lights: [LAMP, SPARE] });
+    expect(res.body.map).toMatchObject({
+      wallSegments: [WALL, DOOR], lights: [LAMP, SPARE],
+      fogData: { fogCols: 10, fogRows: 10, cellPx: 50, revealed: revealed.map((_, cell) => cell === 3 || cell === 5) },
+    });
   });
 
   it('keeps a coordinate that is no number as it is stored, on a map made larger', async () => {

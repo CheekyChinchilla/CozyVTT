@@ -1002,6 +1002,16 @@ describe('Enter on a token out of sight', () => {
     expect(top).toBeLessThanOrEqual(page.top + page.height - 240);
   });
 
+  it('opens the menu of a token with no place on the map in the middle of the view', async () => {
+    render(<MapCanvas />);
+    show({ ...token('tok-goblin', 'Goblin', 0, 0), position: JSON.parse('{"x":null,"y":{}}') });
+    select('tok-goblin');
+
+    await act(async () => { press('Enter'); });
+
+    expect(menuAt()).toEqual({ left: page.left + page.width / 2, top: page.top + page.height / 2 });
+  });
+
   it('pans a token an arrow walks out of the view back into it', () => {
     render(<MapCanvas />);
     show(token('tok-goblin', 'Goblin', 14, 10));
