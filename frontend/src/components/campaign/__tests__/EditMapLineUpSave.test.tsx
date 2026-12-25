@@ -232,6 +232,40 @@ describe('another picture', () => {
     expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
   });
 
+  describe('where the one before it is gone from the server', () => {
+    /** Opens the lined-up map, whose own picture never loads, and picks another of this size. */
+    async function replaceLost(size: [number, number]) {
+      await act(async () => {
+        render(<EditMapModal isOpen map={{ ...STORED, ...LINED_UP }} campaignId="campaign-1" onClose={vi.fn()} onUpdated={vi.fn()} />);
+      });
+      pictures[pictures.length - 1].fail();
+      await pick('again');
+      const asked = () => pictures.filter((p) => p.src.endsWith('/stored'));
+      // Its size is asked for once more, beside the new picture.
+      expect(asked()).toHaveLength(2);
+      const again = pictures.filter((p) => p.src.endsWith('/again')).slice(-1)[0];
+      [again.naturalWidth, again.naturalHeight] = size;
+      await act(async () => { again.load(); });
+      await act(async () => { asked()[1].fail(); });
+    }
+    const box = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Line the grid up' });
+
+    it('keeps the grid lined up when the same file was uploaded again', async () => {
+      await replaceLost([1464, 845]);
+      expect(box()).toBeChecked();
+      await save();
+      expect(sent()).toEqual({ imageUrl: 'again', ...LINED_UP });
+    });
+
+    it.each([[[3000, 3000]], [[1464, 1200]], [[700, 845]]] as [[number, number]][])('unticks it for one that needs other squares than the map has: %o', async (size) => {
+      await replaceLost(size);
+      expect(box()).not.toBeChecked();
+      expect(screen.getByText(/^This picture is not the size of the one before, so/)).toBeInTheDocument();
+      await save();
+      expect(sent()).toEqual({ imageUrl: 'again', width: 22, height: 12, ...STRETCHED });
+    });
+  });
+
   it('put back to the one the map has is no change', async () => {
     await open(LINED_UP);
     await pick('other', [3000, 3000]);

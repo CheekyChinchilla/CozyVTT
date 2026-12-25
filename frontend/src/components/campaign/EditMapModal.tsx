@@ -167,7 +167,7 @@ export default function EditMapModal({
       setPicked(null);
       setTicked(false);
       setAsking(false);
-      resetLineUp(placementOf(map), extractAssetId(map.imageUrl));
+      resetLineUp(placementOf(map), extractAssetId(map.imageUrl), { width: map.width, height: map.height });
       spiritTouched.current = false;
       setName(map.name);
       setWidth(map.width);
