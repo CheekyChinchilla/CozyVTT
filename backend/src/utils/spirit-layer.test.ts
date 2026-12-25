@@ -302,7 +302,7 @@ describe('filterTokensByLighting', () => {
     // A token's fields are JSON nothing checks as they are read.
     it.each<[string, string, string[]]>([
       ['text', '"12"', ['viewer', 'next', 'near']], ['null', 'null', ['viewer']], ['text that is no number', '"far"', ['viewer']],
-      ['a number below 0', '-12', ['viewer']], ['a list', '[12]', ['viewer']], ['an object', '{}', ['viewer']],
+      ['a number below 0', '-12', ['viewer']], ['a list of one', '[12]', ['viewer', 'next', 'near']], ['a list of two', '[12,12]', ['viewer']], ['an object', '{}', ['viewer']],
     ])('reads a radius stored as %s as a light\'s is read', (_what, held, seen) => {
       const viewer = { ...makeToken('viewer', 0, 5, 'user1'), sightRadius: JSON.parse(held) };
       const others = [makeToken('next', 1, 5), makeToken('near', 10, 5), makeToken('far', 14, 5)];

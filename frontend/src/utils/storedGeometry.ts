@@ -16,12 +16,16 @@
 import type { LightSource, WallSegment } from '../types/walls';
 
 /**
- * A stored number, or NaN where what is stored gives none. It is read as a
- * canvas reads what it is given to draw with: text that is a number is that
- * number, and null is 0.
+ * A stored number, or NaN where what is stored gives none. It is read as
+ * arithmetic reads it, so a wall stands where a sum on its ends puts it: text
+ * that is a number is that number, blank text, null, false and an empty list
+ * are 0, true is 1, and a list of one value is that value. A longer list and
+ * an object give none. An object is never turned into a number: its `valueOf`
+ * or `toString` may be a stored field, and asking for one would throw.
  */
 export function storedNumber(stored: unknown): number {
-  return typeof stored === 'object' && stored !== null ? NaN : Number(stored);
+  const held: unknown = Array.isArray(stored) && stored.length < 2 ? stored[0] ?? null : stored;
+  return typeof held === 'object' && held !== null ? NaN : Number(held);
 }
 
 /** Where a wall runs, in map pixels. */
