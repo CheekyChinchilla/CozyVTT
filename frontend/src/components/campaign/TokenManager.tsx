@@ -374,7 +374,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
       <div className="flex-1 overflow-y-auto p-5 space-y-6">
         {/* Error */}
         {error && (
-          <div className="px-4 py-3 bg-danger/10 border border-danger/20 text-danger-ink text-sm rounded-cozy">
+          <div role="alert" className="px-4 py-3 bg-danger/10 border border-danger/20 text-danger-ink text-sm rounded-cozy">
             {error}
           </div>
         )}
@@ -475,7 +475,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
               </button>
             </div>
             {uploadError && (
-              <p className="text-[11px] text-danger-ink mb-1.5">{uploadError}</p>
+              <p role="alert" className="text-[11px] text-danger-ink mb-1.5">{uploadError}</p>
             )}
             <input
               type="search"

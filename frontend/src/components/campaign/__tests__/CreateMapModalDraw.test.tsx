@@ -118,9 +118,12 @@ describe('Draw a map', () => {
   it('refuses a map too large to draw even at the smallest grid size', () => {
     open();
     name('Sprawl');
+    // In the page before there is anything to say, so a screen reader reads it.
+    const regions = screen.queryAllByRole('status');
     setSlider('Width (grid squares) slider', 410);
     setSlider('Height (grid squares) slider', 410);
-    expect(screen.getByText('A drawn map can have at most 167,772 squares, such as 409 by 409. Choose fewer squares.')).toBeInTheDocument();
+    const why = screen.getByText('A drawn map can have at most 167,772 squares, such as 409 by 409. Choose fewer squares.');
+    expect(regions.some((region) => region.contains(why))).toBe(true);
     expect(screen.getByRole('button', { name: 'Create Map' })).toBeDisabled();
   });
 

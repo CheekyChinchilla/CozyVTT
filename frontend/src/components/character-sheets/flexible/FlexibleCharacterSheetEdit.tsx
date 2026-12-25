@@ -2,7 +2,7 @@
  * Flexible Character Sheet Edit
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Save, X, Plus, User, Upload } from 'lucide-react';
 import { Reorder } from 'framer-motion';
 import type { Character } from '../../../types';
@@ -68,6 +68,8 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
   latestSectionsRef.current = sections;
   const [isSaving, setIsSaving] = useState(false);
   const [showAddMenu, setShowAddMenu] = useState(false);
+  const addMenuId = useId();
+  const addButtonRef = useRef<HTMLButtonElement>(null);
   const [tokenImageFile, setTokenImageFile] = useState<File | null>(null);
   const [tokenImagePreview, setTokenImagePreview] = useState<string | null>(
     character.tokenImageUrl
@@ -276,14 +278,17 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
       {/* Add Section Button */}
       <div className="relative">
         <button
+          ref={addButtonRef}
           onClick={() => setShowAddMenu(!showAddMenu)}
           disabled={sectionsFull}
+          aria-expanded={showAddMenu && !sectionsFull}
+          aria-controls={addMenuId}
           className={`flex items-center gap-2 px-4 py-2 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
         >
           <Plus className="w-4 h-4" />
           Add Section
         </button>
-        {showAddMenu && !sectionsFull && <AddSectionMenu onSelect={addSection} onClose={() => setShowAddMenu(false)} />}
+        {showAddMenu && !sectionsFull && <AddSectionMenu id={addMenuId} toggleRef={addButtonRef} onSelect={addSection} onClose={() => setShowAddMenu(false)} />}
         <ListLimitNote full={sectionsFull} max={FLEXIBLE_MAX_SECTIONS} />
       </div>
     </div>

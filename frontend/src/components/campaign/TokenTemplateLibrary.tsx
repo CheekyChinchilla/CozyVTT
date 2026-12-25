@@ -334,15 +334,18 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
 
       {/* Error */}
       {error && (
-        <div className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
+        <div role="alert" className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
           {error}
         </div>
       )}
-      {notice && (
-        <div role="status" className="mx-4 mt-2 text-xs text-success-ink bg-success/10 border border-success/20 rounded-cozy px-3 py-2">
-          {notice}
-        </div>
-      )}
+      {/* It stays in the page, so that a screen reader reads what comes into it. */}
+      <div role="status" className="empty:no-room">
+        {notice && (
+          <div className="mx-4 mt-2 text-xs text-success-ink bg-success/10 border border-success/20 rounded-cozy px-3 py-2">
+            {notice}
+          </div>
+        )}
+      </div>
 
       {/* Template List: keeps room for two rows while the form is under it */}
       <div ref={listRef} style={listStyle} className="flex-1 overflow-y-auto">
@@ -461,6 +464,7 @@ function TemplateRow({
 }: TemplateRowProps) {
   const { campaign } = useCampaign();
   const detailsId = useId();
+  const copyMenuId = useId();
   const typeColors: Record<string, string> = {
     object: 'bg-warning/10 text-warning-ink',
     npc: 'bg-danger/10 text-danger-ink',
@@ -530,13 +534,15 @@ function TemplateRow({
             <div className="relative">
               <button
                 onClick={onToggleCopyMenu}
+                aria-expanded={showCopyMenu}
+                aria-controls={copyMenuId}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-stone-gray hover:border-moss-green/40 transition-colors"
                 title="Copy to another campaign"
               >
                 <Copy className="w-3 h-3" /> Copy
               </button>
               {showCopyMenu && gmCampaigns.length > 0 && (
-                <div className="absolute left-0 top-full mt-1 z-20 bg-paper-white border border-moss-green/20 rounded-cozy shadow-lg py-1 min-w-[180px] max-h-48 overflow-y-auto">
+                <div id={copyMenuId} className="absolute left-0 top-full mt-1 z-20 bg-paper-white border border-moss-green/20 rounded-cozy shadow-lg py-1 min-w-[180px] max-h-48 overflow-y-auto">
                   <div className="px-2 py-1 text-[9px] text-stone-gray/60 uppercase tracking-wide font-semibold">
                     Copy to campaign
                   </div>
@@ -553,7 +559,7 @@ function TemplateRow({
                 </div>
               )}
               {showCopyMenu && gmCampaigns.length === 0 && (
-                <div className="absolute left-0 top-full mt-1 z-20 bg-paper-white border border-moss-green/20 rounded-cozy shadow-lg p-3 min-w-[180px]">
+                <div id={copyMenuId} className="absolute left-0 top-full mt-1 z-20 bg-paper-white border border-moss-green/20 rounded-cozy shadow-lg p-3 min-w-[180px]">
                   <p className="text-[10px] text-stone-gray/60">No other campaigns where you are GM.</p>
                 </div>
               )}
@@ -835,7 +841,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
       </div>
 
       {formError && (
-        <div className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
+        <div role="alert" className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
       )}
 
       {/* Name */}
@@ -953,7 +959,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
             Stat Block
             {!statBlock && <span className="ml-1 text-stone-gray/60 normal-case font-normal">(none)</span>}
           </button>
-          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} />}
+          <StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} />
           {showStatBlock && statBlock && (
             // Named, since a package's stat block has a Notes box and the template has one too.
             <div id={`${fieldId}-stat-block`} role="group" aria-label="Stat Block" className="pl-1 pt-1">

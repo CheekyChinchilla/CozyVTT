@@ -102,6 +102,18 @@ async function importAndWait(ms: number): Promise<void> {
 }
 
 describe('importing a Universal VTT file in the Map Library', () => {
+  it('says what was imported in a place that is on the page already', async () => {
+    const map = { id: 'map-9', name: 'Cave', width: 20, height: 20, gridSize: 70, imageUrl: null };
+    reply = { afterMs: 100, status: 201, data: { map, wallCount: 3, portalCount: 0, totalSegments: 12, lightCount: 0, warnings: [] } };
+
+    await importAndWait(0);
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = [...document.querySelectorAll('[aria-live="polite"]')];
+    await act(() => vi.advanceTimersByTimeAsync(100));
+
+    expect(places.filter((at) => at.textContent === 'Imported "Cave" with 12 wall segments')).toHaveLength(1);
+  });
+
   // The busy answer comes 20 seconds after the upload, here a 25-second
   // upload; the time-limit answer up to 50 seconds after it, here a 5-second
   // upload, a full wait and a full run.

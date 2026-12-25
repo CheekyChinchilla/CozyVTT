@@ -280,7 +280,7 @@ export default function ImportCharacterModal({
 
         {/* Error Display */}
         {error && (
-          <div className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 flex items-start gap-3">
+          <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-danger-ink shrink-0 mt-0.5" />
             <div>
               <h4 className="font-semibold text-danger-ink mb-1">Import Error</h4>
@@ -289,10 +289,10 @@ export default function ImportCharacterModal({
           </div>
         )}
 
-        {/* What the server kept off the sheet it imported */}
-        {keptOff !== null && (
-          <div className="space-y-4">
-            <div role="status" className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-4 flex items-start gap-3">
+        {/* What the server kept off the sheet it imported. It stays in the page, so that a screen reader reads what comes into it. */}
+        <div role="status" className="empty:no-room">
+          {keptOff !== null && (
+            <div className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-4 flex items-start gap-3">
               <CheckCircle className="w-5 h-5 text-brand-ink shrink-0 mt-0.5" />
               <div>
                 <h4 className="font-semibold text-brand-ink mb-1">{isTemplate ? 'Template published' : 'Character imported'}</h4>
@@ -301,9 +301,11 @@ export default function ImportCharacterModal({
                 </p>
               </div>
             </div>
-            <div className="flex justify-end">
-              <Button ref={closeRef} onClick={onClose}>Close</Button>
-            </div>
+          )}
+        </div>
+        {keptOff !== null && (
+          <div className="flex justify-end mt-4">
+            <Button ref={closeRef} onClick={onClose}>Close</Button>
           </div>
         )}
 

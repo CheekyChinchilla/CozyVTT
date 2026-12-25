@@ -334,7 +334,7 @@ export default function PersonalNotes() {
           </button>
         </div>
 
-        {error && <p className="text-xs text-danger-ink">{error}</p>}
+        {error && <p role="alert" className="text-xs text-danger-ink">{error}</p>}
 
         {!selectedId ? (
           <div className="flex-1 flex flex-col items-center justify-center text-center px-4">

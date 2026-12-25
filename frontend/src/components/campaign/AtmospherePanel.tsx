@@ -376,7 +376,7 @@ export default function AtmospherePanel({ isOpen, onClose }: AtmospherePanelProp
             )}
 
             {assetError && (
-              <p className="text-sm text-danger-ink py-2">{assetError}</p>
+              <p role="alert" className="text-sm text-danger-ink py-2">{assetError}</p>
             )}
 
             {!loadingAssets && !assetError && audioAssets.length === 0 && (

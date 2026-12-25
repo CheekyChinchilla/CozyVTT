@@ -17,8 +17,9 @@ const invitation: CampaignInvitation = {
   },
 };
 
+const campaigns = vi.hoisted(() => ({ error: null as Error | null }));
 vi.mock('@/hooks/queries', () => ({
-  useCampaignsQuery: () => ({ data: [], isPending: false, error: null, refetch: vi.fn() }),
+  useCampaignsQuery: () => ({ data: [], isPending: false, error: campaigns.error, refetch: vi.fn() }),
   useCharactersQuery: () => ({ data: [], isPending: false, error: null, refetch: vi.fn() }),
   usePendingInvitationsQuery: () => ({ data: [invitation], isPending: false, error: null, refetch: vi.fn() }),
   queryKeys: { campaigns: ['campaigns'], characters: ['characters'], pendingInvitations: ['invitations'] },
@@ -46,4 +47,12 @@ it('shows pending invitations, then the campaigns, before every tool card', () =
   // Nothing of the page's content comes before the invitations.
   const main = screen.getByRole('main');
   expect(main.querySelector('h2')).toBe(invitations);
+});
+
+it('has a list of campaigns that does not load read out', () => {
+  campaigns.error = new Error('offline');
+  render(<DashboardPage />);
+
+  expect(screen.getByRole('alert')).toHaveTextContent(/Failed to load/);
+  campaigns.error = null;
 });

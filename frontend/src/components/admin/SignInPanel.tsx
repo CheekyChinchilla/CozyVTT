@@ -181,13 +181,12 @@ export default function SignInPanel() {
             {text('issuerUrl', 'Or the whole address of its discovery document.', 'https://id.example.com')}
             <Button type="button" variant="secondary" disabled={working || form.issuerUrl === ''} onClick={() => void autopopulate()}>Autopopulate</Button>
             {discovered && 'failed' in discovered && <p role="alert" className="text-sm text-danger-ink">{discovered.failed}</p>}
-            {discovered && 'filled' in discovered && (
-              <p role="status" className="text-sm text-success-ink">
-                {discovered.filled === ''
-                  ? 'Your provider gave nothing that is not already filled in.'
-                  : `Filled in from your provider: ${discovered.filled}. Check them, then save to keep them.`}
-              </p>
-            )}
+            {/* Always in the page, out of sight while empty, so that a screen reader reads what comes into it. */}
+            <p role="status" className={discovered && 'filled' in discovered ? 'text-sm text-success-ink' : 'empty:no-room'}>
+              {discovered && 'filled' in discovered && (discovered.filled === ''
+                ? 'Your provider gave nothing that is not already filled in.'
+                : `Filled in from your provider: ${discovered.filled}. Check them, then save to keep them.`)}
+            </p>
             {text('clientId')}
             <Field label={LABELS.clientSecret} hint={pinned('clientSecret') ? PINNED : data.clientSecretSet ? 'Saved. Enter a new one to replace it.' : 'Stored encrypted.'}>
               {(props) => (
@@ -260,7 +259,7 @@ export default function SignInPanel() {
         </div>
       )}
       {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
-      {saved && <p role="status" className="text-sm text-success-ink">Sign-in settings saved.</p>}
+      <p role="status" className={saved ? 'text-sm text-success-ink' : 'empty:no-room'}>{saved && 'Sign-in settings saved.'}</p>
       <Button type="submit" disabled={working || nothing || password === ''}>Save sign-in settings</Button>
     </form>
   );

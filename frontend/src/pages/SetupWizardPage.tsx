@@ -324,7 +324,7 @@ export default function SetupWizardPage() {
 
         {/* Error Alert */}
         {error && (
-          <div className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
+          <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
             <p className="text-sm text-danger-ink font-medium">{error}</p>
           </div>
         )}
@@ -492,6 +492,8 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
           </label>
           <input
             id="setupToken"
+            aria-invalid={!!fieldErrors.setupToken}
+            aria-describedby={fieldErrors.setupToken ? 'setupToken-error' : undefined}
             type="text"
             value={setupToken}
             onChange={(e) => setSetupToken(e.target.value)}
@@ -508,7 +510,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             the server. If you set SETUP_TOKEN in your .env file, enter that value instead.
           </p>
           {fieldErrors.setupToken && (
-            <p className="mt-1 text-xs text-danger-ink">{fieldErrors.setupToken}</p>
+            <p id="setupToken-error" role="alert" className="mt-1 text-xs text-danger-ink">{fieldErrors.setupToken}</p>
           )}
         </div>
 
@@ -519,6 +521,8 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
           </label>
           <input
             id="displayName"
+            aria-invalid={!!fieldErrors.displayName}
+            aria-describedby={fieldErrors.displayName ? 'displayName-error' : undefined}
             type="text"
             value={data.displayName}
             onChange={(e) => setData({ ...data, displayName: e.target.value })}
@@ -529,7 +533,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             maxLength={DISPLAY_NAME_MAX_LENGTH}
           />
           {fieldErrors.displayName && (
-            <p className="mt-1 text-xs text-danger-ink">{fieldErrors.displayName}</p>
+            <p id="displayName-error" role="alert" className="mt-1 text-xs text-danger-ink">{fieldErrors.displayName}</p>
           )}
         </div>
 
@@ -540,6 +544,8 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
           </label>
           <input
             id="email"
+            aria-invalid={!!fieldErrors.email}
+            aria-describedby={fieldErrors.email ? 'email-error' : undefined}
             type="email"
             value={data.email}
             onChange={(e) => setData({ ...data, email: e.target.value })}
@@ -549,7 +555,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             placeholder="admin@example.com"
           />
           {fieldErrors.email && (
-            <p className="mt-1 text-xs text-danger-ink">{fieldErrors.email}</p>
+            <p id="email-error" role="alert" className="mt-1 text-xs text-danger-ink">{fieldErrors.email}</p>
           )}
         </div>
 
@@ -560,6 +566,8 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
           </label>
           <input
             id="password"
+            aria-invalid={!!fieldErrors.password}
+            aria-describedby={fieldErrors.password ? 'password-error' : undefined}
             type="password"
             value={data.password}
             onChange={(e) => setData({ ...data, password: e.target.value })}
@@ -569,7 +577,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             placeholder="At least 12 characters"
           />
           {fieldErrors.password && (
-            <p className="mt-1 text-xs text-danger-ink">{fieldErrors.password}</p>
+            <p id="password-error" role="alert" className="mt-1 text-xs text-danger-ink">{fieldErrors.password}</p>
           )}
 
           <PasswordStrengthIndicator password={data.password} strength={passwordStrength} />
@@ -585,6 +593,8 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
           </label>
           <input
             id="confirmPassword"
+            aria-invalid={!!fieldErrors.confirmPassword}
+            aria-describedby={fieldErrors.confirmPassword ? 'confirmPassword-error' : undefined}
             type="password"
             value={data.confirmPassword}
             onChange={(e) => setData({ ...data, confirmPassword: e.target.value })}
@@ -594,7 +604,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             placeholder="Re-enter your password"
           />
           {fieldErrors.confirmPassword && (
-            <p className="mt-1 text-xs text-danger-ink">{fieldErrors.confirmPassword}</p>
+            <p id="confirmPassword-error" role="alert" className="mt-1 text-xs text-danger-ink">{fieldErrors.confirmPassword}</p>
           )}
         </div>
       </div>
@@ -635,6 +645,8 @@ function Step3SystemConfig({ data, setData, fieldErrors }: Step3Props) {
           </label>
           <input
             id="instanceName"
+            aria-invalid={!!fieldErrors.instanceName}
+            aria-describedby={fieldErrors.instanceName ? 'instanceName-error' : undefined}
             type="text"
             value={data.instanceName}
             onChange={(e) => setData({ ...data, instanceName: e.target.value })}
@@ -647,7 +659,7 @@ function Step3SystemConfig({ data, setData, fieldErrors }: Step3Props) {
             Shown in the browser tab and in the emails the instance sends
           </p>
           {fieldErrors.instanceName && (
-            <p className="mt-1 text-xs text-danger-ink">{fieldErrors.instanceName}</p>
+            <p id="instanceName-error" role="alert" className="mt-1 text-xs text-danger-ink">{fieldErrors.instanceName}</p>
           )}
         </div>
 

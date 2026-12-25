@@ -3,7 +3,7 @@
 // Displays character info with glassmorphism style
 // ============================================
 
-import { memo, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import type { CharacterSummary, Campaign } from '@/types';
 import { User, Calendar, Link2, MoreVertical, Edit, Copy, Trash2, FileDown, Link as LinkIcon } from 'lucide-react';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
@@ -37,6 +37,7 @@ function CharacterCardInner({
   onExport,
 }: CharacterCardProps) {
   const [showMenu, setShowMenu] = useState(false);
+  const menuId = useId();
   const menuExit = useMotionExit({ opacity: 0, scale: 0.95, y: -10 });
 
   // Format date
@@ -115,6 +116,8 @@ function CharacterCardInner({
             className="p-2 rounded-lg hover:bg-warm-gray/20 transition-colors
                      focus:outline-hidden focus:ring-2 focus:ring-moss-green/50"
             aria-label="Character actions"
+            aria-expanded={showMenu}
+            aria-controls={menuId}
             type="button"
           >
             <MoreVertical className="w-5 h-5 text-stone-gray" />
@@ -124,6 +127,7 @@ function CharacterCardInner({
           <AnimatePresence>
             {showMenu && (
               <motion.div
+                id={menuId}
                 initial={{ opacity: 0, scale: 0.95, y: -10 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={menuExit}

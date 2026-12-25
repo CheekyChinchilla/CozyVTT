@@ -592,7 +592,7 @@ describe('a new picture for the map on screen', () => {
     pictureAt(NEW).fail();
     await nextFrame();
 
-    expect(screen.getByText('Failed to load map image')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed to load map image');
     expect(picturesIn(drawing.take(terrain))).toEqual([old]);
     expect(tokenCircles(drawing.take(tokensLayer))).toBeGreaterThan(0);
   });

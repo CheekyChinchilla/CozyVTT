@@ -77,11 +77,14 @@ export default function ApiKeyReveal({ secret, name, replaced = false, onDone }:
             onFocus={(e) => e.currentTarget.select()}
             className="input-cozy w-full font-mono text-xs"
           />
-          {copyState === 'failed' && (
-            <p role="status" className="mt-1.5 text-xs text-danger-ink">
-              Copy failed. Select the key and copy it by hand.
-            </p>
-          )}
+          {/* It stays in the page, so that a screen reader reads what comes into it. */}
+          <div role="status" className="empty:no-room">
+            {copyState === 'failed' && (
+              <p className="mt-1.5 text-xs text-danger-ink">
+                Copy failed. Select the key and copy it by hand.
+              </p>
+            )}
+          </div>
         </div>
 
         <p className="text-xs text-warm-gray">

@@ -47,6 +47,49 @@ afterEach(() => {
   window.history.pushState({}, '', '/');
 });
 
+describe('what Change Password says', () => {
+  it('ties a second password that differs to its box', async () => {
+    client.defaults.adapter = async (config: InternalAxiosRequestConfig) => ({
+      data: { preferences: {} }, status: 200, statusText: 'OK', headers: {}, config,
+    });
+    render(
+      <MemoryRouter initialEntries={['/profile']}>
+        <ProfilePage />
+      </MemoryRouter>
+    );
+    const repeat = screen.getByPlaceholderText('Repeat new password');
+    await userEvent.type(screen.getByPlaceholderText('At least 12 characters'), 'Another1!Password');
+    await userEvent.type(repeat, 'Another');
+
+    expect(repeat).toHaveAttribute('aria-invalid', 'true');
+    expect(repeat).toHaveAccessibleDescription('Passwords do not match');
+    // It changes with each letter typed, so it does not interrupt.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await userEvent.type(repeat, '1!Password');
+    expect(repeat).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('says a change that went through in a region already in the page', async () => {
+    client.defaults.adapter = async (config: InternalAxiosRequestConfig) => ({
+      data: { preferences: {} }, status: 200, statusText: 'OK', headers: {}, config,
+    });
+    render(
+      <MemoryRouter initialEntries={['/profile']}>
+        <ProfilePage />
+      </MemoryRouter>
+    );
+    const regions = Array.from(document.querySelectorAll('[aria-live="polite"]'));
+    await userEvent.type(screen.getByPlaceholderText('Current password'), 'MyPassword123!');
+    await userEvent.type(screen.getByPlaceholderText('At least 12 characters'), 'Another1!Password');
+    await userEvent.type(screen.getByPlaceholderText('Repeat new password'), 'Another1!Password');
+    await userEvent.click(screen.getByRole('button', { name: 'Change Password' }));
+
+    const note = await screen.findByText('Password changed successfully!');
+    expect(regions.some((region) => region.contains(note))).toBe(true);
+  });
+});
+
 describe('Change Password with a wrong current password', () => {
   it('stays on the page and shows the server\'s message', async () => {
     window.history.pushState({}, '', '/profile');
@@ -73,7 +116,7 @@ describe('Change Password with a wrong current password', () => {
     await userEvent.type(screen.getByPlaceholderText('Repeat new password'), 'Another1!Password');
     await userEvent.click(screen.getByRole('button', { name: 'Change Password' }));
 
-    expect(await screen.findByText('Current password is incorrect')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Current password is incorrect');
     expect(handleUnauthorized).not.toHaveBeenCalled();
     expect(screen.getByPlaceholderText('Current password')).toHaveValue('Mistyped1!Password');
   });

@@ -33,6 +33,7 @@ const template = { ...summary, data: { characterName: 'Level 1 Fighter' } } as u
 const existing = { id: 'char-1', name: 'Older character' } as unknown as Character;
 const created = { id: 'char-2', name: 'Level 1 Fighter', data: template.data } as unknown as Character;
 
+const listCharacterTemplates = vi.fn();
 const createCharacter = vi.fn();
 const getCharacterTemplate = vi.fn();
 
@@ -45,7 +46,7 @@ vi.mock('@/contexts/ToastContext', () => ({
 }));
 vi.mock('@/services/api', () => {
   const api = {
-    listCharacterTemplates: () => Promise.resolve({ templates: [summary] }),
+    listCharacterTemplates: () => listCharacterTemplates(),
     getCharacterTemplate: (id: string) => getCharacterTemplate(id),
     createCharacter: (body: unknown) => createCharacter(body),
   };
@@ -54,6 +55,7 @@ vi.mock('@/services/api', () => {
 
 beforeEach(() => {
   showToast.mockReset();
+  listCharacterTemplates.mockReset().mockResolvedValue({ templates: [summary] });
   createCharacter.mockReset().mockResolvedValue({ character: created });
   getCharacterTemplate.mockReset().mockResolvedValue(template);
 });
@@ -143,5 +145,20 @@ describe('using a template whose game system was updated meanwhile', () => {
     expect(fetchQuery).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['gameSystems'] }));
     expect(invalidate).not.toHaveBeenCalled();
     expect(screen.queryByText('Editor')).toBeNull();
+  });
+});
+
+describe('a list of templates that does not load', () => {
+  it('is read out', async () => {
+    listCharacterTemplates.mockRejectedValue(new Error('offline'));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/templates']}>
+          <CharacterTemplatesPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load templates');
   });
 });

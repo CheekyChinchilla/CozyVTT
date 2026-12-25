@@ -186,10 +186,12 @@ export default function MFASetupPage() {
                 }}
                 disabled={starting}
                 className={`input-cozy w-full ${passwordError ? 'border-danger/60 focus:ring-danger' : ''}`}
+                aria-invalid={!!passwordError}
+                aria-describedby={passwordError ? 'mfa-setup-password-error' : undefined}
                 autoFocus
               />
               {passwordError && (
-                <p className="mt-1 text-xs text-danger-ink">{passwordError}</p>
+                <p id="mfa-setup-password-error" role="alert" className="mt-1 text-xs text-danger-ink">{passwordError}</p>
               )}
             </div>
 
@@ -257,11 +259,14 @@ export default function MFASetupPage() {
                   )}
                 </button>
               </div>
-              {secretCopy === 'failed' && (
-                <p role="status" className="mt-1 text-xs text-danger-ink">
-                  Copy failed. Select the key and copy it by hand.
-                </p>
-              )}
+              {/* It stays in the page, so that a screen reader reads what comes into it. */}
+              <div role="status" className="empty:no-room">
+                {secretCopy === 'failed' && (
+                  <p className="mt-1 text-xs text-danger-ink">
+                    Copy failed. Select the key and copy it by hand.
+                  </p>
+                )}
+              </div>
             </div>
 
             {/* Verification Form */}
@@ -287,9 +292,11 @@ export default function MFASetupPage() {
                   }`}
                   autoFocus
                   autoComplete="one-time-code"
+                  aria-invalid={!!tokenError}
+                  aria-describedby={tokenError ? `${codeBoxId}-error` : undefined}
                 />
                 {tokenError && (
-                  <p className="mt-1 text-xs text-danger-ink">{tokenError}</p>
+                  <p id={`${codeBoxId}-error`} role="alert" className="mt-1 text-xs text-danger-ink">{tokenError}</p>
                 )}
               </div>
 
@@ -371,11 +378,14 @@ export default function MFASetupPage() {
                   )}
                 </button>
               </div>
-              {codesCopy === 'failed' && (
-                <p role="status" className="mb-2 text-xs text-danger-ink">
-                  Copy failed. Select the codes and copy them by hand.
-                </p>
-              )}
+              {/* It stays in the page, so that a screen reader reads what comes into it. */}
+              <div role="status" className="empty:no-room">
+                {codesCopy === 'failed' && (
+                  <p className="mb-2 text-xs text-danger-ink">
+                    Copy failed. Select the codes and copy them by hand.
+                  </p>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-2 p-4 rounded-lg bg-parchment/60 border border-moss-green/15">
                 {backupCodes.map((code, i) => (
                   <code
