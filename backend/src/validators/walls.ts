@@ -115,11 +115,31 @@ export const FogOperationSchema = z.discriminatedUnion('op', [
 
 // ── Explored memory ──────────────────────────────────────────────────────────
 
+/** A side of a map explored ground is kept for: one stored before the size limits may be longer than a map can be made now. */
+const ExploredSideSchema = z.number().int().min(MAP_LIMITS.minSide).max(MAX_FOG_CELLS);
+const PictureOffsetSchema = z.number().min(0).max(MAP_LIMITS.maxImageCellSize);
+
+/**
+ * What decides which place a numbered cell of a map is, and which part of
+ * its picture that place shows. The page says it as `drawnMapOf` in its
+ * map/picturePlacement.ts.
+ */
+export const DrawnMapSchema = z.object({
+  width: ExploredSideSchema,
+  height: ExploredSideSchema,
+  imageCellSize: z.number().min(MAP_LIMITS.minImageCellSize).max(MAP_LIMITS.maxImageCellSize).nullable(),
+  imageOffsetX: PictureOffsetSchema,
+  imageOffsetY: PictureOffsetSchema,
+});
+export type DrawnMap = z.output<typeof DrawnMapSchema>;
+
 /**
  * A player's vision covered these fog cells. Bounded so a client cannot push
  * a whole large map every frame; the handler unions it with what is stored.
+ * With them, the map the page drew as it saw them; a page from before 1.10.0
+ * says none of it.
  */
-export const ExplorationRevealSchema = z.object({
+export const ExplorationRevealSchema = DrawnMapSchema.partial().extend({
   mapId: z.string().uuid(),
   cells: z.array(z.number().int().nonnegative()).max(MAX_EXPLORATION_REPORT_CELLS),
   /** Whose memory to write. Only a GM may name someone else (Player Preview). */

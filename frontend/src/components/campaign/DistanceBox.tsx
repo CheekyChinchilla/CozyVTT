@@ -22,12 +22,14 @@ interface DistanceBoxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, '
   value: number;
   min: number;
   max: number;
-  /** What an arrow key changes it by, in whole steps from `min`. Left out, by one from where it is. */
+  /** What an arrow key changes it by, in whole steps from `min`. Left out, by `nudge` from where it is. */
   step?: number;
+  /** What an arrow key changes it by from where it is, with no `step`. */
+  nudge?: number;
   onChange: (value: number) => void;
 }
 
-export default function DistanceBox({ value, min, max, onChange, step, ...input }: DistanceBoxProps) {
+export default function DistanceBox({ value, min, max, onChange, step, nudge = 1, ...input }: DistanceBoxProps) {
   const [draft, setDraft] = useState(String(value));
   // What the box holds once it is left with no number in it, and what `onChange` was last told.
   const settled = useRef(value);
@@ -57,7 +59,7 @@ export default function DistanceBox({ value, min, max, onChange, step, ...input 
     tell(next);
   };
   const stepped = (from: number, by: 1 | -1): number => {
-    if (step === undefined) return within(from + by);
+    if (step === undefined) return within(from + by * nudge);
     // To a thousandth of a step, so 7.5 is a whole number of steps of 0.1.
     const steps = Math.round(((from - min) / step) * 1000) / 1000;
     return within(min + (by === 1 ? Math.floor(steps) + 1 : Math.ceil(steps) - 1) * step);

@@ -128,6 +128,21 @@ it('keeps what the GM is typing over a change made elsewhere, until it is saved'
   expect(notes).toHaveValue('Changed again');
 });
 
+it.each([
+  ['name', () => screen.getByRole('textbox', { name: 'Token name' }), 'Acolyte', { name: 'Acolyte' }, { name: 'High Priest' }, 'High Priest'],
+  ['initiative', () => screen.getByRole('spinbutton', { name: /^Initiative/ }), '14', { initiative: 14 }, { initiative: 9 }, 9],
+  ['notes', () => screen.getByPlaceholderText('Guard post, special abilities, loot…'), 'Carries the key', { notes: 'Carries the key' }, { notes: 'Lost the key' }, 'Lost the key'],
+] as const)('shows the %s changed again elsewhere, once it was saved there as typed here', async (_field, box, typed, saved, later, shown) => {
+  open();
+  await waitForDialogFocus();
+  fireEvent.change(box(), { target: { value: typed } });
+  changedElsewhere(saved);
+  changedElsewhere(later);
+  expect(box()).toHaveValue(shown);
+  fireEvent.blur(box());
+  expect(updateToken).not.toHaveBeenCalled();
+});
+
 it('keeps showing the newest quick change while an older one is still answered', async () => {
   const answers: Array<() => void> = [];
   updateToken.mockImplementation((_c: string, _m: string, _id: string, changes: Partial<Token>) =>

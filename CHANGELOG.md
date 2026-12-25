@@ -45,6 +45,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A map can have no grid.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Set **Grid** to **None** in **Create Map** or **Edit Map**, and tokens go exactly where they are put, by mouse, finger or arrow key. Every map you have keeps its squares. See [Maps with no grid](docs/GM_GUIDE.md#maps-with-no-grid).
 
+- **A grid can be lined up with the squares printed on a map's picture.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Tick **Line the grid up** in **Create Map** or **Edit Map**, or click **Apply** on a detected grid, which in **Edit Map** now leaves **Grid Size** alone. What is on the map follows the picture, and fog of war and explored areas start again when it moves by a square or more. See [Lining the grid up with your picture](docs/GM_GUIDE.md#lining-the-grid-up-with-your-picture).
+
 - **A map can be in feet, metres, miles or kilometres.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Choose its **Distance Unit** and **Grid Scale** in **Create Map** or **Edit Map**; **Custom** takes a decimal scale from 0.1 to 1,000, typed with a point or a comma. The ruler, carried tokens and spell areas read in that unit, and every map you have stays in feet. See [A map's unit and scale](docs/GM_GUIDE.md#a-maps-unit-and-scale).
 
 - **On a map with no grid, distances are a straight line, and spell areas go exactly where you click.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) The **Ruler** and the distance shown while you carry a token read "17 ft", with no count of squares. A player's ruler starts at the middle of their token. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
@@ -61,7 +63,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Two of your tabs on one map you are preparing show the same thing.** An **Edit Map** save, and a token placed, changed or removed, shows in the other tab at once. You had to open the map again there before. See [Preparing a map while the table plays](docs/GM_GUIDE.md#preparing-a-map-while-the-table-plays).
 
-- **The Map Library keeps up with your other tabs.** A map you create, import, rename or delete in one tab shows at once in the others, in an open Map Library too. You had to open it again, or reload the page, there before. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+- **The Map Library and Edit Map keep up with your other tabs.** A map you create, import, rename or delete in one tab shows at once in the others, in an open Map Library too. An open **Edit Map** shows what was saved elsewhere and keeps what you have changed in it. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
 - **The library behind the backend's security headers moved to a new major version.** The headers sent are the same.
 
@@ -75,7 +77,13 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The arrow keys move a token that stands between two squares.** One left there by an older version or a script stayed where it was at every press, until it was dragged. A press now puts it on a whole square.
 
+- **A double click on the button that answers a question counts once.** The second click could do the same thing again as the question closed, so **Import** could make two copies of a Universal VTT map, and **Delete** could report an error for a map already gone.
+
 - **Quick presses in Edit Token are saved in the order you made them.** Two a moment apart, such as damage taken off twice or one **Disposition** and then another, could reach the server the other way round, and the first was then the one kept.
+
+- **A Darkvision or Facing you are typing in Edit Token stays as you type it.** It was replaced when the same number was changed on another screen before you left the box. A name, an initiative or notes that another screen saved just as you typed them no longer go over a later change there when you leave their box.
+
+- **The Lights panel's sliders follow a light that is changed on another screen.** Once you had moved one it kept its own number, and moving the other could put that number back on the light. A screen reader now names both sliders.
 
 - **The map can no longer be narrowed to a sliver on a computer.** It now keeps at least 30% of the width. Double-clicking a divider, which could hide the party panel or squeeze the map, now puts a column back to its usual width.
 
@@ -89,11 +97,17 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Create Map and Edit Map call Fantasy d20 by its name.** The **Alternating** choice under **Diagonal Movement** read "ORC d20 default", and now reads "Fantasy d20 default".
 
+- **Grid detected gives the size a picture's squares really are.** It gave every size as a multiple of 5, so squares of 64 pixels were offered as 65, and it could be several pixels out on a large picture.
+
+- **The wall brush follows the lines of the picture on every map.** With **Snap to grid** off it looked in the wrong place wherever the picture was not exactly the map's size in pixels.
+
 - **Darkness on a lit map no longer has a thin line round it.** Where a player could see nothing, the map showed through as a faint line just inside its edges.
 
 - **The Token Roster tells tokens without a picture apart.** Each was the same plain grey circle. It now shows the token's first letter in the colour the map gives it. See [Token Roster](docs/GM_GUIDE.md#token-roster).
 
 - **The Spirit Layer panel follows a spirit token that moves.** It went on naming the square the token stood on before. The words beside its two switches also no longer touch the buttons.
+
+- **A new width or height covers the map again on every screen at once.** A page already on the map kept the squares that were revealed and explored before, so players could see parts you had not revealed until they reloaded it. **Edit Map** now says that both start again and asks first, and putting the old size back does not bring them back. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 

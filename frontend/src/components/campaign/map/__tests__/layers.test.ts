@@ -804,6 +804,7 @@ describe('drawWalls', () => {
 describe('drawSpiritLayer', () => {
   const base = {
     spiritLayerImage: fakeImage,
+    area: { x: 0, y: 0, w: 150, h: 150 },
     spiritLayerOpacity: 1,
     spiritActive: true,
     isInSpiritRealm: true,

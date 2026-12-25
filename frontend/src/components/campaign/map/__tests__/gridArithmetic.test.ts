@@ -28,6 +28,7 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
   'map/fogSelection.ts': { count: 10, why: 'the fog is a raster with a cell size of its own' },
   'map/layers/drawFog.ts': { count: 6, why: 'the fog is a raster with a cell size of its own' },
   'map/layers/drawOverlays.ts': { count: 2, why: "the fog box's square is a cell of the fog's raster" },
+  'map/picturePlacement.ts': { count: 4, why: "turns a picture's own pixels into the map's, and is held to the server's copy of the same sums" },
 };
 
 const MAP_CODE = Object.entries(

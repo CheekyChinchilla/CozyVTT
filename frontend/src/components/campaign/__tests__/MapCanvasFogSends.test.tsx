@@ -305,7 +305,8 @@ describe("a player's explored ground on the largest map", () => {
     for (const report of reports) {
       expect(report.cells.length).toBeLessThanOrEqual(MAX_EXPLORATION_REPORT_CELLS);
       expect(messageBytes('exploration:reveal', report)).toBeLessThanOrEqual(MAX_SOCKET_MESSAGE_BYTES);
-      expect(report).toMatchObject({ mapId: MAP_ID, userId: 'me' });
+      // And which map they are squares of, for the server to drop one of a map that has changed.
+      expect(report).toMatchObject({ mapId: MAP_ID, userId: 'me', width: SIDE, height: SIDE, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 });
       named = named.concat(report.cells);
     }
     expect(named).toEqual(Array.from({ length: CELLS }, (_, i) => i));

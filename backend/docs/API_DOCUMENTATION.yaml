@@ -8964,14 +8964,25 @@ paths:
         Turning `fogEnabled` on from off also pushes the map's fog at once,
         as a fog operation does: `fog:updated` with the whole grid to the GM,
         `fog:cells` with the revealed cells to everyone else who may read the
-        map. Changing `width` or `height` pushes nothing, but the stored fog
-        no longer matches the map's squares, so from then on it is read as a
-        fresh, fully hidden grid, and the next fog operation overwrites it.
-        Changing only `gridSize` keeps the stored fog and explored areas: the
-        squares are the same, drawn larger or smaller.
+        map. Changing only `gridSize` keeps the stored fog and explored
+        areas: the squares are the same, drawn larger or smaller.
         Lining a map up, or moving its picture, while `width` and `height`
-        stay keeps them too: the revealed squares stay where they are in the
-        grid, and the picture moves under them.
+        stay keeps them too where every corner of the picture moves by less
+        than one square, across and down: the revealed squares stay where
+        they are in the grid, and the picture moves a little under them.
+
+        Where a corner moves by a square or more, and wherever `width` or
+        `height` changes, the fog is covered again and every member's
+        explored areas are deleted in the same write, whether fog and
+        explored areas are on or not. Those who may read the
+        map (every member for the one the campaign is showing, the GM's
+        connections for any other) are told: while fog is on by `fog:updated`
+        or `fog:cells`, with nothing revealed, before anything else of the
+        edit, and by `exploration:state` with a null `userId` and no cells
+        after the `map.changed` below. A new `imageCellSize` for a picture
+        whose size cannot be read counts as such a move. A request that
+        changes the picture itself while `width` and `height` stay keeps
+        both.
 
         Walls, doors and lights are stored in map pixels, and stay on the
         picture when an edit moves it, in the same write under the map's

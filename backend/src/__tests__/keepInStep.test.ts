@@ -197,6 +197,12 @@
  * utils/rules/mapGrid.ts, and so are the ones a refusal names. The
  * limits the document gives distancePerCell are those in MAP_LIMITS.
  *
+ * Where a map's picture is drawn. The page draws it
+ * (frontend/src/components/campaign/map/picturePlacement.ts) and the server
+ * moves walls, lights and tokens with it (utils/picturePlacement.ts). Were
+ * the two to disagree, lining a grid up would take the walls off the picture.
+ * The page's module is compiled here and both are asked about the same maps.
+ *
  * The Universal VTT import's longest wait. An import waits for its turn and
  * then runs, each up to a limit (services/uvttImportQueue.ts), so the GM is
  * told why it failed before the bundled nginx gives up on the request and
@@ -221,6 +227,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import vm from 'vm';
 import { RESTORE_TRAILER } from '../utils/pgRestore';
 import { sessionSecretProblem } from '../config/sessionSecret';
 import { OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
@@ -232,8 +239,9 @@ import { sheetTypeMismatches } from './helpers/sheetTypeParity';
 import ts from 'typescript';
 import { flexibleBasicTemplate } from '../utils/character-templates/flexible-templates';
 import { IMPORT_LIMITS } from '../validators/campaignImport';
-import { DistanceUnitSchema, GridTypeSchema, MAP_LIMITS } from '../validators/maps';
-import { WallSegmentSchema, LightSourceSchema } from '../validators/walls';
+import { DistanceUnitSchema, GridTypeSchema, MAP_LIMITS, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, type PicturePlacement } from '../validators/maps';
+import { movedASquare, pictureMove, pictureStart } from '../utils/picturePlacement';
+import { DrawnMapSchema, WallSegmentSchema, LightSourceSchema } from '../validators/walls';
 import { CHAT_TYPES, ChatMessageSchema } from '../validators/chat';
 import { DRAWING_AUDIENCES, DRAWING_KINDS, DRAWING_LAYERS } from '../validators/drawingLimits';
 import {
@@ -2122,5 +2130,112 @@ describe('what a finished restore says of the session', () => {
   it('is one sentence in the API reply and on the Admin Panel', () => {
     const said = ['backend/src/routes/admin.ts', 'frontend/src/pages/AdminPage.tsx'].filter((rel) => read(rel).includes(SENTENCE));
     expect(said).toEqual(['backend/src/routes/admin.ts', 'frontend/src/pages/AdminPage.tsx']);
+  });
+});
+
+describe('where a map\'s picture is drawn', () => {
+  interface Area { x: number; y: number; w: number; h: number }
+  interface Lying { width: number; height: number; placement: unknown }
+  interface PageModule {
+    placementOf(map: Record<string, unknown>): unknown;
+    drawnMapOf(map: Record<string, unknown>): Record<string, unknown>;
+    movedASquare(before: Lying, after: Lying, picture: { width: number; height: number } | null): boolean;
+    pictureArea(map: { width: number; height: number; gridSize: number }, placement: unknown, picture: { width: number; height: number }): Area;
+  }
+
+  /** The page's module, compiled and run with the server's copy of the limits, which is identical. */
+  function pageModule(): PageModule {
+    const rel = 'frontend/src/components/campaign/map/picturePlacement.ts';
+    const { outputText } = ts.transpileModule(read(rel), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const page: Partial<PageModule> = {};
+    const load = (name: string) => {
+      if (name !== '@/constants/mapLimits') throw new Error(`${rel} now imports ${name}; give it to the module here`);
+      return { MAP_LIMITS };
+    };
+    vm.runInNewContext(outputText, { exports: page, require: load });
+    const { placementOf, pictureArea, drawnMapOf, movedASquare: moved } = page;
+    if (!placementOf || !pictureArea || !drawnMapOf || !moved) throw new Error(`${rel} no longer has placementOf, pictureArea, drawnMapOf and movedASquare; update this test with the file`);
+    return { placementOf, pictureArea, drawnMapOf, movedASquare: moved };
+  }
+  const page = pageModule();
+
+  const placements: PicturePlacement[] = [
+    STRETCHED_PICTURE,
+    ...[4, 33.33, 63.7, 70, 70.4, 112, 299.99, 2000].flatMap((imageCellSize) =>
+      [0, 0.01, 1, imageCellSize / 3, imageCellSize - 0.01].map((offset) => ({
+        imageCellSize,
+        imageOffsetX: Math.round(offset * 100) / 100,
+        imageOffsetY: Math.round((imageCellSize - offset) * 100) / 100 % imageCellSize,
+      }))),
+  ];
+
+  const onEachGrid = GRID_TYPES.flatMap((gridType) => placements.filter((placement) => picturePlacementProblem(placement, gridType) === null).map((placement) => ({ gridType, ...placement })));
+
+  it('is compared on every kind of grid', () => {
+    expect([...new Set(onEachGrid.filter(({ imageCellSize }) => imageCellSize !== null).map(({ gridType }) => gridType))]).toEqual([...GRID_TYPES]);
+  });
+
+  it.each(onEachGrid)('is the same place for the page and the server: %o', (placement) => {
+    for (const [width, height, gridSize] of [[22, 12, 70], [36, 25, 112], [1, 500, 10], [500, 3, 500]]) {
+      for (const picture of [{ width: 1464, height: 845 }, { width: 16384, height: 1 }, { width: 3874, height: 2700 }]) {
+        const map = { width, height, gridSize, ...placement };
+        const area = page.pictureArea(map, page.placementOf(map), picture);
+        expect(area.x).toBe(pictureStart(map, 'x'));
+        expect(area.y).toBe(pictureStart(map, 'y'));
+        // The server's move from a map whose pixels are the picture's own.
+        const own = { ...picture, gridSize: 1, ...STRETCHED_PICTURE };
+        const { x, y } = pictureMove(own, map, picture);
+        const far = [x.plus + x.by * picture.width, y.plus + y.by * picture.height];
+        expect(Math.abs(area.x + area.w - far[0])).toBeLessThan(1e-6);
+        expect(Math.abs(area.y + area.h - far[1])).toBeLessThan(1e-6);
+      }
+    }
+  });
+
+  // A name only one of them knows would have every report taken, or dropped.
+  it('is told of in a report of explored ground by the names the server compares', () => {
+    const row = { width: 22, height: 12, gridSize: 70, ...STRETCHED_PICTURE, imageCellSize: 70.4 };
+    expect(page.drawnMapOf(row)).toEqual({ width: 22, height: 12, imageCellSize: 70.4, imageOffsetX: 0, imageOffsetY: 0 });
+    expect(Object.keys(page.drawnMapOf(row)).sort()).toEqual(Object.keys(DrawnMapSchema.shape).sort());
+  });
+
+  // The server starts the fog again on this answer, and Edit Map says so
+  // before it saves.
+  it('has moved by a square or more for the page wherever it has for the server', () => {
+    const answers = { yes: 0, no: 0 };
+    const agree = (sides: [number, number], from: PicturePlacement, to: PicturePlacement, picture: { width: number; height: number } | null) => {
+      const [width, height] = sides;
+      const server = movedASquare({ width, height, gridSize: 70, ...from }, { width, height, gridSize: 35, ...to }, picture);
+      const lying = (placement: PicturePlacement) => ({ width, height, placement: page.placementOf({ ...placement }) });
+      expect({ sides, from, to, picture, moved: page.movedASquare(lying(from), lying(to), picture) }).toEqual({ sides, from, to, picture, moved: server });
+      answers[server ? 'yes' : 'no'] += 1;
+    };
+    for (const sides of [[22, 12], [36, 25], [1, 500]] as [number, number][]) {
+      for (const picture of [{ width: 1464, height: 845 }, { width: 3874, height: 2700 }, { width: 5, height: 5 }, null]) {
+        for (const from of placements) for (const to of placements) agree(sides, from, to, picture);
+      }
+    }
+    expect(Math.min(answers.yes, answers.no)).toBeGreaterThan(1000);
+    // One square exactly, as it comes out: a hair less, and even.
+    const of = (imageCellSize: number): PicturePlacement => ({ imageCellSize, imageOffsetX: 0, imageOffsetY: 0 });
+    const before = answers.yes;
+    agree([33, 2], of(18), of(17.46), { width: 582, height: 20 });
+    agree([2, 1], of(1400), of(700), { width: 1400, height: 700 });
+    expect(answers.yes - before).toBe(2);
+  });
+
+  it('is at the picture\'s own shape for each placement the server takes, and stretched for each it refuses', () => {
+    const { minImageCellSize: least, maxImageCellSize: most } = MAP_LIMITS;
+    for (const imageCellSize of [null, 0, -70, least - 0.01, least, 70.4, most, most + 0.01, Infinity, '70']) {
+      for (const [imageOffsetX, imageOffsetY] of [[0, 0], [26, 0], [0, 3.99], [-0.01, 0], [0, 70.4], [70.39, 70.39], [NaN, 0], ['1', 0]]) {
+        const sent = { imageCellSize, imageOffsetX, imageOffsetY };
+        const parsed = PicturePlacementSentSchema.safeParse(sent);
+        const kept = parsed.success ? picturePlacementAfter(STRETCHED_PICTURE, parsed.data) : STRETCHED_PICTURE;
+        for (const gridType of GRID_TYPES) {
+          const taken = kept.imageCellSize !== null && picturePlacementProblem(kept, gridType) === null;
+          expect({ gridType, sent, linedUp: page.placementOf(sent) !== null }).toEqual({ gridType, sent, linedUp: taken });
+        }
+      }
+    }
   });
 });

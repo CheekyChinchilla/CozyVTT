@@ -5,7 +5,7 @@
 // modals). Public API unchanged from the original hand-rolled version.
 // ============================================
 
-import { useCallback } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { AlertTriangle, AlertCircle, HelpCircle, Loader2 } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 
@@ -66,9 +66,15 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  // A closed dialog stays on the page while it fades out, with the buttons it
+  // had when it was open. The second click of a double click lands on them.
+  const answers = useRef(isOpen);
+  useLayoutEffect(() => { answers.current = isOpen; }, [isOpen]);
+
   const handleCancel = useCallback(() => {
-    if (!isLoading) onCancel();
+    if (answers.current && !isLoading) onCancel();
   }, [isLoading, onCancel]);
+  const handleConfirm = () => { if (answers.current) onConfirm(); };
 
   const { icon, iconBg, confirmClass } = VARIANT_CONFIG[variant];
 
@@ -92,7 +98,7 @@ export default function ConfirmDialog({
           </Button>
           <button
             type="button"
-            onClick={onConfirm}
+            onClick={handleConfirm}
             disabled={isLoading}
             aria-busy={isLoading}
             className={`px-4 py-2 rounded-cozy font-medium transition-[color,background-color,filter] duration-200

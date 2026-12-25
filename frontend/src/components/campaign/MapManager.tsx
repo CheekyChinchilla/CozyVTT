@@ -245,6 +245,9 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
     if (askedNow) setCreateModalOpen(true);
   }
   const [editingMap, setEditingMap] = useState<CampaignMap | null>(null);
+  // Edit Map follows the list, and keeps a map deleted elsewhere as it last was.
+  const editedNow = editingMap && maps.find((m) => m.id === editingMap.id);
+  if (editedNow && editedNow !== editingMap) setEditingMap(editedNow);
 
   // The map being opened to prepare, while it loads.
   const [openingId, setOpeningId] = useState<string | null>(null);

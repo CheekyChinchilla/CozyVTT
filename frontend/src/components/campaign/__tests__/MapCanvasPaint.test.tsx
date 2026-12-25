@@ -1750,7 +1750,7 @@ describe('a picture changed elsewhere', () => {
     changePictureTo('/api/assets/maps/uploaded-2');
     await act(async () => { await Promise.resolve(); });
     await act(async () => { fireEvent.click(within(question()!).getByRole('button', { name: 'Save my painting over it' })); });
-    await waitFor(() => expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: 'saved-1' }));
+    await waitFor(() => expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: 'saved-1', imageCellSize: null }));
     expect(h.deleteAsset).not.toHaveBeenCalled();
     expect(usePaintStore.getState().unsaved).toBe(false);
   });
@@ -2158,7 +2158,7 @@ describe('a new picture for the map on screen', () => {
     // Save asks nothing: the picture Paint holds is the map's.
     drag({ clientX: 100, clientY: 100 }, { clientX: 300, clientY: 200 });
     await pressSave();
-    await waitFor(() => expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: `/api/assets/maps/from-the-tablet-${mapCount}?v=1` }));
+    await waitFor(() => expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: `/api/assets/maps/from-the-tablet-${mapCount}?v=1`, imageCellSize: null }));
     expect(screen.queryByRole('dialog', { name: 'This map\'s picture changed' })).toBeNull();
   });
 
@@ -2959,7 +2959,7 @@ describe('paint not saved, asked about before it is left', () => {
     await waitFor(() => expect(answer.value).toBe(true));
     expect(screen.queryByRole('dialog', { name: "Overwrite the map's picture?" })).toBeNull();
     expect(h.replaceDrawnPicture).toHaveBeenCalledWith(`drawn-${mapCount}`, expect.any(FormData));
-    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: `/api/assets/maps/drawn-${mapCount}?v=1` });
+    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: `/api/assets/maps/drawn-${mapCount}?v=1`, imageCellSize: null });
     expect(usePaintStore.getState().unsaved).toBe(false);
     await waitFor(() => expect(question()).toBeNull());
   });
@@ -3114,7 +3114,7 @@ describe('the question before Save', () => {
     await act(async () => { fireEvent.click(within(asked()!).getByRole('button', { name: 'Save over it' })); });
     await waitFor(() => expect(usePaintStore.getState().unsaved).toBe(false));
     expect(h.replaceDrawnPicture).toHaveBeenCalledWith(`drawn-${mapCount}`, expect.any(FormData));
-    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: `/api/assets/maps/drawn-${mapCount}?v=1` });
+    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: `/api/assets/maps/drawn-${mapCount}?v=1`, imageCellSize: null });
     expect(h.uploadAsset).not.toHaveBeenCalled();
     expect(h.deleteAsset).not.toHaveBeenCalled();
     await waitFor(() => expect(asked()).toBeNull());
@@ -3156,7 +3156,7 @@ describe('the question before Save', () => {
     await act(async () => { fireEvent.click(within(asked()!).getByRole('button', { name: 'Save over it' })); });
     await waitFor(() => expect(usePaintStore.getState().unsaved).toBe(false));
     const address = `/api/assets/maps/drawn-${mapCount}?v=1`;
-    expect(h.updateMap.mock.calls.map(([, mapId, data]) => [mapId, data])).toEqual([['map-a', { imageUrl: address }], ['map-b', { imageUrl: address }]]);
+    expect(h.updateMap.mock.calls.map(([, mapId, data]) => [mapId, data])).toEqual([['map-a', { imageUrl: address, imageCellSize: null }], ['map-b', { imageUrl: address }]]);
   });
 
   it('is not asked on a map with no picture, which is given a new one', async () => {
@@ -3165,7 +3165,7 @@ describe('the question before Save', () => {
     await waitFor(() => expect(usePaintStore.getState().unsaved).toBe(false));
     expect(h.uploadAsset).toHaveBeenCalled();
     expect(h.replaceDrawnPicture).not.toHaveBeenCalled();
-    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: 'saved-1' });
+    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: 'saved-1', imageCellSize: null });
   });
 });
 

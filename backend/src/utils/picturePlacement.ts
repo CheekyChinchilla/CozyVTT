@@ -82,6 +82,37 @@ export function moves({ x, y }: PictureMove): boolean {
   return !isStill(x) || !isStill(y);
 }
 
+/** How far from one square a move of one may come out, worked out in fractions. */
+const NEARLY = 1e-6;
+
+/** Where a picture's two edges along one side are drawn, in squares of the map. */
+function edgesInSquares(map: PicturedMap, picture: PictureSize, side: 'x' | 'y'): [number, number] {
+  const { cells } = SIDES[side];
+  const start = pictureStart({ ...map, gridSize: 1 }, side);
+  return [start, start + (map.imageCellSize === null ? map[cells] : picture[cells] / map.imageCellSize)];
+}
+
+/**
+ * Whether an edit moves any corner of the picture by a square or more, across
+ * or down. The squares revealed and explored are the grid's, so over a
+ * picture moved that far they show other places than the ones they were
+ * revealed for, and the edit starts them again. A new grid size alone moves
+ * nothing: each corner is counted in the squares of its own time.
+ *
+ * With no `picture`, a new cell size is taken to move it that far, since
+ * nobody can say it does not. The page asks the same before it saves
+ * (frontend/src/components/campaign/map/picturePlacement.ts).
+ */
+export function movedASquare(before: PicturedMap, after: PicturedMap, picture: PictureSize | null): boolean {
+  if (!picture && before.imageCellSize !== after.imageCellSize) return true;
+  // At one cell size any picture gives the same answer: both edges move alike.
+  const size = picture ?? { width: 1, height: 1 };
+  return (['x', 'y'] as const).some((side) => {
+    const to = edgesInSquares(after, size, side);
+    return edgesInSquares(before, size, side).some((from, edge) => Math.abs(to[edge] - from) >= 1 - NEARLY);
+  });
+}
+
 /** The furthest out a coordinate is moved where no box holds it: as far as whole pixels are exact. */
 const FURTHEST = Number.MAX_SAFE_INTEGER;
 

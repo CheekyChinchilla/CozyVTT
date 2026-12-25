@@ -390,7 +390,7 @@ As the GM, click **Map Library** (the map icon) in the campaign header.
 *Screenshot pending — Map Library panel.*
 
 From here you can:
-- **Create Map** from an uploaded image in your asset library, or one you upload there with **Upload New**, which goes to your **Personal** library unless you choose **Campaign** (see [Adding Maps to Your Campaign](GM_GUIDE.md#adding-maps-to-your-campaign)); **Draw a map** in the same window, which starts a blank map of the size and colour you choose (see [Drawing a map](GM_GUIDE.md#drawing-a-map)); or **Import UVTT** from a mapping tool
+- **Create Map** from an uploaded image in your asset library, or one you upload there with **Upload New**, which goes to your **Personal** library unless you choose **Campaign** (see [Adding Maps to Your Campaign](GM_GUIDE.md#adding-maps-to-your-campaign)), where a picture with squares printed on it can have the grid lined up with them (see [Lining the grid up with your picture](GM_GUIDE.md#lining-the-grid-up-with-your-picture)); **Draw a map** in the same window, which starts a blank map of the size and colour you choose (see [Drawing a map](GM_GUIDE.md#drawing-a-map)); or **Import UVTT** from a mapping tool
 - **Set Active** to switch to a different map — this updates the view for all connected players immediately
 - **Open to prepare** to open a map on your own screen only, while the table stays where it is (see [Preparing a map while the table plays](GM_GUIDE.md#preparing-a-map-while-the-table-plays))
 - **Edit** a map's settings, export it, or delete it
@@ -1228,6 +1228,14 @@ Token placement is managed by the GM. If your token isn't on the map, ask your G
 ### I can't see the maps or my character sheet is blank
 
 This is usually a loading issue. Refresh the page. If the problem persists, check the Asset Library to make sure the map image was uploaded correctly.
+
+If the map says **Failed to load map image**, its picture is no longer there or can no longer be opened. The GM can give the map another one:
+
+1. Open the **Map Library** and click the **pencil** (Edit map) on that map
+2. Under **Map Image**, click **Browse Assets** and choose a picture
+3. Click **Save Changes**. The picture shows for everyone on that map, and its tokens, walls and lights are still there
+
+A player cannot change a map's picture: tell your GM which map it is.
 
 If a character sheet window says **Error Loading Character Sheet**, that sheet holds something the page cannot show. Only the sheet window is affected: the map and the rest of the page carry on, and **Try Again** draws the sheet again. If it keeps happening, tell your platform administrator which character it is.
 

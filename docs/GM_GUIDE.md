@@ -195,10 +195,10 @@ Once your map is in the asset library:
 
 1. Inside your campaign, click **Map Library** (the map icon) in the header
 2. The Map Library panel opens
-3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)). **Distance Unit** and **Grid Scale** start at 5 ft a square; a map can also be in metres, miles or kilometres (see [A map's unit and scale](#a-maps-unit-and-scale)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
+3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)). If your picture has squares printed on it, tick **Line the grid up** to lay the grid over them (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)). **Distance Unit** and **Grid Scale** start at 5 ft a square; a map can also be in metres, miles or kilometres (see [A map's unit and scale](#a-maps-unit-and-scale)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
 4. The map is now available to switch to at any time
 
-With the campaign open in more than one tab or device, a map you create, import, rename or delete in one of them shows in the Map Library of the others at once. Your players are told nothing of it, unless it is the map they are on.
+With the campaign open in more than one tab or device, a map you create, import, rename or delete in one of them shows in the Map Library of the others at once. Your players are told nothing of it, unless it is the map they are on. An **Edit Map** window you have open follows along: a box you have not changed shows what was saved in the other tab, and one you have changed keeps what you entered, until the other tab saves the same value. If the map's picture, or how it lies on the map, was changed there while you have a change to it that is not saved, the window says so.
 
 **Where an Upload New picture goes.** The upload window offers two places for the map picture, and for the spirit layer picture, with a line under each saying what it means. **Personal** is selected at first.
 
@@ -209,7 +209,7 @@ With the campaign open in more than one tab or device, a map you create, import,
 
 Handing the GM seat over and staying in the campaign as a player changes nothing: the new GM and the players still see your **Personal** pictures. A **Campaign** picture you uploaded becomes the new GM's to delete or move out of the campaign once anything there uses it, such as a map, a creature or a handout; you keep that only for pictures nothing but your own characters, the tokens you control and your own documents use. If you mean to leave, move the pictures your maps use to **Campaign** in the Asset Library first, while you are still the GM.
 
-You can change a map's **Width**, **Height** and **Grid Size** later with the **pencil** (Edit map) in the Map Library. Walls, doors and lights move with the picture, so they stay on it. A token keeps its square, unless the map is made smaller and the token would be past the new edge: it is then moved inside. Changing the **Width** or **Height** resets that map's fog of war to fully covered and forgets what every player has explored of it; changing only the **Grid Size** keeps both. Whatever you change on the map on screen, its picture and name included, reaches your players at once.
+You can change a map's **Width**, **Height** and **Grid Size** later with the **pencil** (Edit map) in the Map Library. Walls, doors and lights move with the picture, so they stay on it. A token keeps its square, unless the map is made smaller and the token would be past the new edge: it is then moved inside. You can also line the grid up on a map you already use: its walls, lights, drawings and tokens then follow the picture (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)). Changing the **Width** or **Height** resets that map's fog of war to fully covered and forgets what every player has explored of it, and so does lining the grid up when it changes how many squares the map has or moves the picture by a square or more; changing only the **Grid Size** keeps both. **Edit Map** says so and asks before it saves, because putting the old numbers back later brings neither back. Whatever you change on the map on screen, its picture and name included, reaches your players at once.
 
 **Map size limits.** A map can be:
 
@@ -217,6 +217,7 @@ You can change a map's **Width**, **Height** and **Grid Size** later with the **
 |---|---|---|
 | Width and Height (grid squares) | 1 | 500 |
 | Grid Size (pixels per square) | 10 | 500 |
+| Square Size in Picture (pixels), with **Line the grid up** ticked | 4 | 2,000 |
 | Distance per square (**Grid Scale**), in the map's unit | 0.1 | 1,000 |
 
 Create Map and Edit Map offer nothing outside these, and applying a **Grid detected** suggestion keeps it inside them. A Universal VTT file whose map is more than 500 squares on a side is refused when you import it. A map you draw in CozyVTT has a limit of its own besides (see [Drawing a map](#drawing-a-map)).
@@ -226,6 +227,43 @@ A map holds up to **1,000 tokens**. Adding one more, or moving tokens onto a map
 A map made before version 1.5.1 may be larger than this. It still opens, and Edit Map still saves changes that leave its size alone, but fog of war and explored areas cannot be turned on for a map with more than 250,000 squares (500 by 500). Turning either on there says so, and a map that already had fog on shows none. To use fog on it, make it 500 squares or fewer on each side in Edit Map.
 
 *Screenshot pending — Map Library panel with multiple maps.*
+
+### Lining the grid up with your picture
+
+Many map pictures come with squares already printed on them. CozyVTT normally stretches a picture to fill the map, so its printed squares and CozyVTT's own grid drift apart from one side to the other. **Line the grid up**, in **Create Map** and **Edit Map**, keeps the picture at its own shape and lays the grid over the printed squares.
+
+You need two things about the picture: how large one of its squares is, and where the first whole square starts. Both are in pixels, the dots the picture is made of.
+
+1. Open **Create Map** and pick your picture, or open **Edit Map** (the **pencil** in the Map Library) on a map you have
+2. Tick **Line the grid up**. The **Width** and **Height** boxes give way to three others, since CozyVTT now works out the map's size itself
+3. Set **Square Size in Picture**. If a **Grid detected** suggestion shows, click **Apply** to fill it in. **Apply** also ticks **Line the grid up** when it is not ticked yet, and in **Create Map** sets a matching **Grid Size**; in **Edit Map** it leaves **Grid Size** alone. Otherwise open the picture in any image program, measure across ten printed squares and divide by ten: that is closer than measuring one. The box takes decimals, such as 70.4
+4. Set **Offset from Left** and **Offset from Top**: how far the first whole square starts from the picture's left edge and from its top. Leave both at 0 when a square starts right in the corner
+5. Check it in the preview. Click **Top left**, zoom in, and use the **−** and **+** beside each box until CozyVTT's lines sit on the printed ones. Then click **Bottom right** and check there, where a small error in the size shows most
+6. Click **Create Map** or **Save Changes**
+
+You should see one set of lines on the map. If there are two, this table says what to change:
+
+| What you see | What to do |
+|---|---|
+| The lines are off by the same amount everywhere | Change the offset |
+| They fit on the left, and CozyVTT's lines run further and further ahead of the printed ones to the right | **Square Size in Picture** is too large: make it a little smaller |
+| They fit on the left, and CozyVTT's lines fall further and further behind to the right | It is too small: make it a little larger |
+
+**An example.** A picture is 1,464 by 845 pixels. Ten of its squares measure 704 pixels, so one is 70.4. The first whole square starts 26 pixels from the left, and at the very top. So **Square Size in Picture** is 70.4, **Offset from Left** 26 and **Offset from Top** 0. The form then says "Your picture is 20.8 squares across and 12 down. The map will be 22 by 12 squares.": 20 whole squares, and one more column on each side for the strips of picture left over.
+
+**The bare strip at the edge.** Nothing of your picture is cut off. Where it ends part of the way through a square, the rest of that square is bare, and shows the same plain background as the space round the map. Tokens can stand there, and fog covers it like any other square.
+
+**Grid Size still sets how large the map is drawn.** It does not have to match the picture. A picture with squares of 140 pixels can go on a map with a **Grid Size** of 70, and is drawn at half its size.
+
+**On a map you already use,** saving moves its walls, doors, lights and drawings with the picture. On a map with squares each token goes to the square nearest to where it stood on the picture, so two that were close together may land on the same one: look over the map afterwards. If the number of squares changes, or the picture moves by a square or more, the map's fog of war goes back to fully covered and what your players have explored is forgotten: the squares you had revealed would show other parts of the picture. Otherwise the revealed squares stay where they are in the grid, and the picture moves a little under them. The form says which, and asks before it saves, because putting the old numbers back later does not put everything back where it was.
+
+**When you choose another picture** in **Edit Map**, one of the same size in pixels keeps the grid lined up as it was. One of another size unticks **Line the grid up**, and the form says so. Walls, lights, drawings and tokens keep their squares when the picture changes. To have them stay on the same spot of a sharper copy of the same picture: on a map that is already lined up, choose the new picture, tick **Line the grid up** again with the new square size, and save once; on a map whose picture is stretched, save the new picture first, then open **Edit Map** again and line the grid up.
+
+**The spirit layer picture** is drawn over exactly the area the map's own picture covers, so make the two the same shape.
+
+**On a [map with no grid](#maps-with-no-grid)** there are no lines to line up, but the picture can still keep its shape. **Line the grid up** then reads **Set the picture's scale**, with one box, such as **Picture Pixels per 5 ft**. For a picture with a scale bar, measure the bar in pixels and work out how many of them are 5 ft.
+
+A map you drew in CozyVTT has no such setting: its picture is made on its own squares.
 
 ### A map's unit and scale
 
@@ -254,6 +292,7 @@ A map does not need squares. Set **Grid** to **None** in **Create Map** or **Edi
 |---|---|
 | Grid lines | None are drawn, and **Toggle Grid** and **Grid Color** are not offered |
 | A grid found in the picture | The **Grid detected** suggestion is offered only while **Grid** is on **Square**. Choose **Square** again and it is back |
+| The picture's size | **Line the grid up** becomes **Set the picture's scale**, with one box for how many of the picture's pixels one square of the map's scale is (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)) |
 | Moving a token | It goes down exactly where you let it go, with a mouse or a finger |
 | The arrow keys | One press moves a token as far as one square of the map's scale, 5 ft at the usual setting, and five times that with **Shift**. It stops at the edge of the map |
 | Placing a token | A character dragged from the roster lands under the pointer, and a duplicate lands beside its original. Every other new token goes on the nearest free square of the map's scale, near the middle of what you are looking at |
@@ -1177,7 +1216,7 @@ Drawings are the topmost layer of the map: they show over the tokens, and over a
 
 Players can draw too, while **Players may draw** is on in Campaign Settings' **General** tab, except while the session is paused or has ended; a spectator cannot. The switch is on in every campaign until you turn it off. While a player may not draw, their **Draw** offers only the eraser and **Clear mine**, for drawings of their own on the map, and is gone when they have none. When you turn the switch off, a stroke a player is drawing fades from the other screens within about 4 seconds, and the drawings players made stay until erased. A player can erase only their own drawings, with the eraser or **Clear mine**, and you can erase anyone's. **Clear drawings** erases every drawing on the map, yours and the players', after asking. Under it, your **Draw** panel lists each other member with drawings on the map, with how many, as **Clear Mara's drawings (3)**: it erases that member's drawings alone, for everyone, after asking, and leaves everyone else's. Someone who has left the campaign is listed as **Clear the drawings of someone who has left**.
 
-A map's drawing is shared out: your drawings, and every drawing for you alone, have room of their own, and the players' drawings share the rest, so one player cannot fill the map and stop you drawing. Each share holds 1,000 drawings, and 100,000 points between them, so that a map always fits in a campaign export. Past either, a new drawing is refused, "Your share of this map's drawing is full. Erase some first." for you and "The players' share of this map's drawing is full. Erase some first." for a player, and the stroke goes from the map. The drawings for everyone of someone who has left the GM's seat, or the campaign, count to the players' share; their drawings for the GM alone stay in yours, so the players' share holds only drawings the players can see. A pen stroke keeps only the points it needs to follow its line to within 2 pixels on screen. A campaign export carries every drawing, yours alone among them, and an import brings them back; a Universal VTT export does not carry drawings. When **Edit Map** changes a map's size, its drawings are stretched with it, as its walls are.
+A map's drawing is shared out: your drawings, and every drawing for you alone, have room of their own, and the players' drawings share the rest, so one player cannot fill the map and stop you drawing. Each share holds 1,000 drawings, and 100,000 points between them, so that a map always fits in a campaign export. Past either, a new drawing is refused, "Your share of this map's drawing is full. Erase some first." for you and "The players' share of this map's drawing is full. Erase some first." for a player, and the stroke goes from the map. The drawings for everyone of someone who has left the GM's seat, or the campaign, count to the players' share; their drawings for the GM alone stay in yours, so the players' share holds only drawings the players can see. A pen stroke keeps only the points it needs to follow its line to within 2 pixels on screen. A campaign export carries every drawing, yours alone among them, and an import brings them back; a Universal VTT export does not carry drawings. When **Edit Map** changes a map's size or lines its grid up, its drawings move with the picture, as its walls do.
 
 ### Starting a Session
 
@@ -1575,7 +1614,7 @@ The **Brush** tool lets you paint over the map to quickly trace walls:
 1. Select **Brush** mode from the Walls panel
 2. Adjust the **Brush size** slider as needed
 3. Click and drag over the map where walls should be
-4. On release, the brush stroke is simplified into straight wall segments using Douglas-Peucker line simplification
+4. When you let go, the stroke becomes a few straight walls that follow it. Small wobbles of your hand are left out
 
 **Tips for the brush tool:**
 - Enable **Snap to grid** for straight, grid-aligned walls (recommended for dungeon maps)

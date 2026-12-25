@@ -7,7 +7,8 @@
 // unit-testable and reusable by the upcoming draw-layer modules.
 // ============================================
 
-import { hasGridLines } from '@/components/campaign/map/coords';
+import { hasGridLines, type PxRect } from '@/components/campaign/map/coords';
+import { drawPictureOver } from '@/components/campaign/map/picturePlacement';
 import { distanceText, straightDistance, toHundredths, type ScaledMap } from '@/utils/distance';
 import { mapScale, type MapScale } from '@/utils/rules/mapGrid';
 import type { CampaignMap } from '@/types';
@@ -106,7 +107,7 @@ export function douglasPeucker(points: Point[], epsilon: number): Point[] {
 }
 
 /** Inclusive pixel bounds within which `gray` samples (±1px) are valid. */
-export interface EdgeSnapRegion {
+interface EdgeSnapRegion {
   minX: number;
   minY: number;
   maxX: number;
@@ -114,106 +115,89 @@ export interface EdgeSnapRegion {
 }
 
 /**
- * Snap each point toward the nearest strong image edge using Sobel-style
- * gradient magnitude within a local search window. Pure core — the caller
- * supplies a `gray(x, y)` luminance sampler and the valid sampling region.
- * Points move only when a gradient scoring above the threshold (30) is found;
- * the score slightly favors edges closer to the original point.
+ * Moves a point to the nearest strong edge within `r` pixels, by a
+ * Sobel-style gradient of the brightness `gray` gives. It moves only for a
+ * gradient that scores above 30; the score slightly favours an edge closer
+ * to where the point was.
  */
-export function snapPointsToEdges(
-  points: Point[],
-  gray: (x: number, y: number) => number,
-  region: EdgeSnapRegion,
-  searchRadius: number
-): Point[] {
-  if (points.length < 2) return points;
-  const r = Math.ceil(searchRadius);
+function snapPointToEdge(point: Point, gray: (x: number, y: number) => number, region: EdgeSnapRegion, r: number): Point {
+  const cx = Math.round(point.x);
+  const cy = Math.round(point.y);
+  const x0 = Math.max(region.minX, cx - r);
+  const y0 = Math.max(region.minY, cy - r);
+  const x1 = Math.min(region.maxX, cx + r);
+  const y1 = Math.min(region.maxY, cy + r);
+  if (x1 <= x0 || y1 <= y0) return point;
 
-  const result = [...points];
-  for (let pi = 0; pi < points.length; pi++) {
-    const pt = points[pi]!;
-    const cx = Math.round(pt.x);
-    const cy = Math.round(pt.y);
-    const x0 = Math.max(region.minX, cx - r);
-    const y0 = Math.max(region.minY, cy - r);
-    const x1 = Math.min(region.maxX, cx + r);
-    const y1 = Math.min(region.maxY, cy + r);
-    if (x1 <= x0 || y1 <= y0) continue;
-
-    let bestGrad = 0;
-    let bestX = cx;
-    let bestY = cy;
-    for (let py = y0; py <= y1; py++) {
-      for (let px = x0; px <= x1; px++) {
-        const dist = Math.hypot(px - cx, py - cy);
-        if (dist > r) continue;
-        const gx = gray(px + 1, py) - gray(px - 1, py);
-        const gy = gray(px, py + 1) - gray(px, py - 1);
-        const mag = Math.sqrt(gx * gx + gy * gy);
-        const score = mag * (1 - dist / (r + 1) * 0.3);
-        if (score > bestGrad) {
-          bestGrad = score;
-          bestX = px;
-          bestY = py;
-        }
+  let bestGrad = 0;
+  let best = { x: cx, y: cy };
+  for (let py = y0; py <= y1; py++) {
+    for (let px = x0; px <= x1; px++) {
+      const dist = Math.hypot(px - cx, py - cy);
+      if (dist > r) continue;
+      const gx = gray(px + 1, py) - gray(px - 1, py);
+      const gy = gray(px, py + 1) - gray(px, py - 1);
+      const mag = Math.sqrt(gx * gx + gy * gy);
+      const score = mag * (1 - dist / (r + 1) * 0.3);
+      if (score > bestGrad) {
+        bestGrad = score;
+        best = { x: px, y: py };
       }
     }
-    if (bestGrad > 30) {
-      result[pi] = { x: bestX, y: bestY };
-    }
   }
-  return result;
+  return bestGrad > 30 ? best : point;
 }
 
 /**
- * DOM wrapper around {@link snapPointsToEdges}: rasterizes the relevant
- * region of the map image into an offscreen canvas and snaps the points
- * against its luminance gradients.
+ * Moves points of the map onto the lines of its picture, as the map shows
+ * it: `area` is the rectangle of the map the picture covers (pictureArea).
+ * Around each point the picture is drawn at the map's own size into one
+ * small canvas, and searched there. The edge of the picture itself is no line
+ * of it.
  */
 export function edgeSnapPoints(
   points: Point[],
-  mapImage: HTMLImageElement,
+  picture: { image: HTMLImageElement; area: PxRect },
+  map: { w: number; h: number },
   searchRadius: number
 ): Point[] {
   if (points.length < 2) return points;
-  const imgW = mapImage.naturalWidth;
-  const imgH = mapImage.naturalHeight;
-  if (imgW === 0 || imgH === 0) return points;
+  const { image, area } = picture;
+  // The part of the map the picture is on, inside which a point may be moved.
+  const left = Math.ceil(Math.max(0, area.x));
+  const top = Math.ceil(Math.max(0, area.y));
+  const right = Math.floor(Math.min(map.w, area.x + area.w));
+  const bottom = Math.floor(Math.min(map.h, area.y + area.h));
 
   const r = Math.ceil(searchRadius);
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const pt of points) {
-    minX = Math.min(minX, pt.x); minY = Math.min(minY, pt.y);
-    maxX = Math.max(maxX, pt.x); maxY = Math.max(maxY, pt.y);
-  }
-  const roiX = Math.max(0, Math.floor(minX) - r - 1);
-  const roiY = Math.max(0, Math.floor(minY) - r - 1);
-  const roiW = Math.min(imgW, Math.ceil(maxX) + r + 2) - roiX;
-  const roiH = Math.min(imgH, Math.ceil(maxY) + r + 2) - roiY;
-  if (roiW <= 0 || roiH <= 0) return points;
+  // One pixel more each way, which the last pixel searched is compared with.
+  const side = 2 * r + 3;
+  const canvas = document.createElement('canvas');
+  canvas.width = side;
+  canvas.height = side;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return points;
 
-  const offscreen = document.createElement('canvas');
-  offscreen.width = roiW;
-  offscreen.height = roiH;
-  const octx = offscreen.getContext('2d', { willReadFrequently: true });
-  if (!octx) return points;
-  octx.drawImage(mapImage, roiX, roiY, roiW, roiH, 0, 0, roiW, roiH);
-  const imgData = octx.getImageData(0, 0, roiW, roiH).data;
-
-  const gray = (px: number, py: number) => {
-    const lx = px - roiX;
-    const ly = py - roiY;
-    if (lx < 0 || lx >= roiW || ly < 0 || ly >= roiH) return 128;
-    const i = (ly * roiW + lx) * 4;
-    return imgData[i]! * 0.299 + imgData[i + 1]! * 0.587 + imgData[i + 2]! * 0.114;
-  };
-
-  return snapPointsToEdges(
-    points,
-    gray,
-    { minX: roiX + 1, minY: roiY + 1, maxX: roiX + roiW - 2, maxY: roiY + roiH - 2 },
-    searchRadius
-  );
+  return points.map((point) => {
+    const x0 = Math.round(point.x) - r - 1;
+    const y0 = Math.round(point.y) - r - 1;
+    const region = {
+      minX: Math.max(left, x0) + 1,
+      minY: Math.max(top, y0) + 1,
+      maxX: Math.min(right, x0 + side) - 2,
+      maxY: Math.min(bottom, y0 + side) - 2,
+    };
+    if (region.maxX <= region.minX || region.maxY <= region.minY) return point;
+    ctx.setTransform(1, 0, 0, 1, -x0, -y0);
+    ctx.clearRect(x0, y0, side, side);
+    drawPictureOver(ctx, image, area, { x: x0, y: y0, w: side, h: side });
+    const { data } = ctx.getImageData(0, 0, side, side);
+    const gray = (x: number, y: number) => {
+      const i = ((y - y0) * side + (x - x0)) * 4;
+      return data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+    };
+    return snapPointToEdge(point, gray, region, r);
+  });
 }
 
 /**
