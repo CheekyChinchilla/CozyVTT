@@ -15,7 +15,7 @@
  * over its values.
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useId } from 'react';
 import { Plus, X, ChevronDown, ChevronRight } from 'lucide-react';
 import type { NpcStatBlock } from '@/types';
 import { ABILITY_KEYS, CHALLENGE_RATINGS } from '@/utils/rules/fifthEdition';
@@ -77,6 +77,8 @@ function BuiltInStatBlockEditor({
   const { minScore, maxScore } = statBlockNumberBounds(gameSystem);
   const isFantasyD20 = model === 'fantasyD20';
   const fantasyD20Modifiers = readAttributeModifiers(statBlock);
+  // Each label names its box by an id made from this.
+  const fieldId = useId();
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['core', 'abilities']));
 
   const toggleSection = (section: string) => {
@@ -129,8 +131,9 @@ function BuiltInStatBlockEditor({
         <div className="space-y-2 pl-1">
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="text-[10px] text-ink-muted block mb-0.5">Creature Type</label>
+              <label htmlFor={`${fieldId}-creature-type`} className="text-[10px] text-ink-muted block mb-0.5">Creature Type</label>
               <input
+                id={`${fieldId}-creature-type`}
                 type="text"
                 value={statBlock.creatureType || ''}
                 onChange={(e) => update({ creatureType: e.target.value })}
@@ -140,8 +143,9 @@ function BuiltInStatBlockEditor({
               />
             </div>
             <div>
-              <label className="text-[10px] text-ink-muted block mb-0.5">Alignment</label>
+              <label htmlFor={`${fieldId}-alignment`} className="text-[10px] text-ink-muted block mb-0.5">Alignment</label>
               <input
+                id={`${fieldId}-alignment`}
                 type="text"
                 value={statBlock.alignment || ''}
                 onChange={(e) => update({ alignment: e.target.value })}
@@ -153,8 +157,9 @@ function BuiltInStatBlockEditor({
           </div>
           <div className="grid grid-cols-3 gap-2">
             <div>
-              <label className="text-[10px] text-ink-muted block mb-0.5">AC</label>
+              <label htmlFor={`${fieldId}-ac`} className="text-[10px] text-ink-muted block mb-0.5">AC</label>
               <input
+                id={`${fieldId}-ac`}
                 type="number"
                 value={statBlock.ac}
                 onChange={(e) => update({ ac: parseInt(e.target.value, 10) || 0 })}
@@ -198,8 +203,9 @@ function BuiltInStatBlockEditor({
               </div>
             ) : null}
             <div>
-              <label className="text-[10px] text-ink-muted block mb-0.5">XP</label>
+              <label htmlFor={`${fieldId}-xp`} className="text-[10px] text-ink-muted block mb-0.5">XP</label>
               <input
+                id={`${fieldId}-xp`}
                 type="number"
                 value={statBlock.xp ?? ''}
                 onChange={(e) => update({ xp: e.target.value ? parseInt(e.target.value, 10) : undefined })}
@@ -208,8 +214,9 @@ function BuiltInStatBlockEditor({
             </div>
           </div>
           <div>
-            <label className="text-[10px] text-ink-muted block mb-0.5">Speed</label>
+            <label htmlFor={`${fieldId}-speed`} className="text-[10px] text-ink-muted block mb-0.5">Speed</label>
             <input
+              id={`${fieldId}-speed`}
               type="text"
               value={statBlock.speed}
               onChange={(e) => update({ speed: e.target.value })}
@@ -298,8 +305,9 @@ function BuiltInStatBlockEditor({
             ['languages', 'Languages'],
           ] as const).map(([field, label]) => (
             <div key={field}>
-              <label className="text-[10px] text-ink-muted block mb-0.5">{label}</label>
+              <label htmlFor={`${fieldId}-${field}`} className="text-[10px] text-ink-muted block mb-0.5">{label}</label>
               <input
+                id={`${fieldId}-${field}`}
                 type="text"
                 value={(statBlock[field] as string) || ''}
                 onChange={(e) => update({ [field]: e.target.value || undefined })}

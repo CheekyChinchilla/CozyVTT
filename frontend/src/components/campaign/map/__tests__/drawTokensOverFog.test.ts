@@ -5,7 +5,7 @@
  * shown, and one carried or on its way through the fog, stays under it.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 import { recordDrawing, type Call } from '@/test/recordingCanvas';
@@ -167,5 +167,36 @@ describe('a token drawn over the fog', () => {
     for (const calls of [drawn.overlay, drawn.scratch]) {
       expect(args(calls, 'restore').length).toBe(args(calls, 'save').length);
     }
+  });
+
+  // A browser out of canvas memory gives a canvas no context. The page says
+  // so and keeps its fog (MapCanvasLayerFault.test.tsx).
+  it('touches nothing on the overlay when there is no canvas to draw it on', () => {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d')!;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    expect(() => drawTokensOverFog(ctx, {
+      tokens: tokensState(half), exemptCells: new Set(), revealOpacity: new Map(), coverage: null, scratch: { current: null }, dpr: 1,
+    }, viewport)).toThrow('no canvas');
+    expect(drawing.take(canvas)).toEqual([]);
+  });
+
+  // The rings and badges are a size on the screen, so far out they reach over
+  // many squares: 56 of a 10 pixel grid at a tenth, 12,769 squares a token.
+  it('looks at no more than 8 squares about a token, however far out the view is', () => {
+    const far: Viewport = { ...viewport, zoom: 0.1, gridSize: 10, mapWidth: 200, mapHeight: 200 };
+    // From 100.4 to 101.4 across, on squares 100 and 101 of 200, the first revealed.
+    const drawn = over({ tokens: [token('wolf', 100.4, 100)], revealedCells: new Set([99 * 200 + 100]) }, {}, far);
+    expect(drawn.ids).toEqual(['wolf']);
+    const kept = args(drawn.scratch.slice(0, drawn.scratch.findIndex((c) => c.method === 'clip')), 'rect');
+    // Squares 92 to 109 across and 92 to 108 up, less the revealed one.
+    expect(kept).toHaveLength(18 * 17 - 1);
+  });
+
+  it('looks as far as they reach at the usual sizes', () => {
+    // 56 pixels on squares of 50 at a zoom of 1: a square and an eighth.
+    const drawn = over({ tokens: [token('wolf', 2, 2, { size: { width: 2, height: 1 } })], revealedCells: new Set([cell(2, 2)]) });
+    const kept = args(drawn.scratch.slice(0, drawn.scratch.findIndex((c) => c.method === 'clip')), 'rect');
+    expect(kept).toContainEqual([-1, 49, 52, 52]);
   });
 });

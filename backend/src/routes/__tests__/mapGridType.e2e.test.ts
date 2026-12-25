@@ -246,6 +246,108 @@ describe('the two scale fields on create', () => {
   });
 });
 
+// A server taken back to 1.9.0 knows feetPerSquare alone, saves it and leaves
+// distancePerCell as it was. Upgraded again, the whole number is the later one.
+describe('a whole number changed by a version that knows no other scale', () => {
+  /** What 1.9.0 leaves of a map whose Grid Scale is changed there. */
+  const savedOn190 = (mapId: string, feetPerSquare: number) => prisma.map.update({ where: { id: mapId }, data: { feetPerSquare } });
+  const ten = { feetPerSquare: 10, distancePerCell: null };
+
+  async function wentBack(): Promise<string> {
+    const made = await create({ distancePerCell: 5 });
+    expect(made.body.map).toMatchObject({ feetPerSquare: 5, distancePerCell: 5 });
+    const mapId: string = made.body.map.id;
+    await savedOn190(mapId, 10);
+    expect(await stored(mapId)).toMatchObject({ feetPerSquare: 10, distancePerCell: 5 });
+    return mapId;
+  }
+
+  it('is the scale in every answer and event that carries the map', async () => {
+    const mapId = await wentBack();
+    await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
+    for (const agent of [gm, player]) {
+      expect((await agent.get(`${maps()}/${mapId}`)).body.map).toMatchObject(ten);
+      const listed: { id: string }[] = (await agent.get(maps())).body.maps;
+      expect(listed.find((m) => m.id === mapId)).toMatchObject(ten);
+      const inCampaign: { id: string }[] = (await agent.get(`/api/campaigns/${campaignId}`)).body.campaign.maps;
+      expect(inCampaign.find((m) => m.id === mapId)).toMatchObject(ten);
+    }
+    const added = await gm.post(`${maps()}/${mapId}/tokens`).send({
+      name: 'Ash', position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, type: 'npc',
+    });
+    expect(added.status).toBe(201);
+    expect(added.body.map).toMatchObject(ten);
+
+    const sockets = [
+      await server.connectAndAuth(await server.loginAs(gmId), campaignId),
+      await server.connectAndAuth(await server.loginAs(playerId), campaignId),
+    ];
+    try {
+      const changed = sockets.map((s) => waitForEvent<{ mapData: Record<string, unknown> }>(s, 'map.changed'));
+      sockets[0].emit('map.change', { mapId });
+      for (const sent of await Promise.all(changed)) expect(sent.mapData).toMatchObject(ten);
+    } finally {
+      for (const s of sockets) s.disconnect();
+    }
+  });
+
+  it('is the scale in what the GM is told of a map they are preparing', async () => {
+    const mapId = await wentBack();
+    await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: null } });
+    const socket = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+    try {
+      const told = waitForEvent<Record<string, unknown>>(socket, 'map:settings:updated');
+      const res = await gm.put(`${maps()}/${mapId}/lighting`).send({ enabled: true });
+      expect(res.status).toBe(200);
+      expect(await told).toMatchObject({ mapId, ...ten });
+    } finally {
+      socket.disconnect();
+    }
+  });
+
+  it.each([
+    ['its name', { name: 'Heath' }, ten],
+    ['nothing', {}, ten],
+    ['the size of the map', { width: 12 }, ten],
+    ['a decimal scale', { distancePerCell: 1.5 }, { feetPerSquare: 2, distancePerCell: 1.5 }],
+    ['the decimal scale it had before', { distancePerCell: 5 }, { feetPerSquare: 5, distancePerCell: 5 }],
+    ['a whole number', { feetPerSquare: 20 }, { feetPerSquare: 20, distancePerCell: null }],
+    ['no decimal scale', { distancePerCell: null }, ten],
+  ])('is stored in step by an edit that sends %s', async (_what, body, after) => {
+    const mapId = await wentBack();
+    const res = await put(mapId, body);
+    expect(res.status).toBe(200);
+    expect(res.body.map).toMatchObject(after);
+    expect(await stored(mapId)).toMatchObject(after);
+  });
+
+  it('is no change by itself: putting the two fields in step sends the table nothing', async () => {
+    const mapId = await wentBack();
+    await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
+    const socket = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+    try {
+      const heard: string[] = [];
+      socket.onAny((event: string) => heard.push(event));
+      expect((await put(mapId, { name: 'Moor' })).status).toBe(200);
+      const later = waitForEvent<{ mapData: { name: string } }>(socket, 'map.changed');
+      expect((await put(mapId, { name: 'Heath' })).status).toBe(200);
+      expect((await later).mapData.name).toBe('Heath');
+      expect(heard.filter((event) => event === 'map.changed')).toHaveLength(1);
+      expect(await stored(mapId)).toMatchObject(ten);
+    } finally {
+      socket.disconnect();
+    }
+  });
+
+  it('keeps a decimal scale while the whole number beside it is the one a save writes', async () => {
+    const mapId: string = (await create({ distancePerCell: 1.5, distanceUnit: 'm' })).body.map.id;
+    await savedOn190(mapId, 2);
+    expect((await gm.get(`${maps()}/${mapId}`)).body.map).toMatchObject({ feetPerSquare: 2, distancePerCell: 1.5, distanceUnit: 'm' });
+    await savedOn190(mapId, 3);
+    expect((await gm.get(`${maps()}/${mapId}`)).body.map).toMatchObject({ feetPerSquare: 3, distancePerCell: null, distanceUnit: 'm' });
+  });
+});
+
 describe('who is sent the three', () => {
   it('every member who may read the map, on opening it, in the lists and on every edit', async () => {
     const mapId = await newMap();

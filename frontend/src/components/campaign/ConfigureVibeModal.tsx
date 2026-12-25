@@ -94,6 +94,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
       {/* Period name + delete */}
       <div className="flex items-center gap-3">
         <div className="flex-1">
+          {/* TODO(ui): Period Name and Hue Color name no box; tie each label to its box with an id. */}
           <label className="block text-xs font-medium text-stone-gray mb-1">Period Name</label>
           <input
             type="text"

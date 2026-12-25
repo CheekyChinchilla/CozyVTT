@@ -272,7 +272,7 @@ A map does not need squares. Set **Grid** to **None** in **Create Map** or **Edi
 - **From None to Square**, every token moves to the nearest whole square when you save. Two tokens that stood close together may land on the same square, so look over the map afterwards. The form tells you this before you save.
 - **From Square to None**, nothing moves.
 
-The map's walls, lights, drawings and fog stay as they are both ways. A token you bring from a map with no grid to one with squares goes to the nearest whole square there.
+The map's walls, lights, drawings and fog stay as they are both ways. A token somebody is holding as you save goes back to its place, to be picked up again. A token you bring from a map with no grid to one with squares goes to the nearest whole square there.
 
 ### Drawing a map
 
@@ -554,7 +554,7 @@ For a creature that is enlarged, or a size picked wrong when the token was made,
 - **Sight and light follow the new middle.** A token sees, and is seen, from the middle of the squares it covers, so with dynamic lighting on, what its player can see may change a little.
 - **Only this token changes.** The creature or token template it came from keeps its own size, and so does every other token of the same character.
 
-A token placed from a token template or the Creature Library can have a size of its own, up to 10×10. **Edit Token** then shows a fourth button, **Other**, with that size, so you can go back to it until you close the editor.
+A token placed from a token template or the Creature Library can have a size of its own, up to 10×10. **Edit Token** then shows a fourth button, **Other**, with that size, so you can go back to it until you close the editor. A token larger than 10×10, left by an older version, shows its size there too, but once you choose another you cannot go back to it.
 
 On a [map with no grid](#maps-with-no-grid) the sizes are the same, counted in squares of the map's scale, and the token grows from its bottom left corner in the same way.
 
@@ -964,6 +964,7 @@ An archive exported by an older version of CozyVTT imports into a newer one, wit
   - A grid this server does not know becomes squares.
   - A unit this server does not know becomes feet. The number stays as it is: 1.5 of the unknown unit becomes 1.5 ft.
   - A decimal scale outside 0.1 to 1,000, or one that is not a number, is dropped, and the map takes the whole number stored beside it, in the same unit. An archive holds both for every map with a decimal scale, since older versions of CozyVTT read only the whole one: a map at 1.5 m a square also has a 2, and would arrive at 2 m.
+  - A whole number that is not the one stored beside such a scale, as when only one of the two was changed by hand, is taken as the scale, and the decimal one is dropped: 1.5 with a 10 beside it arrives at 10.
 - **Creatures of a game system your administrator installed:** a creature, token template or token whose stat block is that game system's keeps its numbers when the same game system is installed on this server and they fit it. When some fit, it keeps those and the game system, and only the rest are written into its **Notes** as below; when none fit, it keeps the game system with every number in its **Notes**, so it still opens in that game system's boxes. When the game system is not installed here, or the campaign is imported on another game system, its stat block arrives with no game system, its numbers are written into its **Notes** (under the names the archive's copy of the game system gives them, and as the archive stored them when it carries no copy), and what the notes' 5,000 characters cannot hold into further traits named **Values (part 2)** and on, and **Changed to fit** says so. A stat block names such a game system only in a campaign on it, and so does a creature in the library, which is otherwise imported with none, also listed.
 - **Moved:** a token that hangs off the edge of its map is put inside it, and on a map with a square grid a token between squares is put on the nearest whole one.
 - **Left out on its own:** a token that CozyVTT cannot store (one with no position, for example), and any tokens past the first 1,000 on a map. The rest of the map is imported. A stat block that cannot be stored even when shortened is left off its token or template, which are kept; a creature, which needs one, is left out.
@@ -1132,7 +1133,7 @@ Two tools in the map toolbar help you work out what a spell or a move actually r
 
 **Ruler** (the ruler icon): click a start point, then move the cursor to measure the distance between two squares, in the map's unit, using its scale and its diagonal rule: "15 ft (3 sq)", or "4.5 m (3 sq)" on a map at 1.5 m a square. On a map with no grid it measures the straight line from the exact point you clicked to the cursor, and shows the distance alone, such as "17 ft". For a player there's nothing to click: their ruler always measures from their own token, and on a map with no grid from its middle. On a touch screen, tap the start, which shows as a dot, and then the end, and the line stays; the third tap starts again. Or put your finger on the start and slide it to the end. While the ruler is up a finger measures and does not move the map; use two fingers for that. While you hold a token you tapped, a tap puts it down, as it would with the ruler away.
 
-**AoE Shape** (the lightning icon): overlays a spell area on the map. Pick **Circle**, **Cone**, **Line** or **Cube**, set the size in the map's unit, and move the cursor to position it. The **Presets** are 2, 3, 4, 6 and 12 squares' worth: 10, 15, 20, 30 and 60 ft at 5 ft a square, or 3, 4.5, 6, 9 and 18 m at 1.5 m. The smallest size is one square's worth, or 5 ft on a map in feet with larger squares. Click the map to pin the shape in place; with a shape pinned, moving the cursor aims cone and line templates. Press **Esc** to drop the placement, and again to put the tool away.
+**AoE Shape** (the lightning icon): overlays a spell area on the map. Pick **Circle**, **Cone**, **Line** or **Cube**, set the size in the map's unit, and move the cursor to position it. The **Presets** are 2, 3, 4, 6 and 12 squares' worth: 10, 15, 20, 30 and 60 ft at 5 ft a square, or 3, 4.5, 6, 9 and 18 m at 1.5 m. The size starts at 4 squares' worth: 20 ft at 5 ft a square, 40 ft at 10 ft, 6 m at 1.5 m. The smallest size is one square's worth, or 5 ft on a map in feet with larger squares. Click the map to pin the shape in place; with a shape pinned, moving the cursor aims cone and line templates. Press **Esc** to drop the placement, and again to put the tool away.
 
 **Aiming a cone or line.** Click the square the effect comes from — usually the caster's token — and that square becomes the pivot. Moving the cursor then swings the shape around it, and the point it starts from slides around that square's edge to follow: straight out the middle of an edge when you aim along a row or column, out the corner when you aim diagonally. It always leaves on the side you're aiming at, so the shape sweeps *around* the token rather than back through it. The pivot stays put however far you swing, so you can keep turning until you've found what the attack actually catches.
 
@@ -1258,7 +1259,7 @@ Every key in the player guide's [Keyboard Shortcuts](PLAYER_GUIDE.md#keyboard-sh
 | Action | Shortcut |
 |--------|---------|
 | Nudge the selected walls one pixel | `Arrow keys` |
-| Nudge the selected walls one square | `Shift + arrow keys` |
+| Nudge the selected walls one square, or as far on a map with no grid | `Shift + arrow keys` |
 | Select every wall, in **Select** mode | `Ctrl + A` |
 | Add a wall to the selection, or take it out | `Shift + click` |
 | Delete the selected walls | `Delete` `Backspace` |

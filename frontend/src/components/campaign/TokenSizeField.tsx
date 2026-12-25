@@ -7,6 +7,7 @@
  */
 
 import { useState } from 'react';
+import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import type { Size } from '@/types';
 import { sizeInCells } from '@/utils/tokenCentre';
 
@@ -17,6 +18,9 @@ const SIZES: readonly { name: string; size: Size }[] = [
 ];
 
 const same = (a: Size, b: Size) => a.width === b.width && a.height === b.height;
+const listed = (size: Size) => SIZES.some((one) => same(one.size, size));
+/** Whether the server takes the size: one an older version stored can be larger than it does now. */
+const taken = ({ width, height }: Size) => Math.max(width, height) <= TOKEN_LIMITS.maxSideCells;
 
 interface TokenSizeFieldProps {
   /** The size as stored; a side that cannot be read is one square, as everywhere. */
@@ -27,13 +31,21 @@ interface TokenSizeFieldProps {
   labelledBy: string;
   /** The id of a line saying more, where the form has one. */
   describedBy?: string;
+  /**
+   * Each choice is saved as it is made. A size over the limit, once changed,
+   * is then no longer the stored one and the server would refuse it, so it is
+   * not offered again; a form saved later can still leave it as stored.
+   */
+  savesAtOnce?: boolean;
 }
 
-export default function TokenSizeField({ value, onChange, labelledBy, describedBy }: TokenSizeFieldProps) {
+export default function TokenSizeField({ value, onChange, labelledBy, describedBy, savesAtOnce = false }: TokenSizeFieldProps) {
   const current = sizeInCells(value);
-  // The last size shown that is none of the three, kept so it can be gone back to while the form is open.
-  const [other, setOther] = useState<Size | null>(null);
-  if (!SIZES.some(({ size }) => same(size, current)) && !(other && same(other, current))) setOther(current);
+  // The last size shown that is none of the three, kept so it can be gone back
+  // to while the form is open.
+  const [kept, setKept] = useState<Size | null>(null);
+  if (!listed(current) && (!savesAtOnce || taken(current)) && !(kept && same(kept, current))) setKept(current);
+  const other = listed(current) ? kept : current;
   const offered = other ? [...SIZES, { name: 'Other', size: other }] : SIZES;
 
   return (

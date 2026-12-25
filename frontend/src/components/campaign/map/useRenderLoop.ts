@@ -18,17 +18,15 @@
 // not take a player's fog, walls and pings in the overlay with it.
 // ============================================
 
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
-import { errorSummary } from '@/utils/errors';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { createDrawFailures } from './drawFailures';
 
 export type MapLayer = 'terrain' | 'tokens' | 'overlay';
 
 export function useRenderLoop(drawLayerRef: RefObject<(layer: MapLayer) => void>) {
   const dirtyRef = useRef({ terrain: true, tokens: true, overlay: true });
   const frameRef = useRef<number | null>(null);
-  // The error each layer last failed with, logged once while it repeats
-  // frame after frame, and again after the layer has drawn in between.
-  const failedRef = useRef<Partial<Record<MapLayer, string>>>({});
+  const [failures] = useState(createDrawFailures);
 
   const flush = useCallback(() => {
     frameRef.current = null;
@@ -39,19 +37,16 @@ export function useRenderLoop(drawLayerRef: RefObject<(layer: MapLayer) => void>
       dirty[layer] = false;
       try {
         draw(layer);
-        delete failedRef.current[layer];
+        failures.drawn(`${layer} layer`);
       } catch (error) {
-        const summary = errorSummary(error);
-        if (failedRef.current[layer] === summary) return;
-        failedRef.current[layer] = summary;
-        console.error(`The map's ${layer} layer could not be drawn:`, summary);
+        failures.failed(`${layer} layer`, error);
       }
     };
     // Fixed z-order: terrain → tokens → overlay.
     if (dirty.terrain) drawOne('terrain');
     if (dirty.tokens) drawOne('tokens');
     if (dirty.overlay) drawOne('overlay');
-  }, [drawLayerRef]);
+  }, [drawLayerRef, failures]);
 
   const markDirty = useCallback((...layers: MapLayer[]) => {
     const dirty = dirtyRef.current;

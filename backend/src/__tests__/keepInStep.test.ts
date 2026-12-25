@@ -833,7 +833,7 @@ describe('the creature and stat block limits', () => {
   });
 });
 
-describe('the limits on a token\'s conditions', () => {
+describe('the limits on a token\'s conditions and size', () => {
   it('are the same file in the browser and on the server', () => {
     expect(read('frontend/src/constants/tokenLimits.ts')).toBe(read('backend/src/validators/tokenLimits.ts'));
   });

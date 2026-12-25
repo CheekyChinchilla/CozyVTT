@@ -1,8 +1,9 @@
 /**
- * The limits on a token's conditions.
+ * The limits on a token's conditions and on its size.
  *
- * The server refuses a token over them and the token editor's box for a
- * condition of the GM's own stops at them. This file exists twice, as
+ * The server refuses a token over them. The token editor's box for a
+ * condition of the GM's own stops at them, and so do the boxes and buttons
+ * that set a size. This file exists twice, as
  * backend/src/validators/tokenLimits.ts and frontend/src/constants/tokenLimits.ts,
  * and a test keeps the two copies identical, so the editor never allows what
  * the server refuses.
@@ -12,4 +13,7 @@ export const TOKEN_LIMITS = {
   maxConditions: 50,
   /** The longest condition, such as "Frightened 2". */
   maxConditionLength: 60,
+  /** The fewest and the most squares a side of a token covers. */
+  minSideCells: 1,
+  maxSideCells: 10,
 } as const;

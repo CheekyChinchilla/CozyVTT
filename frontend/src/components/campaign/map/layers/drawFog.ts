@@ -11,6 +11,9 @@
 import type { FogState } from '@/types/walls';
 import type { Viewport } from './types';
 
+/** The colour of what a viewer is not shown, fog and lit darkness alike: a deep dark purple. */
+export const fogColour = (opacity: number): string => `rgba(15, 12, 25, ${opacity})`;
+
 export interface FogDrawState {
   isGM: boolean;
   /** Full fog grid — GM only. */
@@ -63,12 +66,12 @@ export function drawFog(
         if (!revealed[idx]) { hidden.push(idx); continue; }
         const fade = state.revealOpacity.get(idx);
         if (fade === undefined) continue;
-        ctx.fillStyle = `rgba(15, 12, 25, ${0.55 * fade})`;
+        ctx.fillStyle = fogColour(0.55 * fade);
         ctx.fillRect(col * cellPx, row * cellPx, cellPx, cellPx);
       }
     }
-    // Deep dark purple, semi-transparent for the GM
-    fillCells(ctx, hidden, fogCols, cellPx, 'rgba(15, 12, 25, 0.55)');
+    // Semi-transparent for the GM
+    fillCells(ctx, hidden, fogCols, cellPx, fogColour(0.55));
     ctx.restore();
   }
 
@@ -86,11 +89,11 @@ export function drawFog(
         if (!state.revealedCells.has(idx)) { hidden.push(idx); continue; }
         const fade = state.revealOpacity.get(idx);
         if (fade === undefined) continue;
-        ctx.fillStyle = `rgba(15, 12, 25, ${fade})`;
+        ctx.fillStyle = fogColour(fade);
         ctx.fillRect(col * cellPx, row * cellPx, cellPx, cellPx);
       }
     }
-    fillCells(ctx, hidden, fogCols, cellPx, 'rgba(15, 12, 25, 1)');
+    fillCells(ctx, hidden, fogCols, cellPx, fogColour(1));
     ctx.restore();
   }
 }

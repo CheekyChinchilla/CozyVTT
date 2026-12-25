@@ -13,17 +13,12 @@
  */
 
 import { z } from 'zod';
-import { TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES } from './tokens';
+import { TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TokenSizeSchema } from './tokens';
 import { GAME_SYSTEM_NOT_SUPPORTED, isSupportedGameSystem } from '../game-systems';
 import { heldPackage } from '../game-systems/registry';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { NpcStatBlockSchema } from './statBlock';
 import { STAT_BLOCK_LIMITS } from './statBlockLimits';
-
-const SizeSchema = z.object({
-  width: z.number().int().min(1).max(10),
-  height: z.number().int().min(1).max(10),
-});
 
 const DispositionSchema = z.enum(TOKEN_DISPOSITIONS);
 const DisplayModeSchema = z.enum(TOKEN_DISPLAY_MODES);
@@ -57,7 +52,7 @@ const creatureFields = (campaignSystem: string | null) => ({
   creatureType: z.string().max(STAT_BLOCK_LIMITS.maxCreatureTypeLength).nullable().optional(),
   alignment: z.string().max(STAT_BLOCK_LIMITS.maxAlignmentLength).nullable().optional(),
   imageUrl: z.string().max(500).nullable().optional(),
-  size: SizeSchema.optional(),
+  size: TokenSizeSchema.optional(),
   disposition: DispositionSchema.optional(),
   displayMode: DisplayModeSchema.optional(),
 });

@@ -34,12 +34,12 @@ import {
   TokenTemplateImportSchema,
   type ImportToken,
 } from '../validators/campaignImport';
-import { MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, feetBesideDistance, wallWithinMap, lightWithinMap } from '../validators/maps';
+import { MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, wallWithinMap, lightWithinMap } from '../validators/maps';
 import { WallSegmentSchema, LightSourceSchema, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES } from '../validators/walls';
 import { NewDrawingSchema, drawingOutsideMap, markupLimitReached, archiveShare, DRAWING_LIMITS, MARKUP_SHARES, type MarkupShare } from '../validators/drawings';
 import { positionOnMap, type PositionedMap } from '../utils/mapTokens';
 import { lightEntriesAsRead, readFog, wallEntriesAsRead } from '../utils/prisma-json';
-import { roundPosition } from '../utils/rules/mapGrid';
+import { roundPosition, scaleInStep } from '../utils/rules/mapGrid';
 import { cutText } from '../utils/cutText';
 import { RETIRED_GAME_SYSTEM } from '../legacy/retiredGameSystem';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
@@ -420,7 +420,11 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
     say(`came in at the whole number of its scale, as its decimal scale is not from ${MAP_LIMITS.minDistancePerCell} to ${MAP_LIMITS.maxDistancePerCell}.`);
   }
   const gridType = map.gridType ?? 'square';
-  const distancePerCell = map.distancePerCell ?? null;
+  // Read as a stored map's is: the whole number is the scale where the decimal
+  // one is not what stands beside it.
+  const decimal = map.distancePerCell ?? null;
+  const { distancePerCell } = scaleInStep({ feetPerSquare: map.feetPerSquare, distancePerCell: decimal });
+  if (distancePerCell !== decimal) say(`came in at the whole number of its scale, ${map.feetPerSquare}, as its decimal scale, ${decimal}, does not match it.`);
 
   const tokens = ctx.importTokens ? prepareTokens(map.tokens, { gridType, width: map.width, height: map.height }, name, ctx) : [];
   const wallSegments = prepareWalls(map.wallSegments, map, say);
@@ -468,7 +472,7 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
       gridType,
       distanceUnit: map.distanceUnit ?? 'ft',
       distancePerCell,
-      feetPerSquare: distancePerCell === null ? map.feetPerSquare : feetBesideDistance(distancePerCell),
+      feetPerSquare: map.feetPerSquare,
       diagonalRule: map.diagonalRule ?? 'flat',
       drawnBackground: map.drawnBackground ?? null,
       tokens: tokens as unknown as Prisma.InputJsonValue,

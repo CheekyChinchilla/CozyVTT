@@ -104,6 +104,7 @@ export default function EndSessionModal({
 
           {/* Session Notes */}
           <div>
+            {/* TODO(ui): this label names no box; tie it to the textarea with an id. */}
             <label className="block text-xs font-medium text-stone-gray mb-1.5">
               Session Notes
               <span className="ml-1 font-normal text-warm-gray">(optional)</span>

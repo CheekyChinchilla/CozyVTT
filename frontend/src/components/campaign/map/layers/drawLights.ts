@@ -15,6 +15,7 @@ import { gridSquaresToPx } from '../coords';
 import { sightRadiusInCells } from '@/utils/storedGeometry';
 import { ownReach, tokenCentre } from '@/utils/tokenCentre';
 import type { LightToolMode } from '@/components/campaign/GmLightControls';
+import { fogColour } from './drawFog';
 import { mapSizePx, type Viewport } from './types';
 import type { VisionSource } from '../vision';
 import { applyViewport, withinBackingLimit } from '../layerCanvas';
@@ -175,7 +176,7 @@ export function drawDynamicLighting(
     // Nobody on the map to look through: full darkness, whatever the lights.
     // A light is not a viewer, and the server sends this player nothing.
     ctx.save();
-    ctx.fillStyle = 'rgba(15, 12, 25, 1)';
+    ctx.fillStyle = fogColour(1);
     ctx.fillRect(0, 0, mapWidthPx, mapHeightPx);
     ctx.restore();
     return;
@@ -232,7 +233,7 @@ export function drawDynamicLighting(
     memCtx.fillStyle = '#808080';
     memCtx.fillRect(0, 0, sw, sh);
     memCtx.globalCompositeOperation = 'source-over';
-    memCtx.fillStyle = 'rgba(15, 12, 25, 0.65)';
+    memCtx.fillStyle = fogColour(0.65);
     memCtx.fillRect(0, 0, sw, sh);
     memCtx.globalCompositeOperation = 'destination-in';
     memCtx.drawImage(mask, 0, 0);
@@ -500,7 +501,7 @@ function drawComposite(
   covCtx.globalCompositeOperation = 'source-over';
 
   // ── Build fog with coverage subtracted ──────────────────────────
-  offCtx.fillStyle = 'rgba(15, 12, 25, 1)';
+  offCtx.fillStyle = fogColour(1);
   offCtx.fillRect(0, 0, mapWidthPx, mapHeightPx);
   offCtx.globalCompositeOperation = 'destination-out';
   offCtx.drawImage(coverage, 0, 0, mapWidthPx, mapHeightPx);

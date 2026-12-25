@@ -32,8 +32,14 @@ export default function DistanceBox({ value, min, max, onChange, step = 'any', .
     setDraft(String(value));
   }, [value]);
 
-  /** The number typed, inside the limits; what the box held before for none. */
-  const read = (raw: string): number => {
+  /**
+   * The number typed, inside the limits; what the box held before for an
+   * empty box. Text the browser cannot read as a number yet, such as "2." or
+   * "1," on the way to a decimal, it reports as empty and as bad input: the
+   * last number it could read stands meanwhile.
+   */
+  const read = ({ value: raw, validity }: HTMLInputElement): number => {
+    if (validity.badInput) return told.current;
     const typed = raw.trim() === '' ? NaN : Number(raw);
     return Number.isFinite(typed) ? Math.min(max, Math.max(min, toHundredths(typed))) : settled.current;
   };
@@ -41,8 +47,8 @@ export default function DistanceBox({ value, min, max, onChange, step = 'any', .
     told.current = next;
     if (next !== value) onChange(next);
   };
-  const commit = () => {
-    const next = read(draft);
+  const commit = (box: HTMLInputElement) => {
+    const next = read(box);
     settled.current = next;
     setDraft(String(next));
     tell(next);
@@ -59,10 +65,10 @@ export default function DistanceBox({ value, min, max, onChange, step = 'any', .
       value={draft}
       onChange={(e) => {
         setDraft(e.target.value);
-        tell(read(e.target.value));
+        tell(read(e.target));
       }}
-      onBlur={commit}
-      onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
+      onBlur={(e) => commit(e.currentTarget)}
+      onKeyDown={(e) => { if (e.key === 'Enter') commit(e.currentTarget); }}
     />
   );
 }

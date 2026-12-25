@@ -25,6 +25,7 @@ import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/regis
 import { withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import { placeOf } from '../utils/tokenCentre';
 import { coordinateAsRead } from '../utils/storedGeometry';
+import { feetBesideDistance, scaleInStep } from '../utils/rules/mapGrid';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
 import { buildUVTT } from '../services/uvttExporter';
@@ -59,7 +60,7 @@ import {
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
-import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, feetBesideDistance, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
+import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
  * The largest UVTT file accepted. The picture travels as base64 text, about
@@ -243,14 +244,14 @@ async function tellMapReadersAsItStands<Row extends { campaign: { currentMapId: 
 
 /**
  * A stored map as the GM who changed it is answered: the row, with the
- * tokens, walls and lights of its lists alone and its fog as it is read, as
- * the map fetch gives them.
+ * tokens, walls and lights of its lists alone, its fog as it is read and its
+ * scale in step, as the map fetch gives them.
  */
 function withReadLists(map: MapRow): Omit<MapRow, 'tokens' | 'wallSegments' | 'lights' | 'fogData'> & {
   tokens: Token[]; wallSegments: WallSegment[]; lights: LightSource[]; fogData: FogState | null;
 } {
   return {
-    ...map, tokens: readTokens(map.tokens), wallSegments: readWalls(map.wallSegments), lights: readLights(map.lights), fogData: readFog(map.fogData),
+    ...scaleInStep(map), tokens: readTokens(map.tokens), wallSegments: readWalls(map.wallSegments), lights: readLights(map.lights), fogData: readFog(map.fogData),
   };
 }
 
@@ -572,7 +573,7 @@ router.get('/', campaignMember, async (req: AuthenticatedRequest, res: Response)
       orderBy: { createdAt: 'desc' },
     });
 
-    return res.status(200).json({ maps });
+    return res.status(200).json({ maps: maps.map(scaleInStep) });
   } catch (error) {
     logger.error('Error fetching maps', { err: error });
     return res.status(500).json({
@@ -1133,7 +1134,7 @@ async function tellMapSettings(campaignId: string, mapId: string, flagsSent: boo
       const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = settings;
       const flags = { mapId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled };
       return (role, onTable) => {
-        if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: { mapId, ...settings } };
+        if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: { mapId, ...scaleInStep(settings) } };
         return flagsSent ? { event: 'map:settings:updated', data: flags } : null;
       };
     }
@@ -1359,7 +1360,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // is that row, for what this edit changed; existingMap stays the check
     // of what was sent.
     const { updatedMap, before, moved, tokensMoved } = await withMapsLocked([id], async (tx) => {
-      const current = await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ });
+      const current = scaleInStep(await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ }));
       const size = (field: 'width' | 'height' | 'gridSize') =>
         typeof updateData[field] === 'number' ? (updateData[field] as number) : current[field];
       // A map with no grid that becomes one of squares takes whole squares
@@ -1375,7 +1376,9 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       };
       const becomesSquare = next.gridType === 'square' && current.gridType !== 'square';
       const smaller = next.width < current.width || next.height < current.height;
-      const data: Prisma.MapUpdateInput = { ...updateData };
+      // An edit that sends no scale writes the decimal one as it is read, which
+      // puts back in step a pair an older version left apart.
+      const data: Prisma.MapUpdateInput = { distancePerCell: current.distancePerCell, ...updateData };
       let tokensMoved: Token[] = [];
       if (becomesSquare || smaller) {
         const stored = await tx.map.findUniqueOrThrow({ where: { id }, select: { tokens: true } });

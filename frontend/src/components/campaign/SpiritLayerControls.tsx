@@ -7,13 +7,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Eye, EyeOff, Ghost, Layers, Loader2 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
-import { useTokenListIgnoringMovement } from '@/stores/gameStore';
+import { useGameStore, useTokenListIgnoringMovement } from '@/stores/gameStore';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import campaignService from '@/services/campaign.service';
-import type { Token } from '@/types';
+import type { CampaignMap, Token } from '@/types';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import { parseSpiritStyle } from '@/utils/styleAllowlists';
 import { apiErrorMessage } from '@/utils/errors';
+import { tokenStanding } from './map/standing';
 
 // ============================================
 // Spirit Layer Style Options
@@ -94,6 +95,12 @@ function encodeStyle(styleId: SpiritStyleId, customColor: string, customEffect: 
   return styleId === 'custom' ? `custom:${customColor}:${customEffect}` : styleId;
 }
 
+/** Where a token of the list stands now, read as it moves. */
+function TokenPlace({ map, token }: { map: CampaignMap; token: Token }) {
+  const now = useGameStore((s) => s.tokens[token.id]) ?? token;
+  return <>{tokenStanding(map, now) ?? `(${now.position.x}, ${now.position.y})`}</>;
+}
+
 // ============================================
 // Component
 // ============================================
@@ -105,7 +112,7 @@ interface SpiritLayerControlsProps {
 
 export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerControlsProps) {
   const { campaign, viewedMap, updateCampaignSpiritLayer, gmViewBothPlanes, setGmViewBothPlanes } = useCampaign();
-  // Lists spirit tokens by name — no need to re-render on token movement.
+  // Drawn again when a token changes, and not when one moves: TokenPlace alone follows that.
   const tokens = useTokenListIgnoringMovement();
   const { socket } = useWebSocket();
 
@@ -465,7 +472,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                           {token.name}
                         </p>
                         <p className="text-[10px] text-stone-gray">
-                          ({token.position.x}, {token.position.y})
+                          <TokenPlace map={viewedMap} token={token} />
                         </p>
                       </div>
                     </div>

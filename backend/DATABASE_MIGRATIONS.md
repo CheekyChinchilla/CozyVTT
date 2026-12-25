@@ -431,8 +431,18 @@ about; the list is not exhaustive.
   of the three, its `migrate deploy` reports nothing to apply, and a map it
   makes takes the defaults. It reads the scale from `feetPerSquare`, which
   holds the nearest whole number wherever a decimal scale is set, and shows
-  it in feet whatever `distanceUnit` holds. A scale changed there leaves
-  `distancePerCell` as it was, and a later upgrade reads that again.
+  it in feet whatever `distanceUnit` holds. After a later upgrade each map has
+  the `gridType` and `distanceUnit` it had. Its scale is the decimal one it
+  had, unless the scale was changed while the version before ran: that is
+  kept. The version before writes the new whole number and leaves
+  `distancePerCell` as it was, so the two no longer go together, and where
+  they do not the whole number is the scale (`scaleInStep` in
+  `src/utils/rules/mapGrid.ts`). A map at 5 set to 10 there is 10 again after
+  the upgrade, and one in metres set to 10 there is 10 m. The server sends and
+  exports the map so from its first start, and the next edit of the map
+  stores `distancePerCell` as NULL. No migration does it. A scale set there
+  to the whole number already stored, 2 on a map at 1.5, is no change, and
+  the map is at 1.5 after the upgrade.
 
   1.9.0 reads every map as one of squares, a map with no grid included,
   whose tokens may stand on a fraction of a cell. It moves none of them on

@@ -5,7 +5,7 @@
  */
 
 import { tokenPlaceholder } from '@/utils/tokenColours';
-import { useState, useEffect, useCallback, useRef, type RefObject } from 'react';
+import { useState, useEffect, useCallback, useId, useRef, type RefObject } from 'react';
 import {
   X,
   Search,
@@ -25,6 +25,7 @@ import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
+import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import type { TokenTemplate, NpcStatBlock, Campaign } from '@/types';
 import { TokenType, AssetType, AssetScope, CampaignRole } from '@/types';
 import type { TokenDisplayMode } from '@/types';
@@ -293,6 +294,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
+            aria-label="Token type filter"
             className="input-cozy text-xs flex-1"
           >
             <option value="">All Types</option>
@@ -565,6 +567,11 @@ function TemplateRow({
 /** The most hit points a token can have, as the server allows. */
 const MAX_TEMPLATE_HP = 99999;
 
+/** A side of the token as typed, brought inside the limits; the least for no number. */
+function sideFrom(typed: string): number {
+  return Math.max(TOKEN_LIMITS.minSideCells, Math.min(TOKEN_LIMITS.maxSideCells, parseInt(typed, 10) || TOKEN_LIMITS.minSideCells));
+}
+
 /**
  * The Max HP box as a number: null when it is empty, meaning no hit points,
  * and undefined when it holds something that is not a valid maximum.
@@ -644,6 +651,8 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
   // The stat block editor interprets a template differently per game system,
   // so this form needs the campaign's system as well as its id.
   const { campaign } = useCampaign();
+  // Each label names its control by an id made from this.
+  const fieldId = useId();
 
   const [name, setName] = useState(editingTemplate?.name ?? '');
   const [type, setType] = useState<string>(editingTemplate?.type ?? 'object');
@@ -793,14 +802,14 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
 
       {/* Name */}
       <div>
-        <label className="text-[10px] text-stone-gray block mb-0.5">Name *</label>
-        <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Treasure Chest" maxLength={STAT_BLOCK_LIMITS.maxNameLength} className="input-cozy w-full text-sm" />
+        <label htmlFor={`${fieldId}-name`} className="text-[10px] text-stone-gray block mb-0.5">Name *</label>
+        <input id={`${fieldId}-name`} type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Treasure Chest" maxLength={STAT_BLOCK_LIMITS.maxNameLength} className="input-cozy w-full text-sm" />
       </div>
 
       {/* Image */}
       <div>
-        <label className="text-[10px] text-stone-gray block mb-0.5">Image</label>
-        <div className="flex items-center gap-2">
+        <span id={`${fieldId}-image`} className="text-[10px] text-stone-gray block mb-0.5">Image</span>
+        <div role="group" aria-labelledby={`${fieldId}-image`} className="flex items-center gap-2">
           {imageUrl ? (
             <img
               src={api.storedAssetSrc(imageUrl, 'tokens')}
@@ -823,16 +832,16 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
       {/* Type & Display Mode */}
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Token Type</label>
-          <select value={type} onChange={(e) => setType(e.target.value)} className="input-cozy w-full text-xs">
+          <label htmlFor={`${fieldId}-type`} className="text-[10px] text-stone-gray block mb-0.5">Token Type</label>
+          <select id={`${fieldId}-type`} value={type} onChange={(e) => setType(e.target.value)} className="input-cozy w-full text-xs">
             <option value="object">Object</option>
             <option value="npc">NPC</option>
             <option value="player">Player</option>
           </select>
         </div>
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Display Mode</label>
-          <select value={displayMode} onChange={(e) => setDisplayMode(e.target.value as TokenDisplayMode)} className="input-cozy w-full text-xs">
+          <label htmlFor={`${fieldId}-display-mode`} className="text-[10px] text-stone-gray block mb-0.5">Display Mode</label>
+          <select id={`${fieldId}-display-mode`} value={displayMode} onChange={(e) => setDisplayMode(e.target.value as TokenDisplayMode)} className="input-cozy w-full text-xs">
             <option value="pog">Pog (circular)</option>
             <option value="top-down">Top-Down</option>
             <option value="full-art">Full Art</option>
@@ -843,16 +852,16 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
       {/* Size & Disposition */}
       <div className="grid grid-cols-3 gap-2">
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Width</label>
-          <input type="number" value={width} onChange={(e) => setWidth(Math.max(1, Math.min(10, parseInt(e.target.value, 10) || 1)))} min={1} max={10} className="input-cozy input-cozy-number w-full text-xs text-center" />
+          <label htmlFor={`${fieldId}-width`} className="text-[10px] text-stone-gray block mb-0.5">Width</label>
+          <input id={`${fieldId}-width`} type="number" value={width} onChange={(e) => setWidth(sideFrom(e.target.value))} min={TOKEN_LIMITS.minSideCells} max={TOKEN_LIMITS.maxSideCells} className="input-cozy input-cozy-number w-full text-xs text-center" />
         </div>
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Height</label>
-          <input type="number" value={height} onChange={(e) => setHeight(Math.max(1, Math.min(10, parseInt(e.target.value, 10) || 1)))} min={1} max={10} className="input-cozy input-cozy-number w-full text-xs text-center" />
+          <label htmlFor={`${fieldId}-height`} className="text-[10px] text-stone-gray block mb-0.5">Height</label>
+          <input id={`${fieldId}-height`} type="number" value={height} onChange={(e) => setHeight(sideFrom(e.target.value))} min={TOKEN_LIMITS.minSideCells} max={TOKEN_LIMITS.maxSideCells} className="input-cozy input-cozy-number w-full text-xs text-center" />
         </div>
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Disposition</label>
-          <select value={disposition} onChange={(e) => setDisposition(e.target.value)} className="input-cozy w-full text-xs">
+          <label htmlFor={`${fieldId}-disposition`} className="text-[10px] text-stone-gray block mb-0.5">Disposition</label>
+          <select id={`${fieldId}-disposition`} value={disposition} onChange={(e) => setDisposition(e.target.value)} className="input-cozy w-full text-xs">
             <option value="">None</option>
             <option value="friendly">Friendly</option>
             <option value="neutral">Neutral</option>
@@ -906,7 +915,8 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
           </button>
           {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} />}
           {showStatBlock && statBlock && (
-            <div className="pl-1 pt-1">
+            // Named, since a package's stat block has a Notes box and the template has one too.
+            <div role="group" aria-label="Stat Block" className="pl-1 pt-1">
               <StatBlockEditor
                 key={reloads}
                 statBlock={statBlock}
@@ -927,8 +937,8 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
 
       {/* Notes */}
       <div>
-        <label className="text-[10px] text-stone-gray block mb-0.5">Notes</label>
-        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className="input-cozy w-full text-xs resize-y" placeholder="Optional description or notes" maxLength={STAT_BLOCK_LIMITS.maxNotesLength} />
+        <label htmlFor={`${fieldId}-notes`} className="text-[10px] text-stone-gray block mb-0.5">Notes</label>
+        <textarea id={`${fieldId}-notes`} value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className="input-cozy w-full text-xs resize-y" placeholder="Optional description or notes" maxLength={STAT_BLOCK_LIMITS.maxNotesLength} />
       </div>
 
       {/* Submit */}

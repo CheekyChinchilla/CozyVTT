@@ -25,6 +25,7 @@ describe('the keyboard shortcuts window', () => {
     expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
     expect(rows().map(([, does]) => does)).toEqual(MAP_SHORTCUTS.map((s) => s.does));
     expect(screen.getByText('Nudge the selected walls one pixel')).toBeInTheDocument();
+    expect(screen.getByText('Nudge the selected walls one square, or as far on a map with no grid')).toBeInTheDocument();
   });
 
   it('shows a player the keys for the map and their own tokens, and none of the wall keys', () => {

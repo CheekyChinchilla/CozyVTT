@@ -12,6 +12,7 @@
 
 import { useEffect, useRef } from 'react';
 import type { GridType } from '@/utils/rules/mapGrid';
+import { hasGridLines } from './map/coords';
 import { effectiveDpr } from './map/layerCanvas';
 
 const PREVIEW_PX = 280;
@@ -51,7 +52,7 @@ export default function MapGridPreview({
       ctx.font = '13px Georgia, serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const lines = gridType === 'none' ? ['Select a map image'] : ['Select a map image', 'to preview the grid'];
+      const lines = hasGridLines(gridType) ? ['Select a map image', 'to preview the grid'] : ['Select a map image'];
       lines.forEach((line, i) => ctx.fillText(line, PREVIEW_PX / 2, PREVIEW_PX / 2 + 20 * i - 10 * (lines.length - 1)));
       return;
     }
@@ -86,7 +87,7 @@ export default function MapGridPreview({
       // Map image
       cx.drawImage(img, offsetX, offsetY, drawW, drawH);
 
-      if (gridType === 'none') return;
+      if (!hasGridLines(gridType)) return;
 
       // Grid overlay, clipped to the map bounds so lines don't bleed outside
       const cellSize = gridSize * scale;
@@ -123,7 +124,7 @@ export default function MapGridPreview({
       height={Math.floor(PREVIEW_PX * dpr)}
       className="w-full rounded-sm border border-moss-green/30 bg-parchment/50"
       style={{ aspectRatio: '1 / 1' }}
-      aria-label={gridType === 'none' ? 'Map preview' : 'Grid alignment preview'}
+      aria-label={hasGridLines(gridType) ? 'Grid alignment preview' : 'Map preview'}
     />
   );
 }

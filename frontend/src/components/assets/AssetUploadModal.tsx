@@ -359,6 +359,7 @@ export default function AssetUploadModal({
             {/* Asset Type Selection — hidden when type is pre-locked */}
             {!defaultType && (
               <div>
+                {/* TODO(ui): the labels in this form name nothing; tie each to its box, and make the ones over buttons name a group. */}
                 <label className="block text-sm font-medium text-brand-ink mb-2">
                   Asset Type
                 </label>

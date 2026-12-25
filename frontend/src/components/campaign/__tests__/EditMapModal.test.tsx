@@ -137,7 +137,7 @@ describe('Edit Map and the spirit layer', () => {
     fireEvent.click(screen.getByText('Save Changes'));
 
     await waitFor(() => expect(updateMap).toHaveBeenCalled());
-    expect(sent()).toEqual({ fogEnabled: false, distancePerCell: 10 });
+    expect(sent()).toEqual({ fogEnabled: false, distanceUnit: 'ft', distancePerCell: 10 });
   });
 });
 

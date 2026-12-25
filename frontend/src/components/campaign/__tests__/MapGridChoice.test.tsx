@@ -237,6 +237,6 @@ describe('Edit Map', () => {
     openEdit('none');
     fireEvent.click(screen.getByRole('button', { name: '10 ft' }));
     await press('Save Changes');
-    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-1', { distancePerCell: 10 });
+    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-1', { distanceUnit: 'ft', distancePerCell: 10 });
   });
 });

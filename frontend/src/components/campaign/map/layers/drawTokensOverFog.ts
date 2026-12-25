@@ -20,7 +20,7 @@ import { applyViewport, clearLayer, drawSaved } from '../layerCanvas';
 import { isTokenVisibleTo } from '../tokenHitTest';
 import { ensureCanvas, type CanvasHolder } from './drawLights';
 import { drawTokens, tokenDrawnAt, type TokenDrawState } from './drawTokens';
-import type { FogDrawState } from './drawFog';
+import { fogColour, type FogDrawState } from './drawFog';
 import { mapSizePx, viewportGrid, type Viewport } from './types';
 
 export interface TokensOverFogState extends Required<Pick<FogDrawState, 'exemptCells' | 'revealOpacity'>> {
@@ -42,8 +42,14 @@ const ONE_CELL = { width: 1, height: 1 };
 
 /** How far a token's rings, bar and badges reach past its edge, in screen pixels. */
 const DECORATION_REACH_PX = 56;
+/**
+ * The most squares looked at about a token, each way. Far out, where a square
+ * is under 7 screen pixels, its decorations reach over more, and every square
+ * is a rectangle to clip to: past this they stay under the fog.
+ */
+const MAX_REACH_CELLS = 8;
 
-/** Draws them, and gives their ids. */
+/** Draws them, and gives their ids. Throws, with the overlay as it was, when the browser gives no canvas to draw them on. */
 export function drawTokensOverFog(
   ctx: CanvasRenderingContext2D,
   state: TokensOverFogState,
@@ -56,7 +62,7 @@ export function drawTokensOverFog(
   const grid = viewportGrid(viewport);
   const isHidden = (cell: number) => !revealedCells.has(cell) && !state.exemptCells.has(cell);
   const view = { ...state.tokens, mapWidth: viewport.mapWidth, mapHeight: viewport.mapHeight };
-  const reach = Math.max(1, pxToGridSquares(DECORATION_REACH_PX / viewport.zoom, viewport.gridSize));
+  const reach = Math.min(MAX_REACH_CELLS, Math.max(1, pxToGridSquares(DECORATION_REACH_PX / viewport.zoom, viewport.gridSize)));
 
   const shown: Token[] = [];
   /** The hidden cells about them, by index, at their positions. */
@@ -81,7 +87,8 @@ export function drawTokensOverFog(
   if (shown.length === 0) return ids;
 
   const scratch = ensureCanvas(state.scratch, ctx.canvas.width, ctx.canvas.height);
-  const scratchCtx = scratch.getContext('2d')!;
+  const scratchCtx = scratch.getContext('2d');
+  if (!scratchCtx) throw new Error('no canvas to draw the tokens over the fog on');
   clearLayer(scratchCtx);
   drawSaved(scratchCtx, () => {
     applyViewport(scratchCtx, viewport, state.dpr);
@@ -108,7 +115,7 @@ export function drawTokensOverFog(
     for (const { at, token, fog } of fading) {
       const { x, y, w, h } = tokenRectPx(grid, at, token.size);
       const past = gridSquaresToPx(reach, viewport.gridSize);
-      scratchCtx.fillStyle = `rgba(15, 12, 25, ${fog})`;
+      scratchCtx.fillStyle = fogColour(fog);
       scratchCtx.fillRect(x - past, y - past, w + 2 * past, h + 2 * past);
     }
 

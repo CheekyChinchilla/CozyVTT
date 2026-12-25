@@ -377,12 +377,12 @@ function CampaignPageContent() {
           campaignId={campaign.id}
           mapId={quickEdit.mapId}
           onClose={() => setQuickEdit(null)}
-          onTokenUpdate={(updated) => {
+          onTokenUpdate={(updated, mapId) => {
             // A stat block saves when the editor closes, so its answer often
             // arrives after the GM closed the editor or opened another token.
             // Update the editor only while it still shows this token.
             setQuickEdit((open) => (open?.token.id === updated.id ? { ...open, token: updated } : open));
-            useGameStore.getState().replaceToken(updated, quickEdit.mapId);
+            useGameStore.getState().replaceToken(updated, mapId);
           }}
         />
       )}

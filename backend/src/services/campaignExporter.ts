@@ -32,6 +32,7 @@ import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
 import { canReadAsset } from './permissions';
 import { ARCHIVE_PACKAGE_FILE, IMPORT_LIMITS } from '../validators/campaignImport';
 import { isBuiltInSystemId } from '../utils/rules/systemRules';
+import { scaleInStep } from '../utils/rules/mapGrid';
 import { MAX_EXTENSION_LENGTH, MAX_ORIGINAL_NAME_LENGTH, shortenFileName } from '../validators/assets';
 import { DRAWING_ORDER, campaignGmId, drawingForArchive } from './mapDrawings';
 
@@ -223,7 +224,7 @@ export async function prepareCampaignExport(
       gridSize: map.gridSize,
       gridType: map.gridType,
       distanceUnit: map.distanceUnit,
-      distancePerCell: map.distancePerCell,
+      distancePerCell: scaleInStep(map).distancePerCell,
       feetPerSquare: map.feetPerSquare,
       diagonalRule: map.diagonalRule,
       drawnBackground: map.drawnBackground,

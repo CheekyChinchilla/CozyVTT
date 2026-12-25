@@ -360,7 +360,7 @@ describe('a token that reaches into a player\'s fog', () => {
     await open({}, [token('tok-goblin', 'Goblin', 5.4, 13)]);
     vi.mocked(drawTokens).mockImplementation(() => { throw new TypeError('label.startsWith is not a function'); });
     drawing.take(layers()[2]);
-fire('map.pinged', { mapId: 'map-a', x: 100, y: 100, userId: 'them' });
+    fire('map.pinged', { mapId: 'map-a', x: 100, y: 100, userId: 'them' });
     act(() => { useGameStore.getState().setTokens([token('tok-goblin', 'Goblin', 5.3, 13)]); });
     await nextFrame();
     const calls = drawing.take(layers()[2]);
@@ -368,7 +368,42 @@ fire('map.pinged', { mapId: 'map-a', x: 100, y: 100, userId: 'them' });
     expect(fog).toBeGreaterThan(-1);
     expect(calls.slice(fog).some((c) => c.method === 'arc' && c.args[0] === 100)).toBe(true);
     expect(count(calls, 'restore')).toBe(count(calls, 'save'));
-    // The token layer said so; the overlay does not say it again.
-    expect(logged).toHaveBeenCalledTimes(1);
+    // The token layer says so, and the overlay of its own part.
+    expect(logged.mock.calls.map((call: unknown[]) => call[0])).toEqual([
+      "The map's tokens layer could not be drawn:",
+      "The map's tokens over the fog could not be drawn:",
+    ]);
+  });
+
+  // Nothing said so when the token layer was drawn and this alone failed: the
+  // tokens were cut by the fog again and the console was empty.
+  it('says so when it alone cannot be drawn, once while that repeats', async () => {
+    await open({}, [token('tok-goblin', 'Goblin', 5.4, 13)]);
+    const real = await vi.importActual<typeof import('../map/layers/drawTokens')>('../map/layers/drawTokens');
+    const onScreen = layers().map((layer) => layer.getContext('2d'));
+    const move = async (x: number) => {
+      act(() => { useGameStore.getState().setTokens([token('tok-goblin', 'Goblin', x, 13)]); });
+      await nextFrame();
+    };
+    const failing: typeof drawTokens = (ctx, state, viewport) => {
+      if (!onScreen.includes(ctx)) throw new TypeError('no room for a canvas');
+      return real.drawTokens(ctx, state, viewport);
+    };
+    vi.mocked(drawTokens).mockImplementation(failing);
+    await move(5.3);
+    drawing.take(layers()[2]);
+    await move(5.2);
+    expect(logged.mock.calls).toEqual([["The map's tokens over the fog could not be drawn:", expect.stringContaining('no room for a canvas')]]);
+    // Every square of the map but the one revealed is still covered.
+    const calls = drawing.take(layers()[2]);
+    expect(count(calls, 'rect')).toBe(399);
+    expect(overFog(calls)).toBeNull();
+
+    // Drawn again in between, a new failure is news.
+    vi.mocked(drawTokens).mockImplementation(real.drawTokens);
+    await move(5.3);
+    vi.mocked(drawTokens).mockImplementation(failing);
+    await move(5.4);
+    expect(logged).toHaveBeenCalledTimes(2);
   });
 });

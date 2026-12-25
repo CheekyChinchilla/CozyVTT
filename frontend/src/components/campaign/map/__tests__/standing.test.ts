@@ -35,10 +35,13 @@ describe('where a token stands on a map with no grid', () => {
     expect(announcedStanding(metres(40, 30, 2), token(12.36, 7.8, 2))).toBe('26.7 m from the left edge, 42.4 m from the top edge');
   });
 
-  it('says nothing for a token whose stored position cannot be read', () => {
-    const lost = { position: { x: Number.NaN, y: 3 }, size: { width: 1, height: 1 } };
-    expect(tokenStanding(map(30, 20, 5), lost)).toBeNull();
-    expect(announcedStanding(map(30, 20, 5), lost)).toBeNull();
+  // Such a token was named by what was stored: "square undefined, undefined".
+  it.each(['square', 'none'] as const)('says so of a token whose stored position cannot be read, on a map of any kind (%s)', (gridType) => {
+    for (const position of [{ x: Number.NaN, y: 3 }, { x: '3', y: '1' }, {}, null]) {
+      const lost = { position, size: { width: 1, height: 1 } };
+      expect(tokenStanding(map(30, 20, 5, { gridType }), lost)).toBe('No place on the map');
+      expect(announcedStanding(map(30, 20, 5, { gridType }), lost)).toBe('no place on the map');
+    }
   });
 
   // The square's own numbers are what a map of squares shows.
