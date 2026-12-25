@@ -1,5 +1,6 @@
 // ============================================
-// Where the walls and lights a map has stored are.
+// Where the walls and lights a map has stored are, and how far its lights
+// reach and its tokens see in the dark.
 //
 // DUPLICATED FILE: these two copies must stay byte-for-byte identical:
 //   backend/src/utils/storedGeometry.ts
@@ -64,6 +65,14 @@ function radiusAsRead(stored: unknown): number | null {
   if (stored === undefined || stored === null) return null;
   const read = storedNumber(stored);
   return Number.isFinite(read) ? Math.max(0, read) : 0;
+}
+
+/**
+ * How far a token makes things out in the dark, in cells, by the sight radius
+ * stored for it. None stored, or one that gives no number, is 0: it needs light.
+ */
+export function sightRadiusInCells(stored: unknown): number {
+  return radiusAsRead(stored) ?? 0;
 }
 
 /**

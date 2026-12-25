@@ -8,7 +8,7 @@ import { ownReach, placeOf, tokenCentre } from './tokenCentre';
 import type { FogState, LightSource, WallSegment } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { readFog, readLights, readTokens, readWalls } from './prisma-json';
-import { lightsThatShine } from './storedGeometry';
+import { lightsThatShine, sightRadiusInCells } from './storedGeometry';
 import logger from './logger';
 import type { Token } from '../websocket/shared';
 
@@ -523,7 +523,7 @@ export function playerSightOnLitMap(
       sight: computeVisibility({ x: cx, y: cy }, wallSegs, mapWidthPx, mapHeightPx, 0),
       // 0 means none: a token with no sight radius makes nothing out in the
       // dark and relies on light (or global illumination).
-      darkvisionPx: (t.sightRadius ?? 0) * gridSize,
+      darkvisionPx: sightRadiusInCells(t.sightRadius) * gridSize,
       selfPx: ownReach(t.size) * gridSize,
     }];
   });

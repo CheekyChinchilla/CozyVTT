@@ -12,6 +12,7 @@ import { computeVisibility, type VisibilityPolygon } from '@/utils/raycasting';
 import { gridSquaresToPx } from './coords';
 import { mapSizePx, type Viewport } from './layers/types';
 import { tokenCentre } from '@/utils/tokenCentre';
+import { sightRadiusInCells } from '@/utils/storedGeometry';
 
 /**
  * A visibility polygon plus its source center. The center is kept so
@@ -63,7 +64,7 @@ const NO_REACH: VisibilityPolygon = { points: [] };
  */
 function tokenSource(token: Token, viewport: Viewport): { cx: number; cy: number; r: number } {
   const centre = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
-  return { cx: centre?.x ?? NaN, cy: centre?.y ?? NaN, r: gridSquaresToPx(token.sightRadius ?? 0, viewport.gridSize) };
+  return { cx: centre?.x ?? NaN, cy: centre?.y ?? NaN, r: gridSquaresToPx(sightRadiusInCells(token.sightRadius), viewport.gridSize) };
 }
 
 /**

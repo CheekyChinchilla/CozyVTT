@@ -73,6 +73,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token whose stored size is damaged counts as one square everywhere.** The map's tokens could fail to draw, or a player's token could see from the wrong spot.
 
+- **A token whose stored darkvision is damaged counts as having none.** Its player's map could stop drawing on a map with lighting.
+
 ### Security
 
 - **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.

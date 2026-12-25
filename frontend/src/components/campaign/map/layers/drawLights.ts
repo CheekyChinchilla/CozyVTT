@@ -12,6 +12,7 @@
 import type { Token } from '@/types';
 import type { LightSource } from '@/types/walls';
 import { gridSquaresToPx } from '../coords';
+import { sightRadiusInCells } from '@/utils/storedGeometry';
 import { ownReach, tokenCentre } from '@/utils/tokenCentre';
 import type { LightToolMode } from '@/components/campaign/GmLightControls';
 import { mapSizePx, type Viewport } from './types';
@@ -277,7 +278,7 @@ export function drawDynamicLighting(
     const { x: cx, y: cy } = centre;
     const glowR = Math.max(
       gridSquaresToPx(2, viewport.gridSize),
-      gridSquaresToPx(token.sightRadius ?? 3, viewport.gridSize) * 0.25
+      gridSquaresToPx(sightRadiusInCells(token.sightRadius), viewport.gridSize) * 0.25
     );
     const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowR);
     glow.addColorStop(0, 'rgba(255, 200, 100, 0.10)');

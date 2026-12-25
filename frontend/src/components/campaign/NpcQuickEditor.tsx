@@ -31,6 +31,7 @@ import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
+import { sightRadiusInCells } from '@/utils/storedGeometry';
 import { tokenPublicName } from '@/utils/tokenDisplayName';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
 import { creatureTemporaryHpShown } from '@/utils/temporaryHp';
@@ -1154,7 +1155,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
           <section>
             <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">Sight</h3>
             <TokenVisionField
-              value={current.sightRadius ?? 0}
+              value={sightRadiusInCells(current.sightRadius)}
               onCommit={(squares) => { void saveUpdate({ sightRadius: squares }); }}
               feetPerSquare={viewedMap?.feetPerSquare ?? 5}
             />

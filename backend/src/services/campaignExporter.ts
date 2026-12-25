@@ -26,6 +26,7 @@ import { writeZipTo, type ZipEntrySource } from '../utils/zipWriter';
 import { storedFilePath } from '../utils/storedPath';
 import { getCampaignArchiveSizeLimit, megabytes } from '../utils/campaignArchiveSize';
 import { lightEntriesAsRead, readFog, readJsonObject, readTokens, wallEntriesAsRead } from '../utils/prisma-json';
+import { sightRadiusInCells } from '../utils/storedGeometry';
 import { extractAssetId } from '../utils/asset-urls';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
 import { canReadAsset } from './permissions';
@@ -206,6 +207,7 @@ export async function prepareCampaignExport(
       if (tokenAssetRef) token.imageUrl = tokenAssetRef;
       // A stored picture that is not text is no picture: an archive has none.
       else if (typeof token.imageUrl !== 'string') token.imageUrl = '';
+      if (token.sightRadius !== undefined && token.sightRadius !== null) token.sightRadius = sightRadiusInCells(token.sightRadius);
       // Strip server-specific fields
       delete token.characterId;
       delete token.controlledBy;

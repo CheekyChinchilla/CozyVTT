@@ -17,6 +17,7 @@ import { CAMPAIGN_LIMITS } from './campaignLimits';
 import { ASSET_LIMITS } from './assetLimits';
 import { tidyTags, isDrawnMapTag } from './assets';
 import { JSON_DEPTH_MAX } from '../utils/jsonDepth';
+import { sightRadiusInCells } from '../utils/storedGeometry';
 
 // ── Limits ──────────────────────────────────────────────────────────────────
 
@@ -170,7 +171,10 @@ export const ImportTokenSchema = z.object({
   showHpBar: z.boolean().optional().catch(undefined),
   notes: z.string().max(5000).nullable().optional(),
   initiative: z.number().nullable().optional().catch(null),
-  sightRadius: TokenSightRadiusSchema.nullable().optional().catch(null),
+  // Read as a map's own token's is, so one held as text keeps its darkvision.
+  sightRadius: z.unknown()
+    .transform((held) => (held === undefined || held === null ? null : sightRadiusInCells(held)))
+    .pipe(TokenSightRadiusSchema.nullable()).optional().catch(null),
   displayMode: TokenDisplayModeSchema.default('pog').catch('pog'),
   statBlock: StatBlockSchema.nullable().optional(),
   // A UUID, as the token routes require; anything else links to nothing.

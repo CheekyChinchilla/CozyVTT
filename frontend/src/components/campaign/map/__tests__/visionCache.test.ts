@@ -39,6 +39,18 @@ function token(id: string, x: number, y: number): Token {
 const wall: WallSegment = { id: 'w1', x1: 100, y1: 0, x2: 100, y2: 500, type: 'wall' };
 const light: LightSource = { id: 'l1', x: 300, y: 300, brightRadius: 2, dimRadius: 4, color: '#ffaa00', enabled: true };
 
+// A token's fields are JSON nothing checks as they are read. A radius that
+// gives no number was no limit at all, and drew the whole map as seen.
+it.each<[string, string, number]>([
+  ['text', '"2"', 2], ['null', 'null', 0], ['text that is no number', '"far"', 0], ['a number below 0', '-2', 0], ['a list', '[2]', 0],
+])('reads a sight radius stored as %s as the server does', (_what, held, read) => {
+  const [stored, plain] = [JSON.parse(held), read].map((sightRadius) => ({ ...token('a', 4, 4), sightRadius }));
+  const points = (of: Token) => computeVisionState([of], [], [wall], viewport).tokenVision[0].poly.points;
+  expect(points(stored)).toEqual(points(plain));
+  expect(points(stored).length > 0).toBe(read > 0);
+  expect(createVisionCache().compute([stored], [], [wall], viewport).tokenVision[0].poly.points).toEqual(points(plain));
+});
+
 describe('createVisionCache', () => {
   it('matches the uncached computeVisionState output', () => {
     const cache = createVisionCache();

@@ -64,7 +64,7 @@ import {
   type Viewport,
 } from './map/layers';
 import { createVisionCache } from './map/vision';
-import { lightsThatShine } from '@/utils/storedGeometry';
+import { lightsThatShine, sightRadiusInCells } from '@/utils/storedGeometry';
 import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, isTokenVisibleTo, tokenCoversCell } from './map/tokenHitTest';
 import { cachedTokenImage } from './map/layers/drawTokens';
 import { revealedSetFromFogState } from './map/fogSelection';
@@ -1821,7 +1821,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       cx: vision.tokenSight[i].cx,
       cy: vision.tokenSight[i].cy,
       sight: vision.tokenSight[i].poly,
-      darkvisionPx: gridSquaresToPx(t.sightRadius ?? 0, viewport.gridSize),
+      darkvisionPx: gridSquaresToPx(sightRadiusInCells(t.sightRadius), viewport.gridSize),
       selfPx: gridSquaresToPx(ownReach(t.size), viewport.gridSize),
     }));
     const lits: Lit[] = enabledLights.map((l, i) => ({
@@ -3657,7 +3657,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           hp: token.hp || null,
           showHpBar: token.showHpBar,
           statBlock: token.statBlock || null,
-          sightRadius: token.sightRadius ?? null,
+          sightRadius: token.sightRadius == null ? null : sightRadiusInCells(token.sightRadius),
         });
         showToast(`Saved ${tokenDisplayName(token)} as a template`, 'success');
       } catch (err) {

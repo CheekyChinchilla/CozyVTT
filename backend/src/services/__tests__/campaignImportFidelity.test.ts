@@ -284,6 +284,27 @@ describe('a token over the limits the token routes apply', () => {
     expect(result.warnings).toEqual([]);
   });
 
+  it('keeps a sight radius held as text, both ways, and none that gives no number', async () => {
+    const held = ['12', 6, null, 'far', -3];
+    const read = [12, 6, null, 0, 0];
+    const tokens = held.map((sightRadius, i) => ({ id: randomUUID(), ...token({ position: { x: i, y: 1 }, sightRadius, layer: 'token', visible: true }) }));
+    const source = await createTestCampaign(userId, { name: 'Sight held as text' });
+    await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
+    await prisma.map.create({
+      data: { campaignId: source.id, name: 'Tower', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson(tokens), annotations: [] },
+    });
+    const file = path.join(SCRATCH, 'sight-held-as-text.cozyvtt');
+    await (await prepareCampaignExport(source.id, { userId, isAdmin: false })).writeTo(fs.createWriteStream(file));
+    const written = (await readZip(file)).find((entry) => entry.path === 'maps/map-0.json');
+    expect(JSON.parse(written?.data.toString('utf8') ?? 'null').tokens.map((t: { sightRadius: unknown }) => t.sightRadius)).toEqual(read);
+
+    for (const from of [file, await archive([map({ tokens })])]) {
+      const result = await importCampaign(from, userId);
+      const [stored] = await importedMaps(result.campaignId);
+      expect(readTokens(stored.tokens).map((t) => t.sightRadius ?? null)).toEqual(read);
+    }
+  });
+
   it('is moved onto a whole square inside the map', async () => {
     const result = await importCampaign(
       await archive([map({ tokens: [token({ position: { x: 2.4, y: 3.6 } }), token({ position: { x: 40, y: -3 }, size: { width: 2, height: 2 } })] })]),

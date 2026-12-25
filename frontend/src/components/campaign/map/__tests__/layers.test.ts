@@ -973,6 +973,14 @@ describe('drawDynamicLighting', () => {
     }
   });
 
+  // A canvas throws when asked for a glow of no size, and the player's map
+  // stopped drawing there.
+  it.each([['text that is no number', '"far"'], ['a number below 0', '-80'], ['a list', '[12]']])(
+    'draws the glow round a token whose sight radius is stored as %s as round one with none', (_what, held) => {
+      const { main } = run({ withLight: false, sightRadius: JSON.parse(held) });
+      expect(main.gradients).toEqual(run({ withLight: false, sightRadius: 0 }).main.gradients);
+    });
+
   it('draws remembered ground as a grey, darker copy of the terrain, masked to what is out of sight', () => {
     const { memoryMask, memory, main } = run({ withLight: false, withMemory: true });
     // explored raster in, current coverage subtracted three times
