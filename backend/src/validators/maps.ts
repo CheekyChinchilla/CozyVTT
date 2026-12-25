@@ -51,7 +51,7 @@ export const GridTypeSchema = z.enum(GRID_TYPES, 'Grid type must be square or no
 export const DistanceUnitSchema = z.enum(DISTANCE_UNITS, 'Distance unit must be ft, m, mi or km');
 
 /** To two decimal places, as a map's scale and its picture's placement are kept. */
-const toHundredths = (value: number): number => Math.round(value * 100) / 100;
+export const toHundredths = (value: number): number => Math.round(value * 100) / 100;
 
 const DISTANCE_MESSAGE = `Distance per cell must be a number from ${MAP_LIMITS.minDistancePerCell} to ${MAP_LIMITS.maxDistancePerCell}`;
 /**

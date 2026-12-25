@@ -217,8 +217,14 @@ they control or are sent, so a hidden one, or one under the fog, answers as an
 id that names nothing (404, or `error` with "Token not found").
 `canControlToken` then refuses one they are sent and do not control.
 
-The spectator clause matters: `controlledBy` is set once and is not cleared when someone is
-demoted, so a spectator can still hold a token from their time as a player.
+A change of a map waits for the ones ahead of it, so the role read as it
+arrived is read again under the map's lock (`roleNow` in
+`websocket/mapAccess.ts`), and the lower of the two decides. A new write of a
+map gets this by going through `withMapLockedFor` (a socket event) or
+`withMapsLockedForGm` (a route in `routes/maps.ts`).
+
+The spectator clause matters: `controlledBy` is set once and is not cleared when
+someone is demoted, so a spectator can still hold a token from their time as a player.
 Such a token is nobody's for what the spectator is sent, too: the
 per-recipient filters ask `viewerIdFor(role, userId)`, which is undefined for
 anyone but a player, so they get no hit points, darkvision or obscured

@@ -161,6 +161,26 @@ export async function getSpiritVisibilityBatch(
   return result;
 }
 
+/** What of a campaign says who sees the spirit plane at its table. */
+export const PLANES_SELECT = {
+  currentMapId: true, spiritLayerEnabled: true, memberships: { select: { userId: true, role: true } },
+} as const satisfies Prisma.CampaignSelect;
+
+/**
+ * As getSpiritVisibilityBatch answers, reading nothing: from the campaign
+ * (PLANES_SELECT) and the tokens of the map its table is on. For a caller that
+ * sends that map: asked of the database apart, the answer could be of another
+ * map, which the table was on a moment before, or of the tokens as they were.
+ */
+export function planesOn(
+  tokens: unknown,
+  campaign: Prisma.CampaignGetPayload<{ select: typeof PLANES_SELECT }>
+): (userId: string | undefined) => boolean {
+  const spiritTokens = shownSpiritTokens(tokens);
+  const roles = new Map(campaign.memberships.map((m) => [m.userId, m.role]));
+  return (userId) => userId !== undefined && seesSpiritPlane(roles.get(userId), campaign.spiritLayerEnabled, spiritTokens, userId);
+}
+
 /**
  * The other way round from getSpiritVisibilityBatch: one user, many
  * campaigns. Whether they see the spirit plane in each campaign they are a
@@ -864,7 +884,7 @@ export const fogHidesTokens = (map: Pick<MapRow, 'lightingEnabled' | 'fogEnabled
  * nothing, is sent the tokens out of fog alone and none on a lit map. What it
  * answers can be asked again of a token put somewhere else, as a drag does.
  */
-export function tokenSight(map: MapTokenSight, forRole: Token[], viewer: string | undefined): (token: Pick<Token, 'position' | 'size' | 'controlledBy'>) => boolean {
+export function tokenSight(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: string | undefined): (token: Pick<Token, 'position' | 'size' | 'controlledBy'>) => boolean {
   if (map.lightingEnabled) {
     const sight = playerSightOnLitMap(
       forRole, viewer, map.wallSegments, map.width, map.height, map.gridSize, map.lights, map.globalIllumination
@@ -914,21 +934,31 @@ export function wasSentAsTheirs(tokens: readonly TokenAsItStood[], userRole: str
 /**
  * The token a member's request names, if they may know it is there: any for
  * the GM, and for anyone else one they control or are sent. Undefined for any
- * other, so that a request naming it is answered as one naming no token is,
- * and takes the same reads to answer.
+ * other, so that a request naming it is answered as one naming no token is.
+ * `spiritVisible` is whether they see the spirit plane.
  */
+export function tokenKnownTo(map: MapTokenSight, userRole: string | undefined, spiritVisible: boolean, userId: string | undefined, tokenId: string): Token | undefined {
+  const theirs = tokenOfTheirs(map, userRole, userId, tokenId);
+  if (theirs || !tokensSentTo(map, userRole ?? 'PLAYER', spiritVisible, userId).some((t) => t.id === tokenId)) return theirs;
+  return readTokens(map.tokens).find((t) => t.id === tokenId);
+}
+
+/** The token by that id where it is the member's whatever they are sent: any for the GM, and a player's own. */
+function tokenOfTheirs(map: Pick<MapRow, 'tokens'>, userRole: string | undefined, userId: string | undefined, tokenId: string): Token | undefined {
+  const viewer = viewerIdFor(userRole, userId);
+  return readTokens(map.tokens).find((t) => t.id === tokenId && (userRole === 'GM' || (viewer !== undefined && t.controlledBy === viewer)));
+}
+
+/** tokenKnownTo, asking the database which plane they see: for every token but one of theirs, so that a request naming one they may not know of takes the same reads as one naming none. */
 export async function tokenNamed(
   map: MapTokenSight & Pick<MapRow, 'campaignId'>,
   userRole: string | undefined,
   userId: string | undefined,
   tokenId: string
 ): Promise<Token | undefined> {
-  const token = readTokens(map.tokens).find((t) => t.id === tokenId);
-  if (userRole === 'GM') return token;
-  const viewer = viewerIdFor(userRole, userId);
-  if (token && viewer !== undefined && token.controlledBy === viewer) return token;
-  const spiritVisible = userId ? await getSpiritVisibility(map.campaignId, userId) : false;
-  return tokensSentTo(map, userRole ?? 'PLAYER', spiritVisible, userId).some((t) => t.id === tokenId) ? token : undefined;
+  const theirs = tokenOfTheirs(map, userRole, userId, tokenId);
+  if (theirs || userRole === 'GM') return theirs;
+  return tokenKnownTo(map, userRole, userId !== undefined && await getSpiritVisibility(map.campaignId, userId), userId, tokenId);
 }
 
 /**

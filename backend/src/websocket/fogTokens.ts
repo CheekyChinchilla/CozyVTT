@@ -12,32 +12,34 @@ import type { Server } from 'socket.io';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import type { FogState } from '../types/walls';
 import type { AuthenticatedSocket } from './auth';
-import { fogHidesTokens, filterTokensByRole, getSpiritVisibilityBatch, outOfFog, tokensSentTo, viewerIdFor, type MapTokenSight, type TokenAsItStood } from '../utils/spirit-layer';
+import { fogHidesTokens, filterTokensByRole, outOfFog, planesOn, PLANES_SELECT, tokensSentTo, viewerIdFor, type MapTokenSight, type TokenAsItStood } from '../utils/spirit-layer';
 import { canReadMap } from '../services/permissions';
 import { readTokens } from '../utils/prisma-json';
 import { prisma } from '../config/database';
-import { broadcastFogState, fogFits, loadFogState, sendFogTo, type MapAudience } from './shared';
-import { campaignSockets, stillInCampaign, type CampaignSocket } from './utils';
+import type { MapTelling } from '../utils/mapTokens';
+import { fogFits, keepNews, loadFogState, sendFogTo, tellingFog, tellingOr, type MapAudience } from './shared';
+import { campaignSockets, stillInCampaign } from './utils';
+import { sendAsRead, tableOf } from './readAgain';
 import { getState as getCombatState } from './initiativeState';
-import { resendInitiativeState } from './handlers/initiative';
 
-/** What decides which of a map's tokens each member is sent, as a read of its row asks for it, with the map the table is on. */
+/** What decides which of a map's tokens each member is sent, as a read of its row asks for it, with who is on which plane of it. */
 export const TOKEN_SIGHT_SELECT = {
   id: true, tokens: true, width: true, height: true, gridSize: true, fogEnabled: true, fogData: true,
   lightingEnabled: true, globalIllumination: true, wallSegments: true, lights: true,
-  campaign: { select: { currentMapId: true } },
+  campaign: { select: PLANES_SELECT },
 } as const satisfies Prisma.MapSelect;
 
 /** A map read by TOKEN_SIGHT_SELECT. */
-export type MapSeen = MapTokenSight & { id: string; campaign: { currentMapId: string | null } };
+export type MapSeen = MapTokenSight & Pick<MapRow, 'id'> & { campaign: Prisma.CampaignGetPayload<{ select: typeof PLANES_SELECT }> };
 
 /**
  * How many times each map's fog or lighting has been saved since the server
- * started. Who may have a token is worked out from a read of the map, and is
- * sent after further reads, by which time the GM may have covered the token
- * again and its going been told: sent then, it would be back on the page and
- * stay there. Whoever works it out notes the count before reading the map,
- * and asks for it again with no wait between that and sending.
+ * started. What is told of a map in its turn is read there, after every
+ * change saved before it. A drag's frames take no turn: who they go to is
+ * worked out once for many, and by the next one the GM may have covered the
+ * token and its going been told, so a frame would put it back on the page.
+ * Whoever works that out notes the count before reading the map, and asks for
+ * it again with no wait between that and sending.
  */
 const sightChanges = new Map<string, number>();
 
@@ -48,29 +50,6 @@ export function sightChangesOf(mapId: string): number {
 /** A map's fog or lighting was saved. Called as soon as it is, before anyone is told. */
 export function noteSightChange(mapId: string): void {
   sightChanges.set(mapId, sightChangesOf(mapId) + 1);
-}
-
-/**
- * What `read` finds, read again for as long as the map's fog or lighting was
- * saved while it was reading. Send what it answers before waiting for
- * anything else.
- */
-export async function readOnceSettled<T>(mapId: string, read: () => Promise<T>): Promise<T> {
-  for (;;) {
-    const before = sightChangesOf(mapId);
-    const found = await read();
-    if (sightChangesOf(mapId) === before) return found;
-  }
-}
-
-/** The connections in a campaign, and which of its players and spectators are on the spirit plane. */
-export async function tableOf(io: Server, campaignId: string): Promise<{ members: CampaignSocket[]; spiritVisibility: Map<string, boolean> }> {
-  const members = await campaignSockets(io, campaignId);
-  const playerIds = members
-    .map((s) => s as unknown as AuthenticatedSocket)
-    .filter((a) => a.role !== 'GM' && a.userId)
-    .map((a) => a.userId as string);
-  return { members, spiritVisibility: await getSpiritVisibilityBatch(campaignId, playerIds) };
 }
 
 /**
@@ -121,42 +100,69 @@ export function fogCrossings(
   return { uncovered, covered };
 }
 
+/** Whether a change of the fog changes who is sent any token. */
+const anyCross = (crossings: FogCrossings | null): crossings is FogCrossings =>
+  crossings !== null && crossings.uncovered.size + crossings.covered.size > 0;
+
 /**
- * Tell those who may read a map that its fog is now `fog`, and players which
- * tokens that uncovers and covers. Called in the map's turn, as soon as the
- * fog is saved (withMapsLocked's `tell`), so the change before was told
- * before this one was worked out, and the tokens it covers are ones players
- * have: a hide right after a reveal would else name, as gone, a token they
- * were never given. The change is counted (sightChangesOf) before anything is
- * awaited.
+ * How those who may read a map are told that its fog is now `fog`, and players
+ * which tokens that uncovers and covers. Asked for as soon as the fog is saved
+ * (withMapsLocked's `telling`), and told in the map's turn, so the change
+ * before was told before this one was worked out, and the tokens it covers are
+ * ones players have: a hide right after a reveal would else name, as gone, a
+ * token they were never given. The change is counted at once (noteSightChange).
  *
  * Where a token changes, the map is read again. Each connection has the fog
  * first, then each token now clear of it as the map fetch gives it
  * (`token:appeared`), and the id of each one covered that they were sent
  * (`token:disappeared`). Where none changes, the fog is all there is to tell,
- * and nothing is read again.
+ * and nothing is read again. Where they could not be told, or have missed
+ * something before this, they are sent the fog and then the map, as it is.
  */
-export async function tellFogChange(io: Server, campaignId: string, mapId: string, fog: FogState, crossings: FogCrossings | null): Promise<void> {
+export function tellingFogChange(io: Server, campaignId: string, mapId: string, fog: FogState, crossings: FogCrossings | null): MapTelling {
   if (crossings) noteSightChange(mapId);
-  if (!crossings || crossings.uncovered.size + crossings.covered.size === 0) {
-    await broadcastFogState(io, campaignId, mapId, fog);
-    return;
-  }
-  const { members, spiritVisibility } = await tableOf(io, campaignId);
-  const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
-  if (!map) return;
-  const now = map.fogEnabled && fogFits(map) ? loadFogState(map, map.fogData) : null;
-  for (const s of stillInCampaign(members, campaignId)) {
-    const member = s as unknown as AuthenticatedSocket;
-    if (!canReadMap(member.role, mapId, map.campaign.currentMapId)) continue;
-    if (now) sendFogTo(member, mapId, now);
-    if (member.role === 'GM' || !member.userId) continue;
-    tellCrossings(member, map, crossings, spiritVisibility.get(member.userId) ?? false);
-  }
-  // The order names a combatant's character only where the map sends its token.
-  if (getCombatState(campaignId).combatants.some((c) => crossings.uncovered.has(c.tokenId) || crossings.covered.has(c.tokenId))) {
-    await resendInitiativeState(io, campaignId);
-  }
+  if (!anyCross(crossings)) return tellingFog(io, campaignId, mapId, fog);
+  return tellingOr(io, campaignId, mapId, { fog: 'shown', map: 'players' }, (turn) => sendAsRead([tableOf(campaignId)], async () => ({
+    members: await campaignSockets(io, campaignId),
+    map: await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }),
+  }), ({ members, map }) => turn.send(() => {
+    if (!map) return;
+    const now = map.fogEnabled && fogFits(map) ? loadFogState(map, map.fogData) : null;
+    const seesSpirits = planesOn(map.tokens, map.campaign);
+    for (const s of stillInCampaign(members, campaignId)) {
+      const member = s as unknown as AuthenticatedSocket;
+      if (!canReadMap(member.role, mapId, map.campaign.currentMapId)) continue;
+      if (now) sendFogTo(member, mapId, now);
+      if (member.role === 'GM' || !member.userId) continue;
+      tellCrossings(member, map, crossings, seesSpirits(member.userId));
+    }
+  })));
+}
+
+/**
+ * How a page that asks for a map's fog, for anyone but the GM, is answered
+ * where fog decides which tokens they are sent: with the fog and those tokens,
+ * read and sent in the map's turn, so a token the GM covers meanwhile is not
+ * given back to it. Its page draws the whole map covered until then. Where it
+ * cannot be read, everyone is sent both when it can.
+ */
+export function tellingFogAsked(io: Server, campaignId: string, mapId: string, asker: AuthenticatedSocket): MapTelling {
+  return {
+    tell: (turn) => sendAsRead([tableOf(campaignId)], () => prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }), (map) => turn.send(() => {
+      if (!map?.fogEnabled || !fogFits(map) || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, map.campaign.currentMapId)) return;
+      sendFogTo(asker, mapId, loadFogState(map, map.fogData));
+      if (asker.role === 'GM' || !fogHidesTokens(map)) return;
+      for (const token of tokensSentTo(map, asker.role ?? 'PLAYER', planesOn(map.tokens, map.campaign)(asker.userId), asker.userId)) {
+        asker.emit('token:appeared', { token, mapId });
+      }
+    })),
+    missed: () => keepNews(io, campaignId, mapId, { fog: 'shown', map: 'players' }),
+  };
+}
+
+/** Whether a change of the fog changes what players are sent of the initiative order, which names a combatant's character only where the map sends its token. */
+export function orderCrosses(campaignId: string, crossings: FogCrossings | null): boolean {
+  return anyCross(crossings) && getCombatState(campaignId).combatants.some((c) => crossings.uncovered.has(c.tokenId) || crossings.covered.has(c.tokenId));
 }
 
 /** Tell one player or spectator of the tokens the fog came off or went over, as the map stands. */

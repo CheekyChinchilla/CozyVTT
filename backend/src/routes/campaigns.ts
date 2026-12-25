@@ -10,7 +10,7 @@ import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession }
 import { resendInitiative } from '../websocket/handlers/initiative';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance, LEFT_MESSAGE } from '../websocket/utils';
 import { takeMemberOut, tellTableMemberLeft, type TakeOutRefusal } from '../services/campaignMembers';
-import { broadcastMapData } from '../websocket/shared';
+import { broadcastMapData, resendDrawings } from '../websocket/shared';
 import { clearState as clearCombatState } from '../websocket/initiativeState';
 import { isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email';
 import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
@@ -60,7 +60,6 @@ import {
 import { randomUUID } from 'crypto';
 import path from 'path';
 import fsp from 'fs/promises';
-import { resendDrawings } from '../services/mapDrawings';
 const router = Router();
 
 /**
@@ -1142,12 +1141,11 @@ async function followNewRoles(campaignId: string, userIds: string[]): Promise<vo
   for (const userId of userIds) announceRosterChange(userId, [campaignId], 'member.role');
   await resendInitiative(campaignId);
   const shown = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-  const map = shown?.currentMapId ? await prisma.map.findUnique({ where: { id: shown.currentMapId } }) : null;
-  if (!map) return;
-  await broadcastMapData(getSocketInstance(), campaignId, map);
+  if (!shown?.currentMapId) return;
+  await broadcastMapData(getSocketInstance(), campaignId, shown.currentMapId);
   // A drawing for the GM alone goes with the seat: the new GM's page is sent
   // it, and the old GM's page is sent the list without it.
-  await resendDrawings(campaignId, map.id);
+  await resendDrawings(campaignId, shown.currentMapId);
 }
 
 /**

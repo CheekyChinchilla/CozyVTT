@@ -9,19 +9,10 @@
  */
 
 import { toJson } from '../../utils/prisma-json';
-import * as spiritLayer from '../../utils/spirit-layer';
 import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+import { whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 
 jest.setTimeout(30000);
-
-// Which plane each player is on is the last thing a move reads before it is
-// told: a test holds the answer back to change the fog in between.
-jest.mock('../../utils/spirit-layer', () => {
-  const actual = jest.requireActual<typeof spiritLayer>('../../utils/spirit-layer');
-  return { ...actual, getSpiritVisibilityBatch: jest.fn(actual.getSpiritVisibilityBatch) };
-});
-const planes = jest.mocked(spiritLayer.getSpiritVisibilityBatch);
-const readPlanes = jest.requireActual<typeof spiritLayer>('../../utils/spirit-layer').getSpiritVisibilityBatch;
 
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('fogged-moves'); });
@@ -256,15 +247,16 @@ describe('a token carried while the fog changes', () => {
 });
 
 describe('a move told while the fog is covered', () => {
-  /** Cover the whole map once the next move has read who is on which plane, and before it is told. */
-  const coverMeanwhile = () => planes.mockImplementationOnce(async (...asked) => {
-    const answer = await readPlanes(...asked);
-    // Long enough for a frame sent behind it to be waiting for this answer.
-    await pause(100);
-    await fog('hide_all');
+  /** Cover the whole map once the next move has read what it is told from, and before anyone is. */
+  const coverMeanwhile = () => whenPagesAreRead(async (read) => {
+    const answer = await read();
+    table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op: 'hide_all' } });
+    // Long enough for it to be saved, where nothing holds it back, and for a
+    // frame sent behind the move to be waiting for this answer.
+    await pause(200);
     return answer;
-  });
-  afterEach(() => { planes.mockReset(); planes.mockImplementation(readPlanes); });
+  }, 1);
+  afterEach(() => { jest.restoreAllMocks(); });
 
   it('leaves no player holding the token that was put down', async () => {
     await table.set({ tokens: goblinAt(13, 7), revealed: CLEAR });

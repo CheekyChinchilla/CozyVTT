@@ -484,8 +484,11 @@ about; the list is not exhaustive.
   **Going back.** No reverse script is needed: the version before reads none
   of the three, its `migrate deploy` reports nothing to apply, and a map it
   makes takes the defaults. It stretches every picture across its map, so on
-  a map lined up here the picture sits differently under the walls, lights,
-  drawings and tokens, which stay stored where they are. A later upgrade
+  a map lined up here, by its GM or by a Universal VTT import, the picture
+  sits differently under the walls, lights, drawings and tokens, which stay
+  stored where they are. Fog revealed on 1.9.0 is stored by square, and those
+  squares lie over other parts of the picture after the upgrade: the GM covers
+  them again. A later upgrade
   finds the three as they were, and the picture is back under them, unless
   the map was edited in between. 1.9.0 scales walls, lights and drawings when
   it changes a map's `width` or `height`, and leaves the three as they are.

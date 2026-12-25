@@ -23,8 +23,9 @@ import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/
 import fs from 'fs';
 import path from 'path';
 import {
-  SOCKET_CEILINGS, SOCKET_EVENTS_PER_SECOND, MAP_EDITS_PER_SECOND, REJOIN_EVENTS, buildWsFogState, broadcastFogState,
+  SOCKET_CEILINGS, SOCKET_EVENTS_PER_SECOND, MAP_EDITS_PER_SECOND, REJOIN_EVENTS, buildWsFogState, tellingFog,
 } from '../shared';
+import { tellInMapTurn } from '../../utils/mapTokens';
 import {
   MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER, outgoingQueueOf, queuedBytesOfUser,
 } from '../outgoingQueue';
@@ -272,11 +273,11 @@ describe('a whole state sent to a connection that has not taken the last one', (
     socket.conn.transport.writable = false;
     const fog = buildWsFogState({ width: 20, height: 20, gridSize: 50 });
 
-    await broadcastFogState(server.io, campaignId, mapId, fog);
+    await tellInMapTurn(mapId, tellingFog(server.io, campaignId, mapId, fog));
     const one = outgoingQueueOf(socket.id)?.bytes ?? 0;
     for (let i = 0; i < 20; i += 1) {
       fog.revealed[i] = true;
-      await broadcastFogState(server.io, campaignId, mapId, fog);
+      await tellInMapTurn(mapId, tellingFog(server.io, campaignId, mapId, fog));
     }
 
     expect(one).toBeGreaterThan(0);

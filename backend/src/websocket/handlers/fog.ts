@@ -5,27 +5,36 @@
 import { Server } from 'socket.io';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
-import { FogOperationSchema } from '../../validators/walls';
+import { FogOperationSchema, fogOperationFits, isOfMapAsItIs, SeenMapSchema } from '../../validators/walls';
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
 import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, sendFogTo, FogTooLargeError } from '../shared';
-import { fogCrossings, readOnceSettled, tellFogChange, TOKEN_SIGHT_SELECT, type FogCrossings } from '../fogTokens';
+import { fogCrossings, orderCrosses, tellingFogChange, tellingFogAsked, type FogCrossings } from '../fogTokens';
+import { resendInitiativeState } from './initiative';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
-import { withMapsLocked } from '../../utils/mapTokens';
-import { fogHidesTokens, getSpiritVisibility, tokensSentTo } from '../../utils/spirit-layer';
+import { tellInMapTurn } from '../../utils/mapTokens';
+import { fogHidesTokens } from '../../utils/spirit-layer';
+import { sendMapToGm } from '../mapNews';
+import { withMapLockedFor } from '../mapAccess';
+
+/** What anyone but the GM is answered. */
+const GM_ONLY = 'Only GMs can modify fog of war';
 
 export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
    * fog:operation — GM applies a fog operation (reveal/hide cells).
    * Throttled to 10 operations/second per user, across all their sockets.
    * GM receives full fogState; players receive only revealed cell indices.
+   * It may say which map the GM's page drew, as exploration:reveal does; one
+   * of a map that has changed is not applied, and answered with the fog and
+   * the map as they are.
    */
   socket.on('fog:operation', async (data: { mapId: string; operation: unknown }) => {
     try {
       if (!socket.campaignId) return;
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only GMs can modify fog of war' });
+        socket.emit('error', { message: GM_ONLY });
         return;
       }
 
@@ -42,6 +51,11 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid fog operation' });
         return;
       }
+      const seen = SeenMapSchema.safeParse(data);
+      if (!seen.success) {
+        socket.emit('error', { message: seen.error.issues[0]?.message ?? 'Invalid fog operation' });
+        return;
+      }
 
       // The whole grid is read, changed and written back, so this runs under
       // the map's lock and reads the grid after taking it: two operations
@@ -49,26 +63,39 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // writing the earlier one's cells away.
       const campaignId = socket.campaignId;
       const op = parsed.data;
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<{ refused: string } | { fog: FogState; crossings: FogCrossings | null }> => {
+      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<{ refused: string } | { fog: FogState; crossings: FogCrossings | null } | { stale: true }> => {
         const map = await tx.map.findUnique({
           where: { id: mapId },
-          select: { campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true, tokens: true, lightingEnabled: true },
+          select: {
+            campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true,
+            imageCellSize: true, imageOffsetX: true, imageOffsetY: true, tokens: true, lightingEnabled: true,
+          },
         });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
         // The map's flag is the single source of truth for whether fog applies.
         if (!map.fogEnabled) return { refused: 'Fog of war is off for this map' };
-
         const fog: FogState = loadFogState(map, map.fogData);
+        // Its cells are numbered as on the map the GM's page drew. An edit it
+        // had not heard of yet leaves them naming other places, which players
+        // would be shown. The page has drawn it already, and may never hear
+        // of the edit, so it is sent both as they are: the fog first, as an
+        // edit does, then the map.
+        const fits = fogOperationFits(op, seen.data, map);
+        if (!fits && socket.campaignId === campaignId && socket.role === 'GM') sendFogTo(socket, mapId, fog);
+        if (!isOfMapAsItIs(seen.data, map)) await sendMapToGm(tx, socket, campaignId, mapId);
+        if (!fits) return { stale: true };
         applyWsFogOperation(fog, op);
         await tx.map.update({ where: { id: mapId }, data: { fogData: toJson(fog) } });
         return { fog, crossings: fogCrossings(map, fog) };
       }, {
-        // Saved: failing to tell the table is logged, not reported as failed.
-        tell: async (edit) => {
-          if ('fog' in edit) await tellFogChange(io, campaignId, mapId, edit.fog, edit.crossings);
-        },
+        gmOnly: GM_ONLY,
+        telling: (edit) => 'fog' in edit ? tellingFogChange(io, campaignId, mapId, edit.fog, edit.crossings) : null,
       });
-      if ('refused' in outcome) socket.emit('error', { message: outcome.refused });
+      if ('refused' in outcome) {
+        socket.emit('error', { message: outcome.refused });
+      } else if ('fog' in outcome && orderCrosses(campaignId, outcome.crossings)) {
+        await resendInitiativeState(io, campaignId);
+      }
     } catch (error) {
       if (error instanceof FogTooLargeError) {
         socket.emit('error', { message: error.message });
@@ -91,10 +118,12 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       const { mapId } = data;
       if (!mapId) return;
 
-      const { map, spiritVisible } = await readOnceSettled(mapId, async () => {
-        const found = await prisma.map.findUnique({ where: { id: mapId }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true } });
-        const asksForTokens = found !== null && socket.role !== 'GM' && socket.userId !== undefined && fogHidesTokens(found);
-        return { map: found, spiritVisible: asksForTokens ? await getSpiritVisibility(found.campaignId, socket.userId!) : false };
+      const map = await prisma.map.findUnique({
+        where: { id: mapId, campaignId: socket.campaignId },
+        select: {
+          campaignId: true, fogData: true, fogEnabled: true, lightingEnabled: true, width: true, height: true, gridSize: true,
+          campaign: { select: { currentMapId: true } },
+        },
       });
       if (!map || map.campaignId !== socket.campaignId) return;
       // A prepared map is the GM's alone; a player is answered only about
@@ -103,14 +132,12 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // Fog off: nothing to send. A client that receives no reply draws no fog.
       if (!map.fogEnabled) return;
 
-      sendFogTo(socket, mapId, loadFogState(map, map.fogData));
-      // Fog hides tokens from a player here, so one the GM uncovered after
+      const fog = loadFogState(map, map.fogData);
+      // Where fog hides tokens from a player, one the GM uncovered after
       // their page read the map and before it joined the table was told to
       // everyone but them. They are given what the map sends them now.
-      if (socket.role === 'GM' || !fogHidesTokens(map)) return;
-      for (const token of tokensSentTo(map, socket.role ?? 'PLAYER', spiritVisible, socket.userId)) {
-        socket.emit('token:appeared', { token, mapId });
-      }
+      if (socket.role !== 'GM' && fogHidesTokens(map)) await tellInMapTurn(mapId, tellingFogAsked(io, socket.campaignId, mapId, socket));
+      else sendFogTo(socket, mapId, fog);
     } catch (error) {
       // A map stored before the size limits can be too large for fog. Say
       // so, once per request, rather than leaving the page without fog and

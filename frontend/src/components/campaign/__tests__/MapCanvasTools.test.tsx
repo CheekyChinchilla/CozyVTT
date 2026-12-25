@@ -20,6 +20,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { TokenType, type CampaignMap, type Token } from '@/types';
 import type { LightSource, WallSegment } from '@/types/walls';
 import { mouse } from '@/test/pointer';
+import { recordDrawing, nextFrame, pictures } from '@/test/recordingCanvas';
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -908,6 +909,7 @@ describe('the fog box tools', () => {
     expect(sentOf('fog:operation')).toEqual([{
       mapId: 'map-a',
       operation: { op: 'reveal', cells: expect.arrayContaining([21, 22, 23, 41, 42, 43]) },
+      width: 20, height: 20, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0,
     }]);
     expect((sentOf('fog:operation')[0] as { operation: { cells: number[] } }).operation.cells).toHaveLength(6);
   });
@@ -917,7 +919,75 @@ describe('the fog box tools', () => {
 
     drag(px(60, 60), px(70, 70));
 
-    expect(sentOf('fog:operation')).toEqual([{ mapId: 'map-a', operation: { op: 'hide', cells: [21] } }]);
+    expect(sentOf('fog:operation')).toEqual([{ mapId: 'map-a', operation: { op: 'hide', cells: [21] }, width: 20, height: 20, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 }]);
+  });
+
+  // The server drops an operation of a map that has changed since, so each says which it is of.
+  it('says how the map lies on its picture, from its buttons too', () => {
+    h.set({ currentMap: mapWith({ fogEnabled: true, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 }) });
+    render(<MapCanvas />);
+    fire('fog:updated', { mapId: 'map-a', fogState });
+    fireEvent.click(screen.getByText('Fog of War'));
+    const lying = { width: 20, height: 20, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 };
+    for (const name of ['Reveal entire map', 'Hide entire map']) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      fireEvent.click(screen.getByRole('button', { name }));
+    }
+    expect(sentOf('fog:operation')).toEqual([
+      { mapId: 'map-a', operation: { op: 'reveal_all' }, ...lying },
+      { mapId: 'map-a', operation: { op: 'hide_all' }, ...lying },
+    ]);
+  });
+
+  // An operation the server dropped shows here as if it had been taken.
+  it('asks for the fog again when the map lies another way on its picture', () => {
+    h.set({ currentMap: mapWith({ fogEnabled: true }) });
+    const { rerender } = render(<MapCanvas />);
+    const before = sentOf('fog:request_state').length;
+    expect(before).toBeGreaterThan(0);
+    h.set({ currentMap: mapWith({ fogEnabled: true, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 }) });
+    rerender(<MapCanvas />);
+    expect(sentOf('fog:request_state')).toHaveLength(before + 1);
+  });
+
+  // A player's page is sent the fog by the server whenever it starts again,
+  // and changes none of it, so it has nothing to ask about.
+  it("does not ask for the fog again on a player's page when the map lies another way", () => {
+    h.set({ userRole: 'PLAYER', currentMap: mapWith({ fogEnabled: true }) });
+    render(<MapCanvas />);
+    expect(sentOf('fog:request_state')).toHaveLength(1);
+    fire('map.changed', { mapId: 'map-a', mapData: mapWith({ fogEnabled: true, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 }), spiritVisible: false });
+    fire('map.changed', { mapId: 'map-a', mapData: mapWith({ fogEnabled: true, width: 24 }), spiritVisible: false });
+    expect(h.state.currentMap).toMatchObject({ width: 24 });
+    expect(sentOf('fog:request_state')).toHaveLength(1);
+  });
+
+  describe('a box of a map the page had not heard was changed', () => {
+    const drawing = recordDrawing();
+    /** How many squares the GM's fog covered in the last frame it was drawn. */
+    const covered = async () => {
+      for (const canvas of drawing.recorded.keys()) drawing.take(canvas);
+      h.set({});
+      await nextFrame();
+      return [...drawing.recorded.keys()].flatMap((canvas) => drawing.take(canvas)).filter((call) => call.method === 'rect').length;
+    };
+
+    // The server answers it with the fog and the map as they are, and does not apply it.
+    it("leaves the GM's screen, and the next one is of the map as it is", async () => {
+      fogTool('Fog reveal box');
+      pictures.find((picture) => picture.src === '/api/assets/maps/x')?.load();
+      expect(await covered()).toBe(400);
+      drag(px(60, 60), px(120, 90), px(160, 110));
+      // Shown at once, before any answer.
+      expect(await covered()).toBe(400 - 6);
+
+      const now = { fogEnabled: true, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 };
+      fire('fog:updated', { mapId: 'map-a', fogState });
+      fire('map.changed', { mapId: 'map-a', mapData: mapWith(now), spiritVisible: true });
+      expect(await covered()).toBe(400);
+      drag(px(60, 60), px(120, 90), px(160, 110));
+      expect(lastOf('fog:operation')).toMatchObject({ operation: { op: 'reveal' }, imageCellSize: 70.4, imageOffsetX: 26 });
+    });
   });
 
   // The right button pans under the wall and light tools; under a fog box tool

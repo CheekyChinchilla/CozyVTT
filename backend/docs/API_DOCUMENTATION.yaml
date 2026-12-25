@@ -364,13 +364,34 @@ tags:
   - name: Assets
     description: File upload and asset management
   - name: Maps
-    description: Map management and token manipulation
+    description: |
+      Map management and token manipulation.
+
+      A change of a map, its tokens, walls, lights and fog included, waits
+      for the changes of that map ahead of it, and the caller's role is read
+      again when it is made. A GM who handed the role over meanwhile, or a
+      member who has left, is answered 403 as they would be any day, and
+      nothing is changed.
+
+      The live table is told of changes in the order they are stored. A
+      request that changes the map itself, its walls, lights or fog is
+      answered once it has been told, once a first try to tell it has failed,
+      or a second after the change is stored, whichever comes first; one that
+      adds, changes or deletes a token is answered at once, and told up to
+      100 ms later. So the
+      answer can come before the event. What the server cannot tell in two
+      tries reaches the table later as the map then stands:
+      `walls:replaced` or `lights:replaced` with the whole list,
+      `drawings:state`, the whole fog, `map.changed` or
+      `map:settings:updated` (`token:appeared` or `token:disappeared` to the
+      GM for a map the table is not on), `map.deleted`. A client that keeps a
+      copy of a map takes these at any time.
   - name: Creatures
     description: Creature template library — SRD and custom creatures, favorites, seeding
   - name: Token Templates
     description: Reusable token configurations savable per-campaign and copyable across campaigns the GM owns
   - name: Walls & Lighting
-    description: Per-map wall segments, light sources, and fog-of-war state (GM-only writes)
+    description: Per-map wall segments, light sources, and fog-of-war state (GM-only writes). See Maps for how changes of one map follow each other
   - name: Invitations
     description: Campaign invitation lifecycle (send, list, accept, decline)
   - name: Campaign Export/Import
@@ -8950,8 +8971,8 @@ paths:
 
         A request carrying any of the four per-map flags broadcasts
         `map:settings:updated` with all four, to every member for the map the
-        campaign is showing and to the GM's connections for any other. For any
-        other map the event also carries what the map is drawn from, listed
+        campaign is showing and to the GM's connections for any other. The
+        GM's carries the map's `updatedAt` too. For any other map the event also carries what the map is drawn from, listed
         next, as it now is, and is sent after a change to any of that too. When
         `lightingEnabled`, `globalIllumination` or `fogEnabled` actually
         changes, since those three decide which tokens a player is sent, or
@@ -10519,6 +10540,18 @@ paths:
         `fogEnabled` is off for the map, and with 409 and nothing stored for
         a map with more than 250,000 grid squares, which is too large for
         fog. GM only.
+
+
+        Cells are numbered row by row, so a change of the map between reading
+        it and sending this makes the same numbers other squares. The body may
+        say which map they are numbered on: its `width`, `height`,
+        `imageCellSize`, `imageOffsetX` and `imageOffsetY`, each optional, as
+        the socket event's may. When one of them is no longer the map's,
+        nothing is stored and the answer is 409 with `code: MAP_CHANGED`,
+        `reveal_all` included: read the map and its fog again. `hide_all` is
+        applied whatever map it says, as it hides every square of any. A
+        value no map can have answers 400. A value left out is not compared,
+        so a body with none is applied to the map as it is.
       operationId: applyFogOperation
       security:
         - cookieAuth: []
@@ -10530,13 +10563,32 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/FogOperation'
+              allOf:
+                - $ref: '#/components/schemas/FogOperation'
+                - type: object
+                  description: The map the cells are numbered on, as it was read. Each may be left out.
+                  properties:
+                    width: { type: integer, minimum: 1, maximum: 250000 }
+                    height: { type: integer, minimum: 1, maximum: 250000 }
+                    imageCellSize: { type: number, minimum: 4, maximum: 2000, nullable: true }
+                    imageOffsetX: { type: number, minimum: 0, maximum: 2000 }
+                    imageOffsetY: { type: number, minimum: 0, maximum: 2000 }
             examples:
               revealCells:
                 summary: Reveal specific cells
                 value:
                   op: reveal
                   cells: [0, 1, 2, 50, 51]
+              revealCellsOfTheMapRead:
+                summary: Reveal cells, only while the map is as it was read
+                value:
+                  op: reveal
+                  cells: [0, 1, 2, 50, 51]
+                  width: 40
+                  height: 30
+                  imageCellSize: 70.4
+                  imageOffsetX: 26
+                  imageOffsetY: 0
               hideAll:
                 summary: Re-fog the entire map
                 value:
@@ -10558,7 +10610,17 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/Conflict'
+          description: >
+            Fog is off for the map, or the map is too large for it (no
+            `code`), or the map no longer has a value the body names
+            (`code: MAP_CHANGED`, "This map was changed after you read it, so
+            its squares may be other places now. Read the map and its fog
+            again, then send the change for the map as it is."). Nothing was
+            stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           $ref: '#/components/responses/ServerError'
 
@@ -10582,7 +10644,8 @@ paths:
         per-map flags, to every connected member for the map the campaign is
         showing and to the GM's connections for any other, which are sent what
         that map is drawn from beside the flags (see
-        `PUT /api/campaigns/{campaignId}/maps/{id}`). When the flag
+        `PUT /api/campaigns/{campaignId}/maps/{id}`). The GM's carries the
+        map's `updatedAt` too. When the flag
         actually changes on the map the campaign is showing, each member is
         also sent the map as they can now see it (`map.changed`), so nothing
         needs a reload; a map that is not being shown gets no `map.changed`.
@@ -12328,7 +12391,15 @@ paths:
         it.`). One whose `imageCellSize`, `imageOffsetX` or `imageOffsetY` the
         map routes would refuse comes in with none of the three (`Map
         "<name>": came in with its picture stretched across it, as the way its
-        picture was lined up is not one CozyVTT can store.`).
+        picture was lined up is not one CozyVTT can store.`), and without its
+        fog, whose revealed squares would show other parts of the picture
+        (`Map "<name>": reset its fog, as its picture lies another way under
+        it; every square starts hidden.`). One whose `gridType` is not one
+        this server knows comes in as `square` (`Map "<name>": came in with a
+        square grid, as its grid type is not one CozyVTT has here.`), and
+        without its fog too, as the cells of another kind of grid are other
+        places (`Map "<name>": reset its fog, as it was on another kind of
+        grid; every square starts hidden.`).
         Creatures, templates and assets that cannot be imported are listed
         in `skipped` too. Each list holds at most 200 entries; a final
         warning counts the rest.
@@ -15619,6 +15690,24 @@ paths:
         subtracted so the geometry lands on the image.
 
 
+        The map's grid is lined up with the picture where the file's numbers
+        fit it: `resolution.pixels_per_grid` is a number from 4 to 2,000, and,
+        rounded to two decimal places and multiplied by each side of
+        `map_size`, it comes to within 2 pixels of the picture's real size
+        (a tenth of a square, for squares under 20 pixels), read from the
+        picture as it is shown. It is then the map's
+        `imageCellSize`, and the map has as many squares as hold a picture of
+        the size those numbers give, a last one of less than a pixel left
+        out. Where the real picture is larger than that, within the 2 pixels,
+        what is over gets no square of its own. The offsets are 0
+        where `map_origin` is whole, and otherwise come from its fraction,
+        which says how far into a square the picture's corner stands. Where
+        the numbers are missing, outside those limits or do not fit, or the
+        lined-up map would be over 500 squares on a side, the picture is
+        stretched across the map (`imageCellSize` null, offsets 0) and
+        `warnings` in the answer says why, in a sentence for a person.
+
+
         Walls the file keeps in `objects_line_of_sight` (furniture, pillars,
         crates) are left out unless `includeObjectWalls=true`. They block sight
         like any other wall, so whether they should is the GM's call.
@@ -15670,6 +15759,8 @@ paths:
         side; animated, at most 1,000 frames and 200,000,000 pixels across
         them) or whose size cannot be read, with `The picture inside this
         file cannot be used as a map. ` followed by the upload's message.
+        That is before the map's size and where its walls and lights stand are
+        looked at, and before a 409 asks anything.
         Nothing is saved for a refused picture. It is saved as a new campaign map asset
         tagged `uvtt-import`, with a thumbnail. The route counts against the
         upload rate limit (429), since it writes a file to disk exactly as an
@@ -15697,9 +15788,11 @@ paths:
 
 
         The map is named after `name`, or the file's name without its
-        extension when `name` is missing or blank. A name is at most 200
-        characters, and sending the field more than once answers 400. Its size in squares is the
-        file's `map_size`, rounded, and must be from 1 to 500 on each side, as
+        extension when `name` is missing or blank, or `Imported map` when that
+        is blank too. Spaces at either end are left off. A name is at most 200
+        characters, and sending the field more than once answers 400. Where its
+        picture is stretched, its size in squares is the file's `map_size`,
+        rounded. Its size must be from 1 to 500 on each side, as
         for any map: a larger one, or one without a numeric `x` and `y`,
         answers 400 before anything is asked or saved. Lighting is turned on only when the file
         brings lights of its own; fog of war, Global Illumination and
@@ -15789,6 +15882,11 @@ paths:
                   totalSegments:
                     type: integer
                     description: Wall and door segments now on the map (`wallCount` plus `portalCount`).
+                  warnings:
+                    type: array
+                    description: Why the picture is stretched across the map, in one sentence for a person. Empty where the grid is lined up with it.
+                    items:
+                      type: string
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -15910,8 +16008,10 @@ paths:
         the map's grid, a fraction of a cell across and down. The walls,
         doors and lights stay in the map's own squares. Any other map is
         written with `map_origin` at 0, 0 and its size in whole squares.
-        CozyVTT's own import makes a map of `map_size`, rounded, so it refuses
-        the file of a picture that is more than 500 of its cells on a side.
+        CozyVTT's own import makes a map that holds the whole picture. Where
+        that would take more than 500 cells on a side it stretches the
+        picture instead, across `map_size` rounded, and so it refuses the
+        file of a picture that is 500.5 or more of its cells on a side.
 
 
         Answers 422 when the picture cannot be put in the file: the map has
@@ -15959,7 +16059,7 @@ paths:
                         description: The map's width and height in squares, or the picture's where it is lined up with the grid. The picture is measured as it is shown, so a photo stored on its side is measured after it is turned.
                       pixels_per_grid:
                         type: number
-                        description: The map's `imageCellSize`, or where that is null the width of the picture in pixels, as it is shown, divided by the map's width in squares and rounded.
+                        description: The map's `imageCellSize`, or where that is null the width of the picture in pixels, as it is shown, divided by the map's width in squares, to two decimal places. The format's published description has a whole number here; a picture that does not divide evenly has a decimal.
                   line_of_sight:
                     type: array
                     description: Walls in grid units, joined into polylines where their ends meet.
@@ -17936,7 +18036,7 @@ components:
           description: >
             Machine-readable code, sent only where a client has to act on it:
             PASSWORD_CHANGE_REQUIRED, MFA_ENROLMENT_REQUIRED, SIGN_IN_EXPIRED,
-            CHARACTER_CHANGED, TEMPLATE_CHANGED, ASSET_IN_USE,
+            CHARACTER_CHANGED, TEMPLATE_CHANGED, MAP_CHANGED, ASSET_IN_USE,
             UVTT_IMPORT_NEEDS_CONFIRMATION, CONFIRM_WITH_PROVIDER, MFA_PENDING,
             GAME_SYSTEM_CHANGED.
         validationErrors:

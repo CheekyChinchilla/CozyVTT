@@ -11,15 +11,11 @@
 import { Prisma, type MapDrawing } from '@prisma/client';
 import { pointsCanMatter, drawingShare, type MarkupHeld, type MarkupShare, type DrawingPreview } from '../validators/drawings';
 import { prisma } from '../config/database';
-import { getSocketInstance, emitToMapReadersAs } from '../websocket/utils';
-import { drawingSentTo } from '../utils/drawingRules';
 import { DRAWING_LIMITS } from '../validators/drawingLimits';
 import type { Region } from '../validators/maps';
-import { withMapsLocked } from '../utils/mapTokens';
 import { readJsonArray, toJson } from '../utils/prisma-json';
 import { storedNumber } from '../utils/storedGeometry';
 import { isStill, type PictureMove } from '../utils/picturePlacement';
-import logger from '../utils/logger';
 
 /** A drawing as the server sends it. */
 export interface DrawingSent {
@@ -149,8 +145,6 @@ export const DRAWING_ORDER = [
   { sortKey: 'asc' }, { createdAt: 'asc' }, { id: 'asc' },
 ] as const satisfies Prisma.MapDrawingOrderByWithRelationInput[];
 
-type Reader = Pick<typeof prisma, 'mapDrawing'> | Prisma.TransactionClient;
-
 /**
  * The campaign's GM the shares of its maps' markup layers count by: the
  * one seated first, so a campaign an older version left with two GM rows
@@ -168,8 +162,8 @@ export async function campaignGmId(
 }
 
 /** A map's drawings as a member of this role is sent them, in drawing order. */
-export async function drawingsFor(mapId: string, role: string | undefined, db: Reader = prisma): Promise<DrawingSent[]> {
-  const rows = await db.mapDrawing.findMany({
+export async function drawingsFor(mapId: string, role: string | undefined): Promise<DrawingSent[]> {
+  const rows = await prisma.mapDrawing.findMany({
     where: { mapId, ...(role === 'GM' ? {} : { audience: 'ALL' as const }) },
     orderBy: [...DRAWING_ORDER],
   });
@@ -276,27 +270,4 @@ export async function moveDrawings(
       ), '[]'::jsonb) END,
       width = LEAST(GREATEST(floor(width * ${kw}::float8 + 0.5), ${DRAWING_LIMITS.minWidth}::float8), ${DRAWING_LIMITS.maxWidth}::float8)::int
     WHERE "mapId" = ${mapId}`;
-}
-
-/**
- * Send everyone who may read a map its drawings again, as each may be sent
- * them, as `drawings:state`: after Edit Map has moved them, and after a
- * role change that alters which of them a member may have. The list is read
- * and sent under the map's lock, so a drawing added or erased while it is
- * read is in it or is sent after it, and never undone on a page by an older
- * list; the caller must not hold the lock. Best-effort: the change is saved
- * by then, so a failure is logged and nothing else.
- */
-export async function resendDrawings(campaignId: string, mapId: string): Promise<void> {
-  try {
-    const io = getSocketInstance();
-    await withMapsLocked([mapId], async (tx) => {
-      const all = await drawingsFor(mapId, 'GM', tx);
-      await emitToMapReadersAs(io, campaignId, mapId, 'drawings:state', (role) => ({
-        event: 'drawings:state', data: { mapId, drawings: all.filter((d) => drawingSentTo(role, d)) } satisfies DrawingsStateBroadcast,
-      }));
-    });
-  } catch (error) {
-    logger.warn('Drawings not sent again; the change stands', { err: error, mapId });
-  }
 }

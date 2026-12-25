@@ -21,6 +21,7 @@ import request from 'supertest';
 import sharp from 'sharp';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import type { PicturePlacement } from '../../validators/maps';
+import { LINED_UP_TOO_LARGE_WARNING } from '../../services/uvttParser';
 import { readLights, readWalls } from '../../utils/prisma-json';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 
@@ -98,6 +99,17 @@ describe('a picture stretched across its map', () => {
     const map = await mapOf(await plain(600, 300).jpeg().withMetadata({ orientation: 3 }).toBuffer(), 'jpeg', { width: 10, height: 5 });
     expect((await resolutionOf(map.id)).pixels_per_grid).toBe(60);
   });
+
+  it.each([[1408, 20, 70.4], [1000, 30, 33.33], [1000, 7, 142.86]])('of %i pixels across %i squares with %d of them to a square', async (across, squares, perSquare) => {
+    const map = await mapOf(await plain(across, 300).png().toBuffer(), 'png', { width: squares, height: 4 });
+    expect((await resolutionOf(map.id)).pixels_per_grid).toBe(perSquare);
+  });
+
+  it('comes back from the file with the same squares on it, and nothing to say', async () => {
+    const map = await mapOf(await plain(1408, 704).png().toBuffer(), 'png', { width: 20, height: 10 });
+    const res = await gm.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).attach('file', await fileOf(map.id), 'quay.uvtt');
+    expect(res.body).toMatchObject({ map: { width: 20, height: 10, imageCellSize: 70.4, imageOffsetX: 0, imageOffsetY: 0 }, warnings: [] });
+  });
 });
 
 describe('a picture lined up with the grid', () => {
@@ -144,48 +156,55 @@ describe('a picture lined up with the grid', () => {
     expect(lights.map((light) => light.position)).toEqual([{ x: 4.5, y: 6.5 }]);
   });
 
-  it('comes back from the file with every wall and light on the same spot of the picture', async () => {
-    const map = await mapOf(await picture(), 'png', {
-      ...LINED_UP,
-      wallSegments: [wall('near', 'wall', 50, 0, 50, 550), wall('far', 'wall', 1000, 50, 1000, 550)],
-      lights: [lamp(1025, 575)],
-    });
-    const res = await gm.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).field('gridSize', '50').attach('file', await fileOf(map.id), 'quay.uvtt');
-    expect(res.status).toBe(201);
-    const back = await prisma.map.findUniqueOrThrow({ where: { id: (res.body as { map: { id: string } }).map.id } });
+  /** What of a map a file carries, as it is stored. */
+  const carried = async (id: string) => {
+    const { width, height, gridSize, imageCellSize, imageOffsetX, imageOffsetY, wallSegments, lights } = await prisma.map.findUniqueOrThrow({ where: { id } });
+    const ends = readWalls(wallSegments).map(({ type, x1, y1, x2, y2 }) => ({ type, x1, y1, x2, y2 }));
+    const lamps = readLights(lights).map(({ id: _id, ...light }) => light);
+    return { width, height, gridSize, imageCellSize, imageOffsetX, imageOffsetY, ends, lamps };
+  };
 
-    // How far across and down the picture a point of each map is, in the
-    // picture's pixels: 1,464 by 845, stretched over the new map's cells.
-    const onPicture = (x: number, y: number) => ({ x: (x / 50 - (70.4 - 26) / 70.4) * 70.4, y: (y / 50) * 70.4 });
-    const stretched = (x: number, y: number) => ({ x: (x / 50 / back.width) * 1464, y: (y / 50 / back.height) * 845 });
-    // The import makes a whole number of squares, 21, of the picture's 20.8
-    // cells, so its far edge is off by the 0.2 between them and no more.
-    const near = (a: Point, b: Point) => {
-      expect(Math.abs(a.x - b.x)).toBeLessThan(70.4 / 4);
-      expect(Math.abs(a.y - b.y)).toBeLessThan(70.4 / 4);
-    };
-    expect([back.width, back.height]).toEqual([21, 12]);
-    const walls = readWalls(back.wallSegments);
-    expect(walls).toHaveLength(2);
-    near(stretched(walls[0].x1, walls[0].y1), onPicture(50, 0));
-    near(stretched(walls[0].x2, walls[0].y2), onPicture(50, 550));
-    near(stretched(walls[1].x1, walls[1].y1), onPicture(1000, 50));
-    near(stretched(walls[1].x2, walls[1].y2), onPicture(1000, 550));
-    const [light] = readLights(back.lights);
-    near(stretched(light.x, light.y), onPicture(1025, 575));
+  // Walls go out in hundredths of a square, half a pixel at 100 pixels a
+  // square, so up to there they come back on the pixel they were on.
+  it.each([
+    ['its first whole square inside the picture across', 1464, 845, LINED_UP],
+    ['its first whole square inside the picture both ways', 1464, 845, { ...LINED_UP, height: 13, imageOffsetY: 17.6 }],
+    ['a hair of a square before the first whole one', 1464, 845, { ...LINED_UP, imageOffsetX: 70.39, width: 21 }],
+    ['a hair of its first square cut off', 1464, 845, { ...LINED_UP, imageOffsetX: 0.01 }],
+    ['whole squares alone', 1408, 704, { ...LINED_UP, width: 20, height: 10, imageOffsetX: 0 }],
+    ['a square size with no short decimal in cells', 3874, 2700, { ...LINED_UP, width: 36, height: 25, imageCellSize: 112 }],
+  ])('comes back from the file as the same map, with %s', async (_what, across, down, lying) => {
+    const map = await mapOf(await plain(across, down).png().toBuffer(), 'png', {
+      ...lying,
+      gridSize: 70,
+      wallSegments: [wall('near', 'wall', 3, 0, 71, 533), wall('far', 'door-closed', 1391, 50, 1391, 691)],
+      lights: [lamp(1387, 577)],
+    });
+    const res = await gm.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).field('gridSize', '70').attach('file', await fileOf(map.id), 'quay.uvtt');
+    expect(res.status).toBe(201);
+    const { map: back, warnings } = res.body as { map: { id: string }; warnings: string[] };
+    expect(await carried(back.id)).toEqual(await carried(map.id));
+    expect(warnings).toEqual([]);
   });
 
-  // The picture is written whole, and an import makes a map the size of the
-  // picture, 1 to 500 squares a side: the guide says which pictures come back.
+  // The picture is written whole, and a map holds 500 squares a side. Up to
+  // there it comes back lined up; the file's own size, rounded, still fits
+  // up to half a square more, with the picture stretched. The guide says so.
   it.each([
-    ['500 cells across, comes back', 5000, 201, 500],
-    ['more, is refused by the import', 5010, 400, null],
-  ])('of %s', async (_what, across, status, width) => {
+    ['500 squares', 5000, 'lined up'],
+    ['500.4 squares', 5004, 'stretched'],
+    ['500.6 squares', 5006, 'refused'],
+    ['501 squares', 5010, 'refused'],
+  ])('%s across: how the file comes back', async (_what, across, outcome) => {
     const map = await mapOf(await plain(across, 100).png().toBuffer(), 'png', { width: 400, height: 10, imageCellSize: 10 });
     const res = await gm.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).attach('file', await fileOf(map.id), 'long.uvtt');
-    expect(res.status).toBe(status);
-    const body = res.body as { message?: string; map?: { width: number } };
-    if (width === null) expect(body.message).toBe("This file's map is 501 by 10 squares. A map can be from 1 to 500 squares on each side.");
-    else expect(body.map?.width).toBe(width);
+    const body = res.body as { message?: string; map?: { width: number; imageCellSize: number | null }; warnings?: string[] };
+    if (outcome === 'refused') {
+      expect([res.status, body.message]).toEqual([400, "This file's map is 501 by 10 squares. A map can be from 1 to 500 squares on each side."]);
+      return;
+    }
+    expect(res.status).toBe(201);
+    expect(body.map).toMatchObject({ width: 500, imageCellSize: outcome === 'lined up' ? 10 : null });
+    expect(body.warnings).toEqual(outcome === 'lined up' ? [] : [LINED_UP_TOO_LARGE_WARNING]);
   });
 });

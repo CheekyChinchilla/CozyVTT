@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   maps: [] as unknown[],
   getMaps: vi.fn(),
   created: null as unknown,
+  saved: null as unknown,
 }));
 
 vi.mock('framer-motion', () => {
@@ -51,7 +52,9 @@ vi.mock('../CreateMapModal', () => ({
     : null),
 }));
 vi.mock('../EditMapModal', () => ({
-  default: ({ map }: { map: CampaignMap }) => <p>{`Editing ${map.name}`}</p>,
+  default: ({ map, onUpdated }: { map: CampaignMap; onUpdated: (map: CampaignMap) => void }) => (
+    <><p>{`Editing ${map.name}`}</p><button type="button" onClick={() => onUpdated(h.saved as CampaignMap)}>Saved</button></>
+  ),
 }));
 
 import MapManager from '../MapManager';
@@ -105,6 +108,18 @@ describe('an open Map Library', () => {
     expect(screen.getByText('Editing Village at night')).toBeInTheDocument();
     await follow([crypt]);
     expect(screen.getByText('Editing Village at night')).toBeInTheDocument();
+  });
+
+  it("keeps a map saved elsewhere since over the older answer to this page's own save", async () => {
+    const { follow } = await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit map' }));
+    await follow([{ ...village, name: 'Theirs', updatedAt: '2026-01-01T10:00:00.020Z' }]);
+    h.saved = { ...village, name: 'Mine', updatedAt: '2026-01-01T10:00:00.000Z' };
+    fireEvent.click(screen.getByRole('button', { name: 'Saved' }));
+    expect(names()).toEqual(['Theirs']);
+    h.saved = { ...village, name: 'Mine again', updatedAt: '2026-01-01T10:00:01.000Z' };
+    fireEvent.click(screen.getByRole('button', { name: 'Saved' }));
+    expect(names()).toEqual(['Mine again']);
   });
 
   it('reads its maps again when the list changed while they were read', async () => {

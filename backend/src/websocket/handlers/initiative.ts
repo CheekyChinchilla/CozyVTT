@@ -17,6 +17,7 @@ import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../
 import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
+import { roleNow, type MapMember } from '../mapAccess';
 import { filterTokensByRole, getSpiritVisibilityBatch, tokenNamed, tokensSentTo, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
@@ -203,10 +204,14 @@ export function orderFollows(campaignId: string, map: Pick<MapRow, 'lightingEnab
 /**
  * Store a token's initiative on its map, in the list as it is under the map's
  * lock like every other write to a map's tokens. A token no longer on the
- * map is left alone, and the answer is false.
+ * map is left alone, and the answer is false. Where `member` may do less by
+ * now than when they sent the event, nothing is written and it answers what
+ * they are.
  */
-async function setTokenInitiative(mapId: string, tokenId: string, value: number | null): Promise<boolean> {
+async function setTokenInitiative(mapId: string, tokenId: string, value: number | null, member: MapMember): Promise<boolean | { nowA: string | undefined }> {
   return withMapsLocked([mapId], async (tx) => {
+    const now = await roleNow(tx, member);
+    if (now !== member.role) return { nowA: now };
     const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
     const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
     if (!held) return false;
@@ -270,6 +275,8 @@ function characterInitiative(gameSystem: string | null, data: Prisma.JsonValue):
   return entry.rules.characterInitiative(entry.sheetConversion?.asRead(data) ?? data);
 }
 
+const MODIFY_GM_ONLY = 'Only the GM can modify initiative';
+
 export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSocket): void {
   /** Send the order to every member, each as they may see it, after a change. */
   async function broadcastInitiativeState(campaignId: string) {
@@ -283,12 +290,12 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     try {
       if (!socket.campaignId) { socket.emit('error', { message: 'Not authenticated to a campaign' }); return; }
       if (!withinCeiling(socket, 'initiative.add')) return;
-      if (socket.role !== 'GM') { socket.emit('error', { message: 'Only the GM can modify initiative' }); return; }
+      if (socket.role !== 'GM') { socket.emit('error', { message: MODIFY_GM_ONLY }); return; }
 
       const { tokenId, mapId } = data;
       if (!tokenId || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
 
-      const map = await prisma.map.findUnique({ where: { id: mapId } });
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId } });
       if (!map || map.campaignId !== socket.campaignId) { socket.emit('error', { message: 'Map not found' }); return; }
 
       const tokens = readTokens(map.tokens);
@@ -342,7 +349,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     try {
       if (!socket.campaignId) { socket.emit('error', { message: 'Not authenticated to a campaign' }); return; }
       if (!withinCeiling(socket, 'initiative.remove')) return;
-      if (socket.role !== 'GM') { socket.emit('error', { message: 'Only the GM can modify initiative' }); return; }
+      if (socket.role !== 'GM') { socket.emit('error', { message: MODIFY_GM_ONLY }); return; }
 
       const { tokenId } = data;
       if (!tokenId) { socket.emit('error', { message: 'tokenId required' }); return; }
@@ -369,17 +376,19 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     try {
       if (!socket.campaignId) { socket.emit('error', { message: 'Not authenticated to a campaign' }); return; }
       if (!withinCeiling(socket, 'initiative.set')) return;
-      if (socket.role !== 'GM') { socket.emit('error', { message: 'Only the GM can modify initiative' }); return; }
+      if (socket.role !== 'GM') { socket.emit('error', { message: MODIFY_GM_ONLY }); return; }
+      const { campaignId, userId, role } = socket;
 
       const { tokenId, mapId, value } = data;
       if (!tokenId || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
       if (value !== null && typeof value !== 'number') { socket.emit('error', { message: 'value must be a number or null' }); return; }
 
       // Persist to DB token record
-      const map = await prisma.map.findUnique({ where: { id: mapId } });
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId } });
       if (!map || map.campaignId !== socket.campaignId) { socket.emit('error', { message: 'Map not found' }); return; }
 
-      await setTokenInitiative(mapId, tokenId, value);
+      const stored = await setTokenInitiative(mapId, tokenId, value, { campaignId, userId, role });
+      if (typeof stored === 'object') { socket.emit('error', { message: MODIFY_GM_ONLY }); return; }
 
       // Update in-memory combat state
       const state = getCombatState(socket.campaignId);
@@ -421,262 +430,276 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       // rolls that would be refused is held to it too.
       if (!withinCeiling(socket, socket.role === 'GM' ? 'initiative.roll' : 'dice.roll')) return;
 
-      // A spectator may not roll, as with dice.roll, and is told so before
-      // anything is read. The token check below refuses one too, for a role
-      // that changes while this handler waits on the database.
-      if (!canRollDice(socket.role)) {
-        socket.emit('error', { message: 'Spectators cannot roll initiative' });
-        return;
+      // Asked again as what they are by then, where the sender may do less
+      // once the roll is to be stored: a GM who gave up the seat meanwhile.
+      let role = socket.role;
+      for (;;) {
+        const changed = await rollAs(role, data);
+        if (!changed) return;
+        role = changed.nowA;
       }
-
-      const { tokenId, mapId, expression } = data;
-      if (!tokenId || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
-      if (expression !== undefined && typeof expression !== 'string') {
-        socket.emit('error', { message: 'Invalid expression: it must be text, like 1d20+2' });
-        return;
-      }
-
-      // `expression` is now only a fallback for combatants the server cannot
-      // work initiative out for itself — see the resolution below. Validate it
-      // when one is sent, since it still reaches the dice roller in that case.
-      if (expression !== undefined) {
-        try { parseDiceExpression(expression); } catch (err) {
-          if (err instanceof DiceParserError) { socket.emit('error', { message: `Invalid expression: ${err.message}` }); return; }
-          throw err;
-        }
-      }
-
-      // Fetch token name from DB for logging, with the campaign's current map:
-      // a prepared map is the GM's until they switch to it (canReadMap).
-      const map = await prisma.map.findUnique({ where: { id: mapId }, include: { campaign: { select: { currentMapId: true } } } });
-      if (!map || map.campaignId !== socket.campaignId || !canReadMap(socket.role, mapId, map.campaign.currentMapId)) {
-        socket.emit('error', { message: 'Map not found' });
-        return;
-      }
-
-      // One under the fog, out of their sight or hidden is no token to a
-      // player who does not control it (tokenNamed).
-      const token = await tokenNamed(map, socket.role, socket.userId, tokenId);
-      if (!token) { socket.emit('error', { message: 'Token not found' }); return; }
-
-      const state = getCombatState(socket.campaignId);
-      const existingIndex = state.combatants.findIndex((c) => c.tokenId === tokenId);
-
-      // Authorize. `controlledBy` is the same ownership field that decides who
-      // may move a token (see handlers/tokens.ts), so a player can roll for
-      // exactly the tokens they can already move.
-      if (socket.role !== 'GM') {
-        // The same predicate that decides who may move the token: a spectator
-        // never, even one `controlledBy` still names from before a demotion.
-        if (!canControlToken(socket.role, token.controlledBy, socket.userId)) {
-          socket.emit('error', {
-            message: socket.role === 'SPECTATOR'
-              ? 'Spectators cannot roll initiative'
-              : 'You can only roll initiative for your own token',
-          });
-          return;
-        }
-        if (existingIndex === -1) {
-          socket.emit('error', { message: 'That token is not in the initiative order yet' });
-          return;
-        }
-        // Initiative is rolled to establish the order, not to renegotiate it
-        // mid-fight. Re-rolling re-sorts the combatants, and the turn pointer
-        // walks the list by position — so a player who rolls their way above the
-        // current combatant ends the round early and skips whoever was between
-        // them. It would also be spammable until a good number came up. A GM can
-        // still re-roll anyone, which is the case where it is a deliberate call.
-        if (state.active) {
-          socket.emit('error', { message: 'Combat has started - ask your GM to change your initiative' });
-          return;
-        }
-        // Once each time the token joins the order, recorded now so a second
-        // roll sent at the same moment is refused too.
-        if (playerHasRolled(socket.campaignId, tokenId)) {
-          socket.emit('error', { message: 'You have rolled initiative for this fight already. Ask your GM to change it.' });
-          return;
-        }
-        markPlayerRolled(socket.campaignId, tokenId);
-      }
-
-      // Work out what initiative actually means for this combatant.
-      //
-      // The server decides, not the client. It has to: this is the only side
-      // holding the character sheet, and Horror d100 has no initiative roll
-      // at all — combatants are ranked by Dexterity — which a client-supplied
-      // dice expression cannot express. Deciding here also means the tracker's
-      // die and the map menu produce the same number by construction rather
-      // than by both remembering to compute it the same way.
-      let resolution: InitiativeResolution | null = null;
-      if (token.characterId) {
-        // Only a character of this campaign. Character ids are visible to
-        // every member of any shared campaign, and anyone can be the GM of a
-        // campaign they create, so a token bound to someone else's character
-        // must not read that sheet.
-        const character = await prisma.character.findFirst({
-          where: { id: token.characterId, campaignId: socket.campaignId },
-          select: { gameSystem: true, data: true },
-        });
-        if (character) resolution = characterInitiative(character.gameSystem, character.data);
-      }
-      if (!resolution && token.statBlock) {
-        const campaign = await prisma.campaign.findUnique({
-          where: { id: socket.campaignId },
-          select: { gameSystem: true },
-        });
-        // Read as statBlockEntry decides: the system its label names, where
-        // the server holds it; an unlabelled block as its built-in campaign's
-        // system, and as 5E in a package campaign. A creature of a system
-        // whose numbers are on another scale than the campaign's rolls a
-        // plain d20 (creatureInitiativeIn).
-        resolution = creatureInitiativeIn(campaign?.gameSystem, token.statBlock);
-      }
-
-      // Nothing system-specific applies (a flexible sheet, a bare NPC token).
-      //
-      // A client-supplied expression is honoured only for the GM, who can set
-      // any initiative value by hand anyway so gains nothing by lying. A player
-      // always gets the default: they may control a token with no sheet and no
-      // stat block (a GM can assign one to them), and without this they could
-      // send `1d20+9999` and hand themselves the top of the order.
-      const fallbackExpression =
-        socket.role === 'GM' && expression ? expression : DEFAULT_INITIATIVE_EXPRESSION;
-
-      let rolledValue: number;
-      let rollResult: ReturnType<typeof rollDice> | null = null;
-      let usedExpression = '';
-
-      if (resolution && resolution.kind === 'fixed') {
-        // No dice. The value *is* the answer.
-        rolledValue = resolution.value;
-      } else {
-        usedExpression = resolution ? resolution.expression : fallbackExpression;
-        try {
-          parseDiceExpression(usedExpression);
-        } catch {
-          // A derived expression that will not parse is a bug on our side, not
-          // the caller's — fall back rather than failing the player's roll.
-          logger.warn('initiative.roll derived an unparseable expression', {
-            usedExpression, campaignId: socket.campaignId,
-          });
-          usedExpression = DEFAULT_INITIATIVE_EXPRESSION;
-        }
-        rollResult = rollDice(usedExpression);
-        rolledValue = rollResult.total;
-      }
-
-      // Persist to token, in the list as it is under the map's lock: the
-      // copy fetched before the character lookups above is stale by now. A
-      // token deleted meanwhile is not rolled for at all: the GM's roll used
-      // to add it to the order anyway.
-      if (!(await setTokenInitiative(mapId, tokenId, rolledValue))) {
-        if (socket.role !== 'GM') markPlayerRolled(socket.campaignId, tokenId, false);
-        socket.emit('error', { message: 'Token not found' });
-        return;
-      }
-
-      // Update in-memory state — add to combatants if not already present.
-      // Only for a GM, and only a token that was not in the order when the
-      // roll began: a player's roll is rejected above unless the token is
-      // already a combatant, and a combatant that has left the order since
-      // stays out.
-      //
-      // The order as it is now, not the copy read before the awaits above:
-      // a concurrent roll re-sorts it, a remove shortens it, and the GM may
-      // have ended the fight, which writing the old copy back would undo.
-      const current = getCombatState(socket.campaignId);
-      const combatantIndex = current.combatants.findIndex((c) => c.tokenId === tokenId);
-      if (combatantIndex !== -1) {
-        current.combatants[combatantIndex].initiative = rolledValue;
-        current.combatants = sortCombatants(current.combatants);
-        setCombatState(socket.campaignId, current);
-      } else if (socket.role === 'GM' && existingIndex === -1) {
-        // The GM's roll adds a token that was not in the order when the roll
-        // began. One that was, and is gone now, was removed meanwhile (or
-        // the fight ended), and stays out.
-        current.combatants.push({
-          tokenId,
-          mapId,
-          name: token.name,
-          imageUrl: token.imageUrl || '',
-          initiative: rolledValue,
-          hp: token.hp ?? null,
-          type: token.type ?? 'npc',
-          disposition: token.disposition ?? null,
-          characterId: token.characterId ?? null,
-        });
-        current.combatants = sortCombatants(current.combatants);
-        setCombatState(socket.campaignId, current);
-      } else {
-        // The token left the order, or the fight ended, while it was rolled
-        // for: the number just stored is cleared again, as leaving does.
-        await clearStoredInitiative([{ tokenId, mapId }]);
-      }
-
-      // Store the roll in the dice history and announce it, but only when dice
-      // were actually thrown. A Horror d100 character's initiative is
-      // simply their Dexterity, a package's may be a field's number, and a
-      // dice-log entry claiming otherwise would be a lie. The value still reaches everyone through the initiative
-      // broadcast below.
-      const campaignId = socket.campaignId;
-      const roll = rollResult;
-      // The roll is stored and ordered by now: a failure to write its dice
-      // log entry is logged, and the new order below still goes out.
-      if (roll) await bestEffort('initiative.roll dice log', async () => {
-        const user = await prisma.user.findUnique({ where: { id: socket.userId }, select: { displayName: true } });
-        // The server names the token; a name the client sends is not used.
-        // An obscured token is stored and sent under the placeholder, except
-        // to the player who rolled for it, who knows it.
-        const publicName = token.obscured === true ? 'Unknown creature' : token.name;
-        // A token some player is not sent makes a secret roll: the roller
-        // and the GM see it, in the history too.
-        const secret = !(await sentToEveryPlayer(campaignId, token, mapId));
-        const stored = await prisma.diceRoll.create({
-          data: {
-            campaignId,
-            userId: socket.userId!,
-            expression: usedExpression,
-            result: rolledValue,
-            breakdown: toJson(roll),
-            characterName: publicName,
-            purpose: `${publicName} Initiative`,
-            secret,
-          },
-        });
-        const rollData = {
-          id: stored.id,
-          userId: socket.userId,
-          userName: user?.displayName ?? 'GM',
-          characterName: publicName,
-          expression: usedExpression,
-          result: rolledValue,
-          breakdown: roll,
-          purpose: `${publicName} Initiative`,
-          timestamp: stored.rolledAt.toISOString(),
-          secret,
-        };
-        const named = { ...rollData, characterName: token.name, purpose: `${token.name} Initiative` };
-        const recipients = await recipientsSentToken(io, campaignId, token, mapId);
-        for (const r of recipients) {
-          const isRoller = r.userId === socket.userId;
-          if (secret && !isRoller && r.role !== 'GM') continue;
-          if (secret && !isRoller) {
-            r.emit('dice.rolled.secret', { ...rollData, originalRoller: socket.userId, isAuditView: true });
-          } else {
-            r.emit('dice.rolled', isRoller ? named : rollData);
-          }
-        }
-      });
-
-      await broadcastInitiativeState(campaignId);
-      logger.debug('initiative.roll', {
-        rolled: !!rollResult, result: rolledValue, name: token.name, campaignId: socket.campaignId,
-      });
     } catch (error) {
       logger.error('initiative.roll failed', { err: error });
       socket.emit('error', { message: 'Failed to roll initiative' });
     }
   });
+
+  /** initiative.roll, by the rules for `role`. Answers the sender's role where they may do less by the time the roll is stored, and has then done nothing. */
+  async function rollAs(role: string | undefined, data: { tokenId: string; mapId: string; expression?: unknown }): Promise<{ nowA: string | undefined } | void> {
+    if (!socket.campaignId) { socket.emit('error', { message: 'Not authenticated to a campaign' }); return; }
+    // A spectator may not roll, as with dice.roll, and is told so before
+    // anything is read.
+    if (!canRollDice(role)) {
+      socket.emit('error', { message: 'Spectators cannot roll initiative' });
+      return;
+    }
+
+    const { tokenId, mapId, expression } = data;
+    if (!tokenId || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
+    if (expression !== undefined && typeof expression !== 'string') {
+      socket.emit('error', { message: 'Invalid expression: it must be text, like 1d20+2' });
+      return;
+    }
+
+    // `expression` is now only a fallback for combatants the server cannot
+    // work initiative out for itself — see the resolution below. Validate it
+    // when one is sent, since it still reaches the dice roller in that case.
+    if (expression !== undefined) {
+      try { parseDiceExpression(expression); } catch (err) {
+        if (err instanceof DiceParserError) { socket.emit('error', { message: `Invalid expression: ${err.message}` }); return; }
+        throw err;
+      }
+    }
+
+    // Fetch token name from DB for logging, with the campaign's current map:
+    // a prepared map is the GM's until they switch to it (canReadMap).
+    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, include: { campaign: { select: { currentMapId: true } } } });
+    if (!map || map.campaignId !== socket.campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) {
+      socket.emit('error', { message: 'Map not found' });
+      return;
+    }
+
+    // One under the fog, out of their sight or hidden is no token to a
+    // player who does not control it (tokenNamed).
+    const token = await tokenNamed(map, role, socket.userId, tokenId);
+    if (!token) { socket.emit('error', { message: 'Token not found' }); return; }
+
+    const state = getCombatState(socket.campaignId);
+    const existingIndex = state.combatants.findIndex((c) => c.tokenId === tokenId);
+
+    // Authorize. `controlledBy` is the same ownership field that decides who
+    // may move a token (see handlers/tokens.ts), so a player can roll for
+    // exactly the tokens they can already move.
+    if (role !== 'GM') {
+      // The same predicate that decides who may move the token: a spectator
+      // never, even one `controlledBy` still names from before a demotion.
+      if (!canControlToken(role, token.controlledBy, socket.userId)) {
+        socket.emit('error', {
+          message: role === 'SPECTATOR'
+            ? 'Spectators cannot roll initiative'
+            : 'You can only roll initiative for your own token',
+        });
+        return;
+      }
+      if (existingIndex === -1) {
+        socket.emit('error', { message: 'That token is not in the initiative order yet' });
+        return;
+      }
+      // Initiative is rolled to establish the order, not to renegotiate it
+      // mid-fight. Re-rolling re-sorts the combatants, and the turn pointer
+      // walks the list by position — so a player who rolls their way above the
+      // current combatant ends the round early and skips whoever was between
+      // them. It would also be spammable until a good number came up. A GM can
+      // still re-roll anyone, which is the case where it is a deliberate call.
+      if (state.active) {
+        socket.emit('error', { message: 'Combat has started - ask your GM to change your initiative' });
+        return;
+      }
+      // Once each time the token joins the order, recorded now so a second
+      // roll sent at the same moment is refused too.
+      if (playerHasRolled(socket.campaignId, tokenId)) {
+        socket.emit('error', { message: 'You have rolled initiative for this fight already. Ask your GM to change it.' });
+        return;
+      }
+      markPlayerRolled(socket.campaignId, tokenId);
+    }
+
+    // Work out what initiative actually means for this combatant.
+    //
+    // The server decides, not the client. It has to: this is the only side
+    // holding the character sheet, and Horror d100 has no initiative roll
+    // at all — combatants are ranked by Dexterity — which a client-supplied
+    // dice expression cannot express. Deciding here also means the tracker's
+    // die and the map menu produce the same number by construction rather
+    // than by both remembering to compute it the same way.
+    let resolution: InitiativeResolution | null = null;
+    if (token.characterId) {
+      // Only a character of this campaign. Character ids are visible to
+      // every member of any shared campaign, and anyone can be the GM of a
+      // campaign they create, so a token bound to someone else's character
+      // must not read that sheet.
+      const character = await prisma.character.findFirst({
+        where: { id: token.characterId, campaignId: socket.campaignId },
+        select: { gameSystem: true, data: true },
+      });
+      if (character) resolution = characterInitiative(character.gameSystem, character.data);
+    }
+    if (!resolution && token.statBlock) {
+      const campaign = await prisma.campaign.findUnique({
+        where: { id: socket.campaignId },
+        select: { gameSystem: true },
+      });
+      // Read as statBlockEntry decides: the system its label names, where
+      // the server holds it; an unlabelled block as its built-in campaign's
+      // system, and as 5E in a package campaign. A creature of a system
+      // whose numbers are on another scale than the campaign's rolls a
+      // plain d20 (creatureInitiativeIn).
+      resolution = creatureInitiativeIn(campaign?.gameSystem, token.statBlock);
+    }
+
+    // Nothing system-specific applies (a flexible sheet, a bare NPC token).
+    //
+    // A client-supplied expression is honoured only for the GM, who can set
+    // any initiative value by hand anyway so gains nothing by lying. A player
+    // always gets the default: they may control a token with no sheet and no
+    // stat block (a GM can assign one to them), and without this they could
+    // send `1d20+9999` and hand themselves the top of the order.
+    const fallbackExpression =
+      role === 'GM' && expression ? expression : DEFAULT_INITIATIVE_EXPRESSION;
+
+    let rolledValue: number;
+    let rollResult: ReturnType<typeof rollDice> | null = null;
+    let usedExpression = '';
+
+    if (resolution && resolution.kind === 'fixed') {
+      // No dice. The value *is* the answer.
+      rolledValue = resolution.value;
+    } else {
+      usedExpression = resolution ? resolution.expression : fallbackExpression;
+      try {
+        parseDiceExpression(usedExpression);
+      } catch {
+        // A derived expression that will not parse is a bug on our side, not
+        // the caller's — fall back rather than failing the player's roll.
+        logger.warn('initiative.roll derived an unparseable expression', {
+          usedExpression, campaignId: socket.campaignId,
+        });
+        usedExpression = DEFAULT_INITIATIVE_EXPRESSION;
+      }
+      rollResult = rollDice(usedExpression);
+      rolledValue = rollResult.total;
+    }
+
+    // Persist to token, in the list as it is under the map's lock: the
+    // copy fetched before the character lookups above is stale by now. A
+    // token deleted meanwhile is not rolled for at all: the GM's roll used
+    // to add it to the order anyway.
+    const written = await setTokenInitiative(mapId, tokenId, rolledValue, { campaignId: socket.campaignId, userId: socket.userId, role });
+    if (written !== true) {
+      if (role !== 'GM') markPlayerRolled(socket.campaignId, tokenId, false);
+      if (written !== false) return written;
+      socket.emit('error', { message: 'Token not found' });
+      return;
+    }
+
+    // Update in-memory state — add to combatants if not already present.
+    // Only for a GM, and only a token that was not in the order when the
+    // roll began: a player's roll is rejected above unless the token is
+    // already a combatant, and a combatant that has left the order since
+    // stays out.
+    //
+    // The order as it is now, not the copy read before the awaits above:
+    // a concurrent roll re-sorts it, a remove shortens it, and the GM may
+    // have ended the fight, which writing the old copy back would undo.
+    const current = getCombatState(socket.campaignId);
+    const combatantIndex = current.combatants.findIndex((c) => c.tokenId === tokenId);
+    if (combatantIndex !== -1) {
+      current.combatants[combatantIndex].initiative = rolledValue;
+      current.combatants = sortCombatants(current.combatants);
+      setCombatState(socket.campaignId, current);
+    } else if (role === 'GM' && existingIndex === -1) {
+      // The GM's roll adds a token that was not in the order when the roll
+      // began. One that was, and is gone now, was removed meanwhile (or
+      // the fight ended), and stays out.
+      current.combatants.push({
+        tokenId,
+        mapId,
+        name: token.name,
+        imageUrl: token.imageUrl || '',
+        initiative: rolledValue,
+        hp: token.hp ?? null,
+        type: token.type ?? 'npc',
+        disposition: token.disposition ?? null,
+        characterId: token.characterId ?? null,
+      });
+      current.combatants = sortCombatants(current.combatants);
+      setCombatState(socket.campaignId, current);
+    } else {
+      // The token left the order, or the fight ended, while it was rolled
+      // for: the number just stored is cleared again, as leaving does.
+      await clearStoredInitiative([{ tokenId, mapId }]);
+    }
+
+    // Store the roll in the dice history and announce it, but only when dice
+    // were actually thrown. A Horror d100 character's initiative is
+    // simply their Dexterity, a package's may be a field's number, and a
+    // dice-log entry claiming otherwise would be a lie. The value still reaches everyone through the initiative
+    // broadcast below.
+    const campaignId = socket.campaignId;
+    const roll = rollResult;
+    // The roll is stored and ordered by now: a failure to write its dice
+    // log entry is logged, and the new order below still goes out.
+    if (roll) await bestEffort('initiative.roll dice log', async () => {
+      const user = await prisma.user.findUnique({ where: { id: socket.userId }, select: { displayName: true } });
+      // The server names the token; a name the client sends is not used.
+      // An obscured token is stored and sent under the placeholder, except
+      // to the player who rolled for it, who knows it.
+      const publicName = token.obscured === true ? 'Unknown creature' : token.name;
+      // A token some player is not sent makes a secret roll: the roller
+      // and the GM see it, in the history too.
+      const secret = !(await sentToEveryPlayer(campaignId, token, mapId));
+      const stored = await prisma.diceRoll.create({
+        data: {
+          campaignId,
+          userId: socket.userId!,
+          expression: usedExpression,
+          result: rolledValue,
+          breakdown: toJson(roll),
+          characterName: publicName,
+          purpose: `${publicName} Initiative`,
+          secret,
+        },
+      });
+      const rollData = {
+        id: stored.id,
+        userId: socket.userId,
+        userName: user?.displayName ?? 'GM',
+        characterName: publicName,
+        expression: usedExpression,
+        result: rolledValue,
+        breakdown: roll,
+        purpose: `${publicName} Initiative`,
+        timestamp: stored.rolledAt.toISOString(),
+        secret,
+      };
+      const named = { ...rollData, characterName: token.name, purpose: `${token.name} Initiative` };
+      const recipients = await recipientsSentToken(io, campaignId, token, mapId);
+      for (const r of recipients) {
+        const isRoller = r.userId === socket.userId;
+        if (secret && !isRoller && r.role !== 'GM') continue;
+        if (secret && !isRoller) {
+          r.emit('dice.rolled.secret', { ...rollData, originalRoller: socket.userId, isAuditView: true });
+        } else {
+          r.emit('dice.rolled', isRoller ? named : rollData);
+        }
+      }
+    });
+
+    await broadcastInitiativeState(campaignId);
+    logger.debug('initiative.roll', {
+      rolled: !!rollResult, result: rolledValue, name: token.name, campaignId: socket.campaignId,
+    });
+  }
 
   /**
    * INITIATIVE.REORDER — GM drags combatants into a custom order.
