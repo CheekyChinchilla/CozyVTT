@@ -93,6 +93,7 @@ describe('map token validation', () => {
         width: 20,
         height: 16,
         gridSize: 50,
+        fogEnabled: false,
         tokens: [],
         annotations: [],
       },
