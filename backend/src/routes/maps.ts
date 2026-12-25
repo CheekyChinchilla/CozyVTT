@@ -50,7 +50,7 @@ import { errorMessage } from '../utils/errors';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
-import { deleteExplored, forgetExplored } from '../websocket/handlers/exploration';
+import { deleteExplored, tellExploredDeleted } from '../websocket/handlers/exploration';
 import {
   isLight, isWall, readFog, readJsonArray, readLights, readTokens, readWalls, replaceStored, replaceToken, toJson, withoutStored, withoutTokens,
 } from '../utils/prisma-json';
@@ -1528,7 +1528,16 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // Explored areas are forgotten with the save, and again once every page
     // has the map: until then a page went on seeing it as it was, and
     // reported that as explored.
-    if (startsAgain) await bestEffort('exploration:state', () => forgetExplored(getSocketInstance(), campaignId, id));
+    if (startsAgain) {
+      await bestEffort('exploration:state', async () => {
+        try {
+          await prisma.$transaction((tx) => deleteExplored(tx, id));
+        } finally {
+          // Told whether or not this one went through: the save deleted them.
+          await tellExploredDeleted(getSocketInstance(), campaignId, id);
+        }
+      });
+    }
 
     return res.status(200).json({ map: withReadLists(updatedMap) });
   } catch (error) {

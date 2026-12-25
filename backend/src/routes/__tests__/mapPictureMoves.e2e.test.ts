@@ -31,9 +31,17 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import * as exploration from '../../websocket/handlers/exploration';
 import { isLight, isWall, readJsonArray, readTokens, toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(30000);
+
+// The delete of explored areas, for a test to fail.
+jest.mock('../../websocket/handlers/exploration', () => {
+  const actual = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');
+  return { ...actual, deleteExplored: jest.fn(actual.deleteExplored) };
+});
+const deleteExplored = jest.mocked(exploration.deleteExplored);
 
 const UNREADABLE_MESSAGE = "The map's picture could not be read, so its grid cannot be lined up with it.";
 
@@ -580,6 +588,28 @@ describe('fog and explored areas, when a picture moves', () => {
     } finally {
       back.disconnect();
     }
+  });
+
+  describe('where the map is saved and they cannot be deleted once more', () => {
+    /** Fails every delete that comes once the save is there to be read, and none that is part of it. */
+    async function saveWithNoDeleteAfter(mapId: string) {
+      const { deleteExplored: works } = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');
+      deleteExplored.mockImplementation(async (tx, id) => {
+        const { imageCellSize } = await prisma.map.findUniqueOrThrow({ where: { id }, select: { imageCellSize: true } });
+        if (imageCellSize === FAR.imageCellSize) throw new Error('The database has gone away');
+        await works(tx, id);
+      });
+      try {
+        return await save(mapId, FAR);
+      } finally {
+        deleteExplored.mockImplementation(works);
+      }
+    }
+
+    it('each page is told all the same', async () => {
+      const { toGm, toPlayer } = await saveWithNoDeleteAfter(await explored(lit()));
+      for (const sent of [toGm, toPlayer]) expect(about(sent, 'exploration:state')).toHaveLength(1);
+    });
   });
 
   it('are as they were while it moves by less', async () => {

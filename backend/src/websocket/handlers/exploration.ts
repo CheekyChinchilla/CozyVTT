@@ -181,9 +181,8 @@ export async function deleteExplored(tx: Prisma.TransactionClient, mapId: string
   await tx.mapExploration.deleteMany({ where: { mapId } });
 }
 
-/** Forget every player's explored areas on a map, and tell each page that may read it to forget what it holds. */
-export async function forgetExplored(io: Server, campaignId: string, mapId: string): Promise<void> {
-  await prisma.$transaction((tx) => deleteExplored(tx, mapId));
+/** Tell each page that may read a map to forget what it holds of every player's explored areas. */
+export async function tellExploredDeleted(io: Server, campaignId: string, mapId: string): Promise<void> {
   await emitToMapReaders(io, campaignId, mapId, 'exploration:state', { mapId, userId: null, cells: [] });
 }
 
@@ -319,7 +318,8 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         socket.emit('error', { message: 'Map not found' });
         return;
       }
-      await forgetExplored(io, socket.campaignId, mapId);
+      await prisma.$transaction((tx) => deleteExplored(tx, mapId));
+      await tellExploredDeleted(io, socket.campaignId, mapId);
     } catch (error) {
       logger.error('exploration:reset failed', { err: error });
       socket.emit('error', { message: 'Failed to reset explored areas' });
