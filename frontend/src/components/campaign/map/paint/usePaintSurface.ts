@@ -47,6 +47,7 @@ import type { MapLayer } from '../useRenderLoop';
 import { mapKeyAction } from '../keyboard';
 import { isArrowKey } from '../selection';
 import { gridExtentPx, gridSquaresToPx, mapGrid, type GridOfMap } from '../coords';
+import { drawPictureOver, pictureArea, placementOf, sizeOfPicture } from '../picturePlacement';
 import { createPaintHistory, PAINT_TILE, type PaintBox, type PaintHistory, type PaintHistoryCounts, type PaintStep, type PaintStepNote, type TileRect } from './paintHistory';
 import { gridCorner, roomBox, roomWalls, scaleWalls, wallsOnMap, wallsToAdd, type WallLine } from './paintRoom';
 import { drawTextureTile, textureSize, tilePattern, type ShadedTexture, type TextureKind } from './paintTextures';
@@ -361,7 +362,7 @@ interface Stroke {
 
 export interface PaintSurfaceOptions {
   /** The map on screen. */
-  map: Pick<CampaignMap, 'id' | 'name' | 'width' | 'height' | 'gridSize' | 'gridType' | 'imageUrl' | 'drawnBackground'> | null;
+  map: Pick<CampaignMap, 'id' | 'name' | 'width' | 'height' | 'gridSize' | 'gridType' | 'imageUrl' | 'imageCellSize' | 'imageOffsetX' | 'imageOffsetY' | 'drawnBackground'> | null;
   campaignId: string | undefined;
   /** Told of a save: the map as pointed at its new picture, and the picture. */
   onSaved: (map: CampaignMap, picture: Asset) => void;
@@ -818,7 +819,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
    * Open Paint on the map on screen, at its squares times its grid size
    * (held to the drawn-map size rule), whatever its picture's own size: a
    * new drawn map's picture is one pixel a square. The picture is drawn in
-   * stretched to that size, or a map with none starts blank.
+   * where the map shows it, or a map with none starts blank.
    */
   const open = useCallback((how?: OpenWith): boolean => {
     if (!map || !isGM) return false;
@@ -864,12 +865,18 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
       refuse(PAINT_NO_CANVAS);
       return false;
     }
-    if (ownPicture) {
-      ctx.drawImage(ownPicture.image, 0, 0, width, height);
-    } else {
+    // Where the map shows the picture. Lining up is not offered for a drawn
+    // map, but a script may have lined one up: what is saved is the size of
+    // the map, so the squares its picture leaves bare are painted too.
+    const placement = placementOf(map);
+    if (!ownPicture || placement) {
       // Blank, in the colour the map was made in, as the eraser paints.
       ctx.fillStyle = map.drawnBackground ?? DRAWN_MAP_BACKGROUND;
       ctx.fillRect(0, 0, width, height);
+    }
+    if (ownPicture) {
+      const squares = { width: map.width, height: map.height, gridSize: size.pixelsPerSquare };
+      drawPictureOver(ctx, ownPicture.image, pictureArea(squares, placement, sizeOfPicture(ownPicture.image)), { x: 0, y: 0, w: width, h: height });
     }
     // Each tile as the picture saved had it, as a change first reaches it:
     // every change keeps its tiles before it is made, the fill's included.
@@ -1327,7 +1334,8 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
           s.savingUrl = `/api/assets/maps/${uploaded.id}`;
           return uploaded;
         },
-        pointMapAt: (address) => mapService.updateMap(campaignId, s.mapId, { imageUrl: address }),
+        // The picture saved is the map's own size, so it is stretched over it.
+        pointMapAt: (address) => mapService.updateMap(campaignId, s.mapId, { imageUrl: address, imageCellSize: null }),
         sharing: mapsSharing?.(s.mapId, previous) ?? [],
         // The page shows each as the server now has it.
         pointOtherMapAt: (mapId, address) => mapService.updateMap(campaignId, mapId, { imageUrl: address }).then(onMapRead),

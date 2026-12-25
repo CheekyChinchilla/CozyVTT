@@ -176,6 +176,7 @@ import { TokenSheetPicture, tokenSheetLine } from '@/components/campaign/compact
 import { anyMenuShown, menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus';
 import '@/styles/spirit-effects.css';
 import { mapImageState, pictureFor, PICTURE_DECODE_WAIT_MS, type LoadedPicture } from './map/mapImageState';
+import { pictureArea, placementOf, sizeOfPicture, STRETCHED } from './map/picturePlacement';
 import { MAP_LIBRARY_TOOL } from './SessionToolbar';
 import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
@@ -336,6 +337,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // The picture drawn, with the address it was loaded from: while a new
   // picture for the map loads, or after it failed, the one before it.
   const shownPicture = mapImage !== null ? loadedPicture : null;
+  // How the picture drawn lies under the grid. One still drawn while a new
+  // one loads, or after it failed, stays as it was: the placement that came
+  // with the new picture is not its own.
+  const ownPlacement = useMemo(() => placementOf(currentMap), [currentMap]);
+  const shownPlacementRef = useRef(ownPlacement);
+  if (shownPicture !== null && shownPicture.url === currentMap?.imageUrl) shownPlacementRef.current = ownPlacement;
+  const shownPlacement = shownPlacementRef.current;
 
   // Spirit layer image
   // The spirit layer picture last loaded, with the map it was loaded for:
@@ -1945,11 +1953,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         ? previewedPlane === 'spirit'
         : spiritActive || (userRole !== 'GM' && playerSpiritVisible);
 
-      // 1. Map image (Material Plane), or the picture being painted. Paint
-      //    shows the material plane, without the GM's fog and the spirit
-      //    layer, so what is painted is what is seen.
+      // 1. Map image (Material Plane), or the picture being painted, which is
+      //    the whole map's. Paint shows the material plane, without the GM's
+      //    fog and the spirit layer, so what is painted is what is seen.
+      const area = pictureArea(currentMap, paint.source ? STRETCHED : shownPlacement, sizeOfPicture(terrainSource));
       drawMapImage(ctx, {
         mapImage: terrainSource,
+        area,
         spiritActive: spiritActive && !paint.on,
         isGM: renderIsGM,
         gmViewBothPlanes,
@@ -1989,6 +1999,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       if (spiritLayerImage && !paint.on) {
         drawSpiritLayer(ctx, {
           spiritLayerImage,
+          area,
           spiritLayerOpacity,
           spiritActive,
           isInSpiritRealm,
@@ -1997,7 +2008,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         }, viewport);
       }
     });
-  }, [currentMap, terrainSource, paint.on, mapControls.panOffset, mapControls.zoom, dpr, userRole, campaign?.spiritLayerEnabled, playerSpiritVisible, gmViewBothPlanes, showGrid, gridColor, effectiveFogState, previewing, previewedPlane, spiritLayerImage, spiritLayerOpacity, isGM, revealOpacityRef, canvasSize.width, canvasSize.height, mapDrawings.drawings, drawingCache]);
+  }, [currentMap, terrainSource, shownPlacement, paint.source, paint.on, mapControls.panOffset, mapControls.zoom, dpr, userRole, campaign?.spiritLayerEnabled, playerSpiritVisible, gmViewBothPlanes, showGrid, gridColor, effectiveFogState, previewing, previewedPlane, spiritLayerImage, spiritLayerOpacity, isGM, revealOpacityRef, canvasSize.width, canvasSize.height, mapDrawings.drawings, drawingCache]);
 
   /**
    * What the tokens are drawn from this frame: on their own layer, and over a
