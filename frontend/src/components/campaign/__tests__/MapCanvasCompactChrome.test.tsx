@@ -116,6 +116,7 @@ vi.mock('@/services/api', () => {
 
 import MapCanvasOnly from '../MapCanvas';
 import { LayoutProvider } from '@/contexts/LayoutContext';
+import { SHORT_SCREEN_QUERY } from '@/constants/layout';
 import { mapControlItems, mapControlsTitle, type MapControlsActions, type MapControlsView } from '../map/mapControlItems';
 import { useGameStore } from '@/stores/gameStore';
 
@@ -402,28 +403,31 @@ describe('Map controls', () => {
     pressRow('AoE Shape');
     const panel = screen.getByText('AoE Shape', { selector: 'p' }).parentElement!;
     expect(classesOf(panel)).toEqual(expect.arrayContaining(['w-52', 'max-sm:w-auto', 'max-sm:right-[max(0.5rem,env(safe-area-inset-right))]']));
+    // On its side a phone has no height to give: the panel is a column at the left.
+    expect(classesOf(panel)).toEqual(expect.arrayContaining(['short:w-72', 'short:right-auto']));
 
     fireEvent.click(within(panel).getByRole('button', { name: 'Line' }));
     const length = within(panel).getByRole('spinbutton', { name: 'Length (ft)' });
     const width = within(panel).getByRole('spinbutton', { name: 'Width (ft)' });
     expect(width.parentElement!.parentElement).toBe(length.parentElement!.parentElement);
-    expect(classesOf(width.parentElement!.parentElement!)).toEqual(expect.arrayContaining(['max-sm:flex', 'max-sm:gap-2']));
+    expect(classesOf(width.parentElement!.parentElement!)).toEqual(expect.arrayContaining(['phone:flex', 'phone:gap-2']));
 
     const fold = within(panel).getByRole('button', { name: 'Size and placement' });
-    expect(classesOf(fold)).toEqual(expect.arrayContaining(['sm:hidden', 'touch-target']));
+    // Upright or on its side; a tablet has no need of it.
+    expect(classesOf(fold)).toEqual(expect.arrayContaining(['hidden', 'phone:inline-flex', 'touch-target']));
     expect(fold).toHaveAttribute('aria-expanded', 'true');
     const options = document.getElementById(fold.getAttribute('aria-controls')!)!;
     expect(options).toContainElement(length);
     expect(options).toContainElement(within(panel).getByRole('checkbox', { name: 'Snap to grid' }));
     expect(options).not.toContainElement(within(panel).getByRole('button', { name: 'Circle' }));
-    expect(classesOf(options)).not.toContain('max-sm:hidden');
+    expect(classesOf(options)).not.toContain('phone:hidden');
 
     fireEvent.click(fold);
     expect(fold).toHaveAttribute('aria-expanded', 'false');
     // On a tablet, where there is no button to fold it, it stays open.
-    expect(classesOf(options)).toContain('max-sm:hidden');
+    expect(classesOf(options)).toContain('phone:hidden');
     fireEvent.click(fold);
-    expect(classesOf(options)).not.toContain('max-sm:hidden');
+    expect(classesOf(options)).not.toContain('phone:hidden');
   });
 
   it('puts Draw away for the ruler and the AoE shape, as their buttons do', () => {
@@ -535,6 +539,33 @@ describe('what sits under the band', () => {
     expect(style.overflowY).toBe('auto');
   });
 
+  // On a phone on its side the panel under Put back and the dock's card and
+  // line over the same corner left no room for one another. The dock's rows
+  // start to the right of the panel there, which has the map's whole height.
+  it('stands the AoE panel beside the dock on a phone on its side', () => {
+    const rows = () => document.querySelector('[data-map-dock]')!.firstElementChild!.firstElementChild!;
+    const beside = 'short:pl-[calc(max(0.5rem,env(safe-area-inset-left))_+_18.5rem)]';
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === SHORT_SCREEN_QUERY, media: query, onchange: null,
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+    }));
+    try {
+      render(<MapCanvas />);
+      expect(classesOf(rows())).not.toContain(beside);
+      pressRow('AoE Shape');
+      expect(classesOf(rows())).toContain(beside);
+      const content = document.querySelector<HTMLElement>('[data-map-dock]')!.firstElementChild as HTMLElement;
+      content.getBoundingClientRect = () => box(0, 150, 360, 150);
+      layOut();
+
+      // The panel's top under the band (62), and a gap at the map's foot.
+      const { style } = screen.getByText('AoE Shape', { selector: 'p' }).parentElement!;
+      expect(style.maxHeight.replace(/\s+/g, '')).toBe('calc(100%-70px)');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // A finger's hold shows Put back, which goes under the band, not over
   // its buttons, at the top of the map and so clear of the bar at its foot.
   it('starts Put back under the band', () => {
@@ -568,7 +599,7 @@ describe('the dock at the map’s foot', () => {
     tap(1, square(4, 15));
 
     expect(dock()).toContainElement(card());
-    expect(classesOf(card())).toEqual(expect.arrayContaining(['relative', 'w-full', 'sm:w-88']));
+    expect(classesOf(card())).toEqual(expect.arrayContaining(['relative', 'w-full', 'sm:w-88', 'max-w-full']));
     expect(classesOf(card())).not.toContain('absolute');
     expect(classesOf(dock())).toEqual(expect.arrayContaining(['absolute', 'inset-0', 'justify-end', 'pointer-events-none']));
     // Still closed by its own button, which takes the press.

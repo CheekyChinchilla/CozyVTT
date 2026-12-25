@@ -15,7 +15,8 @@ import { secretRoll } from '@/utils/secretRolls';
 import { useGameStore, useTokenList, useCurrentTurnTokenId, useMapPeekTokenId, useCharacterHp, useSelectedTokenId } from '@/stores/gameStore';
 import { useMapControls } from '@/hooks/useMapControls';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
-import { useCoarsePointer } from '@/hooks/useMediaQuery';
+import { useCoarsePointer, useMediaQuery } from '@/hooks/useMediaQuery';
+import { SHORT_SCREEN_QUERY } from '@/constants/layout';
 import type {
   Token,
   TokenMoveStartEvent,
@@ -222,6 +223,9 @@ const MAP_NOTE = 'bg-black/60 text-white text-xs px-3 py-1.5 rounded-full text-c
  */
 const DOCK_ROW = 'pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]';
 
+/** The dock's rows on a phone on its side while the AoE panel, 18rem wide, is at the left: they start a gap past it. */
+const DOCK_ROW_BESIDE_AOE = 'short:pl-[calc(max(0.5rem,env(safe-area-inset-left))_+_18.5rem)]';
+
 /** The screen's pixel ratio; 1 where there is no window to ask. */
 function readDeviceRatio(): number {
   return typeof window === 'undefined' ? 1 : window.devicePixelRatio;
@@ -277,6 +281,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const isGM = userRole === 'GM';
   // On the compact layout the token and door menus are action sheets.
   const compact = useCompactLayout();
+  const short = useMediaQuery(SHORT_SCREEN_QUERY);
   // Three stacked canvases. `canvasRef` is the TOP canvas — it
   // receives all pointer input and holds the overlay draw layer; terrain and
   // tokens sit beneath it. All three are the same size and share one world
@@ -4059,9 +4064,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const putBackShown = draggedToken !== null && putBackOffered && !fingerCarrying;
   const heldBarBottom = useMeasuredBottom(heldBarRef, containerRef, putBackShown, underToolbar);
   const aoeTop = heldBarBottom !== null ? heldBarBottom + BAND_GAP : belowBand(topBand);
-  const aoeMaxHeight = compact && dockHeight !== null
-    ? `max(8rem, calc(100% - ${aoeTop ?? 0}px - ${dockHeight + BAND_GAP}px))`
-    : `calc(100% - ${aoeTop ?? 0}px - 1rem)`;
+  // On a phone on its side the panel and the dock's rows stand side by side;
+  // a strip in the dock still spans the map.
+  const aoeBesideDock = compact && short && showAoE && drawKind === null && !paint.on;
+  const aoeMaxHeight = aoeBesideDock
+    ? `calc(100% - ${(aoeTop ?? 0) + BAND_GAP}px)`
+    : compact && dockHeight !== null
+      ? `max(8rem, calc(100% - ${aoeTop ?? 0}px - ${dockHeight + BAND_GAP}px))`
+      : `calc(100% - ${aoeTop ?? 0}px - 1rem)`;
 
   /**
    * Open Draw with the pen, putting away what would take its presses (a GM
@@ -5040,20 +5050,21 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       )}
 
       {/* AoE panel, under the toolbar's band (top-12 until the band is
-          measured), and under Put back while that shows. On a phone it lies
-          across the map, its controls side by side, and folds to its row of
-          shapes, so the map stays in sight under it; and it stops above
-          what the dock holds, such as a token's details. */}
+          measured), and under Put back while that shows. On a phone its
+          controls lie side by side, and it folds to its row of shapes, so
+          the map stays in sight: held upright it lies across the map and
+          stops above what the dock holds, such as a token's details; on its
+          side it is at the left, and the dock's rows start beside it. */}
       {showAoE && currentMap && (
         <div
-          className="absolute top-12 left-2 z-10 p-3 space-y-3 w-52 max-sm:left-[max(0.5rem,env(safe-area-inset-left))] max-sm:right-[max(0.5rem,env(safe-area-inset-right))] max-sm:w-auto max-sm:p-2 max-sm:space-y-2 shadow-xl rounded-xl border border-moss-green/30 bg-parchment/95 backdrop-blur-xs"
+          className="absolute top-12 left-2 z-10 p-3 space-y-3 w-52 phone:left-[max(0.5rem,env(safe-area-inset-left))] max-sm:right-[max(0.5rem,env(safe-area-inset-right))] max-sm:w-auto short:right-auto short:w-72 phone:p-2 phone:space-y-2 shadow-xl rounded-xl border border-moss-green/30 bg-parchment/95 backdrop-blur-xs"
           // Moved down, it keeps to the map, scrolling inside where it is
           // taller than the room below it.
           style={aoeTop !== null
             ? { top: aoeTop, maxHeight: aoeMaxHeight, overflowY: 'auto', overscrollBehavior: 'contain' }
             : undefined}
         >
-          <p className="text-xs font-semibold text-brand-ink max-sm:sr-only">AoE Shape</p>
+          <p className="text-xs font-semibold text-brand-ink phone:sr-only">AoE Shape</p>
 
           {/* Shape selector */}
           <div className="flex flex-wrap gap-1.5">
@@ -5078,17 +5089,17 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                 aria-controls={aoeOptionsId}
                 aria-label="Size and placement"
                 title="Size and placement"
-                className="touch-target ml-auto inline-flex items-center justify-center rounded border border-stone-gray/30 text-stone-gray hover:text-brand-ink sm:hidden"
+                className="touch-target ml-auto hidden phone:inline-flex items-center justify-center rounded border border-stone-gray/30 text-stone-gray hover:text-brand-ink"
               >
                 {aoeFolded ? <ChevronDown className="w-4 h-4" aria-hidden="true" /> : <ChevronUp className="w-4 h-4" aria-hidden="true" />}
               </button>
             )}
           </div>
 
-          <div id={aoeOptionsId} className={`space-y-3 max-sm:space-y-2${aoeFolded ? ' max-sm:hidden' : ''}`}>
-          <div className="space-y-3 max-sm:flex max-sm:gap-2 max-sm:space-y-0">
+          <div id={aoeOptionsId} className={`space-y-3 phone:space-y-2${compact && aoeFolded ? ' phone:hidden' : ''}`}>
+          <div className="space-y-3 phone:flex phone:gap-2 phone:space-y-0">
           {/* Size input */}
-          <div className="space-y-1 max-sm:flex-1 max-sm:min-w-0">
+          <div className="space-y-1 phone:flex-1 phone:min-w-0">
             <label htmlFor="aoe-size" className="text-xs font-medium text-stone-gray">
               {aoeConfig.shape === 'sphere' ? 'Radius' : 'Length'} ({scale.unit})
             </label>
@@ -5105,7 +5116,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
           {/* Width input (line only) */}
           {aoeConfig.shape === 'line' && (
-            <div className="space-y-1 max-sm:flex-1 max-sm:min-w-0">
+            <div className="space-y-1 phone:flex-1 phone:min-w-0">
               <label htmlFor="aoe-width" className="text-xs font-medium text-stone-gray">Width ({scale.unit})</label>
               <DistanceBox
                 id="aoe-width"
@@ -5123,7 +5134,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
           {/* Quick-size presets */}
           <div className="space-y-1">
-            <p className="text-xs font-medium text-stone-gray max-sm:sr-only">Presets</p>
+            <p className="text-xs font-medium text-stone-gray phone:sr-only">Presets</p>
             <div className="flex flex-wrap gap-1">
               {areas.presets.map((size) => (
                 <button
@@ -5138,7 +5149,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           </div>
 
           {(hasGrid || aoeAnchor) && (
-          <div className="space-y-3 max-sm:flex max-sm:flex-wrap max-sm:gap-x-4 max-sm:space-y-0">
+          <div className="space-y-3 phone:flex phone:flex-wrap phone:gap-x-4 phone:space-y-0">
           {/* Alt's free placement, for a finger or a pen. With no grid every
               shape is placed so. */}
           {hasGrid && (
@@ -5209,7 +5220,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         <div data-map-dock="" className="absolute inset-0 z-30 flex flex-col justify-end pointer-events-none [container-type:size]">
           {/* What the dock holds, measured: the GM's stack stops above it. */}
           <div ref={dockContentRef} className="flex min-h-0 flex-col">
-            <div className={`${DOCK_ROW} flex flex-col gap-2 pb-2`}>
+            <div className={`${DOCK_ROW} flex flex-col gap-2 pb-2${aoeBesideDock ? ` ${DOCK_ROW_BESIDE_AOE}` : ''}`}>
               {noTokenNote && <div className={`self-center ${MAP_NOTE}`}>{noTokenNote}</div>}
               {rulerNeedsToken && <div className={`self-center ${MAP_NOTE}`}>{RULER_NEEDS_TOKEN}</div>}
               {/* The square under the pointer and the GM's Preview controls share
