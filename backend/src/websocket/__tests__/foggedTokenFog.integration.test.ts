@@ -1,0 +1,260 @@
+/**
+ * What players and spectators are told of the tokens on a map when its fog
+ * changes, on a map without dynamic lighting: a token on a square just
+ * revealed appears, one on a square just covered goes, and nothing is said of
+ * any other. The fog itself always comes first. The same holds when the fog
+ * is switched on or off, starts again, or gives way to dynamic lighting.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { prisma } from '../../__tests__/helpers/db';
+import { toJson } from '../../utils/prisma-json';
+import { COLS, foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+
+jest.setTimeout(30000);
+
+let table: FoggedTable;
+beforeAll(async () => { table = await foggedTable('fogged-fog'); });
+afterAll(async () => { await table?.close(); });
+
+const GOBLIN = 'goblin';
+const OGRE = 'ogre';
+const SCOUT = 'scout';
+const AMBUSHER = 'ambusher';
+const GHOST = 'ghost';
+
+/** A goblin at 3,3, a two-square ogre whose centre is in 8,3, the player's scout at 12,3, and at 3,3 one the GM hid and one on the spirit plane. */
+const tokens = () => [
+  token(GOBLIN, 3, 3), token(OGRE, 8, 3, { size: { width: 2, height: 2 } }), token(SCOUT, 12, 3, { controlledBy: table.ids.player }),
+  token(AMBUSHER, 3, 3, { visible: false }), token(GHOST, 3, 3, { layer: 'spirit' }),
+];
+const box = (x: number, y: number, w = 1, h = 1) =>
+  Array.from({ length: w * h }, (_, i) => square(x + (i % w), y + Math.floor(i / w)));
+
+async function operate(operation: { op: string; cells?: number[] }): Promise<void> {
+  table.gm.client.emit('fog:operation', { mapId: table.mapId, operation });
+  await table.settled();
+}
+
+const mapPath = () => `/api/campaigns/${table.campaignId}/maps/${table.mapId}`;
+const names = (listener: Listener) => listener.events().map(({ event }) => event);
+const expectNothingOf = (listeners: Listener[], ...ids: string[]) => {
+  for (const listener of listeners) for (const id of ids) expect(listener.heardOf(id)).toBe(false);
+};
+
+describe('revealing squares', () => {
+  it('shows the tokens on them, after the fog, and names no other', async () => {
+    await table.set({ tokens: tokens() });
+    await operate({ op: 'reveal', cells: box(2, 2, 3, 3) });
+    for (const member of table.members()) {
+      expect(names(member)).toEqual(['fog:cells', 'token:appeared']);
+      expect(member.storyOf(GOBLIN)).toEqual(['appeared 3,3']);
+      expect(member.heardOf('GM notes')).toBe(false);
+      expect(member.events('token:appeared')[0].data).toMatchObject({ mapId: table.mapId, token: { name: 'Name of goblin', controlledBy: null } });
+      expect(JSON.stringify(member.events('token:appeared'))).not.toContain('"hp"');
+    }
+    expectNothingOf(table.members(), OGRE, SCOUT, AMBUSHER, GHOST);
+    expect(names(table.gm)).toEqual(['fog:updated']);
+  });
+
+  it('judges a large token by the square its centre is in', async () => {
+    await table.set({ tokens: tokens() });
+    await operate({ op: 'reveal', cells: [...box(9, 3), ...box(8, 4), ...box(9, 4)] });
+    expectNothingOf(table.members(), OGRE);
+    await operate({ op: 'reveal', cells: box(8, 3) });
+    for (const member of table.members()) expect(member.storyOf(OGRE)).toEqual(['appeared 8,3']);
+  });
+
+  it('shows every token when the whole map is revealed, but what the GM hid, what is on the other plane, and one’s own again', async () => {
+    await table.set({ tokens: tokens() });
+    await operate({ op: 'reveal_all' });
+    for (const member of table.members()) {
+      expect(names(member)[0]).toBe('fog:cells');
+      expect([GOBLIN, OGRE].map((id) => member.storyOf(id))).toEqual([['appeared 3,3'], ['appeared 8,3']]);
+    }
+    expect(table.player.storyOf(SCOUT)).toEqual([]);
+    expect(table.other.storyOf(SCOUT)).toEqual(['appeared 12,3']);
+    expect(table.spectator.storyOf(SCOUT)).toEqual(['appeared 12,3']);
+    expectNothingOf(table.members(), AMBUSHER, GHOST);
+  });
+
+  it('says nothing of a token already in the clear, and nothing of any where none stands', async () => {
+    await table.set({ tokens: tokens(), revealed: box(3, 3) });
+    await operate({ op: 'reveal', cells: box(3, 3, 4, 1) });
+    for (const member of table.members()) expect(names(member)).toEqual(['fog:cells']);
+  });
+
+  it('works the same from a script', async () => {
+    await table.set({ tokens: tokens() });
+    const res = await table.rest.gm.post(`${mapPath()}/fog/operation`).send({ op: 'reveal', cells: box(3, 3) });
+    expect(res.status).toBe(200);
+    await table.settled();
+    for (const member of table.members()) {
+      expect(names(member)).toEqual(['fog:cells', 'token:appeared']);
+      expect(member.storyOf(GOBLIN)).toEqual(['appeared 3,3']);
+    }
+    expectNothingOf(table.members(), OGRE, SCOUT, AMBUSHER, GHOST);
+  });
+
+  it('shows someone on the spirit plane what is there alone', async () => {
+    await table.set({ tokens: tokens() });
+    await prisma.campaign.update({ where: { id: table.campaignId }, data: { spiritLayerEnabled: true } });
+    await operate({ op: 'reveal', cells: box(3, 3) });
+    for (const member of table.members()) expect(member.storyOf(GHOST)).toEqual(['appeared 3,3']);
+    expectNothingOf(table.members(), GOBLIN);
+  });
+});
+
+describe('covering squares', () => {
+  it('takes away the tokens on them, after the fog', async () => {
+    await table.set({ tokens: tokens(), revealed: box(3, 3, 10, 1) });
+    await operate({ op: 'hide', cells: box(3, 3, 2, 1) });
+    for (const member of table.members()) {
+      expect(names(member)).toEqual(['fog:cells', 'token:disappeared']);
+      expect(member.events('token:disappeared')[0].data).toEqual({ tokenId: GOBLIN, mapId: table.mapId });
+    }
+    expectNothingOf(table.members(), OGRE, SCOUT, AMBUSHER, GHOST);
+  });
+
+  it('takes every token away with the whole map but a player’s own, and says nothing of what they never had', async () => {
+    await table.set({ tokens: tokens(), revealed: [...box(3, 3), ...box(12, 3)] });
+    await operate({ op: 'hide_all' });
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['gone']);
+    expect(table.player.storyOf(SCOUT)).toEqual([]);
+    expect(table.other.storyOf(SCOUT)).toEqual(['gone']);
+    expect(table.spectator.storyOf(SCOUT)).toEqual(['gone']);
+    expectNothingOf(table.members(), OGRE, AMBUSHER, GHOST);
+  });
+
+  it('has the last word when a reveal comes right before it', async () => {
+    await table.set({ tokens: tokens() });
+    for (let round = 0; round < 4; round++) {
+      table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op: 'reveal_all' } });
+      table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op: 'hide_all' } });
+    }
+    await table.settled();
+    for (const member of table.members()) {
+      expect(member.holds(GOBLIN)).toBe(false);
+      expect(member.holds(OGRE)).toBe(false);
+    }
+    expect(table.player.holds(SCOUT, true)).toBe(true);
+  });
+});
+
+describe('a page that has just joined', () => {
+  it('is given the fog it asks for and the tokens it may see', async () => {
+    await table.set({ tokens: tokens(), revealed: box(3, 3) });
+    table.player.client.emit('fog:request_state', { mapId: table.mapId });
+    table.spectator.client.emit('fog:request_state', { mapId: table.mapId });
+    table.gm.client.emit('fog:request_state', { mapId: table.mapId });
+    await table.settled();
+    expect(names(table.player)).toEqual(['fog:cells', 'token:appeared', 'token:appeared']);
+    expect(table.player.storyOf(GOBLIN)).toEqual(['appeared 3,3']);
+    expect(table.player.storyOf(SCOUT)).toEqual(['appeared 12,3']);
+    expect(names(table.spectator)).toEqual(['fog:cells', 'token:appeared']);
+    expect(table.spectator.storyOf(GOBLIN)).toEqual(['appeared 3,3']);
+    expect(names(table.gm)).toEqual(['fog:updated']);
+    expectNothingOf(table.members(), OGRE, AMBUSHER, GHOST);
+  });
+
+  it('is given the fog alone on a lit map, where sight decides', async () => {
+    await table.set({ tokens: tokens(), revealed: box(3, 3), lightingEnabled: true });
+    table.player.client.emit('fog:request_state', { mapId: table.mapId });
+    await table.settled();
+    expect(names(table.player)).toEqual(['fog:cells']);
+  });
+});
+
+describe('the map’s own settings', () => {
+  it('fog switched on covers the map before the tokens are taken away', async () => {
+    await table.set({ tokens: tokens(), revealed: box(3, 3), fogEnabled: false });
+    expect((await table.rest.gm.put(mapPath()).send({ fogEnabled: true })).status).toBe(200);
+    await table.settled();
+    for (const member of table.members()) {
+      expect(names(member)).toEqual(['map:settings:updated', 'fog:cells', 'map.changed']);
+      expect(member.storyOf(GOBLIN)).toEqual(['map']);
+      expect(member.storyOf(OGRE)).toEqual(['map without']);
+      expect(member.heardOf(OGRE)).toBe(false);
+    }
+    expect(table.player.storyOf(SCOUT)).toEqual(['map']);
+    expect(table.other.storyOf(SCOUT)).toEqual(['map without']);
+  });
+
+  it('fog switched off sends the tokens it covered', async () => {
+    await table.set({ tokens: tokens() });
+    expect((await table.rest.gm.put(mapPath()).send({ fogEnabled: false })).status).toBe(200);
+    await table.settled();
+    for (const member of table.members()) {
+      expect(names(member)).toEqual(['map:settings:updated', 'map.changed']);
+      expect([GOBLIN, OGRE, SCOUT].map((id) => member.storyOf(id))).toEqual([['map'], ['map'], ['map']]);
+    }
+    expectNothingOf(table.members(), AMBUSHER, GHOST);
+  });
+
+  it.each([
+    ['PUT /maps/:id', () => table.rest.gm.put(mapPath()).send({ lightingEnabled: true })],
+    ['PUT /maps/:id/lighting', () => table.rest.gm.put(`${mapPath()}/lighting`).send({ enabled: true })],
+  ])('dynamic lighting switched on by %s hands over to sight in one send', async (_route, light) => {
+    await table.set({ tokens: tokens() });
+    expect((await light()).status).toBe(200);
+    await table.settled();
+    for (const member of table.members()) expect(names(member)).toEqual(['map:settings:updated', 'map.changed']);
+    expect(table.player.storyOf(SCOUT)).toEqual(['map']);
+    expectNothingOf(table.members(), GOBLIN, OGRE, AMBUSHER, GHOST);
+  });
+
+  it('dynamic lighting switched off hands back to the fog in one send', async () => {
+    await table.set({ tokens: tokens(), revealed: box(3, 3), lightingEnabled: true, globalIllumination: true });
+    expect((await table.rest.gm.put(mapPath()).send({ lightingEnabled: false })).status).toBe(200);
+    await table.settled();
+    for (const member of table.members()) {
+      expect(names(member)).toEqual(['map:settings:updated', 'map.changed']);
+      expect(member.storyOf(GOBLIN)).toEqual(['map']);
+    }
+    expectNothingOf(table.members(), OGRE, AMBUSHER, GHOST);
+  });
+
+  it('a new size covers the map again and takes the tokens away', async () => {
+    await table.set({ tokens: tokens(), revealed: box(3, 3) });
+    expect((await table.rest.gm.put(mapPath()).send({ width: COLS + 1 })).status).toBe(200);
+    await table.settled();
+    for (const member of table.members()) {
+      expect(names(member).slice(0, 2)).toEqual(['fog:cells', 'map.changed']);
+      expect(member.events('fog:cells')[0].data).toMatchObject({ revealedCells: [] });
+    }
+    expect(table.player.storyOf(SCOUT)).toEqual(['map']);
+    expectNothingOf(table.members(), GOBLIN, OGRE, AMBUSHER, GHOST);
+  });
+});
+
+// The order lists a combatant a player's map does not hold, as on a lit map,
+// without the character behind it.
+it('the order names a combatant’s character once the fog is off it, and not after', async () => {
+  const { id: characterId } = await prisma.character.create({ data: { name: 'Orla', userId: table.ids.other, campaignId: table.campaignId, data: {} } });
+  await table.set({ tokens: [token('orla', 3, 3, { characterId, controlledBy: table.ids.other })] });
+  type Order = { combatants: { characterId: string | null }[] };
+  const lastOrder = (listener: Listener) => listener.events('initiative.state').map(({ data }) => (data as Order).combatants[0]?.characterId).at(-1);
+  try {
+    table.gm.client.emit('initiative.add', { tokenId: 'orla', mapId: table.mapId });
+    await table.settled();
+    expect([lastOrder(table.player), lastOrder(table.other)]).toEqual([null, characterId]);
+    await operate({ op: 'reveal', cells: box(3, 3) });
+    expect(lastOrder(table.player)).toBe(characterId);
+    await operate({ op: 'hide', cells: box(3, 3) });
+    expect([lastOrder(table.player), lastOrder(table.other)]).toEqual([null, characterId]);
+  } finally {
+    table.gm.client.emit('initiative.end');
+    await table.settled();
+    await prisma.character.delete({ where: { id: characterId } });
+  }
+});
+
+it('fog changed on a map the GM is preparing reaches the GM alone', async () => {
+  await table.set({ tokens: tokens() });
+  const prepared = await table.anotherMap({ tokens: toJson([token('sentry', 3, 3)]) });
+  table.gm.client.emit('fog:operation', { mapId: prepared.id, operation: { op: 'reveal_all' } });
+  await table.settled();
+  expect(names(table.gm)).toEqual(['fog:updated']);
+  for (const member of table.members()) expect(names(member)).toEqual([]);
+});

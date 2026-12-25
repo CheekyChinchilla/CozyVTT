@@ -12,7 +12,7 @@ import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
 import type { Map as MapRow } from '@prisma/client';
 import { getSpiritVisibilityBatch, filterMapData } from '../utils/spirit-layer';
-import { readFog } from '../utils/prisma-json';
+import { isGridOf, readFog } from '../utils/prisma-json';
 import { campaignSockets, stillInCampaign } from './utils';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
@@ -453,12 +453,7 @@ export function buildWsFogState(map: { width: number; height: number; gridSize: 
 export function loadFogState(map: { width: number; height: number; gridSize: number }, held: unknown): FogState {
   const stored = readFog(held);
   const expected = buildWsFogState(map);
-  if (
-    !stored
-    || stored.fogCols !== expected.fogCols
-    || stored.fogRows !== expected.fogRows
-    || stored.revealed.length !== expected.revealed.length
-  ) {
+  if (!stored || !isGridOf(stored, stored.revealed.length, map)) {
     return expected; // Reset: stale/misaligned fog data
   }
   return stored.cellPx === expected.cellPx ? stored : { ...stored, cellPx: expected.cellPx };
@@ -486,6 +481,17 @@ export function applyWsFogOperation(fog: FogState, operation: FogOperation): voi
   }
 }
 
+/** A map's fog as `fog:cells` gives it to anyone but the GM: the revealed cells, never the full grid. */
+function fogForPlayers(mapId: string, fog: FogState) {
+  return { mapId, revealedCells: revealedCellIndices(fog), fogCols: fog.fogCols, fogRows: fog.fogRows, cellPx: fog.cellPx };
+}
+
+/** Send one socket a map's fog, by role. Whoever asks has checked that it may read the map. */
+export function sendFogTo(socket: Pick<AuthenticatedSocket, 'id' | 'role' | 'emit'>, mapId: string, fog: FogState): void {
+  if (socket.role === 'GM') emitNewestState(socket, 'fog:updated', { mapId, fogState: fog }, mapId);
+  else emitNewestState(socket, 'fog:cells', fogForPlayers(mapId, fog), mapId);
+}
+
 /**
  * Send a map's fog to every socket in the campaign, by role: the GM gets the
  * full grid, everyone else their revealed cells. The socket handler and the
@@ -497,19 +503,8 @@ export async function broadcastFogState(io: Server, campaignId: string, mapId: s
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
   const sockets = await campaignSockets(io, campaignId);
   for (const s of sockets) {
-    const role = (s as unknown as AuthenticatedSocket).role;
-    if (!canReadMap(role, mapId, campaign?.currentMapId)) continue;
-    if (role === 'GM') {
-      emitNewestState(s, 'fog:updated', { mapId, fogState: fog }, mapId);
-    } else {
-      emitNewestState(s, 'fog:cells', {
-        mapId,
-        revealedCells: revealedCellIndices(fog),
-        fogCols: fog.fogCols,
-        fogRows: fog.fogRows,
-        cellPx: fog.cellPx,
-      }, mapId);
-    }
+    const member = s as unknown as AuthenticatedSocket;
+    if (canReadMap(member.role, mapId, campaign?.currentMapId)) sendFogTo(member, mapId, fog);
   }
 }
 

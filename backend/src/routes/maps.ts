@@ -61,6 +61,7 @@ import {
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import { Prisma, type Map as MapRow } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
+import { fogCrossings, noteSightChange, tellFogChange, type FogCrossings } from '../websocket/fogTokens';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
@@ -1091,15 +1092,15 @@ router.get('/:id', campaignMember, async (req: AuthenticatedRequest, res: Respon
  * The columns whose change by PUT /maps/:id sends every member the map on
  * screen again: what the canvas draws from the row itself (the picture and how
  * it lies under the grid, the size, the grid and its scale, the name and the
- * spirit layer), and Lighting
- * and Global Illumination, which decide which tokens each player is sent. The
- * flags alone would leave a player holding a token the server would no longer
- * send, or missing one it now would.
+ * spirit layer), and Lighting,
+ * Global Illumination and Fog of War, which decide which tokens each player
+ * is sent. The flags alone would leave a player holding a token the server
+ * would no longer send, or missing one it now would.
  */
 export const MAP_FIELDS_THAT_RESEND_THE_MAP = [
   'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize', 'imageCellSize', 'imageOffsetX', 'imageOffsetY',
   'gridType', 'distanceUnit', 'distancePerCell', 'feetPerSquare', 'diagonalRule', 'spiritLayerUrl',
-  'lightingEnabled', 'globalIllumination',
+  'lightingEnabled', 'globalIllumination', 'fogEnabled',
 ] as const satisfies readonly (keyof MapRow)[];
 
 /** The columns everyone is sent whose change does not send the map again, each with the reason. */
@@ -1109,7 +1110,6 @@ export const MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP = {
   createdAt: 'never changes',
   drawnBackground: 'set when a drawn map is made, and never changed',
   updatedAt: 'changes with every edit, and tells a member nothing the edit does not',
-  fogEnabled: 'reaches every reader in map:settings:updated, and decides no token',
   explorationEnabled: 'reaches every reader in map:settings:updated, and decides no token',
 } as const satisfies Partial<Record<keyof MapRow, string>>;
 
@@ -1480,6 +1480,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     while (edit.measure !== undefined) edit = await save(await measure(edit.measure));
     if (edit.refused !== undefined) return res.status(400).json({ error: 'Validation Error', message: edit.refused });
     const { updatedMap, before, moved, tokensMoved, startsAgain } = edit;
+    if (startsAgain || updatedMap.fogEnabled !== before.fogEnabled || updatedMap.lightingEnabled !== before.lightingEnabled) noteSightChange(id);
 
     const tellFog = async () => {
       try {
@@ -3005,8 +3006,8 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
     }
 
     const op = parsed.data;
-    const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<FogState>> => {
-      const fresh = await tx.map.findUnique({ where: { id }, select: { ...GEOMETRY, fogEnabled: true, fogData: true } });
+    const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<{ fog: FogState; crossings: FogCrossings }>> => {
+      const fresh = await tx.map.findUnique({ where: { id }, select: { ...GEOMETRY, fogEnabled: true, fogData: true, tokens: true, lightingEnabled: true } });
       if (!fresh) return MAP_GONE;
       // The map's flag is the single source of truth, here as on the socket.
       if (!fresh.fogEnabled) {
@@ -3015,15 +3016,16 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
       const fog: FogState = loadFogState(fresh, fresh.fogData);
       applyWsFogOperation(fog, op);
       await tx.map.update({ where: { id }, data: { fogData: toJson(fog) } });
-      return { done: fog };
+      return { done: { fog, crossings: fogCrossings(fresh, fog) } };
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
-    const fog = outcome.done;
+    const { fog, crossings } = outcome.done;
+    noteSightChange(id);
 
     // Same broadcast as the socket path, so a reveal made here reaches the
     // table at once. No socket server (some tests) means nobody to tell.
     try {
-      await broadcastFogState(getSocketInstance(), campaignId, id, fog);
+      await tellFogChange(getSocketInstance(), campaignId, id, fog, crossings);
     } catch { /* non-fatal */ }
 
     return res.status(200).json({ fogState: fog });
@@ -3055,6 +3057,7 @@ router.put('/:id/lighting', campaignGM, async (req: AuthenticatedRequest, res: R
       where: { id },
       data: { lightingEnabled: req.body.enabled },
     });
+    if (updated.lightingEnabled !== map.lightingEnabled) noteSightChange(id);
 
     // Told to all who may read the map, so they don't need to reload
     await tellMapSettings(campaignId, id, true);

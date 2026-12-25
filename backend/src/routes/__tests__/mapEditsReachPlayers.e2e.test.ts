@@ -90,9 +90,9 @@ describe('an edit to the map on screen', () => {
 
   it('sends nothing for a flag the settings event already carries', async () => {
     const quiet = expectNoEvent(player, 'map.changed', 600);
-    expect((await put(shownId, { fogEnabled: false })).status).toBe(200);
+    expect((await put(shownId, { explorationEnabled: false })).status).toBe(200);
     await quiet;
-    await put(shownId, { fogEnabled: true });
+    await put(shownId, { explorationEnabled: true });
   });
 });
 

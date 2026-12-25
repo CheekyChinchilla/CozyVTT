@@ -8953,9 +8953,9 @@ paths:
         campaign is showing and to the GM's connections for any other. For any
         other map the event also carries what the map is drawn from, listed
         next, as it now is, and is sent after a change to any of that too. When
-        `lightingEnabled` or `globalIllumination` actually changes, since
-        those two decide which tokens a player is sent, or anything the map is
-        drawn from (`name`, `imageUrl`, `baseLayerUrl`, `width`, `height`,
+        `lightingEnabled`, `globalIllumination` or `fogEnabled` actually
+        changes, since those three decide which tokens a player is sent, or
+        anything the map is drawn from (`name`, `imageUrl`, `baseLayerUrl`, `width`, `height`,
         `gridSize`, `imageCellSize`, `imageOffsetX`, `imageOffsetY`,
         `gridType`, `distanceUnit`, `distancePerCell`, `feetPerSquare`,
         `diagonalRule`, `spiritLayerUrl`), and the map is the one the campaign is showing, every member is also sent
@@ -10481,7 +10481,11 @@ paths:
         `fog:operation` event does: `fog:updated` with the whole grid to the
         GM, and `fog:cells` with the revealed cells to every other member,
         for the map the campaign is showing; for any other map, only the GM's
-        connections are told. The body is checked first, so one that is not
+        connections are told. On the map the campaign is showing, with
+        `lightingEnabled` off, every other member is then sent
+        `token:appeared` for each token the operation uncovered and
+        `token:disappeared` for each it covered, of those they may have and
+        do not control. The body is checked first, so one that is not
         a valid operation answers 400 even while fog is off. A `reveal` or
         `hide` naming more than 250,000 cells, the most grid squares any map
         has, is not valid: it answers 400 (`A fog operation can name at most

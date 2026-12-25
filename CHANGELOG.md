@@ -173,6 +173,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 ### Security
 
+- **A creature under fog of war is sent to your players only once you reveal it.** On a map without dynamic lighting, players' browsers were sent it before and left it undrawn. It now arrives when you reveal the square its centre is in, and goes when you cover it. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
+
 - **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.
 
 - **An email address written to look like one domain while being delivered to another is no longer sent to.** The mail library read some malformed addresses differently from other mail software. Such an address now gets no email.
