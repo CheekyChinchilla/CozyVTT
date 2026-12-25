@@ -125,7 +125,7 @@ import { useGameStore } from '@/stores/gameStore';
 function mapWith(extra: Partial<CampaignMap> = {}): CampaignMap {
   return {
     id: 'map-a', campaignId: 'campaign-1', name: 'Mill', imageUrl: '/api/assets/maps/x', baseLayerUrl: '', spiritLayerUrl: null,
-    width: 20, height: 20, gridSize: 50, gridType: 'none', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5, diagonalRule: 'flat',
+    width: 20, height: 20, gridSize: 50, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0, gridType: 'none', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5, diagonalRule: 'flat',
     drawnBackground: null, tokens: [], annotations: [], wallSegments: [], lights: [],
     fogEnabled: false, lightingEnabled: false, globalIllumination: true, explorationEnabled: false, createdAt: '', updatedAt: '', ...extra,
   };

@@ -761,6 +761,7 @@ export function lightRemovalSentTo(
  */
 export const MAP_FIELDS_SENT_TO_EVERYONE = [
   'id', 'campaignId', 'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize',
+  'imageCellSize', 'imageOffsetX', 'imageOffsetY',
   'gridType', 'distanceUnit', 'distancePerCell', 'feetPerSquare', 'diagonalRule', 'drawnBackground',
   'lightingEnabled', 'fogEnabled', 'globalIllumination', 'explorationEnabled', 'createdAt', 'updatedAt',
 ] as const satisfies readonly (keyof MapRow)[];

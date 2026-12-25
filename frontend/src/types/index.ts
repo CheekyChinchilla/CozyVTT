@@ -1013,6 +1013,11 @@ export interface CampaignMap {
   width: number;
   height: number;
   gridSize: number;
+  /** The size of one cell in the picture's own pixels; null for a picture stretched across the whole map. */
+  imageCellSize: number | null;
+  /** Where the first whole cell starts in the picture, from its left and its top, in its own pixels. */
+  imageOffsetX: number;
+  imageOffsetY: number;
   /** How the map is laid out: a grid of squares, or no grid. */
   gridType: GridType;
   /** The unit its distances are shown in. mapScale (utils/rules/mapGrid.ts) reads it with the two scales below. */
@@ -1404,6 +1409,10 @@ export interface CreateMapRequest {
   width: number;
   height: number;
   gridSize?: number;
+  /** How the picture lies under the grid. An offset is less than the cell size, and 0 without one. */
+  imageCellSize?: number | null;
+  imageOffsetX?: number;
+  imageOffsetY?: number;
   gridType?: GridType;
   distanceUnit?: DistanceUnit;
   /** The map's scale. Sent, it is the scale, and the server writes feetPerSquare from it. */
@@ -1421,6 +1430,10 @@ export interface UpdateMapRequest {
   width?: number;
   height?: number;
   gridSize?: number;
+  /** How the picture lies under the grid. An offset is less than the cell size the map then has; null stretches the picture and clears both. */
+  imageCellSize?: number | null;
+  imageOffsetX?: number;
+  imageOffsetY?: number;
   gridType?: GridType;
   distanceUnit?: DistanceUnit;
   /** The map's scale. Sent, it is the scale, and the server writes feetPerSquare from it. */

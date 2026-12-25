@@ -1092,6 +1092,27 @@ Three more fields say how the map is laid out and measured. Each may be left out
 
 A server before 1.10.0 changes `feetPerSquare` and leaves `distancePerCell` as it was. Where the two are stored so, `feetPerSquare` not the whole number that goes with `distancePerCell`, the whole number is the scale: every answer and event carries the map with `distancePerCell` `null`, and the next update of the map stores it so.
 
+Three more fields place the map's picture under its grid. Each may be left out, and a value outside its limits answers `400` on both routes.
+
+| Field | Values | Left out on create | A refused value's `message` |
+|---|---|---|---|
+| `imageCellSize` | The size of one cell in the picture's own pixels: a number from 4 to 2,000, rounded to two decimal places, or `null` for a picture stretched across the whole map | `null` | `Image cell size must be a number from 4 to 2000 pixels` |
+| `imageOffsetX` | Where the first whole cell starts in the picture, from its left, in its own pixels: from 0 to less than `imageCellSize` | `0` | `Image offset (x) must be a number from 0 to less than the image cell size` |
+| `imageOffsetY` | The same, from the picture's top | `0` | `Image offset (y) must be a number from 0 to less than the image cell size` |
+
+An offset above 0 on a map with no `imageCellSize` answers `400` with `An image offset needs an image cell size`. `imageCellSize: null` on an update sets both offsets to 0. `gridSize` stays the size a cell is drawn at, so a picture whose cells are 70.4 pixels on a map with a `gridSize` of 70 is drawn at 70 / 70.4 of its size.
+
+`width` and `height` are stored as sent. To hold a whole picture, a map needs its width divided by `imageCellSize`, plus `1 - imageOffsetX / imageCellSize` when `imageOffsetX` is above 0, rounded up; and the same down. A map smaller than that shows the part of the picture that fits.
+
+An update that lines up a stretched map reads the size of its picture from the stored file. Where it cannot, it answers `400` with `The map's picture could not be read, so its grid cannot be lined up with it.` One that changes `imageUrl` as well reads no picture, and is not refused for it.
+
+When an update moves the picture under the grid, walls, lights and drawings move with it, and each token goes to where it stood on the picture: the nearest whole square on a `square` map, that exact place on any other. Fog and explored areas stay on their cells while `width` and `height` stay, and start again when either changes.
+
+An update that changes `imageUrl` on a map lined up before or after it leaves walls, lights, drawings and tokens on their cells. To swap a picture for a copy of it at another size and keep them on the same spot:
+
+- On a map that is lined up, send the new `imageUrl` with its `imageCellSize` and offsets in one update. In two updates, the second moves them off that spot.
+- On a map whose picture is stretched, send the new `imageUrl` alone, then line the map up in a second update. In one update, they keep their cells and the picture moves away under them.
+
 A token's `position` is in cells from the map's bottom-left corner. On a `square` map the server accepts and stores only whole numbers for `x` and `y`. On a map of any other type they may hold a fraction, kept to a thousandth of a cell (3.12345 is stored as 3.123). On every map the whole footprint is kept inside the map: an update that sends a `size` and no `position` moves the token back from the far edge until it fits, and on a `square` map puts one that stood on a fraction on the nearest whole square. This holds for a token added, updated or moved to another map, and for a drop at the live table (`token.move.end`). `Invalid token position (x): must be a whole number of squares` answers a fraction on a `square` map, and `Invalid token position (x): must be a number` anything that is not a finite number, on any map; both are `400`, naming the side.
 
 An entry of the stored token list that is no token (null, text, a number, a list, or an object with no `id` or no `position`) is left out of every answer, and stays stored as it is through every change of the map and its tokens. A side of a stored token's `size` that is not a number above 0 counts as one cell wherever the token is seen from, seen or placed; the answers carry it as it is stored. A stored `sightRadius` is read as a number by the rule for a wall's ends below; one that gives none, or is below 0, is 0, no darkvision. The answers carry it as it is stored too.
@@ -1108,7 +1129,7 @@ Changing `gridType` from `none` to `square` moves every token on the map to the 
 
 The answer's `map` carries the new positions. Who else is told depends on the map. If it is the one the table is on, every member is sent the map again, once (`map.changed`), and no `token.moved`. If it is any other, players are told nothing, and each of the GM's open pages is sent one `token.moved` for each token that moved, with its new `x` and `y` and `movedBy` null.
 
-A map the table is not on is the GM's alone, and so is what is said of it. When it is made, here or by a Universal VTT import, and after an edit of its name, picture, size, type or scale, each of the GM's connections is sent `map:settings:updated`, with the map's four flags and everything it is drawn from as it now is. After a token is added, changed, deleted, or sent there from another map or away from it, each is sent `token:appeared` with the whole token as it is stored, or `token:disappeared` with its `tokenId`, up to 100 ms later. Each says how the map or the token stands when it is sent, so older news never follows a later change. Players are sent none of these, a token's own controller included.
+A map the table is not on is the GM's alone, and so is what is said of it. When it is made, here or by a Universal VTT import, and after an edit of its name, picture, where that lies under the grid, size, type or scale, each of the GM's connections is sent `map:settings:updated`, with the map's four flags and everything it is drawn from as it now is. After a token is added, changed, deleted, or sent there from another map or away from it, each is sent `token:appeared` with the whole token as it is stored, or `token:disappeared` with its `tokenId`, up to 100 ms later. Each says how the map or the token stands when it is sent, so older news never follows a later change. Players are sent none of these, a token's own controller included.
 
 `imageUrl` and the optional `spiritLayerUrl` may not name an asset of another kind: one that is not a map picture (type `MAP`), whatever folder an address gives, answers `400` with `The map image must be a map picture from the asset library.` or `The spirit layer image must be a map picture from the asset library.` An address naming no existing asset is stored as sent. An asset the caller may not read answers `403` first. `PUT /api/campaigns/:id/maps/:mapId` checks a new picture or spirit layer the same way, and accepts the address already stored, sent back unchanged. A map picture's address may carry a version, `/api/assets/maps/:id?v=<digits>` (up to 16 digits), as a drawn map's picture does after **Save** in Mapmaker; it is stored as sent and names the same asset. Any other query answers `403`.
 

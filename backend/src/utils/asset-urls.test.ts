@@ -2,7 +2,7 @@
  * Asset URL Utilities — Unit Tests
  */
 
-import { normalizeAssetUrl, extractAssetId, isExactAssetAddress, mapPictureAddress } from './asset-urls';
+import { normalizeAssetUrl, extractAssetId, isExactAssetAddress, isSamePicture, mapPictureAddress } from './asset-urls';
 
 const VALID_UUID = 'bc5f19c0-158b-4330-a5cc-6133666a4fec';
 
@@ -76,6 +76,18 @@ describe('a map picture address with a version', () => {
 
   it('is made from an id and a version', () => {
     expect(mapPictureAddress(VALID_UUID, 1730000000000)).toBe(`${address}?v=1730000000000`);
+  });
+
+  it('names the picture a map holds in any form, but for a version the map does not hold', () => {
+    const other = `/api/assets/maps/${VALID_UUID.replace('b', 'a')}`;
+    for (const [sent, held, same] of [
+      [address, address, true], [address, VALID_UUID, true], [VALID_UUID, address, true],
+      [address, `${address}?v=5`, true], [VALID_UUID, `${address}?v=5`, true], [`${address}?v=5`, `${address}?v=5`, true],
+      [`${address}?v=6`, `${address}?v=5`, false], [`${address}?v=5`, address, false], [`${address}?v=5`, VALID_UUID, false],
+      [other, address, false], [other, VALID_UUID, false], [address, '', false], ['', '', true], ['one.png', 'two.png', false],
+    ] as [string, string, boolean][]) {
+      expect([sent, held, isSamePicture(sent, held)]).toEqual([sent, held, same]);
+    }
   });
 
   it('carries nothing but v and digits, and only under maps', () => {

@@ -69,6 +69,12 @@ async function gifScreen(input: Buffer | string): Promise<{ width: number; heigh
   return { width: head.readUInt16LE(6), height: head.readUInt16LE(8) };
 }
 
+/** What the image library says a GIF measures, or its logical screen (gifScreen) where that is larger. */
+async function gifSize(input: Buffer | string, stated: { width: number; height: number }): Promise<{ width: number; height: number }> {
+  const screen = await gifScreen(input);
+  return { width: Math.max(stated.width, screen.width), height: Math.max(stated.height, screen.height) };
+}
+
 /**
  * Reads `length` bytes at `offset` of a picture, fewer at its end. It
  * answers at once when the bytes are at hand, so a walk over many small
@@ -206,9 +212,7 @@ export async function pictureLimitProblem(input: Buffer | string, type: PictureA
     height = metadata.height ?? 0;
     frames = metadata.pages ?? 1;
     if (metadata.format === 'gif') {
-      const screen = await gifScreen(input);
-      width = Math.max(width, screen.width);
-      height = Math.max(height, screen.height);
+      ({ width, height } = await gifSize(input, { width, height }));
     }
   } catch {
     return UNREADABLE_PICTURE_MESSAGE;
@@ -228,4 +232,25 @@ export async function pictureLimitProblem(input: Buffer | string, type: PictureA
     return `This animation is ${millions(pixels)} pixels across its frames. ${ANIMATION_WORDS[type]} can be at most ${millions(limit)}.`;
   }
   return null;
+}
+
+/**
+ * The size of a picture as it is shown, in its own pixels: one frame's, a
+ * GIF's whole screen, and a photo stored on its side turned as its
+ * orientation says. `input` is as pictureLimitProblem takes it.
+ *
+ * Read from the header, whatever stored file it is asked of. A file that is
+ * no PNG, JPEG, WebP or GIF throws NotAPictureError, and one whose size
+ * cannot be read throws too. A WebP with more frames than a picture may have
+ * gives the canvas its own header states, since the image library takes time
+ * that grows with the square of them (readHeader).
+ */
+export async function pictureSize(input: Buffer | string): Promise<{ width: number; height: number }> {
+  const header = await readHeader(input);
+  if (header?.format === 'webp' && header.canvas && header.frames > PICTURE_LIMITS.maxFrames) return header.canvas;
+  // As in pictureLimitProblem, the library's own pixel limit is lifted for the header.
+  const { format, autoOrient } = await (await openPicture(input, { limitInputPixels: false })).metadata();
+  const { width, height } = format === 'gif' ? await gifSize(input, autoOrient) : autoOrient;
+  if (!(width > 0 && height > 0)) throw new Error('The picture states no size');
+  return { width, height };
 }

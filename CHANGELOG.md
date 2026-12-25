@@ -23,7 +23,7 @@ docker compose up -d --build
 
 Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
 
-On the first start one database migration runs before CozyVTT answers anyone. It gives every map three new fields: the kind of grid it has, the unit its distances are in, and a scale that can be a decimal number. Every map you have stays a map of squares measured in feet, at the scale it has now, with its tokens where they stand. If any part of the migration fails, all of it is undone. To see how it went:
+On the first start two database migrations run before CozyVTT answers anyone. They give every map six new fields: the kind of grid it has, the unit its distances are in, a scale that can be a decimal number, and three that say how its picture lies under its grid. Every map you have stays a map of squares measured in feet, at the scale it has now, with its picture and its tokens where they are. If any part of a migration fails, all of that migration is undone. To see how it went:
 
 ```bash
 docker compose logs backend | grep -i migrat
@@ -31,13 +31,15 @@ docker compose logs backend | grep -i migrat
 
 You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
 
-There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs the migration.
+There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs both.
 
 Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
 To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring: 1.9.0 does not read the new fields, and going back changes nothing that is stored. To upgrade again later, run `git checkout main` before `git pull origin main`.
 
 **If you gave a map no grid, another unit or a decimal scale and then go back,** 1.9.0 shows it as a map of squares, in feet, with its scale as the nearest whole number from 1 to 100. A token standing between squares stays there until someone drags it, which puts it on a whole square; the arrow keys may not move it before that. Upgrading again brings back the map's grid and unit. Its scale comes back too, decimals included, unless you changed **Grid Scale** on 1.9.0. The one you chose there is then kept, in the map's own unit: 10 ft chosen for a map in metres becomes 10 m.
+
+**If you lined a map's grid up with its picture and then go back,** 1.9.0 stretches the picture across the map again, so the walls, lights and tokens no longer sit on it. Leave that map's **Width**, **Height** and picture alone there, and upgrading again puts everything back. If you do change one of them, change it back on 1.9.0 before you upgrade again. If you upgrade without that, the walls and lights stay off the picture, and you have to place them again by hand.
 
 ### Added
 
@@ -109,6 +111,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A map with a damaged entry among its tokens, walls or lights opens, and all three can be used.** Players could not open such a map, and nobody could change the list the entry was in. CozyVTT now passes over it, and it stays stored until an edit replaces all the map's walls or lights at once.
 
+- **A Universal VTT file gives the right square size for a photo taken with the camera on its side.** It was worked out from the photo before it was turned upright, so another program's grid did not fit the picture. See [Exporting a Universal VTT file](docs/GM_GUIDE.md#exporting-a-universal-vtt-file).
+
 - **A token whose stored position is damaged no longer sees from the wrong spot.** On a lit map its player could be shown what can be seen from a corner. Until the GM puts it down, only the GM is sent it, its details say **No place on the map**, and it cannot be duplicated.
 
 - **A damaged wall no longer shows players what stands behind the others.** With lighting on, one stored without readable ends could open a gap in every other wall for a player's token. CozyVTT now passes over it when it works out sight.
@@ -116,6 +120,10 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **A door or light stored in a damaged form works where it is drawn.** Players could not open such a door on a map with lighting or fog, and a light could show nothing on the map while players saw by it. Exporting and importing the campaign now keeps such doors, walls and lights.
 
 - **A map with a damaged drawing on it can be resized again.** **Edit Map** could not save a new size, and near the drawing limit nobody could draw. What can be read of the drawing is now shown and moves with the map.
+
+- **Making a map much larger keeps its walls and lights within reach.** One reaching far past the map's edge could be moved millions of pixels away, and importing an archive of the campaign then left it out. A wall now ends 500 squares from the map, along the same line, and a light stops there.
+
+- **Changing the size of a very large older map keeps its drawings in place.** On the largest maps made before version 1.5.1, drawings near the far edge were pushed together on one line.
 
 - **Importing a campaign keeps the fog of a map whose Grid Size was changed.** Such a map came in with every square hidden.
 

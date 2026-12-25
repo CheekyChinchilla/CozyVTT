@@ -2882,6 +2882,9 @@ paths:
                                 width: { type: integer }
                                 height: { type: integer }
                                 gridSize: { type: integer }
+                                imageCellSize: { type: number, nullable: true }
+                                imageOffsetX: { type: number }
+                                imageOffsetY: { type: number }
                                 gridType: { type: string, enum: [square, none] }
                                 distanceUnit: { type: string, enum: [ft, m, mi, km] }
                                 distancePerCell: { type: number, nullable: true }
@@ -8601,8 +8604,8 @@ paths:
       responses:
         '200':
           description: >-
-            List of maps. Each item is a summary of 20 fields, and for the GM
-            a 21st, `spiritLayerUrl`; not the full Map object: no tokens,
+            List of maps. Each item is a summary of 23 fields, and for the GM
+            a 24th, `spiritLayerUrl`; not the full Map object: no tokens,
             annotations, walls, lights or fog.
           content:
             application/json:
@@ -8622,6 +8625,9 @@ paths:
                         width: { type: integer }
                         height: { type: integer }
                         gridSize: { type: integer }
+                        imageCellSize: { type: number, nullable: true }
+                        imageOffsetX: { type: number }
+                        imageOffsetY: { type: number }
                         gridType: { type: string, enum: [square, none] }
                         distanceUnit: { type: string, enum: [ft, m, mi, km] }
                         distancePerCell: { type: number, nullable: true }
@@ -8692,6 +8698,18 @@ paths:
         then written from it and the one sent is ignored.
 
 
+        `imageCellSize`, `imageOffsetX` and `imageOffsetY` place the picture
+        under the grid, and may be left out: the picture is then stretched
+        across the map. A value outside their limits is refused (`Image cell
+        size must be a number from 4 to 2000 pixels`, `Image offset (x) must
+        be a number from 0 to less than the image cell size`, the same with
+        `(y)`), and so is an offset above 0 with no cell size (`An image
+        offset needs an image cell size`). `width` and `height` are stored as
+        sent and are not compared with the picture's size: a map smaller than
+        its picture shows the part of it that fits, and a larger one is bare
+        past the picture's edge.
+
+
         Once the map is stored, each of the GM's connections is sent
         `map:settings:updated` with the new map's `mapId`, its four flags and
         what it is drawn from, as after an edit of a map the campaign is not
@@ -8737,6 +8755,20 @@ paths:
                   type: integer
                   default: 50
                   description: Pixels per grid square. Falls back to 50 when omitted or not a whole number from 10 to 500.
+                imageCellSize:
+                  type: number
+                  nullable: true
+                  minimum: 4
+                  maximum: 2000
+                  description: The size of one cell in the picture's own pixels, kept to two decimal places (more are rounded). Null stretches the picture across the map.
+                imageOffsetX:
+                  type: number
+                  minimum: 0
+                  description: Where the first whole cell starts in the picture, from its left, in its own pixels. Less than `imageCellSize`, and 0 where that is null.
+                imageOffsetY:
+                  type: number
+                  minimum: 0
+                  description: The same, from the picture's top.
                 gridType:
                   type: string
                   enum: [square, none]
@@ -8870,8 +8902,9 @@ paths:
         map to the nearest whole square inside the map, in the same write.
         Changing it from `square` to `none` moves nothing.
 
-        Tokens moved by an edit, by that change or by a smaller `width` or
-        `height` (below), are in the reply's `map`. For the map the campaign
+        Tokens moved by an edit, by that change, by a smaller `width` or
+        `height` or by a picture that moves under the grid (below), are in
+        the reply's `map`. For the map the campaign
         is showing, every member is told by the one `map.changed` below, and
         no `token.moved` is sent. For any other map, each of the GM's
         connections is sent a `token.moved` for every token that moved, with
@@ -8898,6 +8931,16 @@ paths:
         map is sent and exported with it and a null `distancePerCell`, and
         the next request to this route that sends neither stores it so.
 
+        `imageCellSize`, `imageOffsetX` and `imageOffsetY` place the picture
+        under the grid, with the limits and refusals of create. An offset is
+        compared with the cell size the map has once the request is applied,
+        so one can be sent alone on a map that is lined up. `imageCellSize:
+        null` stretches the picture across the map again and sets both
+        offsets to 0. Lining up a map whose picture's size cannot be read
+        answers 400 (`The map's picture could not be read, so its grid cannot
+        be lined up with it.`), unless the request changes `imageUrl` as
+        well: no picture is read then.
+
         Turning `fogEnabled` or `explorationEnabled` on from off answers 400,
         and changes nothing, when the map would have more than 250,000 grid
         squares (500 by 500): fog and explored areas are stored one cell per
@@ -8912,8 +8955,9 @@ paths:
         `lightingEnabled` or `globalIllumination` actually changes, since
         those two decide which tokens a player is sent, or anything the map is
         drawn from (`name`, `imageUrl`, `baseLayerUrl`, `width`, `height`,
-        `gridSize`, `gridType`, `distanceUnit`, `distancePerCell`,
-        `feetPerSquare`, `diagonalRule`, `spiritLayerUrl`), and the map is the one the campaign is showing, every member is also sent
+        `gridSize`, `imageCellSize`, `imageOffsetX`, `imageOffsetY`,
+        `gridType`, `distanceUnit`, `distancePerCell`, `feetPerSquare`,
+        `diagonalRule`, `spiritLayerUrl`), and the map is the one the campaign is showing, every member is also sent
         the map as they can now see it (`map.changed`); editing another map in
         the library sends no `map.changed`.
 
@@ -8925,24 +8969,59 @@ paths:
         fresh, fully hidden grid, and the next fog operation overwrites it.
         Changing only `gridSize` keeps the stored fog and explored areas: the
         squares are the same, drawn larger or smaller.
+        Lining a map up, or moving its picture, while `width` and `height`
+        stay keeps them too: the revealed squares stay where they are in the
+        grid, and the picture moves under them.
 
-        Walls, doors and lights are stored in map pixels and the picture is
-        drawn across `width` × `gridSize` by `height` × `gridSize`, so a change
-        to either side of that moves every wall end and light by the same
-        factor on that axis, rounded to whole pixels, under the map's lock.
-        Light radii are in squares and do not change, nor do token positions,
-        except on a map made smaller: a token whose footprint would be past
-        the new edge is moved inside it in the same write.
+        Walls, doors and lights are stored in map pixels, and stay on the
+        picture when an edit moves it, in the same write under the map's
+        lock. While `imageCellSize` is null the picture is drawn across
+        `width` × `gridSize` by `height` × `gridSize`, so a change to either
+        side of that moves every wall end and light by the same factor on
+        that axis. When the map is lined up before or after the edit, each is
+        moved to where the same point of the picture now is, and a change of
+        `width` or `height` alone moves none of them. An x or a y that moves
+        is rounded to a whole pixel; where nothing moves across, or nothing
+        down, that side stays as it is stored. A wall that would then reach
+        more than 500 squares past the edited map's edges is shortened along
+        its own line to end there, so it crosses the map where the picture
+        has it, and a light further out is brought to that distance. A wall no
+        part of which is within the 500 squares goes where the picture takes
+        it. Light radii are in squares and do not change. A request that
+        changes `imageUrl` on a map lined up before or after it leaves walls,
+        lights, drawings and tokens on their cells, counted from the map's
+        top left corner, and so does one that stretches a picture whose size
+        cannot be read. Another asset is a change, and so is a `?v=` the map
+        does not hold; the map's own asset in another form of its address, or
+        without its `?v=`, is not. To swap a picture for a copy of it at
+        another size and keep everything on the same spot of it, send the new
+        `imageUrl` with its `imageCellSize` and offsets in one request on a
+        map that is lined up. On one whose picture is stretched, send
+        `imageUrl` alone, and line the map up in a second request.
+
+        While the picture is stretched before and after, a token keeps its
+        position, except on a map made smaller: a token whose footprint would
+        be past the new edge is moved inside it in the same write. When the
+        map is lined up before or after, each token's centre is moved to the
+        same point of the picture, and the token goes to the nearest whole
+        square on a `square` map and to a thousandth of a cell on any other,
+        its whole footprint inside the map. Positions count from the bottom
+        and the picture hangs from the top, so a changed `height` changes
+        every token's `y` on such a map. Tokens moved so are in the reply's
+        `map`, and are told as above.
+
         Every member who may read the map is then sent `walls:replaced` and
         `lights:replaced`, as for a bulk replace and with no `opId`, so open
         pages draw them where they now are.
 
-        Drawings are stored in map pixels too, and are scaled under the same
-        lock, every drawing on the map in one statement: each point by the
-        same factor on each axis, rounded to whole pixels and kept within 500
-        squares of the resized map's edges, and each width by the mean of
-        the two factors, kept to 1 to 64. Every member who may read the map
-        is then sent `drawings:state` with the drawings they may have, read
+        Drawings are stored in map pixels too, and are moved under the same
+        lock, every drawing on the map in one statement: each x and y that
+        moves goes to where the picture takes it, rounded to a whole pixel,
+        and each width by the mean of the two factors, kept to 1 to 64. An x
+        or a y further than 500 squares past the edited map's edges, or than
+        250,000 pixels from its corner, is brought back to there; on a map
+        larger than 250,000 pixels, to its edge. Every member who may read the
+        map is then sent `drawings:state` with the drawings they may have, read
         under the map's lock.
 
         `imageUrl` and `spiritLayerUrl` take an asset id or an asset's exact
@@ -9000,6 +9079,20 @@ paths:
                   type: integer
                   minimum: 10
                   maximum: 500
+                imageCellSize:
+                  type: number
+                  nullable: true
+                  minimum: 4
+                  maximum: 2000
+                  description: The size of one cell in the picture's own pixels, kept to two decimal places (more are rounded). Null stretches the picture across the map.
+                imageOffsetX:
+                  type: number
+                  minimum: 0
+                  description: Where the first whole cell starts in the picture, from its left, in its own pixels. Less than `imageCellSize`, and 0 where that is null.
+                imageOffsetY:
+                  type: number
+                  minimum: 0
+                  description: The same, from the picture's top.
                 gridType:
                   type: string
                   enum: [square, none]
@@ -12192,7 +12285,10 @@ paths:
         the whole number that goes with its `distancePerCell` comes in with
         the whole number as its scale (`Map "<name>": came in at the whole
         number of its scale, 10, as its decimal scale, 1.5, does not match
-        it.`).
+        it.`). One whose `imageCellSize`, `imageOffsetX` or `imageOffsetY` the
+        map routes would refuse comes in with none of the three (`Map
+        "<name>": came in with its picture stretched across it, as the way its
+        picture was lined up is not one CozyVTT can store.`).
         Creatures, templates and assets that cannot be imported are listed
         in `skipped` too. Each list holds at most 200 entries; a final
         warning counts the rest.
@@ -15767,6 +15863,17 @@ paths:
         spirit layer are not included.
 
 
+        A map whose picture is lined up with its grid (`imageCellSize` a
+        number) is written with that cell size as `pixels_per_grid`, the
+        picture's own size in cells as `map_size`, which may hold a
+        fraction, and in `map_origin` where the picture's corner stands in
+        the map's grid, a fraction of a cell across and down. The walls,
+        doors and lights stay in the map's own squares. Any other map is
+        written with `map_origin` at 0, 0 and its size in whole squares.
+        CozyVTT's own import makes a map of `map_size`, rounded, so it refuses
+        the file of a picture that is more than 500 of its cells on a side.
+
+
         Answers 422 when the picture cannot be put in the file: the map has
         no picture at all (`Map has no image`), as happens when a campaign
         import leaves its picture off; its image address names no asset, an
@@ -15806,13 +15913,13 @@ paths:
                     properties:
                       map_origin:
                         type: object
-                        description: 'Always `{ x: 0, y: 0 }`.'
+                        description: "Where the picture's corner stands in the map's grid, in squares: `{ x: 0, y: 0 }`, or a part of a square across or down where the picture is lined up with the grid."
                       map_size:
                         type: object
-                        description: The map's width and height in squares.
+                        description: The map's width and height in squares, or the picture's where it is lined up with the grid. The picture is measured as it is shown, so a photo stored on its side is measured after it is turned.
                       pixels_per_grid:
-                        type: integer
-                        description: The picture's width in pixels divided by the map's width in squares, rounded; the map's `gridSize` when the width cannot be read.
+                        type: number
+                        description: The map's `imageCellSize`, or where that is null the width of the picture in pixels, as it is shown, divided by the map's width in squares and rounded.
                   line_of_sight:
                     type: array
                     description: Walls in grid units, joined into polylines where their ends meet.
@@ -16882,6 +16989,22 @@ components:
           type: integer
           default: 50
           description: "Pixels per grid square, 10 to 500. A map stored before that limit may be outside it. On a map with no grid it is the size of one cell of the map's scale in pixels: sight, light and fog are still counted in cells of this size."
+        imageCellSize:
+          type: number
+          nullable: true
+          minimum: 4
+          maximum: 2000
+          description: "The size of one cell in the picture's own pixels, from 4 to 2,000 and kept to two decimal places. The picture is then drawn at its own shape, each cell of the map over that many of its pixels. Null: the picture is stretched across the whole map."
+        imageOffsetX:
+          type: number
+          default: 0
+          minimum: 0
+          description: "Where the first whole cell starts in the picture, from its left edge, in the picture's own pixels: from 0 to less than `imageCellSize`, kept to two decimal places. Above 0, the part of a cell before it takes the map's first column. 0 where `imageCellSize` is null."
+        imageOffsetY:
+          type: number
+          default: 0
+          minimum: 0
+          description: The same as `imageOffsetX`, from the picture's top edge, taking the map's first row.
         gridType:
           type: string
           enum: [square, none]

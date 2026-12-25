@@ -149,12 +149,18 @@ export function tokenOnMap(token: Token, map: PositionedMap): Token {
 
 /**
  * A map's stored token list, to be written back, with every token where `map`
- * takes it (tokenOnMap), and those of them that moved.
+ * takes it (tokenOnMap), and those of them that moved. `carried` says where
+ * an edit takes a token first (tokenWithPicture in utils/picturePlacement.ts);
+ * the map is asked once, of that place, so nothing is rounded twice.
  */
-export function tokensOnMap(stored: unknown, map: PositionedMap): { tokens: unknown[]; moved: Token[] } {
+export function tokensOnMap(
+  stored: unknown,
+  map: PositionedMap,
+  carried: (token: Token) => Token = (token) => token,
+): { tokens: unknown[]; moved: Token[] } {
   const moved: Token[] = [];
   const tokens = changeTokens(stored, (token) => {
-    const placed = tokenOnMap(token, map);
+    const placed = tokenOnMap(carried(token), map);
     if (placed === token || (placed.position.x === token.position.x && placed.position.y === token.position.y)) return token;
     moved.push(placed);
     return placed;

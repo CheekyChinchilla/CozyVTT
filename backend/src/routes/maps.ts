@@ -15,7 +15,7 @@ import {
   wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo,
 } from '../utils/spirit-layer';
 import { emitToMapReaders, emitToMapReadersAs, getSocketInstance, sendToMapReaders, type MapReaderEvent, type SendForReader } from '../websocket/utils';
-import { normalizeAssetUrl, extractAssetId } from '../utils/asset-urls';
+import { normalizeAssetUrl, extractAssetId, isSamePicture } from '../utils/asset-urls';
 import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
@@ -24,8 +24,8 @@ import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NO
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
 import { withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import { placeOf } from '../utils/tokenCentre';
-import { coordinateAsRead } from '../utils/storedGeometry';
-import { feetBesideDistance, scaleInStep } from '../utils/rules/mapGrid';
+import { cellsKept, lightMoved, moves, needsPictureSize, pictureMove, tokenWithPicture, wallMoved, type PictureMove, type PictureSize } from '../utils/picturePlacement';
+import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
 import { buildUVTT } from '../services/uvttExporter';
@@ -43,8 +43,8 @@ import { oneAtATime } from '../utils/oneAtATime';
 import { QueueCallerLeft, QueueTimeLimitReached, QueueWaitExpired } from '../utils/serialQueue';
 import { uvttImportQueue, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/uvttImportQueue';
 import { uploadLimiter } from './assets';
-import { openPicture, NotAPictureError } from '../utils/sharpInput';
-import { pictureLimitProblem } from '../utils/pictureLimits';
+import { NotAPictureError } from '../utils/sharpInput';
+import { pictureLimitProblem, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
@@ -53,14 +53,14 @@ import { currentMapChanged } from '../websocket/handlers/drawings';
 import {
   isLight, isWall, readFog, readJsonArray, readLights, readTokens, readWalls, replaceStored, replaceToken, toJson, withoutStored, withoutTokens,
 } from '../utils/prisma-json';
-import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
+import { drawingsFor, moveDrawings, resendDrawings } from '../services/mapDrawings';
 import {
   campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, drawnOnRefused, refuseDrawnEarlier, refusePlacedEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
-import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
+import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
  * The largest UVTT file accepted. The picture travels as base64 text, about
@@ -256,29 +256,32 @@ function withReadLists(map: MapRow): Omit<MapRow, 'tokens' | 'wallSegments' | 'l
 }
 
 /**
- * One stored coordinate moved, to a whole pixel, read as sight reads it
- * (storedNumber); one that gives no number stays as it is stored.
+ * Where the file of a map's stored picture is, or null where its address
+ * names no asset, or one the caller may not read. The address is read the
+ * way the reference check reads it: a map from before addresses were checked
+ * can name another user's private file, and what is made from it would say
+ * something of it.
  */
-const scaledTo = (stored: number, k: number): number => {
-  const at = coordinateAsRead(stored);
-  return Number.isFinite(at) ? Math.round(at * k) : at;
-};
-
-/**
- * A map's stored walls, to be written back, with every end moved by `kx`
- * across and `ky` down. An entry that is no wall stays as it is stored.
- */
-function scaledWalls(stored: unknown, kx: number, ky: number): unknown[] {
-  return readJsonArray(stored).map((w) => (isWall(w) ? {
-    ...w,
-    x1: scaledTo(w.x1, kx), y1: scaledTo(w.y1, ky),
-    x2: scaledTo(w.x2, kx), y2: scaledTo(w.y2, ky),
-  } : w));
+async function mapPicturePath(req: AuthenticatedRequest, imageUrl: string): Promise<string | null> {
+  const assetId = extractAssetId(imageUrl);
+  const asset = assetId ? await prisma.asset.findUnique({ where: { id: assetId }, select: { filePath: true } }) : null;
+  if (!asset || !assetId || !(await canReadAssetById(assetId, req.session.userId!, req.session.platformRole === 'ADMIN'))) return null;
+  return storedFilePath(asset.filePath);
 }
 
-/** A map's lights moved the same way; their radii are in squares and stay. */
-function scaledLights(stored: unknown, kx: number, ky: number): unknown[] {
-  return readJsonArray(stored).map((l) => (isLight(l) ? { ...l, x: scaledTo(l.x, kx), y: scaledTo(l.y, ky) } : l));
+/**
+ * The size of a map's stored picture as it is shown, read from its file's
+ * header, or null where it cannot be: why is logged, and is not the caller's
+ * to know.
+ */
+async function mapPictureSize(req: AuthenticatedRequest, imageUrl: string): Promise<PictureSize | null> {
+  try {
+    const file = await mapPicturePath(req, imageUrl);
+    return file === null ? null : await pictureSize(file);
+  } catch (err) {
+    logger.warn("The size of a map's picture could not be read", { err, mapId: req.params.id });
+    return null;
+  }
 }
 
 /**
@@ -416,7 +419,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
   try {
     const { campaignId } = req.params;
     const { name, imageUrl, width, height, gridSize, spiritLayerUrl, feetPerSquare, diagonalRule, drawnBackground } = req.body;
-    const { gridType, distanceUnit, distancePerCell } = req.body;
+    const { gridType, distanceUnit, distancePerCell, imageCellSize, imageOffsetX, imageOffsetY } = req.body;
 
     // Validation
     if (!name || typeof name !== 'string' || name.trim().length === 0) {
@@ -443,14 +446,19 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
       return res.status(400).json({ error: 'Validation Error', message: sizeProblem });
     }
 
-    // The grid type, the unit and the decimal scale are each optional, and a
-    // value outside its list or limits is refused, as on an update.
+    // The grid type, the unit, the decimal scale and how the picture lies
+    // under the grid are each optional, and a value outside its list or
+    // limits is refused, as on an update.
     const mapGridType = GridTypeSchema.optional().safeParse(gridType);
     const mapDistanceUnit = DistanceUnitSchema.optional().safeParse(distanceUnit);
     const mapDistancePerCell = DistancePerCellSchema.nullish().safeParse(distancePerCell);
-    for (const sent of [mapGridType, mapDistanceUnit, mapDistancePerCell]) {
+    const mapPlacement = PicturePlacementSentSchema.safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
+    for (const sent of [mapGridType, mapDistanceUnit, mapDistancePerCell, mapPlacement]) {
       if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: sent.error.issues[0].message });
     }
+    const placement = picturePlacementAfter(STRETCHED_PICTURE, mapPlacement.data ?? {});
+    const placementProblem = picturePlacementProblem(placement, gridTypeOf(mapGridType.data));
+    if (placementProblem) return res.status(400).json({ error: 'Validation Error', message: placementProblem });
 
     // gridSize is optional; anything unusable gets the default of 50
     const mapGridSize = usable(GridSizeSchema, gridSize) ?? 50;
@@ -514,6 +522,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         width,
         height,
         gridSize: mapGridSize,
+        ...placement,
         // Left out, the first two get their column's default: square, and ft
         gridType: mapGridType.data,
         distanceUnit: mapDistanceUnit.data,
@@ -930,6 +939,9 @@ router.get(
             width: true,
             height: true,
             gridSize: true,
+            imageCellSize: true,
+            imageOffsetX: true,
+            imageOffsetY: true,
             wallSegments: true,
             lights: true,
           },
@@ -941,19 +953,12 @@ router.get(
           return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map has no image' });
         }
 
-        // Resolve asset file path. The file goes into the download, so the
-        // caller must be able to read it, and the address is read the way the
-        // reference check reads it: a map could otherwise name another user's
-        // private file and hand it over here.
-        const assetId = extractAssetId(map.imageUrl);
-        const asset = assetId
-          ? await prisma.asset.findUnique({ where: { id: assetId }, select: { filePath: true } })
-          : null;
-        if (!asset || !assetId || !(await canReadAssetById(assetId, req.session.userId!, req.session.platformRole === 'ADMIN'))) {
+        // The file goes into the download, so the caller must be able to read it.
+        const imagePath = await mapPicturePath(req, map.imageUrl);
+        if (!imagePath) {
           return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map image asset not found' });
         }
 
-        const imagePath = storedFilePath(asset.filePath);
         let imageBuffer: Buffer;
         try {
           imageBuffer = await fs.readFile(imagePath);
@@ -961,14 +966,12 @@ router.get(
           return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map image file not found on disk' });
         }
 
-        // Get image dimensions for pixels_per_grid calculation. A map stored
-        // before its picture had to be a map picture can name any file, so the
-        // bytes are identified first, and only a picture is read. Only the
-        // header is read, so the image library's pixel limit (16,383 squared)
-        // is off: a map picture may be 16,384 pixels on each side.
-        let imageWidthPx: number | undefined;
+        // The picture's size as it is shown, for the file's resolution. A map
+        // stored before its picture had to be a map picture can name any file,
+        // so the bytes are identified first, and only a picture is read.
+        let picture: PictureSize;
         try {
-          imageWidthPx = (await (await openPicture(imageBuffer, { limitInputPixels: false })).metadata()).width;
+          picture = await pictureSize(imageBuffer);
         } catch (error) {
           if (!(error instanceof NotAPictureError)) throw error;
           return res.status(422).json({ error: 'Unprocessable Entity', message: UVTT_EXPORT_NOT_A_PICTURE_MESSAGE });
@@ -981,7 +984,8 @@ router.get(
           wallSegments: readWalls(map.wallSegments),
           lights: readLights(map.lights),
           imageBuffer,
-          imageWidthPx,
+          picture,
+          placement: map,
         });
 
         // Sanitize filename for Content-Disposition
@@ -1084,14 +1088,15 @@ router.get('/:id', campaignMember, async (req: AuthenticatedRequest, res: Respon
 
 /**
  * The columns whose change by PUT /maps/:id sends every member the map on
- * screen again: what the canvas draws from the row itself (the picture, the
- * size, the grid and its scale, the name and the spirit layer), and Lighting
+ * screen again: what the canvas draws from the row itself (the picture and how
+ * it lies under the grid, the size, the grid and its scale, the name and the
+ * spirit layer), and Lighting
  * and Global Illumination, which decide which tokens each player is sent. The
  * flags alone would leave a player holding a token the server would no longer
  * send, or missing one it now would.
  */
 export const MAP_FIELDS_THAT_RESEND_THE_MAP = [
-  'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize',
+  'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize', 'imageCellSize', 'imageOffsetX', 'imageOffsetY',
   'gridType', 'distanceUnit', 'distancePerCell', 'feetPerSquare', 'diagonalRule', 'spiritLayerUrl',
   'lightingEnabled', 'globalIllumination',
 ] as const satisfies readonly (keyof MapRow)[];
@@ -1141,9 +1146,12 @@ async function tellMapSettings(campaignId: string, mapId: string, flagsSent: boo
   );
 }
 
+/** What PUT /maps/:id answers for a map to line up whose picture's size cannot be read (mapPictureSize). */
+export const PICTURE_UNREADABLE_MESSAGE = "The map's picture could not be read, so its grid cannot be lined up with it.";
+
 /**
- * What PUT /maps/:id reads of the map under its lock: the size walls and
- * lights scale from, those two lists, whether fog was on, and each column
+ * What PUT /maps/:id reads of the map under its lock: the size and placement
+ * walls and lights move from, those two lists, whether fog was on, and each column
  * whose change sends the map again. Only these, so a rename does not hold
  * the lock while it reads the fog grid and every token.
  */
@@ -1161,7 +1169,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
   try {
     const { campaignId, id } = req.params;
     const { name, width, height, gridSize, imageUrl, spiritLayerUrl, feetPerSquare, diagonalRule, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = req.body;
-    const { gridType, distanceUnit, distancePerCell } = req.body;
+    const { gridType, distanceUnit, distancePerCell, imageCellSize, imageOffsetX, imageOffsetY } = req.body;
 
     // Fetch the map to verify it exists and belongs to campaign
     const existingMap = await prisma.map.findUnique({
@@ -1229,6 +1237,13 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     } else if (scaleSent.data === null || feetPerSquare !== undefined) {
       updateData.distancePerCell = null;
     }
+
+    // How the picture lies under the grid: each field's own limits here, and
+    // whether an offset fits the cell size under the lock, where the cell
+    // size is the one this write leaves.
+    const placementSent = PicturePlacementSentSchema.safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
+    if (!placementSent.success) return res.status(400).json({ error: 'Validation Error', message: placementSent.error.issues[0].message });
+    const sendsPlacement = Object.values(placementSent.data).some((value) => value !== undefined);
 
     // Width, height, grid size and feet per square within the map limits
     // (validators/maps.ts). A value equal to the stored one is taken as it
@@ -1350,60 +1365,99 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       });
     }
 
-    // Walls, doors, lights and drawings are stored in map pixels, and the
-    // picture is drawn across width × gridSize by height × gridSize, so when
-    // either side of that changes they scale with it, each axis by its own
-    // change, and stay on the art. The scale is taken from the map as it is under the
-    // lock, the walls and lights with it. Two edits at once used to scale
-    // from the size each read before the lock, so both doubled the walls,
-    // and a form sending back the old grid size left them doubled. `before`
-    // is that row, for what this edit changed; existingMap stays the check
-    // of what was sent.
-    const { updatedMap, before, moved, tokensMoved } = await withMapsLocked([id], async (tx) => {
+    // Walls, doors, lights and drawings are stored in map pixels, and stay on
+    // the picture when an edit draws it elsewhere: at another size, or lined
+    // up with the grid in another way (pictureMove). What moves them is taken
+    // from the map as it is under the lock, the walls and lights with it. Two
+    // edits at once used to scale from the size each read before the lock, so
+    // both doubled the walls, and a form sending back the old grid size left
+    // them doubled. `before` is that row, for what this edit changed;
+    // existingMap stays the check of what was sent.
+    //
+    // Between stretched and lined up it takes the picture's own size, which
+    // is read from its file while no lock is held. `measured` is what was
+    // read, of the picture at that address; where the map under the lock has
+    // another, or nothing is read yet, this answers which to measure and
+    // writes nothing.
+    const save = (measured: { imageUrl: string; size: PictureSize | null } | null) => withMapsLocked([id], async (tx) => {
       const current = scaleInStep(await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ }));
       const size = (field: 'width' | 'height' | 'gridSize') =>
         typeof updateData[field] === 'number' ? (updateData[field] as number) : current[field];
+      const next = {
+        ...picturePlacementAfter(current, placementSent.data),
+        gridType: typeof updateData.gridType === 'string' ? updateData.gridType : current.gridType,
+        width: size('width'),
+        height: size('height'),
+        gridSize: size('gridSize'),
+      };
+      const problem = sendsPlacement ? picturePlacementProblem(next, gridTypeOf(next.gridType)) : null;
+      if (problem) return { refused: problem };
+
+      // What stands on a picture that is itself changed was put there over
+      // another one, so no point of it is the same and all of it keeps its
+      // cells. A stretched map is as it was: its size alone moves things.
+      const linedUp = current.imageCellSize !== null || next.imageCellSize !== null;
+      const newPicture = linedUp && typeof updateData.imageUrl === 'string' && !isSamePicture(updateData.imageUrl, current.imageUrl);
+      let picture: PictureSize | null = null;
+      if (!newPicture && needsPictureSize(current, next)) {
+        if (measured?.imageUrl !== current.imageUrl) return { measure: current.imageUrl };
+        picture = measured.size;
+        if (!picture && next.imageCellSize !== null) return { refused: PICTURE_UNREADABLE_MESSAGE };
+      }
+      const moveIn = (gridSizes: { before: number; after: number }): PictureMove => {
+        const [from, to] = [{ ...current, gridSize: gridSizes.before }, { ...next, gridSize: gridSizes.after }];
+        return newPicture ? cellsKept(from, to) : pictureMove(from, to, picture);
+      };
+
       // A map with no grid that becomes one of squares takes whole squares
       // from here on, and a map made smaller takes nothing past its new edge,
       // so in either case the tokens go where the map now takes them, in this
       // write, and the re-send below tells the table once. The type and the
       // size are those under the lock, so two edits at once agree on what
-      // changed. Only such an edit reads the tokens.
-      const next = {
-        gridType: typeof updateData.gridType === 'string' ? updateData.gridType : current.gridType,
-        width: size('width'),
-        height: size('height'),
-      };
+      // changed. A token on a stretched picture keeps its square otherwise.
+      // One on a picture drawn at its own shape goes with it, a new height
+      // included: the picture hangs from the top and a token counts from the
+      // bottom. Only an edit that may move one reads the tokens.
       const becomesSquare = next.gridType === 'square' && current.gridType !== 'square';
       const smaller = next.width < current.width || next.height < current.height;
+      const inCells = moveIn({ before: 1, after: 1 });
+      const withPicture = linedUp && (moves(inCells) || next.height !== current.height);
       // An edit that sends no scale writes the decimal one as it is read, which
       // puts back in step a pair an older version left apart.
-      const data: Prisma.MapUpdateInput = { distancePerCell: current.distancePerCell, ...updateData };
+      const { imageCellSize, imageOffsetX, imageOffsetY } = next;
+      const data: Prisma.MapUpdateInput = {
+        distancePerCell: current.distancePerCell, ...updateData, ...(sendsPlacement ? { imageCellSize, imageOffsetX, imageOffsetY } : {}),
+      };
       let tokensMoved: Token[] = [];
-      if (becomesSquare || smaller) {
+      if (becomesSquare || smaller || withPicture) {
         const stored = await tx.map.findUniqueOrThrow({ where: { id }, select: { tokens: true } });
-        const placed = tokensOnMap(stored.tokens, next);
+        const placed = tokensOnMap(stored.tokens, next, withPicture ? (token) => tokenWithPicture(token, inCells, current, next) : undefined);
         data.tokens = toJson(placed.tokens);
         tokensMoved = placed.moved;
       }
-      const kx = (size('width') * size('gridSize')) / (current.width * current.gridSize);
-      const ky = (size('height') * size('gridSize')) / (current.height * current.gridSize);
-      if (kx === 1 && ky === 1) {
+      const inPixels = moveIn({ before: current.gridSize, after: next.gridSize });
+      if (!moves(inPixels)) {
         return { updatedMap: await tx.map.update({ where: { id }, data }), before: current, moved: null, tokensMoved };
       }
-      const walls = scaledWalls(current.wallSegments, kx, ky);
-      const lights = scaledLights(current.lights, kx, ky);
+      // To be written back, so an entry that is no wall or light stays as it
+      // is stored.
+      const around = aroundMap(next);
+      const walls = readJsonArray(current.wallSegments).map((w) => (isWall(w) ? wallMoved(w, inPixels, around) : w));
+      const lights = readJsonArray(current.lights).map((l) => (isLight(l) ? lightMoved(l, inPixels, around) : l));
       const updated = await tx.map.update({ where: { id }, data: { ...data, wallSegments: toJson(walls), lights: toJson(lights) } });
-      // The drawings in one statement, kept to the region the map's new
-      // size lets them reach (validators/maps.ts).
-      const drawingsScaled = await scaleDrawings(tx, id, kx, ky, geometryRegion(updated));
+      // The drawings in one statement.
+      const drawingsMoved = await moveDrawings(tx, id, inPixels, drawingRegion(next));
       return {
         updatedMap: updated,
         before: current,
-        moved: { wallsBefore: current.wallSegments, walls, lightsBefore: current.lights, lights, drawingsScaled },
+        moved: { wallsBefore: current.wallSegments, walls, lightsBefore: current.lights, lights, drawingsMoved },
         tokensMoved,
       };
     });
+    let edit = await save(null);
+    while (edit.measure !== undefined) edit = await save({ imageUrl: edit.measure, size: await mapPictureSize(req, edit.measure) });
+    if (edit.refused !== undefined) return res.status(400).json({ error: 'Validation Error', message: edit.refused });
+    const { updatedMap, before, moved, tokensMoved } = edit;
 
     // Open pages hold the walls and lights they loaded, and would go on
     // drawing them where they were, and send them back with their next bulk
@@ -1412,7 +1466,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     if (moved) {
       await tellMapReadersAs(campaignId, id, 'walls:replaced', (role) => wallsReplacedSentTo(role, id, moved.wallsBefore, moved.walls));
       await tellMapReadersAs(campaignId, id, 'lights:replaced', (role) => lightsReplacedSentTo(role, id, moved.lightsBefore, moved.lights));
-      if (moved.drawingsScaled > 0) await resendDrawings(campaignId, id);
+      if (moved.drawingsMoved > 0) await resendDrawings(campaignId, id);
     }
 
     const flagsSent = updateData.lightingEnabled !== undefined || updateData.fogEnabled !== undefined || updateData.globalIllumination !== undefined || updateData.explorationEnabled !== undefined;

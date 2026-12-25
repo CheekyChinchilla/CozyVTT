@@ -1,0 +1,191 @@
+/**
+ * What a Universal VTT export says of the map's picture.
+ *
+ * A file gives how many of the picture's pixels one square is, and other
+ * programs lay their grid over the picture by it. A photo taken with the
+ * camera on its side is stored lying down with a note to turn it, and every
+ * program shows it turned, so its pixels are counted as it is shown.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+const UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-uvtt-export-picture-'));
+process.env.UPLOAD_DIR = UPLOAD_DIR;
+
+import { randomUUID } from 'crypto';
+import request from 'supertest';
+import sharp from 'sharp';
+import { createTestApp } from '../../__tests__/helpers/test-app';
+import type { PicturePlacement } from '../../validators/maps';
+import { readLights, readWalls } from '../../utils/prisma-json';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+
+const app = createTestApp();
+let gmId: string;
+let campaignId: string;
+let gm: ReturnType<typeof request.agent>;
+
+beforeAll(async () => {
+  const user = await createTestUser({ displayName: 'Export GM' });
+  gmId = user.id;
+  campaignId = (await createTestCampaign(gmId, { name: 'Exported pictures' })).id;
+  await prisma.campaignMembership.create({ data: { userId: gmId, campaignId, role: 'GM', characterIds: [] } });
+  gm = request.agent(app);
+  expect((await gm.post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD })).status).toBe(200);
+});
+
+afterAll(async () => {
+  await prisma.map.deleteMany({ where: { campaignId } });
+  await prisma.asset.deleteMany({ where: { uploadedById: gmId } });
+  await cleanupCampaigns([campaignId]);
+  await cleanupUsers([gmId]);
+  await prisma.$disconnect();
+  fs.rmSync(UPLOAD_DIR, { recursive: true, force: true });
+});
+
+const plain = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#336699' } });
+
+type Wall = { id: string; type: string; x1: number; y1: number; x2: number; y2: number };
+type Light = { id: string; x: number; y: number; brightRadius: number; dimRadius: number; color: string; enabled: boolean };
+
+/** A map whose picture is these bytes. */
+async function mapOf(picture: Buffer, ext: string, map: Partial<PicturePlacement> & { width: number; height: number; gridSize?: number; wallSegments?: Wall[]; lights?: Light[] }) {
+  const filename = `${randomUUID()}.${ext}`;
+  const filePath = path.join(UPLOAD_DIR, filename);
+  fs.writeFileSync(filePath, picture);
+  const asset = await prisma.asset.create({
+    data: { type: 'MAP', scope: 'USER', uploadedById: gmId, filename, originalName: filename, mimeType: `image/${ext}`, fileSize: picture.length, filePath, name: filename },
+  });
+  const imageUrl = `/api/assets/maps/${asset.id}`;
+  return prisma.map.create({ data: { campaignId, name: 'Quay', imageUrl, baseLayerUrl: imageUrl, gridSize: 50, annotations: [], tokens: [], ...map } });
+}
+
+interface Point { x: number; y: number }
+interface Resolution { map_origin: Point; map_size: Point; pixels_per_grid: number }
+interface Exported { resolution: Resolution; line_of_sight: Point[][]; portals: { bounds: Point[] }[]; lights: { position: Point }[] }
+
+/** The file, as it is downloaded. */
+async function fileOf(mapId: string): Promise<Buffer> {
+  const res = await gm.get(`/api/campaigns/${campaignId}/maps/${mapId}/export-uvtt`).buffer(true).parse((r, done) => {
+    const chunks: Buffer[] = [];
+    r.on('data', (c: Buffer) => chunks.push(c));
+    r.on('end', () => done(null, Buffer.concat(chunks)));
+  });
+  expect(res.status).toBe(200);
+  return res.body as Buffer;
+}
+
+const exportOf = async (mapId: string) => JSON.parse((await fileOf(mapId)).toString('utf8')) as Exported;
+const resolutionOf = async (mapId: string) => (await exportOf(mapId)).resolution;
+
+describe('a picture stretched across its map', () => {
+  it('is written with its own pixels to a square', async () => {
+    const map = await mapOf(await plain(600, 300).jpeg().toBuffer(), 'jpeg', { width: 10, height: 5 });
+    expect(await resolutionOf(map.id)).toEqual({ map_origin: { x: 0, y: 0 }, map_size: { x: 10, y: 5 }, pixels_per_grid: 60 });
+  });
+
+  it.each([5, 6, 7, 8])('and stored lying on its side (orientation %i) with those of the picture as it is shown', async (orientation) => {
+    // Stored 600 by 300, shown 300 by 600: 5 squares of 60 across.
+    const map = await mapOf(await plain(600, 300).jpeg().withMetadata({ orientation }).toBuffer(), 'jpeg', { width: 5, height: 10 });
+    expect((await resolutionOf(map.id)).pixels_per_grid).toBe(60);
+  });
+
+  it('and stored upside down with the same', async () => {
+    const map = await mapOf(await plain(600, 300).jpeg().withMetadata({ orientation: 3 }).toBuffer(), 'jpeg', { width: 10, height: 5 });
+    expect((await resolutionOf(map.id)).pixels_per_grid).toBe(60);
+  });
+});
+
+describe('a picture lined up with the grid', () => {
+  // 1,464 by 845 pixels with cells of 70.4, the first whole one 26 in.
+  const LINED_UP = { width: 22, height: 12, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 };
+  const picture = () => plain(1464, 845).png().toBuffer();
+  const wall = (id: string, type: string, x1: number, y1: number, x2: number, y2: number): Wall => ({ id, type, x1, y1, x2, y2 });
+  const lamp = (x: number, y: number): Light => ({ id: 'lamp', x, y, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true });
+
+  it('is written with the size of its cells, its own size in cells and where its corner stands', async () => {
+    const { map_origin, map_size, pixels_per_grid } = await resolutionOf((await mapOf(await picture(), 'png', LINED_UP)).id);
+    expect(pixels_per_grid).toBe(70.4);
+    expect(map_size.x).toBeCloseTo(1464 / 70.4, 9);
+    expect(map_size.y).toBeCloseTo(845 / 70.4, 9);
+    expect(map_origin.x).toBeCloseTo((70.4 - 26) / 70.4, 9);
+    expect(map_origin.y).toBe(0);
+  });
+
+  it('with the part of a cell above its first whole row as well', async () => {
+    const map = await mapOf(await picture(), 'png', { ...LINED_UP, height: 13, imageOffsetX: 0, imageOffsetY: 17.6 });
+    expect((await resolutionOf(map.id)).map_origin).toEqual({ x: 0, y: expect.closeTo(0.75, 9) });
+  });
+
+  it('from the corner where its first cell is whole, whatever size the map is drawn at', async () => {
+    const map = await mapOf(await plain(600, 300).png().toBuffer(), 'png', { width: 14, height: 9, gridSize: 120, imageCellSize: 50, imageOffsetX: 0, imageOffsetY: 0 });
+    expect(await resolutionOf(map.id)).toEqual({ map_origin: { x: 0, y: 0 }, map_size: { x: 12, y: 6 }, pixels_per_grid: 50 });
+  });
+
+  it('and stored lying on its side with the size it is shown at', async () => {
+    const photo = await plain(600, 300).jpeg().withMetadata({ orientation: 6 }).toBuffer();
+    const map = await mapOf(photo, 'jpeg', { width: 5, height: 10, imageCellSize: 60, imageOffsetX: 0, imageOffsetY: 0 });
+    expect((await resolutionOf(map.id)).map_size).toEqual({ x: 5, y: 10 });
+  });
+
+  it('with its walls, doors and lights in the squares of the map', async () => {
+    const map = await mapOf(await picture(), 'png', {
+      ...LINED_UP,
+      wallSegments: [wall('w', 'wall', 50, 100, 550, 100), wall('d', 'door-closed', 550, 100, 550, 175)],
+      lights: [lamp(225, 325)],
+    });
+    const { line_of_sight, portals, lights } = await exportOf(map.id);
+    expect(line_of_sight).toEqual([[{ x: 1, y: 2 }, { x: 11, y: 2 }]]);
+    expect(portals.map((door) => door.bounds)).toEqual([[{ x: 11, y: 2 }, { x: 11, y: 3.5 }]]);
+    expect(lights.map((light) => light.position)).toEqual([{ x: 4.5, y: 6.5 }]);
+  });
+
+  it('comes back from the file with every wall and light on the same spot of the picture', async () => {
+    const map = await mapOf(await picture(), 'png', {
+      ...LINED_UP,
+      wallSegments: [wall('near', 'wall', 50, 0, 50, 550), wall('far', 'wall', 1000, 50, 1000, 550)],
+      lights: [lamp(1025, 575)],
+    });
+    const res = await gm.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).field('gridSize', '50').attach('file', await fileOf(map.id), 'quay.uvtt');
+    expect(res.status).toBe(201);
+    const back = await prisma.map.findUniqueOrThrow({ where: { id: (res.body as { map: { id: string } }).map.id } });
+
+    // How far across and down the picture a point of each map is, in the
+    // picture's pixels: 1,464 by 845, stretched over the new map's cells.
+    const onPicture = (x: number, y: number) => ({ x: (x / 50 - (70.4 - 26) / 70.4) * 70.4, y: (y / 50) * 70.4 });
+    const stretched = (x: number, y: number) => ({ x: (x / 50 / back.width) * 1464, y: (y / 50 / back.height) * 845 });
+    // The import makes a whole number of squares, 21, of the picture's 20.8
+    // cells, so its far edge is off by the 0.2 between them and no more.
+    const near = (a: Point, b: Point) => {
+      expect(Math.abs(a.x - b.x)).toBeLessThan(70.4 / 4);
+      expect(Math.abs(a.y - b.y)).toBeLessThan(70.4 / 4);
+    };
+    expect([back.width, back.height]).toEqual([21, 12]);
+    const walls = readWalls(back.wallSegments);
+    expect(walls).toHaveLength(2);
+    near(stretched(walls[0].x1, walls[0].y1), onPicture(50, 0));
+    near(stretched(walls[0].x2, walls[0].y2), onPicture(50, 550));
+    near(stretched(walls[1].x1, walls[1].y1), onPicture(1000, 50));
+    near(stretched(walls[1].x2, walls[1].y2), onPicture(1000, 550));
+    const [light] = readLights(back.lights);
+    near(stretched(light.x, light.y), onPicture(1025, 575));
+  });
+
+  // The picture is written whole, and an import makes a map the size of the
+  // picture, 1 to 500 squares a side: the guide says which pictures come back.
+  it.each([
+    ['500 cells across, comes back', 5000, 201, 500],
+    ['more, is refused by the import', 5010, 400, null],
+  ])('of %s', async (_what, across, status, width) => {
+    const map = await mapOf(await plain(across, 100).png().toBuffer(), 'png', { width: 400, height: 10, imageCellSize: 10 });
+    const res = await gm.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).attach('file', await fileOf(map.id), 'long.uvtt');
+    expect(res.status).toBe(status);
+    const body = res.body as { message?: string; map?: { width: number } };
+    if (width === null) expect(body.message).toBe("This file's map is 501 by 10 squares. A map can be from 1 to 500 squares on each side.");
+    else expect(body.map?.width).toBe(width);
+  });
+});

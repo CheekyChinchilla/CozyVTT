@@ -97,9 +97,11 @@ async function sentWhile<T>(act: () => Promise<T>): Promise<{ answer: T; sent: R
 async function newsOf(mapId: string): Promise<Sent> {
   const row = await prisma.map.findUniqueOrThrow({ where: { id: mapId } });
   const { name, imageUrl, baseLayerUrl, spiritLayerUrl, width, height, gridSize, gridType, distanceUnit, distancePerCell, feetPerSquare, diagonalRule } = row;
+  const { imageCellSize, imageOffsetX, imageOffsetY } = row;
   const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = row;
   return [['map:settings:updated', {
-    mapId, name, imageUrl, baseLayerUrl, spiritLayerUrl, width, height, gridSize, gridType, distanceUnit, distancePerCell, feetPerSquare, diagonalRule,
+    mapId, name, imageUrl, baseLayerUrl, spiritLayerUrl, width, height, gridSize, imageCellSize, imageOffsetX, imageOffsetY,
+    gridType, distanceUnit, distancePerCell, feetPerSquare, diagonalRule,
     lightingEnabled, fogEnabled, globalIllumination, explorationEnabled,
   }]];
 }
