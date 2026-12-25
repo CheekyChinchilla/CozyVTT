@@ -52,6 +52,9 @@ const ONE_CELL: Size = { width: 1, height: 1 };
 /** Whether a token may stand anywhere on this kind of map, and not on whole squares alone. */
 const standsAnywhere = (type: GridType): boolean => type === 'none';
 
+/** Whether a map of this kind has lines to draw and to snap to, and so the switches for them. */
+export const hasGridLines = (type: GridType): boolean => type !== 'none';
+
 /** The fields of a stored map its grid is made from. */
 export type GridOfMap = Pick<CampaignMap, 'width' | 'height' | 'gridSize' | 'gridType'>;
 

@@ -233,6 +233,7 @@ A map does not need squares. Set **Grid** to **None** in **Create Map** or **Edi
 
 | What | On a map with no grid |
 |---|---|
+| Grid lines | None are drawn, and **Toggle Grid** and **Grid Color** are not offered |
 | Moving a token | It goes down exactly where you let it go, with a mouse or a finger |
 | The arrow keys | One press moves a token as far as one square of the map's scale, 5 ft at the usual setting, and five times that with **Shift**. It stops at the edge of the map |
 | Where a player may stop | Tokens can stand side by side, but a player's token cannot end its move over another creature's (see [The Campaign Roster](#the-campaign-roster)) |

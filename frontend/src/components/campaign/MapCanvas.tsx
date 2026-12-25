@@ -102,7 +102,7 @@ import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt } from './map/tokenHold';
 import { gridDistanceLabel } from '@/utils/geometry';
 import type { DoorViewer } from './map/doorAccess';
-import { gridExtentPx, gridSquaresToPx, keptOnMap, mapCells, mapGrid, squareOf, tokenFogCell } from './map/coords';
+import { gridExtentPx, gridSquaresToPx, hasGridLines, keptOnMap, mapCells, mapGrid, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
@@ -4083,10 +4083,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     if (paintTextAt) paintTextRef.current?.focus({ preventScroll: true });
   }, [paintTextAt]);
 
+  // On a map with no grid there are no lines to show, hide or colour.
+  const hasGrid = !currentMap || hasGridLines(currentMap.gridType);
   // The rows of Map controls on the compact layout, which its tooltip names.
   const mapControlRows = mapControlItems({
     isGM,
     hasMap: !!currentMap,
+    hasGrid,
     showGrid,
     gridColor,
     showRuler,
@@ -4541,18 +4544,20 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               <Maximize2 className="w-4 h-4" />
             </Button>
 
-            {/* Toggle Grid */}
-            <Button
-              onClick={mapControlActions.toggleGrid}
-              variant="secondary" iconOnly className={showGrid ? 'bg-moss-green/20' : undefined}
-              title="Toggle Grid"
-              aria-label="Toggle Grid"
-            >
-              <Grid3x3 className="w-4 h-4" />
-            </Button>
+            {/* Toggle Grid, on a map that has one */}
+            {hasGrid && (
+              <Button
+                onClick={mapControlActions.toggleGrid}
+                variant="secondary" iconOnly className={showGrid ? 'bg-moss-green/20' : undefined}
+                title="Toggle Grid"
+                aria-label="Toggle Grid"
+              >
+                <Grid3x3 className="w-4 h-4" />
+              </Button>
+            )}
 
             {/* Grid Color Toggle (only show if grid is enabled) */}
-            {showGrid && (
+            {hasGrid && showGrid && (
               <Button
                 onClick={mapControlActions.nextGridColor}
                 variant="secondary" iconOnly

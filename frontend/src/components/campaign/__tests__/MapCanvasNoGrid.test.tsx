@@ -383,3 +383,28 @@ describe('what still goes by the squares of the map\'s scale', () => {
     expect(h.addToken.mock.calls.map(([, , request]) => (request as { position: unknown }).position)).toEqual([{ x: 3, y: 12 }]);
   });
 });
+
+describe("the toolbar's grid buttons", () => {
+  const offered = () => ['Toggle Grid', 'Grid Color: Black'].map((name) => screen.queryByRole('button', { name }) !== null);
+
+  it('are there on a map of squares and with no map open, and not on a map with no grid', () => {
+    h.set({ currentMap: mapWith('square') });
+    render(<MapCanvas />);
+    expect(offered()).toEqual([true, true]);
+
+    act(() => { h.set({ currentMap: mapWith('none') }); });
+    expect(offered()).toEqual([false, false]);
+
+    act(() => { h.set({ currentMap: null }); });
+    expect(offered()).toEqual([true, true]);
+  });
+
+  it('keep what they were set to while a map with no grid is on the table', () => {
+    h.set({ currentMap: mapWith('square') });
+    render(<MapCanvas />);
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Grid' }));
+    act(() => { h.set({ currentMap: mapWith('none') }); });
+    act(() => { h.set({ currentMap: mapWith('square') }); });
+    expect(offered()).toEqual([true, false]);
+  });
+});
