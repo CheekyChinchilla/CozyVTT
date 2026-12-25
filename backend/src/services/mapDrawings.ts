@@ -15,6 +15,8 @@ import { getSocketInstance, emitToMapReadersAs } from '../websocket/utils';
 import { drawingSentTo } from '../utils/drawingRules';
 import { DRAWING_LIMITS } from '../validators/drawingLimits';
 import { withMapsLocked } from '../utils/mapTokens';
+import { readJsonArray, toJson } from '../utils/prisma-json';
+import { storedNumber } from '../utils/storedGeometry';
 import logger from '../utils/logger';
 
 /** A drawing as the server sends it. */
@@ -81,12 +83,17 @@ export interface DrawingsStateBroadcast {
   drawings: DrawingSent[];
 }
 
-/** The points a stored drawing holds, as pairs of numbers; anything else in the column is left out. */
+/**
+ * The points a stored drawing holds, as pairs of numbers, each side read as
+ * a wall's or a light's is (storedNumber); a point with a side that gives no
+ * number, and anything else in the column, is left out.
+ */
 function pointsOf(value: Prisma.JsonValue): Array<[number, number]> {
-  if (!Array.isArray(value)) return [];
-  return value.filter(
-    (p): p is [number, number] => Array.isArray(p) && p.length === 2 && typeof p[0] === 'number' && typeof p[1] === 'number'
-  );
+  return readJsonArray(value).flatMap((p): Array<[number, number]> => {
+    if (!Array.isArray(p) || p.length !== 2) return [];
+    const [x, y] = [storedNumber(p[0]), storedNumber(p[1])];
+    return Number.isFinite(x) && Number.isFinite(y) ? [[x, y]] : [];
+  });
 }
 
 /** A stored drawing as it is sent. */
@@ -188,11 +195,41 @@ export async function markupHeld(
   const drawings = counted?.drawings ?? 0;
   if (!pointsCanMatter(share, drawings, adding)) return { share, drawings, points: null };
   const [summed] = await tx.$queryRaw<Array<{ points: number }>>`
-    SELECT COALESCE(SUM(jsonb_array_length(points)), 0)::int AS points
+    SELECT COALESCE(SUM(CASE WHEN jsonb_typeof(points) = 'array' THEN jsonb_array_length(points) ELSE 0 END), 0)::int AS points
     FROM "MapDrawing" WHERE "mapId" = ${mapId} AND layer = 'MARKUP' AND ${inShare}`;
   return { share, drawings, points: summed?.points ?? 0 };
 }
 
+/** The box a map's drawings may lie in, in map pixels. */
+interface Region { minX: number; minY: number; maxX: number; maxY: number }
+
+/**
+ * Whether a stored drawing's points are all pairs of numbers, as `drawing:add`
+ * stores them. The cases keep each question from a value it would fail on.
+ */
+const POINTS_ARE_NUMBERS = Prisma.sql`CASE WHEN jsonb_typeof(points) = 'array' THEN NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(points) AS e(p)
+    WHERE CASE
+      WHEN jsonb_typeof(e.p) <> 'array' THEN true
+      WHEN jsonb_array_length(e.p) <> 2 THEN true
+      ELSE jsonb_typeof(e.p->0) <> 'number' OR jsonb_typeof(e.p->1) <> 'number'
+    END
+  ) ELSE false END`;
+
+/**
+ * The points of a drawing that holds others too, scaled as scaleDrawings
+ * scales the rest: a side that gives a number (storedNumber) becomes the
+ * scaled one, and everything else stays as it is stored.
+ */
+function scaledPoints(stored: Prisma.JsonArray, kx: number, ky: number, region: Region): unknown[] {
+  const side = (held: unknown, k: number, min: number, max: number) => {
+    const at = storedNumber(held);
+    return Number.isFinite(at) ? Math.min(Math.max(Math.round(at * k), min), max) : held;
+  };
+  return stored.map((p) => (Array.isArray(p) && p.length === 2
+    ? [side(p[0], kx, region.minX, region.maxX), side(p[1], ky, region.minY, region.maxY)]
+    : p));
+}
 
 /**
  * Scale every drawing on a map, on every layer, as Edit Map scales its walls
@@ -201,25 +238,33 @@ export async function markupHeld(
  * `region`, the box the resized map's drawings may lie in; each width by the
  * mean of the two, kept to DRAWING_LIMITS' 1 to 64. One statement for the
  * whole map, so the most drawing a map holds is scaled in one round trip
- * inside the map's lock. Returns how many drawings it changed.
+ * inside the map's lock; the points of a drawing that holds anything but
+ * pairs of numbers, which would stop that statement, are scaled on their own
+ * (scaledPoints). Returns how many drawings it changed.
  */
 export async function scaleDrawings(
   tx: Prisma.TransactionClient,
   mapId: string,
   kx: number,
   ky: number,
-  region: { minX: number; minY: number; maxX: number; maxY: number }
+  region: Region
 ): Promise<number> {
   const kw = (kx + ky) / 2;
+  const others = await tx.$queryRaw<Array<{ id: string; points: Prisma.JsonValue }>>`
+    SELECT id, points FROM "MapDrawing" WHERE "mapId" = ${mapId} AND NOT (${POINTS_ARE_NUMBERS})`;
+  for (const { id, points } of others) {
+    if (!Array.isArray(points)) continue;
+    await tx.mapDrawing.update({ where: { id }, data: { points: toJson(scaledPoints(points, kx, ky, region)) } });
+  }
   return tx.$executeRaw`
     UPDATE "MapDrawing" SET
-      points = COALESCE((
+      points = CASE WHEN id = ANY(${others.map((row) => row.id)}::text[]) THEN points ELSE COALESCE((
         SELECT jsonb_agg(jsonb_build_array(
           LEAST(GREATEST(floor((e.p->>0)::float8 * ${kx}::float8 + 0.5), ${region.minX}::float8), ${region.maxX}::float8)::int,
           LEAST(GREATEST(floor((e.p->>1)::float8 * ${ky}::float8 + 0.5), ${region.minY}::float8), ${region.maxY}::float8)::int
         ) ORDER BY e.ord)
         FROM jsonb_array_elements(points) WITH ORDINALITY AS e(p, ord)
-      ), '[]'::jsonb),
+      ), '[]'::jsonb) END,
       width = LEAST(GREATEST(floor(width * ${kw}::float8 + 0.5), ${DRAWING_LIMITS.minWidth}::float8), ${DRAWING_LIMITS.maxWidth}::float8)::int
     WHERE "mapId" = ${mapId}`;
 }
