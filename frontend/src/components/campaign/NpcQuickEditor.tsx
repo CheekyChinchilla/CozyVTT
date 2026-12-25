@@ -50,6 +50,8 @@ import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import AssetGrid from '@/components/assets/AssetGrid';
 import TokenVisionField from './TokenVisionField';
+import { STARTING_SCALE } from '@/utils/distance';
+import { mapScale } from '@/utils/rules/mapGrid';
 import TokenRotationField from './TokenRotationField';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import HpAmountBox from './HpAmountBox';
@@ -1157,7 +1159,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             <TokenVisionField
               value={sightRadiusInCells(current.sightRadius)}
               onCommit={(squares) => { void saveUpdate({ sightRadius: squares }); }}
-              feetPerSquare={viewedMap?.feetPerSquare ?? 5}
+              scale={viewedMap ? mapScale(viewedMap) : STARTING_SCALE}
             />
           </section>
         )}

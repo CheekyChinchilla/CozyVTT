@@ -433,7 +433,7 @@ The Token Manager opens on the form for a new token. Fill in what applies, then 
 - **Disposition** (Friendly, Neutral or Hostile), **HP Max** (0 means no HP bar; once it is above 0, **Show HP bar to players** appears, ticked by default) and **Initiative** — for creatures
 - **GM Notes** (never shown to players) and **Hidden from players on placement** — for creatures and objects
 - **Size (grid cells)** — Small/Med, Large or Huge
-- **Darkvision** — How far the token sees with no light, in grid squares (0 = none; at the usual 5 ft a square, 12 = 60 ft, and the hint works it out for the map's own scale); not offered for Objects
+- **Darkvision**: How far the token sees with no light, in grid squares (0 = none; at the usual 5 ft a square, 12 = 60 ft, and the hint works it out for the map's own scale and unit); not offered for Objects
 - **Controlled by** — Which player may move it
 
 *Screenshot pending — Token creation form.*
@@ -1702,7 +1702,7 @@ On a map with dynamic lighting, the places a player's tokens have seen stay on t
 
 ### Darkvision
 
-Each token has a **Darkvision** value, in grid squares: how far it makes things out with no light at all. **0 means none**, which is what a new token starts with; 12 squares is 60 ft at the usual 5 ft a square, the common darkvision, and the field's hint works the feet out for the map's own scale. It never limits how far a lit thing can be noticed.
+Each token has a **Darkvision** value, in grid squares: how far it makes things out with no light at all. **0 means none**, which is what a new token starts with; 12 squares is 60 ft at the usual 5 ft a square, the common darkvision, and the field's hint works the distance out for the map's own scale, in its unit. It never limits how far a lit thing can be noticed.
 
 Set it in the **Token Manager** when placing a token, or afterwards from **Edit Token** (right-click the token, or the pencil in the Token Roster), which opens for player tokens too. Only you can change it: it decides what the server sends that token's player.
 

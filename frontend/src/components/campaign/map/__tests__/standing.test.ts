@@ -30,6 +30,9 @@ describe('where a token stands on a map with no grid', () => {
 
   it("is in the map's own unit and scale", () => {
     expect(standingAt(map(30, 20, 2, { distancePerCell: 1.5, distanceUnit: 'm' }), { x: 4, y: 10 })).toBe('6 m across, 15 m down');
+    const metres = (width: number, height: number, distancePerCell: number) => map(width, height, 2, { distancePerCell, distanceUnit: 'm' });
+    expect(tokenStanding(metres(30, 20, 1.5), token(3.5, 4.25))).toBe('6 m across, 22.9 m down');
+    expect(announcedStanding(metres(40, 30, 2), token(12.36, 7.8, 2))).toBe('26.7 m from the left edge, 42.4 m from the top edge');
   });
 
   it('says nothing for a token whose stored position cannot be read', () => {

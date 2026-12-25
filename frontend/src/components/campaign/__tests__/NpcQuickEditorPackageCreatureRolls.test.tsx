@@ -33,7 +33,7 @@ vi.mock('@/contexts/WebSocketContext', () => ({
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({
     campaign: { id: 'campaign-1', memberships: [], gameSystem: 'brine-and-bellows' },
-    currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 }, isPreparing: h.preparing,
+    currentMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, viewedMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, isPreparing: h.preparing,
   }),
 }));
 vi.mock('@/services/api', () => {

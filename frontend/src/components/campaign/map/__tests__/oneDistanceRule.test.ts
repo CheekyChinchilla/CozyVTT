@@ -17,24 +17,27 @@ import { drawRuler } from '../layers/drawOverlays';
 import { carriedDistance } from '../tokenHold';
 import { recordingContext } from '@/test/recordingCanvas';
 
+const map = (extra: Partial<Parameters<typeof carriedDistance>[2]> = {}): Parameters<typeof carriedDistance>[2] =>
+  ({ width: 10, height: 8, gridType: 'square', feetPerSquare: 2, distancePerCell: 1.5, distanceUnit: 'm', diagonalRule: 'flat', ...extra });
 const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 10, mapHeight: 8, gridType: 'square' };
 
 it.each(['flat', 'alternating'] as const)('measures the ruler and a carried token by the same function, with %s diagonals', (diagonalRule) => {
   const from = { x: 3, y: 4 };
   const to = { x: 6, y: 1 };
+  const on = map({ diagonalRule });
   const { ctx, calls } = recordingContext(document.createElement('canvas'));
   vi.mocked(gridMeasure).mockClear();
 
-  drawRuler(ctx, { origin: from, target: to, color: 'amber', feetPerSquare: 10, diagonalRule }, viewport);
-  expect(gridMeasure).toHaveBeenCalledExactlyOnceWith(from, to, 10, diagonalRule);
+  drawRuler(ctx, { origin: from, target: to, color: 'amber', map: on }, viewport);
+  expect(gridMeasure).toHaveBeenCalledExactlyOnceWith(from, to, on);
   const rulerSays = calls.find((c) => c.method === 'fillText')?.args[0];
 
   vi.mocked(gridMeasure).mockClear();
   const carried = carriedDistance(
     { position: from, size: { width: 1, height: 1 } },
     { square: to, offset: { x: 0, y: 0 } },
-    { width: 10, height: 8, gridType: 'square', feetPerSquare: 10, diagonalRule },
+    on,
   );
-  expect(gridMeasure).toHaveBeenCalledExactlyOnceWith(from, to, 10, diagonalRule);
+  expect(gridMeasure).toHaveBeenCalledExactlyOnceWith(from, to, on);
   expect(gridDistanceLabel(carried)).toBe(rulerSays);
 });

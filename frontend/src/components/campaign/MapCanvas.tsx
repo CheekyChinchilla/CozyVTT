@@ -2204,8 +2204,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             origin: effectiveRulerOrigin,
             target: rulerTarget,
             color: rulerColor,
-            feetPerSquare: currentMap.feetPerSquare,
-            diagonalRule: currentMap.diagonalRule,
+            map: currentMap,
           }, viewport);
         }
         if (showAoE) {

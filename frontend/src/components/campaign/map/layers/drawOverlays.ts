@@ -6,7 +6,7 @@
 // ============================================
 
 import type { FogState, WallSegment, WallType } from '@/types/walls';
-import { gridDistanceLabel, gridMeasure } from '@/utils/geometry';
+import { gridDistanceLabel, gridMeasure, type MeasuredMap } from '@/utils/geometry';
 import { viewportGrid, type Viewport } from './types';
 import { cellCentrePx, gridSquaresToPx, mapPxToFogCell, snapPx } from '../coords';
 import { fogRectFromDrag, fogRectToPx, fogRectSize } from '../fogSelection';
@@ -293,8 +293,8 @@ export interface RulerOverlayState {
   /** Grid coords of the cursor. */
   target: Pt;
   color: 'amber' | 'purple' | 'black';
-  feetPerSquare: number;
-  diagonalRule: 'flat' | 'alternating';
+  /** The map measured on, for its scale and diagonal rule. */
+  map: MeasuredMap;
 }
 
 /** Ruler: dashed measurement line with a distance pill near the cursor. */
@@ -310,7 +310,7 @@ export function drawRuler(
   const { x: x0, y: y0 } = cellCentrePx(grid, state.origin);
   const { x: x1, y: y1 } = cellCentrePx(grid, state.target);
 
-  const measured = gridMeasure(state.origin, state.target, state.feetPerSquare, state.diagonalRule);
+  const measured = gridMeasure(state.origin, state.target, state.map);
 
   const rulerLineColor = state.color === 'purple' ? 'rgba(168, 85, 247, 0.9)' : state.color === 'black' ? 'rgba(0, 0, 0, 0.9)' : 'rgba(251, 191, 36, 0.9)';
   const rulerPillColor = state.color === 'black' ? 'rgba(255, 255, 255, 0.88)' : 'rgba(0, 0, 0, 0.65)';
@@ -335,7 +335,7 @@ export function drawRuler(
   ctx.fill();
 
   // Distance label near cursor
-  if (measured.feet > 0) {
+  if (measured.distance > 0) {
     const label = gridDistanceLabel(measured);
     const fontSize = Math.max(11, 13 / zoom);
     ctx.font = `bold ${fontSize}px sans-serif`;

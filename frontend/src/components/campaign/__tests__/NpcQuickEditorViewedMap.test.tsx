@@ -2,8 +2,8 @@
  * The quick editor reads the scale of the map on screen.
  *
  * While the GM prepares a map, the map on screen is not the table's, and its
- * feet per square can differ: a token's vision is shown in feet as that map
- * measures them.
+ * scale and unit can differ: a token's vision is shown as that map measures
+ * distances.
  */
 
 import { it, expect, vi, beforeEach } from 'vitest';
@@ -31,7 +31,7 @@ vi.mock('framer-motion', () => {
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: { emitMapChange, on: vi.fn(), off: vi.fn() } }) }));
 vi.mock('@/contexts/CampaignContext', () => ({
-  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [] }, currentMap: { id: 'map-table', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 10 } }),
+  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [] }, currentMap: { id: 'map-table', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, viewedMap: { id: 'map-1', distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 } }),
 }));
 const api = vi.hoisted(() => ({
   deleteToken: vi.fn(),
@@ -54,7 +54,7 @@ beforeEach(() => {
   api.listAssets.mockResolvedValue({ assets: [], pagination: {} });
 });
 
-it("gives a token's vision in feet as the map on screen measures them", () => {
+it("gives a token's vision as the map on screen measures distances", () => {
   render(<NpcQuickEditor token={goblin} campaignId="campaign-1" mapId="map-1" onClose={onClose} onTokenUpdate={() => {}} />);
-  expect(screen.getByText(/12 = 120 ft on this map/)).toBeInTheDocument();
+  expect(screen.getByText(/12 = 18 m on this map/)).toBeInTheDocument();
 });

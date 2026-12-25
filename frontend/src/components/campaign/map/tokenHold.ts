@@ -20,8 +20,8 @@
 // own square to where it would be put down, measured as the ruler measures.
 // ============================================
 
-import type { CampaignMap, Position, Token, TokenMoveEvent } from '@/types';
-import { gridMeasure, type GridMeasure } from '@/utils/geometry';
+import type { Position, Token, TokenMoveEvent } from '@/types';
+import { gridMeasure, type GridMeasure, type MeasuredMap } from '@/utils/geometry';
 import { carriedPosition, mapCells, standsAnywhere, type CellsOfMap } from './coords';
 import { tokenCoversCell } from './tokenHitTest';
 
@@ -78,7 +78,7 @@ export function pressPutsBack(held: Pick<Token, 'position' | 'size'>, press: { a
 export function carriedDistance(
   held: Pick<Token, 'position' | 'size'>,
   carrier: Carrier | null,
-  map: CellsOfMap & Pick<CampaignMap, 'feetPerSquare' | 'diagonalRule'>,
+  map: CellsOfMap & MeasuredMap,
 ): GridMeasure {
-  return gridMeasure(held.position, heldDrawnAt(held, carrier, map), map.feetPerSquare, map.diagonalRule);
+  return gridMeasure(held.position, heldDrawnAt(held, carrier, map), map);
 }

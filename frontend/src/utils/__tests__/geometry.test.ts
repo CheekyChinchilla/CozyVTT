@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import {
   calcGridDistance,
   gridMeasure,
+  type MeasuredMap,
   gridDistanceLabel,
   douglasPeucker,
   snapPointsToEdges,
@@ -50,21 +51,38 @@ describe('calcGridDistance', () => {
 
 // The ruler's and a carried token's distance (map/tokenHold.ts carriedDistance).
 describe('gridMeasure', () => {
+  const map = (feetPerSquare: number, diagonalRule: MeasuredMap['diagonalRule'], extra: Partial<MeasuredMap> = {}): MeasuredMap =>
+    ({ gridType: 'square', feetPerSquare, distancePerCell: null, distanceUnit: 'ft', diagonalRule, ...extra });
+  const metres = (distancePerCell: number, diagonalRule: MeasuredMap['diagonalRule']) => map(2, diagonalRule, { distancePerCell, distanceUnit: 'm' });
+  const said = (across: number, up: number, on: MeasuredMap) => gridDistanceLabel(gridMeasure({ x: 1, y: 1 }, { x: 1 + across, y: 1 + up }, on));
+
   it('counts the larger of the two steps as the squares, and prices them by the diagonal rule', () => {
-    expect(gridMeasure({ x: 0, y: 0 }, { x: 3, y: 2 }, 5, 'flat')).toEqual({ squares: 3, feet: 15 });
-    expect(gridMeasure({ x: 4, y: 4 }, { x: 2, y: 2 }, 5, 'alternating')).toEqual({ squares: 2, feet: 15 });
-    expect(gridMeasure({ x: 6, y: 1 }, { x: 2, y: 3 }, 10, 'alternating')).toEqual({ squares: 4, feet: 50 });
+    expect(gridMeasure({ x: 0, y: 0 }, { x: 3, y: 2 }, map(5, 'flat'))).toEqual({ squares: 3, distance: 15, unit: 'ft' });
+    expect(gridMeasure({ x: 4, y: 4 }, { x: 2, y: 2 }, map(5, 'alternating'))).toEqual({ squares: 2, distance: 15, unit: 'ft' });
+    expect(gridMeasure({ x: 6, y: 1 }, { x: 2, y: 3 }, map(10, 'alternating'))).toEqual({ squares: 4, distance: 50, unit: 'ft' });
   });
 
   it('is nothing from a square to itself', () => {
-    expect(gridMeasure({ x: 1, y: 1 }, { x: 1, y: 1 }, 5, 'flat')).toEqual({ squares: 0, feet: 0 });
+    expect(gridMeasure({ x: 1, y: 1 }, { x: 1, y: 1 }, map(5, 'flat'))).toEqual({ squares: 0, distance: 0, unit: 'ft' });
+  });
+
+  it("is in the map's unit, by its decimal scale where it has one", () => {
+    expect([said(3, 3, metres(1.5, 'flat')), said(3, 3, metres(1.5, 'alternating'))]).toEqual(['4.5 m  (3 sq)', '6 m  (3 sq)']);
+    expect([said(7, 2, metres(1.5, 'flat')), said(7, 2, metres(1.5, 'alternating'))]).toEqual(['10.5 m  (7 sq)', '12 m  (7 sq)']);
+    expect(said(3, 0, map(3, 'flat', { distancePerCell: 2.5 }))).toBe('7.5 ft  (3 sq)');
+  });
+
+  it('shows as many decimal places as the scale has, and no more', () => {
+    expect(said(3, 0, map(1, 'flat', { distancePerCell: 0.25, distanceUnit: 'km' }))).toBe('0.75 km  (3 sq)');
+    expect(said(3, 0, map(1, 'flat', { distancePerCell: 0.1, distanceUnit: 'km' }))).toBe('0.3 km  (3 sq)');
+    expect(said(3, 0, metres(1.1, 'flat'))).toBe('3.3 m  (3 sq)');
   });
 });
 
 describe('gridDistanceLabel', () => {
-  it('writes the feet, then the squares in brackets', () => {
-    expect(gridDistanceLabel({ squares: 3, feet: 15 })).toBe('15 ft  (3 sq)');
-    expect(gridDistanceLabel({ squares: 1, feet: 1.5 })).toBe('1.5 ft  (1 sq)');
+  it('writes the distance, then the squares in brackets', () => {
+    expect(gridDistanceLabel({ squares: 3, distance: 15, unit: 'ft' })).toBe('15 ft  (3 sq)');
+    expect(gridDistanceLabel({ squares: 1, distance: 1.5, unit: 'm' })).toBe('1.5 m  (1 sq)');
   });
 });
 
@@ -170,6 +188,8 @@ describe('diagonalStepCosts', () => {
     expect(diagonalStepCosts(5, 'alternating')).toEqual([5, 10, 5, 10]);
     expect(diagonalStepCosts(10, 'alternating')).toEqual([10, 20, 10, 20]);
     expect(diagonalStepCosts(3, 'alternating', 6)).toEqual([3, 6, 3, 6, 3, 6]);
+    expect(diagonalStepCosts(1.5, 'alternating')).toEqual([1.5, 3, 1.5, 3]);
+    expect(diagonalStepCosts(1.1, 'alternating')).toEqual([1.1, 2.2, 1.1, 2.2]);
   });
 
   it('costs each diagonal one square under the flat rule', () => {

@@ -266,7 +266,7 @@ describe('the ruler', () => {
     [odd, { x: 2, y: 1 }, { x: 2, y: 7 }, [142.5, 370.5], [142.5, 28.5]],
   ])('runs from the middle of one square to the middle of the other', (view, origin, target, from, to) => {
     const { ctx, calls } = recordingContext(document.createElement('canvas'));
-    drawRuler(ctx, { origin, target, color: 'amber', feetPerSquare: 5, diagonalRule: 'flat' }, view);
+    drawRuler(ctx, { origin, target, color: 'amber', map: { gridType: 'square', feetPerSquare: 5, distancePerCell: null, distanceUnit: 'ft', diagonalRule: 'flat' } }, view);
     expect(calls.find((c) => c.method === 'moveTo')?.args).toEqual(from);
     expect(calls.find((c) => c.method === 'lineTo')?.args).toEqual(to);
   });
