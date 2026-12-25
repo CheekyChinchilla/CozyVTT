@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { TokenLayer, TokenType, type Token } from '@/types';
 import TokenDetailsCard from '../TokenDetailsCard';
 
@@ -70,5 +70,20 @@ describe('TokenDetailsCard', () => {
     rerender(<TokenDetailsCard token={wolf} square={wolf.position} hp={null} mayMove docked />);
     expect(card()).toEqual(expect.arrayContaining(['relative', 'w-full', 'sm:w-88']));
     expect(card()).not.toEqual(expect.arrayContaining(['absolute']));
+  });
+
+  // Beside another panel the dock can be 240 pixels wide: the place cut the
+  // name to its first letter there.
+  it('gives the name a line of its own beside a panel, then how far it was carried, then its place', () => {
+    render(<TokenDetailsCard token={wolf} square={wolf.position} hp={null} mayMove docked beside carried={<span>Carried 15 ft</span>} />);
+    const name = screen.getByText('Dire Wolf');
+    const lines = name.closest('.flex-1')!;
+    const place = within(lines as HTMLElement).getByText(`(${wolf.position.x}, ${wolf.position.y})`);
+    expect(name.parentElement).not.toContainElement(place);
+    const text = lines.textContent!;
+    expect(text.indexOf('Dire Wolf')).toBeLessThan(text.indexOf('Carried 15 ft'));
+    expect(text.indexOf('Carried 15 ft')).toBeLessThan(text.indexOf(place.textContent!));
+    // The picture is small until the dock has room for the large one.
+    expect(screen.getByText('D').className.split(/\s+/)).toEqual(expect.arrayContaining(['w-10', 'h-10', '@min-[20rem]/dock:w-18', '@min-[20rem]/dock:h-18']));
   });
 });

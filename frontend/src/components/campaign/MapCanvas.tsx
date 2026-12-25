@@ -223,8 +223,16 @@ const MAP_NOTE = 'bg-black/60 text-white text-xs px-3 py-1.5 rounded-full text-c
  */
 const DOCK_ROW = 'pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]';
 
-/** The dock's rows on a phone on its side while the AoE panel, 18rem wide, is at the left: they start a gap past it. */
-const DOCK_ROW_BESIDE_AOE = 'short:pl-[calc(max(0.5rem,env(safe-area-inset-left))_+_18.5rem)]';
+/**
+ * On a phone on its side the AoE panel is a column at the left and the Put
+ * back bar and the dock's rows are in one beside it. The panel is 18rem wide,
+ * less on a map where that would leave the other column under 15rem, which
+ * holds the bar and a token's name whole. `--beside-aoe` is where the other
+ * column starts. A percentage in either is of the map's width, wherever they
+ * are used.
+ */
+const AOE_SIDE = '[--aoe-side:min(18rem,calc(100%_-_max(0.5rem,env(safe-area-inset-left))_-_max(0.5rem,env(safe-area-inset-right))_-_15.5rem))] [--beside-aoe:calc(max(0.5rem,env(safe-area-inset-left))_+_var(--aoe-side)_+_0.5rem)]';
+const DOCK_ROW_BESIDE_AOE = 'min-h-0 @container/dock short:pl-(--beside-aoe)';
 
 /** The screen's pixel ratio; 1 where there is no window to ask. */
 function readDeviceRatio(): number {
@@ -4059,14 +4067,16 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // mouse's buttons. The compact layout's band spans the map, so it starts
   // under the band there. The AoE panel starts under the band with every
   // pointer, and while both show, under the bar, which would otherwise lie
-  // over its shape buttons.
+  // over its shape buttons. On a phone on its side there is no height for
+  // that: the bar and the dock's rows stand beside the panel, and the dock
+  // ends under the bar. A strip in the dock still spans the map.
   const underToolbar = underBand(topBand, coarsePointer || compact);
   const putBackShown = draggedToken !== null && putBackOffered && !fingerCarrying;
   const heldBarBottom = useMeasuredBottom(heldBarRef, containerRef, putBackShown, underToolbar);
-  const aoeTop = heldBarBottom !== null ? heldBarBottom + BAND_GAP : belowBand(topBand);
-  // On a phone on its side the panel and the dock's rows stand side by side;
-  // a strip in the dock still spans the map.
   const aoeBesideDock = compact && short && showAoE && drawKind === null && !paint.on;
+  const underHeldBar = heldBarBottom !== null ? heldBarBottom + BAND_GAP : null;
+  const aoeTop = (aoeBesideDock ? null : underHeldBar) ?? belowBand(topBand);
+  const dockTop = aoeBesideDock ? underHeldBar ?? belowBand(topBand) : null;
   const aoeMaxHeight = aoeBesideDock
     ? `calc(100% - ${(aoeTop ?? 0) + BAND_GAP}px)`
     : compact && dockHeight !== null
@@ -4303,7 +4313,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           value={previewSelection ? encodePreviewSelection(previewSelection) : ''}
           onChange={(e) => setPreviewSelection(decodePreviewSelection(e.target.value))}
           aria-label="Player or token to preview as"
-          className="touch-target px-2 py-1.5 rounded-sm text-xs bg-ink/85 text-paper border border-ink/40"
+          className="touch-target min-w-11 shrink px-2 py-1.5 rounded-sm text-xs bg-ink/85 text-paper border border-ink/40"
         >
           {previewChoices.length === 0 && <option value="">Nothing to preview</option>}
           {/* Looks through whichever token is selected, as , and . step. */}
@@ -4326,7 +4336,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           setGmPreviewPlayerView(next);
         }}
         disabled={isPreparing}
-        className={`touch-target px-3 py-1.5 rounded text-xs font-medium transition-colors border disabled:opacity-60 disabled:cursor-not-allowed ${
+        className={`touch-target shrink-0 whitespace-nowrap px-3 py-1.5 rounded text-xs font-medium transition-colors border disabled:opacity-60 disabled:cursor-not-allowed ${
           gmPreviewPlayerView && !isPreparing
             ? 'bg-info/30 text-info-ink border-info/50'
             // ink/paper invert together, so this stays a legible contrast
@@ -4421,6 +4431,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       {!detailsCardShown && heldDistanceText}
     </>
   );
+  // In the card itself beside the AoE panel, where a line above it has no room.
+  const heldDistancePlace = aoeBesideDock ? { beside: true, carried: heldDistanceText } : { above: heldDistanceCard };
   /**
    * The token's details: in the map's bottom left corner, or `docked` in
    * the compact layout's dock, across the map's foot.
@@ -4442,7 +4454,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           imageSrc={cachedTokenImage(hoverToken, tokenImages)?.src}
           mayMove={canMoveToken(hoverToken)}
           docked={docked}
-          above={heldDistanceCard}
+          {...heldDistancePlace}
         />
       )}
 
@@ -4459,8 +4471,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           imageSrc={cachedTokenImage(selectionDetails, tokenImages)?.src}
           mayMove={canMoveToken(selectionDetails)}
           onClose={() => setSelectionDetailsClosedFor(selectionDetails.id)}
-          above={heldDistanceCard}
           docked={docked}
+          {...heldDistancePlace}
         />
       )}
     </>
@@ -4473,7 +4485,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full bg-parchment"
+      className={`relative w-full h-full bg-parchment ${AOE_SIDE}`}
       style={{ opacity: isFading ? 0 : 1, transition: 'opacity 0.3s ease' }}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
@@ -4785,6 +4797,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           <HeldTokenBar
             name={name}
             top={underToolbar}
+            besideAoe={aoeBesideDock}
             ref={heldBarRef}
             onPutBack={() => {
               cancelHold();
@@ -5055,10 +5068,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           controls lie side by side, and it folds to its row of shapes, so
           the map stays in sight: held upright it lies across the map and
           stops above what the dock holds, such as a token's details; on its
-          side it is at the left, and the dock's rows start beside it. */}
+          side it is at the left, and Put back and the dock's rows start
+          beside it. */}
       {showAoE && currentMap && (
         <div
-          className="absolute top-12 left-2 z-10 p-3 space-y-3 w-52 phone:left-[max(0.5rem,env(safe-area-inset-left))] max-sm:right-[max(0.5rem,env(safe-area-inset-right))] max-sm:w-auto short:right-auto short:w-72 phone:p-2 phone:space-y-2 shadow-xl rounded-xl border border-moss-green/30 bg-parchment/95 backdrop-blur-xs"
+          className="absolute top-12 left-2 z-10 p-3 space-y-3 w-52 phone:left-[max(0.5rem,env(safe-area-inset-left))] max-sm:right-[max(0.5rem,env(safe-area-inset-right))] max-sm:w-auto short:right-auto short:w-(--aoe-side) phone:p-2 phone:space-y-2 shadow-xl rounded-xl border border-moss-green/30 bg-parchment/95 backdrop-blur-xs"
           // Moved down, it keeps to the map, scrolling inside where it is
           // taller than the room below it.
           style={aoeTop !== null
@@ -5220,22 +5234,27 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       {compact && (
         <div data-map-dock="" className="absolute inset-0 z-30 flex flex-col justify-end pointer-events-none [container-type:size]">
           {/* What the dock holds, measured: the GM's stack stops above it. */}
-          <div ref={dockContentRef} className="flex min-h-0 flex-col">
+          <div
+            ref={dockContentRef}
+            className="flex min-h-0 flex-col"
+            style={dockTop !== null ? { maxHeight: `calc(100% - ${dockTop}px)` } : undefined}
+          >
             <div className={`${DOCK_ROW} flex flex-col gap-2 pb-2${aoeBesideDock ? ` ${DOCK_ROW_BESIDE_AOE}` : ''}`}>
               {noTokenNote && <div className={`self-center ${MAP_NOTE}`}>{noTokenNote}</div>}
               {rulerNeedsToken && <div className={`self-center ${MAP_NOTE}`}>{RULER_NEEDS_TOKEN}</div>}
               {/* The square under the pointer and the GM's Preview controls share
                   a row, the square at the left: stacked, the controls rose and
-                  fell as the square came and went, out from under the pointer. */}
+                  fell as the square came and went, out from under the pointer.
+                  Where they do not fit one row the square goes on one above. */}
               {(previewOffered || cornerPanelShown) && (
-                <div className="flex items-end justify-between gap-2">
+                <div className="flex flex-wrap shrink-0 items-end justify-between gap-2">
                   {cornerPanelShown ? (
                     <div className="self-start min-w-0 glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs flex items-baseline gap-3">
                       {cornerPanelText}
                     </div>
                   ) : <span aria-hidden="true" />}
                   {previewOffered && (
-                    <div className="self-end shrink-0 flex items-center gap-1 pointer-events-auto *:min-h-11">
+                    <div className="self-end ml-auto min-w-0 max-w-full flex items-center gap-1 pointer-events-auto *:min-h-11">
                       {playerPreviewControls}
                     </div>
                   )}

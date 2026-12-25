@@ -24,17 +24,23 @@ interface HeldTokenBarProps {
    * row of a mouse's buttons (map/toolbarLayout.ts); otherwise top-20.
    */
   top?: number | null;
+  /** On a phone on its side, with the AoE panel at the left: the bar starts past the panel (MapCanvas's --beside-aoe). */
+  besideAoe?: boolean;
   /** The bar itself, which the map measures: the AoE panel starts under it. */
   ref?: Ref<HTMLDivElement>;
 }
 
-export default function HeldTokenBar({ name, onPutBack, top = null, ref }: HeldTokenBarProps) {
+export default function HeldTokenBar({ name, onPutBack, top = null, besideAoe = false, ref }: HeldTokenBarProps) {
   return (
     <div
       // As wide as it needs, up to the map's width less a margin each side:
       // placed from the map's middle, it would otherwise stop at the half to
       // its right. A long name is cut short; Put back keeps its one line.
-      className="absolute top-20 left-1/2 -translate-x-1/2 z-40 glass-panel bg-parchment/95 backdrop-blur-xs shadow-lg px-3 py-2 flex items-center gap-3 w-max max-w-[calc(100%-2rem)]"
+      className={`absolute top-20 z-40 glass-panel bg-parchment/95 backdrop-blur-xs shadow-lg px-3 py-2 flex items-center gap-3 w-max ${
+        besideAoe
+          ? 'left-(--beside-aoe) max-w-[calc(100%-var(--beside-aoe)-max(0.5rem,env(safe-area-inset-right)))]'
+          : 'left-1/2 -translate-x-1/2 max-w-[calc(100%-2rem)]'
+      }`}
       style={top !== null ? { top } : undefined}
       ref={ref}
     >

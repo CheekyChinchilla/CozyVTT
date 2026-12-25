@@ -60,11 +60,25 @@ interface TokenDetailsCardProps {
    * dock's column; in the corner, over the card's top edge.
    */
   above?: ReactNode;
+  /**
+   * In the dock beside another panel, on a phone on its side: the name has a
+   * line of its own and the picture is small unless the dock is wide, and
+   * the card is the part of the dock that gives way, cut at its foot, where
+   * the map is too low for all of it.
+   */
+  beside?: boolean;
+  /** `beside` only: how far a held token has come, under its name. */
+  carried?: ReactNode;
 }
 
 /** The card's box in the map's bottom left corner, and in the compact layout's dock. */
 const CORNER_BOX = 'absolute bottom-4 left-4 glass-panel px-4 py-3 bg-parchment/95 backdrop-blur-xs w-88 max-w-[calc(100%-2rem)] shadow-lg';
 const DOCKED_BOX = 'relative glass-panel px-4 py-3 bg-parchment/95 backdrop-blur-xs w-full sm:w-88 max-w-full shadow-lg';
+const BESIDE_BOX = 'relative glass-panel px-4 py-2 bg-parchment/95 backdrop-blur-xs w-full sm:w-88 max-w-full min-h-0 overflow-hidden shadow-lg';
+
+/** The picture's size: large, and beside another panel small until the dock has room. */
+const PICTURE = 'w-18 h-18';
+const PICTURE_BESIDE = 'w-10 h-10 @min-[20rem]/dock:w-18 @min-[20rem]/dock:h-18';
 
 /** One labelled row. The labels line up, so the panel reads as a list. */
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -78,17 +92,23 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export default function TokenDetailsCard({ token, square, standing, hp, hpLabel = HIT_POINT_WORDS.short, imageSrc, mayMove, onClose, docked = false, above }: TokenDetailsCardProps) {
+export default function TokenDetailsCard({ token, square, standing, hp, hpLabel = HIT_POINT_WORDS.short, imageSrc, mayMove, onClose, docked = false, above, beside = false, carried }: TokenDetailsCardProps) {
   // `undefined` means "not in the turn order": the row is left out rather
   // than shown blank. `null` means it is, but nothing has rolled.
   const initiative = useTokenInitiative(token.id);
   const inTurnOrder = initiative !== undefined;
   const conditions = token.conditions ?? [];
+  const picture = beside ? PICTURE_BESIDE : PICTURE;
+  const place = !standing && (
+    <span className="text-xs text-stone-gray font-mono shrink-0">
+      ({square.x}, {square.y})
+    </span>
+  );
 
   return (
     <>
       {above && docked && <div className="self-start">{above}</div>}
-      <div className={`${docked ? DOCKED_BOX : CORNER_BOX}${onClose ? ' pointer-events-none' : ''}`}>
+      <div className={`${beside ? BESIDE_BOX : docked ? DOCKED_BOX : CORNER_BOX}${onClose ? ' pointer-events-none' : ''}`}>
         {above && !docked && <div className="absolute bottom-full left-0 mb-2 pointer-events-none">{above}</div>}
         <div className="flex items-start gap-3.5">
           {/* Large enough to actually recognise the art. On the map a token
@@ -98,11 +118,11 @@ export default function TokenDetailsCard({ token, square, standing, hp, hpLabel 
             <img
               src={imageSrc}
               alt=""
-              className="w-18 h-18 rounded-cozy object-cover border-2 border-warm-amber/50 shrink-0"
+              className={`${picture} rounded-cozy object-cover border-2 border-warm-amber/50 shrink-0`}
             />
           ) : (
             <div
-              className="w-18 h-18 rounded-cozy border-2 border-warm-amber/50 shrink-0 flex items-center justify-center text-2xl font-semibold text-white"
+              className={`${picture} rounded-cozy border-2 border-warm-amber/50 shrink-0 flex items-center justify-center text-2xl font-semibold text-white`}
               style={{ backgroundColor: placeholderColor(token) }}
               aria-hidden="true"
             >
@@ -111,16 +131,14 @@ export default function TokenDetailsCard({ token, square, standing, hp, hpLabel 
           )}
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-baseline justify-between gap-2 mb-1.5">
+            <div className={`flex items-baseline justify-between gap-2${beside ? '' : ' mb-1.5'}`}>
               <span className="text-sm font-semibold text-brand-ink truncate">
                 {tokenDisplayName(token)}
               </span>
-              {!standing && (
-                <span className="text-xs text-stone-gray font-mono shrink-0">
-                  ({square.x}, {square.y})
-                </span>
-              )}
+              {!beside && place}
             </div>
+            {beside && carried && <div className="flex">{carried}</div>}
+            {beside && place && <div className="flex mb-1">{place}</div>}
             {standing && <div className="text-xs text-stone-gray font-mono mb-1.5">{standing}</div>}
 
             <div className="space-y-1">
