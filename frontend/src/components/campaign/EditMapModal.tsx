@@ -73,17 +73,12 @@ function openedValues(map: CampaignMap): OpenedValues {
   };
 }
 
-/**
- * The fields whose value differs from what the form opened with; all of them
- * if that is unknown. The scale goes with a changed unit even where its number
- * is the same, so a map is never left in one unit at a scale chosen in another.
- */
+/** The fields whose value differs from what the form opened with; all of them if that is unknown. */
 function changedFields(opened: OpenedValues | null, current: OpenedValues): UpdateMapRequest {
   const changed: UpdateMapRequest = {};
   for (const key of Object.keys(current) as (keyof OpenedValues)[]) {
     if (!opened || opened[key] !== current[key]) Object.assign(changed, { [key]: current[key] });
   }
-  if (changed.distanceUnit) changed.distancePerCell = current.distancePerCell;
   return changed;
 }
 
@@ -220,6 +215,9 @@ export default function EditMapModal({
         explorationEnabled,
       };
       const data: UpdateMapRequest = changedFields(opened.current, current);
+      // The scale goes with a changed unit even where its number is the same,
+      // so a map is never left in one unit at a scale chosen in another.
+      if ('distanceUnit' in data) data.distancePerCell = scale.perCell;
       if (spiritTouched.current) data.spiritLayerUrl = spiritAssetId ?? null;
       const updatedMap = await mapService.updateMap(campaignId, map.id, data);
       onUpdated(updatedMap);
