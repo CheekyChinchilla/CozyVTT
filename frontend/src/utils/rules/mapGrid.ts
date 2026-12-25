@@ -28,6 +28,18 @@ export const DISTANCE_UNITS = ['ft', 'm', 'mi', 'km'] as const;
 export type DistanceUnit = (typeof DISTANCE_UNITS)[number];
 
 /**
+ * The kind of grid and the unit a stored map is read as. One this version
+ * does not know, left by a later one, is read as squares and as feet, which
+ * is what a map starts with, so the map and its forms still open.
+ */
+export function gridTypeOf(stored: string | null | undefined): GridType {
+  return GRID_TYPES.find((known) => known === stored) ?? 'square';
+}
+export function distanceUnitOf(stored: string | null | undefined): DistanceUnit {
+  return DISTANCE_UNITS.find((known) => known === stored) ?? 'ft';
+}
+
+/**
  * One side of a token's position, in cells, as a map that is not square
  * keeps it: to a thousandth of a cell. The page rounds before it sends and
  * the server before it stores, so a token settles where it was put down.
@@ -78,7 +90,7 @@ export interface MapScale {
  * and where the two are not in step (scaleInStep). This is the one place they
  * are read. `feetPerSquare` is in the map's unit whatever its name says.
  */
-export function mapScale(map: ScaleFields & { distanceUnit: DistanceUnit }): MapScale {
+export function mapScale(map: ScaleFields & { distanceUnit: string }): MapScale {
   const { feetPerSquare, distancePerCell } = scaleInStep(map);
-  return { perCell: distancePerCell ?? feetPerSquare, unit: map.distanceUnit };
+  return { perCell: distancePerCell ?? feetPerSquare, unit: distanceUnitOf(map.distanceUnit) };
 }

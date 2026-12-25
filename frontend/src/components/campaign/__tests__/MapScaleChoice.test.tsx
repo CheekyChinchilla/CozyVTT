@@ -131,6 +131,19 @@ describe('Create Map', () => {
 });
 
 describe('Edit Map', () => {
+  // A kind of grid or a unit a later version stored, on a server taken back to
+  // this one. The form threw as it opened, and took the page with it.
+  it('opens a map of a kind and a unit it does not know as the map draws it, and leaves both as stored', async () => {
+    openEdit(JSON.parse('{"gridType":"hex","distanceUnit":"yd"}'));
+    expect(screen.getByRole('radio', { name: 'Square' })).toBeChecked();
+    expect(screen.getByText('Tokens stand on whole squares.')).toBeInTheDocument();
+    expect(unitList().value).toBe('ft');
+    expect(scales()).toEqual(['[5 ft]', '10 ft', 'Custom']);
+    fireEvent.change(screen.getByRole('textbox', { name: /^Map Name/ }), { target: { value: 'The Cove' } });
+    await press('Save Changes');
+    expect(h.updateMap.mock.calls[0][2]).toEqual({ name: 'The Cove' });
+  });
+
   it.each<[string, Partial<CampaignMap>, string, (string | null)[]]>([
     ['a whole scale of an older map', { feetPerSquare: 10 }, 'ft', ['5 ft', '[10 ft]', 'Custom']],
     ['a whole scale saved by an older version over a decimal one', { distancePerCell: 5, feetPerSquare: 10 }, 'ft', ['5 ft', '[10 ft]', 'Custom']],

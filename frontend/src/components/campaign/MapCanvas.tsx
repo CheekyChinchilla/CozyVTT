@@ -104,7 +104,7 @@ import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt, pressPutsBack } from './map/tokenHold';
 import { gridDistanceLabel } from '@/utils/geometry';
 import { distanceText, STARTING_SCALE } from '@/utils/distance';
-import { mapScale } from '@/utils/rules/mapGrid';
+import { gridTypeOf, mapScale } from '@/utils/rules/mapGrid';
 import { areaSizes } from './map/aoeSize';
 import DistanceBox from './DistanceBox';
 import type { DoorViewer } from './map/doorAccess';
@@ -488,7 +488,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     rulerOrigin, rulerEnd, rulerStartByTouch, rulerColor, setRulerColor,
     aoeConfig, setAoEConfig, aoeAnchor, setAoEAnchor, aoeAltHeldRef, aoeAimRef, aoeSnap, setAoESnap,
   } = useMeasureTools({
-    isGM, markDirty, gridType: currentMap?.gridType ?? 'square', scale,
+    isGM, markDirty, gridType: gridTypeOf(currentMap?.gridType), scale,
     // Asked at a press, by when all three are known.
     measuresFromToken: () => effectiveRulerOrigin !== null,
     picksUpAt: (at) => getMovableTokenAtPosition(at.x, at.y) !== null,
@@ -698,7 +698,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     gridSize: currentMap?.gridSize || 50,
     mapWidth: currentMap?.width || 20,
     mapHeight: currentMap?.height || 20,
-    gridType: currentMap?.gridType ?? 'square',
+    gridType: gridTypeOf(currentMap?.gridType),
     minZoom: 0.1, // Allow large maps to fully fit
     maxZoom: 3,
   });
@@ -944,7 +944,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   }, [tokens, user, isGM, userRole]);
 
   // Effective ruler origin: a player's is where their token stands, the GM's the point clicked
-  const myStart = useMemo(() => (myToken ? measuredFrom(currentMap?.gridType ?? 'square', myToken) : null), [myToken, currentMap?.gridType]);
+  const myStart = useMemo(() => (myToken ? measuredFrom(gridTypeOf(currentMap?.gridType), myToken) : null), [myToken, currentMap?.gridType]);
   const effectiveRulerOrigin = isGM ? rulerOrigin : myStart;
 
 

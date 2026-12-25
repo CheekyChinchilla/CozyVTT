@@ -9,7 +9,7 @@ import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, UpdateMapRequest } from '@/types';
 import { AssetType } from '@/types';
-import { mapScale, type DistanceUnit, type GridType } from '@/utils/rules/mapGrid';
+import { gridTypeOf, mapScale, type DistanceUnit, type GridType } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
@@ -65,7 +65,7 @@ function openedValues(map: CampaignMap): OpenedValues {
     distanceUnit: unit,
     distancePerCell: perCell,
     diagonalRule: (map.diagonalRule as 'flat' | 'alternating') ?? 'flat',
-    gridType: map.gridType ?? 'square',
+    gridType: gridTypeOf(map.gridType),
     lightingEnabled: map.lightingEnabled ?? false,
     fogEnabled: map.fogEnabled ?? true,
     globalIllumination: map.globalIllumination ?? true,
@@ -135,7 +135,7 @@ export default function EditMapModal({
       setSpiritAssetId(extractAssetId(map.spiritLayerUrl));
       setScale(scaleChoice(mapScale(map)));
       setDiagonalRule((map.diagonalRule as 'flat' | 'alternating') ?? 'flat');
-      setGridType(map.gridType ?? 'square');
+      setGridType(gridTypeOf(map.gridType));
       setLightingEnabled(map.lightingEnabled ?? false);
       setFogEnabled(map.fogEnabled ?? true);
       setGlobalIllumination(map.globalIllumination ?? true);
@@ -358,7 +358,7 @@ export default function EditMapModal({
                     <MapGridTypeField value={gridType} onChange={setGridType} />
 
                     {/* The server moves the tokens as the map is saved. */}
-                    {gridType === 'square' && (map.gridType ?? 'square') !== 'square' && (
+                    {gridType === 'square' && gridTypeOf(map.gridType) !== 'square' && (
                       <p role="status" className="p-2.5 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">
                         Saving moves every token on this map to the nearest whole square. Two tokens that are close together may land on the same square.
                       </p>

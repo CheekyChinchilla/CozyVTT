@@ -25,7 +25,7 @@
 
 import type { CampaignMap, Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
-import { roundPosition, type GridType } from '@/utils/rules/mapGrid';
+import { gridTypeOf, roundPosition, type GridType } from '@/utils/rules/mapGrid';
 import { clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { Point } from './mapGeometry';
 
@@ -63,7 +63,7 @@ export type CellsOfMap = Omit<GridOfMap, 'gridSize'>;
 
 /** The cells of a map, as it is stored: where its kind of grid is read. */
 export function mapCells(map: CellsOfMap): GridCells {
-  return { type: map.gridType, cols: map.width, rows: map.height };
+  return { type: gridTypeOf(map.gridType), cols: map.width, rows: map.height };
 }
 
 /** The grid of a map, as it is stored. */
