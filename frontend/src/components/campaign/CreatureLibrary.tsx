@@ -81,6 +81,9 @@ import { autoPlacement } from './map/viewCentre';
 // always one the proficiency-bonus table recognises.
 const CR_OPTIONS = CHALLENGE_RATINGS;
 
+/** What opening Filters adds to the panel, in pixels: its two rows and the gaps above them. */
+const OPEN_FILTERS_HEIGHT = 84;
+
 const SOURCE_FILTERS = [
   { value: '', label: 'All Sources' },
   { value: 'srd', label: 'SRD 5.1' },
@@ -177,15 +180,18 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const [editingCreature, setEditingCreature] = useState<CreatureTemplate | null>(null);
   // The creature whose Delete button was clicked, until it is confirmed or cancelled.
   const [creatureToDelete, setCreatureToDelete] = useState<CreatureTemplate | null>(null);
-  // On a narrow or a low screen the form is a step of its own, in place of the list.
+  // On a narrow or a low screen the form is a step of its own, in place of
+  // the list. Filters can be opened with the form under the list, so its
+  // room is kept for it.
   const {
     asStep: formAsStep,
-    compact,
+    listRef,
+    listStyle,
     headingRef: formHeadingRef,
     createButtonRef: formCreateButtonRef,
     opened: formOpened,
     closed: formClosed,
-  } = useLibraryFormStep(showCreateForm, { onLowScreens: true });
+  } = useLibraryFormStep(showCreateForm, showFilters ? 0 : OPEN_FILTERS_HEIGHT);
 
   // ── Favorites state ──
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
@@ -399,12 +405,11 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   // A wide screen folds the row away to make room for the form under the
   // list. On a small one the list is out of sight while the form is open,
   // and the row stays open so its Edit button can take focus back.
-  const handleEdit = useCallback((creature: CreatureTemplate, opener: HTMLElement) => {
+  const handleEdit = (creature: CreatureTemplate, opener: HTMLElement) => {
     setEditingCreature(creature);
     setShowCreateForm(true);
-    if (!compact) setExpandedId(null);
-    formOpened(opener);
-  }, [compact, formOpened]);
+    if (!formOpened(opener)) setExpandedId(null);
+  };
 
   const closeForm = useCallback(() => {
     setShowCreateForm(false);
@@ -506,7 +511,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           search together, and the credit under it stays in view. Elsewhere
           the panel lays its parts out itself: the search and the credit keep
           their height, the list takes what is left, and while the form is
-          under it, at least a fifth of the screen, the form giving way ── */}
+          under it, keeps room for two rows, the form giving way ── */}
       <div className="contents phone:flex phone:flex-1 phone:min-h-0 phone:flex-col phone:overflow-y-auto">
       {/* ── Search & Filters ── */}
       <div className="px-4 py-3 border-b border-moss-green/10 space-y-2">
@@ -624,7 +629,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         </div>
       )}
 
-      <div className={cn('flex-1 overflow-y-auto phone:flex-none phone:overflow-visible', showCreateForm && 'min-h-[20vh]')}>
+      <div ref={listRef} style={listStyle} className="flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
       {/* ── Favorites Section ── */}
       {favoriteCreatures.length > 0 && (
         <div className="border-b border-moss-green/20">

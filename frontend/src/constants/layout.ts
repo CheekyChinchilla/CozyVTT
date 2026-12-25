@@ -21,13 +21,6 @@ export const COMPACT_LAYOUT_QUERY = '(width < 64rem)';
 export const SHORT_SCREEN_QUERY = '(max-height: 499.98px)';
 
 /**
- * A screen under 640 px tall. The Creature Library's search, list and SRD
- * credit fit one so low, but its form does not fit under them, so the form
- * is a step of its own there, as it is on a narrow screen.
- */
-export const LOW_SCREEN_QUERY = '(max-height: 639.98px)';
-
-/**
  * A short screen wider than it is tall, as a phone turned on its side is: the
  * compact layout then puts the bar's buttons in its header and draws its
  * sheets from the side. A short window narrower than it is tall has no room

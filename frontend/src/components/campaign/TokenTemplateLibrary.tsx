@@ -91,10 +91,11 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   // What the last copy did, named for the campaign it went to.
   const [notice, setNotice] = useState<string | null>(null);
   const [gmCampaigns, setGmCampaigns] = useState<Campaign[]>([]);
-  // On a narrow screen the form is a step of its own, in place of the list.
+  // On a narrow or a low screen the form is a step of its own, in place of the list.
   const {
     asStep: formAsStep,
-    compact,
+    listRef,
+    listStyle,
     headingRef: formHeadingRef,
     createButtonRef: formCreateButtonRef,
     opened: formOpened,
@@ -220,14 +221,13 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
 
   // ── Edit ──
   // A wide screen folds the row away to make room for the form under the
-  // list. On a narrow one the list is out of sight while the form is open,
+  // list. On a small one the list is out of sight while the form is open,
   // and the row stays open so its Edit button can take focus back.
-  const handleEdit = useCallback((template: TokenTemplate, opener: HTMLElement) => {
+  const handleEdit = (template: TokenTemplate, opener: HTMLElement) => {
     setEditingTemplate(template);
     setShowForm(true);
-    if (!compact) setExpandedId(null);
-    formOpened(opener);
-  }, [compact, formOpened]);
+    if (!formOpened(opener)) setExpandedId(null);
+  };
 
   const closeForm = useCallback(() => {
     setShowForm(false);
@@ -324,8 +324,8 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
         </div>
       )}
 
-      {/* Template List */}
-      <div className="flex-1 overflow-y-auto">
+      {/* Template List: keeps room for two rows while the form is under it */}
+      <div ref={listRef} style={listStyle} className="flex-1 overflow-y-auto">
         {isLoading && templates.length === 0 ? (
           <div className="flex items-center justify-center py-12 text-stone-gray">
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
@@ -367,7 +367,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
 
       {formAsStep && <BackToList onClick={closeForm} />}
 
-      {/* Create / Edit Form: under the list, or in its place on a narrow screen */}
+      {/* Create / Edit Form: under the list, or in its place on a narrow or a low screen */}
       {showForm && (
         // Keyed so switching straight from one template to another
         // remounts the form — handleEdit leaves showForm true, so

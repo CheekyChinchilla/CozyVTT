@@ -83,6 +83,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The Creature Library's results can be reached whatever is above them.** **Favorites** and the SRD credit could fill a phone's screen, or **Favorites** and the creature form a computer's, and leave the results no room. Favorites and results now scroll together, and in a low window the form takes the list's place.
 
+- **Token Templates keeps at least two templates in sight beside its form.** In a low window the form left the list room for one. Where the two do not fit together, the form takes the list's place.
+
 - **A creature's CR stays on one line on a phone.** Beside a long creature type in the **Creature Library**, a rating such as "CR 1/4" broke onto two lines.
 
 - **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.
