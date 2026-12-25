@@ -943,6 +943,17 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     setNpcRollPicker(null);
     setTemporaryHpTokenId(null);
   }, [currentMap?.id, closeTokenMenu]);
+  // A token's details and its menu go when the token does: the GM can remove
+  // it, and the fog or the dark take it off a player's page, under a pointer
+  // that has not moved.
+  const pointedTokenGone = hoverToken !== null && !tokens.some((t) => t.id === hoverToken.id);
+  const menuTokenGone = contextMenu !== null && !tokens.some((t) => t.id === contextMenu.token.id);
+  useEffect(() => {
+    if (pointedTokenGone) setHoverToken(null);
+  }, [pointedTokenGone]);
+  useEffect(() => {
+    if (menuTokenGone) closeTokenMenu();
+  }, [menuTokenGone, closeTokenMenu]);
   /**
    * Let go of a held token this page has been told is gone from the map it
    * was picked up on, sending nothing, since there is nothing left to put
@@ -1630,7 +1641,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       });
     };
 
-    // Dynamic lighting: token entered this player's view (or moved while
+    // A token came into this player's sight or out of the fog (or moved while
     // visible). Store writes are synchronous, so if token:appeared fires for
     // multiple tokens in the same macro-task (server re-sync after player
     // move), each call builds on the previous result.
@@ -1651,7 +1662,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       });
     };
 
-    // Dynamic lighting: token left this player's view
+    // A token left this player's sight, or the fog covered it
     const handleTokenDisappeared = (data: { tokenId: string; mapId: string }) => {
       useGameStore.getState().onMapTokens(data.mapId, () => {
         letGoIfGone(data.mapId, (tokenId) => tokenId !== data.tokenId);

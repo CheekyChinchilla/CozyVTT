@@ -433,6 +433,68 @@ describe('the selection and the map', () => {
   });
 });
 
+// The server sends a player only the creatures the fog has uncovered, and says
+// when one comes and goes, so the pointer can be on one that is no longer there.
+describe('a creature the fog uncovers and covers', () => {
+  /** The top left square, the goblin's, as the fog counts it. */
+  const GOBLIN_CELL = 0;
+  const SHEET = 'View Character Sheet';
+  const fog = (...revealedCells: number[]) => fire('fog:cells', { mapId: 'map-a', revealedCells });
+
+  beforeEach(() => {
+    h.set({ userRole: 'PLAYER', currentMap: mapNamed('map-a', { fogEnabled: true }) });
+    render(<MapCanvas />);
+    show(mine());
+    fog();
+  });
+
+  const uncover = () => {
+    fog(GOBLIN_CELL);
+    fire('token:appeared', { mapId: 'map-a', token: token('tok-goblin', 'Goblin', 0, 19, { characterId: 'char-goblin' }) });
+  };
+  const cover = () => {
+    fog();
+    fire('token:disappeared', { mapId: 'map-a', tokenId: 'tok-goblin' });
+  };
+
+  it('is there to point at and select once it is uncovered', () => {
+    mouse.move(surface(), at(0, 19));
+    expect(screen.queryByText('Goblin')).toBeNull();
+
+    uncover();
+    mouse.move(surface(), at(0, 19));
+    expect(screen.getByText('Goblin')).toBeInTheDocument();
+    click(at(0, 19));
+    expect(selected()).toBe('tok-goblin');
+  });
+
+  it('takes its details and the selection with it, under a pointer that has not moved', () => {
+    uncover();
+    click(at(0, 19));
+    mouse.move(surface(), at(0, 19));
+    expect(screen.getByText('Goblin')).toBeInTheDocument();
+
+    fire('token:disappeared', { mapId: 'map-a', tokenId: 'tok-goblin' });
+
+    expect(screen.queryByText('Goblin')).toBeNull();
+    expect(selected()).toBeNull();
+    expect(useGameStore.getState().tokens['tok-goblin']).toBeUndefined();
+  });
+
+  it('takes its menu with it, and the menu does not come back when it does', () => {
+    h.set({ characters: [{ id: 'char-goblin', userId: 'someone', name: 'Goblin' }] });
+    uncover();
+    fireEvent.contextMenu(surface(), at(0, 19));
+    expect(screen.getByText(SHEET)).toBeInTheDocument();
+
+    cover();
+    expect(screen.queryByText(SHEET)).toBeNull();
+
+    uncover();
+    expect(screen.queryByText(SHEET)).toBeNull();
+  });
+});
+
 describe('an Escape something else on the page used', () => {
   it('closes the creature roll picker and leaves the area template up', () => {
     render(<MapCanvas />);
