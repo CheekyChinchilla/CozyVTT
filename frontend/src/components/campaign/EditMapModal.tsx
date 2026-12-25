@@ -10,6 +10,7 @@ import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, UpdateMapRequest } from '@/types';
 import { AssetType } from '@/types';
 import { diagonalRuleNote } from '@/constants/game-systems';
+import type { GridType } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
@@ -19,6 +20,8 @@ import { Button, Modal } from '@/components/ui';
 import { extractAssetId } from '@/utils/assetUrl';
 import MapGridPreview from './MapGridPreview';
 import MapDimensionField from './MapDimensionField';
+import MapGridTypeField from './MapGridTypeField';
+import { mapFormWords } from './mapFormWords';
 
 interface EditMapModalProps {
   isOpen: boolean;
@@ -41,6 +44,7 @@ interface OpenedValues {
   gridSize: number;
   feetPerSquare: number;
   diagonalRule: 'flat' | 'alternating';
+  gridType: GridType;
   lightingEnabled: boolean;
   fogEnabled: boolean;
   globalIllumination: boolean;
@@ -61,6 +65,7 @@ function openedValues(map: CampaignMap): OpenedValues {
     gridSize: map.gridSize,
     feetPerSquare: map.feetPerSquare ?? 5,
     diagonalRule: (map.diagonalRule as 'flat' | 'alternating') ?? 'flat',
+    gridType: map.gridType ?? 'square',
     lightingEnabled: map.lightingEnabled ?? false,
     fogEnabled: map.fogEnabled ?? true,
     globalIllumination: map.globalIllumination ?? true,
@@ -94,6 +99,7 @@ export default function EditMapModal({
   const [feetPreset, setFeetPreset] = useState<'5' | '10' | 'custom'>('5');
   const [feetCustom, setFeetCustom] = useState(5);
   const [diagonalRule, setDiagonalRule] = useState<'flat' | 'alternating'>('flat');
+  const [gridType, setGridType] = useState<GridType>('square');
   const [lightingEnabled, setLightingEnabled] = useState(false);
   const [fogEnabled, setFogEnabled] = useState(true);
   const [globalIllumination, setGlobalIllumination] = useState(true);
@@ -109,6 +115,7 @@ export default function EditMapModal({
   const [isDetecting, setIsDetecting] = useState(false);
 
   const feetPerSquare = feetPreset === 'custom' ? feetCustom : parseInt(feetPreset);
+  const words = mapFormWords(gridType, feetPerSquare);
 
   // What the form opened with, so a save sends only what the GM changed: a
   // field sent unchanged from a list entry that lacks it, or from an older
@@ -133,6 +140,7 @@ export default function EditMapModal({
       else if (fps === 10) setFeetPreset('10');
       else { setFeetPreset('custom'); setFeetCustom(fps); }
       setDiagonalRule((map.diagonalRule as 'flat' | 'alternating') ?? 'flat');
+      setGridType(map.gridType ?? 'square');
       setLightingEnabled(map.lightingEnabled ?? false);
       setFogEnabled(map.fogEnabled ?? true);
       setGlobalIllumination(map.globalIllumination ?? true);
@@ -204,6 +212,7 @@ export default function EditMapModal({
         gridSize,
         feetPerSquare,
         diagonalRule,
+        gridType,
         lightingEnabled,
         fogEnabled,
         globalIllumination,
@@ -312,21 +321,21 @@ export default function EditMapModal({
                     </label>
                     <div className="space-y-3">
                       <MapDimensionField
-                        label="Width (grid squares)"
+                        label={words.width}
                         value={width}
                         onChange={setWidth}
                         min={MAP_LIMITS.minSide}
                         max={MAP_LIMITS.maxSide}
                       />
                       <MapDimensionField
-                        label="Height (grid squares)"
+                        label={words.height}
                         value={height}
                         onChange={setHeight}
                         min={MAP_LIMITS.minSide}
                         max={MAP_LIMITS.maxSide}
                       />
                       <MapDimensionField
-                        label="Grid Size (px/square)"
+                        label={words.cellSize}
                         value={gridSize}
                         onChange={setGridSize}
                         min={MAP_LIMITS.minGridSize}
@@ -341,6 +350,15 @@ export default function EditMapModal({
                   {/* Grid Settings */}
                   <div className="border border-moss-green/20 rounded-lg p-4 space-y-4 bg-moss-green/5">
                     <h3 className="text-sm font-medium text-brand-ink">Grid Settings</h3>
+
+                    <MapGridTypeField value={gridType} onChange={setGridType} />
+
+                    {/* The server moves the tokens as the map is saved. */}
+                    {gridType === 'square' && (map.gridType ?? 'square') !== 'square' && (
+                      <p role="status" className="p-2.5 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">
+                        Saving moves every token on this map to the nearest whole square. Two tokens that are close together may land on the same square.
+                      </p>
+                    )}
 
                     {/* Grid Scale */}
                     <div>
@@ -383,7 +401,7 @@ export default function EditMapModal({
                           />
                         )}
                       </div>
-                      <p className="text-xs text-stone-gray/50 mt-1">How many feet each grid square represents.</p>
+                      <p className="text-xs text-stone-gray/50 mt-1">{words.scaleHint}</p>
                     </div>
 
                     {/* Diagonal Movement */}
@@ -431,7 +449,7 @@ export default function EditMapModal({
                 {/* ── Right: Grid Preview + Zoom ── */}
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <label className="block text-sm font-medium text-stone-gray">Grid Preview</label>
+                    <label className="block text-sm font-medium text-stone-gray">{words.preview}</label>
                     <div className="flex items-center gap-2">
                       {isDetecting && (
                         <span className="flex items-center gap-1 text-xs text-stone-gray/50">
@@ -448,6 +466,7 @@ export default function EditMapModal({
                     width={width}
                     height={height}
                     gridSize={gridSize}
+                    gridType={gridType}
                     zoom={previewZoom}
                   />
 
@@ -500,9 +519,11 @@ export default function EditMapModal({
                     </div>
                   )}
 
-                  <p className="text-xs text-stone-gray/50 text-center leading-relaxed">
-                    Zoom in to verify the grid aligns<br />with the lines on your map image.
-                  </p>
+                  {gridType === 'square' && (
+                    <p className="text-xs text-stone-gray/50 text-center leading-relaxed">
+                      Zoom in to verify the grid aligns<br />with the lines on your map image.
+                    </p>
+                  )}
                 </div>
               </div>
 

@@ -25,7 +25,7 @@ afterEach(() => atRatio(1));
 describe('the grid preview', () => {
   it('holds 280 CSS pixels times the screen\'s ratio and draws through that scale', () => {
     atRatio(3);
-    render(<MapGridPreview imageUrl="/map.png" width={10} height={10} gridSize={100} zoom={1} />);
+    render(<MapGridPreview imageUrl="/map.png" width={10} height={10} gridSize={100} gridType="square" zoom={1} />);
     const canvas = screen.getByLabelText('Grid alignment preview') as HTMLCanvasElement;
     expect(canvas.width).toBe(840);
     expect(canvas.height).toBe(840);
@@ -38,7 +38,7 @@ describe('the grid preview', () => {
   });
 
   it('holds 280 pixels on a screen of ratio 1', () => {
-    render(<MapGridPreview imageUrl={null} width={10} height={10} gridSize={100} zoom={1} />);
+    render(<MapGridPreview imageUrl={null} width={10} height={10} gridSize={100} gridType="square" zoom={1} />);
     const canvas = screen.getByLabelText('Grid alignment preview') as HTMLCanvasElement;
     expect(canvas.width).toBe(280);
     expect(drawing.take(canvas).some((c) => c.method === 'fillText' && c.args[0] === 'Select a map image')).toBe(true);

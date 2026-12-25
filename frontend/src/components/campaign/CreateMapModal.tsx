@@ -11,8 +11,8 @@ import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, CreateMapRequest } from '@/types';
 import { AssetType } from '@/types';
-import { diagonalRuleNote } from '@/constants/game-systems';
-import { systemEntry } from '@/game-systems/registry';
+import { diagonalRuleNote, newMapSettings } from '@/constants/game-systems';
+import type { GridType } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
@@ -26,11 +26,13 @@ import { PAINT_COLOURS, pickedColour } from './map/paint/paintColours';
 import { DrawnPictureRefused, uploadDrawnPicture } from '@/services/drawnPicture';
 import MapGridPreview from './MapGridPreview';
 import MapDimensionField from './MapDimensionField';
+import MapGridTypeField from './MapGridTypeField';
+import { mapFormWords } from './mapFormWords';
 
 interface CreateMapModalProps {
   isOpen: boolean;
   campaignId: string;
-  /** The campaign's game system, whose diagonal rule the map starts on. */
+  /** The campaign's game system, which decides what the map starts with (newMapSettings). */
   gameSystem: string | null;
   onClose: () => void;
   /** The map made, and for a drawn map the picture uploaded for it. */
@@ -57,8 +59,7 @@ export default function CreateMapModal({
   onClose,
   onCreated,
 }: CreateMapModalProps) {
-  // A system with no rule of its own starts on Flat.
-  const systemDiagonalRule = systemEntry(gameSystem).diagonalRule ?? 'flat';
+  const { gridType: startingGridType, diagonalRule: startingDiagonalRule } = newMapSettings(gameSystem);
   // From a picture, or drawn in CozyVTT.
   const [making, setMaking] = useState<'picture' | 'drawing'>('picture');
   const drawing = making === 'drawing';
@@ -78,7 +79,8 @@ export default function CreateMapModal({
   const [gridSize, setGridSize] = useState(50);
   const [feetPreset, setFeetPreset] = useState<'5' | '10' | 'custom'>('5');
   const [feetCustom, setFeetCustom] = useState(5);
-  const [diagonalRule, setDiagonalRule] = useState<'flat' | 'alternating'>(systemDiagonalRule);
+  const [diagonalRule, setDiagonalRule] = useState<'flat' | 'alternating'>(startingDiagonalRule);
+  const [gridType, setGridType] = useState<GridType>(startingGridType);
 
   // Preview zoom (1 = fit-to-preview, higher zooms in)
   const [previewZoom, setPreviewZoom] = useState(1);
@@ -88,6 +90,7 @@ export default function CreateMapModal({
   const [isDetecting, setIsDetecting] = useState(false);
 
   const feetPerSquare = feetPreset === 'custom' ? feetCustom : parseInt(feetPreset);
+  const words = mapFormWords(gridType, feetPerSquare);
 
   // Submit state
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -107,13 +110,14 @@ export default function CreateMapModal({
       setGridSize(50);
       setFeetPreset('5');
       setFeetCustom(5);
-      setDiagonalRule(systemDiagonalRule);
+      setDiagonalRule(startingDiagonalRule);
+      setGridType(startingGridType);
       setPreviewZoom(1);
       setDetectedGrid(null);
       setIsDetecting(false);
       setError(null);
     }
-  }, [isOpen, systemDiagonalRule]);
+  }, [isOpen, startingDiagonalRule, startingGridType]);
 
   // When the map image changes, attempt to auto-detect the grid
   useEffect(() => {
@@ -190,6 +194,7 @@ export default function CreateMapModal({
         gridSize: drawnSize.pixelsPerSquare,
         feetPerSquare,
         diagonalRule,
+        gridType,
         drawnBackground: background,
       });
       onCreated(map, uploaded);
@@ -226,6 +231,7 @@ export default function CreateMapModal({
         gridSize,
         feetPerSquare,
         diagonalRule,
+        gridType,
         ...(spiritAssetId ? { spiritLayerUrl: spiritAssetId } : {}),
       };
       const map = await mapService.createMap(campaignId, data);
@@ -356,14 +362,14 @@ export default function CreateMapModal({
                     </label>
                     <div className="space-y-3">
                       <MapDimensionField
-                        label="Width (grid squares)"
+                        label={words.width}
                         value={width}
                         onChange={setWidth}
                         min={MAP_LIMITS.minSide}
                         max={MAP_LIMITS.maxSide}
                       />
                       <MapDimensionField
-                        label="Height (grid squares)"
+                        label={words.height}
                         value={height}
                         onChange={setHeight}
                         min={MAP_LIMITS.minSide}
@@ -379,7 +385,7 @@ export default function CreateMapModal({
                         />
                       ) : (
                         <MapDimensionField
-                          label="Grid Size (px/square)"
+                          label={words.cellSize}
                           value={gridSize}
                           onChange={setGridSize}
                           min={MAP_LIMITS.minGridSize}
@@ -449,6 +455,8 @@ export default function CreateMapModal({
                   <div className="border border-moss-green/20 rounded-lg p-4 space-y-4 bg-moss-green/5">
                     <h3 className="text-sm font-medium text-brand-ink">Grid Settings</h3>
 
+                    <MapGridTypeField value={gridType} onChange={setGridType} />
+
                     {/* Grid Scale */}
                     <div>
                       <label className="block text-xs font-medium text-stone-gray mb-2">Grid Scale</label>
@@ -490,7 +498,7 @@ export default function CreateMapModal({
                           />
                         )}
                       </div>
-                      <p className="text-xs text-stone-gray/50 mt-1">How many feet each grid square represents.</p>
+                      <p className="text-xs text-stone-gray/50 mt-1">{words.scaleHint}</p>
                     </div>
 
                     {/* Diagonal Movement */}
@@ -551,7 +559,7 @@ export default function CreateMapModal({
                 ) : (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <label className="block text-sm font-medium text-stone-gray">Grid Preview</label>
+                    <label className="block text-sm font-medium text-stone-gray">{words.preview}</label>
                     <div className="flex items-center gap-2">
                       {isDetecting && (
                         <span className="flex items-center gap-1 text-xs text-stone-gray/50">
@@ -568,6 +576,7 @@ export default function CreateMapModal({
                     width={width}
                     height={height}
                     gridSize={gridSize}
+                    gridType={gridType}
                     zoom={previewZoom}
                   />
 
@@ -620,13 +629,13 @@ export default function CreateMapModal({
                     </div>
                   )}
 
-                  {!isDetecting && !detectedGrid && mapAssetId && (
+                  {gridType === 'square' && !isDetecting && !detectedGrid && mapAssetId && (
                     <p className="text-xs text-stone-gray/50 text-center leading-relaxed">
                       No grid detected automatically.<br />Use the sliders to align manually.
                     </p>
                   )}
 
-                  {!mapAssetId && (
+                  {gridType === 'square' && !mapAssetId && (
                     <p className="text-xs text-stone-gray/50 text-center leading-relaxed">
                       Zoom in to verify the grid aligns<br />with the lines on your map image.
                     </p>

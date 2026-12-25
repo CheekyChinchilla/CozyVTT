@@ -181,3 +181,13 @@ export function diagonalRuleNote(rule: CampaignMap['diagonalRule']): string | nu
   const systems = builtInEntries().filter((entry) => entry.diagonalRule === rule).map((entry) => entry.shortLabel);
   return systems.length > 0 ? `${systems.join(', ')} default` : null;
 }
+
+/**
+ * What a new map starts with in a campaign of this game system: squares
+ * under every system, on the diagonal rule its entry names, and on Flat
+ * where it names none. Create Map asks here for every setting a system
+ * decides.
+ */
+export function newMapSettings(system: string | null): Pick<CampaignMap, 'gridType' | 'diagonalRule'> {
+  return { gridType: 'square', diagonalRule: systemEntry(system).diagonalRule ?? 'flat' };
+}

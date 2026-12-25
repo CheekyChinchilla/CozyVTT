@@ -12,6 +12,7 @@ import {
   getGameSystemLabel,
   isGameSystem,
   isSupportedOrNoSystem,
+  newMapSettings,
   playedGameSystem,
 } from '../game-systems';
 import { GameSystem } from '@/types';
@@ -83,5 +84,17 @@ describe('the game system constants', () => {
   it('play a system this build does not know as none', () => {
     expect(IDS.map(playedGameSystem)).toEqual(IDS);
     expect([null, undefined, 'SOMETHING_ELSE', 'constructor'].map(playedGameSystem)).toEqual([null, null, null, null]);
+  });
+});
+
+describe('what a new map starts with', () => {
+  it("is a map of squares under every system, on the system's diagonal rule and on Flat where it has none", () => {
+    expect(['FIFTH_EDITION', 'FANTASY_D20', 'HORROR_D100', null, 'a-package-not-held'].map(newMapSettings)).toEqual([
+      { gridType: 'square', diagonalRule: 'flat' },
+      { gridType: 'square', diagonalRule: 'alternating' },
+      { gridType: 'square', diagonalRule: 'flat' },
+      { gridType: 'square', diagonalRule: 'flat' },
+      { gridType: 'square', diagonalRule: 'flat' },
+    ]);
   });
 });

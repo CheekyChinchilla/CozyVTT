@@ -1,0 +1,37 @@
+// ============================================
+// mapFormWords
+// What Create Map and Edit Map call the boxes and the preview that
+// depend on the kind of grid chosen. A map with no grid is still sized
+// by squares, which nobody sees, so its boxes are named after the
+// map's scale: "Width (squares of 5 ft)".
+// ============================================
+
+import type { GridType } from '@/utils/rules/mapGrid';
+
+export interface MapFormWords {
+  width: string;
+  height: string;
+  cellSize: string;
+  scaleHint: string;
+  preview: string;
+}
+
+/** The forms' words for a map of this kind of grid, at `feetPerSquare`. */
+export function mapFormWords(gridType: GridType, feetPerSquare: number): MapFormWords {
+  if (gridType === 'none') {
+    return {
+      width: `Width (squares of ${feetPerSquare} ft)`,
+      height: `Height (squares of ${feetPerSquare} ft)`,
+      cellSize: `Pixels per ${feetPerSquare} ft`,
+      scaleHint: "How many feet one square of the map's scale is.",
+      preview: 'Map Preview',
+    };
+  }
+  return {
+    width: 'Width (grid squares)',
+    height: 'Height (grid squares)',
+    cellSize: 'Grid Size (px/square)',
+    scaleHint: 'How many feet each grid square represents.',
+    preview: 'Grid Preview',
+  };
+}
