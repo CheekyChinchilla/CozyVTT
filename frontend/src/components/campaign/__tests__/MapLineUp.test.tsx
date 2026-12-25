@@ -280,6 +280,18 @@ describe('Line the grid up in Create Map', () => {
     expect(screen.getByText('This picture is the same size as the one before, so the grid stays lined up as it was.')).toBeInTheDocument();
   });
 
+  it('says so in a place that is on the page already, which a screen reader needs to read it', async () => {
+    await openCreate();
+    await tick();
+    const places = screen.getAllByRole('status');
+    await pick('larger');
+    await load([2928, 1690]);
+    expect(places.filter((at) => /^This picture is not the size of the one before/.test(at.textContent ?? ''))).toHaveLength(1);
+    await pick('same-again');
+    await load();
+    expect(places.filter((at) => /^This picture is the same size as the one before/.test(at.textContent ?? ''))).toHaveLength(1);
+  });
+
   it('starts afresh with a picture of another size, once it is ticked for it', async () => {
     await openCreate();
     await tick();

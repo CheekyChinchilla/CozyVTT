@@ -103,6 +103,13 @@ describe('the same picture, lying otherwise under the grid', () => {
     expect(sent()).toEqual(LINED_UP);
   });
 
+  it('says it in a place that is on the page already, which a screen reader needs to read it', async () => {
+    await open(LINED_UP);
+    const places = screen.getAllByRole('status');
+    type(LEFT, '27');
+    expect(places.filter((at) => at.textContent === `${MOVES} ${FOR_GOOD}${FOG_KEPT}`)).toHaveLength(1);
+  });
+
   it('says the fog stays where the number of squares does', async () => {
     await open(LINED_UP);
     type(LEFT, '27');

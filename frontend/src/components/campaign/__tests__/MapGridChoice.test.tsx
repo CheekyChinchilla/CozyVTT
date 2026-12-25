@@ -214,8 +214,10 @@ describe('Edit Map', () => {
     openEdit('none');
     expect(grid('None').checked).toBe(true);
     expect(screen.queryByText(MOVES)).toBeNull();
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = screen.getAllByRole('status');
     fireEvent.click(grid('Square'));
-    expect(screen.getByText(MOVES)).toBeInTheDocument();
+    expect(places.filter((at) => at.textContent === MOVES)).toHaveLength(1);
     fireEvent.click(grid('None'));
     expect(screen.queryByText(MOVES)).toBeNull();
   });

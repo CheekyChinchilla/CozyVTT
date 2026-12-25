@@ -3,7 +3,7 @@
 // Modal for GMs to edit an existing campaign map
 // ============================================
 
-import { useState, useCallback, useId, useMemo } from 'react';
+import { useState, useCallback, useId, useMemo, type ReactNode } from 'react';
 import { MapPin, Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
 import mapService from '@/services/map.service';
@@ -97,6 +97,15 @@ function changedFields(saved: MapValues, current: MapValues): UpdateMapRequest {
     if (saved[key] !== current[key]) Object.assign(changed, { [key]: current[key] });
   }
   return changed;
+}
+
+/** What a save does, before it is made. The place for it stays in the page, so that a screen reader reads what comes into it. */
+function Notice({ children }: { children: ReactNode }) {
+  return (
+    <div role="status">
+      {children && <div className="mt-3 p-2.5 space-y-2 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">{children}</div>}
+    </div>
+  );
 }
 
 /** Edit Map, for as long as it is open on one map. */
@@ -416,30 +425,23 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                         Canvas will be {size.width * gridSize}×{size.height * gridSize}px
                       </p>
                     )}
-                    {/* It stays in the page, so that a screen reader reads what comes into it. */}
-                    <div role="status">
-                      {elsewhere && told && <p className="mt-3 p-2.5 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">{CHANGED_ELSEWHERE[elsewhere]}</p>}
-                    </div>
+                    <Notice>{elsewhere && told && CHANGED_ELSEWHERE[elsewhere]}</Notice>
                     {/* The server moves what is on the map as it is saved. */}
-                    {notices.length > 0 && (
-                      <div role="status" className="mt-3 p-2.5 space-y-2 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">
-                        {notices.map((notice) => <p key={notice}>{notice}</p>)}
-                      </div>
-                    )}
+                    <Notice>{notices.length > 0 && notices.map((notice) => <p key={notice}>{notice}</p>)}</Notice>
                   </div>
 
                   {/* Grid Settings */}
                   <div className="border border-moss-green/20 rounded-lg p-4 space-y-4 bg-moss-green/5">
                     <h3 className="text-sm font-medium text-brand-ink">Grid Settings</h3>
 
-                    <MapGridTypeField value={gridType} onChange={(chosen) => edit({ gridType: chosen })} />
-
-                    {/* The server moves the tokens as the map is saved. */}
-                    {gridType === 'square' && gridTypeOf(map.gridType) !== 'square' && (
-                      <p role="status" className="p-2.5 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">
-                        Saving moves every token on this map to the nearest whole square. Two tokens that are close together may land on the same square.
-                      </p>
-                    )}
+                    <div>
+                      <MapGridTypeField value={gridType} onChange={(chosen) => edit({ gridType: chosen })} />
+                      {/* The server moves the tokens as the map is saved. */}
+                      <Notice>
+                        {gridType === 'square' && saved.gridType !== 'square'
+                          && 'Saving moves every token on this map to the nearest whole square. Two tokens that are close together may land on the same square.'}
+                      </Notice>
+                    </div>
 
                     <MapScaleField value={scale} onChange={changeScale} saved={mapScale(map)} hint={words.scaleHint} />
 

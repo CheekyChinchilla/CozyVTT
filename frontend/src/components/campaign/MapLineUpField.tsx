@@ -57,7 +57,7 @@ function SteppedBox({ label, name, value, min, max, by, describedBy, onChange, o
 }
 
 const hint = 'text-xs text-stone-gray/50 mt-1';
-const note = 'p-2.5 bg-info/10 border border-info/30 rounded-lg text-xs text-info-ink';
+const note = 'mt-3 p-2.5 bg-info/10 border border-info/30 rounded-lg text-xs text-info-ink';
 
 export default function MapLineUpField({ lineUp, picture, map, gridType, scale, tooLarge, onTick }: {
   lineUp: LineUp;
@@ -89,11 +89,11 @@ export default function MapLineUpField({ lineUp, picture, map, gridType, scale, 
             <span id={`${id}-tick`} className="block text-xs text-stone-gray/50">{on ? words.hint.ticked : words.hint.unticked}</span>
           </span>
         </label>
+        {/* It stays in the page, as the line of the map's size below does, so that a screen reader reads what comes into it. */}
+        <div role="status">
+          {changedPicture && <p className={note}><BoldNames text={changedPicture === 'same size' ? words.sameSize : words.otherSize} /></p>}
+        </div>
       </div>
-
-      {changedPicture && (
-        <p role="status" className={note}><BoldNames text={changedPicture === 'same size' ? words.sameSize : words.otherSize} /></p>
-      )}
 
       {on && cellSize !== null && (
         // Left, or Enter pressed: an offset past the first line is brought back to it.
