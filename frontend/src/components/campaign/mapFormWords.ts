@@ -123,7 +123,7 @@ export function tooManySquares(gridType: GridType, scale: MapScale, { width, hei
   return `At this size the map would be ${side}. A map can have up to ${MAP_LIMITS.maxSide} on each side, so ${remedy}.`;
 }
 
-/** What a save does to a map whose picture is lined up, moved or let go. */
+/** What a save does to a map given another size, or whose picture is lined up, moved or let go. */
 export interface SaveMoves {
   gridType: GridType;
   scale: MapScale;
@@ -133,7 +133,7 @@ export interface SaveMoves {
   bySquare: boolean;
 }
 
-const sameSquares = ({ from, to }: SaveMoves) => from.width === to.width && from.height === to.height;
+export const sameSquares = ({ from, to }: SaveMoves) => from.width === to.width && from.height === to.height;
 
 const FOG_RESET = 'fog of war goes back to fully covered and what your players have explored is forgotten.';
 
@@ -177,6 +177,14 @@ export function newPictureNotice(moves: SaveMoves, wasLinedUp: boolean): string[
     ? `If this is a sharper copy of the same picture, ${squares ? 'line the grid up with it' : 'set its scale'} before you save, and they stay on the same spots of it.`
     : `To have them follow the picture, save it first, then ${squares ? 'line the grid up' : 'set its scale'}.`;
   return [`${stay} ${follow}`, ...(sameSquares(moves) ? [] : [fogReset(moves)])];
+}
+
+/** Another number of squares: what was revealed and explored on the old ones goes. */
+export const mapSizeNotice = (moves: SaveMoves): string => `${fogReset(moves)} ${CANNOT_UNDO}`;
+
+/** The question asked before a save that gives the map another size, where the one that moves what is on the map is not asked. */
+export function mapSizeQuestion(moves: SaveMoves): { title: string; message: string; confirm: string } {
+  return { title: "Change this map's size?", message: mapSizeNotice(moves), confirm: 'Change and Save' };
 }
 
 /** The question asked before a save that moves what is on the map. */

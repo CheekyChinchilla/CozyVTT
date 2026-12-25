@@ -27,7 +27,7 @@ import MapDimensionField from './MapDimensionField';
 import MapGridTypeField from './MapGridTypeField';
 import MapScaleField from './MapScaleField';
 import MapDiagonalRuleField from './MapDiagonalRuleField';
-import { CHANGED_ELSEWHERE, GRID_SIZE_HINT, mapFormWords, newPictureNotice, pictureMovesNotice, pictureMovesQuestion } from './mapFormWords';
+import { CHANGED_ELSEWHERE, GRID_SIZE_HINT, mapFormWords, mapSizeNotice, mapSizeQuestion, newPictureNotice, pictureMovesNotice, pictureMovesQuestion, sameSquares } from './mapFormWords';
 import { scaleChoice, type ScaleChoice } from './mapScaleChoice';
 
 interface EditMapModalProps {
@@ -249,7 +249,9 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
   const canSubmit = !!mapAssetId && name.trim().length > 0 && !isSubmitting && laidOut;
 
   // What the save does to the map. The same picture lying otherwise takes
-  // everything on the map with it, and that is asked about first.
+  // everything on the map with it, and another size covers the map with fog
+  // again and forgets what was explored. Both are asked about first, the size
+  // on every map: the form is not told what was revealed or explored.
   const wasLinedUp = saved.imageCellSize !== null;
   const from = { width: saved.width, height: saved.height };
   const bySquare = movedASquare(
@@ -257,16 +259,18 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
   );
   const moves = { gridType, scale, from, to: size, bySquare };
   const movesContent = moved && !newPicture;
+  const resized = !sameSquares(moves);
   const notices = !mapAssetId || !laidOut ? []
     : movesContent ? pictureMovesNotice(moves)
-      : newPicture && (wasLinedUp || laid.imageCellSize !== null) ? newPictureNotice(moves, wasLinedUp) : [];
-  const question = pictureMovesQuestion(moves);
+      : newPicture && (wasLinedUp || laid.imageCellSize !== null) ? newPictureNotice(moves, wasLinedUp)
+        : resized ? [mapSizeNotice(moves)] : [];
+  const question = movesContent ? pictureMovesQuestion(moves) : mapSizeQuestion(moves);
 
   const handleClose = useCallback(() => onClose(), [onClose]);
 
   const handleSubmit = () => {
     if (!canSubmit) return;
-    if (movesContent) setAsking(true);
+    if (movesContent || resized) setAsking(true);
     else void save();
   };
 

@@ -71,17 +71,21 @@ const LEFT = 'Offset from Left (px)';
 const save = () => click(screen.getByRole('button', { name: 'Save Changes' }));
 const question = () => screen.queryByRole('dialog', { name: 'Move what is on this map?' });
 const agree = () => click(screen.getByRole('button', { name: 'Move and Save' }));
+const SIZE_QUESTION = "Change this map's size?";
+const sizeQuestion = () => screen.queryByRole('dialog', { name: SIZE_QUESTION });
+const agreeToSize = () => click(screen.getByRole('button', { name: 'Change and Save' }));
 const sent = (): UpdateMapRequest => {
   expect(h.updateMap).toHaveBeenCalledTimes(1);
   return h.updateMap.mock.calls[0][2] as UpdateMapRequest;
 };
 /** The notices before Save, as one text. */
-const said = () => screen.getAllByRole('status').map((at) => at.textContent).filter((text) => /Saving moves|keep their squares|stay where they are/.test(text ?? '')).join(' ');
+const said = () => screen.getAllByRole('status').map((at) => at.textContent).filter((text) => /Saving moves|keep their squares|stay where they are|The map goes from/.test(text ?? '')).join(' ');
 
 const MOVES = "Saving moves this map's walls, doors, lights and drawings with the picture. Each token goes to the square nearest to where it stood on the picture, so two that are close together may land on the same one.";
 const FOR_GOOD = 'Changing it back later does not undo this.';
 const FOG_KEPT = 'Fog of war and explored areas stay on the same squares of the grid, and the picture moves a little under them.';
-const FOG_RESET = 'The map goes from 21 by 12 squares to 22 by 12, so its fog of war goes back to fully covered and what your players have explored is forgotten.';
+const fogResetTo = (size: string) => `The map goes from 21 by 12 squares to ${size}, so its fog of war goes back to fully covered and what your players have explored is forgotten.`;
+const FOG_RESET = fogResetTo('22 by 12');
 const FOG_RESET_MOVED = "The picture moves by a square or more, so the map's fog of war goes back to fully covered and what your players have explored is forgotten.";
 
 beforeEach(() => {
@@ -270,7 +274,20 @@ describe('another picture', () => {
     expect(said()).toBe(`Walls, lights, drawings and tokens keep their squares when the picture changes. To have them follow the picture, save it first, then line the grid up.${FOG_RESET}`);
     await save();
     expect(question()).toBeNull();
+    expect(sizeQuestion()).toHaveTextContent(`${FOG_RESET} ${FOR_GOOD}`);
+    await agreeToSize();
     expect(sent()).toEqual({ imageUrl: 'other', ...LINED_UP });
+  });
+
+  it('on a stretched map given another width as well says that the fog is reset, and asks', async () => {
+    await open();
+    await pick('other', [3000, 3000]);
+    type('Width (grid squares)', '30');
+    expect(said()).toBe(`${fogResetTo('30 by 12')} ${FOR_GOOD}`);
+    await save();
+    expect(h.updateMap).not.toHaveBeenCalled();
+    await agreeToSize();
+    expect(sent()).toEqual({ imageUrl: 'other', width: 30, height: 12, ...STRETCHED });
   });
 
   it('says it in the words of a map with no grid there', async () => {
@@ -354,10 +371,51 @@ describe("the map's size", () => {
   it('goes with how its picture lies, which another tab may have changed', async () => {
     await open();
     type('Width (grid squares)', '30');
+    await save();
+    await agreeToSize();
+    expect(sent()).toEqual({ width: 30, height: 12, ...STRETCHED });
+  });
+
+  it.each([
+    ['Width (grid squares)', '30', '30 by 12'],
+    ['Height (grid squares)', '9', '21 by 9'],
+  ])('changed by its %s says that the fog is reset and asks, and nothing is sent for a no', async (name, typed, size) => {
+    await open();
     expect(said()).toBe('');
+    type(name, typed);
+    expect(said()).toBe(`${fogResetTo(size)} ${FOR_GOOD}`);
     await save();
     expect(question()).toBeNull();
-    expect(sent()).toEqual({ width: 30, height: 12, ...STRETCHED });
+    expect(sizeQuestion()).toHaveTextContent(`${fogResetTo(size)} ${FOR_GOOD}`);
+    await click(within(sizeQuestion() as HTMLElement).getByRole('button', { name: 'Cancel' }));
+    expect(h.updateMap).not.toHaveBeenCalled();
+    await save();
+    expect(sizeQuestion()).toBeInTheDocument();
+  });
+
+  it('says and asks the same where fog is off, since what was revealed is kept while it is', async () => {
+    await open({ fogEnabled: false, explorationEnabled: false });
+    type('Width (grid squares)', '30');
+    expect(said()).toBe(`${fogResetTo('30 by 12')} ${FOR_GOOD}`);
+    await save();
+    expect(sizeQuestion()).toBeInTheDocument();
+  });
+
+  it('is counted in squares of its scale on a map with no grid', async () => {
+    await open({ gridType: 'none' });
+    type('Width (squares of 5 ft)', '30');
+    expect(said()).toContain('The map goes from 21 by 12 squares of 5 ft to 30 by 12, so its fog of war');
+  });
+
+  it('put back has nothing to say or to ask', async () => {
+    await open();
+    type('Width (grid squares)', '30');
+    type('Width (grid squares)', '21');
+    type('Grid Size (px/square)', '100');
+    expect(said()).toBe('');
+    await save();
+    expect(sizeQuestion()).toBeNull();
+    expect(sent()).toEqual({ gridSize: 100 });
   });
 
   it('of a drawn map that something else lined up goes with how it lies, which the form does not offer to change', async () => {
@@ -367,6 +425,7 @@ describe("the map's size", () => {
     type('Width (grid squares)', '25');
     await save();
     expect(question()).toBeNull();
+    await agreeToSize();
     expect(sent()).toEqual({ ...LINED_UP, width: 25 });
   });
 
