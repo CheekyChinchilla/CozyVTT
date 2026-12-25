@@ -14,7 +14,7 @@ import {
   lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, MAP_SELECT_SENT_TO_EVERYONE,
   wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo,
 } from '../utils/spirit-layer';
-import { emitToMapReaders, emitToMapReadersAs, getSocketInstance, type MapReaderEvent } from '../websocket/utils';
+import { emitToMapReaders, emitToMapReadersAs, getSocketInstance, sendToMapReaders, type MapReaderEvent, type SendForReader } from '../websocket/utils';
 import { normalizeAssetUrl, extractAssetId } from '../utils/asset-urls';
 import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
@@ -208,10 +208,33 @@ async function tellMapReadersAs(
   campaignId: string,
   mapId: string,
   what: string,
-  sendFor: (role: string | undefined, onTable: boolean) => MapReaderEvent | MapReaderEvent[] | null
+  sendFor: SendForReader
 ): Promise<void> {
   try {
     await emitToMapReadersAs(getSocketInstance(), campaignId, mapId, what, sendFor);
+  } catch (err) {
+    logger.warn('Map change not broadcast', { err, event: what, mapId });
+  }
+}
+
+/**
+ * tellMapReadersAs, with what they are told taken from the map's row as it
+ * stands when they are told: it is read and sent with the map's lock held,
+ * so no change of the map can be saved, and announced, in between, and be
+ * undone on their screens by older news arriving after it.
+ */
+async function tellMapReadersAsItStands<Row extends { campaign: { currentMapId: string | null } }>(
+  campaignId: string,
+  mapId: string,
+  what: string,
+  read: (tx: Prisma.TransactionClient) => Promise<Row | null>,
+  sendFor: (row: Row) => SendForReader
+): Promise<void> {
+  try {
+    await withMapsLocked([mapId], async (tx) => {
+      const row = await read(tx);
+      if (row) await sendToMapReaders(getSocketInstance(), campaignId, mapId, row.campaign.currentMapId, sendFor(row));
+    });
   } catch (err) {
     logger.warn('Map change not broadcast', { err, event: what, mapId });
   }
@@ -274,24 +297,34 @@ function temporaryHitPointsRefused(hp: { temp: number } | null | undefined, stat
 }
 
 /**
- * Tell the GM's connections how each of `tokenIds` stands on a map the table
- * is not on: `token:appeared` with the token as it is stored, which a page
- * that holds it takes in its place, or `token:disappeared` for one no longer
- * there. The map is the GM's alone, so no other role is told, whatever map
- * the table has come to since.
+ * Tell the GM's connections about the tokens of a map the table is not on,
+ * from its tokens as they stand (tellMapReadersAsItStands). The map is the
+ * GM's alone, so no other role is told, and nobody is when the table has
+ * come to it since: the map it was sent then carries them.
  */
-async function tellGmOfTokens(campaignId: string, map: Pick<MapRow, 'id' | 'tokens'>, tokenIds: ReadonlySet<string>): Promise<void> {
-  const mapId = map.id;
-  const standing = readTokens(map.tokens).filter((token) => tokenIds.has(token.id));
-  const gone = [...tokenIds].filter((id) => !standing.some((token) => token.id === id));
-  if (standing.length > 0) {
-    await tellMapReadersAs(campaignId, mapId, 'token:appeared', (role, onTable) =>
-      (role === 'GM' && !onTable ? standing.map((token) => ({ event: 'token:appeared', data: { token, mapId } })) : null));
-  }
-  if (gone.length > 0) {
-    await tellMapReadersAs(campaignId, mapId, 'token:disappeared', (role, onTable) =>
-      (role === 'GM' && !onTable ? gone.map((tokenId) => ({ event: 'token:disappeared', data: { tokenId, mapId } })) : null));
-  }
+async function tellGmFromTokens(campaignId: string, mapId: string, what: string, news: (tokens: Token[]) => MapReaderEvent[]): Promise<void> {
+  await tellMapReadersAsItStands(
+    campaignId, mapId, what,
+    (tx) => tx.map.findUnique({ where: { id: mapId, campaignId }, select: { tokens: true, campaign: { select: { currentMapId: true } } } }),
+    (map) => {
+      const events = news(readTokens(map.tokens));
+      return (role, onTable) => (role === 'GM' && !onTable ? events : null);
+    }
+  );
+}
+
+/**
+ * How each of `tokenIds` stands there: `token:appeared` with the token as it
+ * is stored, which a page that holds it takes in its place, or
+ * `token:disappeared` for one no longer there.
+ */
+async function tellGmOfTokens(campaignId: string, mapId: string, tokenIds: ReadonlySet<string>): Promise<void> {
+  await tellGmFromTokens(campaignId, mapId, 'token:appeared', (tokens) =>
+    tokens.filter((token) => tokenIds.has(token.id)).map((token) => ({ event: 'token:appeared', data: { token, mapId } })));
+  await tellGmFromTokens(campaignId, mapId, 'token:disappeared', (tokens) => {
+    const standing = new Set(tokens.map((token) => token.id));
+    return [...tokenIds].filter((id) => !standing.has(id)).map((tokenId) => ({ event: 'token:disappeared', data: { tokenId, mapId } }));
+  });
 }
 
 /**
@@ -324,7 +357,7 @@ function tellOfTokensSoon(campaignId: string, mapId: string, tokenIds: readonly 
     try {
       const map = await prisma.map.findUnique({ where: { id: mapId } });
       if (!map || map.campaignId !== campaignId) return;
-      if (!(await resendIfCurrent(campaignId, map))) await tellGmOfTokens(campaignId, map, changed);
+      if (!(await resendIfCurrent(campaignId, map))) await tellGmOfTokens(campaignId, mapId, changed);
     } catch (err) {
       logger.warn('Map not re-sent to the table after a token change; the change stands', { err, mapId });
     }
@@ -1053,8 +1086,13 @@ export const MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP = {
   explorationEnabled: 'reaches every reader in map:settings:updated, and decides no token',
 } as const satisfies Partial<Record<keyof MapRow, string>>;
 
+/** The columns above, and the four flags, as a read of the map's row asks for them. */
+const DRAWN_FROM_SELECT = Object.fromEntries(MAP_FIELDS_THAT_RESEND_THE_MAP.map((key) => [key, true])) as Record<(typeof MAP_FIELDS_THAT_RESEND_THE_MAP)[number], true>;
+const FLAGS_SELECT = { lightingEnabled: true, fogEnabled: true, globalIllumination: true, explorationEnabled: true } as const satisfies Prisma.MapSelect;
+
 /**
- * Tell those who may read a map of its settings (`map:settings:updated`).
+ * Tell those who may read a map of its settings (`map:settings:updated`), as
+ * they stand (tellMapReadersAsItStands).
  *
  * Every reader is sent the four flags in one event, so a client never holds
  * a stale one, when the request carried any (`flagsSent`). The table has the
@@ -1063,19 +1101,22 @@ export const MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP = {
  * connections are sent the columns it is drawn from beside the flags, and
  * after a change of either. Those are the GM's alone, as the map is.
  */
-async function tellMapSettings(campaignId: string, map: MapRow, flagsSent: boolean): Promise<void> {
-  const flags = {
-    mapId: map.id,
-    lightingEnabled: map.lightingEnabled,
-    fogEnabled: map.fogEnabled,
-    globalIllumination: map.globalIllumination,
-    explorationEnabled: map.explorationEnabled,
-  };
-  const drawnFrom = Object.fromEntries(MAP_FIELDS_THAT_RESEND_THE_MAP.map((key) => [key, map[key]]));
-  await tellMapReadersAs(campaignId, map.id, 'map:settings:updated', (role, onTable) => {
-    if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: { ...drawnFrom, ...flags } };
-    return flagsSent ? { event: 'map:settings:updated', data: flags } : null;
-  });
+async function tellMapSettings(campaignId: string, mapId: string, flagsSent: boolean): Promise<void> {
+  await tellMapReadersAsItStands(
+    campaignId, mapId, 'map:settings:updated',
+    (tx) => tx.map.findUnique({
+      where: { id: mapId, campaignId },
+      select: { ...DRAWN_FROM_SELECT, ...FLAGS_SELECT, campaign: { select: { currentMapId: true } } },
+    }),
+    ({ campaign: _campaign, ...settings }) => {
+      const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = settings;
+      const flags = { mapId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled };
+      return (role, onTable) => {
+        if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: { mapId, ...settings } };
+        return flagsSent ? { event: 'map:settings:updated', data: flags } : null;
+      };
+    }
+  );
 }
 
 /**
@@ -1085,7 +1126,7 @@ async function tellMapSettings(campaignId: string, map: MapRow, flagsSent: boole
  * the lock while it reads the fog grid and every token.
  */
 const MAP_EDIT_LOCKED_READ = {
-  ...(Object.fromEntries(MAP_FIELDS_THAT_RESEND_THE_MAP.map((key) => [key, true])) as Record<(typeof MAP_FIELDS_THAT_RESEND_THE_MAP)[number], true>),
+  ...DRAWN_FROM_SELECT,
   width: true, height: true, gridSize: true, wallSegments: true, lights: true, fogEnabled: true,
 } as const satisfies Prisma.MapSelect;
 
@@ -1352,7 +1393,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
 
     const flagsSent = updateData.lightingEnabled !== undefined || updateData.fogEnabled !== undefined || updateData.globalIllumination !== undefined || updateData.explorationEnabled !== undefined;
     const drawnFromChanged = MAP_FIELDS_THAT_RESEND_THE_MAP.some((key) => updatedMap[key] !== before[key]);
-    if (flagsSent || drawnFromChanged) await tellMapSettings(campaignId, updatedMap, flagsSent);
+    if (flagsSent || drawnFromChanged) await tellMapSettings(campaignId, id, flagsSent);
 
     // Fog switched on: push the fog state at once. A client asks for it when
     // its flag flips, but the flip it sees first is its own optimistic one,
@@ -1371,9 +1412,10 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       // GM may have it open in another tab, though, whose tokens would stand
       // where they were: their pages are told where each one moved to.
       if (!(await resendIfCurrent(campaignId, updatedMap)) && tokensMoved.length > 0) {
-        await tellMapReadersAs(campaignId, id, 'token.moved', (role) => (role === 'GM'
-          ? tokensMoved.map(({ id: tokenId, position: { x, y } }) => ({ event: 'token.moved', data: { tokenId, mapId: id, x, y, movedBy: null } }))
-          : null));
+        const movedIds = new Set(tokensMoved.map((token) => token.id));
+        await tellGmFromTokens(campaignId, id, 'token.moved', (tokens) => tokens
+          .filter((token) => movedIds.has(token.id))
+          .map(({ id: tokenId, position: { x, y } }) => ({ event: 'token.moved', data: { tokenId, mapId: id, x, y, movedBy: null } })));
       }
     }
 
@@ -2894,7 +2936,7 @@ router.put('/:id/lighting', campaignGM, async (req: AuthenticatedRequest, res: R
     });
 
     // Told to all who may read the map, so they don't need to reload
-    await tellMapSettings(campaignId, updated, true);
+    await tellMapSettings(campaignId, id, true);
 
     // See PUT /:id: a lighting change alters which tokens players are sent,
     // and only the map the table is on is anyone's canvas.

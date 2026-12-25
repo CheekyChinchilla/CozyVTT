@@ -13,6 +13,7 @@
 import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
+import { prisma as appPrisma } from '../../config/database';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import type { Socket as ClientSocket } from 'socket.io-client';
@@ -311,6 +312,91 @@ describe('a change made over REST to a map the table is not on', () => {
       expect(flags).toEqual([['explorationEnabled', 'fogEnabled', 'globalIllumination', 'lightingEnabled', 'mapId']]);
       expect(sent.map(([event]) => event)).toContain('map.changed');
     }
+  });
+
+  // A change is announced a moment after it is saved. One made meanwhile may
+  // be announced first, and its news must be the last a page is sent.
+  describe('announced after a later change of the same thing', () => {
+    /**
+     * Hold the next question of which map the table is on, which every
+     * announcement asks before it is sent.
+     */
+    function holdNextAnnouncement(): { there: Promise<void>; letGo: () => void } {
+      const read = appPrisma.campaign.findUnique.bind(appPrisma.campaign);
+      let reached!: () => void;
+      const there = new Promise<void>((resolve) => { reached = resolve; });
+      let letGo!: () => void;
+      const until = new Promise<void>((resolve) => { letGo = resolve; });
+      let held = false;
+      jest.spyOn(appPrisma.campaign, 'findUnique').mockImplementation(((args: Parameters<typeof read>[0]) => {
+        if (held || JSON.stringify(args.select) !== JSON.stringify({ currentMapId: true })) return read(args);
+        held = true;
+        reached();
+        return until.then(() => read(args));
+      }) as never);
+      return { there, letGo };
+    }
+    afterEach(() => { jest.restoreAllMocks(); });
+
+    it("leaves the GM's pages with a token as the later change has it", async () => {
+      await holds(preparedId, tokenOf('ash'));
+      const { toGm } = await sentWhile(async () => {
+        ok(await rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'First' }));
+        const held = holdNextAnnouncement();
+        await held.there;
+        ok(await rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'Second' }));
+        await pause(300);
+        held.letGo();
+      });
+      const names = toGm.map(([, data]) => (data as { token: { name: string } }).token.name);
+      expect(names.length).toBeGreaterThan(0);
+      expect(names[names.length - 1]).toBe('Second');
+    });
+
+    it("leaves the GM's pages without a token the later change deleted", async () => {
+      await holds(preparedId, tokenOf('ash'));
+      const { toGm } = await sentWhile(async () => {
+        ok(await rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'First' }));
+        const held = holdNextAnnouncement();
+        await held.there;
+        ok(await rest.delete(`${maps(preparedId)}/tokens/ash`));
+        await pause(300);
+        held.letGo();
+      });
+      expect(toGm[toGm.length - 1]).toEqual(['token:disappeared', { tokenId: 'ash', mapId: preparedId }]);
+    });
+
+    it("leaves the GM's pages with a token where it was moved after the map was made smaller", async () => {
+      await prisma.map.update({ where: { id: otherId }, data: { width: 9, height: 9 } });
+      await holds(otherId, { ...tokenOf('ash'), position: { x: 8, y: 8 } });
+      const { toGm } = await sentWhile(async () => {
+        const held = holdNextAnnouncement();
+        const smaller = rest.put(maps(otherId)).send({ width: 4, height: 4 }).then(ok);
+        await held.there;
+        ok(await rest.put(`${maps(otherId)}/tokens/ash`).send({ position: { x: 0, y: 1 } }));
+        await pause(300);
+        held.letGo();
+        await smaller;
+      });
+      const places = toGm.flatMap(([event, data]) => {
+        if (event === 'token.moved') { const { x, y } = data as { x: number; y: number }; return [{ x, y }]; }
+        return event === 'token:appeared' ? [(data as { token: { position: { x: number; y: number } } }).token.position] : [];
+      });
+      expect(places[places.length - 1]).toEqual({ x: 0, y: 1 });
+    });
+
+    it("leaves the GM's pages with the settings the later change saved", async () => {
+      const { toGm } = await sentWhile(async () => {
+        const held = holdNextAnnouncement();
+        const first = rest.put(maps(preparedId)).send({ name: 'Named first' }).then(ok);
+        await held.there;
+        ok(await rest.put(maps(preparedId)).send({ name: 'Named second' }));
+        held.letGo();
+        await first;
+      });
+      const names = toGm.filter(([event]) => event === 'map:settings:updated').map(([, data]) => (data as { name: string }).name);
+      expect(names[names.length - 1]).toBe('Named second');
+    });
   });
 
   // The change is announced a moment after it is saved, and the table may
