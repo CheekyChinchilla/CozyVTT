@@ -8,8 +8,9 @@ import { it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
+const disableMFA = vi.fn();
 vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'me', mfaEnabled: true } }),
+  useAuth: () => ({ user: { id: 'me', mfaEnabled: true }, disableMFA: (...a: unknown[]) => disableMFA(...a) }),
 }));
 const mfaRegenerateBackupCodes = vi.fn().mockResolvedValue({ message: 'ok', backupCodes: ['ABCD-EFGH', 'JKLM-NPQR'] });
 vi.mock('@/services/api', () => {
@@ -45,4 +46,20 @@ it('names the boxes of Disable and of Backup Codes by their labels', () => {
 it.each(['Backup Codes', 'Disable'])('tells a screen reader whether %s is open', async (name) => {
   render(<MemoryRouter><MFASection /></MemoryRouter>);
   await expectFolds(name, () => screen.getByLabelText('Current Password'), false);
+});
+
+it.each([
+  ['Disable', 'Disable MFA'],
+  ['Backup Codes', 'Regenerate'],
+])('has what %s refuses read out', async (name, submit) => {
+  mfaRegenerateBackupCodes.mockRejectedValueOnce(new Error('refused'));
+  disableMFA.mockRejectedValueOnce(new Error('refused'));
+  render(<MemoryRouter><MFASection /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name }));
+  fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'MyPassword123!' } });
+  const code = screen.queryByRole('textbox', { name: 'Authentication Code' });
+  if (code) fireEvent.change(code, { target: { value: '123456' } });
+  fireEvent.click(screen.getByRole('button', { name: submit }));
+
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
 });

@@ -79,7 +79,7 @@ describe('ApiKeysSection', () => {
 
     listApiKeys.mockRejectedValueOnce({ response: { data: { message: 'Server unreachable' } } });
     render(<ApiKeysSection />);
-    expect(await screen.findByText('Server unreachable')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable');
     expect(screen.getByRole('button', { name: 'New key' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Party dashboard')).toBeInTheDocument();

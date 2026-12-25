@@ -89,8 +89,26 @@ describe('SetupWizardPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /next/i }));
 
-    expect(await screen.findByText('Setup token is required')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Setup token is required');
+    const box = screen.getByLabelText('Setup token');
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(box).toHaveAccessibleDescription('Setup token is required');
+    expect(screen.getByLabelText('Display Name')).not.toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByText('Create Admin Account')).toBeInTheDocument();
+  });
+
+  it('ties each account box to the fault under it', async () => {
+    await openAccountStep();
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+
+    await screen.findAllByRole('alert');
+    for (const label of ['Setup token', 'Display Name', 'Email Address', 'Password', 'Confirm Password']) {
+      const box = screen.getByLabelText(label);
+      expect(box).toHaveAttribute('aria-invalid', 'true');
+      expect(box).toHaveAccessibleDescription(/\S/);
+    }
   });
 
   it('sends the token with the administrator\'s details', async () => {
@@ -137,7 +155,7 @@ describe('SetupWizardPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /complete setup/i }));
 
-    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(adoptSession).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /complete setup/i })).toBeInTheDocument();

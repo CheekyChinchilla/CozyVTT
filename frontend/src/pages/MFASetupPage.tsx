@@ -186,10 +186,12 @@ export default function MFASetupPage() {
                 }}
                 disabled={starting}
                 className={`input-cozy w-full ${passwordError ? 'border-danger/60 focus:ring-danger' : ''}`}
+                aria-invalid={!!passwordError}
+                aria-describedby={passwordError ? 'mfa-setup-password-error' : undefined}
                 autoFocus
               />
               {passwordError && (
-                <p className="mt-1 text-xs text-danger-ink">{passwordError}</p>
+                <p id="mfa-setup-password-error" role="alert" className="mt-1 text-xs text-danger-ink">{passwordError}</p>
               )}
             </div>
 
@@ -290,9 +292,11 @@ export default function MFASetupPage() {
                   }`}
                   autoFocus
                   autoComplete="one-time-code"
+                  aria-invalid={!!tokenError}
+                  aria-describedby={tokenError ? `${codeBoxId}-error` : undefined}
                 />
                 {tokenError && (
-                  <p className="mt-1 text-xs text-danger-ink">{tokenError}</p>
+                  <p id={`${codeBoxId}-error`} role="alert" className="mt-1 text-xs text-danger-ink">{tokenError}</p>
                 )}
               </div>
 
