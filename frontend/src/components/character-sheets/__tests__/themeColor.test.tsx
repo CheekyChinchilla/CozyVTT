@@ -91,7 +91,9 @@ describe.each(EDITORS)('$system custom colour', (entry) => {
     fireEvent.change(hexBox(), { target: { value: '#12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await screen.findByText(/#rgb or #rrggbb/)).toBeTruthy();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/#rgb or #rrggbb/);
+    expect(hexBox()).toHaveAttribute('aria-invalid', 'true');
+    expect(hexBox()).toHaveAccessibleDescription(/#rgb or #rrggbb/);
     expect(onSave).not.toHaveBeenCalled();
   });
 

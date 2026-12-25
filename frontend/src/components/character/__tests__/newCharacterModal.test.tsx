@@ -440,3 +440,14 @@ describe('a game system updated while the character was being made', () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 });
+
+describe('a character the server refuses', () => {
+  it('has the reason read out', async () => {
+    createCharacter.mockRejectedValue({ response: { status: 400, data: { message: 'That name is taken' } } });
+    show();
+    typeName('Wren Tallow');
+    fireEvent.click(screen.getByRole('button', { name: /Create Character/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('That name is taken');
+  });
+});

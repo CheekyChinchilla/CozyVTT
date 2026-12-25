@@ -137,7 +137,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A screen reader reads more notices as they come up.** A failed **Copy**, what **Profile** or the sign-in settings saved, a full list on a sheet and the outcome of importing a map, creatures or a character file were often passed over.
 
-- **A screen reader reads an error as it comes up.** A failed save, a refused form or a page that did not load showed its message and said nothing.
+- **A screen reader reads an error as it comes up.** A failed save, a refused form or a page that did not load showed its message and said nothing, and a refused box was not read with its message.
 
 - **A second press of Add Section closes its list.** On a Flexible sheet, pressing **Add Section** with a mouse or finger while the list was open left it open.
 

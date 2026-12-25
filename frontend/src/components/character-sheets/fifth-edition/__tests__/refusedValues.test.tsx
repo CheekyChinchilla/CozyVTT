@@ -189,6 +189,43 @@ describe('saving', () => {
   });
 });
 
+describe('a box with a message under it', () => {
+  it('is described by that message', () => {
+    open({
+      armorClass: 0,
+      hp: { maximum: 0, current: 0, temporary: 0 },
+      hitDice: [{ class: '', die: 'd10', maximum: 1, remaining: 1 }],
+      attacks: [{ ...spear, name: '' }],
+      inventory: [{ name: '', quantity: 1 }],
+      stats: { ...stats, wisdom: { score: 1, modifier: -5 } },
+      spellcasting: { ability: 'Wisdom', spellSaveDCOtherBonus: -10, spells: [{ level: 1, name: '', prepared: false, ritual: false, concentration: false }] },
+    });
+    fireEvent.change(screen.getByLabelText('Other bonus to Perception'), { target: { value: '-20' } });
+    pressSave();
+
+    const boxes: [RegExp, string[]][] = [
+      [/Stats/, ['Other bonus to passive Perception']],
+      [/Combat/, ['Armor Class', 'Maximum hit points', 'Class of hit dice 1', 'Name of attack 1']],
+      [/Spells/, ['Spell save DC other bonus', 'Name of spell 1']],
+      [/Inventory/, ['Name of item 1']],
+    ];
+    for (const [name, labels] of boxes) {
+      tab(name);
+      for (const label of labels) {
+        const box = screen.getByLabelText(label);
+        expect(box, label).toHaveAttribute('aria-invalid', 'true');
+        expect(box, label).toHaveAccessibleDescription(/\S/);
+      }
+    }
+    tab(/Stats/);
+    const score = screen.getByLabelText('Strength score');
+    expect(score).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(score, { target: { value: '99' } });
+    expect(score).toHaveAttribute('aria-invalid', 'true');
+    expect(score).toHaveAccessibleDescription(/\S/);
+  });
+});
+
 describe('what Save named', () => {
   it('goes once the spell save DC is fixed by raising the ability', () => {
     // Wisdom 1 (-5), other -5: 8 + 2 - 5 - 5 = 0.

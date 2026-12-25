@@ -19,6 +19,7 @@ const summary = {
 } as unknown as CharacterSummary;
 const full = { ...summary, data: { background: 'Acolyte' } } as unknown as Character;
 
+const getCharacters = vi.fn();
 const getCharacter = vi.fn();
 const exportCharacterJSON = vi.fn();
 
@@ -33,7 +34,7 @@ vi.mock('@/contexts/ThemeContext', () => ({
 }));
 vi.mock('@/services/character.service', () => ({
   default: {
-    getCharacters: () => Promise.resolve([summary]),
+    getCharacters: () => getCharacters(),
     getCharacter: (id: string) => getCharacter(id),
     exportCharacterJSON: (character: Character) => exportCharacterJSON(character),
   },
@@ -50,6 +51,7 @@ vi.mock('@/components/character/CharacterSheetViewerModal', () => ({
 }));
 
 beforeEach(() => {
+  getCharacters.mockReset().mockResolvedValue([summary]);
   getCharacter.mockReset().mockResolvedValue(full);
   exportCharacterJSON.mockReset();
 });
@@ -80,5 +82,14 @@ describe('Characters page with a list that carries no sheets', () => {
     await userEvent.click(screen.getByText('Export as JSON'));
 
     await vi.waitFor(() => expect(exportCharacterJSON).toHaveBeenCalledWith(full));
+  });
+});
+
+describe('Characters page whose list does not load', () => {
+  it('has the failure read out', async () => {
+    getCharacters.mockRejectedValue(new Error('Server unreachable'));
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load characters');
   });
 });

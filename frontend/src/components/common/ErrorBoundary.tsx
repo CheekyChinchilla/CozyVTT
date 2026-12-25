@@ -60,7 +60,7 @@ export default class ErrorBoundary extends Component<Props, State> {
           </div>
 
           {/* Heading */}
-          <div>
+          <div role="alert">
             <h1 className="text-2xl font-bold text-brand-ink font-heading mb-2">
               Something went wrong
             </h1>

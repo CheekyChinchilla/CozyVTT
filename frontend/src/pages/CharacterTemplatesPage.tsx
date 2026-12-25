@@ -218,11 +218,13 @@ export default function CharacterTemplatesPage() {
             Loading templates...
           </div>
         ) : templatesQuery.error ? (
-          <EmptyState
-            title="Failed to load templates"
-            description="Check your connection and try again."
-            action={<Button onClick={() => templatesQuery.refetch()}>Try Again</Button>}
-          />
+          <div role="alert">
+            <EmptyState
+              title="Failed to load templates"
+              description="Check your connection and try again."
+              action={<Button onClick={() => templatesQuery.refetch()}>Try Again</Button>}
+            />
+          </div>
         ) : templates.length === 0 ? (
           <EmptyState
             title={search || systemFilter || mineOnly ? 'No templates match your filters' : 'No templates yet'}
