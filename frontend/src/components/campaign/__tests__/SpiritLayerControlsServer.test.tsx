@@ -31,12 +31,15 @@ vi.mock('framer-motion', () => {
 
 const updateCampaignSpiritLayer = vi.fn();
 const veil = vi.hoisted(() => ({ open: false }));
+const shown = vi.hoisted(() => ({
+  map: { id: 'map-1', width: 30, height: 20, gridSize: 50, gridType: 'square', feetPerSquare: 5, distancePerCell: null, distanceUnit: 'ft' } as Record<string, unknown>,
+}));
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({
     campaign: { id: 'campaign-1', spiritLayerEnabled: veil.open, spiritLayerStyle: 'wispy' },
     // The table on another map than the one on screen.
     currentMap: { id: 'map-table' },
-    viewedMap: { id: 'map-1' },
+    viewedMap: shown.map,
     updateCampaignSpiritLayer,
     gmViewBothPlanes: true,
     setGmViewBothPlanes: vi.fn(),
@@ -56,7 +59,13 @@ import SpiritLayerControls from '../SpiritLayerControls';
 beforeEach(() => {
   vi.clearAllMocks();
   veil.open = false;
+  shown.map = { ...shown.map, gridType: 'square' };
 });
+
+const shade = (x: number, y: number) => ({
+  id: 'shade', name: 'Shade', imageUrl: '', position: { x, y }, size: { width: 1, height: 1 },
+  layer: TokenLayer.SPIRIT, visible: false, controlledBy: null, rotation: 0, conditions: [], metadata: {},
+} as unknown as Token);
 
 it('asks the server to open the veil and leaves the page as it is until the server says so', async () => {
   render(<SpiritLayerControls isOpen onClose={() => {}} />);
@@ -108,11 +117,22 @@ it('is announced by name, and Escape and its Close button close it', async () =>
 // A GM preparing a map shows or hides a spirit token of that map, not of the
 // table's.
 it("toggles a spirit token of the map on screen", async () => {
-  useGameStore.getState().setTokens([{
-    id: 'shade', name: 'Shade', imageUrl: '', position: { x: 1, y: 1 }, size: { width: 1, height: 1 },
-    layer: TokenLayer.SPIRIT, visible: false, controlledBy: null, rotation: 0, conditions: [], metadata: {},
-  } as unknown as Token], 'map-1');
+  useGameStore.getState().setTokens([shade(1, 1)], 'map-1');
   render(<SpiritLayerControls isOpen onClose={() => {}} />);
   await userEvent.click(screen.getByTitle('Show token'));
   expect(emitSpiritLayerTokenToggle).toHaveBeenCalledWith('map-1', 'shade', true);
+});
+
+// The map's cards name a square on a map of squares, and with no grid how far
+// a token is from the map's edges; the panel says the same of its spirits.
+it('says where a spirit token stands as the map does', () => {
+  useGameStore.getState().setTokens([shade(3, 4)], 'map-1');
+  const { unmount } = render(<SpiritLayerControls isOpen onClose={() => {}} />);
+  expect(screen.getByText('(3, 4)')).toBeInTheDocument();
+  unmount();
+
+  shown.map = { ...shown.map, gridType: 'none' };
+  useGameStore.getState().setTokens([shade(3.5, 4.25)], 'map-1');
+  render(<SpiritLayerControls isOpen onClose={() => {}} />);
+  expect(screen.getByText('20 ft across, 76 ft down')).toBeInTheDocument();
 });

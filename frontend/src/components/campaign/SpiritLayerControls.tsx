@@ -14,6 +14,7 @@ import type { Token } from '@/types';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import { parseSpiritStyle } from '@/utils/styleAllowlists';
 import { apiErrorMessage } from '@/utils/errors';
+import { tokenStanding } from './map/standing';
 
 // ============================================
 // Spirit Layer Style Options
@@ -465,7 +466,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                           {token.name}
                         </p>
                         <p className="text-[10px] text-stone-gray">
-                          ({token.position.x}, {token.position.y})
+                          {tokenStanding(viewedMap, token) ?? `(${token.position.x}, ${token.position.y})`}
                         </p>
                       </div>
                     </div>
