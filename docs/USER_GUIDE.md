@@ -1229,6 +1229,14 @@ Token placement is managed by the GM. If your token isn't on the map, ask your G
 
 This is usually a loading issue. Refresh the page. If the problem persists, check the Asset Library to make sure the map image was uploaded correctly.
 
+If the map says **Failed to load map image**, its picture is no longer there or can no longer be opened. The GM can give the map another one:
+
+1. Open the **Map Library** and click the **pencil** (Edit map) on that map
+2. Under **Map Image**, click **Browse Assets** and choose a picture
+3. Click **Save Changes**. The picture shows for everyone on that map, and its tokens, walls and lights are still there
+
+A player cannot change a map's picture: tell your GM which map it is.
+
 If a character sheet window says **Error Loading Character Sheet**, that sheet holds something the page cannot show. Only the sheet window is affected: the map and the rest of the page carry on, and **Try Again** draws the sheet again. If it keeps happening, tell your platform administrator which character it is.
 
 ### I lost connection mid-session
