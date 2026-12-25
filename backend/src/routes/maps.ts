@@ -2453,14 +2453,16 @@ router.put('/:id/walls', campaignGM, async (req: AuthenticatedRequest, res: Resp
       }
       await tx.map.update({ where: { id }, data: { wallSegments: toJson(next) } });
       return { done: fresh.wallSegments };
+    }, {
+      // The same events the socket wall edits send, to those who may read the
+      // map; a player whose walls are as they were is told nothing.
+      tell: async (edit) => {
+        if ('done' in edit) await tellMapReadersAs(campaignId, id, 'walls:replaced', (role) => wallsReplacedSentTo(role, id, edit.done, next));
+      },
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    // The same events the socket wall edits send, to those who may read the
-    // map; a player whose walls are as they were is told nothing.
-    const before = outcome.done;
-    await tellMapReadersAs(campaignId, id, 'walls:replaced', (role) => wallsReplacedSentTo(role, id, before, next));
-    if (wallListChangeReachesPlayers(before, next)) resendSightAfterChange(getSocketInstance(), campaignId, id);
+    if (wallListChangeReachesPlayers(outcome.done, next)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ segments: next });
   } catch (error) {
     logger.error('Error replacing wall segments', { err: error });
@@ -2503,12 +2505,16 @@ router.post('/:id/walls', campaignGM, async (req: AuthenticatedRequest, res: Res
       }
       await tx.map.update({ where: { id }, data: { wallSegments: toJson([...readJsonArray(fresh.wallSegments), segment]) } });
       return { done: existing.length + 1 };
+    }, {
+      tell: async (edit) => {
+        if (!('done' in edit)) return;
+        await tellMapReadersAs(campaignId, id, 'wall:added', (role) => ({
+          event: 'wall:added', data: { mapId: id, segment: wallSentTo(role, segment) },
+        }));
+      },
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    await tellMapReadersAs(campaignId, id, 'wall:added', (role) => ({
-      event: 'wall:added', data: { mapId: id, segment: wallSentTo(role, segment) },
-    }));
     resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(201).json({ segment, total: outcome.done });
   } catch (error) {
@@ -2578,22 +2584,18 @@ router.post('/:id/walls/batch', campaignGM, async (req: AuthenticatedRequest, re
       });
       if (added.length > 0) await tx.map.update({ where: { id }, data: { wallSegments: toJson([...readJsonArray(fresh.wallSegments), ...added]) } });
       return { done: { before, after, added, skipped } };
+    }, {
+      // One event for the whole batch, the one a replaced list sends.
+      tell: async (edit) => {
+        if (!('done' in edit) || edit.done.added.length === 0) return;
+        const { before, after } = edit.done;
+        await tellMapReadersAs(campaignId, id, 'walls:replaced', (role) => wallsReplacedSentTo(role, id, before, after));
+      },
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    const { before, after, added, skipped } = outcome.done;
-    if (added.length > 0) {
-      // One event for the whole batch, the one a replaced list sends.
-      // TODO(play): this whole list is sent after the lock is released, as
-      // every wall write's event is, so a door toggle or another device's add
-      // committed in between can reach a page first and then be overwritten
-      // there by this older list until a reload. Per-wall adds did not depend
-      // on order; a full list does. Right: build and send the event under the
-      // lock, or give the stored list a version a page can compare and refuse
-      // an older list by.
-      await tellMapReadersAs(campaignId, id, 'walls:replaced', (role) => wallsReplacedSentTo(role, id, before, after));
-      resendSightAfterChange(getSocketInstance(), campaignId, id);
-    }
+    const { after, added, skipped } = outcome.done;
+    if (added.length > 0) resendSightAfterChange(getSocketInstance(), campaignId, id);
     const answer: WallsAdded = { added, skipped, total: after.length };
     return res.status(200).json(answer);
   } catch (error) {
@@ -2621,10 +2623,13 @@ router.delete('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, r
       }
       await tx.map.update({ where: { id }, data: { wallSegments: toJson(withoutStored(fresh.wallSegments, sid)) } });
       return { done: null };
+    }, {
+      tell: async (edit) => {
+        if ('done' in edit) await tellMapReaders(campaignId, id, 'wall:removed', { mapId: id, segmentId: sid });
+      },
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    await tellMapReaders(campaignId, id, 'wall:removed', { mapId: id, segmentId: sid });
     resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ message: 'Wall segment deleted' });
   } catch (error) {
@@ -2662,13 +2667,18 @@ router.patch('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, re
       const after = { ...before, type: type.data };
       await tx.map.update({ where: { id }, data: { wallSegments: toJson(replaceStored(fresh.wallSegments, after)) } });
       return { done: { before, after } };
+    }, {
+      // A player whose copy is unchanged, as a closed door locked or unlocked
+      // is, is told nothing, and is not sent the map again.
+      tell: async (edit) => {
+        if (!('done' in edit)) return;
+        const { before, after } = edit.done;
+        await tellMapReadersAs(campaignId, id, 'wall:updated', (role) => wallChangeSentTo(role, id, before, after));
+      },
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    // A player whose copy is unchanged, as a closed door locked or unlocked
-    // is, is told nothing, and is not sent the map again.
     const { before, after } = outcome.done;
-    await tellMapReadersAs(campaignId, id, 'wall:updated', (role) => wallChangeSentTo(role, id, before, after));
     if (wallChangeReachesPlayers(before, after)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ segment: after });
   } catch (error) {
@@ -2722,13 +2732,15 @@ router.put('/:id/lights', campaignGM, async (req: AuthenticatedRequest, res: Res
       }
       await tx.map.update({ where: { id }, data: { lights: toJson(next) } });
       return { done: fresh.lights };
+    }, {
+      // A player whose lights that are on are as they were is told nothing.
+      tell: async (edit) => {
+        if ('done' in edit) await tellMapReadersAs(campaignId, id, 'lights:replaced', (role) => lightsReplacedSentTo(role, id, edit.done, next));
+      },
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    // A player whose lights that are on are as they were is told nothing.
-    const before = outcome.done;
-    await tellMapReadersAs(campaignId, id, 'lights:replaced', (role) => lightsReplacedSentTo(role, id, before, next));
-    if (lightListChangeReachesPlayers(before, next)) resendSightAfterChange(getSocketInstance(), campaignId, id);
+    if (lightListChangeReachesPlayers(outcome.done, next)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ lights: next });
   } catch (error) {
     logger.error('Error replacing light sources:', error);
@@ -2770,14 +2782,18 @@ router.post('/:id/lights', campaignGM, async (req: AuthenticatedRequest, res: Re
       }
       await tx.map.update({ where: { id }, data: { lights: toJson([...readJsonArray(fresh.lights), added]) } });
       return { done: existing.length + 1 };
+    }, {
+      // A light that is off goes to the GM alone, and players are not sent the
+      // map again for it.
+      tell: async (edit) => {
+        if (!('done' in edit)) return;
+        await tellMapReadersAs(campaignId, id, 'light:added', (role) =>
+          role === 'GM' || lightReachesPlayers(added) ? { event: 'light:added', data: { mapId: id, light: added } } : null
+        );
+      },
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    // A light that is off goes to the GM alone, and players are not sent the
-    // map again for it.
-    await tellMapReadersAs(campaignId, id, 'light:added', (role) =>
-      role === 'GM' || lightReachesPlayers(added) ? { event: 'light:added', data: { mapId: id, light: added } } : null
-    );
     if (lightReachesPlayers(added)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(201).json({ light: added, total: outcome.done });
   } catch (error) {
@@ -2803,13 +2819,11 @@ router.patch('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReques
     }
 
     const patch = parsed.data;
-    let before: LightSource | undefined;
-    const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<LightSource>> => {
+    const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<{ before: LightSource; after: LightSource }>> => {
       const fresh = await tx.map.findUnique({ where: { id }, select: { ...GEOMETRY, lights: true } });
       if (!fresh) return MAP_GONE;
       const existing = readLights(fresh.lights);
       const idx = existing.findIndex((l) => l.id === lightId);
-      before = existing[idx];
       if (idx === -1) {
         return { status: 404, error: 'Not Found', message: 'Light source not found' };
       }
@@ -2828,17 +2842,21 @@ router.patch('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReques
         return { status: 400, error: 'Validation Error', message: LIGHT_OUTSIDE_MAP_MESSAGE };
       }
       await tx.map.update({ where: { id }, data: { lights: toJson(replaceStored(fresh.lights, merged)) } });
-      return { done: merged };
+      return { done: { before: existing[idx], after: merged } };
+    }, {
+      // Anyone but the GM has only the lights that are on, so a light that
+      // stays off is neither sent to them nor followed by the map.
+      tell: async (edit) => {
+        if (!('done' in edit)) return;
+        const { before, after } = edit.done;
+        await tellMapReadersAs(campaignId, id, 'light:updated', (role) => lightChangeSentTo(role, id, before, after));
+      },
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    // Anyone but the GM has only the lights that are on, so a light that
-    // stays off is neither sent to them nor followed by the map.
-    const after = outcome.done;
-    const was = before ?? after;
-    await tellMapReadersAs(campaignId, id, 'light:updated', (role) => lightChangeSentTo(role, id, was, after));
-    if (lightChangeReachesPlayers(was, after)) resendSightAfterChange(getSocketInstance(), campaignId, id);
-    return res.status(200).json({ light: outcome.done });
+    const { before, after } = outcome.done;
+    if (lightChangeReachesPlayers(before, after)) resendSightAfterChange(getSocketInstance(), campaignId, id);
+    return res.status(200).json({ light: after });
   } catch (error) {
     logger.error('Error updating light source:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update light source' });
@@ -2865,13 +2883,15 @@ router.delete('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReque
       }
       await tx.map.update({ where: { id }, data: { lights: toJson(withoutStored(fresh.lights, lightId)) } });
       return { done: removed };
+    }, {
+      // A light that was off was the GM's alone, so its going is too.
+      tell: async (edit) => {
+        if ('done' in edit) await tellMapReadersAs(campaignId, id, 'light:removed', (role) => lightRemovalSentTo(role, id, lightId, edit.done));
+      },
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    // A light that was off was the GM's alone, so its going is too.
-    const removed = outcome.done;
-    await tellMapReadersAs(campaignId, id, 'light:removed', (role) => lightRemovalSentTo(role, id, lightId, removed));
-    if (lightReachesPlayers(removed)) resendSightAfterChange(getSocketInstance(), campaignId, id);
+    if (lightReachesPlayers(outcome.done)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ message: 'Light source deleted' });
   } catch (error) {
     logger.error('Error deleting light source:', error);
@@ -2939,17 +2959,16 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
       applyWsFogOperation(fog, op);
       await tx.map.update({ where: { id }, data: { fogData: toJson(fog) } });
       return { done: fog };
+    }, {
+      // Same broadcast as the socket path, so a reveal made here reaches the
+      // table at once. No socket server (some tests) means nobody to tell.
+      tell: async (edit) => {
+        if ('done' in edit && hasSocketInstance()) await broadcastFogState(getSocketInstance(), campaignId, id, edit.done);
+      },
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
-    const fog = outcome.done;
 
-    // Same broadcast as the socket path, so a reveal made here reaches the
-    // table at once. No socket server (some tests) means nobody to tell.
-    try {
-      await broadcastFogState(getSocketInstance(), campaignId, id, fog);
-    } catch { /* non-fatal */ }
-
-    return res.status(200).json({ fogState: fog });
+    return res.status(200).json({ fogState: outcome.done });
   } catch (error) {
     if (error instanceof FogTooLargeError) {
       return res.status(409).json({ error: 'Conflict', message: error.message });

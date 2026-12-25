@@ -11,7 +11,6 @@ import logger from '../../utils/logger';
 import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, sendFogTo, broadcastFogState, FogTooLargeError } from '../shared';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
-import { bestEffort } from '../utils';
 import { sendMapToGm } from '../mapNews';
 import { withMapsLocked } from '../../utils/mapTokens';
 
@@ -81,15 +80,13 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         applyWsFogOperation(fog, op);
         await tx.map.update({ where: { id: mapId }, data: { fogData: toJson(fog) } });
         return { fog };
+      }, {
+        // Saved: failing to tell the table is logged, not reported as failed.
+        tell: async (edit) => {
+          if (edit && 'fog' in edit) await broadcastFogState(io, campaignId, mapId, edit.fog);
+        },
       });
-      if (!outcome) return;
-      if ('refused' in outcome) {
-        socket.emit('error', { message: outcome.refused });
-        return;
-      }
-
-      // Saved: failing to tell the table is logged, not reported as failed.
-      await bestEffort('fog:cells', () => broadcastFogState(io, campaignId, mapId, outcome.fog));
+      if (outcome && 'refused' in outcome) socket.emit('error', { message: outcome.refused });
     } catch (error) {
       if (error instanceof FogTooLargeError) {
         socket.emit('error', { message: error.message });

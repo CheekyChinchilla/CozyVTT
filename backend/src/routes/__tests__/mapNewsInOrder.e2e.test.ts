@@ -218,6 +218,54 @@ it('does not send the later fog of an operation ahead of the edit the pages have
   expect(toPlayer).toEqual(['fog:cells', 'walls:replaced', 'lights:replaced', 'map.changed', 'exploration:state']);
 });
 
+describe('a change saved first and slow to be sent', () => {
+  const SLOW_MS = 400;
+  /** `sends` in line, where the first that then asks which map the table is on waits for the answer, as when the database is busy. */
+  async function inLineWithTheFirstSlow(...sends: Array<() => unknown>): Promise<void> {
+    const ask = appPrisma.campaign.findUnique.bind(appPrisma.campaign);
+    let slowed = false;
+    jest.spyOn(appPrisma.campaign, 'findUnique').mockImplementation(((args: Parameters<typeof ask>[0]) => {
+      if (slowed || JSON.stringify(args.select) !== '{"currentMapId":true}') return ask(args);
+      slowed = true;
+      return new Promise((resolve) => setTimeout(resolve, SLOW_MS)).then(() => ask(args));
+    }) as never);
+    await inLine(...sends);
+    // Until it has gone wherever it stands in the order.
+    await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+  }
+
+  it('does not put its list back over a later one', async () => {
+    const held = [gm, otherGm, player].map(heldBy);
+    await inLineWithTheFirstSlow(
+      () => gm.emit('walls:replace', { mapId, segments: [WALL] }),
+      () => gm.emit('walls:replace', { mapId, segments: [ADDED_WALL] }),
+      () => gm.emit('lights:replace', { mapId, lights: [ADDED_LIGHT] }),
+    );
+    for (const page of held) expect(page).toEqual({ walls: [ADDED_WALL], lights: [ADDED_LIGHT] });
+  });
+
+  it('does not put the fog of before an edit back after it', async () => {
+    const fogs: number[] = [];
+    player.onAny((name: string, data?: { mapId?: string; fogCols: number }) => { if (name === 'fog:cells' && data?.mapId === mapId) fogs.push(data.fogCols); });
+    await inLineWithTheFirstSlow(() => gm.emit('fog:operation', { mapId, operation: { op: 'hide', cells: [1] } }), () => resize());
+    expect(fogs).toEqual([10, 20]);
+  });
+
+  it('does not put a drawing back where it was before an edit moved it', async () => {
+    const drawn = new Map<string, unknown>();
+    type Drawing = { id: string; points: unknown };
+    player.onAny((_name: string, data?: { mapId?: string; drawing?: Drawing; drawings?: Drawing[] }) => {
+      if (data?.mapId !== mapId) return;
+      for (const drawing of [data.drawing ?? [], data.drawings ?? []].flat()) drawn.set(drawing.id, drawing.points);
+    });
+    const drawing = { kind: 'line', color: '#3d8bd9', width: 4, points: [[100, 100], [200, 200]] };
+    await inLineWithTheFirstSlow(() => gm.emit('drawing:add', { mapId, drawing }), () => resize());
+    const [row] = await prisma.mapDrawing.findMany({ where: { mapId } });
+    expect(row.points).toEqual([[200, 100], [400, 200]]);
+    expect([...drawn]).toEqual([[row.id, row.points]]);
+  });
+});
+
 describe('while the pages are told', () => {
   /** Whether a transaction holds the map's lock now. */
   const lockIsHeld = async (): Promise<boolean> => {

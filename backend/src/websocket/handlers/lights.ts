@@ -30,7 +30,8 @@ const EXTENT = { campaignId: true, width: true, height: true, gridSize: true } a
  * Every edit below reads the map's whole light list, changes it and writes it
  * back, under the map's lock and reading the list after taking it, so edits
  * sent together apply one after another instead of each overwriting the
- * last. A refusal is returned as its message.
+ * last. Each is told in the same turn, as a wall edit is (walls.ts). A
+ * refusal is returned as its message.
  */
 type Locked = { refused: string } | { done: true };
 
@@ -76,18 +77,21 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
 
         await tx.map.update({ where: { id: mapId }, data: { lights: toJson([...readJsonArray(map.lights), added]) } });
         return { done: true };
+      }, {
+        // A light that is off goes to the GM alone, and players are not sent
+        // the map again for it.
+        tell: async (edit) => {
+          if ('refused' in edit) return;
+          ack?.({ ok: true });
+          await emitToMapReadersAs(io, campaignId, mapId, 'light:added', (role) =>
+            role === 'GM' || lightReachesPlayers(added) ? { event: 'light:added', data: { mapId, light: added, ...echoedOpId(data) } } : null
+          );
+        },
       });
       if ('refused' in outcome) {
         refuse(outcome.refused);
         return;
       }
-      ack?.({ ok: true });
-
-      // A light that is off goes to the GM alone, and players are not sent
-      // the map again for it.
-      await emitToMapReadersAs(io, campaignId, mapId, 'light:added', (role) =>
-        role === 'GM' || lightReachesPlayers(added) ? { event: 'light:added', data: { mapId, light: added, ...echoedOpId(data) } } : null
-      );
       if (lightReachesPlayers(added)) resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
       logger.error('light:add failed', { err: error });
@@ -118,18 +122,20 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
         const existing = readLights(map.lights);
         await tx.map.update({ where: { id: mapId }, data: { lights: toJson(withoutStored(map.lights, lightId)) } });
         return { done: existing.find((l) => l.id === lightId) };
+      }, {
+        // A light that was off was the GM's alone, so its going is too.
+        tell: async (edit) => {
+          if ('refused' in edit) return;
+          await emitToMapReadersAs(io, campaignId, mapId, 'light:removed', (role) =>
+            lightRemovalSentTo(role, mapId, lightId, edit.done, echoedOpId(data))
+          );
+        },
       });
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
         return;
       }
-
-      // A light that was off was the GM's alone, so its going is too.
-      const removed = outcome.done;
-      await emitToMapReadersAs(io, campaignId, mapId, 'light:removed', (role) =>
-        lightRemovalSentTo(role, mapId, lightId, removed, echoedOpId(data))
-      );
-      if (lightReachesPlayers(removed)) resendSightAfterChange(io, campaignId, mapId);
+      if (lightReachesPlayers(outcome.done)) resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
       logger.error('light:remove failed', { err: error });
       socket.emit('error', { message: 'Failed to remove light source' });
@@ -172,20 +178,22 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
 
         await tx.map.update({ where: { id: mapId }, data: { lights: toJson(replaceStored(map.lights, updated)) } });
         return { done: existing[idx] };
+      }, {
+        // Anyone but the GM has only the lights that are on: one turned on
+        // appears for them, one turned off goes, and one that stays off is
+        // neither sent nor followed by the map.
+        tell: async (edit) => {
+          if ('refused' in edit) return;
+          await emitToMapReadersAs(io, campaignId, mapId, 'light:updated', (role) =>
+            lightChangeSentTo(role, mapId, edit.done, updated, echoedOpId(data))
+          );
+        },
       });
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
         return;
       }
-
-      // Anyone but the GM has only the lights that are on: one turned on
-      // appears for them, one turned off goes, and one that stays off is
-      // neither sent nor followed by the map.
-      const before = outcome.done;
-      await emitToMapReadersAs(io, campaignId, mapId, 'light:updated', (role) =>
-        lightChangeSentTo(role, mapId, before, updated, echoedOpId(data))
-      );
-      if (lightChangeReachesPlayers(before, updated)) resendSightAfterChange(io, campaignId, mapId);
+      if (lightChangeReachesPlayers(outcome.done, updated)) resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
       logger.error('light:update failed', { err: error });
       socket.emit('error', { message: 'Failed to update light source' });
@@ -223,19 +231,21 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
 
         await tx.map.update({ where: { id: mapId }, data: { lights: toJson(next) } });
         return { done: map.lights };
+      }, {
+        // A player whose lights that are on are as they were, as after Clear
+        // All on lights that are off, is told nothing, and is not sent the map again.
+        tell: async (edit) => {
+          if ('refused' in edit) return;
+          await emitToMapReadersAs(io, campaignId, mapId, 'lights:replaced', (role) =>
+            lightsReplacedSentTo(role, mapId, edit.done, next, echoedOpId(data))
+          );
+        },
       });
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
         return;
       }
-
-      // A player whose lights that are on are as they were, as after Clear
-      // All on lights that are off, is told nothing, and is not sent the map again.
-      const before = outcome.done;
-      await emitToMapReadersAs(io, campaignId, mapId, 'lights:replaced', (role) =>
-        lightsReplacedSentTo(role, mapId, before, next, echoedOpId(data))
-      );
-      if (lightListChangeReachesPlayers(before, next)) resendSightAfterChange(io, campaignId, mapId);
+      if (lightListChangeReachesPlayers(outcome.done, next)) resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
       logger.error('lights:replace failed', { err: error });
       socket.emit('error', { message: 'Failed to replace light sources' });
