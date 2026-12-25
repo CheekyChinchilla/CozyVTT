@@ -2953,6 +2953,28 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     pingAt(tap.x, tap.y);
   };
 
+  /** Where the pointer is, for the corner of the map: nothing for a place off the map. */
+  const showHoverPlace = (gridCoords: { x: number; y: number }) => {
+    // Only when the pointer reaches another square: a new object on every
+    // pixel of movement re-rendered the whole canvas.
+    const square = squareOf(gridCoords);
+    if (mapControls.isWithinBounds(square)) {
+      setHoverCoords((prev) => (prev && prev.x === square.x && prev.y === square.y ? prev : square));
+      setHoverStanding(currentMap && standingAt(currentMap, gridCoords));
+    } else {
+      setHoverCoords(null);
+    }
+  };
+
+  // A map saved with another unit, scale or size under a pointer that stays
+  // still: its place is read again, from the point on the map it is at.
+  const readHoverPlaceAgain = useEffectEvent(() => {
+    if (currentMap && hoverMapPxRef.current) showHoverPlace(positionAt(mapGrid(currentMap), hoverMapPxRef.current));
+  });
+  useLayoutEffect(() => {
+    readHoverPlaceAgain();
+  }, [currentMap]);
+
   /**
    * A pointer moved (pan + hover coordinates + token drag)
    */
@@ -2962,16 +2984,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
     trackMeasure(at);
 
-    // Update hover coordinates
-    // Only when the pointer reaches another square: a new object on every
-    // pixel of movement re-rendered the whole canvas.
-    const square = squareOf(at.gridCoords);
-    if (mapControls.isWithinBounds(square)) {
-      setHoverCoords((prev) => (prev && prev.x === square.x && prev.y === square.y ? prev : square));
-      setHoverStanding(currentMap && standingAt(currentMap, at.gridCoords));
-    } else {
-      setHoverCoords(null);
-    }
+    showHoverPlace(at.gridCoords);
 
     for (const tool of pointerTools) {
       if (tool.move?.(at)) return;

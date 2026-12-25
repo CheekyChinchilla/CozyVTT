@@ -611,6 +611,54 @@ describe('where things stand', () => {
     expect(screen.getByText('Selected Goblin, 53 ft from the left edge, 76 ft from the top edge')).toBeInTheDocument();
   });
 
+  // A GM's save in Edit Map: in another tab it arrives as map:settings:updated, in this one as the map itself.
+  const FLAGS = { lightingEnabled: false, fogEnabled: false, globalIllumination: true, explorationEnabled: false };
+  const saved: [string, (change: Partial<CampaignMap>) => void][] = [
+    ['another tab', (change) => fire('map:settings:updated', { mapId: 'map-a', ...FLAGS, ...change })],
+    ['this tab', (change) => act(() => { h.set({ currentMap: { ...mapWith('none'), ...change } }); })],
+  ];
+
+  describe.each(saved)("follows the map's unit and scale as they are saved in %s", (_where, save) => {
+    it('in the corner, under a pointer that stays still', () => {
+      render(<MapCanvas />);
+      mouse.move(surface(), at(3.7, 12.2));
+      expect(screen.getByText('19 ft across, 39 ft down')).toBeInTheDocument();
+      save({ distanceUnit: 'm', distancePerCell: 1.5 });
+      expect(screen.getByText('5.6 m across, 11.7 m down')).toBeInTheDocument();
+      save({ distanceUnit: 'm', distancePerCell: 2 });
+      expect(screen.getByText('7.4 m across, 15.6 m down')).toBeInTheDocument();
+    });
+
+    it('on the card and to a screen reader', () => {
+      render(<MapCanvas />);
+      show(goblin(3.5, 4.24));
+      act(() => { useGameStore.getState().selectToken('tok-goblin'); });
+      mouse.move(surface(), at(3.7, 4.6));
+      save({ distanceUnit: 'm', distancePerCell: 1.5 });
+      expect(screen.getByText('6 m across, 22.9 m down')).toBeInTheDocument();
+      expect(screen.getByText('Selected Goblin, 6 m from the left edge, 22.9 m from the top edge')).toBeInTheDocument();
+    });
+  });
+
+  it('says nothing of a place once the pointer has left the map', () => {
+    render(<MapCanvas />);
+    mouse.move(surface(), at(3.7, 12.2));
+    mouse.leave(surface());
+    fire('map:settings:updated', { mapId: 'map-a', ...FLAGS, distanceUnit: 'm', distancePerCell: 1.5 });
+    expect(screen.queryByText(/across, .* down$/)).toBeNull();
+  });
+
+  it("counts a square again when the map's height changes under a still pointer", () => {
+    h.set({ currentMap: mapWith('square') });
+    render(<MapCanvas />);
+    mouse.move(surface(), at(3.7, 12.2));
+    expect(screen.getByText('(3, 12)')).toBeInTheDocument();
+    fire('map:settings:updated', { mapId: 'map-a', ...FLAGS, height: 15 });
+    expect(screen.getByText('(3, 7)')).toBeInTheDocument();
+    fire('map:settings:updated', { mapId: 'map-a', ...FLAGS, height: 5 });
+    expect(screen.queryByText(/^\(\d+, \d+\)$/)).toBeNull();
+  });
+
   it('is on the card a tap opens', () => {
     render(<MapCanvas />);
     show(goblin(3.5, 4.24));
