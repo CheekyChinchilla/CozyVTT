@@ -118,19 +118,18 @@ export async function getSpiritVisibility(
  */
 export async function getSpiritVisibilityBatch(
   campaignId: string,
-  userIds: string[],
-  db: Prisma.TransactionClient = prisma
+  userIds: string[]
 ): Promise<Map<string, boolean>> {
   const result = new Map<string, boolean>();
   const uniqueIds = [...new Set(userIds)];
   if (uniqueIds.length === 0) return result;
 
   const [memberships, campaign] = await Promise.all([
-    db.campaignMembership.findMany({
+    prisma.campaignMembership.findMany({
       where: { campaignId, userId: { in: uniqueIds } },
       select: { userId: true, role: true },
     }),
-    db.campaign.findUnique({
+    prisma.campaign.findUnique({
       where: { id: campaignId },
       select: { spiritLayerEnabled: true, currentMapId: true },
     }),
@@ -149,7 +148,7 @@ export async function getSpiritVisibilityBatch(
     uniqueIds.some((id) => roleByUser.get(id) === 'PLAYER');
 
   if (needsCrossover && campaign?.currentMapId) {
-    const currentMap = await db.map.findUnique({
+    const currentMap = await prisma.map.findUnique({
       where: { id: campaign.currentMapId },
       select: { tokens: true },
     });

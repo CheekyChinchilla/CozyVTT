@@ -557,10 +557,22 @@ describe('fog and explored areas, when a picture moves', () => {
   // and reports that as it goes.
   it('and what a page reports of the map as it was, while the edit is told, is forgotten too', async () => {
     const mapId = await explored(lit());
-    const settings = waitForEvent(player, 'walls:replaced').then(() => { player.emit('exploration:reveal', { mapId, cells: [40] }); });
+    const { deleteExplored: works } = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');
+    // Forgotten with the save, then once more when the report is written.
+    let written = 0;
+    deleteExplored.mockImplementationOnce(works).mockImplementationOnce(async (tx, id) => {
+      const giveUp = Date.now() + 3000;
+      while (written === 0 && Date.now() < giveUp) {
+        await pause(20);
+        written = await prisma.mapExploration.count({ where: { mapId } });
+      }
+      await works(tx, id);
+    });
+    const reported = waitForEvent(player, 'walls:replaced').then(() => { player.emit('exploration:reveal', { mapId, cells: [40] }); });
     await save(mapId, FAR);
-    await settings;
+    await reported;
     expect(await exploredBy(player, mapId, playerId)).toEqual([]);
+    expect(written).toBe(1);
   });
 
   // A page that slept through the change joins again, asks what it has

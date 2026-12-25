@@ -127,7 +127,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A fog box drawn just as the map's size is saved in another tab no longer reveals the wrong squares.** The box is left out, and the fog on your screen is put right.
 
-- **Two quick edits of a map leave every screen on the later one.** The earlier map could arrive last and stay until a reload. When the server's database was busy for a moment, an edit could also reach nobody's screen; CozyVTT now tries again.
+- **Two quick edits of a map leave every screen on the later one.** The earlier map, or its walls and lights, could arrive last and stay until a reload. When the server's database was busy for a moment, an edit could also reach nobody's screen; CozyVTT now tries again.
 
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 

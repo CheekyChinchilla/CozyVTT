@@ -64,7 +64,7 @@ CALLS = (
     (r"\.emit\(", r"\.emit\(\s*" + NAME),
     (r"\bbroadcastTo(?:Campaign|User)\(", r"broadcastTo(?:Campaign|User)\(\s*[^,]+,\s*" + NAME),
     (r"\bemitMoveToVisibleSockets\(", r"emitMoveToVisibleSockets\(\s*" + NAME),
-    (r"\b(?:emitToMapReaders|tellMapReaders)(?:AsItStands|As)?\(", r"(?:emitToMapReaders|tellMapReaders)(?:AsItStands|As)?\(\s*[^'\"()]*" + NAME),
+    (r"\b(?:emitToMapReaders|tellMapReaders)(?:As)?\(", r"(?:emitToMapReaders|tellMapReaders)(?:As)?\(\s*[^'\"()]*" + NAME),
     (r"\btellGmFromTokens\(", r"tellGmFromTokens\(\s*[^'\"()]*" + NAME),
     # The second event of its list, where a call names two.
     (r"\btellGmFromTokens\([^\]()]*'\s*,\s*'", r"tellGmFromTokens\(\s*[^'\"()]*'[^'\"\n]+'\s*,\s*" + NAME),
@@ -77,8 +77,8 @@ CALLS = (
 # parameter passed on, by design, so a call there that names no event is not
 # a declaration this table misses.
 FORWARDERS = ('broadcastToCampaign', 'broadcastToUser', 'emitMoveToVisibleSockets',
-              'emitToMapReaders', 'emitToMapReadersAs', 'sendToMapReaders', 'tellMapReaders', 'tellMapReadersAs',
-              'tellMapReadersAsItStands', 'tellGmFromTokens',
+              'emitToMapReaders', 'emitToMapReadersAs', 'sendToMapReaders', 'sendToReadersAmong', 'tellMapReaders', 'tellMapReadersAs',
+              'tellGmFromTokens',
               'emitNewestState')
 
 
@@ -371,8 +371,8 @@ def collect():
         # live edits go through emitToMapReaders (or the map routes' wrapper,
         # tellMapReaders), where the name is the first quoted argument; the
         # per-role forms (emitToMapReadersAs, tellMapReadersAs, and
-        # tellMapReadersAsItStands and tellGmFromTokens, which read the map
-        # as they send) take the event they stand for in the same place.
+        # tellGmFromTokens, which reads the map as it sends) take the event
+        # they stand for in the same place.
         # The handlers' own spans, and the connection callback's: `socket`
         # inside one is the client's own, and anywhere else whichever socket
         # a helper was handed.
@@ -400,7 +400,6 @@ HELPER_RECIPIENTS = {
     'tellMapReaders': 'map readers',
     'emitToMapReadersAs': 'map readers, as their role sees it',
     'tellMapReadersAs': 'map readers, as their role sees it',
-    'tellMapReadersAsItStands': 'map readers, as their role sees it',
     'tellGmFromTokens': 'map readers, as their role sees it',
 }
 MAP_READERS = ('_Sent to: map readers are every member while the map is the one the campaign '

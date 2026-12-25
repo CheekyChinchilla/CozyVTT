@@ -268,19 +268,22 @@ describe('a change made over REST to a map the table is not on', () => {
     expect(toPlayer).toEqual([]);
   });
 
-  it('reads each map once, under its lock, to say which tokens stand there and which have gone', async () => {
+  it('reads each map once, in its turn, to say which tokens stand there and which have gone', async () => {
     await holds(preparedId, tokenOf('ash'), tokenOf('birch'));
     const locked = jest.spyOn(mapTokens, 'withMapsLocked');
+    const inTurn = jest.spyOn(mapTokens, 'inMapTurn');
     try {
       const { toGm } = await sentWhile(async () => {
         ok(await rest.post(`${maps(preparedId)}/tokens/move`).send({ tokenIds: ['ash', 'birch'], targetMapId: otherId }));
       });
       expect(toGm).toHaveLength(4);
-      // The move's own lock on both, then one for each map's announcement.
-      expect(locked.mock.calls.map(([ids]) => ids.length)).toEqual([2, 1, 1]);
-      expect(new Set(locked.mock.calls.slice(1).map(([ids]) => ids[0]))).toEqual(new Set([preparedId, otherId]));
+      // The move's own lock on both, then a turn for each map's announcement.
+      expect(locked.mock.calls.map(([ids]) => ids.length)).toEqual([2]);
+      expect(inTurn).toHaveBeenCalledTimes(2);
+      expect(new Set(inTurn.mock.calls.map(([id]) => id))).toEqual(new Set([preparedId, otherId]));
     } finally {
       locked.mockRestore();
+      inTurn.mockRestore();
     }
   });
 
@@ -393,9 +396,9 @@ describe('a change made over REST to a map the table is not on', () => {
   describe('announced after a later change of the same thing', () => {
     /**
      * Hold the next question of which map the table is on, which every
-     * announcement asks before it is sent.
+     * announcement of a token asks before it is sent.
      */
-    function holdNextAnnouncement(): { there: Promise<void>; letGo: () => void } {
+    function holdNextTokenAnnouncement(): { there: Promise<void>; letGo: () => void } {
       const read = appPrisma.campaign.findUnique.bind(appPrisma.campaign);
       let reached!: () => void;
       const there = new Promise<void>((resolve) => { reached = resolve; });
@@ -410,13 +413,29 @@ describe('a change made over REST to a map the table is not on', () => {
       }) as never);
       return { there, letGo };
     }
+    /** The same of an edit of the map itself: it is held at the read of what it sends. */
+    function holdNextMapAnnouncement(): { there: Promise<void>; letGo: () => void } {
+      const read = appPrisma.map.findUnique.bind(appPrisma.map);
+      let reached!: () => void;
+      const there = new Promise<void>((resolve) => { reached = resolve; });
+      let letGo!: () => void;
+      const until = new Promise<void>((resolve) => { letGo = resolve; });
+      let held = false;
+      jest.spyOn(appPrisma.map, 'findUnique').mockImplementation(((args: Parameters<typeof read>[0]) => {
+        if (held || !args.include?.campaign) return read(args);
+        held = true;
+        reached();
+        return until.then(() => read(args));
+      }) as never);
+      return { there, letGo };
+    }
     afterEach(() => { jest.restoreAllMocks(); });
 
     it("leaves the GM's pages with a token as the later change has it", async () => {
       await holds(preparedId, tokenOf('ash'));
       const { toGm } = await sentWhile(async () => {
         ok(await rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'First' }));
-        const held = holdNextAnnouncement();
+        const held = holdNextTokenAnnouncement();
         await held.there;
         ok(await rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'Second' }));
         await pause(300);
@@ -431,7 +450,7 @@ describe('a change made over REST to a map the table is not on', () => {
       await holds(preparedId, tokenOf('ash'));
       const { toGm } = await sentWhile(async () => {
         ok(await rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'First' }));
-        const held = holdNextAnnouncement();
+        const held = holdNextTokenAnnouncement();
         await held.there;
         ok(await rest.delete(`${maps(preparedId)}/tokens/ash`));
         await pause(300);
@@ -444,13 +463,13 @@ describe('a change made over REST to a map the table is not on', () => {
       await prisma.map.update({ where: { id: otherId }, data: { width: 9, height: 9 } });
       await holds(otherId, { ...tokenOf('ash'), position: { x: 8, y: 8 } });
       const { toGm } = await sentWhile(async () => {
-        const held = holdNextAnnouncement();
+        const held = holdNextMapAnnouncement();
         const smaller = rest.put(maps(otherId)).send({ width: 4, height: 4 }).then(ok);
         await held.there;
-        ok(await rest.put(`${maps(otherId)}/tokens/ash`).send({ position: { x: 0, y: 1 } }));
+        const moved = rest.put(`${maps(otherId)}/tokens/ash`).send({ position: { x: 0, y: 1 } }).then(ok);
         await pause(300);
         held.letGo();
-        await smaller;
+        await Promise.all([smaller, moved]);
       });
       const places = toGm.flatMap(([event, data]) => {
         if (event === 'token.moved') { const { x, y } = data as { x: number; y: number }; return [{ x, y }]; }
@@ -461,12 +480,13 @@ describe('a change made over REST to a map the table is not on', () => {
 
     it("leaves the GM's pages with the settings the later change saved", async () => {
       const { toGm } = await sentWhile(async () => {
-        const held = holdNextAnnouncement();
+        const held = holdNextMapAnnouncement();
         const first = rest.put(maps(preparedId)).send({ name: 'Named first' }).then(ok);
         await held.there;
-        ok(await rest.put(maps(preparedId)).send({ name: 'Named second' }));
+        const second = rest.put(maps(preparedId)).send({ name: 'Named second' }).then(ok);
+        await pause(300);
         held.letGo();
-        await first;
+        await Promise.all([first, second]);
       });
       const names = toGm.filter(([event]) => event === 'map:settings:updated').map(([, data]) => (data as { name: string }).name);
       expect(names[names.length - 1]).toBe('Named second');

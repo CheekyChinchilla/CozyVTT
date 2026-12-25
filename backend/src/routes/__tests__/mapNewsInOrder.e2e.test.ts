@@ -1,0 +1,351 @@
+/**
+ * Everything an edit of a map changes reaches the pages in one piece, before
+ * any other news of that map.
+ *
+ * An edit used to give the map's turn back when it was saved, and queue again
+ * to tell each part. What was already in line went first: a page was sent the
+ * new map while it still held the old squares of fog, which it then drew in
+ * other places, and the walls and lights an edit had moved arrived after a
+ * later change of them and undid it on every screen.
+ *
+ * Each test puts what it sends in line behind a turn it holds itself, so the
+ * order is the queue's and no wait decides it.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { randomUUID } from 'crypto';
+import type { Socket } from 'socket.io-client';
+import request from 'supertest';
+import { createTestApp } from '../../__tests__/helpers/test-app';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { prisma as appPrisma } from '../../config/database';
+import { resendDrawings } from '../../services/mapDrawings';
+import { backgroundWork } from '../../utils/backgroundWork';
+import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import { toJson } from '../../utils/prisma-json';
+import * as spiritLayer from '../../utils/spirit-layer';
+
+jest.setTimeout(20000);
+
+const app = createTestApp();
+let server: WsTestServer;
+let gmId: string;
+let playerId: string;
+let campaignId: string;
+let mapId: string;
+let agent: ReturnType<typeof request.agent>;
+let gm: Socket;
+let otherGm: Socket;
+let player: Socket;
+
+type Wall = { id: string; x1: number; y1: number; x2: number; y2: number; type: string };
+type Light = { id: string; x: number; y: number; brightRadius: number; dimRadius: number; color: string; enabled: boolean };
+const WALL: Wall = { id: randomUUID(), x1: 100, y1: 100, x2: 200, y2: 100, type: 'wall' };
+const DOOR: Wall = { id: randomUUID(), x1: 200, y1: 100, x2: 250, y2: 100, type: 'door-closed' };
+const LIGHT: Light = { id: randomUUID(), x: 100, y: 100, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };
+const ADDED_WALL: Wall = { id: randomUUID(), x1: 0, y1: 0, x2: 50, y2: 0, type: 'wall' };
+const ADDED_LIGHT: Light = { ...LIGHT, id: randomUUID(), x: 50 };
+
+const until = async (what: string, done: () => boolean): Promise<void> => {
+  for (let tries = 0; !done(); tries += 1) {
+    if (tries > 300) throw new Error(`never came: ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+};
+
+beforeAll(async () => {
+  const stamp = Date.now();
+  const gmUser = await createTestUser({ email: `order-gm-${stamp}@test.cozyvtt.local`, displayName: 'GM' });
+  const playerUser = await createTestUser({ email: `order-player-${stamp}@test.cozyvtt.local`, displayName: 'Player' });
+  gmId = gmUser.id;
+  playerId = playerUser.id;
+  campaignId = (await createTestCampaign(gmId, { name: `Order ${stamp}` })).id;
+  await prisma.campaignMembership.createMany({
+    data: [
+      { userId: gmId, campaignId, role: 'GM', characterIds: [] },
+      { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] },
+    ],
+  });
+  agent = request.agent(app);
+  expect((await agent.post('/api/auth/login').send({ email: gmUser.email, password: TEST_PASSWORD })).status).toBe(200);
+  server = await createWsTestServer();
+  gm = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+  otherGm = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+  player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+});
+
+beforeEach(async () => {
+  mapId = (await prisma.map.create({
+    data: {
+      campaignId, name: 'Ordered', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: [], annotations: [],
+      fogEnabled: true, wallSegments: toJson([WALL, DOOR]), lights: toJson([LIGHT]),
+      fogData: toJson({ cellPx: 50, fogCols: 10, fogRows: 10, revealed: Array.from({ length: 100 }, () => true) }),
+    },
+  })).id;
+  await tableIsOn(mapId);
+});
+afterEach(async () => {
+  jest.restoreAllMocks();
+  for (const socket of [gm, otherGm, player]) socket.offAny();
+  await backgroundWork.finished();
+});
+
+afterAll(async () => {
+  for (const socket of [gm, otherGm, player]) socket?.disconnect();
+  await server?.close();
+  await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: null } });
+  await cleanupCampaigns([campaignId]);
+  await cleanupUsers([gmId, playerId]);
+  await prisma.$disconnect();
+});
+
+const tableIsOn = (id: string | null) => prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: id } });
+const address = () => `/api/campaigns/${campaignId}/maps/${mapId}`;
+const resize = async (change: object = { width: 20 }): Promise<void> => {
+  expect((await agent.put(address()).send(change)).status).toBe(200);
+};
+const stored = () => prisma.map.findUniqueOrThrow({ where: { id: mapId } });
+
+/** Take the map's turn, and answer what gives it back. */
+async function holdTurn(): Promise<() => Promise<void>> {
+  let letGo!: () => void;
+  const free = new Promise<void>((resolve) => { letGo = resolve; });
+  let holding!: Promise<void>;
+  await new Promise<void>((resolve) => {
+    holding = withMapsLocked([mapId], () => { resolve(); return free; });
+  });
+  return () => { letGo(); return holding; };
+}
+
+/**
+ * Hold the map's turn, put each of `sends` in line behind it in this order,
+ * let go, and wait until none of them is left and the pages have been sent
+ * what follows. Each send makes one change, or as many as it is given with.
+ */
+async function inLine(...sends: Array<(() => unknown) | [number, () => unknown]>): Promise<void> {
+  const letGo = await holdTurn();
+  const sent: unknown[] = [];
+  let inTheLine = 0;
+  for (const entry of sends) {
+    const [changes, send] = typeof entry === 'function' ? [1, entry] as const : entry;
+    sent.push(send());
+    inTheLine += changes;
+    await until(`${inTheLine} in the line`, () => writersWaitingFor(mapId) === inTheLine);
+  }
+  await letGo();
+  await Promise.all(sent);
+  await settled();
+}
+
+/** Until the line is empty and nothing more is due, and what was sent has arrived. */
+async function settled(): Promise<void> {
+  await withMapsLocked([mapId], async () => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await backgroundWork.finished();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+}
+
+/** The names of the events of this map a page is sent, in order. */
+function eventsOf(socket: Socket): string[] {
+  const names: string[] = [];
+  socket.onAny((name: string, data?: { mapId?: string }) => { if (data?.mapId === mapId) names.push(name); });
+  return names;
+}
+
+/** The walls and lights a page holds: those it loaded, with each event of them applied as the page applies it. */
+function heldBy(socket: Socket): { walls: Wall[]; lights: Light[] } {
+  const page = { walls: [WALL, DOOR], lights: [LIGHT] };
+  const without = <T extends { id: string }>(list: T[], id: string) => list.filter((one) => one.id !== id);
+  const put = <T extends { id: string }>(list: T[], one: T) => (list.some(({ id }) => id === one.id) ? list.map((was) => (was.id === one.id ? one : was)) : [...list, one]);
+  socket.onAny((name: string, data?: { mapId?: string; segments?: Wall[]; segment?: Wall; segmentId?: string; lights?: Light[]; light?: Light; lightId?: string }) => {
+    if (data?.mapId !== mapId) return;
+    if (name === 'walls:replaced') page.walls = data.segments ?? [];
+    if ((name === 'wall:added' || name === 'wall:updated') && data.segment) page.walls = put(page.walls, data.segment);
+    if (name === 'wall:removed' && data.segmentId) page.walls = without(page.walls, data.segmentId);
+    if (name === 'lights:replaced') page.lights = data.lights ?? [];
+    if ((name === 'light:added' || name === 'light:updated') && data.light) page.lights = put(page.lights, data.light);
+    if (name === 'light:removed' && data.lightId) page.lights = without(page.lights, data.lightId);
+  });
+  return page;
+}
+const inOrderOfId = <T extends { id: string }>(list: T[]) => [...list].sort((a, b) => a.id.localeCompare(b.id));
+
+it('sends players the covered fog before the new map, when a send of the map was waiting behind the edit', async () => {
+  const [toGm, toPlayer] = [eventsOf(gm), eventsOf(player)];
+  await inLine(() => resize(), () => gm.emit('map.change', { mapId }));
+  expect(toPlayer[0]).toBe('fog:cells');
+  expect(toGm[0]).toBe('fog:updated');
+  expect(toPlayer).toEqual(['fog:cells', 'walls:replaced', 'lights:replaced', 'map.changed', 'exploration:state', 'map.changed']);
+});
+
+it('sends it first when the first try to tell the pages fails', async () => {
+  const toPlayer = eventsOf(player);
+  let failing = true;
+  const { in: room } = server.io;
+  jest.spyOn(server.io, 'in').mockImplementation((...args) => {
+    if (!failing) return room.apply(server.io, args);
+    setTimeout(() => { failing = false; }, 100);
+    throw new Error('not now');
+  });
+  await inLine(() => resize(), () => gm.emit('map.change', { mapId }));
+  expect(toPlayer[0]).toBe('fog:cells');
+  expect(toPlayer).toContain('map.changed');
+});
+
+it('sends no map until the covered fog has gone, when both tries fail, and the fog with the next news of the map', async () => {
+  const toPlayer = eventsOf(player);
+  const down = jest.spyOn(server.io, 'in').mockImplementation(() => { throw new Error('the database is down'); });
+  await resize();
+  await settled();
+  expect(toPlayer).toEqual([]);
+  down.mockRestore();
+  gm.emit('map.change', { mapId });
+  await until('the map', () => toPlayer.includes('map.changed'));
+  await settled();
+  expect(toPlayer).toEqual(['fog:cells', 'walls:replaced', 'lights:replaced', 'map.changed', 'exploration:state']);
+});
+
+it('does not send the later fog of an operation ahead of the edit the pages have not heard of', async () => {
+  const toPlayer = eventsOf(player);
+  const down = jest.spyOn(server.io, 'in').mockImplementation(() => { throw new Error('the database is down'); });
+  await resize();
+  await settled();
+  down.mockRestore();
+  expect((await agent.post(`${address()}/fog/operation`).send({ op: 'reveal', cells: [3] })).status).toBe(200);
+  await settled();
+  expect(toPlayer).toEqual(['fog:cells', 'walls:replaced', 'lights:replaced', 'map.changed', 'exploration:state']);
+});
+
+describe('while the pages are told', () => {
+  /** Whether a transaction holds the map's lock now. */
+  const lockIsHeld = async (): Promise<boolean> => {
+    const [{ free }] = await prisma.$queryRaw<{ free: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtext(${mapId})) AS free`;
+    return !free;
+  };
+
+  it('holds no transaction open, for an edit, a map sent again or its drawings', async () => {
+    const held: boolean[] = [];
+    const visibility = spiritLayer.getSpiritVisibilityBatch;
+    jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockImplementation(async (...args) => {
+      held.push(await lockIsHeld());
+      return visibility(...args);
+    });
+    await resize();
+    gm.emit('map.change', { mapId });
+    await until('both maps', () => held.length === 2);
+    const ask = appPrisma.campaign.findUnique.bind(appPrisma.campaign);
+    jest.spyOn(appPrisma.campaign, 'findUnique').mockImplementationOnce((async (args: Parameters<typeof ask>[0]) => {
+      held.push(await lockIsHeld());
+      return ask(args);
+    }) as never);
+    await resendDrawings(campaignId, mapId);
+    expect(held).toEqual([false, false, false]);
+  });
+
+  // As the update or the removal of a game system does, until it commits.
+  it('sends a map the table is moved to though another transaction holds its lock', async () => {
+    await tableIsOn(null);
+    let commit!: () => void;
+    const committed = new Promise<void>((resolve) => { commit = resolve; });
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => { locked = resolve; });
+    const walk = prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
+      locked();
+      await committed;
+    }, { timeout: 15_000 });
+    try {
+      await lockTaken;
+      const toPlayer = eventsOf(player);
+      const switched = agent.put(`${address()}/set-current`).send().then((res) => res.status);
+      await until('the map', () => toPlayer.includes('map.changed'));
+      expect(await switched).toBe(200);
+    } finally {
+      commit();
+      await walk;
+    }
+  });
+
+  it('answers the edit once a first try to tell them has failed, and goes on telling them', async () => {
+    const toPlayer = eventsOf(player);
+    const { in: room } = server.io;
+    let tries = 0;
+    jest.spyOn(server.io, 'in').mockImplementation((...args) => {
+      tries += 1;
+      if (tries === 1) throw new Error('not now');
+      return room.apply(server.io, args);
+    });
+    await resize();
+    expect(tries).toBe(1);
+    expect(backgroundWork.count).toBeGreaterThan(0);
+    await backgroundWork.finished();
+    await until('the map', () => toPlayer.includes('map.changed'));
+    expect(toPlayer[0]).toBe('fog:cells');
+  });
+
+  it('answers the edit though a read for telling them does not come back', async () => {
+    let comeBack!: () => void;
+    const back = new Promise<void>((resolve) => { comeBack = resolve; });
+    const visibility = spiritLayer.getSpiritVisibilityBatch;
+    jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockImplementationOnce(async (...args) => {
+      await back;
+      return visibility(...args);
+    });
+    let answered = false;
+    const edit = resize().then(() => { answered = true; });
+    await until('the answer', () => answered);
+    comeBack();
+    await edit;
+    expect((await stored()).width).toBe(20);
+  });
+});
+
+it('turns Lighting on in the order of the other changes of the map', async () => {
+  const [before, told]: [Awaited<ReturnType<typeof stored>>, unknown[]] = [await stored(), []];
+  player.on('map:settings:updated', (sent) => told.push(sent));
+  const letGo = await holdTurn();
+  const answer = agent.put(`${address()}/lighting`).send({ enabled: true }).then((res): unknown => res.body);
+  await until('the change in the line', () => writersWaitingFor(mapId) === 1);
+  expect((await stored()).lightingEnabled).toBe(false);
+  await letGo();
+  expect(await answer).toEqual({ lightingEnabled: true });
+  await until('the flags', () => told.length === 1);
+  expect(told).toEqual([{ mapId, lightingEnabled: true, fogEnabled: true, globalIllumination: before.globalIllumination, explorationEnabled: before.explorationEnabled }]);
+  player.off('map:settings:updated');
+});
+
+describe.each([['the table is on', true], ['the table is not on', false]])('on a map %s', (_what, onTable) => {
+  beforeEach(async () => { if (!onTable) await tableIsOn(null); });
+  const pages = () => (onTable ? [gm, otherGm, player] : [gm, otherGm]);
+
+  it.each<[string, () => unknown]>([
+    ['a wall and a light added over the socket', () => { gm.emit('wall:add', { mapId, segment: ADDED_WALL }); gm.emit('light:add', { mapId, light: ADDED_LIGHT }); }],
+    ['a wall and a light added over REST', () => Promise.all([agent.post(`${address()}/walls`).send(ADDED_WALL), agent.post(`${address()}/lights`).send(ADDED_LIGHT)])],
+    ['every wall and light replaced', () => { gm.emit('walls:replace', { mapId, segments: [ADDED_WALL] }); gm.emit('lights:replace', { mapId, lights: [ADDED_LIGHT] }); }],
+    ['a wall and a light erased', () => { gm.emit('wall:remove', { mapId, segmentId: WALL.id }); gm.emit('light:remove', { mapId, lightId: LIGHT.id }); }],
+  ])('leaves every page on the stored walls and lights, with %s behind an edit that moves them', async (_change, send) => {
+    const held = pages().map(heldBy);
+    await inLine(() => resize(), [2, send], () => resize({ name: 'Ordered again' }));
+    const { wallSegments, lights, width } = await stored();
+    expect(width).toBe(20);
+    for (const page of held) {
+      expect(inOrderOfId(page.walls)).toEqual(inOrderOfId(wallSegments as unknown as Wall[]));
+      expect(inOrderOfId(page.lights)).toEqual(inOrderOfId(lights as unknown as Light[]));
+    }
+  });
+
+  it('leaves a door opened while an edit saves open on every page', async () => {
+    const held = pages().map(heldBy);
+    const opener = onTable ? player : otherGm;
+    await inLine(
+      () => resize(),
+      // A player opens a door only beside a square that is revealed.
+      () => gm.emit('fog:operation', { mapId, operation: { op: 'reveal_all' } }),
+      () => opener.emit('wall:update', { mapId, segment: { ...DOOR, x1: 400, x2: 500, type: 'door-open' } }),
+    );
+    expect((await stored()).wallSegments).toContainEqual(expect.objectContaining({ id: DOOR.id, type: 'door-open' }));
+    for (const page of held) expect(page.walls.find(({ id }) => id === DOOR.id)?.type).toBe('door-open');
+  });
+});
