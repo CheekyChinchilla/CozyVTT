@@ -102,7 +102,7 @@ import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt } from './map/tokenHold';
 import { gridDistanceLabel } from '@/utils/geometry';
 import type { DoorViewer } from './map/doorAccess';
-import { announcedStanding, standingAt, tokenStanding } from './map/standing';
+import { announcedStanding, standingAt, standingThereNote, tokenStanding } from './map/standing';
 import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, mapCells, mapGrid, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
@@ -2528,7 +2528,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       // A creature under the player's fog still holds its square, but the
       // note names only one this screen draws, so it gives none away.
       const seen = blockedBy.find((t) => drawnIds.has(t.id));
-      showToast(`${seen ? tokenDisplayName(seen) : 'Someone'} is already standing there.`, 'info');
+      showToast(standingThereNote(seen ? tokenDisplayName(seen) : null, currentMap.gridType), 'info');
       if (draggedToken?.id === token.id) cancelHold();
       markDirty('tokens');
       return false;

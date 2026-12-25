@@ -3,14 +3,15 @@
 // far it is from the map's left and top edges, to the nearest whole foot of
 // the map's scale. A token is read from its centre, the point the fog goes
 // by. On a map of squares there are no words: its square's numbers say it.
+// And what a player is told of a move refused because somebody stands there.
 //
 // Pure: no React, no canvas.
 // ============================================
 
 import type { CampaignMap, Position } from '@/types';
-import { mapScale, roundPosition } from '@/utils/rules/mapGrid';
+import { mapScale, roundPosition, type GridType } from '@/utils/rules/mapGrid';
 import type { CentredToken } from '@/utils/tokenCentre';
-import { fromEdges, hasGridLines, mapCells, middleOf, type CellsOfMap } from './coords';
+import { fromEdges, hasGridLines, mapCells, middleOf, standsAnywhere, type CellsOfMap } from './coords';
 
 /** The fields of a stored map the words are made from. */
 type MeasuredMap = CellsOfMap & Pick<CampaignMap, 'feetPerSquare' | 'distancePerCell' | 'distanceUnit'>;
@@ -41,4 +42,14 @@ export function tokenStanding(map: MeasuredMap, token: CentredToken): string | n
 export function announcedStanding(map: MeasuredMap, token: CentredToken): string | null {
   const d = distances(map, middleOf(token));
   return d && `${d.across} from the left edge, ${d.down} from the top edge`;
+}
+
+/**
+ * What a player is told of a move refused because a creature stands there;
+ * `name` is null for one their screen does not draw. Where a token may stand
+ * anywhere the two may overlap only a little, so it says what to do.
+ */
+export function standingThereNote(name: string | null, gridType: GridType): string {
+  const note = `${name ?? 'Someone'} is already standing there.`;
+  return standsAnywhere(gridType) ? `${note} Leave a little more room.` : note;
 }
