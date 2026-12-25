@@ -895,6 +895,24 @@ export function tokensSentTo(
   return userRole === 'GM' ? forRole : forRole.filter(tokenSight(map, forRole, viewerIdFor(userRole, userId)));
 }
 
+/** What decides whether a token was its controller's to see, as it stood at some moment. */
+export type TokenAsItStood = Pick<Token, 'id' | 'position' | 'size' | 'controlledBy' | 'layer' | 'visible'>;
+
+/**
+ * Whether one of these tokens, each as it stood on the table's map at some
+ * moment, is a player's own and was sent to them then. The one place fog has
+ * no say, so what the GM hid, what has no place and what is on the other
+ * plane is not sent to them here either. A shown token of theirs on the
+ * spirit plane puts them there (seesSpiritPlane), so it reached them whatever
+ * plane they are on by now, which its own change may have decided.
+ */
+export function wasSentAsTheirs(tokens: readonly TokenAsItStood[], userRole: string | undefined, spiritVisible: boolean, userId: string | undefined): boolean {
+  const viewer = viewerIdFor(userRole, userId);
+  return viewer !== undefined && tokens.some((token) => (
+    token.controlledBy === viewer && filterTokensByRole([token], 'PLAYER', spiritVisible || token.layer === 'spirit', viewer).length > 0
+  ));
+}
+
 /**
  * The token a member's request names, if they may know it is there: any for
  * the GM, and for anyone else one they control or are sent. Undefined for any

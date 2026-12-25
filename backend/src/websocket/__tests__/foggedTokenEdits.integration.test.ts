@@ -148,6 +148,53 @@ describe('under the fog', () => {
   });
 });
 
+describe('a token under the fog that names a member who is not sent it', () => {
+  const change = async () => {
+    await put(GOBLIN, { name: 'Renamed' });
+    for (const visible of [false, true]) table.gm.client.emit('spirit_layer.token.toggle', { mapId: table.mapId, tokenId: GOBLIN, visible });
+    await table.settled();
+    expect((await table.rest.gm.delete(at(`/${GOBLIN}`))).status).toBe(200);
+    await table.settled();
+    expect(table.gm.storyOf(GOBLIN).at(-1)).toBe('map without');
+  };
+
+  it('is the GM’s to hear of where that is a spectator, who had it as a player', async () => {
+    await startWith({ tokens: [goblin(13, 7, { controlledBy: table.ids.spectator })], revealed: CLEAR });
+    await change();
+    await expectNobodyTold();
+  });
+
+  it('is the GM’s to hear of where they hid it from its player', async () => {
+    await startWith({ tokens: [goblin(13, 7, { controlledBy: table.ids.player, visible: false })], revealed: CLEAR });
+    await put(GOBLIN, { name: 'Renamed' });
+    await put(GOBLIN, { position: { x: 14, y: 2 } });
+    table.gm.client.emit('token.move.end', { mapId: table.mapId, tokenId: GOBLIN, x: 12, y: 7 });
+    expect((await table.rest.gm.delete(at(`/${GOBLIN}`))).status).toBe(200);
+    await table.settled();
+    await expectNobodyTold();
+  });
+
+  it('but that player hears of it going as it is hidden, and coming back', async () => {
+    await table.set({ tokens: [goblin(13, 7, { controlledBy: table.ids.player })], revealed: CLEAR });
+    await put(GOBLIN, { visible: false });
+    await put(GOBLIN, { visible: true });
+    expect(table.player.storyOf(GOBLIN)).toEqual(['map without', 'map']);
+    for (const member of [table.other, table.spectator]) expect(member.events()).toEqual([]);
+  });
+
+  it('is the GM’s to hear of while its player is on the spirit plane and it is not', async () => {
+    await startWith({ tokens: [goblin(13, 7, { controlledBy: table.ids.player }), token(SCOUT, 12, 3, { controlledBy: table.ids.player, layer: 'spirit' })], revealed: CLEAR });
+    await put(GOBLIN, { name: 'Renamed' });
+    await expectNobodyTold();
+    // Their token there gone, they are back on the plane the goblin is on.
+    expect((await table.rest.gm.delete(at(`/${SCOUT}`))).status).toBe(200);
+    await table.settled();
+    expect(table.player.storyOf(GOBLIN)).toEqual(['map']);
+    expect(table.player.storyOf(SCOUT)).toEqual(['map without']);
+    for (const member of [table.other, table.spectator]) expect(member.events()).toEqual([]);
+  });
+});
+
 describe('across the edge of the fog', () => {
   it('a token whose new size brings its centre out appears, and goes when it shrinks back', async () => {
     await table.set({ tokens: [goblin(1, 2)], revealed: CLEAR });

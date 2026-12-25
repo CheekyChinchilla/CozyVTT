@@ -902,7 +902,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // A token that had no place was the GM's alone, and what it sees
       // begins here: players are sent the map, read again after the telling
       // above so that a token hidden meanwhile is not among what they get.
-      // Under the fog only its controller is.
+      // Under the fog only the player whose own it is.
       if (!placeOf(was.position)) {
         const news = tokenNews(stored, [written]);
         const now = await prisma.map.findUnique({ where: { id: mapId } });

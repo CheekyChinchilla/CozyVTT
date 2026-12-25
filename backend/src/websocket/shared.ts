@@ -11,7 +11,7 @@ import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
 import type { Map as MapRow } from '@prisma/client';
-import { getSpiritVisibilityBatch, filterMapData } from '../utils/spirit-layer';
+import { getSpiritVisibilityBatch, filterMapData, wasSentAsTheirs, type TokenAsItStood } from '../utils/spirit-layer';
 import { isGridOf, readFog } from '../utils/prisma-json';
 import { campaignSockets, stillInCampaign } from './utils';
 import { prisma } from '../config/database';
@@ -552,9 +552,9 @@ export interface HandlerContext {
 
 /**
  * Whom a map is sent to: everyone at its table, everyone but the GM, or the
- * GM and the members of these user ids alone.
+ * GM and the players who are sent one of these tokens as their own.
  */
-export type MapAudience = 'everyone' | 'players' | ReadonlySet<string>;
+export type MapAudience = 'everyone' | 'players' | readonly TokenAsItStood[];
 
 /**
  * Send every connected member the map as they are allowed to see it: the GM
@@ -563,9 +563,9 @@ export type MapAudience = 'everyone' | 'players' | ReadonlySet<string>;
  * Global Illumination change, and a light, wall or door change on a lit map,
  * so a player is never left holding a token the server would no longer send
  * them, or missing one it now would. `players` leaves out the GM, who is
- * sent everything whatever the light; a set of user ids is for a change that
- * the rest are not to hear of (tokenNews). Answers whether the map was sent:
- * only the table's is.
+ * sent everything whatever the light; a list of tokens is for a change that
+ * only those who are sent one of them are to hear of (tokenNews). Answers
+ * whether the map was sent: only the table's is.
  */
 export async function broadcastMapData(
   io: Server,
@@ -587,8 +587,8 @@ export async function broadcastMapData(
   for (const s of stillInCampaign(members, campaignId)) {
     const member = s as unknown as AuthenticatedSocket;
     if (audience === 'players' && member.role === 'GM') continue;
-    if (typeof audience !== 'string' && member.role !== 'GM' && !(member.userId && audience.has(member.userId))) continue;
     const spiritVisible = member.role === 'GM' ? true : member.userId ? (visibility.get(member.userId) ?? false) : false;
+    if (typeof audience !== 'string' && member.role !== 'GM' && !wasSentAsTheirs(audience, member.role, spiritVisible, member.userId)) continue;
     const mapData = filterMapData(map, member.role || 'PLAYER', spiritVisible, member.userId);
     s.emit('map.changed', { mapId: map.id, mapData, spiritVisible });
   }

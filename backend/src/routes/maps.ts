@@ -369,7 +369,7 @@ function tellOfTokensSoon(campaignId: string, mapId: string, tokenIds: readonly 
   const waiting = pendingTokenResends.get(key);
   if (waiting) {
     for (const id of tokenIds) waiting.changed.add(id);
-    waiting.news = waiting.news === 'everyone' || news === 'everyone' ? 'everyone' : new Set([...waiting.news, ...news]);
+    waiting.news = waiting.news === 'everyone' || news === 'everyone' ? 'everyone' : [...waiting.news, ...news];
     return;
   }
   const told = { changed: new Set(tokenIds), news };
@@ -1708,8 +1708,8 @@ router.put('/:id/set-current', campaignGM, async (req: AuthenticatedRequest, res
 // other map goes to the GM's connections alone, token by token. The web app
 // used to follow each call with that emit itself, so a change from a script,
 // a second tab or a player's edit to their own token reached nobody. A change
-// to a token under the fog, before and after, goes to the GM and its
-// controller alone (tokenNews).
+// to a token under the fog, before and after, goes to the GM and the player
+// who is sent it as their own (tokenNews).
 
 /**
  * POST /api/campaigns/:campaignId/maps/:id/tokens

@@ -12,12 +12,12 @@ import type { Server } from 'socket.io';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import type { FogState } from '../types/walls';
 import type { AuthenticatedSocket } from './auth';
-import { fogHidesTokens, filterTokensByRole, getSpiritVisibilityBatch, outOfFog, tokensSentTo, viewerIdFor, type MapTokenSight } from '../utils/spirit-layer';
+import { fogHidesTokens, filterTokensByRole, getSpiritVisibilityBatch, outOfFog, tokensSentTo, viewerIdFor, type MapTokenSight, type TokenAsItStood } from '../utils/spirit-layer';
 import { canReadMap } from '../services/permissions';
 import { withMapsLocked } from '../utils/mapTokens';
 import { readTokens } from '../utils/prisma-json';
 import { prisma } from '../config/database';
-import { broadcastFogState, fogFits, loadFogState, sendFogTo, type MapAudience, type Token } from './shared';
+import { broadcastFogState, fogFits, loadFogState, sendFogTo, type MapAudience } from './shared';
 import { campaignSockets, stillInCampaign, type CampaignSocket } from './utils';
 import { getState as getCombatState } from './initiativeState';
 import { resendInitiativeState } from './handlers/initiative';
@@ -78,12 +78,13 @@ export async function tableOf(io: Server, campaignId: string, db: Prisma.Transac
  * Whom a change of a map's tokens is told to. `versions` are the tokens it
  * touched, each as it was before and as it is after, where it was there. While
  * all of them are under the fog of a map with fog alone, players are not to
- * hear even that something changed: the GM is told, and whoever controls one
- * of them. Any other change is told to everyone, each as they may see it.
+ * hear even that something changed: the GM is told, and a player who is sent
+ * one of them as their own, before the change or after it (wasSentAsTheirs).
+ * Any other change is told to everyone, each as they may see it.
  */
-export function tokenNews(map: Pick<MapRow, 'lightingEnabled' | 'fogEnabled' | 'fogData' | 'width' | 'height'>, versions: Pick<Token, 'position' | 'size' | 'controlledBy'>[]): Exclude<MapAudience, 'players'> {
+export function tokenNews(map: Pick<MapRow, 'lightingEnabled' | 'fogEnabled' | 'fogData' | 'width' | 'height'>, versions: readonly TokenAsItStood[]): Exclude<MapAudience, 'players'> {
   if (!fogHidesTokens(map) || versions.some(outOfFog(map))) return 'everyone';
-  return new Set(versions.flatMap(({ controlledBy }) => (controlledBy ? [controlledBy] : [])));
+  return versions.filter(({ controlledBy }) => controlledBy);
 }
 
 /** The tokens a change of a map's fog uncovers and covers, by id, where fog decides who is sent a token. */
