@@ -142,7 +142,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const campaignId = socket.campaignId;
     if (!campaignId) return audience;
     const members = await campaignSockets(io, campaignId);
-    const map = await prisma.map.findUnique({ where: { id: mapId }, include: { campaign: { select: PLANES_SELECT } } });
+    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: PLANES_SELECT } } });
     // The frame's own check of the map was against the campaign the socket
     // was in then; one that waited while the socket joined another is sent
     // to nobody there.
@@ -503,7 +503,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // and its current map: a map the GM is preparing is not a player's to
       // touch until it is shown (canReadMap, the rule its fetch applies)
       const map = await prisma.map.findUnique({
-        where: { id: mapId },
+        where: { id: mapId, campaignId: socket.campaignId },
         include: { campaign: { select: { status: true, currentMapId: true } } },
       });
 
@@ -583,7 +583,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // (this handler fires up to ~60×/s during a drag, so one query per frame
       // instead of two is the meaningful per-frame win).
       const map = await prisma.map.findUnique({
-        where: { id: mapId },
+        where: { id: mapId, campaignId: socket.campaignId },
         select: { width: true, height: true, campaignId: true, tokens: true, campaign: { select: { status: true, currentMapId: true } } },
       });
 
@@ -688,7 +688,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // and its current map, for whether this socket may move tokens on it
       // and who is told
       const map = await prisma.map.findUnique({
-        where: { id: mapId },
+        where: { id: mapId, campaignId: socket.campaignId },
         include: { campaign: { select: { status: true, currentMapId: true } } },
       });
 

@@ -33,7 +33,7 @@ export function registerMapHandlers(io: Server, socket: AuthenticatedSocket): vo
       }
 
       // Verify map belongs to this campaign
-      const map = await prisma.map.findUnique({ where: { id: mapId }, select: { campaignId: true } });
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, select: { campaignId: true } });
       if (!map || map.campaignId !== socket.campaignId) {
         socket.emit('error', { message: 'Map not found' });
         return;

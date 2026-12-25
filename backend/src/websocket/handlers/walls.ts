@@ -73,7 +73,7 @@ async function doorSightFor(
   userId: string
 ): Promise<PlayerSight | null> {
   const map = await prisma.map.findUnique({
-    where: { id: mapId },
+    where: { id: mapId, campaignId },
     select: {
       ...EXTENT, wallSegments: true, tokens: true, lightingEnabled: true, lights: true, globalIllumination: true,
       campaign: { select: { currentMapId: true } },
@@ -371,7 +371,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       if (!mapId) return;
 
       const map = await prisma.map.findUnique({
-        where: { id: mapId },
+        where: { id: mapId, campaignId: socket.campaignId },
         select: { campaignId: true, wallSegments: true, campaign: { select: { currentMapId: true } } },
       });
       if (!map || map.campaignId !== socket.campaignId) return;

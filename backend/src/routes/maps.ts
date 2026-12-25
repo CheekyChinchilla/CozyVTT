@@ -941,18 +941,10 @@ router.get('/:id', campaignMember, async (req: AuthenticatedRequest, res: Respon
 
     // Fetch the map
     const map = await prisma.map.findUnique({
-      where: { id },
+      where: { id, campaignId },
     });
 
     if (!map) {
-      return res.status(404).json({
-        error: 'Not Found',
-        message: 'Map not found',
-      });
-    }
-
-    // Verify map belongs to this campaign
-    if (map.campaignId !== campaignId) {
       return res.status(404).json({
         error: 'Not Found',
         message: 'Map not found',
@@ -1034,17 +1026,10 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
 
     // Fetch the map to verify it exists and belongs to campaign
     const existingMap = await prisma.map.findUnique({
-      where: { id },
+      where: { id, campaignId },
     });
 
     if (!existingMap) {
-      return res.status(404).json({
-        error: 'Not Found',
-        message: 'Map not found',
-      });
-    }
-
-    if (existingMap.campaignId !== campaignId) {
       return res.status(404).json({
         error: 'Not Found',
         message: 'Map not found',
@@ -1407,17 +1392,10 @@ router.delete('/:id', campaignGM, async (req: AuthenticatedRequest, res: Respons
 
     // Fetch the map to verify it exists and belongs to campaign
     const map = await prisma.map.findUnique({
-      where: { id },
+      where: { id, campaignId },
     });
 
     if (!map) {
-      return res.status(404).json({
-        error: 'Not Found',
-        message: 'Map not found',
-      });
-    }
-
-    if (map.campaignId !== campaignId) {
       return res.status(404).json({
         error: 'Not Found',
         message: 'Map not found',
@@ -1477,17 +1455,10 @@ router.put('/:id/set-current', campaignGM, async (req: AuthenticatedRequest, res
 
     // Verify the map exists and belongs to this campaign
     const map = await prisma.map.findUnique({
-      where: { id },
+      where: { id, campaignId },
     });
 
     if (!map) {
-      return res.status(404).json({
-        error: 'Not Found',
-        message: 'Map not found',
-      });
-    }
-
-    if (map.campaignId !== campaignId) {
       return res.status(404).json({
         error: 'Not Found',
         message: 'Map not found',
@@ -1584,17 +1555,10 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     // Fetch the map
     const map = await prisma.map.findUnique({
-      where: { id: mapId },
+      where: { id: mapId, campaignId },
     });
 
     if (!map) {
-      return res.status(404).json({
-        error: 'Not Found',
-        message: 'Map not found',
-      });
-    }
-
-    if (map.campaignId !== campaignId) {
       return res.status(404).json({
         error: 'Not Found',
         message: 'Map not found',
@@ -1817,18 +1781,11 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // Fetch the map, with the campaign's status for the pause rule below,
     // its current map for the read rule and its game system for the stat block's
     const map = await prisma.map.findUnique({
-      where: { id: mapId },
+      where: { id: mapId, campaignId },
       include: { campaign: { select: { status: true, currentMapId: true, gameSystem: true } } },
     });
 
     if (!map) {
-      return res.status(404).json({
-        error: 'Not Found',
-        message: 'Map not found',
-      });
-    }
-
-    if (map.campaignId !== campaignId) {
       return res.status(404).json({
         error: 'Not Found',
         message: 'Map not found',
@@ -2216,17 +2173,10 @@ router.delete('/:id/tokens/:tokenId', campaignGM, async (req: AuthenticatedReque
 
     // Fetch the map
     const map = await prisma.map.findUnique({
-      where: { id: mapId },
+      where: { id: mapId, campaignId },
     });
 
     if (!map) {
-      return res.status(404).json({
-        error: 'Not Found',
-        message: 'Map not found',
-      });
-    }
-
-    if (map.campaignId !== campaignId) {
       return res.status(404).json({
         error: 'Not Found',
         message: 'Map not found',
@@ -2291,12 +2241,8 @@ async function findMapInCampaign(
   res: Response,
   role: string
 ) {
-  const map = await prisma.map.findUnique({ where: { id: mapId } });
+  const map = await prisma.map.findUnique({ where: { id: mapId, campaignId } });
   if (!map) {
-    res.status(404).json({ error: 'Not Found', message: 'Map not found' });
-    return null;
-  }
-  if (map.campaignId !== campaignId) {
     res.status(404).json({ error: 'Not Found', message: 'Map not found' });
     return null;
   }

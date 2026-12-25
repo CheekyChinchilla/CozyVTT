@@ -98,7 +98,7 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
   try {
     // Read again: memory can be turned off, or the map moved or resized past
     // what memory can hold, within the second.
-    const map = await prisma.map.findUnique({ where: { id: mapId }, select: MAP_SELECT });
+    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: MAP_SELECT });
     if (!map || map.campaignId !== campaignId || !map.explorationEnabled || !fogFits(map)) return;
     // Cells already remembered, which is what the page reports most of the
     // time it moves about known ground, are not worth a lock or a write.
@@ -215,7 +215,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
       // can cross a map switch, or memory being turned off, in flight, so
       // one that no longer applies is dropped without an error: the page
       // shows socket errors in the dice panel.
-      const map = await prisma.map.findUnique({ where: { id: mapId }, select: MAP_SELECT });
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, select: MAP_SELECT });
       if (!map || map.campaignId !== socket.campaignId || !canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
       if (!map.explorationEnabled) return;
       // A map stored before the size limits can be too large to remember.
@@ -270,7 +270,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
       const mapId = typeof data?.mapId === 'string' ? data.mapId : null;
       if (!mapId) return;
 
-      const map = await prisma.map.findUnique({ where: { id: mapId }, select: MAP_SELECT });
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, select: MAP_SELECT });
       if (!map || map.campaignId !== socket.campaignId) return;
       // A prepared map is the GM's alone; a player is answered only about
       // the map the campaign is showing.
@@ -308,7 +308,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         socket.emit('error', { message: 'mapId required' });
         return;
       }
-      const map = await prisma.map.findUnique({ where: { id: mapId }, select: { campaignId: true } });
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, select: { campaignId: true } });
       if (!map || map.campaignId !== socket.campaignId) {
         socket.emit('error', { message: 'Map not found' });
         return;

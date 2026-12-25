@@ -106,7 +106,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       if (!mapId) return;
 
       const map = await prisma.map.findUnique({
-        where: { id: mapId },
+        where: { id: mapId, campaignId: socket.campaignId },
         select: { campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true, campaign: { select: { currentMapId: true } } },
       });
       if (!map || map.campaignId !== socket.campaignId) return;

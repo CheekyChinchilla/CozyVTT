@@ -272,7 +272,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const { tokenId, mapId } = data;
       if (!tokenId || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
 
-      const map = await prisma.map.findUnique({ where: { id: mapId } });
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId } });
       if (!map || map.campaignId !== socket.campaignId) { socket.emit('error', { message: 'Map not found' }); return; }
 
       const tokens = readTokens(map.tokens);
@@ -360,7 +360,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (value !== null && typeof value !== 'number') { socket.emit('error', { message: 'value must be a number or null' }); return; }
 
       // Persist to DB token record
-      const map = await prisma.map.findUnique({ where: { id: mapId } });
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId } });
       if (!map || map.campaignId !== socket.campaignId) { socket.emit('error', { message: 'Map not found' }); return; }
 
       await setTokenInitiative(mapId, tokenId, value);
@@ -432,7 +432,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
 
       // Fetch token name from DB for logging, with the campaign's current map:
       // a prepared map is the GM's until they switch to it (canReadMap).
-      const map = await prisma.map.findUnique({ where: { id: mapId }, include: { campaign: { select: { currentMapId: true } } } });
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, include: { campaign: { select: { currentMapId: true } } } });
       if (!map || map.campaignId !== socket.campaignId || !canReadMap(socket.role, mapId, map.campaign.currentMapId)) {
         socket.emit('error', { message: 'Map not found' });
         return;

@@ -20,6 +20,7 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { prisma as appPrisma } from '../../config/database';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 
 jest.setTimeout(20000);
@@ -79,6 +80,21 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
+afterEach(() => { jest.restoreAllMocks(); });
+
+/** The reads of a map from now on that come to a row. A foreign map's never does, so one that exists costs what an unknown one does. */
+function mapsRead(): string[] {
+  const read: string[] = [];
+  const { map } = appPrisma;
+  const ask = map.findUnique.bind(map) as (args: never) => unknown;
+  jest.spyOn(map, 'findUnique').mockImplementation((async (args: never) => {
+    const row = await ask(args);
+    if (row !== null) read.push(JSON.stringify(args));
+    return row;
+  }) as never);
+  return read;
+}
+
 /** Run `during` while someone else has the map's turn. */
 async function whileHeld<T>(mapId: string, during: () => Promise<T>): Promise<T> {
   let letGo!: () => void;
@@ -118,17 +134,22 @@ const GM_EVENTS: Event[] = [
   ['drawing:clear', { layer: 'MARKUP' }, true],
   ['spirit_layer.token.toggle', { tokenId: randomUUID(), visible: true }, false],
   ['token.move.end', { tokenId: randomUUID(), x: 1, y: 1 }, false],
+  ['token.move.start', { tokenId: randomUUID() }, false],
   ['initiative.set', { tokenId: randomUUID(), value: 3 }, false],
+  ['initiative.add', { tokenId: randomUUID() }, false],
+  ['initiative.roll', { tokenId: randomUUID() }, false],
 ];
-const PLAYER_EVENTS = GM_EVENTS.filter(([event]) => ['wall:update', 'drawing:add', 'drawing:remove', 'drawing:clear_mine', 'token.move.end'].includes(event));
+const PLAYER_EVENTS = GM_EVENTS.filter(([event]) => ['wall:update', 'drawing:add', 'drawing:remove', 'drawing:clear_mine', 'token.move.end', 'token.move.start', 'initiative.roll'].includes(event));
 
 it.each(GM_EVENTS)("%s from another campaign's GM is refused before the map's line, as for a map that does not exist", async (event, data, acknowledged) => {
+  const read = mapsRead();
   const refusal = await whileHeld(tableMapId, async () => {
     const answer = await refusalOf(outsider, event, { mapId: tableMapId, ...data }, acknowledged);
     expect(writersWaitingFor(tableMapId)).toBe(0);
     return answer;
   });
   expect(refusal).toBe('Map not found');
+  expect(read).toEqual([]);
   expect(await refusalOf(outsider, event, { mapId: randomUUID(), ...data }, acknowledged)).toBe(refusal);
 });
 
@@ -156,6 +177,49 @@ it.each<[string, () => [from: string, to: string], string]>([
   });
   expect(refused).toEqual({ status: 404, body: { error: 'Not Found', message } });
   expect(await move(...([from, to].map((id) => (id === tableMapId ? randomUUID() : id)) as [string, string]))).toEqual(refused);
+});
+
+type Request = [method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: string, body?: object];
+const REQUESTS: Request[] = [
+  ['get', ''],
+  ['put', '', { name: 'Taken' }],
+  ['delete', ''],
+  ['put', '/set-current'],
+  ['get', '/export-uvtt'],
+  ['post', '/tokens', { name: 'Rook', position: { x: 1, y: 1 } }],
+  ['put', `/tokens/${randomUUID()}`, { name: 'Rook' }],
+  ['delete', `/tokens/${randomUUID()}`],
+  ['get', '/walls'],
+  ['put', '/walls', { wallSegments: [WALL] }],
+  ['post', '/walls', WALL],
+  ['post', '/walls/batch', { wallSegments: [WALL] }],
+  ['patch', `/walls/${WALL.id}`, { type: 'door-open' }],
+  ['delete', `/walls/${WALL.id}`],
+  ['get', '/lights'],
+  ['put', '/lights', { lights: [LIGHT] }],
+  ['post', '/lights', LIGHT],
+  ['patch', `/lights/${LIGHT.id}`, { enabled: false }],
+  ['delete', `/lights/${LIGHT.id}`],
+  ['get', '/drawings'],
+  ['get', '/fog'],
+  ['post', '/fog/operation', { op: 'reveal_all' }],
+  ['put', '/lighting', { lightingEnabled: true }],
+];
+
+it.each(REQUESTS)("%s maps/:id%s for another campaign's map is answered before its line, as for a map that does not exist", async (...[method, path, body]) => {
+  const ask = async (mapId: string) => {
+    const answer = await agent[method](`/api/campaigns/${theirCampaignId}/maps/${mapId}${path}`).send(body).timeout(3000);
+    return { status: answer.status, body: answer.body as unknown };
+  };
+  const read = mapsRead();
+  const refused = await whileHeld(tableMapId, async () => {
+    const answer = await ask(tableMapId);
+    expect(writersWaitingFor(tableMapId)).toBe(0);
+    return answer;
+  });
+  expect(refused).toEqual({ status: 404, body: { error: 'Not Found', message: 'Map not found' } });
+  expect(read).toEqual([]);
+  expect(await ask(randomUUID())).toEqual(refused);
 });
 
 it('events of one member still reach their own map in the order they were sent', async () => {

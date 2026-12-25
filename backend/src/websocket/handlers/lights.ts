@@ -247,7 +247,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       if (!mapId) return;
 
       const map = await prisma.map.findUnique({
-        where: { id: mapId },
+        where: { id: mapId, campaignId: socket.campaignId },
         select: { campaignId: true, lights: true, campaign: { select: { currentMapId: true } } },
       });
       if (!map || map.campaignId !== socket.campaignId) return;

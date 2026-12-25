@@ -53,7 +53,7 @@ export function registerPingHandlers(io: Server, socket: AuthenticatedSocket): v
       // A map of this campaign the sender may read, as every other map event
       // checks: a ping naming another campaign's map, or a player's on a map
       // the GM is preparing, is dropped like one over the limit.
-      const map = await prisma.map.findUnique({ where: { id: mapId }, select: { campaignId: true, campaign: { select: { currentMapId: true } } } });
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, select: { campaignId: true, campaign: { select: { currentMapId: true } } } });
       if (!map || map.campaignId !== socket.campaignId || !canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
 
       // The sender included, so they see their own ping as well; a ping on

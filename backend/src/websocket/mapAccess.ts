@@ -18,8 +18,8 @@ export const NOT_THEIR_MAP = { refused: 'Map not found' };
 
 /** Whether a map is one of this member's campaign that they may read now: the GM any, anyone else the one the table is on (canReadMap). */
 export async function mayActOnMap(mapId: string, { campaignId, role }: MapMember): Promise<boolean> {
-  const map = await prisma.map.findUnique({ where: { id: mapId }, select: { campaignId: true, campaign: { select: { currentMapId: true } } } });
-  return map !== null && map.campaignId === campaignId && canReadMap(role, mapId, map.campaign.currentMapId);
+  const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { campaign: { select: { currentMapId: true } } } });
+  return map !== null && canReadMap(role, mapId, map.campaign.currentMapId);
 }
 
 /**
