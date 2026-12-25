@@ -8985,7 +8985,7 @@ paths:
         down, that side stays as it is stored. A wall that would then reach
         more than 500 squares past the edited map's edges is shortened along
         its own line to end there, so it crosses the map where the picture
-        has it, and a light further out is brought to that line. A wall no
+        has it, and a light further out is brought to that distance. A wall no
         part of which is within the 500 squares goes where the picture takes
         it. Light radii are in squares and do not change. A request that
         changes `imageUrl` on a map lined up before or after it leaves walls,

@@ -1375,9 +1375,10 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // existingMap stays the check of what was sent.
     //
     // Between stretched and lined up it takes the picture's own size, which
-    // is read from its file before the lock is taken. `measured` is what was
+    // is read from its file while no lock is held. `measured` is what was
     // read, of the picture at that address; where the map under the lock has
-    // another, this answers which to measure and writes nothing.
+    // another, or nothing is read yet, this answers which to measure and
+    // writes nothing.
     const save = (measured: { imageUrl: string; size: PictureSize | null } | null) => withMapsLocked([id], async (tx) => {
       const current = scaleInStep(await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ }));
       const size = (field: 'width' | 'height' | 'gridSize') =>
