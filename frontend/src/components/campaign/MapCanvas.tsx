@@ -1258,19 +1258,22 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       // carries it.
       const from = store.heldAt[event.tokenId] ?? token.position;
 
-      // Start animation from current position to new position
-      setAnimatingTokens((prev) => {
-        const newMap = new Map(prev);
-        newMap.set(event.tokenId, {
-          fromX: from.x,
-          fromY: from.y,
-          toX: event.x,
-          toY: event.y,
-          startTime: Date.now(),
-          duration: 200,
+      // Glide to the new position. Told where it is drawn already, as by the
+      // echo of this page's own move, it stays, and one gliding there goes on.
+      if (from.x !== event.x || from.y !== event.y) {
+        setAnimatingTokens((prev) => {
+          const newMap = new Map(prev);
+          newMap.set(event.tokenId, {
+            fromX: from.x,
+            fromY: from.y,
+            toX: event.x,
+            toY: event.y,
+            startTime: Date.now(),
+            duration: 200,
+          });
+          return newMap;
         });
-        return newMap;
-      });
+      }
 
       // Store writes are synchronous — subsequent handlers in the same
       // macro-task (e.g. token:appeared for NPCs) see the correct state. A
@@ -2602,7 +2605,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       console.warn('⚠️ Cannot emit token.move.end - socket not connected');
     }
 
-    // Update local token position; the token put down stays selected
+    // Update local token position; the token put down stays selected. It is
+    // drawn there at once, also where it was gliding after someone else's move.
+    setAnimatingTokens((prev) => {
+      if (!prev.has(token.id)) return prev;
+      const left = new Map(prev);
+      left.delete(token.id);
+      return left;
+    });
     useGameStore.getState().applyTokenMove(token.id, square);
     useGameStore.getState().selectToken(token.id);
 

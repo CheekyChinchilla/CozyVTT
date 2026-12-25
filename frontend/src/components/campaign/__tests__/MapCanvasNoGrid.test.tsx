@@ -138,6 +138,20 @@ vi.mock('@/services/api', () => {
   return { api: client, default: client };
 });
 
+/** The glides under way, by token, as the map last drew: each from one place to another. */
+const glides = vi.hoisted(() => ({ now: new Map<string, { fromX: number; fromY: number; toX: number; toY: number }>() }));
+vi.mock('../map/useMapAnimations', async (original) => {
+  const real = await original<typeof import('../map/useMapAnimations')>();
+  return {
+    ...real,
+    useTokenAnimation: (onTick: () => void) => {
+      const animation = real.useTokenAnimation(onTick);
+      glides.now = animation.animatingTokens;
+      return animation;
+    },
+  };
+});
+
 import MapCanvas from '../MapCanvas';
 import { useGameStore } from '@/stores/gameStore';
 
@@ -439,6 +453,65 @@ describe('an arrow key', () => {
     fire('token.moved', { ...goblinAt(3.337, 9.123), movedBy: 'me' });
     fire('token.moved', { ...goblinAt(5.5, 2.25), movedBy: 'me' });
     expect(positionOf('tok-goblin')).toEqual({ x: 5.5, y: 2.25 });
+  });
+});
+
+// Another screen's move glides over a fifth of a second. The table's word on a
+// move this page has shown already is no move: a glide from a place to itself
+// held the token there while the next step was made.
+describe('a token that is where the server says it is', () => {
+  const step = () => {
+    const map = screen.getByRole('application', { name: 'Map' });
+    map.focus();
+    fireEvent.keyDown(map, { key: 'ArrowRight' });
+  };
+
+  it.each(['none', 'square'] as const)("does not glide at the echo of this page's own move (%s)", (gridType) => {
+    h.set({ currentMap: mapWith(gridType) });
+    render(<MapCanvas />);
+    show(goblin(3, 7));
+    act(() => { useGameStore.getState().selectToken('tok-goblin'); });
+    step();
+    fire('token.moved', { ...goblinAt(4, 7), movedBy: 'me' });
+    expect(glides.now.size).toBe(0);
+  });
+
+  it('does not glide when it was put down where it stood', () => {
+    render(<MapCanvas />);
+    show(goblin(3.337, 4.241));
+    click(at(3.7, 4.84));
+    click(at(3.7, 4.84));
+    fire('token.moved', { ...goblinAt(3.337, 4.241), movedBy: 'me' });
+    expect(glides.now.size).toBe(0);
+    expect(positionOf('tok-goblin')).toEqual({ x: 3.337, y: 4.241 });
+  });
+
+  it('finishes the glide of the last frame when it is put down there', () => {
+    render(<MapCanvas />);
+    show(goblin(3.337, 4.241));
+    fire('token.moved', { ...goblinAt(6.5, 4.241), movedBy: 'them', dragging: true });
+    fire('token.moved', { ...goblinAt(6.5, 4.241), movedBy: 'them' });
+    expect(glides.now.get('tok-goblin')).toMatchObject({ fromX: 3.337, toX: 6.5 });
+  });
+
+  it('glides back from where it was carried when it is returned to its start', () => {
+    render(<MapCanvas />);
+    show(goblin(3.337, 4.241));
+    fire('token.moved', { ...goblinAt(6.5, 4.241), movedBy: 'them', dragging: true });
+    fire('token.moved', { ...goblinAt(3.337, 4.241), movedBy: 'them' });
+    expect(glides.now.get('tok-goblin')).toMatchObject({ fromX: 6.5, toX: 3.337, toY: 4.241 });
+    expect(positionOf('tok-goblin')).toEqual({ x: 3.337, y: 4.241 });
+  });
+
+  it("leaves someone else's glide at once for this page's own move", () => {
+    render(<MapCanvas />);
+    show(goblin(3, 7));
+    act(() => { useGameStore.getState().selectToken('tok-goblin'); });
+    fire('token.moved', { ...goblinAt(5.5, 7), movedBy: 'them' });
+    expect(glides.now.size).toBe(1);
+    step();
+    expect(positionOf('tok-goblin')).toEqual({ x: 6.5, y: 7 });
+    expect(glides.now.size).toBe(0);
   });
 });
 
