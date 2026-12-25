@@ -57,12 +57,20 @@ it('opens the picker once from a click in the drop area', async () => {
   expect(opened).toHaveBeenCalledTimes(1);
 });
 
+/**
+ * The window puts the focus on its first control a frame after it opens.
+ * Nobody chooses a file sooner than that, so the tests below wait for it:
+ * a file read before that frame would have the frame take the focus.
+ */
+const opened = () => waitFor(() => expect(document.activeElement).not.toBe(document.body));
+
 describe.each([
   ['character', 'Character Loaded Successfully'],
   ['template', 'Sheet Loaded Successfully'],
 ] as const)('once a file is read in the %s import window', (mode, title) => {
   it('moves the focus to the heading of what it shows, as the button that had it has gone', async () => {
     const { choose } = openWindow(mode);
+    await opened();
     screen.getByRole('button', { name: 'Choose File' }).focus();
 
     choose();
@@ -73,6 +81,7 @@ describe.each([
 
   it('leaves the focus on a control the user has moved it to', async () => {
     const { choose } = openWindow(mode);
+    await opened();
     const close = screen.getByRole('button', { name: 'Close dialog' });
     close.focus();
 
