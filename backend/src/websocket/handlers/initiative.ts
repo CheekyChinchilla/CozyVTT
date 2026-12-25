@@ -9,7 +9,7 @@
 // ============================================
 
 import { Server } from 'socket.io';
-import type { Prisma } from '@prisma/client';
+import type { Map as MapRow, Prisma } from '@prisma/client';
 import { AuthenticatedSocket, type AuthenticatedFields } from '../auth';
 import { prisma } from '../../config/database';
 import { rollDice, parseDiceExpression, DiceParserError } from '../../utils/dice-parser';
@@ -17,7 +17,7 @@ import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../
 import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
-import { filterTokensByRole, getSpiritVisibilityBatch, tokenNamed, tokensSentTo, type MapTokenSight } from '../../utils/spirit-layer';
+import { filterTokensByRole, getSpiritVisibilityBatch, tokenNamed, tokensSentTo, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
   getState as getCombatState,
@@ -36,7 +36,7 @@ import {
   type CombatState,
 } from '../initiativeState';
 import { bestEffort, campaignSockets, getSocketInstance, stillInCampaign } from '../utils';
-import { stateRequestAllowed, withinCeiling, type Token } from '../shared';
+import { stateRequestAllowed, withinCeiling } from '../shared';
 import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
@@ -185,15 +185,19 @@ export async function resendInitiative(campaignId: string, options: { evenWhenEm
 }
 
 /**
- * Whether a change of these tokens can change what anyone is sent of the
- * order: a combatant's own entry follows its token, and a player's token can
- * take them from one plane to the other. Any other token's change is no
- * reason to send the order again, which would tell players that something
- * they are not sent had changed.
+ * Whether a change of these tokens, each as it was and as it is, can change
+ * what anyone is sent of the order. A combatant's own entry follows its
+ * token. A shown token of a player's on the spirit plane takes them there,
+ * and on a lit map (`map`, the one they stand on) any shown token of theirs
+ * gives them sight, which the order's characters follow (tokensForOrder).
+ * Any other token's change is no reason to send the order again, which would
+ * tell players that something they are not sent had changed.
  */
-export function orderFollows(campaignId: string, changed: Pick<Token, 'id' | 'controlledBy'>[]): boolean {
+export function orderFollows(campaignId: string, map: Pick<MapRow, 'lightingEnabled'>, changed: readonly TokenAsItStood[]): boolean {
   const inOrder = new Set(getCombatState(campaignId).combatants.map((c) => c.tokenId));
-  return changed.some((token) => token.controlledBy || inOrder.has(token.id));
+  return changed.some((token) => (
+    inOrder.has(token.id) || (token.controlledBy && token.visible && (token.layer === 'spirit' || map.lightingEnabled))
+  ));
 }
 
 /**

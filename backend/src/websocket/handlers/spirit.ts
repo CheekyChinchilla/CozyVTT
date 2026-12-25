@@ -184,7 +184,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         // A player's token too: revealing or hiding their own spirit-plane
         // token moves them between planes, which changes what they are sent
         // of the whole order, not only an entry of that token.
-        if (getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, [updated.token])) {
+        if (getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, updated.row, [updated.held, updated.token])) {
           await resendInitiativeState(io, campaignId);
         }
       });

@@ -8,6 +8,7 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+import { prisma } from '../../__tests__/helpers/db';
 import { toJson } from '../../utils/prisma-json';
 import { foggedTable, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
 
@@ -109,23 +110,74 @@ describe('under the fog', () => {
     await expectNobodyTold();
   });
 
-  it('nor does a fight going on give away a token that is not in it', async () => {
-    await startWith({ tokens: [goblin(13, 7), token('ally', 3, 3)], revealed: CLEAR });
-    table.gm.client.emit('initiative.add', { mapId: table.mapId, tokenId: 'ally' });
-    await table.settled();
-    await startAgain();
-    try {
+  describe('while a fight goes on', () => {
+    /** The table with these tokens and an ally in the clear, who is in the order. */
+    const fighting = async (tokens: ReturnType<typeof token>[], ally: Record<string, unknown> = {}, map: Partial<Parameters<FoggedTable['set']>[0]> = {}) => {
+      await table.set({ ...map, tokens: [...tokens, token('ally', 3, 3, ally)], revealed: CLEAR });
+      table.gm.client.emit('initiative.add', { mapId: table.mapId, tokenId: 'ally' });
+      await table.settled();
+      await startAgain();
+    };
+    const toggle = async (tokenId: string, visible: boolean) => {
+      table.gm.client.emit('spirit_layer.token.toggle', { mapId: table.mapId, tokenId, visible });
+      await table.settled();
+    };
+    afterEach(async () => {
+      table.gm.client.emit('initiative.end');
+      await table.settled();
+    });
+
+    it('a token that is not in it is no more given away', async () => {
+      await fighting([goblin(13, 7)]);
       const res = await table.rest.gm.post(at('')).send({ name: 'Lurker', position: { x: 12, y: 7 } });
       await put(GOBLIN, { visible: false });
-      table.gm.client.emit('spirit_layer.token.toggle', { mapId: table.mapId, tokenId: GOBLIN, visible: true });
-      await table.settled();
+      await toggle(GOBLIN, true);
       expect((await table.rest.gm.delete(at(`/${res.body.token.id}`))).status).toBe(200);
       await table.settled();
       await expectNobodyTold();
-    } finally {
-      table.gm.client.emit('initiative.end');
+    });
+
+    it('nor is one a player controls, to anyone but that player', async () => {
+      await fighting([token(SCOUT, 12, 7, { controlledBy: table.ids.other })]);
+      const { id: elsewhere } = await table.anotherMap();
+      const res = await table.rest.gm.post(at('')).send({ name: 'Companion', position: { x: 12, y: 7 }, controlledBy: table.ids.other });
       await table.settled();
-    }
+      await put(SCOUT, { visible: false });
+      await toggle(SCOUT, true);
+      await put(SCOUT, { controlledBy: null });
+      await put(SCOUT, { controlledBy: table.ids.other });
+      expect((await table.rest.gm.post(at('/move')).send({ tokenIds: [SCOUT], targetMapId: elsewhere })).status).toBe(200);
+      expect((await table.rest.gm.delete(at(`/${res.body.token.id}`))).status).toBe(200);
+      await table.settled();
+      expect(table.other.storyOf(SCOUT)).toEqual(['map', 'map without', 'map', 'map without', 'map', 'map without', 'map without']);
+      for (const member of [table.player, table.spectator]) expect(member.events()).toEqual([]);
+    });
+
+    it('and on a lit map a player given a token’s sight is sent the order as they now see it', async () => {
+      const { id: characterId } = await prisma.character.create({ data: { name: 'Orla', userId: table.ids.other, campaignId: table.campaignId, data: {} } });
+      try {
+        await fighting([token(SCOUT, 12, 3)], { characterId }, { lightingEnabled: true, globalIllumination: true });
+        await put(SCOUT, { controlledBy: table.ids.player });
+        const characters = table.player.events('initiative.state').map(({ data }) => (data as { combatants: { characterId: string | null }[] }).combatants[0].characterId);
+        expect(characters).toEqual([characterId]);
+      } finally {
+        await prisma.character.delete({ where: { id: characterId } });
+      }
+    });
+
+    it('but a player whose token crosses to the spirit plane, or comes back, is sent the order as it is for them there', async () => {
+      await fighting([token(SCOUT, 12, 7, { controlledBy: table.ids.other })]);
+      const inOrder = () => table.other.events('initiative.state').map(({ data }) => (data as { combatants: unknown[] }).combatants.length);
+      await put(SCOUT, { layer: 'spirit' });
+      expect(inOrder()).toEqual([0]);
+      await toggle(SCOUT, false);
+      expect(inOrder()).toEqual([0, 1]);
+      await toggle(SCOUT, true);
+      expect(inOrder()).toEqual([0, 1, 0]);
+      expect((await table.rest.gm.delete(at(`/${SCOUT}`))).status).toBe(200);
+      await table.settled();
+      expect(inOrder()).toEqual([0, 1, 0, 1]);
+    });
   });
 
   it('a token’s controller is told of it, and nobody else', async () => {

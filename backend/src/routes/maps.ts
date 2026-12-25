@@ -1937,7 +1937,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // A player's spirit-layer token placed on the map the table is on moves
     // them to the spirit plane, which changes what they are sent of the
     // order. Skipped while nothing is in it.
-    if (orderFollows(campaignId, [addedToken])) await resendInitiative(campaignId);
+    if (orderFollows(campaignId, updatedMap, [addedToken])) await resendInitiative(campaignId);
 
     return res.status(201).json({
       message: 'Token added successfully',
@@ -2212,7 +2212,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // A combatant's own change follows the token. A layer, visibility or
     // controller change on a player's token may move them between planes,
     // which changes what they are sent of the whole order.
-    if ((updates.layer !== undefined || shapes.value.visible !== undefined || updates.controlledBy !== undefined) && orderFollows(campaignId, [was, updatedToken])) {
+    if ((updates.layer !== undefined || shapes.value.visible !== undefined || updates.controlledBy !== undefined) && orderFollows(campaignId, updatedMap, [was, updatedToken])) {
       await resendInitiative(campaignId);
     } else {
       await resendInitiativeFor(campaignId, tokenId);
@@ -2334,7 +2334,9 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       // A player's token too, not only a combatant's: moving their
       // spirit-layer token onto or off the map the table is on moves them
       // between planes, which changes what they are sent of the whole order.
-      if (getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, moved)) await sendInitiativeState(io, campaignId);
+      // On a lit map it takes their sight with it, from one or to the other.
+      const lit = { lightingEnabled: updatedSource.lightingEnabled || updatedTarget.lightingEnabled };
+      if (getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, lit, moved)) await sendInitiativeState(io, campaignId);
     } catch (error) {
       logger.warn('Table not told of a token move', { err: error });
     }
@@ -2405,7 +2407,7 @@ router.delete('/:id/tokens/:tokenId', campaignGM, async (req: AuthenticatedReque
     // planes (one on the spirit layer), so the order is sent again then too.
     if (removeCombatants(campaignId, (c) => c.tokenId === tokenId)) {
       await resendInitiative(campaignId, { evenWhenEmpty: true });
-    } else if (orderFollows(campaignId, removed)) {
+    } else if (orderFollows(campaignId, updatedMap, removed)) {
       await resendInitiative(campaignId);
     }
 
