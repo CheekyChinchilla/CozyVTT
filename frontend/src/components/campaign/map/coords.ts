@@ -100,14 +100,24 @@ export function gridYToCentrePx(
   return (mapHeight - gridY - heightInCells / 2) * gridSize;
 }
 
+/**
+ * The square the centre of a token's box is in, across or up: `from` is the
+ * token's position there and `cells` its size. A centre on the line between
+ * two squares, as a token of two whole squares has, is in the lower-numbered
+ * one.
+ */
+function centreSquare(from: number, cells: number): number {
+  return Math.ceil(from + cells / 2) - 1;
+}
+
 /** Fog row containing the centre of a token's box. */
 export function gridYToFogRow(gridY: number, heightInCells: number, mapHeight: number): number {
-  return flipGridY(Math.floor(gridY + (heightInCells - 1) / 2), mapHeight);
+  return flipGridY(centreSquare(gridY, heightInCells), mapHeight);
 }
 
 /** Fog column containing the centre of a token's box. X needs no flip. */
 export function gridXToFogCol(gridX: number, widthInCells: number): number {
-  return Math.floor(gridX + (widthInCells - 1) / 2);
+  return centreSquare(gridX, widthInCells);
 }
 
 /** Row-major index of a fog cell. */
