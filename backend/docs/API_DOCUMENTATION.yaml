@@ -2898,7 +2898,7 @@ paths:
                                 globalIllumination: { type: boolean }
                                 explorationEnabled: { type: boolean }
                                 createdAt: { type: string, format: date-time }
-                                updatedAt: { type: string, format: date-time }
+                                updatedAt: { type: string, format: date-time, description: The GM's alone; absent for anyone else. }
                           characters:
                             type: array
                             items:
@@ -8643,7 +8643,7 @@ paths:
                           nullable: true
                           description: The GM's alone; absent for anyone else.
                         createdAt: { type: string, format: date-time }
-                        updatedAt: { type: string, format: date-time }
+                        updatedAt: { type: string, format: date-time, description: The GM's alone; absent for anyone else. }
         '403':
           $ref: '#/components/responses/Forbidden'
 
@@ -17135,6 +17135,7 @@ components:
         updatedAt:
           type: string
           format: date-time
+          description: When the map was last changed. The GM's alone; absent for anyone else.
 
     TokenHp:
       type: object

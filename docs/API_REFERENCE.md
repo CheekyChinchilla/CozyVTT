@@ -1061,6 +1061,8 @@ An id that is not installed, a system CozyVTT ships (it has no definition) and a
 
 List the campaign's maps. The GM gets every map. Anyone else gets only the map the campaign is currently showing, or an empty list when it is showing none: a map the GM has prepared stays theirs until they switch the table to it.
 
+`updatedAt`, when a map was last changed, is sent to the GM alone, here and wherever else a map is sent; for anyone else the field is absent.
+
 ---
 
 ### `POST /api/campaigns/:id/maps`

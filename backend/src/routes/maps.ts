@@ -11,7 +11,7 @@ import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middlewar
 import { prisma } from '../config/database';
 import {
   canActOnTokenPlane, filterMapData, filterTokensByRole, getSpiritVisibility, lightChangeReachesPlayers, lightChangeSentTo,
-  lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, MAP_SELECT_SENT_TO_EVERYONE, tokenNamed,
+  lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, mapSelectFor, tokenNamed,
   wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo,
 } from '../utils/spirit-layer';
 import { bestEffort, emitToMapReaders, emitToMapReadersAs, getSocketInstance, sendToMapReaders, type MapReaderEvent, type SendForReader } from '../websocket/utils';
@@ -578,7 +578,7 @@ router.get('/', campaignMember, async (req: AuthenticatedRequest, res: Response)
     const maps = await prisma.map.findMany({
       where: role === 'GM' ? { campaignId } : { campaignId, id: currentMapId ?? '' },
       select: {
-        ...MAP_SELECT_SENT_TO_EVERYONE,
+        ...mapSelectFor(role),
         // The GM's alone, for Edit Map; a player is sent it with the map,
         // when the spirit layer is theirs to see (filterMapData).
         spiritLayerUrl: role === 'GM',
@@ -1111,7 +1111,6 @@ export const MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP = {
   campaignId: 'never changes',
   createdAt: 'never changes',
   drawnBackground: 'set when a drawn map is made, and never changed',
-  updatedAt: 'changes with every edit, and tells a member nothing the edit does not',
   explorationEnabled: 'reaches every reader in map:settings:updated, and decides no token',
 } as const satisfies Partial<Record<keyof MapRow, string>>;
 

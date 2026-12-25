@@ -342,7 +342,8 @@ since whatever reaches the browser can be read there.
 | everything else on a token they may see at all | always |
 | a token's move events (`token.move.start`, `token.moved`, `token:appeared`) | the map fetch would send them the token where the event puts it (visible, on a plane they can see, and in their sight or out of the fog) |
 
-`fogData` on a map is GM-only likewise (`filterMapData`); `spiritLayerUrl` goes
+`fogData` on a map is GM-only likewise (`filterMapData`), and so is `updatedAt`,
+which moves with every change of what a player is not sent; `spiritLayerUrl` goes
 to a player only while they can see the spirit layer (crossed over, or the GM
 has revealed it to everyone), and the campaign overview blanks it on the same
 rule. **A new token field a player must not read goes into

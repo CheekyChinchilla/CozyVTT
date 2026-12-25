@@ -1042,7 +1042,8 @@ export interface CampaignMap {
   explorationEnabled?: boolean;
   lights?: import('./walls').LightSource[];
   createdAt: string;
-  updatedAt: string;
+  /** When the map was last changed. The GM's alone, so absent for anyone else. */
+  updatedAt?: string;
 }
 
 export interface Token {

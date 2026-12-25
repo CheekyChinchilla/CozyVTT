@@ -4,7 +4,7 @@ import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { authenticated, campaignMember, campaignGM, adminOnly } from '../middleware/compose';
 import { prisma } from '../config/database';
 import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permissions';
-import { getSpiritVisibility, MAP_SELECT_SENT_TO_EVERYONE } from '../utils/spirit-layer';
+import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiative } from '../websocket/handlers/initiative';
@@ -300,6 +300,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
 router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId } = req.params;
+    const role = req.campaignMembership!.role;
 
     const campaign = await prisma.campaign.findUnique({
       where: { id: campaignId },
@@ -324,9 +325,9 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
         // GET /api/campaigns/:campaignId/maps/:id (spirit-filtered) and character
         // sheets via GET /api/characters/:id. Frontend only reads ids + a few
         // metadata fields from these arrays (map move-to-map, token ownership).
-        // The fields everyone is sent of a map, and the spirit layer address,
-        // blanked below for a member who may not have it.
-        maps: { select: { ...MAP_SELECT_SENT_TO_EVERYONE, spiritLayerUrl: true } },
+        // The fields this member is sent of a map, and the spirit layer
+        // address, blanked below for a member who may not have it.
+        maps: { select: { ...mapSelectFor(role), spiritLayerUrl: true } },
         characters: {
           select: {
             id: true,
@@ -362,7 +363,6 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
     // A map's spirit layer is for the GM and for a player who has crossed
     // over. The map fetch hides its address from everyone else, and so must
     // this list: any member can fetch the image by the address alone.
-    const role = req.campaignMembership!.role;
     const spiritVisible = role === 'GM' || (await getSpiritVisibility(campaignId, req.session.userId!));
     // A player is told about the map the campaign is showing and no other;
     // the rest are the GM's until they switch to them (canReadMap).

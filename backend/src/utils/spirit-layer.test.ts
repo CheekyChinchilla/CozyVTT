@@ -566,8 +566,9 @@ describe('filterMapData on a whole map', () => {
     updatedAt: new Date('2026-10-02T10:00:00Z'),
   };
 
-  // Anyone but the GM: a locked door as a closed one, only the lights that
-  // are on, and no fog data.
+  // Anyone but the GM: no time of last change, a locked door as a closed one,
+  // only the lights that are on, and no fog data.
+  const { updatedAt: _updatedAt, ...withoutTime } = row;
   const asPlayersHaveIt = {
     wallSegments: [wall, { ...lockedDoor, type: 'door-closed' }],
     lights: [torch],
@@ -580,7 +581,7 @@ describe('filterMapData on a whole map', () => {
 
   it('sends a player on the material plane what they see of it there, and no spirit layer', () => {
     expect(filterMapData(row, 'PLAYER', false, 'player-a')).toStrictEqual({
-      ...row,
+      ...withoutTime,
       ...asPlayersHaveIt,
       tokens: [fighterSent, goblinSent],
       spiritLayerUrl: null,
@@ -590,7 +591,7 @@ describe('filterMapData on a whole map', () => {
 
   it('sends a player on the spirit plane what they see of it there, and its picture', () => {
     expect(filterMapData(row, 'PLAYER', true, 'player-b')).toStrictEqual({
-      ...row,
+      ...withoutTime,
       ...asPlayersHaveIt,
       tokens: [ghostSent, wisp],
       annotations: [],
@@ -599,7 +600,7 @@ describe('filterMapData on a whole map', () => {
 
   it('sends a spectator no tokens on a lit map, and the rest as a player has it', () => {
     expect(filterMapData(row, 'SPECTATOR', false, 'spectator-c')).toStrictEqual({
-      ...row,
+      ...withoutTime,
       ...asPlayersHaveIt,
       tokens: [],
       spiritLayerUrl: null,

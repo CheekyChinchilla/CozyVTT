@@ -2,7 +2,8 @@
  * What players and spectators are told of a token that is added, changed or
  * removed on a map with fog of war and no dynamic lighting: nothing at all
  * while it stands under the fog, before the change and after it, not even
- * that something changed. Its controller is told, as the GM is.
+ * that something changed, by an event or by what they fetch. Its controller
+ * is told, as the GM is.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -27,71 +28,92 @@ const put = async (tokenId: string, body: Record<string, unknown>) => {
   expect((await table.rest.gm.put(at(`/${tokenId}`)).send(body)).status).toBe(200);
   await table.settled();
 };
-const expectNobodyTold = () => { for (const member of table.members()) expect(member.events()).toEqual([]); };
+/** The map as they fetched it before the change; startWith and startAgain take it. */
+let fetched: unknown[];
+const startAgain = async () => {
+  for (const member of table.members()) member.clear();
+  fetched = await table.fetched();
+};
+const startWith = async (...map: Parameters<FoggedTable['set']>) => {
+  await table.set(...map);
+  await startAgain();
+};
+const expectNobodyTold = async () => {
+  for (const member of table.members()) expect(member.events()).toEqual([]);
+  expect(await table.fetched()).toEqual(fetched);
+};
 const expectEach = (id: string, story: string[]) => { for (const member of table.members()) expect(member.storyOf(id)).toEqual(story); };
 
 describe('under the fog', () => {
   it('a token added is the GM’s to hear of', async () => {
-    await table.set({ tokens: [], revealed: CLEAR });
+    await startWith({ tokens: [], revealed: CLEAR });
     const res = await table.rest.gm.post(at('')).send({ name: 'Lurker', position: { x: 13, y: 7 } });
     expect(res.status).toBe(201);
     await table.settled();
     expect(table.gm.storyOf(res.body.token.id)).toEqual(['map']);
-    expectNobodyTold();
+    await expectNobodyTold();
   });
 
   it.each([
     ['its name', { name: 'Renamed' }], ['its hit points', { hp: { current: 1, max: 7, temp: 0 }, showHpBar: true }], ['its place, for another under the fog', { position: { x: 14, y: 2 } }],
     ['its size', { size: { width: 2, height: 2 } }], ['whether it is hidden', { visible: false }], ['its plane', { layer: 'spirit' }],
   ])('a token’s change of %s is the GM’s to hear of', async (_what, body) => {
-    await table.set({ tokens: [goblin(13, 7)], revealed: CLEAR });
+    await startWith({ tokens: [goblin(13, 7)], revealed: CLEAR });
     await put(GOBLIN, body);
     expect(table.gm.storyOf(GOBLIN)).toEqual(['map']);
-    expectNobodyTold();
+    await expectNobodyTold();
   });
 
   it('a token deleted is the GM’s to hear of', async () => {
-    await table.set({ tokens: [goblin(13, 7)], revealed: CLEAR });
+    await startWith({ tokens: [goblin(13, 7)], revealed: CLEAR });
     expect((await table.rest.gm.delete(at(`/${GOBLIN}`))).status).toBe(200);
     await table.settled();
     expect(table.gm.storyOf(GOBLIN)).toEqual(['map without']);
-    expectNobodyTold();
+    await expectNobodyTold();
   });
 
   it('a token hidden and shown again by the GM is theirs to hear of', async () => {
-    await table.set({ tokens: [goblin(13, 7)], revealed: CLEAR });
+    await startWith({ tokens: [goblin(13, 7)], revealed: CLEAR });
     for (const visible of [false, true]) {
       table.gm.client.emit('spirit_layer.token.toggle', { mapId: table.mapId, tokenId: GOBLIN, visible });
       await table.settled();
     }
     expect(table.gm.events('spirit_layer.token.toggled')).toHaveLength(2);
-    expectNobodyTold();
+    await expectNobodyTold();
   });
 
   it('a token sent there from another map, and away again, is the GM’s to hear of', async () => {
-    await table.set({ tokens: [], revealed: CLEAR });
+    await startWith({ tokens: [], revealed: CLEAR });
     const { id: elsewhere } = await table.anotherMap({ tokens: toJson([goblin(13, 7)]) });
     for (const [from, to] of [[elsewhere, table.mapId], [table.mapId, elsewhere]]) {
       expect((await table.rest.gm.post(at('/move', from)).send({ tokenIds: [GOBLIN], targetMapId: to })).status).toBe(200);
       await table.settled();
     }
     expect(table.gm.storyOf(GOBLIN)).toEqual(expect.arrayContaining(['map', 'map without']));
-    expectNobodyTold();
+    await expectNobodyTold();
+  });
+
+  it('a token dragged from one place there to another is the GM’s to hear of', async () => {
+    await startWith({ tokens: [goblin(13, 7)], revealed: CLEAR });
+    table.gm.client.emit('token.move.end', { mapId: table.mapId, tokenId: GOBLIN, x: 14, y: 2 });
+    await table.settled();
+    expect((await table.stored(GOBLIN))?.position).toEqual({ x: 14, y: 2 });
+    await expectNobodyTold();
   });
 
   it('a token that had no place on the map is put down there without a word', async () => {
-    await table.set({ tokens: [{ ...goblin(0, 0), position: { x: 'lost', y: 1 } as never }], revealed: CLEAR });
+    await startWith({ tokens: [{ ...goblin(0, 0), position: { x: 'lost', y: 1 } as never }], revealed: CLEAR });
     table.gm.client.emit('token.move.end', { mapId: table.mapId, tokenId: GOBLIN, x: 13, y: 7 });
     await table.settled();
     expect(table.gm.storyOf(GOBLIN)).toContain('moved 13,7');
-    expectNobodyTold();
+    await expectNobodyTold();
   });
 
   it('nor does a fight going on give away a token that is not in it', async () => {
-    await table.set({ tokens: [goblin(13, 7), token('ally', 3, 3)], revealed: CLEAR });
+    await startWith({ tokens: [goblin(13, 7), token('ally', 3, 3)], revealed: CLEAR });
     table.gm.client.emit('initiative.add', { mapId: table.mapId, tokenId: 'ally' });
     await table.settled();
-    for (const member of table.members()) member.clear();
+    await startAgain();
     try {
       const res = await table.rest.gm.post(at('')).send({ name: 'Lurker', position: { x: 12, y: 7 } });
       await put(GOBLIN, { visible: false });
@@ -99,7 +121,7 @@ describe('under the fog', () => {
       await table.settled();
       expect((await table.rest.gm.delete(at(`/${res.body.token.id}`))).status).toBe(200);
       await table.settled();
-      expectNobodyTold();
+      await expectNobodyTold();
     } finally {
       table.gm.client.emit('initiative.end');
       await table.settled();

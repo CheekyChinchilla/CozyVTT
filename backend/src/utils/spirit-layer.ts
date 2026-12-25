@@ -752,9 +752,9 @@ export function lightRemovalSentTo(
 
 /**
  * What a member is sent of a map, decided column by column. filterMapData
- * builds the map from these three lists and nothing else, so a column in none
+ * builds the map from these four lists and nothing else, so a column in none
  * of them reaches nobody; the map list and the campaign fetch select the first
- * (MAP_SELECT_SENT_TO_EVERYONE). Every column of the Map model is in exactly
+ * two (mapSelectFor). Every column of the Map model is in exactly
  * one, and keepInStep.test.ts fails otherwise, so a column added later fails
  * the suite until someone decides who may see it and puts it in one.
  *
@@ -765,8 +765,15 @@ export const MAP_FIELDS_SENT_TO_EVERYONE = [
   'id', 'campaignId', 'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize',
   'imageCellSize', 'imageOffsetX', 'imageOffsetY',
   'gridType', 'distanceUnit', 'distancePerCell', 'feetPerSquare', 'diagonalRule', 'drawnBackground',
-  'lightingEnabled', 'fogEnabled', 'globalIllumination', 'explorationEnabled', 'createdAt', 'updatedAt',
+  'lightingEnabled', 'fogEnabled', 'globalIllumination', 'explorationEnabled', 'createdAt',
 ] as const satisfies readonly (keyof MapRow)[];
+
+/**
+ * Sent to the GM as stored, and left out for everyone else. The time a map
+ * was last changed moves with every change of a token they are not sent, and
+ * a door locked or a light that is off, so it would tell them of each.
+ */
+export const MAP_FIELDS_FOR_THE_GM = ['updatedAt'] as const satisfies readonly (keyof MapRow)[];
 
 /** Decided for each recipient by filterMapData; MapFieldsDecided says what each may be. */
 export const MAP_FIELDS_DECIDED_PER_RECIPIENT = [
@@ -775,7 +782,7 @@ export const MAP_FIELDS_DECIDED_PER_RECIPIENT = [
 
 /**
  * Never sent to a member. This describes the map members are sent
- * (filterMapData, and the selects built from the first list). Four replies to
+ * (filterMapData, and mapSelectFor). Four replies to
  * the GM alone return the stored row whole: `POST /maps`,
  * `POST /maps/import-uvtt`, `PUT /maps/:id` and `POST /maps/:id/tokens`, the
  * last two with only the tokens, walls and lights its lists hold, and its fog
@@ -784,17 +791,19 @@ export const MAP_FIELDS_DECIDED_PER_RECIPIENT = [
 export const MAP_FIELDS_NEVER_SENT = [] as const satisfies readonly (keyof MapRow)[];
 
 type MapFieldSentToEveryone = (typeof MAP_FIELDS_SENT_TO_EVERYONE)[number];
+type MapFieldForTheGm = (typeof MAP_FIELDS_FOR_THE_GM)[number];
 type MapFieldDecidedPerRecipient = (typeof MAP_FIELDS_DECIDED_PER_RECIPIENT)[number];
 
 /**
- * The columns sent to everyone, as a Prisma select. The map list and the
- * campaign fetch read each map's metadata with it, leaving out its tokens,
- * walls, lights and fog, decide the spirit layer address themselves, and send
- * the scale in step as filterMapData does.
+ * The columns a member of this role is sent as stored, as a Prisma select.
+ * The map list and the campaign fetch read each map's metadata with it,
+ * leaving out its tokens, walls, lights and fog, decide the spirit layer
+ * address themselves, and send the scale in step as filterMapData does.
  */
-export const MAP_SELECT_SENT_TO_EVERYONE = Object.fromEntries(
-  MAP_FIELDS_SENT_TO_EVERYONE.map((field) => [field, true])
-) as { [K in MapFieldSentToEveryone]: true } satisfies Prisma.MapSelect;
+export const mapSelectFor = (userRole: string) => ({
+  ...Object.fromEntries(MAP_FIELDS_SENT_TO_EVERYONE.map((field) => [field, true])) as { [K in MapFieldSentToEveryone]: true },
+  ...Object.fromEntries(MAP_FIELDS_FOR_THE_GM.map((field) => [field, userRole === 'GM'])) as { [K in MapFieldForTheGm]: boolean },
+}) satisfies Prisma.MapSelect;
 
 /** Each field decided for a recipient, as it is sent. */
 interface MapFieldsDecided {
@@ -815,12 +824,16 @@ interface MapFieldsDecided {
 /** The fields decided for one recipient, every one of the list's and nothing else. */
 type DecidedForRecipient = { [K in MapFieldDecidedPerRecipient]: MapFieldsDecided[K] };
 
-/** A map as one member is sent it: the columns sent to everyone, and those decided for them. */
-export type MapSent = Pick<MapRow, MapFieldSentToEveryone> & DecidedForRecipient;
+/** The columns one member is sent as stored: the GM's own are absent for anyone else. */
+type SentAsStored = Pick<MapRow, MapFieldSentToEveryone> & Partial<Pick<MapRow, MapFieldForTheGm>>;
 
-function mapFieldsSentToEveryone(stored: MapRow): Pick<MapRow, MapFieldSentToEveryone> {
+/** A map as one member is sent it: the columns sent as stored, and those decided for them. */
+export type MapSent = SentAsStored & DecidedForRecipient;
+
+function mapFieldsAsStored(stored: MapRow, userRole: string): SentAsStored {
   const map = scaleInStep(stored);
-  return Object.fromEntries(MAP_FIELDS_SENT_TO_EVERYONE.map((field) => [field, map[field]])) as Pick<MapRow, MapFieldSentToEveryone>;
+  const fields = [...MAP_FIELDS_SENT_TO_EVERYONE, ...(userRole === 'GM' ? MAP_FIELDS_FOR_THE_GM : [])];
+  return Object.fromEntries(fields.map((field) => [field, map[field]])) as SentAsStored;
 }
 
 /** What a map's tokens, lighting and fog are: all that decides which of its tokens a member is sent. */
@@ -904,7 +917,7 @@ export async function tokenNamed(
 
 /**
  * A map as one member is sent it, built from the lists above: the columns
- * everyone is sent as stored, then each one decided for this recipient.
+ * they are sent as stored, then each one decided for this recipient.
  *
  * - CRITICAL: Never send spirit layer data to non-privileged users
  *
@@ -943,5 +956,5 @@ export function filterMapData(
     fogData: userRole === 'GM' ? readFog(mapData.fogData) : null,
     annotations: [],
   };
-  return { ...mapFieldsSentToEveryone(mapData), ...decided };
+  return { ...mapFieldsAsStored(mapData, userRole), ...decided };
 }

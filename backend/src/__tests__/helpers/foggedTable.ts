@@ -114,6 +114,8 @@ export interface FoggedTable {
   set(map: { tokens: StoredToken[]; revealed?: readonly number[] } & Omit<Prisma.MapUncheckedUpdateInput, 'tokens'>): Promise<void>;
   /** Wait until everything a change sets off has been sent. */
   settled(): Promise<void>;
+  /** The map as each player and spectator fetches it: by itself, in the map list and with the campaign. */
+  fetched(): Promise<unknown[]>;
   /** The stored token, for where it stands. */
   stored(tokenId: string): Promise<StoredToken | undefined>;
   /** A map of the campaign beside the table's, with fog on and nothing revealed or on it. */
@@ -181,6 +183,15 @@ export async function foggedTable(label: string): Promise<FoggedTable> {
       });
       await settled();
       for (const listener of everyone) listener.clear();
+    },
+    async fetched() {
+      const base = `/api/campaigns/${campaign.id}`;
+      const answers = await Promise.all([rest.player, rest.other, rest.spectator].flatMap((agent) => (
+        [`${base}/maps/${map.id}`, `${base}/maps`, base].map((path) => agent.get(path))
+      )));
+      const failed = answers.find((res) => res.status !== 200);
+      if (failed) throw new Error(`a fetch of the map answered ${failed.status}`);
+      return answers.map((res) => res.body as unknown);
     },
     async stored(tokenId) {
       const row = await prisma.map.findUniqueOrThrow({ where: { id: map.id }, select: { tokens: true } });

@@ -254,7 +254,7 @@ import { GameSystem, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../ga
 import { BUILT_IN_SYSTEM_IDS } from '../utils/rules/systemRules';
 import { DISTANCE_UNITS, GRID_TYPES } from '../utils/rules/mapGrid';
 import { drawingForArchive } from '../services/mapDrawings';
-import { MAP_FIELDS_SENT_TO_EVERYONE, MAP_FIELDS_DECIDED_PER_RECIPIENT, MAP_FIELDS_NEVER_SENT } from '../utils/spirit-layer';
+import { MAP_FIELDS_SENT_TO_EVERYONE, MAP_FIELDS_FOR_THE_GM, MAP_FIELDS_DECIDED_PER_RECIPIENT, MAP_FIELDS_NEVER_SENT } from '../utils/spirit-layer';
 import { PASSWORD_FIELDS } from '../middleware/nulCharacter';
 import { PICTURE_LIMITS } from '../utils/pictureLimits';
 import { PICTURE_SIZE_LIMITS } from '../validators/pictureSizeLimits';
@@ -1768,10 +1768,10 @@ describe('a game system is named only by its registry', () => {
 });
 
 describe('the columns of a map and who is sent them', () => {
-  const listed: string[] = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_DECIDED_PER_RECIPIENT, ...MAP_FIELDS_NEVER_SENT];
-  const sent: string[] = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_DECIDED_PER_RECIPIENT].sort();
+  const listed: string[] = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_FOR_THE_GM, ...MAP_FIELDS_DECIDED_PER_RECIPIENT, ...MAP_FIELDS_NEVER_SENT];
+  const sent: string[] = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_FOR_THE_GM, ...MAP_FIELDS_DECIDED_PER_RECIPIENT].sort();
 
-  it('are each in one of the three lists in utils/spirit-layer.ts, and the lists name nothing else', () => {
+  it('are each in one of the four lists in utils/spirit-layer.ts, and the lists name nothing else', () => {
     expect([...new Set(listed)].sort()).toEqual(Object.values(Prisma.MapScalarFieldEnum).sort());
   });
 
@@ -1804,7 +1804,7 @@ describe('the columns of a map and who is sent them', () => {
   }
 
   it.each(['listMaps', 'getCampaignById'])('are the fields the API document gives each map %s sends, with the spirit layer', (operationId) => {
-    expect(documentedMapItemFields(operationId)).toEqual([...MAP_FIELDS_SENT_TO_EVERYONE, 'spiritLayerUrl'].sort());
+    expect(documentedMapItemFields(operationId)).toEqual([...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_FOR_THE_GM, 'spiritLayerUrl'].sort());
   });
 
   // The grid type and the unit are each one list (utils/rules/mapGrid.ts).
