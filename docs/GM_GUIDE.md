@@ -551,7 +551,7 @@ For a creature that is enlarged, or a size picked wrong when the token was made,
 
 - **It grows up and to the right.** The square at the token's bottom left stays where it is. Near the top or right edge of the map, a token that would hang over is moved inside.
 - **Nothing else moves.** A larger token can cover one standing beside it, so move either of them afterwards if you need to.
-- **Sight and light follow the new middle.** A token sees, and is seen, from the middle of the squares it covers, so with dynamic lighting on, what its player can see may change a little.
+- **Sight and light follow the new middle.** A token sees, and is seen, from the middle of the squares it covers, so with dynamic lighting on, what its player can see may change a little. A token grown beside a wall may then see past it, because its middle can end up on the other side: check where it stands, and move it if it should not.
 - **Only this token changes.** The creature or token template it came from keeps its own size, and so does every other token of the same character.
 
 A token placed from a token template or the Creature Library can have a size of its own, up to 10×10. **Edit Token** then shows a fourth button, **Other**, with that size, so you can go back to it until you close the editor. A token larger than 10×10, left by an older version, shows its size there too, but once you choose another you cannot go back to it.
