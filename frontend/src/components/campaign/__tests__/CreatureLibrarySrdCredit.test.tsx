@@ -107,14 +107,14 @@ describe('the SRD credit in the Creature Library', () => {
     const found = await screen.findByText('Goblin');
     const favourite = await screen.findByText('Aboleth');
 
-    const list = found.closest('.sm\\:overflow-y-auto');
-    expect(list).toHaveClass('sm:flex-1', 'short:flex-none', 'short:overflow-visible');
+    const list = found.closest('.overflow-y-auto');
+    expect(list).toHaveClass('flex-1', 'phone:flex-none', 'phone:overflow-visible');
     expect(list).toContainElement(favourite);
     const search = screen.getByRole('textbox', { name: 'Search creatures' });
     expect(list).not.toContainElement(search);
 
-    const onAPhone = found.closest('.max-sm\\:overflow-y-auto');
-    expect(onAPhone).toHaveClass('flex-1', 'min-h-0', 'short:overflow-y-auto');
+    const onAPhone = found.closest('.phone\\:overflow-y-auto');
+    expect(onAPhone).toHaveClass('contents', 'phone:flex', 'phone:flex-1', 'phone:min-h-0');
     expect(onAPhone).toContainElement(search);
     expect(onAPhone).toContainElement(favourite);
     expect(onAPhone).not.toContainElement(screen.getByText(CREDIT));
@@ -150,6 +150,17 @@ describe('the SRD credit in the Creature Library', () => {
 
     expect(await screen.findByRole('button', { name: 'Import 5E SRD Creatures' })).toBeInTheDocument();
     expect(screen.getByText(CREDIT).textContent).toBe(SRD_ATTRIBUTION);
+  });
+
+  // Beside a long type on a phone, "CR 1/4" broke at its space onto two lines.
+  it('keeps a creature\'s CR on one line, the type giving way', async () => {
+    api.listCreatures.mockResolvedValue({
+      creatures: [creature({ challengeRating: '1/4', statBlock: { ...statBlock, creatureType: 'Medium Humanoid (any race)' } } as Partial<CreatureTemplate>)], total: 1,
+    });
+    api.getSeedStatus.mockResolvedValue({ srdCount: 0, customCount: 1, seedInProgress: false, canSeed: false });
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    expect(await screen.findByText('CR 1/4')).toHaveClass('shrink-0', 'whitespace-nowrap');
+    expect(screen.getByText('Medium Humanoid (any race)')).toHaveClass('truncate');
   });
 
   it('names the search box for a screen reader', async () => {

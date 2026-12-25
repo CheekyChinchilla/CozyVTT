@@ -122,13 +122,15 @@ function BuiltInStatBlockEditor({
   );
 
   const isExpanded = (s: string) => expandedSections.has(s);
+  /** The id of what a section's heading opens. */
+  const bodyId = (s: string) => `${fieldId}-${s}-section`;
 
   return (
     <div className="space-y-1 text-xs">
       {/* ── Core Stats ── */}
-      <SectionHeader title="Core Stats" section="core" expanded={isExpanded('core')} toggle={toggleSection} />
+      <SectionHeader title="Core Stats" section="core" expanded={isExpanded('core')} controls={bodyId('core')} toggle={toggleSection} />
       {isExpanded('core') && (
-        <div className="space-y-2 pl-1">
+        <div id={bodyId('core')} className="space-y-2 pl-1">
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label htmlFor={`${fieldId}-creature-type`} className="text-[10px] text-ink-muted block mb-0.5">Creature Type</label>
@@ -233,12 +235,13 @@ function BuiltInStatBlockEditor({
         title={isFantasyD20 ? 'Attribute Modifiers' : 'Ability Scores'}
         section="abilities"
         expanded={isExpanded('abilities')}
+        controls={bodyId('abilities')}
         toggle={toggleSection}
       />
       {isExpanded('abilities') && isFantasyD20 && (
         // Fantasy d20 stat blocks print modifiers ("Str +4") with no score behind
         // them, so these are entered directly rather than derived from a score.
-        <div className="grid grid-cols-6 gap-1.5 pl-1">
+        <div id={bodyId('abilities')} className="grid grid-cols-6 gap-1.5 pl-1">
           {ABILITY_KEYS.map((ab) => (
             <div key={ab} className="text-center">
               <label htmlFor={`${fieldId}-${ab}`} className="text-[9px] font-bold text-brand-ink uppercase block mb-0.5">{ab}</label>
@@ -260,7 +263,7 @@ function BuiltInStatBlockEditor({
         </div>
       )}
       {isExpanded('abilities') && !isFantasyD20 && (
-        <div className="grid grid-cols-6 gap-1.5 pl-1">
+        <div id={bodyId('abilities')} className="grid grid-cols-6 gap-1.5 pl-1">
           {ABILITY_KEYS.map((ab) => (
             <div key={ab} className="text-center">
               <label htmlFor={`${fieldId}-${ab}`} className="text-[9px] font-bold text-brand-ink uppercase block mb-0.5">{scoreLabel(gameSystem, ab)}</label>
@@ -283,20 +286,23 @@ function BuiltInStatBlockEditor({
       )}
 
       {/* ── Saves & Skills ── */}
-      <SectionHeader title={model === 'printed' ? 'Skills' : 'Saves & Skills'} section="saves" expanded={isExpanded('saves')} toggle={toggleSection} />
-      {isExpanded('saves') &&
-        (model === 'fantasyD20' ? (
-          <FantasyD20ProficiencyEditor statBlock={statBlock} onChange={onChange} />
-        ) : model === 'printed' ? (
-          <PrintedSkillsEditor statBlock={statBlock} onChange={onChange} gameSystem={gameSystem} />
-        ) : (
-          <ProficiencyEditor statBlock={statBlock} onChange={onChange} />
-        ))}
+      <SectionHeader title={model === 'printed' ? 'Skills' : 'Saves & Skills'} section="saves" expanded={isExpanded('saves')} controls={bodyId('saves')} toggle={toggleSection} />
+      {isExpanded('saves') && (
+        <div id={bodyId('saves')}>
+          {model === 'fantasyD20' ? (
+            <FantasyD20ProficiencyEditor statBlock={statBlock} onChange={onChange} />
+          ) : model === 'printed' ? (
+            <PrintedSkillsEditor statBlock={statBlock} onChange={onChange} gameSystem={gameSystem} />
+          ) : (
+            <ProficiencyEditor statBlock={statBlock} onChange={onChange} />
+          )}
+        </div>
+      )}
 
       {/* ── Defenses ── */}
-      <SectionHeader title="Defenses & Senses" section="defenses" expanded={isExpanded('defenses')} toggle={toggleSection} />
+      <SectionHeader title="Defenses & Senses" section="defenses" expanded={isExpanded('defenses')} controls={bodyId('defenses')} toggle={toggleSection} />
       {isExpanded('defenses') && (
-        <div className="pl-1 space-y-1.5">
+        <div id={bodyId('defenses')} className="pl-1 space-y-1.5">
           {([
             ['damageVulnerabilities', 'Damage Vulnerabilities'],
             ['damageResistances', 'Damage Resistances'],
@@ -332,21 +338,23 @@ function BuiltInStatBlockEditor({
         const items = statBlock[field] || [];
         return (
           <div key={field}>
-            <SectionHeader title={titles[field]} section={field} expanded={isExpanded(field)} toggle={toggleSection} />
+            <SectionHeader title={titles[field]} section={field} expanded={isExpanded(field)} controls={bodyId(field)} toggle={toggleSection} />
             {isExpanded(field) && (
-              <ActionListEditor
-                items={items}
-                onChange={(updated) => updateActionList(field, updated)}
-              />
+              <div id={bodyId(field)}>
+                <ActionListEditor
+                  items={items}
+                  onChange={(updated) => updateActionList(field, updated)}
+                />
+              </div>
             )}
           </div>
         );
       })}
 
       {/* ── Notes ── */}
-      <SectionHeader title="Notes" section="notes" expanded={isExpanded('notes')} toggle={toggleSection} />
+      <SectionHeader title="Notes" section="notes" expanded={isExpanded('notes')} controls={bodyId('notes')} toggle={toggleSection} />
       {isExpanded('notes') && (
-        <div className="pl-1">
+        <div id={bodyId('notes')} className="pl-1">
           <textarea
             value={statBlock.notes || ''}
             onChange={(e) => update({ notes: e.target.value || undefined })}
@@ -367,17 +375,22 @@ function SectionHeader({
   title,
   section,
   expanded,
+  controls,
   toggle,
 }: {
   title: string;
   section: string;
   expanded: boolean;
+  /** The id of what it opens. */
+  controls: string;
   toggle: (s: string) => void;
 }) {
   return (
     <button
       type="button"
       onClick={() => toggle(section)}
+      aria-expanded={expanded}
+      aria-controls={controls}
       className="flex items-center gap-1 w-full text-left py-1 text-[10px] font-semibold text-brand-ink uppercase tracking-wide hover:text-brand-ink/80 transition-colors"
     >
       {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}

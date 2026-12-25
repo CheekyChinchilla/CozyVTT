@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import InitiativeTracker from '../InitiativeTracker';
+import { expectFolds } from '@/test/foldingHeading';
 import { useGameStore } from '@/stores/gameStore';
 import type { CombatantEntry, Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
@@ -44,6 +45,12 @@ beforeEach(() => {
   seat.role = 'PLAYER';
   emitInitiativeReorder.mockReset();
   useGameStore.getState().setTokens([token('v', ''), token('h', 'Hero')]);
+});
+
+it('says whether the tracker is open, to a screen reader', async () => {
+  useGameStore.getState().setCombatState({ active: true, round: 1, currentTokenId: 'h', combatants: [entry('h', 'Hero', 12)] });
+  render(<InitiativeTracker />);
+  await expectFolds(/^Initiative Tracker/, () => screen.getByText("Hero's turn"), true);
 });
 
 describe('the active-turn banner', () => {

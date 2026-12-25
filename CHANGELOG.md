@@ -89,9 +89,23 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The Map Library's Close button is on the screen on a phone.** It was past the right edge, and part of **Create Map** too on the narrowest phones. **Import UVTT** and **Create Map** now have a row of their own under the title.
 
-- **The Creature Library's results can be reached whatever is above them.** **Favorites** and the SRD credit could fill a phone's screen, or a long **Favorites** list a computer's, and leave the results no room. Favorites and results now scroll together, on a phone with the search too.
+- **The Creature Library's results can be reached whatever is above them.** **Favorites** and the SRD credit could fill a phone's screen, or **Favorites** and the creature form a computer's, and leave the results no room. Favorites and results now scroll together, and in a low window the form takes the list's place.
 
-- **The AoE Shape panel leaves a phone's map in view.** It covered more than half its width, and a selected token's details lay over its foot. It now sits across the top, folds to its row of shapes and stops above the details. See [The campaign page on a phone or tablet](docs/USER_GUIDE.md#the-campaign-page-on-a-phone-or-tablet).
+- **Token Templates keeps at least two templates in sight beside its form.** In a low window the form left the list room for one. Where the two do not fit together, the form takes the list's place.
+
+- **The creature and token template forms ask before throwing away what you typed.** **Cancel**, the ✕, closing the panel, **Edit** on another row and the button for a new one each dropped it at once. A slow save no longer closes the form opened after it. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
+
+- **Closing a creature or token template form takes you back to where you were.** Keyboard focus was lost; it now returns to the button that opened the form. A panel closed with its form up opens on its list the next time, where it showed the form again.
+
+- **The Creature Library's CR filter shows the whole rating.** It was too narrow, so **All CR** read "All C".
+
+- **A creature's CR stays on one line on a phone.** Beside a long creature type in the **Creature Library**, a rating such as "CR 1/4" broke onto two lines.
+
+- **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.
+
+- **The AoE Shape panel leaves a phone's map in view.** It covered more than half its width, and a selected token's details lay over its foot. It now sits across the top, or at the left on a phone turned sideways, clear of the details, and folds to its row of shapes. See [The campaign page on a phone or tablet](docs/USER_GUIDE.md#the-campaign-page-on-a-phone-or-tablet).
+
+- **Holding a token on a phone turned sideways no longer covers the map's controls.** On a small one **Put back** lay over **Preview Player View** and the distance carried. That distance is now in the token's details, which are left out where they do not fit. See [On a touch screen](docs/PLAYER_GUIDE.md#on-a-touch-screen).
 
 - **The magnifying glass in a search box can be seen.** It was a pale smudge in the **Creature Library**, **Token Templates**, the Character Templates page and the Admin Panel, because the box blurred it.
 
@@ -116,6 +130,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **A file to upload, a character's portrait and a character file to import can be chosen with the keyboard.** The drop box in **Upload Asset**, the portrait in a sheet editor and **Choose File** took no focus or key press. Tab now reaches them, and Enter or Space opens the file picker.
 
 - **A click in the drop box of Import Character or Import Template opens the file picker.** It read "or click to browse", and only **Choose File** did anything.
+
+- **A screen reader says whether a folding heading is open.** **Filters**, **Favorites** and **Advanced Stats** in the Creature Library, a row and **Stat Block** in Token Templates, the headings of a creature's stat block, the Token Roster and the Initiative Tracker showed it by an arrow alone.
 
 - **A screen reader names the boxes of the token template form, the creature form and Add Token.** The same goes for the asset screens, vibe periods, **End Session**, two-factor setup, **Profile** and **Edit Token**. Boxes, lists and rows of buttons there had no name or were read by their example, and clicking a label now goes to its box.
 
