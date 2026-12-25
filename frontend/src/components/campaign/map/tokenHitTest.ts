@@ -15,7 +15,7 @@ import { footprintsOverlap, tokenFogCell } from './coords';
  * map of squares, and the point itself on one with no grid, as `positionAt`
  * (coords.ts) gives them.
  */
-export function tokenCoversCell(token: Token, gridX: number, gridY: number): boolean {
+export function tokenCoversCell(token: Pick<Token, 'position' | 'size'>, gridX: number, gridY: number): boolean {
   return (
     gridX >= token.position.x &&
     gridX < token.position.x + token.size.width &&

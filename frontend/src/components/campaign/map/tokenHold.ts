@@ -22,7 +22,8 @@
 
 import type { CampaignMap, Position, Token, TokenMoveEvent } from '@/types';
 import { gridMeasure, type GridMeasure } from '@/utils/geometry';
-import { carriedPosition, mapCells, type CellsOfMap } from './coords';
+import { carriedPosition, mapCells, standsAnywhere, type CellsOfMap } from './coords';
+import { tokenCoversCell } from './tokenHitTest';
 
 /** The move that puts a held token back where it was picked up. */
 export function releaseHeldToken(token: Pick<Token, 'id' | 'position'>, mapId: string): TokenMoveEvent {
@@ -55,6 +56,18 @@ export function carriedSquare(carrier: Carrier, size: Token['size'], map: CellsO
  */
 export function heldDrawnAt(held: Pick<Token, 'position' | 'size'>, carrier: Carrier | null, map: CellsOfMap): Position {
   return carrier ? carriedSquare(carrier, held.size, map) : held.position;
+}
+
+/**
+ * Whether a press on a held token puts it back where it was: on a map with no
+ * grid, a finger's or a pen's on the token as it waits on its own place,
+ * carried by nothing. Its second tap lands a little way from its first, and
+ * would move the token by the distance between the two. On a map of squares
+ * the square tapped says it already, and a token a mouse holds is under the
+ * pointer wherever it is pressed.
+ */
+export function pressPutsBack(held: Pick<Token, 'position' | 'size'>, press: { at: Position; byMouse: boolean; carried: boolean }, map: CellsOfMap): boolean {
+  return standsAnywhere(map.gridType) && !press.byMouse && !press.carried && tokenCoversCell(held, press.at.x, press.at.y);
 }
 
 /**

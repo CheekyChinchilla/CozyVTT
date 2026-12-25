@@ -293,6 +293,60 @@ describe('picking a token up', () => {
   });
 });
 
+describe('tapping the token in hand', () => {
+  const tap = (kind: 'touch' | 'pen', point: { clientX: number; clientY: number }) => {
+    const finger = contact(kind, 5);
+    finger.down(surface(), point);
+    finger.up(surface(), point);
+    finger.leave(surface());
+  };
+
+  // A second tap lands a little way from the first: without a rule of its
+  // own, that would be a move of the distance between the two.
+  it.each(['touch', 'pen'] as const)('puts it back exactly where it was (%s)', (kind) => {
+    render(<MapCanvas />);
+    show(goblin(3.337, 4.241));
+    tap(kind, at(3.7, 4.84));
+    tap(kind, at(4.1, 4.5));
+
+    expect(sentOf('token.move.end')).toEqual([]);
+    expect(sentOf('token.move').pop()).toEqual(goblinAt(3.337, 4.241));
+    expect(positionOf('tok-goblin')).toEqual({ x: 3.337, y: 4.241 });
+    expect(useGameStore.getState().selectedTokenId).toBe('tok-goblin');
+
+    // It is in nobody's hand: the next tap beside it moves nothing.
+    tap(kind, at(9, 9));
+    expect(sentOf('token.move.end')).toEqual([]);
+  });
+
+  it('puts it back past a creature that overlaps it, with no note', () => {
+    h.set({ userRole: 'PLAYER' });
+    render(<MapCanvas />);
+    show(mine(3.5, 10), goblin(4.1, 10));
+    tap('touch', at(3.7, 10.5));
+    tap('touch', at(3.8, 10.4));
+    expect(screen.queryByText(/already standing there/)).toBeNull();
+    expect(positionOf('tok-mine')).toEqual({ x: 3.5, y: 10 });
+  });
+
+  it('beside it puts it down there, by the part it was taken by', () => {
+    render(<MapCanvas />);
+    show(goblin(3.5, 4.24));
+    tap('touch', at(3.7, 4.84));
+    tap('touch', at(4.7, 4.84));
+    expect(sentOf('token.move.end')).toEqual([goblinAt(4.5, 4.24)]);
+  });
+
+  it('puts it down on the square tapped on a map of squares, another of its own included', () => {
+    h.set({ currentMap: mapWith('square') });
+    render(<MapCanvas />);
+    show(goblin(3, 4, { size: { width: 2, height: 2 } }));
+    tap('touch', at(3.5, 4.5));
+    tap('touch', at(4.5, 4.5));
+    expect(sentOf('token.move.end')).toEqual([goblinAt(4, 4)]);
+  });
+});
+
 describe('where another creature stands', () => {
   it("stops a player's token over it, and puts it back", async () => {
     h.set({ userRole: 'PLAYER' });
@@ -304,6 +358,27 @@ describe('where another creature stands', () => {
     expect(await screen.findByText('Goblin is already standing there. Leave a little more room.')).toBeInTheDocument();
     expect(sentOf('token.move.end')).toEqual([]);
     expect(sentOf('token.move').pop()).toEqual({ tokenId: 'tok-mine', mapId: 'map-a', x: 2, y: 10 });
+  });
+
+  it('names no creature the screen does not draw', async () => {
+    h.set({ userRole: 'PLAYER', currentMap: { ...mapWith('none'), fogEnabled: true } });
+    render(<MapCanvas />);
+    fire('fog:cells', { mapId: 'map-a', revealedCells: [] });
+    show(mine(2, 10), goblin(5.5, 10));
+
+    CARRIES['the mouse'](at(2.5, 10.5), at(5.3, 10.5));
+
+    expect(await screen.findByText('Someone is already standing there. Leave a little more room.')).toBeInTheDocument();
+  });
+
+  it('is said without a word on room on a map of squares', async () => {
+    h.set({ userRole: 'PLAYER', currentMap: mapWith('square') });
+    render(<MapCanvas />);
+    show(mine(2, 10), goblin(5, 10));
+
+    CARRIES['the mouse'](at(2.5, 10.5), at(5.3, 10.5));
+
+    expect(await screen.findByText('Goblin is already standing there.')).toBeInTheDocument();
   });
 
   it('lets it stand beside, in a square the creature is partly in', () => {
@@ -359,27 +434,6 @@ describe('an arrow key', () => {
 
     fire('token.moved', { ...goblinAt(3.337, 8.123), movedBy: 'me' });
     expect(positionOf('tok-goblin')).toEqual({ x: 3.337, y: 9.123 });
-
-  it('names no creature the screen does not draw', async () => {
-    h.set({ userRole: 'PLAYER', currentMap: { ...mapWith('none'), fogEnabled: true } });
-    render(<MapCanvas />);
-    fire('fog:cells', { mapId: 'map-a', revealedCells: [] });
-    show(mine(2, 10), goblin(5.5, 10));
-
-    CARRIES['the mouse'](at(2.5, 10.5), at(5.3, 10.5));
-
-    expect(await screen.findByText('Someone is already standing there. Leave a little more room.')).toBeInTheDocument();
-  });
-
-  it('is said without a word on room on a map of squares', async () => {
-    h.set({ userRole: 'PLAYER', currentMap: mapWith('square') });
-    render(<MapCanvas />);
-    show(mine(2, 10), goblin(5, 10));
-
-    CARRIES['the mouse'](at(2.5, 10.5), at(5.3, 10.5));
-
-    expect(await screen.findByText('Goblin is already standing there.')).toBeInTheDocument();
-  });
 
     // The last one ends the wait: a move after it is drawn as it is sent.
     fire('token.moved', { ...goblinAt(3.337, 9.123), movedBy: 'me' });

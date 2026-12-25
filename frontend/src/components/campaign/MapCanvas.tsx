@@ -99,7 +99,7 @@ import { useWallLightRequest } from './map/useWallLightRequest';
 import { useMapDrawings } from './map/useMapDrawings';
 import { labelFontSize } from './map/drawingGeometry';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
-import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt } from './map/tokenHold';
+import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt, pressPutsBack } from './map/tokenHold';
 import { gridDistanceLabel } from '@/utils/geometry';
 import type { DoorViewer } from './map/doorAccess';
 import { announcedStanding, standingAt, standingThereNote, tokenStanding } from './map/standing';
@@ -2575,8 +2575,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       if (!currentMap) return false;
         // If we're already holding a token, place it on this click
         if (draggedToken && dragOffset && heldIdRef.current === draggedToken.id) {
+          const own = useGameStore.getState().tokens[draggedToken.id] ?? draggedToken;
           if (via === 'drag') {
-            const own = useGameStore.getState().tokens[draggedToken.id] ?? draggedToken;
             if (tokenCoversCell(own, gridCoords.x, gridCoords.y)) {
               // Taken again by whichever of its squares the finger landed on.
               const offset = { x: gridCoords.x - own.position.x, y: gridCoords.y - own.position.y };
@@ -2587,6 +2587,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               groundPressRef.current = { x: e.clientX, y: e.clientY, panned: false, clears: false };
               mapControls.startDrag(e);
             }
+            return true;
+          }
+          if (pressPutsBack(own, { at: gridCoords, byMouse: e.kind === 'mouse', carried: carrierSquare !== null }, currentMap)) {
+            cancelHold();
             return true;
           }
           putDown(draggedToken, carriedSquare({ square: gridCoords, offset: dragOffset }, draggedToken.size, currentMap));
