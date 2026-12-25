@@ -85,7 +85,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A file to upload, a character's portrait and a character file to import can be chosen with the keyboard.** The drop box in **Upload Asset**, the portrait in a sheet editor and **Choose File** took no focus or key press. Tab now reaches them, and Enter or Space opens the file picker.
 
-- **A screen reader names the boxes of the token template form, the creature form and Add Token.** The same goes for the asset, vibe period, **End Session**, two-factor and **Profile** forms, and a stat block in **Edit Token**. Boxes there had no name or were read by their example, and a click on a label now goes to its box.
+- **A screen reader names the boxes of the token template form, the creature form and Add Token.** The same goes for the asset screens, vibe periods, **End Session**, two-factor setup, **Profile** and a stat block in **Edit Token**. Boxes and lists there had no name or were read by their example, and clicking a label now goes to its box.
 
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
 

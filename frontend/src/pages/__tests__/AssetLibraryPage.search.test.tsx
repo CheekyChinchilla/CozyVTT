@@ -92,3 +92,10 @@ it('says which tag chips are picked', async () => {
 
   expect(chip).toHaveAttribute('aria-pressed', 'true');
 });
+
+// Neither list had a name.
+it('names the type filter and the sort list', () => {
+  renderPage();
+  expect(screen.getByRole('combobox', { name: 'Type filter' })).toHaveValue('all');
+  expect(screen.getByRole('combobox', { name: 'Sort order' })).toHaveValue('date');
+});
