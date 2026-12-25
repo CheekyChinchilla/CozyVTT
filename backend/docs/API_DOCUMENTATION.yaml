@@ -15848,6 +15848,15 @@ paths:
         spirit layer are not included.
 
 
+        A map whose picture is lined up with its grid (`imageCellSize` a
+        number) is written with that cell size as `pixels_per_grid`, the
+        picture's own size in cells as `map_size`, which may hold a
+        fraction, and in `map_origin` where the picture's corner stands in
+        the map's grid, a fraction of a cell across and down. The walls,
+        doors and lights stay in the map's own squares. Any other map is
+        written with `map_origin` at 0, 0 and its size in whole squares.
+
+
         Answers 422 when the picture cannot be put in the file: the map has
         no picture at all (`Map has no image`), as happens when a campaign
         import leaves its picture off; its image address names no asset, an
@@ -15887,13 +15896,13 @@ paths:
                     properties:
                       map_origin:
                         type: object
-                        description: 'Always `{ x: 0, y: 0 }`.'
+                        description: "Where the picture's corner stands in the map's grid, in squares: `{ x: 0, y: 0 }`, or a part of a square across or down where the picture is lined up with the grid."
                       map_size:
                         type: object
-                        description: The map's width and height in squares.
+                        description: The map's width and height in squares, or the picture's where it is lined up with the grid. The picture is measured as it is shown, so a photo stored on its side is measured after it is turned.
                       pixels_per_grid:
-                        type: integer
-                        description: The picture's width in pixels divided by the map's width in squares, rounded. The width is the picture's as it is shown, so a photo stored on its side is measured after it is turned.
+                        type: number
+                        description: The map's `imageCellSize`, or where that is null the width of the picture in pixels, as it is shown, divided by the map's width in squares and rounded.
                   line_of_sight:
                     type: array
                     description: Walls in grid units, joined into polylines where their ends meet.

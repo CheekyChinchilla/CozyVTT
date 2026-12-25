@@ -971,6 +971,9 @@ router.get(
             width: true,
             height: true,
             gridSize: true,
+            imageCellSize: true,
+            imageOffsetX: true,
+            imageOffsetY: true,
             wallSegments: true,
             lights: true,
           },
@@ -995,12 +998,12 @@ router.get(
           return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map image file not found on disk' });
         }
 
-        // The picture's size as it is shown, for pixels_per_grid. A map stored
-        // before its picture had to be a map picture can name any file, so the
-        // bytes are identified first, and only a picture is read.
-        let imageWidthPx: number;
+        // The picture's size as it is shown, for the file's resolution. A map
+        // stored before its picture had to be a map picture can name any file,
+        // so the bytes are identified first, and only a picture is read.
+        let picture: PictureSize;
         try {
-          imageWidthPx = (await pictureSize(imageBuffer)).width;
+          picture = await pictureSize(imageBuffer);
         } catch (error) {
           if (!(error instanceof NotAPictureError)) throw error;
           return res.status(422).json({ error: 'Unprocessable Entity', message: UVTT_EXPORT_NOT_A_PICTURE_MESSAGE });
@@ -1013,7 +1016,8 @@ router.get(
           wallSegments: readWalls(map.wallSegments),
           lights: readLights(map.lights),
           imageBuffer,
-          imageWidthPx,
+          picture,
+          placement: map,
         });
 
         // Sanitize filename for Content-Disposition

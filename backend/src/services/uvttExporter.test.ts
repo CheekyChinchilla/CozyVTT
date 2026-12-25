@@ -8,6 +8,7 @@
 
 import { buildUVTT } from './uvttExporter';
 import type { WallSegment, LightSource } from '../types/walls';
+import { STRETCHED_PICTURE } from '../validators/maps';
 import { timeBudget } from '../__tests__/helpers/timeBudget';
 
 const GRID = 70;
@@ -46,6 +47,8 @@ function exportOf(wallSegments: WallSegment[], lights: LightSource[] = []): Expo
     wallSegments,
     lights,
     imageBuffer: Buffer.from('x'),
+    picture: { width: 5000 * GRID, height: 5000 * GRID },
+    placement: STRETCHED_PICTURE,
   });
   return JSON.parse(out.toString('utf-8')) as Exported;
 }
