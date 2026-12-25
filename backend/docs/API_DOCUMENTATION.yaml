@@ -10490,6 +10490,17 @@ paths:
         `fogEnabled` is off for the map, and with 409 and nothing stored for
         a map with more than 250,000 grid squares, which is too large for
         fog. GM only.
+
+
+        Cells are numbered row by row, so a change of the map between reading
+        it and sending this makes the same numbers other squares. The body may
+        say which map they are numbered on: its `width`, `height`,
+        `imageCellSize`, `imageOffsetX` and `imageOffsetY`, each optional, as
+        the socket event's may. When one of them is no longer the map's,
+        nothing is stored and the answer is 409 with `code: MAP_CHANGED`,
+        `reveal_all` and `hide_all` included: read the map and its fog again.
+        One that no map can have answers 400. A value left out is not
+        compared, so a body with none is applied to the map as it is.
       operationId: applyFogOperation
       security:
         - cookieAuth: []
@@ -10501,13 +10512,32 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/FogOperation'
+              allOf:
+                - $ref: '#/components/schemas/FogOperation'
+                - type: object
+                  description: The map the cells are numbered on, as it was read. Each may be left out.
+                  properties:
+                    width: { type: integer, minimum: 1, maximum: 250000 }
+                    height: { type: integer, minimum: 1, maximum: 250000 }
+                    imageCellSize: { type: number, minimum: 4, maximum: 2000, nullable: true }
+                    imageOffsetX: { type: number, minimum: 0, maximum: 2000 }
+                    imageOffsetY: { type: number, minimum: 0, maximum: 2000 }
             examples:
               revealCells:
                 summary: Reveal specific cells
                 value:
                   op: reveal
                   cells: [0, 1, 2, 50, 51]
+              revealCellsOfTheMapRead:
+                summary: Reveal cells, only while the map is as it was read
+                value:
+                  op: reveal
+                  cells: [0, 1, 2, 50, 51]
+                  width: 40
+                  height: 30
+                  imageCellSize: 70.4
+                  imageOffsetX: 26
+                  imageOffsetY: 0
               hideAll:
                 summary: Re-fog the entire map
                 value:
@@ -10529,7 +10559,17 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/Conflict'
+          description: >
+            Fog is off for the map, or the map is too large for it (no
+            `code`), or the map no longer has a value the body names
+            (`code: MAP_CHANGED`, "This map was changed after you read it, so
+            its squares may be other places now. Read the map and its fog
+            again, then send the change for the map as it is."). Nothing was
+            stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           $ref: '#/components/responses/ServerError'
 
@@ -17935,7 +17975,7 @@ components:
           description: >
             Machine-readable code, sent only where a client has to act on it:
             PASSWORD_CHANGE_REQUIRED, MFA_ENROLMENT_REQUIRED, SIGN_IN_EXPIRED,
-            CHARACTER_CHANGED, TEMPLATE_CHANGED, ASSET_IN_USE,
+            CHARACTER_CHANGED, TEMPLATE_CHANGED, MAP_CHANGED, ASSET_IN_USE,
             UVTT_IMPORT_NEEDS_CONFIRMATION, CONFIRM_WITH_PROVIDER, MFA_PENDING,
             GAME_SYSTEM_CHANGED.
         validationErrors:
