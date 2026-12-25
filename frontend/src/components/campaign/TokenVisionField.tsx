@@ -35,12 +35,17 @@ function squaresFrom(raw: string): number | null {
 export default function TokenVisionField({ value, scale, onChange, onCommit, disabled }: TokenVisionFieldProps) {
   const boxId = useId();
   const [draft, setDraft] = useState(String(value));
-  // What is being typed stays when the token is changed on another screen.
-  const typing = useRef(false);
-  useEffect(() => { if (!typing.current) setDraft(String(value)); }, [value]);
+  // What is being typed stays when the token is changed on another screen,
+  // until it says what the token has, which is no change to it.
+  const typing = useRef<string | null>(null);
+  useEffect(() => {
+    if (typing.current !== null && typing.current !== String(value)) return;
+    typing.current = null;
+    setDraft(String(value));
+  }, [value]);
 
   const commit = () => {
-    typing.current = false;
+    typing.current = null;
     const squares = squaresFrom(draft);
     if (squares === null) { setDraft(String(value)); return; }
     setDraft(String(squares));
@@ -61,7 +66,7 @@ export default function TokenVisionField({ value, scale, onChange, onCommit, dis
         value={draft}
         disabled={disabled}
         onChange={(e) => {
-          typing.current = true;
+          typing.current = e.target.value === String(value) ? null : e.target.value;
           setDraft(e.target.value);
           const squares = squaresFrom(e.target.value);
           if (squares !== null) onChange?.(squares);

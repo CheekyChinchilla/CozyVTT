@@ -204,7 +204,9 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const controller = tokenControllerStanding(controlledBy, campaign?.memberships);
 
   // Typed text is the GM's from the first key until it is saved, and stays
-  // in the box when the save is refused, with the reason shown.
+  // in the box when the save is refused, with the reason shown. Text the
+  // token has already, as another screen may have saved it, is no change to
+  // it: the box follows the token again, or its text would go over a later one.
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const name = nameDraft ?? current.name;
   const liveInitiative = current.initiative !== null && current.initiative !== undefined ? String(current.initiative) : '';
@@ -212,6 +214,9 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const initiative = initiativeDraft ?? liveInitiative;
   const [notesDraft, setNotesDraft] = useState<string | null>(null);
   const notes = notesDraft ?? (current.notes ?? '');
+  if (nameDraft === current.name) setNameDraft(null);
+  if (initiativeDraft === liveInitiative) setInitiativeDraft(null);
+  if (notesDraft === (current.notes ?? '')) setNotesDraft(null);
 
   // A roll from the stat block's buttons (a package creature's), as the
   // map's Roll... makes one: under the name the table may see, and to the

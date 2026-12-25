@@ -81,7 +81,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Quick presses in Edit Token are saved in the order you made them.** Two a moment apart, such as damage taken off twice or one **Disposition** and then another, could reach the server the other way round, and the first was then the one kept.
 
-- **A Darkvision or Facing you are typing in Edit Token stays as you type it.** It was replaced when the same number was changed on another screen before you left the box.
+- **A Darkvision or Facing you are typing in Edit Token stays as you type it.** It was replaced when the same number was changed on another screen before you left the box. A name, an initiative or notes that another screen saved just as you typed them no longer go over a later change there when you leave their box.
 
 - **The Lights panel's sliders follow a light that is changed on another screen.** Once you had moved one it kept its own number, and moving the other could put that number back on the light. A screen reader now names both sliders.
 

@@ -15,19 +15,29 @@ interface TokenRotationFieldProps {
   onCommit: (degrees: number) => void;
 }
 
+/** The facing typed, from 0 to 359, or null for no number. */
+function degreesFrom(raw: string): number | null {
+  const typed = Number(raw);
+  return raw.trim() === '' || !Number.isFinite(typed) ? null : facing(typed);
+}
+
 export default function TokenRotationField({ value, onCommit }: TokenRotationFieldProps) {
   const shown = facing(value);
   const boxId = useId();
   const [draft, setDraft] = useState(String(shown));
-  // What is being typed stays when the token is changed on another screen.
-  const typing = useRef(false);
-  useEffect(() => { if (!typing.current) setDraft(String(shown)); }, [shown]);
+  // What is being typed stays when the token is changed on another screen,
+  // until it says which way the token faces, which is no change to it.
+  const typing = useRef<string | null>(null);
+  useEffect(() => {
+    if (typing.current !== null && degreesFrom(typing.current) !== shown) return;
+    typing.current = null;
+    setDraft(String(shown));
+  }, [shown]);
 
   const commit = () => {
-    typing.current = false;
-    const typed = Number(draft);
-    if (draft.trim() === '' || !Number.isFinite(typed)) { setDraft(String(shown)); return; }
-    const degrees = facing(typed);
+    typing.current = null;
+    const degrees = degreesFrom(draft);
+    if (degrees === null) { setDraft(String(shown)); return; }
     setDraft(String(degrees));
     if (degrees !== shown) onCommit(degrees);
   };
@@ -42,7 +52,10 @@ export default function TokenRotationField({ value, onCommit }: TokenRotationFie
         type="number"
         step={15}
         value={draft}
-        onChange={(e) => { typing.current = true; setDraft(e.target.value); }}
+        onChange={(e) => {
+          typing.current = degreesFrom(e.target.value) === shown ? null : e.target.value;
+          setDraft(e.target.value);
+        }}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
         aria-label="Facing in degrees clockwise"

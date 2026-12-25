@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TokenRotationField from '../TokenRotationField';
@@ -79,6 +80,41 @@ describe('TokenVisionField', () => {
     rerender(field(12, onCommit));
     rerender(field(30, onCommit));
     expect(input).toHaveValue(30);
+  });
+
+  it.each([
+    ['Darkvision in grid squares', '12', 12, (value: number, onCommit: (n: number) => void) => <TokenVisionField value={value} onCommit={onCommit} scale={{ perCell: 5, unit: 'ft' }} />],
+    ['Facing in degrees clockwise', '12', 12, (value: number, onCommit: (n: number) => void) => <TokenRotationField value={value} onCommit={onCommit} />],
+    ['Facing in degrees clockwise', '450', 90, (value: number, onCommit: (n: number) => void) => <TokenRotationField value={value} onCommit={onCommit} />],
+  ])('%s follows its token once %s was saved on another screen, or was put back to it here', (name, typed, saved, field) => {
+    const onCommit = vi.fn();
+    const { rerender } = render(field(45, onCommit));
+    const input = screen.getByLabelText(name);
+    fireEvent.change(input, { target: { value: typed } });
+    rerender(field(saved, onCommit));
+    rerender(field(30, onCommit));
+    expect(input).toHaveValue(30);
+    fireEvent.change(input, { target: { value: '3' } });
+    fireEvent.change(input, { target: { value: '30' } });
+    rerender(field(60, onCommit));
+    expect(input).toHaveValue(60);
+    fireEvent.blur(input);
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it('leaves what is typed in a form that saves later as it is typed', () => {
+    const Form = () => {
+      const [squares, setSquares] = useState(12);
+      return <TokenVisionField value={squares} onChange={setSquares} scale={{ perCell: 5, unit: 'ft' }} />;
+    };
+    render(<Form />);
+    const input = screen.getByLabelText('Darkvision in grid squares');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input).toHaveValue(null);
+    fireEvent.change(input, { target: { value: '7.6' } });
+    expect(input).toHaveValue(7.6);
+    fireEvent.blur(input);
+    expect(input).toHaveValue(8);
   });
 
   it('goes to its box when its label is clicked, as the facing beside it in Edit Token does', async () => {
