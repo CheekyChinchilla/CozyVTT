@@ -165,7 +165,7 @@ const MODE_NAMES = new Set(['Normal', 'Advantage', 'Disadvantage', 'Fortune', 'M
 /** The modes the open picker's Roll mode list names, in order; null where it offers none. */
 function offeredModes(): string[] | null {
   if (screen.queryByText('Roll mode') === null) return null;
-  fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
   // The first is the list's button, which names the mode chosen.
   return screen.getAllByRole('button').map((button) => button.textContent ?? '').filter((name) => MODE_NAMES.has(name)).slice(1);
 }

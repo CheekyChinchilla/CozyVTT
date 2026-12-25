@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import CharacterRollPicker from '../CharacterRollPicker';
+import userEvent from '@testing-library/user-event';
 import { expectFolds } from '@/test/foldingHeading';
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { anyMenuShown, menuOpened, whenMenuOpens } from '@/components/ui/openMenus';
@@ -96,7 +97,7 @@ describe('the roll mode', () => {
   it('rolls a Fantasy d20 check twice with Fortune, keeping the higher, and the log says so', () => {
     const onRoll = vi.fn();
     render(<CharacterRollPicker character={maren} onRoll={onRoll} onClose={() => undefined} anchorX={0} anchorY={0} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Fortune' }));
     fireEvent.click(screen.getByRole('button', { name: /^STR / }));
     expect(onRoll).toHaveBeenCalledWith('2d20kh1+4', 'Strength Check (Fortune)', 'Maren');
@@ -144,7 +145,7 @@ describe('the initiative entry', () => {
   // does not reach it.
   it('sends no roll of its own, whatever the roll mode', () => {
     const onRollInitiative = openFor(wren({ initiativeAdvantage: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
     fireEvent.click(screen.getByRole('button', { name: /Roll Initiative/ }));
     expect(onRollInitiative).toHaveBeenCalledWith();
@@ -251,7 +252,7 @@ describe('the rolls of a character of an installed game system', () => {
   it('offers Roll mode where the package rolls twice for advantage, and rolls a d20 roll twice in it', () => {
     holdRollingTwice(true);
     const onRoll = openFor(tamsin);
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(expect.arrayContaining(['Advantage', 'Disadvantage']));
     fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Strike: Adze (1d20 + 3)' }));
@@ -266,7 +267,7 @@ describe('the rolls of a character of an installed game system', () => {
     holdListedSystems([exampleRow()]);
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
     const onRoll = openFor({ ...tamsin, data: { ...(tamsin.data as object), pool: 1 } as unknown as CharacterData });
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pool (1d20 + 3)' }));
     expect(onRoll).toHaveBeenLastCalledWith('1d20 + 3', 'Pool', 'Tamsin');
@@ -281,7 +282,7 @@ describe('the rolls of a character of an installed game system', () => {
     holdListedSystems([exampleRow()]);
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
     const onRoll = openFor({ ...tamsin, data: { ...(tamsin.data as object), hammer: 4, aim: 1 } as unknown as CharacterData });
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Mend (4d6>=5)' }));
     expect(onRoll).toHaveBeenLastCalledWith('4d6>=5', 'Mend', 'Tamsin');
@@ -297,7 +298,7 @@ describe('the rolls of a character of an installed game system', () => {
     holdListedSystems([exampleRow()]);
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
     const onRoll = openFor({ ...tamsin, data: { ...(tamsin.data as object), pool: 0 } as unknown as CharacterData });
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pool (2d6kl1)' }));
     expect(onRoll).toHaveBeenLastCalledWith('2d6kl1', 'Pool', 'Tamsin');
@@ -306,7 +307,7 @@ describe('the rolls of a character of an installed game system', () => {
   it('leaves a d100 roll as written in a mode', () => {
     holdRollingTwice(true);
     const onRoll = openFor(tamsin);
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Grit (1d100, target: 41)' }));
     expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit - target: 41', 'Tamsin');
@@ -315,7 +316,7 @@ describe('the rolls of a character of an installed game system', () => {
   it('offers no Roll mode where the package does not roll twice', () => {
     holdRollingTwice(false);
     const onRoll = openFor(tamsin);
-    expect(screen.queryByRole('button', { name: 'Normal' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Roll mode: / })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Strike: Adze (1d20 + 3)' }));
     expect(onRoll).toHaveBeenLastCalledWith('1d20 + 3', 'Strike: Adze', 'Tamsin');
   });
@@ -324,7 +325,7 @@ describe('the rolls of a character of an installed game system', () => {
     holdRollingTwice(true, 'S'.repeat(200));
     const longTool = 'Adze '.repeat(100).trim();
     const onRoll = openFor({ ...tamsin, data: { ...(tamsin.data as object), tools: [{ id: 'a', tool: longTool, edge: 3 }] } as unknown as CharacterData });
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
     fireEvent.click(screen.getByRole('button', { name: /^S+: Adze/ }));
     const [, purpose] = onRoll.mock.lastCall as [string, string];
@@ -371,7 +372,7 @@ describe('the rolls of a character of an installed game system', () => {
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, definition);
     const data = { ...(tamsin.data as object), deep: 2, shallow: 0, tools: [{ id: 'a', tool: 'Adze', edge: 2 }, { id: 'b', tool: 'Mallet', edge: 0 }] };
     const onRoll = openFor({ ...tamsin, data: data as unknown as CharacterData });
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Deep (2d6kh1)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Shallow (2d6kl1)' }));
@@ -517,9 +518,23 @@ describe('the heading over a character\'s first group of rolls', () => {
 
 it('tells a screen reader whether the roll modes are open, and calls the list no menu', async () => {
   render(<CharacterRollPicker character={maren} onRoll={vi.fn()} onClose={vi.fn()} anchorX={0} anchorY={0} />);
-  // The list holds a Normal of its own, after the button that opens it.
-  const control = () => screen.getAllByRole('button', { name: 'Normal' })[0];
+  const control = () => screen.getByRole('button', { name: 'Roll mode: Normal' });
   // A menu would promise arrow keys, which these plain buttons do not have.
   expect(control()).not.toHaveAttribute('aria-haspopup');
   await expectFolds(control, () => screen.getByRole('button', { name: 'Fortune' }), false);
+});
+
+it('names the Roll mode button by what it is and its value, and marks the mode chosen', async () => {
+  render(<CharacterRollPicker character={maren} onRoll={vi.fn()} onClose={vi.fn()} anchorX={0} anchorY={0} />);
+  const button = screen.getByRole('button', { name: 'Roll mode: Normal' });
+  // The words on the button stay the mode alone.
+  expect(button).toHaveTextContent(/^Normal$/);
+  await userEvent.click(button);
+  expect(screen.getByRole('button', { name: 'Normal' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Fortune' })).toHaveAttribute('aria-pressed', 'false');
+  await userEvent.click(screen.getByRole('button', { name: 'Fortune' }));
+  expect(button).toHaveAccessibleName('Roll mode: Fortune');
+  await userEvent.click(button);
+  expect(screen.getByRole('button', { name: 'Fortune' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Normal' })).toHaveAttribute('aria-pressed', 'false');
 });

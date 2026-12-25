@@ -235,7 +235,7 @@ export default function NpcRollPicker({
           <div className="relative">
             <button
               onClick={() => setModeOpen((o) => !o)}
-             
+              aria-label={`Roll mode: ${modeLabels[mode]}`}
               aria-expanded={modeOpen}
               aria-controls={modeMenuId}
               className={`w-full flex items-center justify-between px-2 py-1.5 rounded-sm border border-moss-green/30 bg-paper/60 text-sm text-ink-secondary hover:bg-paper/80 transition-colors${compact ? ' min-h-11' : ''}`}
@@ -251,6 +251,7 @@ export default function NpcRollPicker({
                   <button
                     key={m}
                     onClick={() => { setMode(m); setModeOpen(false); }}
+                    aria-pressed={mode === m}
                     className={`w-full text-left px-3 py-2 text-sm hover:bg-moss-green/10 transition-colors first:rounded-t-lg last:rounded-b-lg${compact ? ' min-h-11' : ''} ${
                       mode === m ? 'font-semibold text-brand-ink' : 'text-stone-gray'
                     }`}
