@@ -91,8 +91,8 @@ const sameName = (a: string): string => a.trim().toLowerCase();
  * whatever their case and the spaces around them. The stored creature's own
  * name is never changed: this names the token alone.
  */
-export function numberedName(name: string, onMap: readonly string[]): string {
-  const taken = new Set(onMap.map(sameName));
+export function numberedName(name: string, onMap: readonly unknown[]): string {
+  const taken = new Set(onMap.filter((held) => typeof held === 'string').map(sameName));
   if (!taken.has(sameName(name))) return name;
   const root = name.trim().replace(/\s+\d+$/, '') || name.trim();
   for (let n = 2; ; n++) {

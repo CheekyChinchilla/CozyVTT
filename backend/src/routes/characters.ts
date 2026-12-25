@@ -29,7 +29,7 @@ import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { cutText } from '../utils/cutText';
-import { readTokens, toJson, readJsonObject } from '../utils/prisma-json';
+import { changeTokens, toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import { withMapsLocked } from '../utils/mapTokens';
@@ -953,8 +953,8 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
           const mapChanged = await withMapsLocked([map.id], async (tx) => {
             const fresh = await tx.map.findUniqueOrThrow({ where: { id: map.id }, select: { tokens: true } });
             let changed = false;
-            const nextTokens = readTokens(fresh.tokens).map((token) => {
-              if (token?.characterId !== updatedCharacter.id) return token;
+            const nextTokens = changeTokens(fresh.tokens, (token) => {
+              if (token.characterId !== updatedCharacter.id) return token;
               changed = true;
               return { ...token, imageUrl: updateData.tokenImageUrl ?? '' };
             });

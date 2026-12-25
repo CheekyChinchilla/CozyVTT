@@ -14,6 +14,8 @@
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
+import type { Token } from '../websocket/shared';
+import { changeTokens } from './prisma-json';
 import { roundPosition } from './rules/mapGrid';
 import { createTurnQueue } from './turnQueue';
 
@@ -154,27 +156,17 @@ export function tokenOnMap<T extends { position?: Partial<Point> | null; size?: 
   return { ...token, position: positionOnMap(map, token.position, token.size).position };
 }
 
-/** Whether an entry of a stored token list is a token whose position can be read. */
-function hasPosition(entry: unknown): entry is { position: Point; size?: StoredSize } {
-  if (typeof entry !== 'object' || entry === null || !('position' in entry)) return false;
-  const { position } = entry;
-  return typeof position === 'object' && position !== null && 'x' in position && 'y' in position
-    && Number.isFinite(position.x) && Number.isFinite(position.y);
-}
-
 /**
- * A map's stored token list with every token where `map` takes it
- * (tokenOnMap), in the order stored, and those of them that moved. An entry
- * that is no token, or whose position cannot be read, stays as it is stored
- * and in its place: an edit of the map is no reason to lose what the list
- * holds, or to be refused over it.
+ * A map's stored token list, to be written back, with every token where `map`
+ * takes it (tokenOnMap), and those of them that moved. A token whose position cannot be read stays as it
+ * is stored: an edit of the map is no reason to put it somewhere it never was.
  */
-export function tokensOnMap<T>(stored: T[], map: PositionedMap): { tokens: T[]; moved: T[] } {
-  const moved: T[] = [];
-  const tokens = stored.map((entry) => {
-    if (!hasPosition(entry)) return entry;
-    const placed = tokenOnMap(entry, map);
-    if (placed.position.x === entry.position.x && placed.position.y === entry.position.y) return entry;
+export function tokensOnMap(stored: unknown, map: PositionedMap): { tokens: unknown[]; moved: Token[] } {
+  const moved: Token[] = [];
+  const tokens = changeTokens(stored, (token) => {
+    if (!Number.isFinite(token.position.x) || !Number.isFinite(token.position.y)) return token;
+    const placed = tokenOnMap(token, map);
+    if (placed.position.x === token.position.x && placed.position.y === token.position.y) return token;
     moved.push(placed);
     return placed;
   });

@@ -47,7 +47,7 @@ import { errorMessage } from '../utils/errors';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
-import { readTokens, toJson } from '../utils/prisma-json';
+import { readJsonArray, readTokens, replaceToken, toJson, withoutTokens } from '../utils/prisma-json';
 import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
 import {
   campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, drawnOnRefused, refuseDrawnEarlier, refusePlacedEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
@@ -212,6 +212,11 @@ async function tellMapReadersAs(
   } catch (err) {
     logger.warn('Map change not broadcast', { err, event: what, mapId });
   }
+}
+
+/** A stored map as the GM who changed it is answered: the row, with the tokens of its list alone, as the map fetch gives them. */
+function withReadTokens(map: MapRow): Omit<MapRow, 'tokens'> & { tokens: Token[] } {
+  return { ...map, tokens: readTokens(map.tokens) };
 }
 
 /** A map's walls with every end moved by `kx` across and `ky` down, to whole pixels. */
@@ -1249,7 +1254,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       let tokensMoved: Token[] = [];
       if (becomesSquare || smaller) {
         const stored = await tx.map.findUniqueOrThrow({ where: { id }, select: { tokens: true } });
-        const placed = tokensOnMap(readTokens(stored.tokens), next);
+        const placed = tokensOnMap(stored.tokens, next);
         data.tokens = toJson(placed.tokens);
         tokensMoved = placed.moved;
       }
@@ -1319,7 +1324,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       }
     }
 
-    return res.status(200).json({ map: updatedMap });
+    return res.status(200).json({ map: withReadTokens(updatedMap) });
   } catch (error) {
     logger.error('Error updating map', { err: error });
     return res.status(500).json({
@@ -1703,7 +1708,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
             name: numberedName(newToken.name, tokens.map((t) => t.name)),
           }
         : { ...newToken, position };
-      return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...tokens, token]) } }), token } };
+      return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...readJsonArray(fresh.tokens), token]) } }), token } };
     }, labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS));
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken } = appended.done;
@@ -1717,7 +1722,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     return res.status(201).json({
       message: 'Token added successfully',
       token: addedToken,
-      map: updatedMap,
+      map: withReadTokens(updatedMap),
     });
   } catch (error) {
     const conflict = statBlockConflict(error);
@@ -1790,7 +1795,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     }
 
     // Get existing tokens array
-    const tokensArray = (Array.isArray(map.tokens) ? map.tokens : []) as unknown as Token[];
+    const tokensArray = readTokens(map.tokens);
 
     // Find the token
     const tokenIndex = tokensArray.findIndex((t) => t.id === tokenId);
@@ -1953,10 +1958,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     const requested = shapes.value.position;
     const written = await untilPackageFree(() => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ token: Token; map: MapRow }>> => {
       const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, gridType: true, width: true, height: true } });
-      const tokens = readTokens(fresh.tokens);
-      const index = tokens.findIndex((t) => t.id === tokenId);
-      if (index === -1) return { status: 404, error: 'Not Found', message: 'Token not found on this map' };
-      const current = tokens[index];
+      const current = readTokens(fresh.tokens).find((t) => t.id === tokenId);
+      if (!current) return { status: 404, error: 'Not Found', message: 'Token not found on this map' };
       // What a stat block it carries would lose, of the token's as it is now that nothing can change it but this save.
       if (updates.statBlock !== undefined) refuseLosing(hold, sentBlock, sent.drawn, current.statBlock);
 
@@ -1983,8 +1986,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       }
 
       const token: Token = { ...current, ...changes, ...(position && { position }), ...(metadata && { metadata }) };
-      tokens[index] = token;
-      const map = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
+      const map = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } });
       return { done: { token, map } };
     }, updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS));
     if (!('done' in written)) return sendRefusal(res, written);
@@ -2066,13 +2068,14 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         return { refused: `Token not found on this map: ${missing.join(', ')}` };
       }
       const moved = sourceTokens.filter((t) => wanted.has(t.id)).map((t) => tokenOnMap(t, target));
-      const targetTokens = [...readTokens(target.tokens).filter((t) => !wanted.has(t.id)), ...moved];
-      if (targetTokens.length > MAP_LIMITS.maxTokens) {
-        return { full: targetTokens.length };
+      const targetTokens = [...withoutTokens(target.tokens, wanted), ...moved];
+      const standing = readTokens(targetTokens).length;
+      if (standing > MAP_LIMITS.maxTokens) {
+        return { full: standing };
       }
       const updatedSource = await tx.map.update({
         where: { id: sourceId },
-        data: { tokens: toJson(sourceTokens.filter((t) => !wanted.has(t.id))) },
+        data: { tokens: toJson(withoutTokens(source.tokens, wanted)) },
       });
       const updatedTarget = await tx.map.update({
         where: { id: targetMapId },
@@ -2153,7 +2156,7 @@ router.delete('/:id/tokens/:tokenId', campaignGM, async (req: AuthenticatedReque
     }
 
     // Get existing tokens array
-    const tokensArray = (Array.isArray(map.tokens) ? map.tokens : []) as unknown as Token[];
+    const tokensArray = readTokens(map.tokens);
 
     // Find the token
     const tokenIndex = tokensArray.findIndex((t) => t.id === tokenId);
@@ -2169,7 +2172,7 @@ router.delete('/:id/tokens/:tokenId', campaignGM, async (req: AuthenticatedReque
     // at once used to leave only whichever wrote last.
     await withMapsLocked([mapId], async (tx) => {
       const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
-      return tx.map.update({ where: { id: mapId }, data: { tokens: toJson(readTokens(fresh.tokens).filter((t) => t.id !== tokenId)) } });
+      return tx.map.update({ where: { id: mapId }, data: { tokens: toJson(withoutTokens(fresh.tokens, new Set([tokenId]))) } });
     });
     resendSoonIfCurrent(campaignId, mapId);
 

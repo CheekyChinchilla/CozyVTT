@@ -16884,7 +16884,10 @@ components:
             (`visible: false`) one, and on a map with lighting on only the tokens
             in their sight plus their own; a player with no token on a lit map,
             and any spectator there, gets none. Each token's fields are cut down
-            for them as the Token schema describes.
+            for them as the Token schema describes. A stored entry that is no
+            token (null, text, a number, a list, or an object with no `id` or
+            no `position`) is sent to nobody, the GM included, and stays
+            stored as it is.
         annotations:
           type: array
           items:

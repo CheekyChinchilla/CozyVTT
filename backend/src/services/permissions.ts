@@ -699,7 +699,7 @@ async function assetUsedInUserCampaign(
     WHERE ("campaignId" = ANY(${gmCampaignIds}::text[]) OR id = ANY(${currentMapIds}::text[]))
       AND tokens::text LIKE ${`%${escapeLikePattern(assetId)}%`}`;
   return mentioning.some((map) =>
-    readTokens(map.tokens as Prisma.JsonValue).some((token) => names(token?.imageUrl))
+    readTokens(map.tokens).some((token) => names(token.imageUrl))
   );
 }
 

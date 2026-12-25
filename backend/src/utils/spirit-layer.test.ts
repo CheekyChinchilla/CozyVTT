@@ -437,7 +437,14 @@ describe('filterTokensByRole', () => {
   });
 
   it('gives the GM the tokens exactly as stored', () => {
-    expect(filterTokensByRole(tokens, 'GM', false, 'dm')).toBe(tokens);
+    const sent = filterTokensByRole(tokens, 'GM', false, 'dm');
+    expect(sent).toHaveLength(tokens.length);
+    sent.forEach((token, i) => expect(token).toBe(tokens[i]));
+  });
+
+  it.each(['GM', 'PLAYER'])('passes over an entry that is no token for a %s', (role) => {
+    const [first, ...rest] = filterTokensByRole(tokens, role, false, 'user1');
+    expect(filterTokensByRole([null, first, 'text', 7, [], {}, { id: 'x' }, ...rest], role, false, 'user1')).toEqual([first, ...rest]);
   });
 
   describe('an obscured token', () => {

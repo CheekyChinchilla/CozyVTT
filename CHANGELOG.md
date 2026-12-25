@@ -55,6 +55,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token put down stays where it was put on everyone's screen.** After a quick move, other people at the table could go on seeing it where it had been carried, until it next moved.
 
+- **A map with a damaged entry among its tokens opens, and its tokens can be used.** Players could not open such a map, and nobody could add, move or delete a token on it. CozyVTT passes over the entry and leaves it stored.
+
 ### Security
 
 - **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.

@@ -16,7 +16,7 @@
 import 'dotenv/config';
 import { createPrismaClient } from '../config/prismaClient';
 import { normalizeAssetUrl } from '../utils/asset-urls';
-import { readTokens, toJson } from '../utils/prisma-json';
+import { changeTokens, toJson } from '../utils/prisma-json';
 
 const prisma = createPrismaClient();
 
@@ -74,17 +74,16 @@ async function migrateAssetUrls() {
 
     let tokensUpdated = 0;
     for (const map of mapsWithTokens) {
-      const tokens = readTokens(map.tokens);
       let mapHasUpdates = false;
 
-      const updatedTokens = tokens.map((token) => {
+      const updatedTokens = changeTokens(map.tokens, (token) => {
         if (token.imageUrl && !token.imageUrl.startsWith('/api/')) {
           const normalizedUrl = normalizeAssetUrl(token.imageUrl, 'tokens');
           console.log(`  ✅ Updated token "${token.name}" on map "${map.name}"`);
           console.log(`     imageUrl: ${token.imageUrl} → ${normalizedUrl}`);
           tokensUpdated++;
           mapHasUpdates = true;
-          return { ...token, imageUrl: normalizedUrl };
+          return { ...token, imageUrl: normalizedUrl ?? token.imageUrl };
         }
         return token;
       });

@@ -7,6 +7,7 @@ import { isSeen, type Viewer, type Lit, type InsideFn } from './visibilityRule';
 import { tokenCentre } from './tokenCentre';
 import type { WallSegment, LightSource } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
+import { readTokens } from './prisma-json';
 import logger from './logger';
 import type { Token } from '../websocket/shared';
 
@@ -24,7 +25,7 @@ import type { Token } from '../websocket/shared';
 
 /** The tokens on a map's spirit plane that are shown, out of its stored tokens JSON. */
 function shownSpiritTokens(tokens: unknown): Token[] {
-  return ((Array.isArray(tokens) ? tokens : []) as Token[]).filter((t) => t.layer === 'spirit' && t.visible);
+  return readTokens(tokens).filter((t) => t.layer === 'spirit' && t.visible);
 }
 
 /**
@@ -281,7 +282,7 @@ export function filterTokensByRole(
   spiritVisible: boolean,
   userId?: string
 ): Token[] {
-  const tokensArray = (Array.isArray(tokens) ? tokens : []) as Token[];
+  const tokensArray = readTokens(tokens);
 
   // GM sees everything (including notes)
   if (userRole === 'GM') {
@@ -770,7 +771,8 @@ export const MAP_FIELDS_DECIDED_PER_RECIPIENT = [
 /**
  * Never sent to a member. This describes the map members are sent
  * (filterMapData, and the selects built from the first list). Four replies to
- * the GM alone return the stored row whole:
+ * the GM alone return the stored row whole, the last two with the tokens its
+ * list holds (readTokens):
  * `POST /maps`, `POST /maps/import-uvtt`, `PUT /maps/:id` and
  * `POST /maps/:id/tokens`.
  */

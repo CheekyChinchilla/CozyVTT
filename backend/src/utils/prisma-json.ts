@@ -20,7 +20,8 @@
  * the element type, because that is what the previous code did. Validating here
  * would reject rows written by earlier versions of the app and turn a typing
  * change into a data migration — a self-hosted instance upgrading with years of
- * maps must keep loading them.
+ * maps must keep loading them. Tokens are the one exception, and only so far as
+ * every reader needs: an entry that is no token at all is passed over (isToken).
  *
  * What they buy is a single named place per shape. When a blob's structure is
  * eventually worth validating, there is one function to add it to rather than
@@ -69,30 +70,63 @@ export function isJsonValue(value: unknown): value is Prisma.JsonValue {
 type JsonColumn = Prisma.JsonValue | null | undefined;
 
 /**
- * Read a JSON array column, falling back to empty.
- *
- * Anything that is not an array becomes `[]` — including `null`, which is what
- * a column holds before it is first written.
- *
- * The stored array is returned as-is rather than copied: several call sites
- * mutate it in place and write it back, which only works without a clone.
+ * Whether an entry of a map's stored token list is a token: an object with an
+ * id and a position, which is what every reader takes it by. Its other fields
+ * are asserted, as everywhere here.
  */
-function readArray<T>(value: JsonColumn): T[] {
-  return Array.isArray(value) ? (value as T[]) : [];
+export function isToken(entry: unknown): entry is Token {
+  return typeof entry === 'object' && entry !== null
+    && 'id' in entry && typeof entry.id === 'string'
+    && 'position' in entry && typeof entry.position === 'object' && entry.position !== null;
 }
 
-/** Tokens on a map. */
-export function readTokens(value: JsonColumn): Token[] {
-  return readArray<Token>(value);
+/**
+ * The tokens on a map, in the order stored. Every reader of a map's list goes
+ * through here, so an entry that is no token (a null, text) can neither stop
+ * one nor reach a page.
+ *
+ * Never what is written back: that would drop those entries for good. A write
+ * starts from the stored list, with `changeTokens`, `replaceToken` or
+ * `withoutTokens`, below.
+ */
+export function readTokens(value: unknown): Token[] {
+  return readJsonArray(value).filter(isToken);
+}
+
+/**
+ * A map's stored token list, to be written back, with each token as `change`
+ * leaves it. An entry that is no token (isToken) stays as it is stored and in
+ * its place, as it does in every write below: no write of a token is a reason
+ * to lose what else the list holds.
+ */
+export function changeTokens(stored: unknown, change: (token: Token) => Token): unknown[] {
+  return readJsonArray(stored).map((entry) => (isToken(entry) ? change(entry) : entry));
+}
+
+/** The stored list with `token` in the place of the one it holds under that id. */
+export function replaceToken(stored: unknown, token: Token): unknown[] {
+  let placed = false;
+  return changeTokens(stored, (held) => {
+    if (placed || held.id !== token.id) return held;
+    placed = true;
+    return token;
+  });
+}
+
+/** The stored list without the tokens `gone` names. */
+export function withoutTokens(stored: unknown, gone: ReadonlySet<string>): unknown[] {
+  return readJsonArray(stored).filter((entry) => !isToken(entry) || !gone.has(entry.id));
 }
 
 /**
  * A JSON array column whose elements have no declared shape — map annotations,
  * for instance. Elements come back as `unknown`, so a reader has to check what
- * it found.
+ * it found. Anything that is not an array becomes `[]`, `null` included, which
+ * is what a column holds before it is first written. The stored array itself
+ * is returned, not a copy.
  */
-export function readJsonArray(value: JsonColumn): unknown[] {
-  return readArray<unknown>(value);
+export function readJsonArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
 }
 
 /**

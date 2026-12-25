@@ -15,7 +15,7 @@ import type { Map as MapRow } from '@prisma/client';
 import type { WallSegment } from '../../types/walls';
 import logger from '../../utils/logger';
 import { Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
-import { readTokens, toJson } from '../../utils/prisma-json';
+import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked, positionOnMap } from '../../utils/mapTokens';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { bestEffort, campaignSockets, stillInCampaign } from '../utils';
@@ -125,7 +125,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     // was in then; one that waited while the socket joined another is sent
     // to nobody there.
     if (!map || map.campaignId !== campaignId) return audience;
-    const tokens = (Array.isArray(map.tokens) ? map.tokens : []) as unknown as Token[];
+    const tokens = readTokens(map.tokens);
     const token = tokens.find((t) => t.id === tokenId);
     if (!token) return audience;
     const members = await campaignSockets(io, campaignId);
@@ -399,7 +399,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       }
 
       // Get tokens array
-      const tokensArray = (Array.isArray(map.tokens) ? map.tokens : []) as unknown as Token[];
+      const tokensArray = readTokens(map.tokens);
       const token = tokensArray.find((t) => t.id === tokenId);
 
       if (!token) {
@@ -682,7 +682,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           };
         }
         tokens[index] = { ...tokens[index], position };
-        await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
+        await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, tokens[index])) } });
         return { written: tokens[index], stored: { ...fresh, tokens } };
       });
       if ('refused' in dropped) {
