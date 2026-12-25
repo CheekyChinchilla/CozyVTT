@@ -430,6 +430,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 <button
                   key={color.name}
                   onClick={() => handlePresetColorSelect(color)}
+                  aria-pressed={!isCustomColor && themeColor.name === color.name}
                   className={`px-2 py-2 rounded-lg text-sm font-medium transition-all ${
                     !isCustomColor && themeColor.name === color.name
                       ? 'ring-2 ring-brand bg-ink/10'

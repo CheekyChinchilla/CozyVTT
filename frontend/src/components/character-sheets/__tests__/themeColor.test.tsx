@@ -161,3 +161,16 @@ describe.each(EDITORS)('$system theme colour button', ({ Editor, character }) =>
     await expectFolds(() => screen.getByTitle('Change theme color'), hexBox, false);
   });
 });
+
+describe.each(EDITORS)('$system theme colour presets', (entry) => {
+  it('say which colour is picked, and none once a colour is typed', () => {
+    const [first, second] = PRESETS[entry.system];
+    open(entry, { themeColor: second.name });
+    const preset = (name: string) => screen.getByRole('button', { name });
+    expect(preset(second.name)).toHaveAttribute('aria-pressed', 'true');
+    expect(preset(first.name)).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.change(hexBox(), { target: { value: '#336699' } });
+    expect(preset(second.name)).toHaveAttribute('aria-pressed', 'false');
+  });
+});
