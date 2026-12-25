@@ -101,12 +101,14 @@ it('names the lists that filter the creatures', async () => {
 });
 
 // A fixed 80 pixels, less its padding and arrow, read "All C". A select whose
-// width is its own is as wide as its longest option; Source gives way to it.
-it('makes the CR filter as wide as its longest rating', async () => {
+// width is its own is as wide as its longest option. Neither gives way, so on
+// a phone too narrow for both the second goes under the first.
+it('makes the source and CR filters as wide as their longest options, on two rows where they do not fit one', async () => {
   render(<CreatureLibrary isOpen onClose={() => {}} />);
   await userEvent.click(await screen.findByRole('button', { name: 'Filters' }));
   const classes = (name: string) => screen.getByRole('combobox', { name }).className.split(' ');
   expect(classes('CR filter')).toEqual(expect.arrayContaining(['w-auto', 'shrink-0']));
   expect(classes('CR filter').filter((c) => /^(max-)?w-\d/.test(c))).toEqual([]);
-  expect(classes('Source filter')).toEqual(expect.arrayContaining(['flex-1', 'min-w-0']));
+  expect(classes('Source filter')).toEqual(expect.arrayContaining(['w-auto', 'shrink-0', 'grow']));
+  expect(screen.getByRole('combobox', { name: 'CR filter' }).parentElement!.className.split(' ')).toContain('flex-wrap');
 });

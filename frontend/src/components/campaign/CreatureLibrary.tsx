@@ -566,12 +566,13 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         {/* Filter controls */}
         {showFilters && (
           <div id={filtersId} className="space-y-2">
-            <div className="flex gap-2">
+            {/* Each as wide as its longest choice, on two rows where a phone has no room for one. */}
+            <div className="flex flex-wrap gap-2">
               <select
                 aria-label="Source filter"
                 value={sourceFilter}
                 onChange={(e) => setSourceFilter(e.target.value)}
-                className="input-cozy text-xs flex-1 min-w-0"
+                className="input-cozy text-xs w-auto shrink-0 grow"
               >
                 {SOURCE_FILTERS.map((f) => (
                   <option key={f.value} value={f.value}>{f.label}</option>
