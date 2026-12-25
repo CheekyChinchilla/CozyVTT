@@ -133,14 +133,10 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson([...readJsonArray(map.wallSegments), added]) } });
         return { list: map.wallSegments };
       }, {
-        telling: (edit) => {
-          if ('refused' in edit) return null;
-          // Stored: answered now, so a failure to tell the table takes nothing back.
-          ack?.({ ok: true });
-          return tellingChange(io, campaignId, mapId, 'wall:added', (role) => ({
-            event: 'wall:added', data: { mapId, segment: wallSentTo(role, added), ...echoedOpId(data) },
-          }), { walls: { before: edit.list } });
-        },
+        saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
+        telling: (edit) => ('refused' in edit ? null : tellingChange(io, campaignId, mapId, 'wall:added', (role) => ({
+          event: 'wall:added', data: { mapId, segment: wallSentTo(role, added), ...echoedOpId(data) },
+        }), { walls: { before: edit.list } })),
       })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         refuse(outcome.refused);
@@ -349,12 +345,9 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       }, {
         // A player whose walls are as they were, closed doors locked or
         // unlocked, is told nothing, and is not sent the map again.
-        telling: (edit) => {
-          if ('refused' in edit) return null;
-          ack?.({ ok: true });
-          return tellingChange(io, campaignId, mapId, 'walls:replaced', (role) =>
-            wallsReplacedSentTo(role, mapId, edit.list, next, echoedOpId(data)), { walls: { before: edit.list } });
-        },
+        saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
+        telling: (edit) => ('refused' in edit ? null : tellingChange(io, campaignId, mapId, 'walls:replaced', (role) =>
+          wallsReplacedSentTo(role, mapId, edit.list, next, echoedOpId(data)), { walls: { before: edit.list } })),
       })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         refuse(outcome.refused);

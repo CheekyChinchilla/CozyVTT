@@ -79,13 +79,10 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       }, {
         // A light that is off goes to the GM alone, and players are not sent
         // the map again for it.
-        telling: (edit) => {
-          if ('refused' in edit) return null;
-          ack?.({ ok: true });
-          return tellingChange(io, campaignId, mapId, 'light:added', (role) => (
-            role === 'GM' || lightReachesPlayers(added) ? { event: 'light:added', data: { mapId, light: added, ...echoedOpId(data) } } : null
-          ), { lights: { before: edit.list } });
-        },
+        saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
+        telling: (edit) => ('refused' in edit ? null : tellingChange(io, campaignId, mapId, 'light:added', (role) => (
+          role === 'GM' || lightReachesPlayers(added) ? { event: 'light:added', data: { mapId, light: added, ...echoedOpId(data) } } : null
+        ), { lights: { before: edit.list } })),
       })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         refuse(outcome.refused);
