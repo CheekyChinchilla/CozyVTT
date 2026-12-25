@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import CharacterRollPicker from '../CharacterRollPicker';
+import { expectFolds } from '@/test/foldingHeading';
 import { MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { anyMenuShown, menuOpened, whenMenuOpens } from '@/components/ui/openMenus';
 import { clearInstalledSystems, holdDefinition, holdListedSystems } from '@/game-systems/installedSystems';
@@ -512,4 +513,12 @@ describe('the heading over a character\'s first group of rolls', () => {
     expect(screen.getByText('Abilities')).toBeInTheDocument();
     expect(screen.queryByText('Characteristics')).toBeNull();
   });
+});
+
+it('tells a screen reader that Roll mode opens a menu, and whether it is open', async () => {
+  render(<CharacterRollPicker character={maren} onRoll={vi.fn()} onClose={vi.fn()} anchorX={0} anchorY={0} />);
+  // The menu holds a Normal of its own, after the button that opens it.
+  const control = () => screen.getAllByRole('button', { name: 'Normal' })[0];
+  expect(control()).toHaveAttribute('aria-haspopup', 'true');
+  await expectFolds(control, () => screen.getByRole('button', { name: 'Fortune' }), false);
 });

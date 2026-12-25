@@ -28,6 +28,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/services/api', () => ({ api, default: api }));
 
 import TokenTemplateLibrary from '../TokenTemplateLibrary';
+import { expectFolds } from '@/test/foldingHeading';
 
 const goblin: TokenTemplate = {
   id: 'template-1', name: 'Goblin', imageUrl: null, type: TokenType.NPC, disposition: TokenDisposition.HOSTILE,
@@ -91,4 +92,12 @@ it('sends one copy at a time', async () => {
 
   finish({ ...goblin, id: 'copy-1', campaignId: 'campaign-2' });
   await waitFor(() => expect(screen.getByText('Copied "Goblin" to Curse of the Crow.')).toBeInTheDocument());
+});
+
+it('tells a screen reader that Copy opens a menu, and whether it is open', async () => {
+  render(<TokenTemplateLibrary isOpen onClose={() => {}} />);
+  await userEvent.click(await screen.findByText('Goblin'));
+  await waitFor(() => expect(api.listCampaigns).toHaveBeenCalled());
+  expect(screen.getByRole('button', { name: 'Copy' })).toHaveAttribute('aria-haspopup', 'true');
+  await expectFolds('Copy', () => screen.getByRole('button', { name: 'Curse of the Crow' }), false);
 });

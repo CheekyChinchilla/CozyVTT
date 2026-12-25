@@ -256,6 +256,8 @@ export default function MFASection() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [activeForm, setActiveForm] = useState<'disable' | 'regenerate' | null>(null);
+  // Each of the two buttons names the form it opens by an id made from this.
+  const formId = useId();
 
   const isEnabled = user?.mfaEnabled ?? false;
   const isAdmin = user?.platformRole === 'ADMIN';
@@ -309,6 +311,8 @@ export default function MFASection() {
               <Button
                 onClick={() => setActiveForm(activeForm === 'regenerate' ? null : 'regenerate')}
                 variant="secondary" className="text-sm py-1.5 px-3 flex items-center gap-1.5"
+                aria-expanded={activeForm === 'regenerate'}
+                aria-controls={`${formId}-regenerate`}
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Backup Codes
@@ -317,6 +321,8 @@ export default function MFASection() {
               {!isAdmin && (
                 <button
                   onClick={() => setActiveForm(activeForm === 'disable' ? null : 'disable')}
+                  aria-expanded={activeForm === 'disable'}
+                  aria-controls={`${formId}-disable`}
                   className="text-sm py-1.5 px-3 rounded-lg border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors font-medium flex items-center gap-1.5"
                 >
                   <ShieldOff className="w-3.5 h-3.5" />
@@ -339,8 +345,8 @@ export default function MFASection() {
       )}
 
       {/* Expanded forms */}
-      {activeForm === 'disable' && <DisableForm onClose={closeForm} />}
-      {activeForm === 'regenerate' && <RegenerateForm onClose={closeForm} />}
+      {activeForm === 'disable' && <div id={`${formId}-disable`}><DisableForm onClose={closeForm} /></div>}
+      {activeForm === 'regenerate' && <div id={`${formId}-regenerate`}><RegenerateForm onClose={closeForm} /></div>}
     </div>
   );
 }

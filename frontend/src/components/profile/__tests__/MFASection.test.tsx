@@ -18,6 +18,7 @@ vi.mock('@/services/api', () => {
 });
 
 import MFASection from '../MFASection';
+import { expectFolds } from '@/test/foldingHeading';
 
 it('shows each regenerated code as the server sends it', async () => {
   render(<MemoryRouter><MFASection /></MemoryRouter>);
@@ -39,4 +40,9 @@ it('names the boxes of Disable and of Backup Codes by their labels', () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Backup Codes' }));
   expect(screen.getByLabelText('Current Password')).toHaveAttribute('type', 'password');
+});
+
+it.each(['Backup Codes', 'Disable'])('tells a screen reader whether %s is open', async (name) => {
+  render(<MemoryRouter><MFASection /></MemoryRouter>);
+  await expectFolds(name, () => screen.getByLabelText('Current Password'), false);
 });

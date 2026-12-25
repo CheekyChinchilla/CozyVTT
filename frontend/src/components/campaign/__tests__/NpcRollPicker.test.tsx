@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import NpcRollPicker from '../NpcRollPicker';
+import { expectFolds } from '@/test/foldingHeading';
 import { anyMenuShown, menuOpened, whenMenuOpens } from '@/components/ui/openMenus';
 import type { NpcStatBlock, Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
@@ -201,4 +202,12 @@ describe('the order of the list', () => {
     const rolls = screen.getAllByRole('button').filter((b) => /Attack|Save|Stealth|STR/.test(b.textContent ?? ''));
     expect(rolls[0].textContent).toMatch(/^Handaxe \(Attack/);
   });
+});
+
+it('tells a screen reader that Roll mode opens a menu, and whether it is open', async () => {
+  render(<NpcRollPicker token={token({})} gameSystem="FIFTH_EDITION" onRoll={vi.fn()} onClose={vi.fn()} anchorX={0} anchorY={0} />);
+  // The menu holds a Normal of its own, after the button that opens it.
+  const control = () => screen.getAllByRole('button', { name: 'Normal' })[0];
+  expect(control()).toHaveAttribute('aria-haspopup', 'true');
+  await expectFolds(control, () => screen.getByRole('button', { name: 'Advantage' }), false);
 });

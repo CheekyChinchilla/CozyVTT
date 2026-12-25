@@ -137,6 +137,7 @@ export default function NpcRollPicker({
 
   const [mode, setMode] = useState<RollMode>('normal');
   const [modeOpen, setModeOpen] = useState(false);
+  const modeMenuId = useId();
   // Drawn again when the page comes to hold an installed package's
   // definition, which its creature's rolls and roll modes wait for.
   const installed = useInstalledSystems();
@@ -234,6 +235,9 @@ export default function NpcRollPicker({
           <div className="relative">
             <button
               onClick={() => setModeOpen((o) => !o)}
+              aria-haspopup="true"
+              aria-expanded={modeOpen}
+              aria-controls={modeMenuId}
               className={`w-full flex items-center justify-between px-2 py-1.5 rounded-sm border border-moss-green/30 bg-paper/60 text-sm text-ink-secondary hover:bg-paper/80 transition-colors${compact ? ' min-h-11' : ''}`}
             >
               <span className={mode !== 'normal' ? 'text-warning-ink font-medium' : ''}>
@@ -242,7 +246,7 @@ export default function NpcRollPicker({
               <ChevronDown className="w-3.5 h-3.5 text-warm-gray" />
             </button>
             {modeOpen && (
-              <div className="absolute left-0 right-0 mt-1 bg-paper border border-ink-muted/20 rounded-lg shadow-lg z-10">
+              <div id={modeMenuId} className="absolute left-0 right-0 mt-1 bg-paper border border-ink-muted/20 rounded-lg shadow-lg z-10">
                 {ROLL_MODES.map((m) => (
                   <button
                     key={m}
