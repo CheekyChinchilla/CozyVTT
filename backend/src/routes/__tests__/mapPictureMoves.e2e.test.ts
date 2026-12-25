@@ -333,13 +333,35 @@ describe('an edit that changes the picture itself', () => {
     expect(await standing(mapId)).toEqual({ ...tracedAt([2000, 2000], [0, 0]), tokens: { ash: [10, 7] } });
   });
 
-  // The size is read before the lock is taken, of the picture the map has
-  // then; the one that counts is the map's under the lock.
+  // 1400 by 700 at 70 is the shape the map is stretched to, so nothing moves
+  // where the size counted is the new picture's.
   it('is seen by an edit that waited behind it', async () => {
-    const mapId = await newMap({ width: 20, height: 10, gridSize: 70 }, { tokens: [] });
+    const mapId = await newMap({ width: 20, height: 10, gridSize: 70 });
     const answers = await queued(mapId, [{ imageUrl: small }, { imageCellSize: 70 }]);
     expect(answers.map((res) => res.status)).toEqual([200, 200]);
-    // 1400 by 700 at 70 is the shape it was stretched to, so nothing moves.
+    expect(await standing(mapId)).toMatchObject(tracedAt([1000, 1000], [0, 0]));
+  });
+
+  // The file is read with the lock given back, so another save can come
+  // between: the edit then measures again.
+  it('is seen by an edit that had already read the size of the old one', async () => {
+    const mapId = await newMap({ width: 20, height: 10, gridSize: 70 });
+    let answer: Promise<request.Response> | undefined;
+    let replaced: Promise<unknown> | undefined;
+    await withMapsLocked([mapId], async () => {
+      answer = edit(mapId, { imageCellSize: 70 }).then((res) => res);
+      while (writersWaitingFor(mapId) < 1) await pause(10);
+      // Next in line behind the edit, which on its own turn only learns which picture to read.
+      replaced = withMapsLocked([mapId], async (tx) => {
+        // Back in line, the edit has read the size of the picture as it was.
+        while (writersWaitingFor(mapId) < 1) await pause(10);
+        expect((await tx.map.findUniqueOrThrow({ where: { id: mapId } })).imageCellSize).toBeNull();
+        await tx.map.update({ where: { id: mapId }, data: { imageUrl: small, baseLayerUrl: small } });
+      });
+    });
+    await replaced;
+    expect((await answer)?.status).toBe(200);
+    expect(await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).toMatchObject({ imageUrl: small, imageCellSize: 70 });
     expect(await standing(mapId)).toMatchObject(tracedAt([1000, 1000], [0, 0]));
   });
 });
