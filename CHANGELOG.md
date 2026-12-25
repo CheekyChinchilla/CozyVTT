@@ -79,6 +79,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The Map Library's Close button is on the screen on a phone.** It was past the right edge, and part of **Create Map** too on the narrowest phones. **Import UVTT** and **Create Map** now have a row of their own under the title.
 
+- **The Creature Library's results can be reached whatever is above them.** **Favorites** and the SRD credit could fill a phone's screen, or a long **Favorites** list a computer's, and leave the results no room. Favorites and results now scroll together, on a phone with the search too.
+
 - **The Spirit Layer panel follows a spirit token that moves.** It went on naming the square the token stood on before.
 
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).

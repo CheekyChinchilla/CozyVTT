@@ -95,6 +95,31 @@ describe('the SRD credit in the Creature Library', () => {
     expect(screen.getByText(CREDIT).textContent).toBe(SRD_ATTRIBUTION);
   });
 
+  // At 320 by 568 the search, the favourites and the credit took the whole
+  // height between them, and the creatures found were in a list 0 px tall.
+  it('stays in view while the favourites and the creatures scroll together, with the search on a phone', async () => {
+    api.listCreatures.mockResolvedValue({ creatures: [creature({ id: 'srd2', name: 'Goblin', source: 'srd' })], total: 1 });
+    api.listCreatureFavorites.mockResolvedValue({
+      favoriteIds: ['srd1'], creatures: [creature({ id: 'srd1', name: 'Aboleth', source: 'srd' })],
+    });
+    api.getSeedStatus.mockResolvedValue({ srdCount: 320, customCount: 0, seedInProgress: false, canSeed: false });
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    const found = await screen.findByText('Goblin');
+    const favourite = await screen.findByText('Aboleth');
+
+    const list = found.closest('.sm\\:overflow-y-auto');
+    expect(list).toHaveClass('sm:flex-1', 'short:flex-none', 'short:overflow-visible');
+    expect(list).toContainElement(favourite);
+    const search = screen.getByRole('textbox', { name: 'Search creatures' });
+    expect(list).not.toContainElement(search);
+
+    const onAPhone = found.closest('.max-sm\\:overflow-y-auto');
+    expect(onAPhone).toHaveClass('flex-1', 'min-h-0', 'short:overflow-y-auto');
+    expect(onAPhone).toContainElement(search);
+    expect(onAPhone).toContainElement(favourite);
+    expect(onAPhone).not.toContainElement(screen.getByText(CREDIT));
+  });
+
   // The SRD asks that a work say when it changed the material.
   it('says CozyVTT reformatted and reworded the material, at a size and colour that can be read', async () => {
     api.listCreatures.mockResolvedValue({ creatures: [creature({ id: 'srd1', name: 'Goblin', source: 'srd' })], total: 1 });

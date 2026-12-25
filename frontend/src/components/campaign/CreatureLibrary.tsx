@@ -500,6 +500,11 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           which needs no help from the base styles' [hidden] rule against
           `contents`, and by the attribute, for assistive technology ── */}
       <div hidden={formAsStep} className={formAsStep ? 'hidden' : 'contents'}>
+      {/* ── Everything between the header and the credit. The favorites and
+          the creatures scroll as one, so neither can take the other's room;
+          on a phone, upright or on its side, the search scrolls with them,
+          and the credit under it all stays in view ── */}
+      <div className="flex flex-1 min-h-0 flex-col max-sm:overflow-y-auto short:overflow-y-auto">
       {/* ── Search & Filters ── */}
       <div className="px-4 py-3 border-b border-moss-green/10 space-y-2">
         {/* Search bar */}
@@ -616,6 +621,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         </div>
       )}
 
+      <div className="sm:flex-1 sm:overflow-y-auto short:flex-none short:overflow-visible">
       {/* ── Favorites Section ── */}
       {favoriteCreatures.length > 0 && (
         <div className="border-b border-moss-green/20">
@@ -670,7 +676,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       )}
 
       {/* ── Creature List ── */}
-      <div className="flex-1 overflow-y-auto">
+      <div>
         {isLoading && creatures.length === 0 ? (
           <div className="flex items-center justify-center py-12 text-stone-gray">
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
@@ -769,6 +775,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             )}
           </div>
         )}
+      </div>
+      </div>
       </div>
       {mayListSrdCreature && (
         <SrdCredit className="px-4 py-2 border-t border-moss-green/10" />
