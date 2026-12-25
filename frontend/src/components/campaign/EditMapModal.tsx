@@ -215,9 +215,14 @@ export default function EditMapModal({
         explorationEnabled,
       };
       const data: UpdateMapRequest = changedFields(opened.current, current);
-      // The scale goes with a changed unit even where its number is the same,
-      // so a map is never left in one unit at a scale chosen in another.
-      if ('distanceUnit' in data) data.distancePerCell = scale.perCell;
+      // The unit and the scale go together when either is changed. One alone
+      // would be stored beside the other as the server has it, which another
+      // tab may have saved since this form was opened: 10 ft picked here on a
+      // map now in metres would be 10 m.
+      if ('distanceUnit' in data || 'distancePerCell' in data) {
+        data.distanceUnit = scale.unit;
+        data.distancePerCell = scale.perCell;
+      }
       if (spiritTouched.current) data.spiritLayerUrl = spiritAssetId ?? null;
       const updatedMap = await mapService.updateMap(campaignId, map.id, data);
       onUpdated(updatedMap);

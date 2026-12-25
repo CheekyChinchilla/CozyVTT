@@ -7,7 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Asset, CampaignMap } from '@/types';
-import type { DistanceUnit } from '@/utils/rules/mapGrid';
+import { feetBesideDistance, type DistanceUnit } from '@/utils/rules/mapGrid';
 
 const h = vi.hoisted(() => ({ createMap: vi.fn(), updateMap: vi.fn() }));
 
@@ -161,11 +161,36 @@ describe('Edit Map', () => {
     expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-1', { distanceUnit: 'mi', distancePerCell: 1 });
   });
 
-  it('sends the scale alone when only it is changed, and neither when neither is', async () => {
+  it('sends the unit with the scale when only the scale is changed', async () => {
     openEdit({ distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 });
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     type(customBox('metres'), '2.5');
     await press('Save Changes');
-    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-1', { distancePerCell: 2.5 });
+    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-1', { distanceUnit: 'm', distancePerCell: 2.5 });
+  });
+
+  it('sends neither when neither is changed', async () => {
+    openEdit({ distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 });
+    fireEvent.change(screen.getByRole('textbox', { name: /^Map Name/ }), { target: { value: 'The Bay' } });
+    await press('Save Changes');
+    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-1', { name: 'The Bay' });
+  });
+
+  // The form holds the map as it was when it was opened. Another tab may have
+  // saved it in another unit since, and the scale picked here is not in that.
+  it.each<[string, () => void, Partial<CampaignMap>]>([
+    ['a scale picked', () => fireEvent.click(screen.getByRole('button', { name: '10 ft' })), { distanceUnit: 'ft', distancePerCell: 10, feetPerSquare: 10 }],
+    ['a unit picked', () => choose('km'), { distanceUnit: 'km', distancePerCell: 1, feetPerSquare: 1 }],
+  ])('leaves the map as the form shows it after another tab has saved it as 1.5 m: %s', async (_which, pick, after) => {
+    let stored = saved();
+    h.updateMap.mockImplementation((_campaign: string, _map: string, sent: Partial<CampaignMap>) => {
+      stored = { ...stored, ...sent, feetPerSquare: feetBesideDistance(sent.distancePerCell ?? 5) };
+      return Promise.resolve(stored);
+    });
+    openEdit();
+    stored = saved({ distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 });
+    pick();
+    await press('Save Changes');
+    expect(stored).toMatchObject(after);
   });
 });
