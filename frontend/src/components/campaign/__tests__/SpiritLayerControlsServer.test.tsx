@@ -151,3 +151,14 @@ it('follows a spirit token that moves while the panel is open', () => {
   act(() => { useGameStore.getState().patchToken('shade', { position: { x: 7, y: 2 } }); });
   expect(screen.getByText('(7, 2)')).toBeInTheDocument();
 });
+
+// The sentence beside each switch filled its row up to the button, and the two
+// touched. jsdom lays nothing out, so the classes are what is checked.
+it('keeps a space between each switch and the words beside it', () => {
+  render(<SpiritLayerControls isOpen onClose={() => {}} />);
+  for (const title of ['Open the veil', 'Switch to single-plane view']) {
+    const button = screen.getByTitle(title);
+    expect(button.className.split(/\s+/)).toContain('shrink-0');
+    expect(button.parentElement?.className.split(/\s+/)).toContain('gap-4');
+  }
+});

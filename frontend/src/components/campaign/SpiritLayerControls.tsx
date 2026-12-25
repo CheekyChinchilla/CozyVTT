@@ -277,7 +277,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
           <h3 className="text-sm font-semibold text-stone-gray uppercase tracking-wide mb-3">
             Spirit Realm Access
           </h3>
-          <div className="glass-panel p-4 flex items-center justify-between">
+          <div className="glass-panel p-4 flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-medium text-charcoal">
                 {enabled
@@ -292,7 +292,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
             <button
               onClick={handleToggleLayer}
               disabled={isTogglingLayer}
-              className={`relative flex items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
+              className={`relative flex shrink-0 items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
                 enabled
                   ? 'bg-spirit/15 border border-spirit/40 text-spirit-ink hover:bg-spirit/25'
                   : 'bg-transparent border border-brand text-brand-ink hover:bg-brand hover:text-brand-text focus:outline-hidden focus:ring-2 focus:ring-brand focus:ring-offset-2'
@@ -311,7 +311,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
           </div>
 
           {/* GM View Mode toggle */}
-          <div className="glass-panel p-4 flex items-center justify-between mt-3">
+          <div className="glass-panel p-4 flex items-center justify-between gap-4 mt-3">
             <div>
               <p className="text-sm font-medium text-charcoal">GM View Mode</p>
               <p className="text-xs text-stone-gray mt-0.5">
@@ -322,7 +322,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
             </div>
             <button
               onClick={() => setGmViewBothPlanes(!gmViewBothPlanes)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
+              className={`flex shrink-0 items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
                 gmViewBothPlanes
                   ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/30'
                   : 'bg-transparent border border-brand text-brand-ink hover:bg-brand hover:text-brand-text focus:outline-hidden focus:ring-2 focus:ring-brand focus:ring-offset-2'
