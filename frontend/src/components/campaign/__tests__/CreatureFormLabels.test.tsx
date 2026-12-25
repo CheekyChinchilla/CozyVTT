@@ -30,6 +30,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/services/api', () => ({ api, default: api }));
 
 import CreatureLibrary from '../CreatureLibrary';
+import { labelsWithNoBox } from '@/test/labels';
 
 beforeEach(() => {
   campaign.gameSystem = 'FIFTH_EDITION';
@@ -75,6 +76,21 @@ it("names each of a Fantasy d20 creature's modifiers", async () => {
   for (const name of ['Str', 'Dex', 'Con', 'Int', 'Wis', 'Cha']) {
     expect(modifiers.getByRole('spinbutton', { name })).toBeInTheDocument();
   }
+});
+
+it.each([
+  ['FIFTH_EDITION', 'STR', 'CHA'],
+  ['HORROR_D100', 'STR', 'CHA'],
+  ['FANTASY_D20', 'Str', 'Cha'],
+])('goes to the box of a label that is clicked in %s', async (gameSystem, first, last) => {
+  campaign.gameSystem = gameSystem;
+  await openForm();
+  for (const name of [first, last]) {
+    await userEvent.click(screen.getByText(name));
+    expect(screen.getByRole('spinbutton', { name })).toHaveFocus();
+  }
+  await userEvent.click(screen.getByRole('button', { name: 'Advanced Stats' }));
+  expect(labelsWithNoBox()).toEqual([]);
 });
 
 it('names the lists that filter the creatures', async () => {

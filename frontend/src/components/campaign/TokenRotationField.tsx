@@ -5,7 +5,7 @@
  * exact value. It saves on blur or Enter, so typing "135" is one save.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { facing } from '@/utils/tokenRotation';
 
 interface TokenRotationFieldProps {
@@ -17,6 +17,7 @@ interface TokenRotationFieldProps {
 
 export default function TokenRotationField({ value, onCommit }: TokenRotationFieldProps) {
   const shown = facing(value);
+  const boxId = useId();
   const [draft, setDraft] = useState(String(shown));
   useEffect(() => { setDraft(String(shown)); }, [shown]);
 
@@ -30,10 +31,11 @@ export default function TokenRotationField({ value, onCommit }: TokenRotationFie
 
   return (
     <div>
-      <label className="text-xs text-stone-gray font-medium block mb-1">
+      <label htmlFor={boxId} className="text-xs text-stone-gray font-medium block mb-1">
         Facing <span className="font-normal opacity-60">(degrees)</span>
       </label>
       <input
+        id={boxId}
         type="number"
         step={15}
         value={draft}

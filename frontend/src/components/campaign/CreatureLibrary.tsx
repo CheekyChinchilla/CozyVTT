@@ -1498,9 +1498,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           <div role="group" aria-labelledby={`${fieldId}-scores`} className="grid grid-cols-6 gap-1.5">
             {ABILITY_KEYS.map((ability) => (
               <div key={ability} className="text-center">
-                <label className="text-[8px] font-bold text-brand-ink block">{scoreLabel(gameSystem, ability)}</label>
+                <label htmlFor={`${fieldId}-${ability}`} className="text-[8px] font-bold text-brand-ink block">{scoreLabel(gameSystem, ability)}</label>
                 <NumberField
-                  aria-label={scoreLabel(gameSystem, ability)}
+                  id={`${fieldId}-${ability}`}
                   min={minScore}
                   max={maxScore}
                   fallback={null}
