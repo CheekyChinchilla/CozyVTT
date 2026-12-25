@@ -37,7 +37,7 @@ Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in b
 
 To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring: 1.9.0 does not read the new fields, and going back changes nothing that is stored. To upgrade again later, run `git checkout main` before `git pull origin main`.
 
-**If you gave a map no grid, another unit or a decimal scale and then go back,** 1.9.0 shows it as a map of squares, in feet, with its scale as the nearest whole number from 1 to 100. A token standing between squares stays there until someone drags it, which puts it on a whole square; the arrow keys do not move it before that. Upgrading again brings back the map's grid, unit and scale.
+**If you gave a map no grid, another unit or a decimal scale and then go back,** 1.9.0 shows it as a map of squares, in feet, with its scale as the nearest whole number from 1 to 100. A token standing between squares stays there until someone drags it, which puts it on a whole square; the arrow keys may not move it before that. Upgrading again brings back the map's grid, unit and scale.
 
 ### Changed
 
@@ -57,7 +57,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token put down stays where it was put on everyone's screen.** After a quick move, other people at the table could go on seeing it where it had been carried, until it next moved.
 
-- **A map with a damaged entry among its tokens, walls or lights opens, and all three can be used.** Players could not open such a map, and nobody could add to, change or delete from the list the entry was in. CozyVTT passes over the entry and leaves it stored.
+- **A map with a damaged entry among its tokens, walls or lights opens, and all three can be used.** Players could not open such a map, and nobody could add to, change or delete from the list the entry was in. CozyVTT now passes over the entry, which stays stored until an edit replaces all the map's walls or lights at once.
 
 - **A token whose stored position is damaged no longer sees from the wrong spot.** On a lit map its player could be shown what can be seen from a corner. Until the GM puts it down on the map, only the GM is sent it.
 

@@ -443,7 +443,8 @@ about; the list is not exhaustive.
   - Dragged on the map, it lands on a whole square, which is stored.
   - Moved by an arrow key, it is sent whole steps from its fraction, which
     1.9.0 refuses (`Invalid token move data`), and it goes back to where it
-    stood. It has to be dragged once first.
+    stood. It has to be dragged once first, unless the step is cut short at
+    the map's edge, which is a whole number, and its other side is whole too.
   - Placing at the nearest free square does not count it, so a new token can
     be put over it.
   - Sent to another map, it keeps its fraction there, on a map of squares
