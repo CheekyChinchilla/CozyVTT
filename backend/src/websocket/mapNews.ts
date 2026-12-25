@@ -37,10 +37,15 @@ export const MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP = {
 
 /** The columns above, and the four flags, as a read of the map's row asks for them. */
 export const DRAWN_FROM_SELECT = Object.fromEntries(MAP_FIELDS_THAT_RESEND_THE_MAP.map((key) => [key, true])) as Record<(typeof MAP_FIELDS_THAT_RESEND_THE_MAP)[number], true>;
-export const FLAGS_SELECT = { lightingEnabled: true, fogEnabled: true, globalIllumination: true, explorationEnabled: true } as const satisfies Prisma.MapSelect;
+const FLAGS_SELECT = { lightingEnabled: true, fogEnabled: true, globalIllumination: true, explorationEnabled: true } as const satisfies Prisma.MapSelect;
 
-/** What `map:settings:updated` gives the GM of a map the table is not on: the columns it is drawn from, and the four flags. */
-const PREPARED_MAP_FIELDS = [...new Set([...MAP_FIELDS_THAT_RESEND_THE_MAP, ...(Object.keys(FLAGS_SELECT) as (keyof typeof FLAGS_SELECT)[])])];
+/**
+ * What `map:settings:updated` gives the GM of a map the table is not on: the
+ * columns it is drawn from, the four flags, and when it was last changed, by
+ * which a page tells an older answer to its own save (newerMap.ts).
+ */
+export const PREPARED_MAP_SELECT = { ...DRAWN_FROM_SELECT, ...FLAGS_SELECT, updatedAt: true } as const satisfies Prisma.MapSelect;
+const PREPARED_MAP_FIELDS = Object.keys(PREPARED_MAP_SELECT) as (keyof typeof PREPARED_MAP_SELECT)[];
 type PreparedMapRow = Pick<MapRow, (typeof PREPARED_MAP_FIELDS)[number]>;
 
 /** The data of that event, from the map's row or a read of those columns. */

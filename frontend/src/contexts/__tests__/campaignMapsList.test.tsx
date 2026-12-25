@@ -204,6 +204,17 @@ describe('campaign.maps follows the Map Library', () => {
       expect(listed(get)).toEqual([['m1', 'Village at night']]);
     });
 
+    // Two tabs save one map a moment apart, and the later save is heard of first.
+    it.each<[string, (get: () => ReturnType<typeof useCampaign>, theirs: string) => Promise<unknown>]>([
+      ["the table's map", async (get, updatedAt) => { act(() => { get().receiveTableMap({ ...mapMeta('m1', 'Theirs'), updatedAt }); }); }],
+      ['any other', (_get, updatedAt) => hear('map:settings:updated', { mapId: 'm1', name: 'Theirs', updatedAt, ...flags })],
+    ])("is not taken back by the older answer to this page's own save, of %s", async (_which, heardOf) => {
+      const get = await mount();
+      await heardOf(get, '2026-01-01T10:00:00.020Z');
+      act(() => { get().upsertCampaignMap({ ...mapMeta('m1', 'Mine'), updatedAt: '2026-01-01T10:00:00.000Z' }); });
+      expect(listed(get)).toEqual([['m1', 'Theirs']]);
+    });
+
     it('is read afresh after a reconnect, for what was sent while the page was away', async () => {
       const get = await mount();
       vi.mocked(campaignService.getCampaign).mockResolvedValueOnce({

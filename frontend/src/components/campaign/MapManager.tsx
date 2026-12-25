@@ -32,6 +32,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import { assetAddressVersion, extractAssetId } from '@/utils/assetUrl';
+import { newerMap } from '@/utils/newerMap';
 import { pictureIsDrawn, rememberPictureAsset } from './map/paint/mapPicture';
 import { usePaintStore } from '@/stores/paintStore';
 import { dropDrafts, paintDraftStore } from './map/paint/paintDrafts';
@@ -389,7 +390,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
   };
 
   const handleUpdated = (updated: CampaignMap) => {
-    setMaps((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+    setMaps((prev) => prev.map((m) => (m.id === updated.id ? newerMap(m, updated) : m)));
     setNotice((now) => (now?.mapId === updated.id ? null : now));
     upsertCampaignMap(updated);
     // The table's map or the one being prepared, whichever this is, shown at

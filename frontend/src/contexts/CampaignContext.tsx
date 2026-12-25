@@ -27,6 +27,7 @@ import socketClient from '@/services/socket';
 import { apiErrorMessage, apiErrorStatus, errorSummary } from '@/utils/errors';
 import { withMemberRole } from '@/utils/campaignRoles';
 import { optionalSessionStorage } from '@/utils/optionalStorage';
+import { newerMap } from '@/utils/newerMap';
 
 // ============================================
 // Types
@@ -792,7 +793,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
       if (!prev) return prev;
       const maps = prev.maps ?? [];
       return maps.some((m) => m.id === map.id)
-        ? { ...prev, maps: maps.map((m) => (m.id === map.id ? map : m)) }
+        ? { ...prev, maps: maps.map((m) => (m.id === map.id ? newerMap(m, map) : m)) }
         : { ...prev, maps: [map, ...maps] };
     });
   }, []);
@@ -842,7 +843,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
 
   const updateMap = useCallback((mapId: string, map: CampaignMap | ((current: CampaignMap) => CampaignMap)) => {
     editSeq.current += 1;
-    const next = (current: CampaignMap) => (typeof map === 'function' ? map(current) : map);
+    const next = (current: CampaignMap) => (typeof map === 'function' ? map(current) : newerMap(current, map));
     putTableMap((current) => (current && current.id === mapId ? next(current) : current), false);
     const prepared = preparedRef.current;
     if (prepared && prepared.id === mapId) setPrepared(next(prepared));
@@ -870,12 +871,12 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
   // each change of its tokens too, which the list holds nothing of.
   const listTableMap = useCallback((map: CampaignMap) => {
     const {
-      tokens: _tokens, annotations: _annotations, wallSegments: _walls, lights: _lights, fogData: _fog, updatedAt: _updatedAt,
+      tokens: _tokens, annotations: _annotations, wallSegments: _walls, lights: _lights, fogData: _fog, updatedAt,
       ...listed
     } = map;
     const held = mapListRef.current.find((m) => m.id === map.id);
     if (!held || (Object.keys(listed) as (keyof typeof listed)[]).every((key) => held[key] === listed[key])) return;
-    patchListedMap(map.id, listed);
+    patchListedMap(map.id, { ...listed, updatedAt });
   }, [patchListedMap]);
 
   const receiveTableMap = useCallback((map: CampaignMap): boolean => {

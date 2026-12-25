@@ -202,6 +202,34 @@ describe('an edit of the map being prepared', () => {
   });
 });
 
+// Two tabs save the same map a moment apart. This one hears of the later save
+// before its own is answered, and the answer is the map as its own save left it.
+describe("the answer to this page's save of a map, older than what it has heard since", () => {
+  const [mine, theirs] = ['2026-01-01T10:00:00.000Z', '2026-01-01T10:00:00.020Z'];
+
+  it("does not take the table's map back", async () => {
+    await openPage();
+    act(() => { latest!.receiveTableMap(served('village', { width: 14, updatedAt: theirs })); });
+    act(() => { latest!.updateMap('village', served('village', { width: 12, updatedAt: mine })); });
+    expect(latest!.currentMap).toMatchObject({ width: 14, updatedAt: theirs });
+  });
+
+  it('does not take a map being prepared back', async () => {
+    await openPage();
+    await prepare('crypt');
+    act(() => { latest!.updateMap('crypt', (map) => ({ ...map, width: 14, updatedAt: theirs })); });
+    act(() => { latest!.updateMap('crypt', served('crypt', { width: 12, updatedAt: mine })); });
+    expect(latest!.viewedMap).toMatchObject({ width: 14, updatedAt: theirs });
+  });
+
+  it('is taken when it is as new', async () => {
+    await openPage();
+    act(() => { latest!.receiveTableMap(served('village', { width: 14, updatedAt: mine })); });
+    act(() => { latest!.updateMap('village', served('village', { width: 12, updatedAt: mine })); });
+    expect(latest!.currentMap).toMatchObject({ width: 12 });
+  });
+});
+
 describe('a reload of the tab', () => {
   it('comes back to the map being prepared', async () => {
     window.sessionStorage.setItem(preparingMapKey('c1'), 'crypt');

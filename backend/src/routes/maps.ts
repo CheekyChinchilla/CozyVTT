@@ -47,7 +47,7 @@ import { NotAPictureError } from '../utils/sharpInput';
 import { measureNewPicture, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
-import { DRAWN_FROM_SELECT, FLAGS_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP, preparedMapSettings } from '../websocket/mapNews';
+import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP, PREPARED_MAP_SELECT, preparedMapSettings } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
@@ -1104,7 +1104,7 @@ async function tellMapSettings(campaignId: string, mapId: string, flagsSent: boo
     campaignId, mapId, 'map:settings:updated',
     (tx) => tx.map.findUnique({
       where: { id: mapId, campaignId },
-      select: { ...DRAWN_FROM_SELECT, ...FLAGS_SELECT, campaign: { select: { currentMapId: true } } },
+      select: { ...PREPARED_MAP_SELECT, campaign: { select: { currentMapId: true } } },
     }),
     ({ campaign: _campaign, ...settings }) => {
       const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = settings;

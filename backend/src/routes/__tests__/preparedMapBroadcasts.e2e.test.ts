@@ -367,7 +367,7 @@ describe('a change made over REST to a map the table is not on', () => {
     expect(toGm.filter(([event]) => event === 'map:settings:updated')).toEqual([['map:settings:updated', {
       mapId: preparedId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled,
       name, imageUrl, baseLayerUrl, spiritLayerUrl, width, height, gridSize, imageCellSize, imageOffsetX, imageOffsetY,
-      gridType, distanceUnit, distancePerCell, feetPerSquare, diagonalRule,
+      gridType, distanceUnit, distancePerCell, feetPerSquare, diagonalRule, updatedAt: row.updatedAt.toISOString(),
     }]]);
     expect(toGm.map(([event]) => event)).not.toContain('map.changed');
     expect(toPlayer).toEqual([]);

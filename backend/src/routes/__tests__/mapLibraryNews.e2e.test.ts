@@ -101,7 +101,7 @@ async function newsOf(mapId: string): Promise<Sent> {
   const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = row;
   return [['map:settings:updated', {
     mapId, name, imageUrl, baseLayerUrl, spiritLayerUrl, width, height, gridSize, imageCellSize, imageOffsetX, imageOffsetY,
-    gridType, distanceUnit, distancePerCell, feetPerSquare, diagonalRule,
+    gridType, distanceUnit, distancePerCell, feetPerSquare, diagonalRule, updatedAt: row.updatedAt.toISOString(),
     lightingEnabled, fogEnabled, globalIllumination, explorationEnabled,
   }]];
 }
