@@ -7,6 +7,7 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+import { tokenMoveLimiter } from '../shared';
 import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
 
 jest.setTimeout(30000);
@@ -78,6 +79,31 @@ it('a frame off the map says no more of a token under the fog than of none, sent
   const unknown = await said(NOBODY);
   await new Promise((resolve) => { setTimeout(resolve, 1000); });
   expect(await said(LURKER)).toEqual(unknown);
+});
+
+it('frames sent while their pick-ups wait their turn end the drag at the first, for a token under the fog as for none', async () => {
+  await fogged();
+  await new Promise((resolve) => { setTimeout(resolve, 1000); });
+  // What each frame that is looked at takes from the sender's allowance.
+  const allowance = jest.spyOn(tokenMoveLimiter, 'check');
+  const lookedAt = async (tokenId: string) => {
+    allowance.mockClear();
+    const carry = { mapId: table.mapId, tokenId };
+    for (let i = 0; i < 20; i += 1) table.player.client.emit('token.move.start', carry);
+    for (let i = 0; i < 6; i += 1) {
+      table.player.client.emit('token.move', { ...carry, x: 5 + i, y: 5 });
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+    }
+    await table.settled();
+    await new Promise((resolve) => { setTimeout(resolve, 1000); });
+    return allowance.mock.calls.length;
+  };
+  try {
+    expect(await lookedAt(NOBODY)).toBe(1);
+    for (const id of [LURKER, AMBUSHER]) expect(await lookedAt(id)).toBe(1);
+  } finally {
+    allowance.mockRestore();
+  }
 });
 
 it('a token a player is sent but does not control is refused as theirs to leave', async () => {

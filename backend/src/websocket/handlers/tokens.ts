@@ -101,15 +101,16 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
   /**
    * The drag each token is in on this connection: from the arrival of its
    * token.move.start to the arrival of the next token.move.end, or until a
-   * frame finds the token gone or the connection leaves the campaign. A
-   * frame takes the drag it arrived in and is passed on only while that drag
-   * goes on, asked again right before it is sent. A drop does not wait for
-   * the frames before it, which may still be held by the throttle or reading
-   * the map, and one sent after it drew the token back where it had been
-   * carried, over the drop's own word or its put-back. So a frame the drop
-   * overtook goes to nobody, and so does one sent with no pick-up before it.
-   * Both ends are noted as the events arrive, before anything is awaited, so
-   * no order of reads lets a frame by.
+   * frame finds the token gone, or not the sender's before the pick-up is
+   * judged, or the connection leaves the campaign. A frame takes the drag it
+   * arrived in and is passed on only while that drag goes on, asked again
+   * right before it is sent. A drop does not wait for the frames before it,
+   * which may still be held by the throttle or reading the map, and one sent
+   * after it drew the token back where it had been carried, over the drop's
+   * own word or its put-back. So a frame the drop overtook goes to nobody, and
+   * so does one sent with no pick-up before it. Both ends are noted as the
+   * events arrive, before anything is awaited, so no order of reads lets a
+   * frame by.
    *
    * A drop ends the drag whatever else becomes of it: over its flood
    * ceiling, or with a map id that is none, it is still the mover putting
@@ -618,6 +619,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       }
 
       if (!canControlToken(socket.role, movingToken.controlledBy, socket.userId)) {
+        // Until its pick-up is judged (drag.named), the sender may not be
+        // sent this token at all: the drag ends as one of no token does, or
+        // the frames that go on taking from their allowance would tell.
+        if (!drag.named && carrying.get(tokenId) === drag) carrying.delete(tokenId);
         return;
       }
 
