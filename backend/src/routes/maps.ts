@@ -24,7 +24,7 @@ import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NO
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
 import { withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import { placeOf } from '../utils/tokenCentre';
-import { cellsKept, lightMoved, movedASquare, moves, needsPictureSize, pictureMove, tokenWithPicture, wallMoved, type PictureMove, type PictureSize } from '../utils/picturePlacement';
+import { cellsKept, lightMoved, movedASquare, moves, needsPictureSize, pictureMove, tokenWithPicture, wallMoved, type PicturedMap, type PictureMove, type PictureSize } from '../utils/picturePlacement';
 import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
@@ -1375,33 +1375,46 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // them doubled. `before` is that row, for what this edit changed;
     // existingMap stays the check of what was sent.
     //
-    // Between stretched and lined up it takes the picture's own size, which
-    // is read from its file while no lock is held. `measured` is what was
-    // read, of the picture at that address; where the map under the lock has
-    // another, or nothing is read yet, this answers which to measure and
-    // writes nothing.
-    const save = (measured: { imageUrl: string; size: PictureSize | null } | null) => withMapsLocked([id], async (tx) => {
-      const current = scaleInStep(await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ }));
+    // Another size of cell in the picture takes the picture's own size: to
+    // move what stands on it, between stretched and lined up, and to say how
+    // far it moved. That is read from its file while no lock is held, and
+    // before the edit takes its turn for the map: one that gave its turn back
+    // to read it was overtaken by the edits waiting behind it. `measured` is
+    // what was read, of the picture at that address; where the map under the
+    // lock has another by then, this answers which to measure and writes
+    // nothing.
+    type EditedFrom = PicturedMap & Pick<MapRow, 'imageUrl' | 'gridType'>;
+    const edited = (from: EditedFrom) => {
       const size = (field: 'width' | 'height' | 'gridSize') =>
-        typeof updateData[field] === 'number' ? (updateData[field] as number) : current[field];
-      const next = {
-        ...picturePlacementAfter(current, placementSent.data),
-        gridType: typeof updateData.gridType === 'string' ? updateData.gridType : current.gridType,
+        typeof updateData[field] === 'number' ? (updateData[field] as number) : from[field];
+      return {
+        ...picturePlacementAfter(from, placementSent.data),
+        gridType: typeof updateData.gridType === 'string' ? updateData.gridType : from.gridType,
         width: size('width'),
         height: size('height'),
         gridSize: size('gridSize'),
       };
+    };
+    // What stands on a picture that is itself changed was put there over
+    // another one, so no point of it is the same and all of it keeps its
+    // cells. A stretched map is as it was: its size alone moves things.
+    const isNewPicture = (from: EditedFrom, to: PicturedMap) => (from.imageCellSize !== null || to.imageCellSize !== null)
+      && typeof updateData.imageUrl === 'string' && !isSamePicture(updateData.imageUrl, from.imageUrl);
+    const hasSameSquares = (from: PicturedMap, to: PicturedMap) => from.width === to.width && from.height === to.height;
+    const takesPictureSize = (from: EditedFrom, to: PicturedMap) => !isNewPicture(from, to)
+      && (needsPictureSize(from, to) || (hasSameSquares(from, to) && from.imageCellSize !== to.imageCellSize));
+    const measure = async (imageUrl: string) => ({ imageUrl, size: await mapPictureSize(req, imageUrl) });
+
+    const save = (measured: Awaited<ReturnType<typeof measure>> | null) => withMapsLocked([id], async (tx) => {
+      const current = scaleInStep(await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ }));
+      const next = edited(current);
       const problem = sendsPlacement ? picturePlacementProblem(next, gridTypeOf(next.gridType)) : null;
       if (problem) return { refused: problem };
 
-      // What stands on a picture that is itself changed was put there over
-      // another one, so no point of it is the same and all of it keeps its
-      // cells. A stretched map is as it was: its size alone moves things.
       const linedUp = current.imageCellSize !== null || next.imageCellSize !== null;
-      const newPicture = linedUp && typeof updateData.imageUrl === 'string' && !isSamePicture(updateData.imageUrl, current.imageUrl);
-      const sameSquares = next.width === current.width && next.height === current.height;
+      const newPicture = isNewPicture(current, next);
       let picture: PictureSize | null = null;
-      if (!newPicture && (needsPictureSize(current, next) || (sameSquares && next.imageCellSize !== current.imageCellSize))) {
+      if (takesPictureSize(current, next)) {
         if (measured?.imageUrl !== current.imageUrl) return { measure: current.imageUrl };
         picture = measured.size;
         if (!picture && needsPictureSize(current, next) && next.imageCellSize !== null) return { refused: PICTURE_UNREADABLE_MESSAGE };
@@ -1409,7 +1422,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       // Fog and explored areas are squares of the grid, and stay on them. For
       // another number of squares, or once the picture under them has moved
       // by one, they start again.
-      const startsAgain = !sameSquares || (!newPicture && movedASquare(current, next, picture));
+      const startsAgain = !hasSameSquares(current, next) || (!newPicture && movedASquare(current, next, picture));
       const moveIn = (gridSizes: { before: number; after: number }): PictureMove => {
         const [from, to] = [{ ...current, gridSize: gridSizes.before }, { ...next, gridSize: gridSizes.after }];
         return newPicture ? cellsKept(from, to) : pictureMove(from, to, picture);
@@ -1463,8 +1476,8 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         startsAgain,
       };
     });
-    let edit = await save(null);
-    while (edit.measure !== undefined) edit = await save({ imageUrl: edit.measure, size: await mapPictureSize(req, edit.measure) });
+    let edit = await save(takesPictureSize(existingMap, edited(existingMap)) ? await measure(existingMap.imageUrl) : null);
+    while (edit.measure !== undefined) edit = await save(await measure(edit.measure));
     if (edit.refused !== undefined) return res.status(400).json({ error: 'Validation Error', message: edit.refused });
     const { updatedMap, before, moved, tokensMoved, startsAgain } = edit;
 

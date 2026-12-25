@@ -358,27 +358,28 @@ describe('an edit that changes the picture itself', () => {
     expect(await standing(mapId)).toMatchObject(tracedAt([1000, 1000], [0, 0]));
   });
 
-  // The file is read with the lock given back, so another save can come
-  // between: the edit then measures again.
+  // The file is read before the edit waits its turn, so a save ahead of it
+  // can change the picture: the edit then measures again.
   it('is seen by an edit that had already read the size of the old one', async () => {
     const mapId = await newMap({ width: 20, height: 10, gridSize: 70 });
     let answer: Promise<request.Response> | undefined;
-    let replaced: Promise<unknown> | undefined;
-    await withMapsLocked([mapId], async () => {
+    await withMapsLocked([mapId], async (tx) => {
       answer = edit(mapId, { imageCellSize: 70 }).then((res) => res);
       while (writersWaitingFor(mapId) < 1) await pause(10);
-      // Next in line behind the edit, which on its own turn only learns which picture to read.
-      replaced = withMapsLocked([mapId], async (tx) => {
-        // Back in line, the edit has read the size of the picture as it was.
-        while (writersWaitingFor(mapId) < 1) await pause(10);
-        expect((await tx.map.findUniqueOrThrow({ where: { id: mapId } })).imageCellSize).toBeNull();
-        await tx.map.update({ where: { id: mapId }, data: { imageUrl: small, baseLayerUrl: small } });
-      });
+      await tx.map.update({ where: { id: mapId }, data: { imageUrl: small, baseLayerUrl: small } });
     });
-    await replaced;
     expect((await answer)?.status).toBe(200);
     expect(await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).toMatchObject({ imageUrl: small, imageCellSize: 70 });
     expect(await standing(mapId)).toMatchObject(tracedAt([1000, 1000], [0, 0]));
+  });
+
+  // The map was lined up as the edit came, so it had read no picture.
+  it('is measured by an edit that finds it needs to only on its turn', async () => {
+    const mapId = await newMap({ width: 20, height: 10, gridSize: 70, imageUrl: small, baseLayerUrl: small, imageCellSize: 70 });
+    const answers = await queued(mapId, [{ imageCellSize: null }, { imageCellSize: 70 }]);
+    expect(answers.map((res) => res.status)).toEqual([200, 200]);
+    expect(await standing(mapId)).toMatchObject(tracedAt([1000, 1000], [0, 0]));
+    expect(await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).toMatchObject({ imageCellSize: 70 });
   });
 });
 
