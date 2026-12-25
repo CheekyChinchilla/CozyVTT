@@ -546,12 +546,15 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
             </div>
           )}
 
-          {notice && (
-            <div role="status" className="mb-4 p-3 bg-moss-green/10 border border-moss-green/30 rounded-lg text-brand-ink text-sm flex items-start gap-2">
-              <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              {notice}
-            </div>
-          )}
+          {/* It stays in the page, so that a screen reader reads what comes into it. */}
+          <div role="status">
+            {notice && (
+              <div className="mb-4 p-3 bg-moss-green/10 border border-moss-green/30 rounded-lg text-brand-ink text-sm flex items-start gap-2">
+                <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                {notice}
+              </div>
+            )}
+          </div>
 
           {importSuccess && (
             <div className="mb-4 p-3 bg-moss-green/10 border border-moss-green/30 rounded-lg text-brand-ink text-sm flex items-start gap-2">

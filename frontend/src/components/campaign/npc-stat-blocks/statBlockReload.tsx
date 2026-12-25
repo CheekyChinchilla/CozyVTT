@@ -23,6 +23,7 @@ import { describePath, reapplyEdits } from '@/utils/reapplyEdits';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
 import { refetchGameSystems } from '@/hooks/queries';
 import { queryClient } from '@/lib/queryClient';
+import { cn } from '@/utils/cn';
 
 /**
  * The checksum of the definition a stat block of a package is drawn with:
@@ -195,27 +196,34 @@ export function unsavedStatBlockLines(opened: NpcStatBlock | null, edited: NpcSt
  * The line saying the creature was reloaded (or, `redrawn`, a new one
  * redrawn), and what the GM had typed, to copy back, until they dismiss it.
  * Every text is shown as text.
+ *
+ * `lines` is null while there is nothing to say: the place stays in the
+ * page, out of sight, so that a screen reader reads what comes into it.
  */
-export function StatBlockReloaded({ lines, onDismiss, redrawn = false }: { lines: readonly string[]; onDismiss: () => void; redrawn?: boolean }) {
+export function StatBlockReloaded({ lines, onDismiss, redrawn = false, className }: { lines: readonly string[] | null; onDismiss: () => void; redrawn?: boolean; className?: string }) {
   return (
-    <div role="status" className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning-ink space-y-1 wrap-anywhere">
-      <div className="flex items-start gap-2">
-        <p className="flex-1">{redrawn ? STAT_BLOCK_REDRAWN : STAT_BLOCK_RELOADED}</p>
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label="Dismiss the list of unsaved changes"
-          className="touch-target shrink-0 rounded-sm px-1.5 text-warning-ink hover:bg-warning/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
-        >
-          Dismiss
-        </button>
-      </div>
-      {lines.length > 0 && (
+    <div role="status" className={lines === null ? 'sr-only' : cn('rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning-ink space-y-1 wrap-anywhere', className)}>
+      {lines !== null && (
         <>
-          <p>{redrawn ? 'What you typed that the new version has no place for, to copy where it belongs:' : 'What you had changed, to copy back where it still belongs:'}</p>
-          <ul aria-label="Your unsaved changes" className="list-disc pl-5 space-y-0.5 select-text whitespace-pre-wrap">
-            {lines.map((line, at) => <li key={at}>{line}</li>)}
-          </ul>
+          <div className="flex items-start gap-2">
+            <p className="flex-1">{redrawn ? STAT_BLOCK_REDRAWN : STAT_BLOCK_RELOADED}</p>
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label="Dismiss the list of unsaved changes"
+              className="touch-target shrink-0 rounded-sm px-1.5 text-warning-ink hover:bg-warning/20 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              Dismiss
+            </button>
+          </div>
+          {lines.length > 0 && (
+            <>
+              <p>{redrawn ? 'What you typed that the new version has no place for, to copy where it belongs:' : 'What you had changed, to copy back where it still belongs:'}</p>
+              <ul aria-label="Your unsaved changes" className="list-disc pl-5 space-y-0.5 select-text whitespace-pre-wrap">
+                {lines.map((line, at) => <li key={at}>{line}</li>)}
+              </ul>
+            </>
+          )}
         </>
       )}
     </div>

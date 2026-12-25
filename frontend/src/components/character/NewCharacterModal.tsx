@@ -360,12 +360,15 @@ export default function NewCharacterModal({
                   </p>
                 </div>
 
-                {gameSystem && sheetsLoading && (
-                  <p className="text-sm text-ink-muted flex items-center gap-2" role="status">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Loading starting sheets...
-                  </p>
-                )}
+                {/* It stays in the page, so that a screen reader reads what comes into it. */}
+                <p role="status" className={gameSystem && sheetsLoading ? 'text-sm text-ink-muted flex items-center gap-2' : 'sr-only'}>
+                  {gameSystem && sheetsLoading && (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Loading starting sheets...
+                    </>
+                  )}
+                </p>
 
                 {gameSystem && systemUnavailable && (
                   <div role="alert" className="rounded-lg p-4 bg-danger/10 border border-danger/30 space-y-2">

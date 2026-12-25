@@ -257,11 +257,14 @@ export default function MFASetupPage() {
                   )}
                 </button>
               </div>
-              {secretCopy === 'failed' && (
-                <p role="status" className="mt-1 text-xs text-danger-ink">
-                  Copy failed. Select the key and copy it by hand.
-                </p>
-              )}
+              {/* It stays in the page, so that a screen reader reads what comes into it. */}
+              <div role="status">
+                {secretCopy === 'failed' && (
+                  <p className="mt-1 text-xs text-danger-ink">
+                    Copy failed. Select the key and copy it by hand.
+                  </p>
+                )}
+              </div>
             </div>
 
             {/* Verification Form */}
@@ -371,11 +374,14 @@ export default function MFASetupPage() {
                   )}
                 </button>
               </div>
-              {codesCopy === 'failed' && (
-                <p role="status" className="mb-2 text-xs text-danger-ink">
-                  Copy failed. Select the codes and copy them by hand.
-                </p>
-              )}
+              {/* It stays in the page, so that a screen reader reads what comes into it. */}
+              <div role="status">
+                {codesCopy === 'failed' && (
+                  <p className="mb-2 text-xs text-danger-ink">
+                    Copy failed. Select the codes and copy them by hand.
+                  </p>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-2 p-4 rounded-lg bg-parchment/60 border border-moss-green/15">
                 {backupCodes.map((code, i) => (
                   <code

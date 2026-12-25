@@ -1033,7 +1033,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               )}
             </div>
 
-            {reloadedLines !== null && <div className="mb-2"><StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} /></div>}
+            <StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} className="mb-2" />
             {statBlock ? (
               editingStatBlock ? (
                 <div

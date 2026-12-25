@@ -194,11 +194,14 @@ function RegenerateForm({ onClose }: { onClose: () => void }) {
               {copyState === 'copied' ? 'Copied!' : 'Copy all'}
             </button>
           </div>
-          {copyState === 'failed' && (
-            <p role="status" className="mb-2 text-xs text-danger-ink">
-              Copy failed. Select the codes and copy them by hand.
-            </p>
-          )}
+          {/* It stays in the page, so that a screen reader reads what comes into it. */}
+          <div role="status">
+            {copyState === 'failed' && (
+              <p className="mb-2 text-xs text-danger-ink">
+                Copy failed. Select the codes and copy them by hand.
+              </p>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-1.5 p-3 rounded-lg bg-parchment/60 border border-moss-green/15">
             {newCodes.map((code, i) => (
               <code key={i} className="text-xs font-mono text-brand-ink text-center py-1 px-1.5 rounded-sm bg-paper/60 border border-moss-green/10">

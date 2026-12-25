@@ -66,6 +66,15 @@ describe('ListField', () => {
 describe('ListField with a limit', () => {
   const box = () => screen.getByLabelText('Languages') as HTMLInputElement;
 
+  it('says it is full in a place that is on the page already', () => {
+    render(<Harness initial={['Common']} max={2} />);
+    // On the page before it says anything, which a screen reader needs to read it.
+    const place = screen.getByRole('status');
+    expect(place).toBeEmptyDOMElement();
+    fireEvent.change(box(), { target: { value: 'Common, Elven' } });
+    expect(place).toHaveTextContent('a sheet holds at most 2 entries here');
+  });
+
   it('does not take an entry past the limit, and says why', () => {
     const onList = vi.fn();
     render(<Harness initial={['Common', 'Elven']} onList={onList} max={2} />);
@@ -88,12 +97,12 @@ describe('ListField with a limit', () => {
 
   it('says nothing while there is room, and lifts the note once an entry is removed', () => {
     render(<Harness initial={['Common', 'Elven']} max={3} />);
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
 
     fireEvent.change(box(), { target: { value: 'Common, Elven, Dwarvish' } });
     expect(screen.getByRole('status')).toBeInTheDocument();
     fireEvent.change(box(), { target: { value: 'Common, Elven' } });
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('lets a list stored over the limit be shortened but not grown', () => {

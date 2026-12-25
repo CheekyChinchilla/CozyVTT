@@ -115,9 +115,12 @@ describe('a package creature\'s token template', () => {
     await userEvent.click(screen.getByTitle('Edit template'));
     await userEvent.click(screen.getByRole('button', { name: /Stat Block/ }));
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Grit' }), { target: { value: '70' } });
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = screen.getAllByRole('status');
     await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     expect(await screen.findByText(STAT_BLOCK_RELOADED)).toBeTruthy();
+    expect(places.filter((at) => at.textContent?.startsWith(STAT_BLOCK_RELOADED))).toHaveLength(1);
     expect(screen.getByRole('list', { name: 'Your unsaved changes' }).textContent).toBe('Grit: 70');
     expect(api.getTokenTemplate).toHaveBeenCalledWith('campaign-1', 'template-1');
     expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);

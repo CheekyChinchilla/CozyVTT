@@ -85,11 +85,13 @@ describe('a package character file in the import window', () => {
     choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage(), data: { grit: 40, motto: 'Read the water first.' } });
     expect(await screen.findByText('Character Loaded Successfully')).toBeInTheDocument();
     screen.getByRole('button', { name: /^Import/ }).focus();
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = screen.getAllByRole('status');
     fireEvent.click(screen.getByRole('button', { name: /^Import/ }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      "2 values from the file have no place on this server's version of the sheet. They are kept under Values no longer on the sheet, at the foot of the sheet.",
-    );
+    const said = "2 values from the file have no place on this server's version of the sheet. They are kept under Values no longer on the sheet, at the foot of the sheet.";
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    expect(places.filter((at) => at.textContent?.includes(said))).toHaveLength(1);
     expect(onImport).toHaveBeenCalledWith({ name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, data: { grit: 40, motto: 'Read the water first.' }, packageVersion: '1.0.0' });
     expect(onClose).not.toHaveBeenCalled();
     // Import, which had the focus, has left the window with the preview.

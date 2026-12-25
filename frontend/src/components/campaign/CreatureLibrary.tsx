@@ -649,11 +649,14 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           {message}
         </div>
       ))}
-      {placeNotice && (
-        <div role="status" className="mx-4 mt-2 text-xs text-warning-ink bg-warning/10 border border-warning/30 rounded-cozy px-3 py-2">
-          {placeNotice}
-        </div>
-      )}
+      {/* It stays in the page, so that a screen reader reads what comes into it. */}
+      <div role="status">
+        {placeNotice && (
+          <div className="mx-4 mt-2 text-xs text-warning-ink bg-warning/10 border border-warning/30 rounded-cozy px-3 py-2">
+            {placeNotice}
+          </div>
+        )}
+      </div>
 
       <div ref={listRef} style={listStyle} className="flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
       {/* ── Favorites Section ── */}
@@ -1432,7 +1435,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
 
       {editing.kind === 'package' && (
         <>
-          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} redrawn={redrawn} onDismiss={() => setReloadedLines(null)} />}
+          <StatBlockReloaded lines={reloadedLines} redrawn={redrawn} onDismiss={() => setReloadedLines(null)} />
           <PackageStatBlockEditor key={reloads} statBlock={packageBlock ?? blankStatBlock(campaignSystem)} onChange={setPackageBlock} entry={editing.entry} />
         </>
       )}

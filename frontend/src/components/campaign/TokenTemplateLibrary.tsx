@@ -338,11 +338,14 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
           {error}
         </div>
       )}
-      {notice && (
-        <div role="status" className="mx-4 mt-2 text-xs text-success-ink bg-success/10 border border-success/20 rounded-cozy px-3 py-2">
-          {notice}
-        </div>
-      )}
+      {/* It stays in the page, so that a screen reader reads what comes into it. */}
+      <div role="status">
+        {notice && (
+          <div className="mx-4 mt-2 text-xs text-success-ink bg-success/10 border border-success/20 rounded-cozy px-3 py-2">
+            {notice}
+          </div>
+        )}
+      </div>
 
       {/* Template List: keeps room for two rows while the form is under it */}
       <div ref={listRef} style={listStyle} className="flex-1 overflow-y-auto">
@@ -953,7 +956,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
             Stat Block
             {!statBlock && <span className="ml-1 text-stone-gray/60 normal-case font-normal">(none)</span>}
           </button>
-          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} />}
+          <StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} />
           {showStatBlock && statBlock && (
             // Named, since a package's stat block has a Notes box and the template has one too.
             <div id={`${fieldId}-stat-block`} role="group" aria-label="Stat Block" className="pl-1 pt-1">

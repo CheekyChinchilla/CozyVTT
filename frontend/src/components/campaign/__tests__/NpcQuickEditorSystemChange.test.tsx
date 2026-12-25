@@ -201,9 +201,12 @@ it('names the definition a save was drawn with, and when a save already sent is 
 
   // The update lands while the save is on its way; the server refuses it, having written nothing.
   updateArrives();
+  // On the page before it says anything, which a screen reader needs to read it.
+  const places = screen.getAllByRole('status');
   await act(async () => { refuse(CHANGED); });
 
   expect(await screen.findByText(STAT_BLOCK_RELOADED)).toBeInTheDocument();
+  expect(places.filter((at) => at.textContent?.startsWith(STAT_BLOCK_RELOADED))).toHaveLength(1);
   expect(screen.getByRole('list', { name: 'Your unsaved changes' })).toHaveTextContent('Grit: 61');
   expect(showToast).not.toHaveBeenCalled();
   expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);

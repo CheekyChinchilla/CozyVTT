@@ -51,8 +51,12 @@ async function openCopyMenu() {
 }
 
 it('names the campaign the template was copied to', async () => {
-  await userEvent.click(await openCopyMenu());
+  const target = await openCopyMenu();
+  // On the page before it says anything, which a screen reader needs to read it.
+  const places = screen.getAllByRole('status');
+  await userEvent.click(target);
   expect(await screen.findByText('Copied "Goblin" to Curse of the Crow.')).toBeInTheDocument();
+  expect(places.filter((at) => at.textContent === 'Copied "Goblin" to Curse of the Crow.')).toHaveLength(1);
   expect(api.copyTokenTemplateToCampaign).toHaveBeenCalledWith('campaign-1', 'template-1', 'campaign-2');
   expect(screen.queryByRole('button', { name: 'Curse of the Crow' })).not.toBeInTheDocument();
 });

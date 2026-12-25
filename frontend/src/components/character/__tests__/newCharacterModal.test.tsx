@@ -145,6 +145,18 @@ describe('a campaign on an installed package', () => {
     expect(createCharacter.mock.calls[0][0]).toMatchObject({ campaignId: 'camp-harbour', gameSystem: EXAMPLE_ID });
   });
 
+  it('says it is loading the starting sheets in a place that is on the page already', async () => {
+    holdListedSystems([exampleRow()]);
+    getGameSystemDefinition.mockReturnValue(new Promise(() => {}));
+    listCampaigns.mockResolvedValue({ campaigns: [{ id: 'camp-harbour', name: 'Harbour Table', gameSystem: EXAMPLE_ID }] });
+    show();
+    await screen.findByRole('option', { name: /Harbour Table \(Brine & Bellows\)/ });
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = screen.getAllByRole('status');
+    fireEvent.change(screen.getByLabelText(/^Campaign/), { target: { value: 'camp-harbour' } });
+    await waitFor(() => expect(places.filter((at) => at.textContent === 'Loading starting sheets...')).toHaveLength(1));
+  });
+
   it('offers the package\'s presets once its definition is held', async () => {
     holdListedSystems([exampleRow()]);
     holdDefinition(EXAMPLE_ID, EXAMPLE_CHECKSUM, examplePackage());

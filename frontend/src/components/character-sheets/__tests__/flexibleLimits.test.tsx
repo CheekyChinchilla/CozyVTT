@@ -80,7 +80,7 @@ describe('the Flexible editor add buttons', () => {
   it('add sections below that', () => {
     render(<FlexibleCharacterSheetEdit character={character} onSave={vi.fn()} onCancel={vi.fn()} />);
     expect(screen.getByRole('button', { name: /Add Section/ })).toBeEnabled();
-    expect(screen.queryByRole('status')).toBeNull();
+    for (const place of screen.queryAllByRole('status')) expect(place).toBeEmptyDOMElement();
   });
 
   it('add no stat past the most a section keeps', () => {

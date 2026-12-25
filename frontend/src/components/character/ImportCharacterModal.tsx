@@ -289,10 +289,10 @@ export default function ImportCharacterModal({
           </div>
         )}
 
-        {/* What the server kept off the sheet it imported */}
-        {keptOff !== null && (
-          <div className="space-y-4">
-            <div role="status" className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-4 flex items-start gap-3">
+        {/* What the server kept off the sheet it imported. It stays in the page, so that a screen reader reads what comes into it. */}
+        <div role="status">
+          {keptOff !== null && (
+            <div className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-4 flex items-start gap-3">
               <CheckCircle className="w-5 h-5 text-brand-ink shrink-0 mt-0.5" />
               <div>
                 <h4 className="font-semibold text-brand-ink mb-1">{isTemplate ? 'Template published' : 'Character imported'}</h4>
@@ -301,9 +301,11 @@ export default function ImportCharacterModal({
                 </p>
               </div>
             </div>
-            <div className="flex justify-end">
-              <Button ref={closeRef} onClick={onClose}>Close</Button>
-            </div>
+          )}
+        </div>
+        {keptOff !== null && (
+          <div className="flex justify-end mt-4">
+            <Button ref={closeRef} onClick={onClose}>Close</Button>
           </div>
         )}
 

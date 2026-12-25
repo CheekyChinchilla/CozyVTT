@@ -140,12 +140,15 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
           {error || downloadError}
         </p>
       )}
-      {downloading && (
-        <p role="status" className="flex items-center gap-2 text-sm text-warm-gray mb-4">
-          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-          Fetching your notes for the download
-        </p>
-      )}
+      {/* It stays in the page, so that a screen reader reads what comes into it. */}
+      <div role="status">
+        {downloading && (
+          <p className="flex items-center gap-2 text-sm text-warm-gray mb-4">
+            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            Fetching your notes for the download
+          </p>
+        )}
+      </div>
       {!detail && !error && (
         <p className="flex items-center gap-2 text-sm text-warm-gray">
           <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
