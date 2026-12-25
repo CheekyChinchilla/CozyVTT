@@ -949,7 +949,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   } = useWallTool({
     isGM, currentMap, wallMode, setWallMode, wallSegments,
     pushWallHistory, replaceWallHistory, carryWallHistory, undoWalls, redoWalls, wallHistoryIndex, stepWallHistoryBack, canUndoWalls, canRedoWalls,
-    socket, ownEdits, mapControls, rightPanActiveRef, mapImage, markDirty, refuse: refuseMapEdit,
+    socket, ownEdits, mapControls, rightPanActiveRef, mapImage, picturePlacement: shownPlacement, markDirty, refuse: refuseMapEdit,
   });
 
   // Player's own token on the current map — used as ruler origin for non-GM users

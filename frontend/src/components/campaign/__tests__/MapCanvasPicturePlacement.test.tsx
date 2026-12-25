@@ -10,8 +10,9 @@
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
-import { render, act } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import type { CampaignMap, Token } from '@/types';
+import { mouse } from '@/test/pointer';
 import { FakeImage, recordDrawing, nextFrame, pictures, type Call } from '@/test/recordingCanvas';
 
 const h = vi.hoisted(() => {
@@ -303,5 +304,29 @@ describe('a new picture for a lined-up map', () => {
     await load(NEW, 3400, 1800).decoded();
     await nextFrame();
     expect(picturesIn(drawing.take(layers()[0])).pop()).toEqual({ src: NEW, from: null, to: [30, 0, 850, 450] });
+  });
+});
+
+// A wall brushed with nothing to snap to is moved onto the picture's lines.
+describe('the wall brush on a lined-up map', () => {
+  it('looks for them in the picture as it is drawn on the map', async () => {
+    await show(mapWith({ ...lined(100, 40, 0), gridType: 'none' }), [1700, 900], 'GM');
+    fireEvent.click(screen.getByText('Walls'));
+    fireEvent.click(screen.getByLabelText('Brush wall mode'));
+    const surface = document.querySelector('canvas[class*="cursor-"]');
+    if (!surface) throw new Error('no input canvas');
+    // The fitted view: 54%, centred in 800 by 600 at (100, 50) of the page.
+    const onPage = (x: number, y: number) => ({ clientX: 230 + x * 0.54, clientY: 80 + y * 0.54 });
+    mouse.down(surface, onPage(300, 200));
+    mouse.move(surface, onPage(400, 200), 1);
+    mouse.up(surface, onPage(400, 200));
+
+    // Two canvases' worth, one for each end: 30 pixels about it, and two more to compare with.
+    const looked = [...drawing.recorded].filter(([canvas]) => canvas.width === 63 && canvas.height === 63).flatMap(([, calls]) => picturesIn(calls));
+    expect(looked.map(({ to }) => to.map(Math.round))).toEqual([[269, 169, 63, 63], [369, 169, 63, 63]]);
+    // The picture starts 30 in from the map's edge, at half its size.
+    for (const { from, to } of looked) {
+      expect(from?.map(Math.round)).toEqual([(to[0] - 30) * 2, to[1] * 2, 126, 126].map(Math.round));
+    }
   });
 });

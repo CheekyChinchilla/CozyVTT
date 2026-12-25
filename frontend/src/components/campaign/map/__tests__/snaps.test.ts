@@ -93,7 +93,7 @@ describe("the wall tool's snap", () => {
       pushWallHistory: nothing, replaceWallHistory: nothing, carryWallHistory: nothing, undoWalls: () => null, redoWalls: () => null,
       wallHistoryIndex: 0, stepWallHistoryBack: nothing, canUndoWalls: false, canRedoWalls: false,
       socket: null, ownEdits: createOwnEdits(), mapControls: useMapControls({ gridSize: 50, mapWidth: 20, mapHeight: 15, gridType: 'square' }),
-      rightPanActiveRef: { current: false }, mapImage: null, markDirty: vi.fn(), refuse: vi.fn(),
+      rightPanActiveRef: { current: false }, mapImage: null, picturePlacement: null, markDirty: vi.fn(), refuse: vi.fn(),
     })).result;
   }
 
