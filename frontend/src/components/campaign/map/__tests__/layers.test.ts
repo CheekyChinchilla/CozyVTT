@@ -780,6 +780,17 @@ describe('drawWalls', () => {
     expect(count(ctx, 'arc')).toBe(1); // the closed-door dot
   });
 
+  it('puts a door stored as text where its numbers say, and draws none with an end that gives no number', () => {
+    const held: WallSegment = JSON.parse('{"id":"d1","x1":"100","y1":"0","x2":"150","y2":"0","type":"door-closed"}');
+    const nowhere: WallSegment = { ...held, id: 'd2', y2: JSON.parse('{}') };
+    const asked: Array<[number, number]> = [];
+    const canSee = (x: number, y: number) => { asked.push([x, y]); return true; };
+    const ctx = makeMockCtx();
+    drawWalls(ctx, wallsState({ wallSegments: [held, nowhere], lightingEnabled: true, canSee }), viewport3x3);
+    expect(asked).toEqual([[125, 0]]);
+    expect(ctx.calls.filter((c) => c.method === 'arc').map((c) => c.args.slice(0, 2))).toEqual([[125, 0]]);
+  });
+
   it('GM sees all segments and endpoint nodes while a wall tool is active', () => {
     const ctx = makeMockCtx();
     drawWalls(ctx, wallsState({ isGM: true, showEndpoints: true }), viewport3x3);

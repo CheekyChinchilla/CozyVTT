@@ -9,6 +9,7 @@ import { prisma } from '../../config/database';
 import { WallSegmentSchema, WallSegmentsArraySchema, DUPLICATE_WALL_ID_MESSAGE, MAX_WALL_SEGMENTS, TOO_MANY_WALLS_MESSAGE } from '../../validators/walls';
 import type { FogState, WallSegment } from '../../types/walls';
 import { doorBesideRevealed } from '../../utils/doorFog';
+import { wallMiddle } from '../../utils/storedGeometry';
 import logger from '../../utils/logger';
 import { emitToMapReaders, emitToMapReadersAs } from '../utils';
 import {
@@ -245,9 +246,11 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
           // door in the dark tells them nothing. The door is judged where it
           // is now, so one the GM moved since the sight was worked out is
           // refused if it went out of it, and on a map lit since then, with
-          // no sight worked out, no door is seen yet.
+          // no sight worked out, no door is seen yet. One with no place is
+          // drawn nowhere, so on no map is it seen.
           const door = existing[idx];
-          if (map.lightingEnabled && !(sight?.seesPoint((door.x1 + door.x2) / 2, (door.y1 + door.y2) / 2) ?? false)) {
+          const middle = wallMiddle(door);
+          if (!middle || (map.lightingEnabled && !(sight?.seesPoint(middle.x, middle.y) ?? false))) {
             return { refused: 'You cannot see that door', current: door };
           }
           // Under manual fog, only a door beside a revealed square: one

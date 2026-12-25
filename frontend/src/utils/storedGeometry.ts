@@ -41,6 +41,21 @@ export function coordinateAsRead(stored: number): number {
   return Number.isFinite(read) ? read : stored;
 }
 
+/**
+ * A wall as everything reads it: each end that gives a number as that number,
+ * and any other as it is stored. The wall itself where nothing differs.
+ */
+export function wallAsRead(wall: WallSegment): WallSegment {
+  const read = { x1: coordinateAsRead(wall.x1), y1: coordinateAsRead(wall.y1), x2: coordinateAsRead(wall.x2), y2: coordinateAsRead(wall.y2) };
+  return read.x1 === wall.x1 && read.y1 === wall.y1 && read.x2 === wall.x2 && read.y2 === wall.y2 ? wall : { ...wall, ...read };
+}
+
+/** The middle of a wall, where a door's mark is drawn and a door is seen; null for one with no place (wallEnds). */
+export function wallMiddle(wall: WallEnds): { x: number; y: number } | null {
+  const ends = wallEnds(wall);
+  return ends && { x: (ends.x1 + ends.x2) / 2, y: (ends.y1 + ends.y2) / 2 };
+}
+
 /** How far a light reaches where neither of its radii is stored, in cells. */
 const DEFAULT_DIM_RADIUS = 3;
 

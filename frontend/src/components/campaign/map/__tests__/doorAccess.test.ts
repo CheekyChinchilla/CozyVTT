@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { offeredDoorAt } from '../doorAccess';
+import { doorOffered, offeredDoorAt } from '../doorAccess';
 import type { WallSegment } from '@/types/walls';
 
 const door: WallSegment = { id: 'd1', x1: 100, y1: 100, x2: 150, y2: 100, type: 'door-closed' };
@@ -55,6 +55,32 @@ describe('offeredDoorAt', () => {
 
   it('offers a player any door on a map without dynamic lighting', () => {
     expect(offeredDoorAt(walls, 125, 102, 12, { role: 'PLAYER', lightingEnabled: false, canSee: seesNothing })).toBe(door);
+  });
+
+  // Stored walls are JSON nothing checks: an end may be text or null, or give no number at all.
+  describe('with ends stored as text', () => {
+    const grid = { fogCols: 20, fogRows: 20, cellPx: 50 };
+    const held: WallSegment = JSON.parse('{"id":"d1","x1":"100","y1":"100","x2":"150","y2":"100","type":"door-closed"}');
+    const nowhere: WallSegment = { ...held, x1: JSON.parse('"left"') };
+
+    it('offers a player the door where it is drawn, and no further off than one held in numbers', () => {
+      const asked: Array<[number, number]> = [];
+      const seer = { role: 'PLAYER', lightingEnabled: true, canSee: (x: number, y: number) => { asked.push([x, y]); return true; } };
+      expect(offeredDoorAt([held], 125, 102, 12, seer)).toBe(held);
+      expect(asked).toEqual([[125, 100]]);
+      expect(offeredDoorAt([held], 125, 113, 12, seer)).toBeUndefined();
+      const inFog = (cell: number) => ({ role: 'PLAYER', lightingEnabled: false, canSee: seesAll, fog: { grid, isRevealed: (at: number) => at === cell } });
+      expect(offeredDoorAt([held], 125, 102, 12, inFog(42))).toBe(held);
+      expect(offeredDoorAt([held], 125, 102, 12, inFog(41))).toBeUndefined();
+    });
+
+    it('offers a player no door with an end that gives no number', () => {
+      const open = { grid, isRevealed: () => true };
+      expect(doorOffered(nowhere, { role: 'PLAYER', lightingEnabled: false, canSee: seesAll })).toBe(false);
+      expect(doorOffered(nowhere, { role: 'PLAYER', lightingEnabled: true, canSee: seesAll })).toBe(false);
+      expect(doorOffered(nowhere, { role: 'PLAYER', lightingEnabled: false, canSee: seesAll, fog: open })).toBe(false);
+      expect(offeredDoorAt([nowhere], 125, 100, 12, { role: 'GM', lightingEnabled: false, canSee: seesAll })).toBeUndefined();
+    });
   });
 
   it('offers a spectator no door at all', () => {

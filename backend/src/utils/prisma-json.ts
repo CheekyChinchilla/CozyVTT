@@ -22,8 +22,9 @@
  * change into a data migration — a self-hosted instance upgrading with years of
  * maps must keep loading them. A map's tokens, walls and lights are the
  * exception, and only so far as every reader needs: an entry that is none at
- * all is passed over (isToken, isWall, isLight), and a light's place and
- * radii are read as the numbers they give (lightAsRead).
+ * all is passed over (isToken, isWall, isLight), and where a wall or a light
+ * is, and how far it lights, is read as the numbers it gives (wallAsRead,
+ * lightAsRead).
  *
  * What they buy is a single named place per shape. When a blob's structure is
  * eventually worth validating, there is one function to add it to rather than
@@ -32,7 +33,7 @@
 
 import { Prisma } from '@prisma/client';
 import type { LightSource, WallSegment } from '../types/walls';
-import { lightAsRead } from './storedGeometry';
+import { lightAsRead, wallAsRead } from './storedGeometry';
 import type { Token } from '../websocket/shared';
 
 // ---------------------------------------------------------------------------
@@ -145,15 +146,13 @@ export const isLight = (entry: unknown): entry is LightSource => typeof entry ==
 
 /**
  * The walls or the lights on a map, in the order stored. Every reader of
- * either list goes through these, as through `readTokens` for the tokens. For
- * the walls the stored array itself is returned where there is nothing to
- * pass over.
+ * either list goes through these, as through `readTokens` for the tokens, and
+ * is given where each one is as the numbers it is read as (wallAsRead,
+ * lightAsRead).
  */
 export function readWalls(stored: unknown): WallSegment[] {
-  const list = readJsonArray(stored);
-  return list.every(isWall) ? list : list.filter(isWall);
+  return readJsonArray(stored).filter(isWall).map(wallAsRead);
 }
-/** The lights with their places and radii as numbers wherever what is stored gives one (lightAsRead). */
 export function readLights(stored: unknown): LightSource[] {
   return readJsonArray(stored).filter(isLight).map(lightAsRead);
 }

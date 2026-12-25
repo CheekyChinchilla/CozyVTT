@@ -12,6 +12,7 @@
 // ============================================
 
 import type { WallSegment } from '@/types/walls';
+import { wallEnds } from '@/utils/storedGeometry';
 
 export { gridSquaresToPx } from './coords';
 
@@ -20,8 +21,13 @@ export interface Point {
   y: number;
 }
 
-/** Shortest distance from a point to a segment, not to its infinite line. */
-export function distToSegment(px: number, py: number, seg: WallSegment): number {
+/**
+ * Shortest distance from a point to a segment, not to its infinite line. One
+ * with no place on the map (wallEnds) is near nothing.
+ */
+export function distToSegment(px: number, py: number, wall: WallSegment): number {
+  const seg = wallEnds(wall);
+  if (!seg) return Infinity;
   const dx = seg.x2 - seg.x1;
   const dy = seg.y2 - seg.y1;
   const lengthSquared = dx * dx + dy * dy;
