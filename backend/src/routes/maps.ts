@@ -43,8 +43,8 @@ import { oneAtATime } from '../utils/oneAtATime';
 import { QueueCallerLeft, QueueTimeLimitReached, QueueWaitExpired } from '../utils/serialQueue';
 import { uvttImportQueue, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/uvttImportQueue';
 import { uploadLimiter } from './assets';
-import { openPicture, NotAPictureError } from '../utils/sharpInput';
-import { pictureLimitProblem } from '../utils/pictureLimits';
+import { NotAPictureError } from '../utils/sharpInput';
+import { pictureLimitProblem, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
@@ -961,14 +961,12 @@ router.get(
           return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map image file not found on disk' });
         }
 
-        // Get image dimensions for pixels_per_grid calculation. A map stored
+        // The picture's size as it is shown, for pixels_per_grid. A map stored
         // before its picture had to be a map picture can name any file, so the
-        // bytes are identified first, and only a picture is read. Only the
-        // header is read, so the image library's pixel limit (16,383 squared)
-        // is off: a map picture may be 16,384 pixels on each side.
-        let imageWidthPx: number | undefined;
+        // bytes are identified first, and only a picture is read.
+        let imageWidthPx: number;
         try {
-          imageWidthPx = (await (await openPicture(imageBuffer, { limitInputPixels: false })).metadata()).width;
+          imageWidthPx = (await pictureSize(imageBuffer)).width;
         } catch (error) {
           if (!(error instanceof NotAPictureError)) throw error;
           return res.status(422).json({ error: 'Unprocessable Entity', message: UVTT_EXPORT_NOT_A_PICTURE_MESSAGE });

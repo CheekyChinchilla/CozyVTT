@@ -65,7 +65,7 @@ export interface UVTTExportInput {
   wallSegments: WallSegment[];
   lights: LightSource[];
   imageBuffer: Buffer;     // raw image file bytes
-  /** Original image width in pixels — used to calculate pixels_per_grid */
+  /** The picture's width in its own pixels, as it is shown, from which pixels_per_grid is worked out */
   imageWidthPx?: number;
 }
 

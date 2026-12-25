@@ -15812,7 +15812,7 @@ paths:
                         description: The map's width and height in squares.
                       pixels_per_grid:
                         type: integer
-                        description: The picture's width in pixels divided by the map's width in squares, rounded; the map's `gridSize` when the width cannot be read.
+                        description: The picture's width in pixels divided by the map's width in squares, rounded. The width is the picture's as it is shown, so a photo stored on its side is measured after it is turned.
                   line_of_sight:
                     type: array
                     description: Walls in grid units, joined into polylines where their ends meet.
