@@ -486,20 +486,22 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
       >
         {/* Header */}
         <div className="sticky top-0 z-10 bg-moss-green/10 backdrop-blur-xs border-b border-moss-green/20 px-6 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <MapPin className="w-6 h-6 text-brand-ink" />
-              <div>
+          {/* On a phone the title and Close have the first row, and the
+              two buttons a row under them: all four are wider than one. */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
+            <div className="flex flex-1 min-w-0 items-center gap-3">
+              <MapPin className="w-6 h-6 shrink-0 text-brand-ink" />
+              <div className="min-w-0">
                 <SlideOverTitle className="text-xl font-bold text-brand-ink">Map Library</SlideOverTitle>
-                <p className="text-xs text-stone-gray">{campaign.name}</p>
+                <p className="text-xs text-stone-gray wrap-anywhere">{campaign.name}</p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="order-last flex w-full items-center gap-2 sm:order-none sm:w-auto">
               <Button
                 type="button"
                 onClick={() => uvttInputRef.current?.click()}
                 disabled={isImportingUVTT}
-                variant="secondary" className="flex items-center gap-2 text-sm"
+                variant="secondary" className="flex flex-auto items-center justify-center gap-2 text-sm max-sm:px-3!"
                 title="Import a .uvtt or .dd2vtt file (Dungeondraft, DunGen, Dungeon Alchemist, etc.)"
               >
                 {isImportingUVTT ? (
@@ -519,16 +521,16 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
               <Button
                 type="button"
                 onClick={() => setCreateModalOpen(true)}
-                className="flex items-center gap-2 text-sm"
+                className="flex flex-auto items-center justify-center gap-2 text-sm max-sm:px-3!"
               >
                 <Plus className="w-4 h-4" />
                 Create Map
               </Button>
-              <SlideOverClose
-                className="p-2 hover:bg-moss-green/10 rounded-lg transition-colors"
-                iconClassName="w-5 h-5 text-stone-gray"
-              />
             </div>
+            <SlideOverClose
+              className="p-2 hover:bg-moss-green/10 rounded-lg transition-colors"
+              iconClassName="w-5 h-5 text-stone-gray"
+            />
           </div>
         </div>
 
