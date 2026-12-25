@@ -21,6 +21,9 @@ export const MAP_LIMITS = {
   /** A map's scale for one cell in its own unit, kept to two decimal places. */
   minDistancePerCell: 0.1,
   maxDistancePerCell: 1000,
+  /** The size of one cell in a map picture's own pixels, kept to two decimal places. An offset is under one cell. */
+  minImageCellSize: 4,
+  maxImageCellSize: 2000,
   /** Tokens on one map. */
   maxTokens: 1000,
   /** Wall segments on one map, doors and windows included. */

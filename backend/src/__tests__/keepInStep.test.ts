@@ -1816,15 +1816,18 @@ describe('the columns of a map and who is sent them', () => {
     expect(refusal.replace(/^.* must be /, '').split(/, | or /)).toEqual([...values]);
   });
 
-  // The limits of the decimal scale are validators/mapLimits.ts's. The API
-  // document writes them for the map and both request bodies.
-  it('hold distancePerCell to the same limits in the code and the API document', () => {
-    const documented = [...read('backend/docs/API_DOCUMENTATION.yaml').matchAll(/\n( +)distancePerCell:\n((?:\1 +.*\n)+)/g)].map(([, , schema]) => ({
+  // The limits of the decimal scale and of a picture's cell size are
+  // validators/mapLimits.ts's. The API document writes them for the map and
+  // both request bodies.
+  it.each([
+    ['distancePerCell', MAP_LIMITS.minDistancePerCell, MAP_LIMITS.maxDistancePerCell],
+    ['imageCellSize', MAP_LIMITS.minImageCellSize, MAP_LIMITS.maxImageCellSize],
+  ] as const)('hold %s to the same limits in the code and the API document', (field, minimum, maximum) => {
+    const documented = [...read('backend/docs/API_DOCUMENTATION.yaml').matchAll(new RegExp(`\\n( +)${field}:\\n((?:\\1 +.*\\n)+)`, 'g'))].map(([, , schema]) => ({
       minimum: Number(/^ +minimum: (.+)$/m.exec(schema)?.[1]),
       maximum: Number(/^ +maximum: (.+)$/m.exec(schema)?.[1]),
     }));
-    const limits = { minimum: MAP_LIMITS.minDistancePerCell, maximum: MAP_LIMITS.maxDistancePerCell };
-    expect(documented).toEqual([limits, limits, limits]);
+    expect(documented).toEqual([{ minimum, maximum }, { minimum, maximum }, { minimum, maximum }]);
   });
 });
 

@@ -2882,6 +2882,9 @@ paths:
                                 width: { type: integer }
                                 height: { type: integer }
                                 gridSize: { type: integer }
+                                imageCellSize: { type: number, nullable: true }
+                                imageOffsetX: { type: number }
+                                imageOffsetY: { type: number }
                                 gridType: { type: string, enum: [square, none] }
                                 distanceUnit: { type: string, enum: [ft, m, mi, km] }
                                 distancePerCell: { type: number, nullable: true }
@@ -8601,8 +8604,8 @@ paths:
       responses:
         '200':
           description: >-
-            List of maps. Each item is a summary of 20 fields, and for the GM
-            a 21st, `spiritLayerUrl`; not the full Map object: no tokens,
+            List of maps. Each item is a summary of 23 fields, and for the GM
+            a 24th, `spiritLayerUrl`; not the full Map object: no tokens,
             annotations, walls, lights or fog.
           content:
             application/json:
@@ -8622,6 +8625,9 @@ paths:
                         width: { type: integer }
                         height: { type: integer }
                         gridSize: { type: integer }
+                        imageCellSize: { type: number, nullable: true }
+                        imageOffsetX: { type: number }
+                        imageOffsetY: { type: number }
                         gridType: { type: string, enum: [square, none] }
                         distanceUnit: { type: string, enum: [ft, m, mi, km] }
                         distancePerCell: { type: number, nullable: true }
@@ -8692,6 +8698,18 @@ paths:
         then written from it and the one sent is ignored.
 
 
+        `imageCellSize`, `imageOffsetX` and `imageOffsetY` place the picture
+        under the grid, and may be left out: the picture is then stretched
+        across the map. A value outside their limits is refused (`Image cell
+        size must be a number from 4 to 2000 pixels`, `Image offset (x) must
+        be a number from 0 to less than the image cell size`, the same with
+        `(y)`), and so is an offset above 0 with no cell size (`An image
+        offset needs an image cell size`). `width` and `height` are stored as
+        sent and are not compared with the picture's size: a map smaller than
+        its picture shows the part of it that fits, and a larger one is bare
+        past the picture's edge.
+
+
         Once the map is stored, each of the GM's connections is sent
         `map:settings:updated` with the new map's `mapId`, its four flags and
         what it is drawn from, as after an edit of a map the campaign is not
@@ -8737,6 +8755,20 @@ paths:
                   type: integer
                   default: 50
                   description: Pixels per grid square. Falls back to 50 when omitted or not a whole number from 10 to 500.
+                imageCellSize:
+                  type: number
+                  nullable: true
+                  minimum: 4
+                  maximum: 2000
+                  description: The size of one cell in the picture's own pixels, kept to two decimal places (more are rounded). Null stretches the picture across the map.
+                imageOffsetX:
+                  type: number
+                  minimum: 0
+                  description: Where the first whole cell starts in the picture, from its left, in its own pixels. Less than `imageCellSize`, and 0 where that is null.
+                imageOffsetY:
+                  type: number
+                  minimum: 0
+                  description: The same, from the picture's top.
                 gridType:
                   type: string
                   enum: [square, none]
@@ -8898,6 +8930,13 @@ paths:
         map is sent and exported with it and a null `distancePerCell`, and
         the next request to this route that sends neither stores it so.
 
+        `imageCellSize`, `imageOffsetX` and `imageOffsetY` place the picture
+        under the grid, with the limits and refusals of create. An offset is
+        compared with the cell size the map has once the request is applied,
+        so one can be sent alone on a map that is lined up. `imageCellSize:
+        null` stretches the picture across the map again and sets both
+        offsets to 0.
+
         Turning `fogEnabled` or `explorationEnabled` on from off answers 400,
         and changes nothing, when the map would have more than 250,000 grid
         squares (500 by 500): fog and explored areas are stored one cell per
@@ -8912,8 +8951,9 @@ paths:
         `lightingEnabled` or `globalIllumination` actually changes, since
         those two decide which tokens a player is sent, or anything the map is
         drawn from (`name`, `imageUrl`, `baseLayerUrl`, `width`, `height`,
-        `gridSize`, `gridType`, `distanceUnit`, `distancePerCell`,
-        `feetPerSquare`, `diagonalRule`, `spiritLayerUrl`), and the map is the one the campaign is showing, every member is also sent
+        `gridSize`, `imageCellSize`, `imageOffsetX`, `imageOffsetY`,
+        `gridType`, `distanceUnit`, `distancePerCell`, `feetPerSquare`,
+        `diagonalRule`, `spiritLayerUrl`), and the map is the one the campaign is showing, every member is also sent
         the map as they can now see it (`map.changed`); editing another map in
         the library sends no `map.changed`.
 
@@ -9001,6 +9041,20 @@ paths:
                   type: integer
                   minimum: 10
                   maximum: 500
+                imageCellSize:
+                  type: number
+                  nullable: true
+                  minimum: 4
+                  maximum: 2000
+                  description: The size of one cell in the picture's own pixels, kept to two decimal places (more are rounded). Null stretches the picture across the map.
+                imageOffsetX:
+                  type: number
+                  minimum: 0
+                  description: Where the first whole cell starts in the picture, from its left, in its own pixels. Less than `imageCellSize`, and 0 where that is null.
+                imageOffsetY:
+                  type: number
+                  minimum: 0
+                  description: The same, from the picture's top.
                 gridType:
                   type: string
                   enum: [square, none]
@@ -16883,6 +16937,22 @@ components:
           type: integer
           default: 50
           description: "Pixels per grid square, 10 to 500. A map stored before that limit may be outside it. On a map with no grid it is the size of one cell of the map's scale in pixels: sight, light and fog are still counted in cells of this size."
+        imageCellSize:
+          type: number
+          nullable: true
+          minimum: 4
+          maximum: 2000
+          description: "The size of one cell in the picture's own pixels, from 4 to 2,000 and kept to two decimal places. The picture is then drawn at its own shape, each cell of the map over that many of its pixels. Null: the picture is stretched across the whole map."
+        imageOffsetX:
+          type: number
+          default: 0
+          minimum: 0
+          description: "Where the first whole cell starts in the picture, from its left edge, in the picture's own pixels: from 0 to less than `imageCellSize`, kept to two decimal places. Above 0, the part of a cell before it takes the map's first column. 0 where `imageCellSize` is null."
+        imageOffsetY:
+          type: number
+          default: 0
+          minimum: 0
+          description: The same as `imageOffsetX`, from the picture's top edge, taking the map's first row.
         gridType:
           type: string
           enum: [square, none]

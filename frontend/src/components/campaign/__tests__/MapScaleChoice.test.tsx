@@ -32,7 +32,7 @@ import EditMapModal from '../EditMapModal';
 
 const saved = (extra: Partial<CampaignMap> = {}): CampaignMap => ({
   id: 'map-1', campaignId: 'campaign-1', name: 'The Shore', imageUrl: '/api/assets/maps/map-asset', baseLayerUrl: '', spiritLayerUrl: null,
-  width: 20, height: 15, gridSize: 50, gridType: 'square', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5, diagonalRule: 'flat',
+  width: 20, height: 15, gridSize: 50, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0, gridType: 'square', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5, diagonalRule: 'flat',
   drawnBackground: null, tokens: [], annotations: [], wallSegments: [], lights: [], lightingEnabled: false, fogEnabled: true,
   globalIllumination: true, explorationEnabled: true, createdAt: '', updatedAt: '', ...extra,
 });

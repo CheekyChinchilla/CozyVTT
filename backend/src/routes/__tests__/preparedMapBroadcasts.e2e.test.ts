@@ -354,6 +354,7 @@ describe('a change made over REST to a map the table is not on', () => {
   it.each([
     ['its size', { width: 7, height: 5, gridSize: 60 }],
     ['its type', { gridType: 'none' }],
+    ['how its picture lies under the grid', { imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 10.5 }],
     ['its scale', { distancePerCell: 1.5, distanceUnit: 'm' }],
     ['its name', { name: 'Prepared, renamed' }],
   ])("sends the GM's pages a change of %s, with everything the map is drawn from, and players nothing", async (_what, body) => {
@@ -361,10 +362,12 @@ describe('a change made over REST to a map the table is not on', () => {
     const row = await prisma.map.findUniqueOrThrow({ where: { id: preparedId } });
     expect(row).toMatchObject(body);
     const { name, imageUrl, baseLayerUrl, spiritLayerUrl, width, height, gridSize, gridType, distanceUnit, distancePerCell, feetPerSquare, diagonalRule } = row;
+    const { imageCellSize, imageOffsetX, imageOffsetY } = row;
     const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = row;
     expect(toGm.filter(([event]) => event === 'map:settings:updated')).toEqual([['map:settings:updated', {
       mapId: preparedId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled,
-      name, imageUrl, baseLayerUrl, spiritLayerUrl, width, height, gridSize, gridType, distanceUnit, distancePerCell, feetPerSquare, diagonalRule,
+      name, imageUrl, baseLayerUrl, spiritLayerUrl, width, height, gridSize, imageCellSize, imageOffsetX, imageOffsetY,
+      gridType, distanceUnit, distancePerCell, feetPerSquare, diagonalRule,
     }]]);
     expect(toGm.map(([event]) => event)).not.toContain('map.changed');
     expect(toPlayer).toEqual([]);

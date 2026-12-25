@@ -161,7 +161,7 @@ type GridType = CampaignMap['gridType'];
 function mapWith(gridType: GridType, gridSize = 50): CampaignMap {
   return {
     id: 'map-a', campaignId: 'campaign-1', name: 'Mill', imageUrl: '/api/assets/maps/x', baseLayerUrl: '', spiritLayerUrl: null,
-    width: 20, height: 20, gridSize, gridType, distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5, diagonalRule: 'flat',
+    width: 20, height: 20, gridSize, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0, gridType, distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5, diagonalRule: 'flat',
     drawnBackground: null, tokens: [], annotations: [], wallSegments: [], lights: [],
     fogEnabled: false, lightingEnabled: false, globalIllumination: true, explorationEnabled: false, createdAt: '', updatedAt: '',
   };

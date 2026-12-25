@@ -25,7 +25,7 @@ import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/regis
 import { withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import { placeOf } from '../utils/tokenCentre';
 import { coordinateAsRead } from '../utils/storedGeometry';
-import { feetBesideDistance, scaleInStep } from '../utils/rules/mapGrid';
+import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
 import { buildUVTT } from '../services/uvttExporter';
@@ -60,7 +60,7 @@ import {
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
-import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
+import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
  * The largest UVTT file accepted. The picture travels as base64 text, about
@@ -421,7 +421,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
   try {
     const { campaignId } = req.params;
     const { name, imageUrl, width, height, gridSize, spiritLayerUrl, feetPerSquare, diagonalRule, drawnBackground } = req.body;
-    const { gridType, distanceUnit, distancePerCell } = req.body;
+    const { gridType, distanceUnit, distancePerCell, imageCellSize, imageOffsetX, imageOffsetY } = req.body;
 
     // Validation
     if (!name || typeof name !== 'string' || name.trim().length === 0) {
@@ -448,14 +448,19 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
       return res.status(400).json({ error: 'Validation Error', message: sizeProblem });
     }
 
-    // The grid type, the unit and the decimal scale are each optional, and a
-    // value outside its list or limits is refused, as on an update.
+    // The grid type, the unit, the decimal scale and how the picture lies
+    // under the grid are each optional, and a value outside its list or
+    // limits is refused, as on an update.
     const mapGridType = GridTypeSchema.optional().safeParse(gridType);
     const mapDistanceUnit = DistanceUnitSchema.optional().safeParse(distanceUnit);
     const mapDistancePerCell = DistancePerCellSchema.nullish().safeParse(distancePerCell);
-    for (const sent of [mapGridType, mapDistanceUnit, mapDistancePerCell]) {
+    const mapPlacement = PicturePlacementSentSchema.safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
+    for (const sent of [mapGridType, mapDistanceUnit, mapDistancePerCell, mapPlacement]) {
       if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: sent.error.issues[0].message });
     }
+    const placement = picturePlacementAfter(STRETCHED_PICTURE, mapPlacement.data ?? {});
+    const placementProblem = picturePlacementProblem(placement, gridTypeOf(mapGridType.data));
+    if (placementProblem) return res.status(400).json({ error: 'Validation Error', message: placementProblem });
 
     // gridSize is optional; anything unusable gets the default of 50
     const mapGridSize = usable(GridSizeSchema, gridSize) ?? 50;
@@ -519,6 +524,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         width,
         height,
         gridSize: mapGridSize,
+        ...placement,
         // Left out, the first two get their column's default: square, and ft
         gridType: mapGridType.data,
         distanceUnit: mapDistanceUnit.data,
@@ -1087,14 +1093,15 @@ router.get('/:id', campaignMember, async (req: AuthenticatedRequest, res: Respon
 
 /**
  * The columns whose change by PUT /maps/:id sends every member the map on
- * screen again: what the canvas draws from the row itself (the picture, the
- * size, the grid and its scale, the name and the spirit layer), and Lighting
+ * screen again: what the canvas draws from the row itself (the picture and how
+ * it lies under the grid, the size, the grid and its scale, the name and the
+ * spirit layer), and Lighting
  * and Global Illumination, which decide which tokens each player is sent. The
  * flags alone would leave a player holding a token the server would no longer
  * send, or missing one it now would.
  */
 export const MAP_FIELDS_THAT_RESEND_THE_MAP = [
-  'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize',
+  'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize', 'imageCellSize', 'imageOffsetX', 'imageOffsetY',
   'gridType', 'distanceUnit', 'distancePerCell', 'feetPerSquare', 'diagonalRule', 'spiritLayerUrl',
   'lightingEnabled', 'globalIllumination',
 ] as const satisfies readonly (keyof MapRow)[];
@@ -1164,7 +1171,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
   try {
     const { campaignId, id } = req.params;
     const { name, width, height, gridSize, imageUrl, spiritLayerUrl, feetPerSquare, diagonalRule, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = req.body;
-    const { gridType, distanceUnit, distancePerCell } = req.body;
+    const { gridType, distanceUnit, distancePerCell, imageCellSize, imageOffsetX, imageOffsetY } = req.body;
 
     // Fetch the map to verify it exists and belongs to campaign
     const existingMap = await prisma.map.findUnique({
@@ -1232,6 +1239,13 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     } else if (scaleSent.data === null || feetPerSquare !== undefined) {
       updateData.distancePerCell = null;
     }
+
+    // How the picture lies under the grid: each field's own limits here, and
+    // whether an offset fits the cell size under the lock, where the cell
+    // size is the one this write leaves.
+    const placementSent = PicturePlacementSentSchema.safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
+    if (!placementSent.success) return res.status(400).json({ error: 'Validation Error', message: placementSent.error.issues[0].message });
+    const sendsPlacement = Object.values(placementSent.data).some((value) => value !== undefined);
 
     // Width, height, grid size and feet per square within the map limits
     // (validators/maps.ts). A value equal to the stored one is taken as it
@@ -1362,7 +1376,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // and a form sending back the old grid size left them doubled. `before`
     // is that row, for what this edit changed; existingMap stays the check
     // of what was sent.
-    const { updatedMap, before, moved, tokensMoved } = await withMapsLocked([id], async (tx) => {
+    const edit = await withMapsLocked([id], async (tx) => {
       const current = scaleInStep(await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ }));
       const size = (field: 'width' | 'height' | 'gridSize') =>
         typeof updateData[field] === 'number' ? (updateData[field] as number) : current[field];
@@ -1377,11 +1391,14 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         width: size('width'),
         height: size('height'),
       };
+      const placement = picturePlacementAfter(current, placementSent.data);
+      const refused = sendsPlacement ? picturePlacementProblem(placement, gridTypeOf(next.gridType)) : null;
+      if (refused) return { refused };
       const becomesSquare = next.gridType === 'square' && current.gridType !== 'square';
       const smaller = next.width < current.width || next.height < current.height;
       // An edit that sends no scale writes the decimal one as it is read, which
       // puts back in step a pair an older version left apart.
-      const data: Prisma.MapUpdateInput = { distancePerCell: current.distancePerCell, ...updateData };
+      const data: Prisma.MapUpdateInput = { distancePerCell: current.distancePerCell, ...updateData, ...(sendsPlacement ? placement : {}) };
       let tokensMoved: Token[] = [];
       if (becomesSquare || smaller) {
         const stored = await tx.map.findUniqueOrThrow({ where: { id }, select: { tokens: true } });
@@ -1408,6 +1425,8 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         tokensMoved,
       };
     });
+    if ('refused' in edit) return res.status(400).json({ error: 'Validation Error', message: edit.refused });
+    const { updatedMap, before, moved, tokensMoved } = edit;
 
     // Open pages hold the walls and lights they loaded, and would go on
     // drawing them where they were, and send them back with their next bulk

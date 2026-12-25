@@ -632,6 +632,9 @@ erDiagram
         int width
         int height
         int gridSize
+        float imageCellSize
+        float imageOffsetX
+        float imageOffsetY
         string gridType
         json tokens
         json wallSegments

@@ -11,7 +11,7 @@
  */
 
 import { z } from 'zod';
-import { DISTANCE_UNITS, GRID_TYPES } from '../utils/rules/mapGrid';
+import { DISTANCE_UNITS, GRID_TYPES, type GridType } from '../utils/rules/mapGrid';
 import { MAP_LIMITS, MAX_COORDINATE, MAX_FOG_CELLS } from './mapLimits';
 import { readLights, readWalls } from '../utils/prisma-json';
 
@@ -50,6 +50,9 @@ export const GridTypeSchema = z.enum(GRID_TYPES, 'Grid type must be square or no
 /** The unit a map's distances are shown in: one of DISTANCE_UNITS. */
 export const DistanceUnitSchema = z.enum(DISTANCE_UNITS, 'Distance unit must be ft, m, mi or km');
 
+/** To two decimal places, as a map's scale and its picture's placement are kept. */
+const toHundredths = (value: number): number => Math.round(value * 100) / 100;
+
 const DISTANCE_MESSAGE = `Distance per cell must be a number from ${MAP_LIMITS.minDistancePerCell} to ${MAP_LIMITS.maxDistancePerCell}`;
 /**
  * How far one cell is, in the map's unit. A value inside the limits is kept
@@ -60,7 +63,74 @@ export const DistancePerCellSchema = z
   .number(DISTANCE_MESSAGE)
   .min(MAP_LIMITS.minDistancePerCell, DISTANCE_MESSAGE)
   .max(MAP_LIMITS.maxDistancePerCell, DISTANCE_MESSAGE)
-  .transform((distance) => Math.round(distance * 100) / 100);
+  .transform(toHundredths);
+
+// ── How a map's picture lies under its grid ─────────────────────────────────
+
+/**
+ * The three columns that say it. `imageCellSize` is the size of one cell in
+ * the picture's own pixels, null for a picture stretched across the whole
+ * map; the offsets are where the first whole cell starts in the picture, in
+ * those pixels.
+ */
+export interface PicturePlacement {
+  imageCellSize: number | null;
+  imageOffsetX: number;
+  imageOffsetY: number;
+}
+
+/** A picture stretched across its map, as on every map from before the columns. */
+export const STRETCHED_PICTURE: PicturePlacement = { imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 };
+
+const IMAGE_CELL_SIZE_MESSAGE = `Image cell size must be a number from ${MAP_LIMITS.minImageCellSize} to ${MAP_LIMITS.maxImageCellSize} pixels`;
+const imageOffsetMessage = (side: 'x' | 'y') => `Image offset (${side}) must be a number from 0 to less than the image cell size`;
+const IMAGE_OFFSET_ALONE_MESSAGE = 'An image offset needs an image cell size';
+
+/** Kept as DistancePerCellSchema keeps a scale: the limits first, then two decimal places. */
+const ImageCellSizeSchema = z
+  .number(IMAGE_CELL_SIZE_MESSAGE)
+  .min(MAP_LIMITS.minImageCellSize, IMAGE_CELL_SIZE_MESSAGE)
+  .max(MAP_LIMITS.maxImageCellSize, IMAGE_CELL_SIZE_MESSAGE)
+  .transform(toHundredths);
+
+const ImageOffsetSchema = (side: 'x' | 'y') =>
+  z.number(imageOffsetMessage(side)).min(0, imageOffsetMessage(side)).transform(toHundredths);
+
+/**
+ * What a request sends of the three, each checked on its own and left out
+ * where the request leaves it out. Whether the offsets fit the cell size is
+ * picturePlacementProblem's question, once the request is put on what the
+ * map has (picturePlacementAfter).
+ */
+export const PicturePlacementSentSchema = z.object({
+  imageCellSize: ImageCellSizeSchema.nullable().optional(),
+  imageOffsetX: ImageOffsetSchema('x').optional(),
+  imageOffsetY: ImageOffsetSchema('y').optional(),
+});
+export type PicturePlacementSent = z.output<typeof PicturePlacementSentSchema>;
+
+/** The placement a map stored as `stored` has once `sent` is applied: a cell size of null takes both offsets with it. */
+export function picturePlacementAfter(stored: PicturePlacement, sent: PicturePlacementSent): PicturePlacement {
+  const imageCellSize = sent.imageCellSize === undefined ? stored.imageCellSize : sent.imageCellSize;
+  const kept = imageCellSize === null ? STRETCHED_PICTURE : stored;
+  return {
+    imageCellSize,
+    imageOffsetX: sent.imageOffsetX ?? kept.imageOffsetX,
+    imageOffsetY: sent.imageOffsetY ?? kept.imageOffsetY,
+  };
+}
+
+/** How many cells an offset must stay under, by how the map is laid out. */
+const IMAGE_OFFSET_UNDER_CELLS: Record<GridType, number> = { square: 1, none: 1 };
+
+/** Why a map laid out as `gridType` cannot have this placement, as the routes answer it, or null. */
+export function picturePlacementProblem(placement: PicturePlacement, gridType: GridType): string | null {
+  const { imageCellSize, imageOffsetX, imageOffsetY } = placement;
+  if (imageCellSize === null) return imageOffsetX > 0 || imageOffsetY > 0 ? IMAGE_OFFSET_ALONE_MESSAGE : null;
+  const end = imageCellSize * IMAGE_OFFSET_UNDER_CELLS[gridType];
+  if (!(imageOffsetX < end)) return imageOffsetMessage('x');
+  return imageOffsetY < end ? null : imageOffsetMessage('y');
+}
 
 /** The colour a map drawn in CozyVTT was made in, as #rrggbb. */
 export const DrawnBackgroundSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
