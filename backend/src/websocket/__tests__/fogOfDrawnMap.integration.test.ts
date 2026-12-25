@@ -73,6 +73,14 @@ type Updated = { fogState: { revealed: boolean[] } };
 const reveal = { op: 'reveal', cells: [12] };
 const stored = async () => (await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).fogData;
 
+/** Starts noting the fog and the maps a page is sent; answers their events in order. */
+function orderOn(socket: Socket): () => string[] {
+  const names: string[] = [];
+  const note = (name: string) => { if (['fog:updated', 'fog:cells', 'map.changed', 'map:settings:updated'].includes(name)) names.push(name); };
+  socket.onAny(note);
+  return () => { socket.offAny(note); return names; };
+}
+
 // A page or script from before the operation said which map it was of says none of it.
 it.each<[string, Record<string, unknown>]>([
   ['says which map it was drawn from', DRAWN],
@@ -97,11 +105,14 @@ it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
     expectNoEvent(gm, 'error', 500),
     ...[otherGm, player].flatMap((socket) => ['fog:updated', 'fog:cells', 'map.changed', 'map:settings:updated'].map((event) => expectNoEvent(socket, event, 500))),
   ]);
+  const inOrder = orderOn(gm);
   gm.emit('fog:operation', { mapId, operation, ...DRAWN, ...odd });
   const [fog, map] = await answered;
   expect(fog.fogState.revealed).toEqual(Array.from({ length: 100 }, () => false));
   expect(map).toMatchObject({ mapId, mapData: { id: mapId, ...DRAWN, fogData: null } });
   await quiet;
+  // By the new map, the page would draw the squares it still held in other places.
+  expect(inOrder()).toEqual(['fog:updated', 'map.changed']);
   expect(await stored()).toBeNull();
 });
 
@@ -123,7 +134,12 @@ it('takes one that hides the whole map, whatever map it was drawn from, and send
   await prisma.map.update({ where: { id: mapId }, data: { fogData: { ...OPEN } } });
   const updated = waitForEvent<Updated>(gm, 'fog:updated');
   const map = waitForEvent<Changed>(gm, 'map.changed');
+  // The others are told of the fog, and hold the map as it is already.
+  const covered = Promise.all([waitForEvent(otherGm, 'fog:updated'), waitForEvent<{ revealedCells: number[] }>(player, 'fog:cells')]);
+  const noMap = Promise.all([otherGm, player].flatMap((socket) => ['map.changed', 'map:settings:updated'].map((event) => expectNoEvent(socket, event, 500))));
   gm.emit('fog:operation', { mapId, operation: { op: 'hide_all' }, ...DRAWN, width: 12, imageCellSize: null });
+  expect((await covered)[1].revealedCells).toEqual([]);
+  await noMap;
   expect((await map).mapData).toMatchObject(DRAWN);
   expect((await updated).fogState.revealed.some(Boolean)).toBe(false);
   expect(await stored()).toMatchObject({ revealed: Array.from({ length: 100 }, () => false) });
