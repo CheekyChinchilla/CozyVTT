@@ -368,12 +368,6 @@ describe('an arrow key', () => {
 });
 
 describe('what still goes by the squares of the map\'s scale', () => {
-  it('is the square under the pointer in the corner of the map', () => {
-    render(<MapCanvas />);
-    mouse.move(surface(), at(3.7, 12.2));
-    expect(screen.getByText('(3, 12)')).toBeInTheDocument();
-  });
-
   it('is where a character dropped from the roster is put', async () => {
     render(<MapCanvas />);
     const drag = JSON.stringify({ type: 'character-token', characterId: 'char-1', name: 'Aria', imageUrl: '', userId: 'player-1' });
@@ -381,6 +375,67 @@ describe('what still goes by the squares of the map\'s scale', () => {
     Object.defineProperty(event, 'dataTransfer', { value: { getData: () => drag } });
     await act(async () => { fireEvent(surface(), event); });
     expect(h.addToken.mock.calls.map(([, , request]) => (request as { position: unknown }).position)).toEqual([{ x: 3, y: 12 }]);
+  });
+});
+
+describe('where things stand', () => {
+  const press = (point: { clientX: number; clientY: number }) => { const finger = contact('touch', 5); finger.down(surface(), point); finger.up(surface(), point); finger.leave(surface()); };
+
+  it('is how far the point under the pointer is from the edges, in the corner of the map', () => {
+    render(<MapCanvas />);
+    mouse.move(surface(), at(3.7, 12.2));
+    // 3.7 squares of 5 ft across, and 7.8 down.
+    expect(screen.getByText('19 ft across, 39 ft down')).toBeInTheDocument();
+    mouse.move(surface(), at(3.3, 12.2));
+    expect(screen.getByText('17 ft across, 39 ft down')).toBeInTheDocument();
+    expect(screen.queryByText(/^\(\d+, \d+\)$/)).toBeNull();
+  });
+
+  it('goes back to the square when a map of squares comes on under a still pointer', () => {
+    render(<MapCanvas />);
+    mouse.move(surface(), at(3.7, 12.2));
+    act(() => { h.set({ currentMap: mapWith('square') }); });
+    expect(screen.getByText('(3, 12)')).toBeInTheDocument();
+  });
+
+  it("is the token's own centre on the card of the one under the pointer, wherever on it the pointer is", () => {
+    render(<MapCanvas />);
+    show(goblin(3.5, 4.24));
+    for (const point of [at(3.6, 4.4), at(4.4, 5.1)]) {
+      mouse.move(surface(), point);
+      expect(screen.getByText('20 ft across, 76 ft down')).toBeInTheDocument();
+    }
+    // It moves under the pointer: the card says where it is now.
+    fire('token.moved', { ...goblinAt(3.9, 4.24), movedBy: 'them' });
+    expect(screen.getByText('22 ft across, 76 ft down')).toBeInTheDocument();
+  });
+
+  it('is said when a token is selected, and again as it moves', () => {
+    render(<MapCanvas />);
+    show(goblin(3.5, 4.24));
+    act(() => { useGameStore.getState().selectToken('tok-goblin'); });
+    expect(screen.getByText('Selected Goblin, 20 ft from the left edge, 76 ft from the top edge')).toBeInTheDocument();
+    fire('token.moved', { ...goblinAt(10, 4.24), movedBy: 'them' });
+    expect(screen.getByText('Selected Goblin, 53 ft from the left edge, 76 ft from the top edge')).toBeInTheDocument();
+  });
+
+  it('is on the card a tap opens', () => {
+    render(<MapCanvas />);
+    show(goblin(3.5, 4.24));
+    press(at(3.7, 4.6));
+    expect(screen.getByText('20 ft across, 76 ft down')).toBeInTheDocument();
+  });
+
+  it('is the square on a map of squares', () => {
+    h.set({ currentMap: mapWith('square') });
+    render(<MapCanvas />);
+    show(goblin(3, 4));
+    mouse.move(surface(), at(9.5, 12.5));
+    expect(screen.getByText('(9, 12)')).toBeInTheDocument();
+    mouse.move(surface(), at(3.7, 4.6));
+    expect(screen.getByText('(3, 4)')).toBeInTheDocument();
+    act(() => { useGameStore.getState().selectToken('tok-goblin'); });
+    expect(screen.getByText('Selected Goblin, square 3, 4')).toBeInTheDocument();
   });
 });
 

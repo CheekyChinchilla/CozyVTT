@@ -102,6 +102,7 @@ import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt } from './map/tokenHold';
 import { gridDistanceLabel } from '@/utils/geometry';
 import type { DoorViewer } from './map/doorAccess';
+import { announcedStanding, standingAt, tokenStanding } from './map/standing';
 import { gridExtentPx, gridSquaresToPx, hasGridLines, keptOnMap, mapCells, mapGrid, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
@@ -301,6 +302,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const [showGrid, setShowGrid] = useState(true);
   const [gridColor, setGridColor] = useState<'black' | 'white'>('black');
   const [hoverCoords, setHoverCoords] = useState<{ x: number; y: number } | null>(null);
+  // On a map with no grid, where the pointer is in words (map/standing.ts).
+  // Kept as the words, so a move that does not change them draws nothing.
+  const [hoverStanding, setHoverStanding] = useState<string | null>(null);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   // The screen's pixel ratio, as the browser reports it. It changes with the
   // browser's zoom and when the window moves to a screen of another density.
@@ -2891,6 +2895,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const square = squareOf(at.gridCoords);
     if (mapControls.isWithinBounds(square)) {
       setHoverCoords((prev) => (prev && prev.x === square.x && prev.y === square.y ? prev : square));
+      setHoverStanding(currentMap && standingAt(currentMap, at.gridCoords));
     } else {
       setHoverCoords(null);
     }
@@ -3917,7 +3922,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // (Token tween + fog reveal rAF loops live in ./map/useMapAnimations)
 
   // What a screen reader hears of the selection: the token and its square,
-  // said again as it moves. Nothing for a token the screen does not draw.
+  // or on a map with no grid how far it is from the edges, said again as it
+  // moves. Nothing for a token the screen does not draw.
   const selectedToken = selectedShown();
   // The selected token's details, after a finger's or a pen's press, where
   // no hover card shows: the token as the screen draws it (in a preview, as
@@ -3927,7 +3933,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     ? drawnTokens.find((t) => t.id === selectedToken.id) ?? null
     : null;
   const selectionAnnouncement = selectedToken
-    ? `Selected ${tokenDisplayName(selectedToken)}, square ${selectedToken.position.x}, ${selectedToken.position.y}`
+    ? `Selected ${tokenDisplayName(selectedToken)}, ${(currentMap && announcedStanding(currentMap, selectedToken)) ?? `square ${selectedToken.position.x}, ${selectedToken.position.y}`}`
     : '';
 
   // The toolbar buttons that say what they show now: the tooltip and the
@@ -4270,12 +4276,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     ? NO_TOKEN_TO_SEE_THROUGH[viewerInSpiritRealm ? 'spirit' : 'material']
     : null;
 
-  // The square under the pointer, shown where the details card goes while
-  // no card shows.
-  const hoverCoordsShown = hoverCoords !== null && !hoverToken && !selectionDetails;
-  const hoverCoordsText = hoverCoords && (
+  // The square under the pointer, or on a map with no grid how far it is
+  // from the edges, shown where the details card goes while no card shows.
+  const hoverPlace = hoverCoords && (hasGrid ? `(${hoverCoords.x}, ${hoverCoords.y})` : hoverStanding);
+  const hoverCoordsShown = hoverPlace !== null && !hoverToken && !selectionDetails;
+  const hoverCoordsText = hoverPlace && (
     <span className="text-xs text-stone-gray font-mono font-semibold">
-      ({hoverCoords.x}, {hoverCoords.y})
+      {hoverPlace}
     </span>
   );
   // While a token is held, how far it has come from its square to where it
@@ -4318,6 +4325,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         <TokenDetailsCard
           token={hoverToken}
           square={hoverCoords}
+          standing={currentMap && tokenStanding(currentMap, drawnTokens.find((t) => t.id === hoverToken.id) ?? hoverToken)}
           hp={visibleTokenHp(hoverToken, characterHpCache, isGM && !previewing)}
           hpLabel={tokenHitPointWords(hoverToken, campaign?.gameSystem).short}
           imageSrc={cachedTokenImage(hoverToken, tokenImages)?.src}
@@ -4334,6 +4342,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         <TokenDetailsCard
           token={selectionDetails}
           square={selectionDetails.position}
+          standing={currentMap && tokenStanding(currentMap, selectionDetails)}
           hp={visibleTokenHp(selectionDetails, characterHpCache, isGM && !previewing)}
           hpLabel={tokenHitPointWords(selectionDetails, campaign?.gameSystem).short}
           imageSrc={cachedTokenImage(selectionDetails, tokenImages)?.src}

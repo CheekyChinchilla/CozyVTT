@@ -26,7 +26,7 @@
 import type { CampaignMap, Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
 import { roundPosition, type GridType } from '@/utils/rules/mapGrid';
-import { clampTokenPosition } from '@/utils/tokenCentre';
+import { clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { Point } from './mapGeometry';
 
 /** A map's grid, which every conversion here is made by. */
@@ -208,6 +208,19 @@ export function cellCentrePx(grid: MapGrid, position: Position): Point {
     x: (position.x + 0.5) * grid.cellPx,
     y: gridYToCentrePx(position.y, 1, grid.rows, grid.cellPx),
   };
+}
+
+/** The position of a token's middle, in cells as positions are counted; null for one with no place (placeOf). */
+export function middleOf(token: CentredToken): Position | null {
+  const place = placeOf(token.position);
+  if (!place) return null;
+  const { width, height } = sizeInCells(token.size);
+  return { x: place.x + width / 2, y: place.y + height / 2 };
+}
+
+/** How far a position is from the map's left and top edges, in cells. */
+export function fromEdges(cells: GridCells, at: Position): { across: number; down: number } {
+  return { across: at.x, down: cells.rows - at.y };
 }
 
 // ── Snapping to the grid ────────────────────────────────────────────────────
