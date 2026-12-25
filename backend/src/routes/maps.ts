@@ -670,9 +670,9 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
       if (rawName !== undefined && typeof rawName !== 'string') {
         return answer(400, { error: 'Validation Error', message: 'Send the map name once, as text.' });
       }
-      const mapName =
-        rawName?.trim() ||
-        path.basename(req.file.originalname, path.extname(req.file.originalname)).slice(0, MAP_LIMITS.maxNameLength);
+      // A name of spaces is none: Create Map and Edit Map refuse one.
+      const fileName = path.basename(req.file.originalname, path.extname(req.file.originalname));
+      const mapName = rawName?.trim() || fileName.trim().slice(0, MAP_LIMITS.maxNameLength).trimEnd() || 'Imported map';
       if (mapName.length > MAP_LIMITS.maxNameLength) {
         return answer(400, { error: 'Validation Error', message: MAP_NAME_TOO_LONG_MESSAGE });
       }

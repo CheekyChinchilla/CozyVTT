@@ -15689,7 +15689,8 @@ paths:
 
 
         The map is named after `name`, or the file's name without its
-        extension when `name` is missing or blank. A name is at most 200
+        extension when `name` is missing or blank, or `Imported map` when that
+        is blank too. Spaces at either end are left off. A name is at most 200
         characters, and sending the field more than once answers 400. Where its
         picture is stretched, its size in squares is the file's `map_size`,
         rounded. Its size must be from 1 to 500 on each side, as
