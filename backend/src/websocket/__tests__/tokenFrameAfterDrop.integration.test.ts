@@ -199,6 +199,50 @@ describe('a frame sent before a drop and read after it', () => {
   });
 });
 
+describe('a frame read more slowly than the one after it', () => {
+  it('is sent to nobody once the later one is out, so a hold let go with a last frame at home ends there', async () => {
+    await carry();
+    const screens = watching();
+    const held = holdNextFrame();
+    frame(8, 8);
+    await held.there;
+    const home = [gm, other].map((s) => waitForEvent<Moved>(s, 'token.moved'));
+    frame(1, 1);
+    for (const moved of await Promise.all(home)) expect(moved).toMatchObject({ x: 1, y: 1, dragging: true });
+    held.letGo();
+    for (const moves of await screens.settled()) expect(moves).toEqual([expect.objectContaining({ x: 1, y: 1, dragging: true })]);
+  });
+
+  it('does not hold back the frames after it', async () => {
+    await carry();
+    const screens = watching();
+    const held = holdNextFrame();
+    frame(8, 8);
+    await held.there;
+    frame(2, 2);
+    await pause(100);
+    held.letGo();
+    await pause(100);
+    frame(3, 3);
+    for (const moves of await screens.settled()) {
+      expect(moves.map(({ x, y }) => [x, y])).toEqual([[2, 2], [3, 3]]);
+    }
+  });
+
+  it('is still sent when the later one is refused', async () => {
+    await carry();
+    const screens = watching();
+    const held = holdNextFrame();
+    frame(8, 8);
+    await held.there;
+    const refused = waitForEvent(player, 'error');
+    frame(50, 50);
+    await refused;
+    held.letGo();
+    for (const moves of await screens.settled()) expect(moves).toEqual([expect.objectContaining({ x: 8, y: 8 })]);
+  });
+});
+
 describe('a frame sent with the token put down', () => {
   it('is sent to nobody after a refused drop, however many are sent', async () => {
     await carry();

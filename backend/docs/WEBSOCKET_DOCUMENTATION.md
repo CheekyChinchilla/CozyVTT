@@ -658,6 +658,10 @@ campaign, so after a reconnect send `token.move.start` again before more frames,
 once `authenticated` has arrived. The web client does so for a token held
 through the reconnect.
 
+**In order:** a drag's frames go out in the order they were sent. One the server
+is still reading when a later frame of the same drag goes out is dropped without
+an answer, so it never leaves other clients showing an earlier position.
+
 **Permission:** the same as `token.move.start`, and checked again here on every
 event, since control can be taken away during a drag.
 - GM can move any token

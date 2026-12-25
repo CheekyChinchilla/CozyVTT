@@ -36,6 +36,12 @@ interface DragAudience {
   holding: Set<string>;
 }
 
+/** One drag's frames, counted as they are taken up, and the last one sent on. */
+interface Drag {
+  taken: number;
+  sent: number;
+}
+
 /** Why a socket may not move a token, in the words the client already shows. */
 const moveRefusal = (role: string | undefined): string =>
   role === 'SPECTATOR' ? 'Spectators cannot move tokens' : 'You do not have permission to move this token';
@@ -96,7 +102,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * and names a token on a map this member may read; it is noted while that
    * is being read, and taken out again if there is none.
    */
-  const carrying = new Map<string, symbol>();
+  const carrying = new Map<string, Drag>();
   function dragAudienceFor(mapId: string, token: Token): Promise<DragAudience> {
     const cached = drags.get(token.id);
     const now = Date.now();
@@ -250,16 +256,21 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * it is told it has gone, and sent nothing more until it comes back.
    * `currentMapId` is the campaign's as this frame read it: the audience is
    * kept for up to DRAG_DECISION_MS, and a map the table has left since is
-   * the GM's again from the next frame on. `goesOn` says whether the frame's
-   * drag still does (`carrying`).
+   * the GM's again from the next frame on. The frame is `drag`'s, its
+   * `turn`th: it goes out only while that drag goes on (`carrying`), and not
+   * once a later one has. Each frame does its own reads, so one read slowly
+   * was sent after the next, and a hold let go, whose last frame has the
+   * token at home, was left drawn wherever that slow one had it.
    */
-  async function emitDragFrame(token: Token, mapId: string, currentMapId: string | null, x: number, y: number, goesOn: () => boolean): Promise<void> {
+  async function emitDragFrame(token: Token, mapId: string, currentMapId: string | null, x: number, y: number, drag: Drag, turn: number): Promise<void> {
+    const goesOn = () => carrying.get(token.id) === drag && turn > drag.sent;
     if (!goesOn()) return;
     const audience = await dragAudienceFor(mapId, token);
     const there: Token = { ...token, position: { x, y } };
     const members = await campaignSockets(io, socket.campaignId!);
     // The last wait is over: what follows is sent before anything else runs.
     if (!goesOn()) return;
+    drag.sent = turn;
     for (const s of members) {
       const recipient = audience.recipients.get(s.id);
       if (!recipient) continue;
@@ -373,7 +384,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // Its frames count from here. A pick-up refused below for any other
       // reason than naming no token leaves them to their own checks, which
       // are the same: a session resumed mid-drag lets the rest through.
-      const drag = Symbol('a drag');
+      const drag: Drag = { taken: 0, sent: 0 };
       carrying.set(tokenId, drag);
       forgetUnlessFound = () => {
         if (carrying.get(tokenId) === drag) carrying.delete(tokenId);
@@ -446,7 +457,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * TOKEN.MOVE - Position updates during drag (throttled to 60/s)
    * Validates coordinates and broadcasts to campaign
    */
-  const handleTokenMove = throttle(async (socket: AuthenticatedSocket, data: { tokenId: string; mapId: string; x: number; y: number }, drag: symbol) => {
+  const handleTokenMove = throttle(async (socket: AuthenticatedSocket, data: { tokenId: string; mapId: string; x: number; y: number }, drag: Drag) => {
+    const turn = ++drag.taken;
     try {
       if (!socket.campaignId) {
         return; // Silently ignore if not authenticated
@@ -519,7 +531,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // draws the token where it is being carried but leaves where it
       // stands, which decides sight and explored memory, until the drop, so
       // carrying a player's token about reveals nothing on the way.
-      await emitDragFrame(movingToken, mapId, map.campaign.currentMapId, x, y, () => carrying.get(tokenId) === drag);
+      await emitDragFrame(movingToken, mapId, map.campaign.currentMapId, x, y, drag, turn);
     } catch (error) {
       logger.error('token.move failed', { err: error });
     }
