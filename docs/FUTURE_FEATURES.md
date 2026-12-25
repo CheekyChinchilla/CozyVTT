@@ -170,9 +170,9 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
   nowhere but the data volume and `/var/run/postgresql`.
   **Do** before 15 leaves support; **revisit** sooner if a feature needs it.
 
-- **Move the remaining libraries to their current major versions.** Three
+- **Move the remaining libraries to their current major versions.** Two
   libraries are a major version behind: TypeScript 7 in both projects, and
-  Prisma 8 and argon2 0.45 in the backend. Every other library
+  Prisma 8 in the backend. Every other library
   is on its current major version; the changelog of each release says which
   moved. Dependabot opens a pull request for each new major version, apart
   from those `.github/dependabot.yml` holds back.
@@ -181,8 +181,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
   every query, the start script and the upgrade of an existing database
   change with it. **Defer** TypeScript 6.1 and 7
   until typescript-eslint supports them, and for 7 the backend's ts-jest too.
-  **Defer** argon2 0.45 until its upstream bug in the order of its hashing
-  parameters is fixed.
 
 - **Small database changes to make with the next migration.** Each of these is
   a change to the database too small to be a release's only migration. The
