@@ -478,7 +478,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const drawLayerRef = useRef<(layer: MapLayer) => void>(() => {});
   const { markDirty } = useRenderLoop(drawLayerRef);
 
-  // How far a square is on the map on screen, and in which unit.
+  // The kind of grid of the map on screen, how far a square of it is, and in which unit.
+  const gridType = gridTypeOf(currentMap?.gridType);
   const scale = useMemo(() => (currentMap ? mapScale(currentMap) : STARTING_SCALE), [currentMap]);
 
   // The ruler and the AoE template (map/tools/useMeasureTools.ts).
@@ -488,7 +489,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     rulerOrigin, rulerEnd, rulerStartByTouch, rulerColor, setRulerColor,
     aoeConfig, setAoEConfig, aoeAnchor, setAoEAnchor, aoeAltHeldRef, aoeAimRef, aoeSnap, setAoESnap,
   } = useMeasureTools({
-    isGM, markDirty, gridType: gridTypeOf(currentMap?.gridType), scale,
+    isGM, markDirty, gridType, scale,
     // Asked at a press, by when all three are known.
     measuresFromToken: () => effectiveRulerOrigin !== null,
     picksUpAt: (at) => getMovableTokenAtPosition(at.x, at.y) !== null,
@@ -698,7 +699,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     gridSize: currentMap?.gridSize || 50,
     mapWidth: currentMap?.width || 20,
     mapHeight: currentMap?.height || 20,
-    gridType: gridTypeOf(currentMap?.gridType),
+    gridType,
     minZoom: 0.1, // Allow large maps to fully fit
     maxZoom: 3,
   });
@@ -876,10 +877,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const putBackHeldToken = useEffectEvent(() => {
     if (draggedToken) cancelHold();
   });
-  // A held token goes back, and the selection goes, when the map changes:
-  // the next map starts with nothing selected.
+  // A held token goes back when the map changes, and when the map's kind of
+  // grid does: the part of the token it is held by is a whole square on one
+  // kind and a point on the other, and would put it down a square away.
+  useEffect(() => { putBackHeldToken(); }, [currentMap?.id, gridType]);
+  // The selection goes when the map changes: the next map starts with
+  // nothing selected.
   useEffect(() => {
-    putBackHeldToken();
     useGameStore.getState().selectToken(null);
     setFollowedTokenId(null);
     setPingArmed(false);
@@ -944,7 +948,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   }, [tokens, user, isGM, userRole]);
 
   // Effective ruler origin: a player's is where their token stands, the GM's the point clicked
-  const myStart = useMemo(() => (myToken ? measuredFrom(gridTypeOf(currentMap?.gridType), myToken) : null), [myToken, currentMap?.gridType]);
+  const myStart = useMemo(() => (myToken ? measuredFrom(gridType, myToken) : null), [myToken, gridType]);
   const effectiveRulerOrigin = isGM ? rulerOrigin : myStart;
 
 

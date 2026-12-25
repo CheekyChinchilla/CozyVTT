@@ -272,7 +272,7 @@ A map does not need squares. Set **Grid** to **None** in **Create Map** or **Edi
 - **From None to Square**, every token moves to the nearest whole square when you save. Two tokens that stood close together may land on the same square, so look over the map afterwards. The form tells you this before you save.
 - **From Square to None**, nothing moves.
 
-The map's walls, lights, drawings and fog stay as they are both ways. A token you bring from a map with no grid to one with squares goes to the nearest whole square there.
+The map's walls, lights, drawings and fog stay as they are both ways. A token somebody is holding as you save goes back to its place, to be picked up again. A token you bring from a map with no grid to one with squares goes to the nearest whole square there.
 
 ### Drawing a map
 

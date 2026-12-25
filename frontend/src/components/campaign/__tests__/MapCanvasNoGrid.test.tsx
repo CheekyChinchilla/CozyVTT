@@ -329,6 +329,63 @@ describe('picking a token up', () => {
   });
 });
 
+// The part of a token it is held by is a fraction on a map with no grid and
+// a whole square on the other. A hold carried from one to the other put the
+// token down a square from the pointer.
+describe("a token held as the map's kind of grid changes", () => {
+  /** Edit Map saved by another page: the map comes again, its tokens where the server put them. */
+  const becomes = (gridType: GridType, ...tokens: Token[]) => act(() => {
+    h.set({ currentMap: mapWith(gridType) });
+    useGameStore.getState().setTokens(tokens, 'map-a');
+  });
+  const held = () => screen.queryByText(/^Carried /) !== null;
+
+  it.each([
+    ['square', 'none', goblin(3.6, 4.4), goblin(4, 4)],
+    ['none', 'square', goblin(3, 4), goblin(3, 4)],
+  ] as const)('goes back to its own place: to %s from %s', (to, from, before, after) => {
+    h.set({ currentMap: mapWith(from) });
+    render(<MapCanvas />);
+    show(before);
+    click(at(3.7, 4.84));
+    mouse.move(surface(), at(9.2, 12.5));
+    expect(held()).toBe(true);
+
+    becomes(to, after);
+
+    expect(held()).toBe(false);
+    // Everyone else saw it carried, and is shown it where it stands.
+    expect(sentOf('token.move').pop()).toEqual(goblinAt(after.position.x, after.position.y));
+    click(at(9.2, 12.5));
+    expect(sentOf('token.move.end')).toEqual([]);
+    expect(positionOf('tok-goblin')).toEqual(after.position);
+  });
+
+  it('goes back under a finger too, which puts nothing down where it lifts', () => {
+    render(<MapCanvas />);
+    show(goblin(3.6, 4.4));
+    const finger = contact('touch', 5);
+    finger.down(surface(), at(3.7, 4.84));
+    finger.move(surface(), at(9.2, 12.5));
+    becomes('square', goblin(4, 4));
+    finger.move(surface(), at(9.4, 12.7));
+    finger.up(surface(), at(9.4, 12.7));
+
+    expect(sentOf('token.move.end')).toEqual([]);
+    expect(sentOf('token.move').pop()).toEqual(goblinAt(4, 4));
+    expect(positionOf('tok-goblin')).toEqual({ x: 4, y: 4 });
+  });
+
+  it('is still held when the map comes again with the grid it had', () => {
+    render(<MapCanvas />);
+    show(goblin(3.6, 4.4));
+    click(at(3.7, 4.84));
+    mouse.move(surface(), at(9.2, 12.5));
+    becomes('none', goblin(3.6, 4.4));
+    expect(held()).toBe(true);
+  });
+});
+
 describe('tapping the token in hand', () => {
   const tap = (kind: 'touch' | 'pen', point: { clientX: number; clientY: number }) => {
     const finger = contact(kind, 5);
