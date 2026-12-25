@@ -17,7 +17,7 @@ import { Server } from 'socket.io';
 import type { Prisma } from '@prisma/client';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
-import { ExplorationRevealSchema } from '../../validators/walls';
+import { DrawnMapSchema, ExplorationRevealSchema, type DrawnMap } from '../../validators/walls';
 import { MAX_EXPLORATION_REPORT_CELLS, MAX_FOG_CELLS } from '../../validators/mapLimits';
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
@@ -30,8 +30,14 @@ import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork'
 
 const MAP_SELECT = {
   campaignId: true, explorationEnabled: true, width: true, height: true, gridSize: true,
+  imageCellSize: true, imageOffsetX: true, imageOffsetY: true,
   campaign: { select: { currentMapId: true } },
 } as const;
+
+/** Whether what a report says of the map it was drawn from is what the map is now. One that says nothing is taken as it is. */
+function isOfMapAsItIs(seen: Partial<DrawnMap>, map: DrawnMap): boolean {
+  return (Object.keys(DrawnMapSchema.shape) as (keyof DrawnMap)[]).every((key) => seen[key] === undefined || seen[key] === map[key]);
+}
 
 /**
  * The reports one sight of the largest map is sent in: a page reports what
@@ -202,7 +208,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid exploration data' });
         return;
       }
-      const { mapId, cells, userId: named } = parsed.data;
+      const { mapId, cells, userId: named, ...seen } = parsed.data;
       const isGM = socket.role === 'GM';
       // The page reports as the GM only for the player Player Preview shows,
       // so a report of the GM's own memory comes from no page; each would
@@ -222,6 +228,9 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
       // exploration:request says so; this one is sent by the page as vision
       // moves, so it is dropped without a word.
       if (!fogFits(map)) return;
+      // Its cells are numbered as on the map the page drew. A page that has
+      // not heard of an edit yet, or slept through it, names other places.
+      if (!isOfMapAsItIs(seen, map)) return;
 
       let userId = socket.userId;
       if (named !== undefined && named !== socket.userId) {

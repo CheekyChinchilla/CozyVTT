@@ -176,7 +176,7 @@ import { TokenSheetPicture, tokenSheetLine } from '@/components/campaign/compact
 import { anyMenuShown, menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus';
 import '@/styles/spirit-effects.css';
 import { mapImageState, pictureFor, PICTURE_DECODE_WAIT_MS, type LoadedPicture } from './map/mapImageState';
-import { pictureArea, placementOf, sizeOfPicture, STRETCHED } from './map/picturePlacement';
+import { drawnMapOf, pictureArea, placementOf, sizeOfPicture, STRETCHED } from './map/picturePlacement';
 import { MAP_LIBRARY_TOOL } from './SessionToolbar';
 import { useTokenImages } from './map/useTokenImages';
 import { useTopBand, underBand, belowBand, useMeasuredBottom, useMeasuredHeight, BAND_GAP } from './map/toolbarLayout';
@@ -1509,7 +1509,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const exploringAs = previewing ? previewMemoryUser(previewViewer, tokens, campaign?.memberships ?? []) : (isGM ? null : user?.id ?? null);
   const { exploredCells, addExplored } = useExploredMemory(
     socket,
-    currentMap?.id,
+    currentMap,
     explorationEnabled && (currentMap?.lightingEnabled ?? false),
     exploringAs,
     joinedEpoch
@@ -2152,7 +2152,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               // more than a report may name.
               const sock = socket?.getSocket();
               for (const cells of explorationReports(fresh)) {
-                sock?.emit('exploration:reveal', { mapId: currentMap.id, cells, userId: exploringAs });
+                sock?.emit('exploration:reveal', { mapId: currentMap.id, cells, userId: exploringAs, ...drawnMapOf(currentMap) });
               }
             }
           }

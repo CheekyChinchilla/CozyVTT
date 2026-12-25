@@ -241,7 +241,7 @@ import { flexibleBasicTemplate } from '../utils/character-templates/flexible-tem
 import { IMPORT_LIMITS } from '../validators/campaignImport';
 import { DistanceUnitSchema, GridTypeSchema, MAP_LIMITS, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, type PicturePlacement } from '../validators/maps';
 import { movedASquare, pictureMove, pictureStart } from '../utils/picturePlacement';
-import { WallSegmentSchema, LightSourceSchema } from '../validators/walls';
+import { DrawnMapSchema, WallSegmentSchema, LightSourceSchema } from '../validators/walls';
 import { CHAT_TYPES, ChatMessageSchema } from '../validators/chat';
 import { DRAWING_AUDIENCES, DRAWING_KINDS, DRAWING_LAYERS } from '../validators/drawingLimits';
 import {
@@ -2138,6 +2138,7 @@ describe('where a map\'s picture is drawn', () => {
   interface Lying { width: number; height: number; placement: unknown }
   interface PageModule {
     placementOf(map: Record<string, unknown>): unknown;
+    drawnMapOf(map: Record<string, unknown>): Record<string, unknown>;
     movedASquare(before: Lying, after: Lying, picture: { width: number; height: number } | null): boolean;
     pictureArea(map: { width: number; height: number; gridSize: number }, placement: unknown, picture: { width: number; height: number }): Area;
   }
@@ -2152,9 +2153,9 @@ describe('where a map\'s picture is drawn', () => {
       return { MAP_LIMITS };
     };
     vm.runInNewContext(outputText, { exports: page, require: load });
-    const { placementOf, pictureArea, movedASquare: moved } = page;
-    if (!placementOf || !pictureArea || !moved) throw new Error(`${rel} no longer has placementOf, pictureArea and movedASquare; update this test with the file`);
-    return { placementOf, pictureArea, movedASquare: moved };
+    const { placementOf, pictureArea, drawnMapOf, movedASquare: moved } = page;
+    if (!placementOf || !pictureArea || !drawnMapOf || !moved) throw new Error(`${rel} no longer has placementOf, pictureArea, drawnMapOf and movedASquare; update this test with the file`);
+    return { placementOf, pictureArea, drawnMapOf, movedASquare: moved };
   }
   const page = pageModule();
 
@@ -2189,6 +2190,13 @@ describe('where a map\'s picture is drawn', () => {
         expect(Math.abs(area.y + area.h - far[1])).toBeLessThan(1e-6);
       }
     }
+  });
+
+  // A name only one of them knows would have every report taken, or dropped.
+  it('is told of in a report of explored ground by the names the server compares', () => {
+    const row = { width: 22, height: 12, gridSize: 70, ...STRETCHED_PICTURE, imageCellSize: 70.4 };
+    expect(page.drawnMapOf(row)).toEqual({ width: 22, height: 12, imageCellSize: 70.4, imageOffsetX: 0, imageOffsetY: 0 });
+    expect(Object.keys(page.drawnMapOf(row)).sort()).toEqual(Object.keys(DrawnMapSchema.shape).sort());
   });
 
   // The server starts the fog again on this answer, and Edit Map says so

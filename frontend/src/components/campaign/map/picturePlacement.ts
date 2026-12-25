@@ -73,6 +73,18 @@ export function pictureArea(
   return { x: start(offsetX), y: start(offsetY), w: drawn(picture.width), h: drawn(picture.height) };
 }
 
+/** What decides which place a numbered square of a map is, and which part of the picture it shows. */
+export type DrawnMap = Pick<CampaignMap, 'width' | 'height' | 'imageCellSize' | 'imageOffsetX' | 'imageOffsetY'>;
+
+/**
+ * That of a map as the server sent it. A report of explored ground says it,
+ * and the server drops one of a map that has changed since (DrawnMapSchema in
+ * its validators/walls.ts).
+ */
+export function drawnMapOf({ width, height, imageCellSize, imageOffsetX, imageOffsetY }: DrawnMap): DrawnMap {
+  return { width, height, imageCellSize: imageCellSize ?? null, imageOffsetX: imageOffsetX ?? 0, imageOffsetY: imageOffsetY ?? 0 };
+}
+
 /** A map as its picture lies on it: its size in squares, and the placement. */
 export interface PictureLying extends PictureSize { placement: PicturePlacement }
 

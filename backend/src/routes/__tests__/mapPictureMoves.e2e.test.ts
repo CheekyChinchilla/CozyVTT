@@ -555,6 +555,33 @@ describe('fog and explored areas, when a picture moves', () => {
     expect(await exploredBy(player, mapId, playerId)).toEqual([]);
   });
 
+  // A page that slept through the change joins again, asks what it has
+  // explored and is answered nothing, while it still holds the map as it
+  // was: all it sees then is news, in squares of a map that is gone.
+  it('and a page that joins again with the map as it was has nothing of it remembered', async () => {
+    const mapId = await explored(lit());
+    const asItWas = { width: 20, height: 10, imageCellSize: 70, imageOffsetX: 0, imageOffsetY: 0 };
+    await save(mapId, FAR);
+    const back = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+    try {
+      expect(await exploredBy(back, mapId, playerId)).toEqual([]);
+      const told: Sent = [];
+      back.onAny((event: string, data: unknown) => { told.push([event, data]); });
+      for (const drawn of [asItWas, { ...asItWas, ...FAR, width: 24 }, { ...asItWas, ...FAR, height: 9 }, { ...asItWas, ...FAR, imageOffsetX: 0 }, { ...asItWas, ...FAR, imageOffsetY: 1 }, { ...asItWas, ...FAR, imageCellSize: null }]) {
+        back.emit('exploration:reveal', { mapId, cells: [40], ...drawn });
+      }
+      await pause(400);
+      expect(told).toEqual([]);
+      expect(await kept(mapId)).toEqual(FORGOTTEN);
+
+      const written = waitForEvent<{ cells: number[] }>(back, 'exploration:state');
+      back.emit('exploration:reveal', { mapId, cells: [41], ...asItWas, ...FAR });
+      expect((await written).cells).toEqual([41]);
+    } finally {
+      back.disconnect();
+    }
+  });
+
   it('are as they were while it moves by less', async () => {
     for (const map of [fogged(), lit()]) {
       const mapId = await explored(map);
