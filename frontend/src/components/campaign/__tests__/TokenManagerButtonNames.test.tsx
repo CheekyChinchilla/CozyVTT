@@ -76,3 +76,14 @@ it.each([
   await userEvent.click(within(screen.getByRole('group', { name: label })).getByRole('button', { name: next }));
   expect(picked()).toEqual([next]);
 });
+
+it('names the boxes of Add Token by the labels over them', async () => {
+  render(<TokenManager isOpen onClose={() => {}} />);
+  expect(screen.getByRole('textbox', { name: 'Token Name' })).toBeInTheDocument();
+  expect(screen.getByRole('spinbutton', { name: 'HP Max (0 = no HP bar)' })).toBeInTheDocument();
+  expect(screen.getByRole('spinbutton', { name: 'Initiative (optional)' })).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'GM Notes (not shown to players)' })).toBeInTheDocument();
+
+  await userEvent.click(within(screen.getByRole('group', { name: 'Token Type' })).getByRole('button', { name: /Object/ }));
+  expect(screen.getByRole('textbox', { name: 'GM Notes (not shown to players)' })).toBeInTheDocument();
+});

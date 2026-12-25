@@ -92,6 +92,8 @@ it('says why a custom copy of an SRD creature could not be made', async () => {
   open(fromCreature);
   fireEvent.click(screen.getByTitle('Change token image'));
   fireEvent.click(await screen.findByRole('button', { name: 'Save image to creature template' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Create & Save Image' }));
+  const create = await screen.findByRole('button', { name: 'Create & Save Image' });
+  expect(screen.getByRole('textbox', { name: 'Name for the custom creature:' })).toBeInTheDocument();
+  fireEvent.click(create);
   await waitFor(() => expect(showToast).toHaveBeenCalledWith('The campaign has too many creatures', 'error'));
 });

@@ -128,7 +128,7 @@ describe('the Creature Library', () => {
     for (const placeholder of ['fire', 'cold, bludgeoning', 'poison', 'charmed, frightened', 'darkvision 60 ft.', 'Common, Goblin']) {
       expect(maxLength(screen.getByPlaceholderText(placeholder))).toBe(STAT_BLOCK_LIMITS.maxDetailLength);
     }
-    const traits = screen.getByText('Traits', { selector: 'label' }).parentElement!.parentElement!;
+    const traits = screen.getByRole('group', { name: 'Traits' });
     await userEvent.click(within(traits).getByRole('button', { name: /Add/ }));
     expect(maxLength(within(traits).getByPlaceholderText('Name'))).toBe(STAT_BLOCK_LIMITS.maxEntryNameLength);
     expect(maxLength(within(traits).getByPlaceholderText('Description'))).toBe(STAT_BLOCK_LIMITS.maxEntryDescriptionLength);
@@ -141,7 +141,7 @@ describe('the Creature Library', () => {
     });
     await openBat();
     await userEvent.click(screen.getByRole('button', { name: /Edit/ }));
-    const traits = screen.getByText('Traits', { selector: 'label' }).parentElement!.parentElement!;
+    const traits = screen.getByRole('group', { name: 'Traits' });
     expect((within(traits).getByRole('button', { name: /Add/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

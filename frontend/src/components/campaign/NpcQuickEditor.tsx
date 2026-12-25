@@ -235,6 +235,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const sizeHintId = useId();
   const conditionsFullId = useId();
   const conditionCarriedId = useId();
+  const duplicateNameId = useId();
   // Hidden and obscured are shown from the table alone, never ahead of it: a
   // button saying "hidden" while every player still saw the token was worse
   // than one that waits for the save.
@@ -815,10 +816,11 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                       </p>
                     )}
                     <div>
-                      <label className="text-[10px] text-stone-gray block mb-0.5">
+                      <label htmlFor={duplicateNameId} className="text-[10px] text-stone-gray block mb-0.5">
                         Name for the custom creature:
                       </label>
                       <input
+                        id={duplicateNameId}
                         type="text"
                         value={duplicateName}
                         onChange={(e) => setDuplicateName(e.target.value)}

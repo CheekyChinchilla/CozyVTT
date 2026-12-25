@@ -90,6 +90,10 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
   const typeLabelId = useId();
   const dispositionLabelId = useId();
   const layerLabelId = useId();
+  const nameBoxId = useId();
+  const hpMaxBoxId = useId();
+  const initiativeBoxId = useId();
+  const notesBoxId = useId();
   const [disposition, setDisposition] = useState<TokenDisposition>(TokenDisposition.HOSTILE);
   const [hpMax, setHpMax] = useState<number>(0);
   const [tokenNotes, setTokenNotes] = useState('');
@@ -511,10 +515,11 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
           {/* Token Name */}
           <div className="mb-3">
-            <label className="text-xs text-stone-gray font-medium block mb-1">
+            <label htmlFor={nameBoxId} className="text-xs text-stone-gray font-medium block mb-1">
               Token Name
             </label>
             <input
+              id={nameBoxId}
               type="text"
               value={tokenName}
               onChange={(e) => setTokenName(e.target.value)}
@@ -565,10 +570,11 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
               {/* Hit points' maximum */}
               <div className="mb-3">
-                <label className="text-xs text-stone-gray font-medium block mb-1 wrap-anywhere">
+                <label htmlFor={hpMaxBoxId} className="text-xs text-stone-gray font-medium block mb-1 wrap-anywhere">
                   {hpWords.short} Max <span className="font-normal opacity-60">(0 = no {hpWords.short} bar)</span>
                 </label>
                 <input
+                  id={hpMaxBoxId}
                   type="number"
                   min={0}
                   value={hpMax}
@@ -590,10 +596,11 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
               {/* Initiative */}
               <div className="mb-3">
-                <label className="text-xs text-stone-gray font-medium block mb-1">
+                <label htmlFor={initiativeBoxId} className="text-xs text-stone-gray font-medium block mb-1">
                   Initiative <span className="font-normal opacity-60">(optional)</span>
                 </label>
                 <input
+                  id={initiativeBoxId}
                   type="number"
                   value={initiative}
                   onChange={(e) => setInitiative(e.target.value)}
@@ -604,10 +611,11 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
               {/* GM Notes */}
               <div className="mb-3">
-                <label className="text-xs text-stone-gray font-medium block mb-1">
+                <label htmlFor={notesBoxId} className="text-xs text-stone-gray font-medium block mb-1">
                   GM Notes <span className="font-normal opacity-60">(not shown to players)</span>
                 </label>
                 <textarea
+                  id={notesBoxId}
                   value={tokenNotes}
                   onChange={(e) => setTokenNotes(e.target.value)}
                   placeholder="Guard post, key holder…"
@@ -641,10 +649,11 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
             <>
               {/* GM Notes */}
               <div className="mb-3">
-                <label className="text-xs text-stone-gray font-medium block mb-1">
+                <label htmlFor={notesBoxId} className="text-xs text-stone-gray font-medium block mb-1">
                   GM Notes <span className="font-normal opacity-60">(not shown to players)</span>
                 </label>
                 <textarea
+                  id={notesBoxId}
                   value={tokenNotes}
                   onChange={(e) => setTokenNotes(e.target.value)}
                   placeholder="Locked with iron key…"

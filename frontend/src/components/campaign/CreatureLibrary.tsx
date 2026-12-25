@@ -529,6 +529,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           <div className="space-y-2">
             <div className="flex gap-2">
               <select
+                aria-label="Source filter"
                 value={sourceFilter}
                 onChange={(e) => setSourceFilter(e.target.value)}
                 className="input-cozy text-xs flex-1"
@@ -539,6 +540,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
               </select>
               {offersCr && (
                 <select
+                  aria-label="CR filter"
                   value={crFilter}
                   onChange={(e) => setCrFilter(e.target.value)}
                   className="input-cozy text-xs w-20"
@@ -992,10 +994,11 @@ function NameDescriptionList({
   items: Array<{ name: string; description: string }>;
   onChange: (items: Array<{ name: string; description: string }>) => void;
 }) {
+  const labelId = useId();
   return (
-    <div className="space-y-1.5">
+    <div role="group" aria-labelledby={labelId} className="space-y-1.5">
       <div className="flex items-center justify-between">
-        <label className="text-[10px] text-stone-gray font-medium">{label}</label>
+        <span id={labelId} className="text-[10px] text-stone-gray font-medium">{label}</span>
         <button
           type="button"
           onClick={() => onChange([...items, { name: '', description: '' }])}
@@ -1115,6 +1118,8 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
   const sizeLabelId = useId();
   const displayModeLabelId = useId();
   const dispositionLabelId = useId();
+  // Every other label names its box, or its group of them, by an id made from this.
+  const fieldId = useId();
 
   // ── Image field ──
   const [imageUrl, setImageUrl] = useState(editingCreature?.imageUrl ?? '');
@@ -1328,8 +1333,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
 
       {/* Name */}
       <div>
-        <label className="text-[10px] text-stone-gray block mb-0.5">Name *</label>
+        <label htmlFor={`${fieldId}-name`} className="text-[10px] text-stone-gray block mb-0.5">Name *</label>
         <input
+          id={`${fieldId}-name`}
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -1365,8 +1371,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       {/* Type & Alignment */}
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Creature Type</label>
+          <label htmlFor={`${fieldId}-creature-type`} className="text-[10px] text-stone-gray block mb-0.5">Creature Type</label>
           <input
+            id={`${fieldId}-creature-type`}
             type="text"
             value={creatureType}
             onChange={(e) => setCreatureType(e.target.value)}
@@ -1376,8 +1383,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           />
         </div>
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Alignment</label>
+          <label htmlFor={`${fieldId}-alignment`} className="text-[10px] text-stone-gray block mb-0.5">Alignment</label>
           <input
+            id={`${fieldId}-alignment`}
             type="text"
             value={alignment}
             onChange={(e) => setAlignment(e.target.value)}
@@ -1391,8 +1399,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       {/* AC, CR, HP, Speed */}
       <div className="grid grid-cols-4 gap-2">
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">AC</label>
+          <label htmlFor={`${fieldId}-ac`} className="text-[10px] text-stone-gray block mb-0.5">AC</label>
           <input
+            id={`${fieldId}-ac`}
             type="number"
             value={ac}
             onChange={(e) => setAc(parseInt(e.target.value, 10) || 0)}
@@ -1438,8 +1447,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           </div>
         ) : null}
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">HP Max</label>
+          <label htmlFor={`${fieldId}-hp-max`} className="text-[10px] text-stone-gray block mb-0.5">HP Max</label>
           <input
+            id={`${fieldId}-hp-max`}
             type="number"
             value={hpMax}
             onChange={(e) => setHpMax(Math.max(1, parseInt(e.target.value, 10) || 1))}
@@ -1448,8 +1458,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           />
         </div>
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Speed</label>
+          <label htmlFor={`${fieldId}-speed`} className="text-[10px] text-stone-gray block mb-0.5">Speed</label>
           <input
+            id={`${fieldId}-speed`}
             type="text"
             value={speed}
             onChange={(e) => setSpeed(e.target.value)}
@@ -1462,12 +1473,13 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       {/* Ability scores, or a Fantasy d20 creature's attribute modifiers */}
       {isFantasyD20 ? (
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Attribute Modifiers</label>
-          <div className="grid grid-cols-6 gap-1.5">
+          <span id={`${fieldId}-modifiers`} className="text-[10px] text-stone-gray block mb-0.5">Attribute Modifiers</span>
+          <div role="group" aria-labelledby={`${fieldId}-modifiers`} className="grid grid-cols-6 gap-1.5">
             {ABILITY_KEYS.map((ability) => (
               <div key={ability} className="text-center">
-                <label className="text-[8px] font-bold text-brand-ink block">{FANTASY_D20_ATTRIBUTE_LABELS[ability]}</label>
+                <label htmlFor={`${fieldId}-${ability}`} className="text-[8px] font-bold text-brand-ink block">{FANTASY_D20_ATTRIBUTE_LABELS[ability]}</label>
                 <input
+                  id={`${fieldId}-${ability}`}
                   type="number"
                   value={attributeModifiers[ability]}
                   onChange={(e) => {
@@ -1482,8 +1494,8 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
         </div>
       ) : (
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Ability Scores</label>
-          <div className="grid grid-cols-6 gap-1.5">
+          <span id={`${fieldId}-scores`} className="text-[10px] text-stone-gray block mb-0.5">Ability Scores</span>
+          <div role="group" aria-labelledby={`${fieldId}-scores`} className="grid grid-cols-6 gap-1.5">
             {ABILITY_KEYS.map((ability) => (
               <div key={ability} className="text-center">
                 <label className="text-[8px] font-bold text-brand-ink block">{scoreLabel(gameSystem, ability)}</label>
@@ -1506,8 +1518,8 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           above, elsewhere typed as printed. This form had no fields for these
           at all, which is why editing a duplicated SRD creature used to delete
           them. */}
-      <div>
-        <label className="text-[10px] text-stone-gray block mb-1">{model === 'printed' ? 'Skills' : <>Saving Throws &amp; Skills</>}</label>
+      <div role="group" aria-labelledby={`${fieldId}-saves`}>
+        <span id={`${fieldId}-saves`} className="text-[10px] text-stone-gray block mb-1">{model === 'printed' ? 'Skills' : <>Saving Throws &amp; Skills</>}</span>
         {model === 'printed' ? (
           <PrintedSkillsEditor
             statBlock={workingStatBlock}
@@ -1606,28 +1618,28 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
             {/* Text fields — damage/conditions/senses/languages */}
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-[10px] text-stone-gray block mb-0.5">Damage Vulnerabilities</label>
-                <input type="text" value={damageVulnerabilities} onChange={(e) => setDamageVulnerabilities(e.target.value)} placeholder="fire" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
+                <label htmlFor={`${fieldId}-damage-vulnerabilities`} className="text-[10px] text-stone-gray block mb-0.5">Damage Vulnerabilities</label>
+                <input id={`${fieldId}-damage-vulnerabilities`} type="text" value={damageVulnerabilities} onChange={(e) => setDamageVulnerabilities(e.target.value)} placeholder="fire" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
               </div>
               <div>
-                <label className="text-[10px] text-stone-gray block mb-0.5">Damage Resistances</label>
-                <input type="text" value={damageResistances} onChange={(e) => setDamageResistances(e.target.value)} placeholder="cold, bludgeoning" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
+                <label htmlFor={`${fieldId}-damage-resistances`} className="text-[10px] text-stone-gray block mb-0.5">Damage Resistances</label>
+                <input id={`${fieldId}-damage-resistances`} type="text" value={damageResistances} onChange={(e) => setDamageResistances(e.target.value)} placeholder="cold, bludgeoning" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
               </div>
               <div>
-                <label className="text-[10px] text-stone-gray block mb-0.5">Damage Immunities</label>
-                <input type="text" value={damageImmunities} onChange={(e) => setDamageImmunities(e.target.value)} placeholder="poison" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
+                <label htmlFor={`${fieldId}-damage-immunities`} className="text-[10px] text-stone-gray block mb-0.5">Damage Immunities</label>
+                <input id={`${fieldId}-damage-immunities`} type="text" value={damageImmunities} onChange={(e) => setDamageImmunities(e.target.value)} placeholder="poison" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
               </div>
               <div>
-                <label className="text-[10px] text-stone-gray block mb-0.5">Condition Immunities</label>
-                <input type="text" value={conditionImmunities} onChange={(e) => setConditionImmunities(e.target.value)} placeholder="charmed, frightened" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
+                <label htmlFor={`${fieldId}-condition-immunities`} className="text-[10px] text-stone-gray block mb-0.5">Condition Immunities</label>
+                <input id={`${fieldId}-condition-immunities`} type="text" value={conditionImmunities} onChange={(e) => setConditionImmunities(e.target.value)} placeholder="charmed, frightened" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
               </div>
               <div>
-                <label className="text-[10px] text-stone-gray block mb-0.5">Senses</label>
-                <input type="text" value={senses} onChange={(e) => setSenses(e.target.value)} placeholder="darkvision 60 ft." maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
+                <label htmlFor={`${fieldId}-senses`} className="text-[10px] text-stone-gray block mb-0.5">Senses</label>
+                <input id={`${fieldId}-senses`} type="text" value={senses} onChange={(e) => setSenses(e.target.value)} placeholder="darkvision 60 ft." maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
               </div>
               <div>
-                <label className="text-[10px] text-stone-gray block mb-0.5">Languages</label>
-                <input type="text" value={languages} onChange={(e) => setLanguages(e.target.value)} placeholder="Common, Goblin" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
+                <label htmlFor={`${fieldId}-languages`} className="text-[10px] text-stone-gray block mb-0.5">Languages</label>
+                <input id={`${fieldId}-languages`} type="text" value={languages} onChange={(e) => setLanguages(e.target.value)} placeholder="Common, Goblin" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
               </div>
             </div>
 
