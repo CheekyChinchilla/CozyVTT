@@ -196,6 +196,8 @@ Once your map is in the asset library:
 3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
 4. The map is now available to switch to at any time
 
+With the campaign open in more than one tab or device, a map you create, import, rename or delete in one of them shows in the Map Library of the others at once. Your players are told nothing of it, unless it is the map they are on.
+
 **Where an Upload New picture goes.** The upload window offers two places for the map picture, and for the spirit layer picture, with a line under each saying what it means. **Personal** is selected at first.
 
 | Choice | Who can see the picture | When you leave the campaign or delete your account |

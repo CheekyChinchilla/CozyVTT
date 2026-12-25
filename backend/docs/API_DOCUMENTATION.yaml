@@ -8690,6 +8690,12 @@ paths:
         or km`, `Distance per cell must be a number from 0.1 to 1000`. A
         `distancePerCell` that is sent is the map's scale; `feetPerSquare` is
         then written from it and the one sent is ignored.
+
+
+        Once the map is stored, each of the GM's connections is sent
+        `map:settings:updated` with the new map's `mapId`, its four flags and
+        what it is drawn from, as after an edit of a map the campaign is not
+        showing. Nobody else is told.
       operationId: createMap
       security:
         - cookieAuth: []
@@ -15549,7 +15555,9 @@ paths:
         answers 400 before anything is asked or saved. Lighting is turned on only when the file
         brings lights of its own; fog of war, Global Illumination and
         exploration memory start off. Doors become `door-closed` or
-        `door-open` segments, as the file says.
+        `door-open` segments, as the file says. The new map is announced to
+        the GM's connections as `POST /api/campaigns/{campaignId}/maps`
+        announces one.
 
 
         A refused upload answers with its reason, as `POST /api/assets/upload`

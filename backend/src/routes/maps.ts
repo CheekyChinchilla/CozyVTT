@@ -518,6 +518,9 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
       },
     });
 
+    // The GM's other pages list it from now on.
+    await tellMapSettings(campaignId, map.id, false);
+
     return res.status(201).json({ map });
   } catch (error) {
     logger.error('Error creating map', { err: error });
@@ -862,14 +865,17 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         `[uvtt-import] Created map "${mapName}" (${parsed.mapWidth}×${parsed.mapHeight}) ` +
         `with ${parsed.wallCount} walls + ${parsed.portalCount} doors + ${parsed.lightCount} lights`
       );
-
-      return answer(201, {
+      const answered = answer(201, {
         map,
         wallCount: parsed.wallCount,
         portalCount: parsed.portalCount,
         lightCount: parsed.lightCount,
         totalSegments: parsed.wallSegments.length,
       });
+      // The GM's other pages list it from now on. Told after the answer: the
+      // map is stored, so the time limit must not answer that nothing was.
+      await tellMapSettings(campaignId, map.id, false);
+      return answered;
     } catch (error) {
       if (signal.aborted) {
         logger.warn('[uvtt-import] An import that ran past its time limit has stopped');
@@ -1098,8 +1104,9 @@ const FLAGS_SELECT = { lightingEnabled: true, fogEnabled: true, globalIlluminati
  * a stale one, when the request carried any (`flagsSent`). The table has the
  * rest from `map.changed`, which puts every page onto its map and so is
  * never sent for another: for a map the table is not on, the GM's
- * connections are sent the columns it is drawn from beside the flags, and
- * after a change of either. Those are the GM's alone, as the map is.
+ * connections are sent the columns it is drawn from beside the flags, after
+ * a change of either and when the map is made, so a page can list a map it
+ * has not heard of. Those are the GM's alone, as the map is.
  */
 async function tellMapSettings(campaignId: string, mapId: string, flagsSent: boolean): Promise<void> {
   await tellMapReadersAsItStands(
