@@ -290,7 +290,7 @@ export default function ImportCharacterModal({
         )}
 
         {/* What the server kept off the sheet it imported. It stays in the page, so that a screen reader reads what comes into it. */}
-        <div role="status">
+        <div role="status" className="empty:no-room">
           {keptOff !== null && (
             <div className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-4 flex items-start gap-3">
               <CheckCircle className="w-5 h-5 text-brand-ink shrink-0 mt-0.5" />

@@ -105,7 +105,7 @@ export default function OrphanedFilesPanel() {
         <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg p-3 mt-3">{error}</p>
       )}
       {/* It stays in the page, so that a screen reader reads what comes into it. */}
-      <div role="status">
+      <div role="status" className="empty:no-room">
         {result && <p className="text-sm text-brand-ink bg-moss-green/10 border border-moss-green/30 rounded-lg p-3 mt-3">{result}</p>}
       </div>
 

@@ -29,7 +29,7 @@ export default function PasswordStrengthIndicator({
   }
 
   return (
-    <div id={id} className={shown ? 'mt-2' : ''} aria-live={ariaLive}>
+    <div id={id} className={shown ? 'mt-2' : 'empty:no-room'} aria-live={ariaLive}>
       {shown && (
         <>
           <div className="flex items-center justify-between mb-1">

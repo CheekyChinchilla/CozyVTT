@@ -339,7 +339,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
         </div>
       )}
       {/* It stays in the page, so that a screen reader reads what comes into it. */}
-      <div role="status">
+      <div role="status" className="empty:no-room">
         {notice && (
           <div className="mx-4 mt-2 text-xs text-success-ink bg-success/10 border border-success/20 rounded-cozy px-3 py-2">
             {notice}

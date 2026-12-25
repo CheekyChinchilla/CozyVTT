@@ -212,6 +212,20 @@
 /* A page as tall as the browser shows it, less the insets the body pads by
    (a notch, the home indicator): min-h-screen (100vh) is the height without
    a phone's toolbar, which left the foot of a short page under it. */
+/* `empty:no-room`, for a region that stays in the page so that a screen reader
+   reads what comes into it: while empty it takes no room. It is out of the
+   flow, so a flex or grid gap passes over it. A space-y box gives each child
+   but its last a margin below, so where only empty regions follow an element,
+   the element gives that margin up; :where() lets a margin class of its own
+   win. */
+@utility no-room {
+  @apply sr-only;
+
+  :where(:has(+ &):not(:has(~ :not(&)))) {
+    margin-block-end: 0;
+  }
+}
+
 @utility min-h-page {
   min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }

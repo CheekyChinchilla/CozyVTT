@@ -650,7 +650,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         </div>
       ))}
       {/* It stays in the page, so that a screen reader reads what comes into it. */}
-      <div role="status">
+      <div role="status" className="empty:no-room">
         {placeNotice && (
           <div className="mx-4 mt-2 text-xs text-warning-ink bg-warning/10 border border-warning/30 rounded-cozy px-3 py-2">
             {placeNotice}

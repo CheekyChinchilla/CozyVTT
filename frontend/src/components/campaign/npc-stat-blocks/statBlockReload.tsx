@@ -202,7 +202,7 @@ export function unsavedStatBlockLines(opened: NpcStatBlock | null, edited: NpcSt
  */
 export function StatBlockReloaded({ lines, onDismiss, redrawn = false, className }: { lines: readonly string[] | null; onDismiss: () => void; redrawn?: boolean; className?: string }) {
   return (
-    <div role="status" className={lines === null ? 'sr-only' : cn('rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning-ink space-y-1 wrap-anywhere', className)}>
+    <div role="status" className={lines === null ? 'empty:no-room' : cn('rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning-ink space-y-1 wrap-anywhere', className)}>
       {lines !== null && (
         <>
           <div className="flex items-start gap-2">

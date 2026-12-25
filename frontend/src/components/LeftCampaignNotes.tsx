@@ -141,7 +141,7 @@ function LeftCampaignDialog({ campaign, onClose }: { campaign: LeftCampaignSumma
         </p>
       )}
       {/* It stays in the page, so that a screen reader reads what comes into it. */}
-      <div role="status">
+      <div role="status" className="empty:no-room">
         {downloading && (
           <p className="flex items-center gap-2 text-sm text-warm-gray mb-4">
             <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />

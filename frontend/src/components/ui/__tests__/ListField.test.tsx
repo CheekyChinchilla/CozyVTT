@@ -71,6 +71,8 @@ describe('ListField with a limit', () => {
     // On the page before it says anything, which a screen reader needs to read it.
     const place = screen.getByRole('status');
     expect(place).toBeEmptyDOMElement();
+    // Empty, it takes no room between what is above and below it.
+    expect(place).toHaveClass('empty:no-room');
     fireEvent.change(box(), { target: { value: 'Common, Elven' } });
     expect(place).toHaveTextContent('a sheet holds at most 2 entries here');
   });

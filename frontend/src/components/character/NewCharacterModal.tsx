@@ -361,7 +361,7 @@ export default function NewCharacterModal({
                 </div>
 
                 {/* It stays in the page, so that a screen reader reads what comes into it. */}
-                <p role="status" className={gameSystem && sheetsLoading ? 'text-sm text-ink-muted flex items-center gap-2' : 'sr-only'}>
+                <p role="status" className={gameSystem && sheetsLoading ? 'text-sm text-ink-muted flex items-center gap-2' : 'empty:no-room'}>
                   {gameSystem && sheetsLoading && (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />

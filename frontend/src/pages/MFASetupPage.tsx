@@ -258,7 +258,7 @@ export default function MFASetupPage() {
                 </button>
               </div>
               {/* It stays in the page, so that a screen reader reads what comes into it. */}
-              <div role="status">
+              <div role="status" className="empty:no-room">
                 {secretCopy === 'failed' && (
                   <p className="mt-1 text-xs text-danger-ink">
                     Copy failed. Select the key and copy it by hand.
@@ -375,7 +375,7 @@ export default function MFASetupPage() {
                 </button>
               </div>
               {/* It stays in the page, so that a screen reader reads what comes into it. */}
-              <div role="status">
+              <div role="status" className="empty:no-room">
                 {codesCopy === 'failed' && (
                   <p className="mb-2 text-xs text-danger-ink">
                     Copy failed. Select the codes and copy them by hand.

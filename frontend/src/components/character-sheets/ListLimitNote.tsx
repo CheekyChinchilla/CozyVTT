@@ -39,7 +39,7 @@ export default function ListLimitNote({
   className?: string;
 }) {
   return (
-    <p role="status" className={full ? className : 'sr-only'}>
+    <p role="status" className={full ? className : 'empty:no-room'}>
       {full ? listFullMessage(max) : null}
     </p>
   );

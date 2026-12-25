@@ -195,7 +195,7 @@ function RegenerateForm({ onClose }: { onClose: () => void }) {
             </button>
           </div>
           {/* It stays in the page, so that a screen reader reads what comes into it. */}
-          <div role="status">
+          <div role="status" className="empty:no-room">
             {copyState === 'failed' && (
               <p className="mb-2 text-xs text-danger-ink">
                 Copy failed. Select the codes and copy them by hand.
