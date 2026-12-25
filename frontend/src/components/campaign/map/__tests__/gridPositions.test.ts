@@ -143,8 +143,8 @@ describe("an arrow key's step", () => {
     expect(squareFromArrow({ x: 3, y: 3 }, sized(12), 'ArrowRight', 1, map)).toEqual({ x: 0, y: 0 });
   });
 
-  it('keeps the fraction of a position that has one', () => {
-    expect(squareFromArrow({ x: 2.5, y: 3.25 }, sized(1), 'ArrowRight', 1, map)).toEqual({ x: 3.5, y: 3.25 });
+  it('brings a token that stands between squares onto a whole one', () => {
+    expect(squareFromArrow({ x: 2.5, y: 3.25 }, sized(1), 'ArrowRight', 1, map)).toEqual({ x: 4, y: 3 });
   });
 });
 

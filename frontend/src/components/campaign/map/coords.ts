@@ -305,13 +305,14 @@ export function snapPx(grid: Pick<MapGrid, 'cellPx'>, at: Point, to: SnapTo): Po
 
 /**
  * A position moved so that a token of `size` there is whole on the map; one
- * larger than the map goes to the bottom left. With no grid it is kept to a
- * thousandth of a square first. The server stores a drop by the same two
- * functions in the same order (positionOnMap in its utils/mapTokens.ts), so
- * what is sent is what is stored.
+ * larger than the map goes to the bottom left. On a map of squares it goes to
+ * the nearest whole square first, and with no grid it is kept to a thousandth
+ * of one. The server does the same in the same order (positionOnMap in its
+ * utils/mapTokens.ts), so what is sent is what is stored.
  */
 export function keptOnMap(cells: GridCells, position: Position, size: Size = ONE_CELL): Position {
-  const kept = standsAnywhere(cells.type) ? { x: roundPosition(position.x), y: roundPosition(position.y) } : position;
+  const nearest = standsAnywhere(cells.type) ? roundPosition : Math.round;
+  const kept = { x: nearest(position.x), y: nearest(position.y) };
   return clampTokenPosition(kept, size, { width: cells.cols, height: cells.rows });
 }
 
@@ -321,8 +322,8 @@ export function keptOnMap(cells: GridCells, position: Position, size: Size = ONE
  * position, whole on the map, and on a whole square where the map has them.
  */
 export function carriedPosition(cells: GridCells, at: Position, takenBy: Position, size: Size): Position {
-  const kept = keptOnMap(cells, { x: at.x - takenBy.x, y: at.y - takenBy.y }, size);
-  return standsAnywhere(cells.type) ? kept : squareOf(kept);
+  const put = { x: at.x - takenBy.x, y: at.y - takenBy.y };
+  return keptOnMap(cells, standsAnywhere(cells.type) ? put : squareOf(put), size);
 }
 
 /** Where a new token of `size` goes when it is dropped at a point: centred on it, or on the square it is in where the map has them. */

@@ -147,3 +147,17 @@ describe('where a token whose stored size is a part of a cell may stand', () => 
     expect(carriedPosition(cells, { x: 30.4, y: 30.4 }, { x: 0.2, y: 0.2 }, size)).toEqual(furthest);
   });
 });
+
+// A token left between squares by an older version or a script. The server
+// takes whole ones only, so a step that kept the fraction was refused at
+// every press, and so was a copy put beside such a token.
+describe('a step on a map of squares', () => {
+  it.each([
+    [{ x: 3.4, y: 5.6 }, 'ArrowRight', { x: 4, y: 6 }],
+    [{ x: 3.4, y: 5.6 }, 'ArrowUp', { x: 3, y: 7 }],
+    [{ x: 3.5, y: 5.5 }, 'ArrowLeft', { x: 3, y: 6 }],
+    [{ x: 9.7, y: 0.2 }, 'ArrowRight', { x: 9, y: 0 }],
+  ] as const)('steps a token at %o onto a whole square (%s)', (from, key, to) => {
+    expect(stepFrom({ type: 'square', cols: 10, rows: 8 }, from, key, 1, { width: 1, height: 1 })).toEqual(to);
+  });
+});

@@ -71,6 +71,11 @@ describe('copyPosition', () => {
     expect(copyPosition({ position: { x: 18, y: 8 }, size }, map)).toEqual({ x: 18, y: 8 });
   });
 
+  it('is a whole square on a map of squares, also beside a token that stands between them', () => {
+    expect(copyPosition({ position: { x: 3.4, y: 4.6 }, size }, map)).toEqual({ x: 4, y: 6 });
+    expect(copyPosition({ position: { x: 18.3, y: 7.8 }, size }, map)).toEqual({ x: 18, y: 8 });
+  });
+
   // One across and one up would put the copy of a large token over it.
   it('is to the right, edge to edge, on a map with no grid, and to the left where there is no room', () => {
     const open = { ...map, gridType: 'none' } as const;
