@@ -24,6 +24,7 @@ import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap } from '@/types';
 import CreateMapModal from './CreateMapModal';
+import { mapSizeLine } from './mapFormWords';
 import TokenTransferConfirmation from './TokenTransferConfirmation';
 import EditMapModal from './EditMapModal';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -133,7 +134,7 @@ function MapCard({
       <div className="p-3">
         <h3 className="font-semibold text-brand-ink truncate text-sm mb-0.5">{map.name}</h3>
         <p className="text-xs text-stone-gray/60">
-          {map.width}×{map.height} grid · {map.gridSize}px/sq
+          {mapSizeLine(map)}
         </p>
 
         {/* Actions: the two that change what is on screen on a row of
