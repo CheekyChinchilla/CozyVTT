@@ -137,6 +137,13 @@ it('says where a spirit token stands as the map does', () => {
   expect(screen.getByText('20 ft across, 76 ft down')).toBeInTheDocument();
 });
 
+it('says a spirit token whose stored position cannot be read has no place', () => {
+  shown.map = { ...shown.map, gridType: 'square' };
+  useGameStore.getState().setTokens([{ ...shade(3, 4), position: JSON.parse('{"x":null}') }], 'map-1');
+  render(<SpiritLayerControls isOpen onClose={() => {}} />);
+  expect(screen.getByText('No place on the map')).toBeInTheDocument();
+});
+
 it('follows a spirit token that moves while the panel is open', () => {
   useGameStore.getState().setTokens([shade(3, 4)], 'map-1');
   render(<SpiritLayerControls isOpen onClose={() => {}} />);
