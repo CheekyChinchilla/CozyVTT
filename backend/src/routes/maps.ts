@@ -3006,7 +3006,7 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
     }
 
     const op = parsed.data;
-    const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<{ fog: FogState; crossings: FogCrossings }>> => {
+    const outcome = await withMapsLocked([id], async (tx): Promise<LockedEdit<{ fog: FogState; crossings: FogCrossings | null }>> => {
       const fresh = await tx.map.findUnique({ where: { id }, select: { ...GEOMETRY, fogEnabled: true, fogData: true, tokens: true, lightingEnabled: true } });
       if (!fresh) return MAP_GONE;
       // The map's flag is the single source of truth, here as on the socket.
@@ -3020,7 +3020,6 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
     const { fog, crossings } = outcome.done;
-    noteSightChange(id);
 
     // Same broadcast as the socket path, so a reveal made here reaches the
     // table at once. No socket server (some tests) means nobody to tell.

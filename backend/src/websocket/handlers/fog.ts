@@ -9,7 +9,7 @@ import { FogOperationSchema } from '../../validators/walls';
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
 import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, sendFogTo, FogTooLargeError } from '../shared';
-import { fogCrossings, noteSightChange, readOnceSettled, tellFogChange, TOKEN_SIGHT_SELECT, type FogCrossings } from '../fogTokens';
+import { fogCrossings, readOnceSettled, tellFogChange, TOKEN_SIGHT_SELECT, type FogCrossings } from '../fogTokens';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { bestEffort } from '../utils';
@@ -50,7 +50,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // writing the earlier one's cells away.
       const campaignId = socket.campaignId;
       const op = parsed.data;
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<{ refused: string } | { fog: FogState; crossings: FogCrossings }> => {
+      const outcome = await withMapsLocked([mapId], async (tx): Promise<{ refused: string } | { fog: FogState; crossings: FogCrossings | null }> => {
         const map = await tx.map.findUnique({
           where: { id: mapId },
           select: { campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true, tokens: true, lightingEnabled: true },
@@ -69,7 +69,6 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         return;
       }
 
-      noteSightChange(mapId);
       // Saved: failing to tell the table is logged, not reported as failed.
       await bestEffort('fog:cells', () => tellFogChange(io, campaignId, mapId, outcome.fog, outcome.crossings));
     } catch (error) {

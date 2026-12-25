@@ -268,7 +268,7 @@ describe('line of sight during a drag on a lit map', () => {
     const start = Date.now();
     let elapsed = 0;
     const clock = jest.spyOn(Date, 'now').mockImplementation(() => start + elapsed);
-    const sight = jest.spyOn(spiritLayer, 'playerSightOnLitMap');
+    const sight = jest.spyOn(spiritLayer, 'tokenSight');
     try {
       const first = waitForEvent<{ x: number }>(player, 'token.moved');
       drag(gm, FAR, [16]);

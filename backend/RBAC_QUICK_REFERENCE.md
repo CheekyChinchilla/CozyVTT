@@ -333,7 +333,7 @@ since whatever reaches the browser can be read there.
 | any of a token's fields, on a map with fog of war on and lighting off | the square its centre is in is revealed, or the player controls it |
 | any of a token's fields, on a map with lighting on | it is in the sight of a token the player controls, or the player controls it |
 | everything else on a token they may see at all | always |
-| a token's move events (`token.move.start`, `token.moved`, `token:appeared`) | the map fetch would send them the token (visible, on a plane they can see), and on a lit map they could see it when the drag began |
+| a token's move events (`token.move.start`, `token.moved`, `token:appeared`) | the map fetch would send them the token where the event puts it (visible, on a plane they can see, and in their sight or out of the fog) |
 
 `fogData` on a map is GM-only likewise (`filterMapData`); `spiritLayerUrl` goes
 to a player only while they can see the spirit layer (crossed over, or the GM

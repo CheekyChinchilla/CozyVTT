@@ -1,0 +1,303 @@
+/**
+ * What players and spectators are told of a token that moves on a map with
+ * fog of war and no dynamic lighting. Where it goes into the fog they are
+ * told it has gone and never where to; where it comes out they are given it;
+ * and nothing is said of one that stays under it, its drag included. Its
+ * controller is told everything, wherever it stands.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { toJson } from '../../utils/prisma-json';
+import * as spiritLayer from '../../utils/spirit-layer';
+import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+
+jest.setTimeout(30000);
+
+// Which plane each player is on is the last thing a move reads before it is
+// told: a test holds the answer back to change the fog in between.
+jest.mock('../../utils/spirit-layer', () => {
+  const actual = jest.requireActual<typeof spiritLayer>('../../utils/spirit-layer');
+  return { ...actual, getSpiritVisibilityBatch: jest.fn(actual.getSpiritVisibilityBatch) };
+});
+const planes = jest.mocked(spiritLayer.getSpiritVisibilityBatch);
+const readPlanes = jest.requireActual<typeof spiritLayer>('../../utils/spirit-layer').getSpiritVisibilityBatch;
+
+let table: FoggedTable;
+beforeAll(async () => { table = await foggedTable('fogged-moves'); });
+afterAll(async () => { await table?.close(); });
+
+const GOBLIN = 'goblin';
+const SCOUT = 'scout';
+
+/** The revealed squares: columns 2 to 6 of row 3. */
+const CLEAR = [2, 3, 4, 5, 6].map((x) => square(x, 3));
+
+type Mover = 'gm' | 'player';
+const say = (who: Mover, event: string, body: Record<string, unknown>) =>
+  table[who].client.emit(event, { mapId: table.mapId, ...body });
+const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+async function drop(who: Mover, tokenId: string, x: number, y: number): Promise<void> {
+  say(who, 'token.move.end', { tokenId, x, y });
+  await table.settled();
+}
+/** Pick a token up and carry it over these places, each frame past the throttle's wait. */
+async function carry(who: Mover, tokenId: string, ...places: Array<[number, number]>): Promise<void> {
+  say(who, 'token.move.start', { tokenId });
+  await pause(80);
+  await carryOn(who, tokenId, ...places);
+}
+async function carryOn(who: Mover, tokenId: string, ...places: Array<[number, number]>): Promise<void> {
+  for (const [x, y] of places) {
+    say(who, 'token.move', { tokenId, x, y });
+    await pause(80);
+  }
+}
+async function fog(op: string, cells?: number[]): Promise<void> {
+  table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op, cells } });
+  await table.settled();
+}
+const stories = (listeners: Listener[], id: string) => listeners.map((listener) => listener.storyOf(id));
+const each = <T>(listeners: Listener[], story: T) => listeners.map(() => story);
+const others = () => [table.other, table.spectator];
+
+const goblinAt = (x: number, y: number, over: Record<string, unknown> = {}) => [token(GOBLIN, x, y, over)];
+const scoutAt = (x: number, y: number) => [token(SCOUT, x, y, { controlledBy: table.ids.player })];
+
+describe('a token put down', () => {
+  it('under the fog goes from every player’s page, and they are not told where to', async () => {
+    await table.set({ tokens: goblinAt(3, 3), revealed: CLEAR });
+    await drop('gm', GOBLIN, 13, 7);
+    expect(stories([table.gm], GOBLIN)).toEqual([['moved 13,7']]);
+    for (const member of table.members()) {
+      expect(member.events()).toEqual([{ event: 'token:disappeared', data: { tokenId: GOBLIN, mapId: table.mapId } }]);
+    }
+  });
+
+  it('out of the fog is given to them as the map fetch gives it', async () => {
+    await table.set({ tokens: goblinAt(13, 7), revealed: CLEAR });
+    await drop('gm', GOBLIN, 4, 3);
+    for (const member of table.members()) {
+      expect(member.storyOf(GOBLIN)).toEqual(['moved 4,3', 'appeared 4,3']);
+      expect(member.events('token:appeared')[0].data).toMatchObject({ mapId: table.mapId, token: { name: 'Name of goblin' } });
+      expect(member.heardOf('GM notes')).toBe(false);
+      expect(JSON.stringify(member.events('token:appeared'))).not.toContain('"hp"');
+    }
+  });
+
+  it('from one revealed square to another moves', async () => {
+    await table.set({ tokens: goblinAt(3, 3), revealed: CLEAR });
+    await drop('gm', GOBLIN, 5, 3);
+    for (const member of table.members()) {
+      expect(member.storyOf(GOBLIN)[0]).toBe('moved 5,3');
+      expect(member.holds(GOBLIN, true)).toBe(true);
+    }
+  });
+
+  it('from one place under the fog to another says nothing', async () => {
+    await table.set({ tokens: goblinAt(13, 7), revealed: CLEAR });
+    await drop('gm', GOBLIN, 14, 2);
+    expect(stories([table.gm], GOBLIN)).toEqual([['moved 14,2']]);
+    for (const member of table.members()) expect(member.events()).toEqual([]);
+  });
+
+  it('is judged by the square its centre is in, whatever its size', async () => {
+    await table.set({ tokens: goblinAt(10, 6, { size: { width: 3, height: 3 } }), revealed: CLEAR });
+    await drop('gm', GOBLIN, 4, 3);
+    for (const member of table.members()) expect(member.events()).toEqual([]);
+    await drop('gm', GOBLIN, 4, 2);
+    for (const member of table.members()) expect(member.holds(GOBLIN)).toBe(true);
+  });
+
+  it('between squares, on a map with no grid, is judged the same way', async () => {
+    await table.set({ tokens: goblinAt(10, 6), revealed: CLEAR, gridType: 'none' });
+    await drop('gm', GOBLIN, 6.6, 3.2);
+    for (const member of table.members()) expect(member.events()).toEqual([]);
+    await drop('gm', GOBLIN, 6.4, 2.6);
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['moved 6.4,2.6', 'appeared 6.4,2.6']);
+  });
+
+  it('is told to its controller wherever it goes, and to nobody else under the fog', async () => {
+    await table.set({ tokens: scoutAt(12, 3), revealed: CLEAR });
+    await drop('player', SCOUT, 13, 3);
+    expect(stories([table.gm, table.player], SCOUT)).toEqual([['moved 13,3'], ['moved 13,3']]);
+    for (const member of others()) expect(member.events()).toEqual([]);
+    expect((await table.stored(SCOUT))?.position).toEqual({ x: 13, y: 3 });
+    await drop('player', SCOUT, 6, 3);
+    expect(stories(others(), SCOUT)).toEqual(each(others(), ['moved 6,3', 'appeared 6,3']));
+    await drop('player', SCOUT, 7, 3);
+    expect(table.player.storyOf(SCOUT)).toEqual(['moved 13,3', 'moved 6,3', 'moved 7,3']);
+    for (const member of others()) {
+      expect(member.storyOf(SCOUT).at(-1)).toBe('gone');
+      expect(member.storyOf(SCOUT)).not.toContain('moved 7,3');
+    }
+  });
+
+  it('that the GM hid is never named, in the clear or under the fog', async () => {
+    await table.set({ tokens: goblinAt(3, 3, { visible: false }), revealed: CLEAR });
+    await drop('gm', GOBLIN, 4, 3);
+    await drop('gm', GOBLIN, 13, 7);
+    for (const member of table.members()) expect(member.events()).toEqual([]);
+  });
+
+  it('on a map being prepared is told to the GM alone', async () => {
+    await table.set({ tokens: [] });
+    const { id } = await table.anotherMap({ tokens: toJson([token('sentry', 3, 3)]) });
+    table.gm.client.emit('token.move.end', { tokenId: 'sentry', mapId: id, x: 5, y: 5 });
+    await table.settled();
+    expect(stories([table.gm], 'sentry')).toEqual([['moved 5,5']]);
+    for (const member of table.members()) expect(member.events()).toEqual([]);
+  });
+});
+
+describe('a token carried', () => {
+  it('under the fog is carried on the GM’s pages alone', async () => {
+    await table.set({ tokens: goblinAt(13, 7), revealed: CLEAR });
+    await carry('gm', GOBLIN, [12, 7], [11, 7]);
+    await drop('gm', GOBLIN, 11, 7);
+    for (const member of table.members()) expect(member.events()).toEqual([]);
+  });
+
+  it('into the fog goes at the frame that takes it in, and comes back at the one that brings it out', async () => {
+    await table.set({ tokens: goblinAt(3, 3), revealed: CLEAR });
+    await carry('gm', GOBLIN, [4, 3], [4, 4], [4, 5], [5, 3]);
+    for (const member of table.members()) {
+      expect(member.storyOf(GOBLIN)).toEqual(['start', 'moved 4,3', 'gone', 'appeared 5,3', 'moved 5,3']);
+    }
+    await carryOn('gm', GOBLIN, [9, 9]);
+    await drop('gm', GOBLIN, 9, 9);
+    for (const member of table.members()) {
+      expect(member.holds(GOBLIN, true)).toBe(false);
+      expect(JSON.stringify(member.events())).not.toMatch(/"[xy]":9/);
+    }
+  });
+
+  it('out of the fog appears where it comes out, and is gone when it is dropped back in', async () => {
+    await table.set({ tokens: goblinAt(13, 7), revealed: CLEAR });
+    await carry('gm', GOBLIN, [9, 7], [5, 3]);
+    for (const member of table.members()) {
+      expect(member.storyOf(GOBLIN)).toEqual(['appeared 5,3', 'moved 5,3']);
+      expect(member.heardOf('GM notes')).toBe(false);
+    }
+    await drop('gm', GOBLIN, 12, 7);
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['appeared 5,3', 'moved 5,3', 'gone']);
+  });
+
+  it('by its controller is followed by the others only where the fog is off', async () => {
+    await table.set({ tokens: scoutAt(12, 3), revealed: CLEAR });
+    await carry('player', SCOUT, [11, 3], [6, 3]);
+    expect(table.gm.storyOf(SCOUT)).toEqual(['start', 'moved 11,3', 'moved 6,3']);
+    expect(stories(others(), SCOUT)).toEqual(each(others(), ['appeared 6,3', 'moved 6,3']));
+    await drop('player', SCOUT, 6, 3);
+    for (const member of others()) expect(member.holds(SCOUT)).toBe(true);
+  });
+
+  it('and refused where it is dropped goes back under the fog', async () => {
+    await table.set({ tokens: scoutAt(12, 3), revealed: CLEAR });
+    await carry('player', SCOUT, [6, 3]);
+    await drop('player', SCOUT, 99, 3);
+    expect(table.player.storyOf(SCOUT)).toEqual(['moved 12,3']);
+    for (const member of others()) {
+      expect(member.storyOf(SCOUT)).toEqual(['appeared 6,3', 'moved 6,3', 'gone']);
+      expect(JSON.stringify(member.events())).not.toContain('"x":12');
+    }
+  });
+
+  it('and let go by a page that closes goes back under the fog', async () => {
+    await table.set({ tokens: scoutAt(12, 3), revealed: CLEAR });
+    const second = await table.connect('player');
+    for (const [event, body] of [['token.move.start', {}], ['token.move', { x: 6, y: 3 }]] as const) {
+      second.client.emit(event, { mapId: table.mapId, tokenId: SCOUT, ...body });
+      await pause(80);
+    }
+    second.client.disconnect();
+    await table.settled();
+    expect(stories(others(), SCOUT)).toEqual(each(others(), ['appeared 6,3', 'moved 6,3', 'gone']));
+    expect(table.player.storyOf(SCOUT).at(-1)).toBe('moved 12,3');
+  });
+});
+
+describe('a token carried while the fog changes', () => {
+  it('goes at the next frame once the square it is over is covered', async () => {
+    await table.set({ tokens: goblinAt(3, 3), revealed: CLEAR });
+    await carry('gm', GOBLIN, [5, 3]);
+    await fog('hide', [square(5, 3)]);
+    for (const member of table.members()) member.clear();
+    await carryOn('gm', GOBLIN, [5, 3]);
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['gone']);
+    await carryOn('gm', GOBLIN, [6, 3]);
+    for (const member of table.members()) expect(member.holds(GOBLIN)).toBe(true);
+    await drop('gm', GOBLIN, 5, 3);
+    for (const member of table.members()) expect(member.holds(GOBLIN)).toBe(false);
+  });
+
+  it('stays on their pages when the square it came from is covered', async () => {
+    await table.set({ tokens: goblinAt(3, 3), revealed: CLEAR });
+    await carry('gm', GOBLIN, [5, 3]);
+    await fog('hide', [square(3, 3)]);
+    await carryOn('gm', GOBLIN, [6, 3]);
+    for (const member of table.members()) {
+      expect(member.holds(GOBLIN, true)).toBe(true);
+      expect(member.storyOf(GOBLIN).at(-1)).toBe('moved 6,3');
+    }
+    await drop('gm', GOBLIN, 6, 3);
+    for (const member of table.members()) expect(member.holds(GOBLIN, true)).toBe(true);
+  });
+
+  it('is taken back when the square it came from is uncovered and it is carried on under the fog', async () => {
+    await table.set({ tokens: goblinAt(13, 7), revealed: CLEAR });
+    await carry('gm', GOBLIN, [12, 7]);
+    await fog('reveal', [square(13, 7)]);
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['appeared 13,7']);
+    await carryOn('gm', GOBLIN, [11, 7]);
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['appeared 13,7', 'gone']);
+  });
+});
+
+describe('a move told while the fog is covered', () => {
+  /** Cover the whole map once the next move has read who is on which plane, and before it is told. */
+  const coverMeanwhile = () => planes.mockImplementationOnce(async (...asked) => {
+    const answer = await readPlanes(...asked);
+    // Long enough for a frame sent behind it to be waiting for this answer.
+    await pause(100);
+    await fog('hide_all');
+    return answer;
+  });
+  afterEach(() => { planes.mockReset(); planes.mockImplementation(readPlanes); });
+
+  it('leaves no player holding the token that was put down', async () => {
+    await table.set({ tokens: goblinAt(13, 7), revealed: CLEAR });
+    coverMeanwhile();
+    await drop('gm', GOBLIN, 4, 3);
+    await table.settled();
+    for (const member of table.members()) expect(member.holds(GOBLIN)).toBe(false);
+    expect(table.gm.storyOf(GOBLIN)).toEqual(['moved 4,3']);
+  });
+
+  it('or the one that is carried', async () => {
+    await table.set({ tokens: goblinAt(13, 7), revealed: CLEAR });
+    coverMeanwhile();
+    say('gm', 'token.move.start', { tokenId: GOBLIN });
+    await carryOn('gm', GOBLIN, [4, 3]);
+    await table.settled();
+    await table.settled();
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual([]);
+  });
+
+  it('or the one that is put back', async () => {
+    await table.set({ tokens: scoutAt(4, 3), revealed: CLEAR });
+    await carry('player', SCOUT, [5, 3]);
+    coverMeanwhile();
+    await drop('player', SCOUT, 99, 3);
+    await table.settled();
+    for (const member of others()) expect(member.holds(SCOUT, true)).toBe(false);
+    expect(table.player.storyOf(SCOUT)).toEqual(['moved 4,3']);
+  });
+});
+
+it('a map with no fog tells every player of every move, as before', async () => {
+  await table.set({ tokens: goblinAt(13, 7), fogEnabled: false });
+  await drop('gm', GOBLIN, 14, 2);
+  for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['moved 14,2']);
+});

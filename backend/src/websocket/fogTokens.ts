@@ -74,7 +74,7 @@ export async function tableOf(io: Server, campaignId: string, db: Prisma.Transac
   return { members, spiritVisibility: await getSpiritVisibilityBatch(campaignId, playerIds, db) };
 }
 
-/** The tokens a change of a map's fog uncovers and covers, by id. */
+/** The tokens a change of a map's fog uncovers and covers, by id, where fog decides who is sent a token. */
 export interface FogCrossings {
   uncovered: ReadonlySet<string>;
   covered: ReadonlySet<string>;
@@ -82,30 +82,30 @@ export interface FogCrossings {
 
 /**
  * Which tokens of a map change from covered to clear, or back, as its stored
- * fog becomes `after`. None on a map with dynamic lighting, where sight and
+ * fog becomes `after`. Null on a map with dynamic lighting, where sight and
  * not fog decides who is sent one. Each token is looked up twice, whatever
  * the size of the map or of the change.
  */
 export function fogCrossings(
   map: Pick<MapRow, 'tokens' | 'lightingEnabled' | 'fogEnabled' | 'fogData' | 'width' | 'height'>,
   after: FogState
-): FogCrossings {
+): FogCrossings | null {
+  if (!fogHidesTokens(map)) return null;
   const uncovered = new Set<string>();
   const covered = new Set<string>();
-  if (fogHidesTokens(map)) {
-    const was = outOfFog(map);
-    const is = outOfFog({ width: map.width, height: map.height, fogData: { ...after } });
-    for (const token of readTokens(map.tokens)) {
-      const clear = is(token);
-      if (clear !== was(token)) (clear ? uncovered : covered).add(token.id);
-    }
+  const was = outOfFog(map);
+  const is = outOfFog({ width: map.width, height: map.height, fogData: { ...after } });
+  for (const token of readTokens(map.tokens)) {
+    const clear = is(token);
+    if (clear !== was(token)) (clear ? uncovered : covered).add(token.id);
   }
   return { uncovered, covered };
 }
 
 /**
  * Tell those who may read a map that its fog is now `fog`, and players which
- * tokens that uncovers and covers.
+ * tokens that uncovers and covers. Called as soon as the fog is saved: the
+ * change is counted (sightChangesOf) before anything is awaited.
  *
  * Where a token changes, the map is read again and everyone told with its
  * lock held, so no other change of the fog or of a token is saved in
@@ -115,8 +115,9 @@ export function fogCrossings(
  * they were sent (`token:disappeared`). Where none changes, the fog is all
  * there is to tell, and nothing is read again.
  */
-export async function tellFogChange(io: Server, campaignId: string, mapId: string, fog: FogState, crossings: FogCrossings): Promise<void> {
-  if (crossings.uncovered.size === 0 && crossings.covered.size === 0) {
+export async function tellFogChange(io: Server, campaignId: string, mapId: string, fog: FogState, crossings: FogCrossings | null): Promise<void> {
+  if (crossings) noteSightChange(mapId);
+  if (!crossings || crossings.uncovered.size + crossings.covered.size === 0) {
     await broadcastFogState(io, campaignId, mapId, fog);
     return;
   }
