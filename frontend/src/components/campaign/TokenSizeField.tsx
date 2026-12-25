@@ -1,8 +1,9 @@
 /**
  * TokenSizeField
- * How many squares a token covers, as Edit Token and the Token Manager offer
- * it: three sizes, and Other for one that is none of them. A size is lit only
- * where both its sides match. The form draws the label and names it here.
+ * How many squares a token covers, as Edit Token, the Token Manager and the
+ * creature form offer it: three sizes, and Other for one that is none of
+ * them. A size is lit only where both its sides match. The form draws the
+ * label and names it here.
  */
 
 import { useState } from 'react';

@@ -1,6 +1,7 @@
 /**
- * The Token Manager places a token at the size chosen, from the same control
- * as Edit Token.
+ * The Token Manager places a token at the size and in the display mode
+ * chosen, from the controls it shares: the size with Edit Token and the
+ * creature form, the display mode with the creature form.
  */
 
 import { it, expect, vi, beforeEach } from 'vitest';
@@ -56,4 +57,20 @@ it('places a token at the size chosen, and is back at Small/Med for the next', a
 
   await waitFor(() => expect(api.addToken).toHaveBeenCalledWith('campaign-1', 'map-1', expect.objectContaining({ size: { width: 3, height: 3 } })));
   await waitFor(() => expect(lit()).toEqual(['Small/Med 1×1']));
+});
+
+it('places a token in the display mode chosen, and is back at Pog for the next', async () => {
+  render(<TokenManager isOpen onClose={() => {}} />);
+  const group = screen.getByRole('group', { name: 'Display Mode' });
+  const lit = () => within(group).getAllByRole('button', { pressed: true }).map((b) => b.textContent);
+  expect(lit()).toEqual(['Pog']);
+  expect(group).toHaveAccessibleDescription('Classic round token with a colored disposition ring.');
+
+  await userEvent.click(within(group).getByRole('button', { name: 'Top-Down' }));
+  expect(lit()).toEqual(['Top-Down']);
+  await userEvent.type(screen.getByPlaceholderText(/Party Wizard/), 'Bog Ogre');
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+
+  await waitFor(() => expect(api.addToken).toHaveBeenCalledWith('campaign-1', 'map-1', expect.objectContaining({ displayMode: 'top-down' })));
+  await waitFor(() => expect(lit()).toEqual(['Pog']));
 });

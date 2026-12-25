@@ -28,6 +28,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import AssetGrid from '@/components/assets/AssetGrid';
+import TokenDisplayModeField from './TokenDisplayModeField';
 import TokenSizeField from './TokenSizeField';
 import TokenVisionField from './TokenVisionField';
 import { STARTING_SCALE } from '@/utils/distance';
@@ -85,6 +86,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
   // ── Token type fields ──
   const [tokenType, setTokenType] = useState<TokenType>(TokenType.NPC);
   const [displayMode, setDisplayMode] = useState<TokenDisplayMode>('pog');
+  const displayModeLabelId = useId();
   const [disposition, setDisposition] = useState<TokenDisposition>(TokenDisposition.HOSTILE);
   const [hpMax, setHpMax] = useState<number>(0);
   const [tokenNotes, setTokenNotes] = useState('');
@@ -519,34 +521,10 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
           {/* Display Mode Selector — all token types */}
           <div className="mb-3">
-            <label className="text-xs text-stone-gray font-medium block mb-1">
+            <span id={displayModeLabelId} className="text-xs text-stone-gray font-medium block mb-1">
               Display Mode
-            </label>
-            <div className="flex gap-2">
-              {([
-                { mode: 'pog' as TokenDisplayMode,      label: 'Pog',      desc: 'Circular with border' },
-                { mode: 'top-down' as TokenDisplayMode,  label: 'Top-Down', desc: 'Circular, no border' },
-                { mode: 'full-art' as TokenDisplayMode,  label: 'Full Art', desc: 'Rectangular with alpha' },
-              ] as const).map(({ mode, label, desc }) => (
-                <button
-                  key={mode}
-                  onClick={() => setDisplayMode(mode)}
-                  title={desc}
-                  className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
-                    displayMode === mode
-                      ? 'border-moss-green bg-moss-green/10 text-brand-ink font-semibold'
-                      : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <p className="text-[10px] text-stone-gray/50 mt-1">
-              {displayMode === 'pog' && 'Classic round token with a colored disposition ring.'}
-              {displayMode === 'top-down' && 'Circular crop, ideal for overhead/bird\u2019s-eye art.'}
-              {displayMode === 'full-art' && 'Shows full image including transparency - great for standees and monsters.'}
-            </p>
+            </span>
+            <TokenDisplayModeField value={displayMode} onChange={setDisplayMode} labelledBy={displayModeLabelId} />
           </div>
 
           {/* NPC-specific fields */}

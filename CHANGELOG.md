@@ -49,6 +49,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Edit Token changes a token's size.** Choose another under **Size**, for a creature that is enlarged or a size picked wrong when the token was made. The token grows from its bottom left corner and is kept inside the map. See [Changing a Token's Size](docs/GM_GUIDE.md#changing-a-tokens-size).
 
+- **You choose a custom creature's size and display mode.** The Creature Library's form has **Size** and **Display Mode**, which tokens placed from the creature take. One made from scratch was always 1×1 and Pog before. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
+
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
