@@ -107,14 +107,14 @@ describe('the SRD credit in the Creature Library', () => {
     const found = await screen.findByText('Goblin');
     const favourite = await screen.findByText('Aboleth');
 
-    const list = found.closest('.sm\\:overflow-y-auto');
-    expect(list).toHaveClass('sm:flex-1', 'short:flex-none', 'short:overflow-visible');
+    const list = found.closest('.overflow-y-auto');
+    expect(list).toHaveClass('flex-1', 'phone:flex-none', 'phone:overflow-visible');
     expect(list).toContainElement(favourite);
     const search = screen.getByRole('textbox', { name: 'Search creatures' });
     expect(list).not.toContainElement(search);
 
-    const onAPhone = found.closest('.max-sm\\:overflow-y-auto');
-    expect(onAPhone).toHaveClass('flex-1', 'min-h-0', 'short:overflow-y-auto');
+    const onAPhone = found.closest('.phone\\:overflow-y-auto');
+    expect(onAPhone).toHaveClass('contents', 'phone:flex', 'phone:flex-1', 'phone:min-h-0');
     expect(onAPhone).toContainElement(search);
     expect(onAPhone).toContainElement(favourite);
     expect(onAPhone).not.toContainElement(screen.getByText(CREDIT));

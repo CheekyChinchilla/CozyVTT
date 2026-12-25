@@ -19,7 +19,7 @@ import userEvent from '@testing-library/user-event';
 import type { CreatureTemplate, TokenTemplate } from '@/types';
 import { TokenType, TokenDisposition } from '@/types';
 import { waitForDialogFocus } from '@/test/dialogFocus';
-import { COMPACT_LAYOUT_QUERY } from '@/constants/layout';
+import { COMPACT_LAYOUT_QUERY, LOW_SCREEN_QUERY } from '@/constants/layout';
 import CreatureLibrary from '../CreatureLibrary';
 import TokenTemplateLibrary from '../TokenTemplateLibrary';
 
@@ -55,10 +55,10 @@ const chest: TokenTemplate = {
   createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
 };
 
-/** A screen of the given kind: narrow answers the compact layout's query. */
-function screenIs(kind: 'narrow' | 'wide') {
+/** A screen of the given kind: narrow answers the compact layout's query, low the one for a window under 640 pixels tall. */
+function screenIs(kind: 'narrow' | 'low' | 'wide') {
   vi.stubGlobal('matchMedia', (query: string): MediaQueryList => ({
-    matches: kind === 'narrow' && query === COMPACT_LAYOUT_QUERY,
+    matches: (kind === 'narrow' && query === COMPACT_LAYOUT_QUERY) || (kind === 'low' && query === LOW_SCREEN_QUERY),
     media: query,
     onchange: null,
     addListener: () => {},
@@ -224,7 +224,37 @@ describe('the Creature Library on a wide screen', () => {
     expect(screen.getByPlaceholderText('Search creatures...')).toBeVisible();
     expect(screen.getByText('Boss Bat')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Back to the list' })).toBeNull();
-    expect(classes(screen.getByPlaceholderText('Search creatures...').closest('.contents'))).toEqual(['contents']);
+    const shown = screen.getByPlaceholderText('Search creatures...').closest('[role="dialog"] > div');
+    expect(shown).not.toHaveAttribute('hidden');
+    expect(classes(shown)).toEqual(['contents']);
+  });
+
+  // In a box of their own that could shrink, the search and Create Custom
+  // were under the credit once the form had taken its height. Each part is
+  // laid out by the panel itself, where only the list and the form give way,
+  // and the list keeps a fifth of the screen's height beside an open form.
+  it('gives the list a height of its own beside the form, and lets neither lie over the search or the credit', async () => {
+    api.listCreatures.mockResolvedValue({ creatures: [{ ...bat, source: 'srd' }], total: 1 });
+    await openCreatureLibrary();
+    const search = screen.getByPlaceholderText('Search creatures...').closest('.border-b');
+    const list = screen.getByText('Boss Bat').closest('.overflow-y-auto');
+    const credit = screen.getByText(/System Reference Document 5\.1/).closest('.border-t');
+    const parts = search?.parentElement;
+    expect(list?.parentElement).toBe(parts);
+    expect(classes(parts ?? null)).toContain('contents');
+    expect(credit?.parentElement).toBe(parts?.parentElement);
+    expect(classes(parts?.parentElement ?? null)).toEqual(['contents']);
+    expect(classes(list)).toContain('flex-1');
+    expect(classes(list)).not.toContain('min-h-[20vh]');
+    for (const part of [search ?? null, credit]) {
+      expect(classes(part).filter((c) => /^(min-h|h|max-h|overflow|basis)-|^flex-1$/.test(c))).toEqual([]);
+    }
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create Custom' }));
+    expect(classes(list)).toContain('min-h-[20vh]');
+    // The form scrolls, so it is the part that gives way.
+    expect(classes(form('Create Custom Creature'))).toContain('overflow-y-auto');
+    expect(classes(form('Create Custom Creature'))).not.toContain('shrink-0');
   });
 
   it('keeps the form its border and its height cap', async () => {
@@ -277,6 +307,23 @@ describe('the Creature Library on a wide screen', () => {
     expect(screen.getByRole('heading', { name: 'Create Custom Creature' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Edit Creature' })).toBeNull();
     expect(screen.getByPlaceholderText('e.g. Hobgoblin')).toHaveValue('');
+  });
+});
+
+// Under 640 pixels tall the search, the credit, the list and the form have
+// no room for one another, however wide the window.
+describe('the Creature Library on a wide, low screen', () => {
+  beforeEach(() => screenIs('low'));
+
+  it('opens the form in place of the list, and goes back to it', async () => {
+    await openCreatureLibrary();
+    await userEvent.click(screen.getByRole('button', { name: 'Create Custom' }));
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Create Custom Creature' })).toHaveFocus());
+    expect(screen.getByText('Boss Bat')).not.toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to the list' }));
+    expect(screen.getByText('Boss Bat')).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create Custom' })).toHaveFocus());
   });
 });
 

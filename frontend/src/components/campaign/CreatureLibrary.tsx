@@ -177,7 +177,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const [editingCreature, setEditingCreature] = useState<CreatureTemplate | null>(null);
   // The creature whose Delete button was clicked, until it is confirmed or cancelled.
   const [creatureToDelete, setCreatureToDelete] = useState<CreatureTemplate | null>(null);
-  // On a narrow screen the form is a step of its own, in place of the list.
+  // On a narrow or a low screen the form is a step of its own, in place of the list.
   const {
     asStep: formAsStep,
     compact,
@@ -185,7 +185,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     createButtonRef: formCreateButtonRef,
     opened: formOpened,
     closed: formClosed,
-  } = useLibraryFormStep(showCreateForm);
+  } = useLibraryFormStep(showCreateForm, { onLowScreens: true });
 
   // ── Favorites state ──
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
@@ -397,7 +397,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
   // ── Edit creature (opens form with pre-filled data) ──
   // A wide screen folds the row away to make room for the form under the
-  // list. On a narrow one the list is out of sight while the form is open,
+  // list. On a small one the list is out of sight while the form is open,
   // and the row stays open so its Edit button can take focus back.
   const handleEdit = useCallback((creature: CreatureTemplate, opener: HTMLElement) => {
     setEditingCreature(creature);
@@ -501,10 +501,13 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           `contents`, and by the attribute, for assistive technology ── */}
       <div hidden={formAsStep} className={formAsStep ? 'hidden' : 'contents'}>
       {/* ── Everything between the header and the credit. The favorites and
-          the creatures scroll as one, so neither can take the other's room;
-          on a phone, upright or on its side, the search scrolls with them,
-          and the credit under it all stays in view ── */}
-      <div className="flex flex-1 min-h-0 flex-col max-sm:overflow-y-auto short:overflow-y-auto">
+          the creatures scroll as one, so neither can take the other's room.
+          On a phone, upright or on its side, this box scrolls them and the
+          search together, and the credit under it stays in view. Elsewhere
+          the panel lays its parts out itself: the search and the credit keep
+          their height, the list takes what is left, and while the form is
+          under it, at least a fifth of the screen, the form giving way ── */}
+      <div className="contents phone:flex phone:flex-1 phone:min-h-0 phone:flex-col phone:overflow-y-auto">
       {/* ── Search & Filters ── */}
       <div className="px-4 py-3 border-b border-moss-green/10 space-y-2">
         {/* Search bar */}
@@ -621,7 +624,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         </div>
       )}
 
-      <div className="sm:flex-1 sm:overflow-y-auto short:flex-none short:overflow-visible">
+      <div className={cn('flex-1 overflow-y-auto phone:flex-none phone:overflow-visible', showCreateForm && 'min-h-[20vh]')}>
       {/* ── Favorites Section ── */}
       {favoriteCreatures.length > 0 && (
         <div className="border-b border-moss-green/20">
@@ -786,7 +789,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       {formAsStep && <BackToList onClick={closeForm} />}
 
       {/* ── Create / Edit Custom Form: under the list, or in its place on a
-          narrow screen ── */}
+          narrow or a low screen ── */}
       {showCreateForm && (
         // Keyed on the creature being edited so switching directly from
         // one creature to another remounts the form. handleEdit leaves
