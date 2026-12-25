@@ -129,6 +129,17 @@ describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
     expect(screen.queryByText(ZOOM_IN)).toBeNull();
   });
 
+  it('offers a grid found in the picture on Square alone, and again when Square is chosen back', async () => {
+    h.detectMapGrid.mockResolvedValue({ width: 24, height: 18, gridSize: 70, confidence: 0.9 });
+    open();
+    await pickPicture();
+    expect(await screen.findByText('Grid detected')).toBeInTheDocument();
+    fireEvent.click(grid('None'));
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    fireEvent.click(grid('Square'));
+    expect(screen.getByText('Grid detected')).toBeInTheDocument();
+  });
+
   it('draws the preview\'s lines on Square alone', async () => {
     open();
     await pickPicture();

@@ -486,8 +486,8 @@ export default function EditMapModal({
                     <ZoomIn className="w-4 h-4 text-stone-gray/50 shrink-0" />
                   </div>
 
-                  {/* Auto-detect suggestion banner — only shown when image is changed */}
-                  {detectedGrid && (
+                  {/* Auto-detect suggestion banner shown when the picture is changed, for a map of squares alone; kept for when Square is chosen again */}
+                  {gridType === 'square' && detectedGrid && (
                     <div className="flex items-start gap-2 p-2.5 bg-warning/10 border border-warning/30 rounded-lg">
                       <Sparkles className="w-4 h-4 text-warning-ink shrink-0 mt-0.5" />
                       <div className="flex-1 min-w-0">

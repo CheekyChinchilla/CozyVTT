@@ -234,6 +234,7 @@ A map does not need squares. Set **Grid** to **None** in **Create Map** or **Edi
 | What | On a map with no grid |
 |---|---|
 | Grid lines | None are drawn, and **Toggle Grid** and **Grid Color** are not offered |
+| A grid found in the picture | The **Grid detected** suggestion is offered only while **Grid** is on **Square**. Choose **Square** again and it is back |
 | Moving a token | It goes down exactly where you let it go, with a mouse or a finger |
 | The arrow keys | One press moves a token as far as one square of the map's scale, 5 ft at the usual setting, and five times that with **Shift**. It stops at the edge of the map |
 | Placing a token | A character dragged from the roster lands under the pointer, and a duplicate lands beside its original. Every other new token goes on the nearest free square of the map's scale, near the middle of what you are looking at |
