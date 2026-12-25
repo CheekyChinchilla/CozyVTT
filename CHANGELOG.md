@@ -83,6 +83,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The AoE Shape panel leaves a phone's map in view.** It covered more than half its width, and a selected token's details lay over its foot. It now sits across the top, folds to its row of shapes and stops above the details. See [The campaign page on a phone or tablet](docs/USER_GUIDE.md#the-campaign-page-on-a-phone-or-tablet).
 
+- **The magnifying glass in a search box can be seen.** It was a pale smudge in the **Creature Library**, **Token Templates**, the Character Templates page and the Admin Panel, because the box blurred it.
+
 - **The Spirit Layer panel follows a spirit token that moves.** It went on naming the square the token stood on before.
 
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).

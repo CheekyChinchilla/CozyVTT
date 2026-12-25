@@ -23,7 +23,6 @@ import {
   Loader2,
   Trash2,
   RefreshCw,
-  Search,
   Shield,
   Database,
   FolderOpen,
@@ -86,6 +85,7 @@ import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Button from '@/components/ui/Button';
+import SearchIcon from '@/components/ui/SearchIcon';
 import Switch from '@/components/ui/Switch';
 import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers } from '@/utils/errors';
 import Modal from '@/components/ui/Modal';
@@ -1311,7 +1311,6 @@ export default function AdminPage() {
 
             {/* Search */}
             <div className="relative mb-4">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-warm-gray" />
               <input
                 type="text"
                 placeholder="Search by name or email..."
@@ -1319,6 +1318,7 @@ export default function AdminPage() {
                 onChange={e => setUserSearch(e.target.value)}
                 className="input-cozy pl-9 w-full max-w-sm"
               />
+              <SearchIcon className="left-3" />
             </div>
 
             {usersLoading && users.length === 0 ? (
@@ -1818,7 +1818,6 @@ export default function AdminPage() {
             <div className="flex flex-wrap items-center gap-3 mb-4">
               {/* Search */}
               <div className="relative flex-1 min-w-48">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-warm-gray" />
                 <input
                   type="text"
                   placeholder="Search by name…"
@@ -1826,6 +1825,7 @@ export default function AdminPage() {
                   onChange={e => setAdminAssetsSearch(e.target.value)}
                   className="input-cozy pl-9 w-full"
                 />
+                <SearchIcon className="left-3" />
                 {adminAssetsSearch && (
                   <button
                     onClick={() => setAdminAssetsSearch('')}

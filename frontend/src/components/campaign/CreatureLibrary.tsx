@@ -13,7 +13,6 @@ import { DISPOSITION_PICKED, tokenPlaceholder } from '@/utils/tokenColours';
 import { useState, useEffect, useEffectEvent, useCallback, useId, useRef, type RefObject } from 'react';
 import {
   X,
-  Search,
   Loader2,
   BookOpen,
   Skull,
@@ -54,6 +53,7 @@ import { isGameSystemChanged } from '@/utils/staleCharacter';
 import StatBlockNotHeld from './npc-stat-blocks/StatBlockNotHeld';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import NumberField from '@/components/ui/NumberField';
+import SearchIcon from '@/components/ui/SearchIcon';
 import { SCORE_BOX_CLASS } from './npc-stat-blocks/scoreBox';
 import { ABILITY_KEYS, CHALLENGE_RATINGS, type AbilityKey } from '@/utils/rules/fifthEdition';
 import { isGameSystem, playedGameSystem } from '@/constants/game-systems';
@@ -509,7 +509,6 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       <div className="px-4 py-3 border-b border-moss-green/10 space-y-2">
         {/* Search bar */}
         <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-gray/50" />
           <input
             type="text"
             value={searchQuery}
@@ -518,6 +517,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             aria-label="Search creatures"
             className="input-cozy w-full pl-8 text-sm"
           />
+          <SearchIcon className="left-2.5" />
         </div>
 
         {/* Filter toggle */}

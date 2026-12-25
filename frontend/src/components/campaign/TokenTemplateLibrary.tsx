@@ -8,7 +8,6 @@ import { tokenPlaceholder } from '@/utils/tokenColours';
 import { useState, useEffect, useCallback, useId, useRef, type RefObject } from 'react';
 import {
   X,
-  Search,
   Loader2,
   Stamp,
   Plus,
@@ -37,6 +36,7 @@ import { queryClient } from '@/lib/queryClient';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
 import { blankStatBlock, statBlockEditing } from './npc-stat-blocks/creatureModel';
 import Button from '@/components/ui/Button';
+import SearchIcon from '@/components/ui/SearchIcon';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { refetchGameSystems, useServerConfigQuery } from '@/hooks/queries';
@@ -280,7 +280,6 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
       {/* Search & Filters */}
       <div className="px-4 py-3 border-b border-moss-green/10 space-y-2">
         <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-gray/50" />
           <input
             type="text"
             value={searchQuery}
@@ -288,6 +287,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
             placeholder="Search templates..."
             className="input-cozy w-full pl-8 text-sm"
           />
+          <SearchIcon className="left-2.5" />
         </div>
 
         <div className="flex gap-2 items-center">
