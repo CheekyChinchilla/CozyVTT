@@ -15599,8 +15599,10 @@ paths:
         `map_size`, it comes to within 2 pixels of the picture's real size
         (a tenth of a square, for squares under 20 pixels), read from the
         picture as it is shown. It is then the map's
-        `imageCellSize`, and the map has as many squares as hold the whole
-        picture, a last one of less than a pixel left out. The offsets are 0
+        `imageCellSize`, and the map has as many squares as hold a picture of
+        the size those numbers give, a last one of less than a pixel left
+        out. Where the real picture is larger than that, within the 2 pixels,
+        what is over gets no square of its own. The offsets are 0
         where `map_origin` is whole, and otherwise come from its fraction,
         which says how far into a square the picture's corner stands. Where
         the numbers are missing, outside those limits or do not fit, or the
