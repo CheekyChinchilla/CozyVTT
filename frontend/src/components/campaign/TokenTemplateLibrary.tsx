@@ -44,6 +44,7 @@ import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { cn } from '@/utils/cn';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
+import { sameData, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
 import { autoPlacement } from './map/viewCentre';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { systemEntry } from '@/game-systems/registry';
@@ -101,6 +102,8 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
     opened: formOpened,
     closed: formClosed,
   } = useLibraryFormStep(showForm);
+  // Every way out of the form but a save asks first once something was typed.
+  const { onUnsavedChange, leave, question } = useUnsavedForm('template');
 
   // ── Fetch templates ──
   const fetchTemplates = useCallback(async () => {
@@ -219,14 +222,19 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
     }
   }, [campaign, expandedId]);
 
-  // ── Edit ──
+  // ── Create or edit (null opens an empty form) ──
   // A wide screen folds the row away to make room for the form under the
   // list. On a small one the list is out of sight while the form is open,
   // and the row stays open so its Edit button can take focus back.
-  const handleEdit = (template: TokenTemplate, opener: HTMLElement) => {
-    setEditingTemplate(template);
-    setShowForm(true);
-    if (!formOpened(opener)) setExpandedId(null);
+  const openForm = (template: TokenTemplate | null, opener: HTMLElement) => {
+    const open = () => {
+      setEditingTemplate(template);
+      setShowForm(true);
+      if (!formOpened(opener) && template) setExpandedId(null);
+    };
+    // The form for the same template stays as it is, so there is nothing to ask.
+    if (showForm && editingTemplate?.id === template?.id) open();
+    else leave(open);
   };
 
   const closeForm = useCallback(() => {
@@ -256,7 +264,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
     <>
     <SlideOver
       open={isOpen}
-      onClose={onClose}
+      onClose={() => leave(onClose)}
       side="left"
       backdropClassName="bg-black/40"
       className="max-w-md bg-paper-white shadow-2xl flex flex-col"
@@ -304,7 +312,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
           </select>
           <button
             ref={formCreateButtonRef}
-            onClick={(e) => { setEditingTemplate(null); setShowForm(true); formOpened(e.currentTarget); }}
+            onClick={(e) => openForm(null, e.currentTarget)}
             className="flex items-center gap-1 text-xs text-brand-ink hover:text-brand-ink/80 transition-colors"
           >
             <Plus className="w-3 h-3" /> New Template
@@ -353,7 +361,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
                 gmCampaigns={gmCampaigns}
                 onToggle={() => setExpandedId(expandedId === template.id ? null : template.id)}
                 onPlace={() => handlePlace(template)}
-                onEdit={(opener) => handleEdit(template, opener)}
+                onEdit={(opener) => openForm(template, opener)}
                 onDelete={() => setTemplateToDelete(template)}
                 onToggleCopyMenu={() => setCopyMenuId(copyMenuId === template.id ? null : template.id)}
                 isCopying={copyingId === template.id}
@@ -365,12 +373,12 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
       </div>
       </div>{/* the list */}
 
-      {formAsStep && <BackToList onClick={closeForm} />}
+      {formAsStep && <BackToList onClick={() => leave(closeForm)} />}
 
       {/* Create / Edit Form: under the list, or in its place on a narrow or a low screen */}
       {showForm && (
         // Keyed so switching straight from one template to another
-        // remounts the form — handleEdit leaves showForm true, so
+        // remounts the form — openForm leaves showForm true, so
         // otherwise the previous template's field state carried over and
         // saving wrote it onto the newly selected template.
         <TemplateForm
@@ -388,7 +396,8 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
             setTemplates((prev) => prev.map((x) => x.id === t.id ? t : x));
             closeForm();
           }}
-          onCancel={closeForm}
+          onCancel={() => leave(closeForm)}
+          onUnsavedChange={onUnsavedChange}
         />
       )}
     </SlideOver>
@@ -401,6 +410,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
       onConfirm={() => templateToDelete && handleDelete(templateToDelete.id)}
       onCancel={() => setTemplateToDelete(null)}
     />
+    {question}
     </>
   );
 }
@@ -643,9 +653,11 @@ interface TemplateFormProps {
   onCreated: (t: TokenTemplate) => void;
   onEdited: (t: TokenTemplate) => void;
   onCancel: () => void;
+  /** Told whether the form holds anything a save has not sent (libraryFormUnsaved.tsx). */
+  onUnsavedChange: (unsaved: boolean) => void;
 }
 
-function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreated, onEdited, onCancel }: TemplateFormProps) {
+function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreated, onEdited, onCancel, onUnsavedChange }: TemplateFormProps) {
   const isEdit = !!editingTemplate;
   const { data: serverConfig } = useServerConfigQuery();
   // The stat block editor interprets a template differently per game system,
@@ -683,6 +695,14 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
   const [reloadedLines, setReloadedLines] = useState<string[] | null>(null);
   const [reloads, setReloads] = useState(0);
   const [showStatBlock, setShowStatBlock] = useState(false);
+  // Opening Stat Block on a template with none starts a blank one, which is
+  // nothing typed. The lines a refused save lists to copy back are unsaved too.
+  useReportUnsaved(
+    [name, type, disposition, displayMode, width, height, notes, imageUrl, showHpBar, hpMaxText],
+    reloadedLines !== null
+      || (!sameData(statBlock, openedBlock) && !(openedBlock === null && sameData(statBlock, blankStatBlock(campaign?.gameSystem)))),
+    onUnsavedChange,
+  );
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploading, setIsUploading] = useState(false);

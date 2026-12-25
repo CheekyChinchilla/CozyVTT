@@ -68,6 +68,7 @@ import { extractAssetId } from '@/utils/assetUrl';
 import { cn } from '@/utils/cn';
 import { sizeInCells } from '@/utils/tokenCentre';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
+import { sameData, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
 import TokenDisplayModeField from './TokenDisplayModeField';
 import TokenSizeField from './TokenSizeField';
 import { autoPlacement } from './map/viewCentre';
@@ -192,6 +193,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     opened: formOpened,
     closed: formClosed,
   } = useLibraryFormStep(showCreateForm, showFilters ? 0 : OPEN_FILTERS_HEIGHT);
+  // Every way out of the form but a save asks first once something was typed.
+  const { onUnsavedChange, leave, question } = useUnsavedForm('creature');
 
   // ── Favorites state ──
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
@@ -401,14 +404,19 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     }
   }, [campaign, expandedId]);
 
-  // ── Edit creature (opens form with pre-filled data) ──
+  // ── Create or edit a creature (null opens an empty form) ──
   // A wide screen folds the row away to make room for the form under the
   // list. On a small one the list is out of sight while the form is open,
   // and the row stays open so its Edit button can take focus back.
-  const handleEdit = (creature: CreatureTemplate, opener: HTMLElement) => {
-    setEditingCreature(creature);
-    setShowCreateForm(true);
-    if (!formOpened(opener)) setExpandedId(null);
+  const openForm = (creature: CreatureTemplate | null, opener: HTMLElement) => {
+    const open = () => {
+      setEditingCreature(creature);
+      setShowCreateForm(true);
+      if (!formOpened(opener) && creature) setExpandedId(null);
+    };
+    // The form for the same creature stays as it is, so there is nothing to ask.
+    if (showCreateForm && editingCreature?.id === creature?.id) open();
+    else leave(open);
   };
 
   const closeForm = useCallback(() => {
@@ -482,7 +490,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     <>
     <SlideOver
       open={isOpen}
-      onClose={onClose}
+      onClose={() => leave(onClose)}
       side="left"
       backdropClassName="bg-black/40"
       className="max-w-md bg-paper-white shadow-2xl flex flex-col"
@@ -588,7 +596,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
               screen may show under the list, as New Template does. */}
           <button
             ref={formCreateButtonRef}
-            onClick={(e) => { setEditingCreature(null); setShowCreateForm(true); formOpened(e.currentTarget); }}
+            onClick={(e) => openForm(null, e.currentTarget)}
             className="touch-target flex items-center gap-1 text-xs text-brand-ink hover:text-brand-ink/80 transition-colors"
           >
             <Plus className="w-3 h-3" /> Create Custom
@@ -671,7 +679,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                     onDuplicate={() => handleDuplicate(creature.id)}
                     onDelete={() => setCreatureToDelete(creature)}
                     onToggleFavorite={() => handleToggleFavorite(creature.id)}
-                    onEdit={(opener) => handleEdit(creature, opener)}
+                    onEdit={(opener) => openForm(creature, opener)}
                   />
                 ))
               )}
@@ -758,7 +766,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 onDuplicate={() => handleDuplicate(creature.id)}
                 onDelete={() => setCreatureToDelete(creature)}
                 onToggleFavorite={() => handleToggleFavorite(creature.id)}
-                onEdit={(opener) => handleEdit(creature, opener)}
+                onEdit={(opener) => openForm(creature, opener)}
               />
             ))}
 
@@ -791,13 +799,13 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       )}
       </div>{/* the list */}
 
-      {formAsStep && <BackToList onClick={closeForm} />}
+      {formAsStep && <BackToList onClick={() => leave(closeForm)} />}
 
       {/* ── Create / Edit Custom Form: under the list, or in its place on a
           narrow or a low screen ── */}
       {showCreateForm && (
         // Keyed on the creature being edited so switching directly from
-        // one creature to another remounts the form. handleEdit leaves
+        // one creature to another remounts the form. openForm leaves
         // showCreateForm true, so without this the form kept the previous
         // creature's field state and saving wrote those stats onto the
         // newly selected creature.
@@ -814,7 +822,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             closeForm();
           }}
           onEdited={handleEdited}
-          onCancel={closeForm}
+          onCancel={() => leave(closeForm)}
+          onUnsavedChange={onUnsavedChange}
         />
       )}
     </SlideOver>
@@ -827,6 +836,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       onConfirm={() => creatureToDelete && handleDelete(creatureToDelete.id)}
       onCancel={() => setCreatureToDelete(null)}
     />
+    {question}
     </>
   );
 }
@@ -1083,9 +1093,11 @@ interface CreatureFormProps {
   onCreated: (creature: CreatureTemplate) => void;
   onEdited: (creature: CreatureTemplate) => void;
   onCancel: () => void;
+  /** Told whether the form holds anything a save has not sent (libraryFormUnsaved.tsx). */
+  onUnsavedChange: (unsaved: boolean) => void;
 }
 
-function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature, asStep, headingRef, onCreated, onEdited, onCancel }: CreatureFormProps) {
+function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature, asStep, headingRef, onCreated, onEdited, onCancel, onUnsavedChange }: CreatureFormProps) {
   const isEdit = !!editingCreature;
   const sb = editingCreature?.statBlock;
   // Drawn again when a package's definition arrives or is dropped.
@@ -1210,6 +1222,16 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
     readAttributeModifiers(sb ?? workingStatBlock)
   );
 
+  // The lines a refused save lists for the user to copy back are unsaved too.
+  useReportUnsaved(
+    [
+      name, creatureType, alignment, cr, level, ac, speed, hpMax, str, dex, con, int, wis, cha, attributeModifiers,
+      disposition, size, displayMode, imageUrl, proficiencyFields, traits, actions, bonusActions, reactions, legendaryActions,
+      damageVulnerabilities, damageResistances, damageImmunities, conditionImmunities, senses, languages,
+    ],
+    reloadedLines !== null || (packageBlock !== null && !sameData(packageBlock, openedBlock)),
+    onUnsavedChange,
+  );
 
   const handleSubmit = async () => {
     if (!name.trim()) {
