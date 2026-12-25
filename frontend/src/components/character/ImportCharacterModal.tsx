@@ -280,7 +280,7 @@ export default function ImportCharacterModal({
 
         {/* Error Display */}
         {error && (
-          <div className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 flex items-start gap-3">
+          <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-danger-ink shrink-0 mt-0.5" />
             <div>
               <h4 className="font-semibold text-danger-ink mb-1">Import Error</h4>

@@ -108,6 +108,8 @@ describe('a package character file in the import window', () => {
     expect(await screen.findByText(
       `This character is for the game system package "${EXAMPLE_ID}", version 2.0.0, which is not installed on this server or is disabled.`,
     )).toBeInTheDocument();
+    // It stops the import, so a screen reader is interrupted with it.
+    expect(screen.getByRole('alert')).toHaveTextContent('Import Error');
     expect(screen.queryByText('Character Loaded Successfully')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Import/ })).toBeNull();
   });

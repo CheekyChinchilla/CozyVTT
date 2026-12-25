@@ -133,7 +133,9 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A screen reader says whether a folding heading is open.** **Filters**, **Favorites** and **Advanced Stats** in the Creature Library, a row and **Stat Block** in Token Templates, the headings of a creature's stat block, the Token Roster and the Initiative Tracker showed it by an arrow alone.
 
-- **A screen reader reads more notices, and says whether a menu or section is open.** A failed **Copy**, saved sign-in settings or a full list on a sheet were often passed over. **Backup Codes**, **Disable**, **Roll mode**, **Copy** in Token Templates and a Flexible sheet's sections, now named by title, say whether they are open.
+- **A screen reader says whether more menus and sections are open.** This covers **Backup Codes**, **Disable**, **Roll mode** and **Copy** in Token Templates. A Flexible sheet's section buttons now name their sections.
+
+- **A screen reader reads more notices as they come up.** A failed **Copy**, saved sign-in settings, a full list on a sheet and the outcome of importing a map, creatures or a character file were often passed over.
 
 - **A screen reader names the boxes of the token template form, the creature form and Add Token.** The same goes for the asset screens, vibe periods, **End Session**, two-factor setup, **Profile** and **Edit Token**. Boxes, lists and rows of buttons there had no name or were read by their example, and clicking a label now goes to its box.
 

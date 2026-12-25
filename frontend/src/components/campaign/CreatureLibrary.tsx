@@ -636,16 +636,19 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             </button>
           )}
         </div>
-        {seedResult && (
-          <div className="text-[10px] text-success-ink bg-success/10 rounded-sm px-2 py-1">
-            {seedResult}
-          </div>
-        )}
+        {/* It stays in the page, so that a screen reader reads what comes into it. */}
+        <div role="status" className="empty:no-room">
+          {seedResult && (
+            <div className="text-[10px] text-success-ink bg-success/10 rounded-sm px-2 py-1">
+              {seedResult}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ── Error ── */}
       {[error, seedError].filter(Boolean).map((message) => (
-        <div key={message} className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
+        <div key={message} role="alert" className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
           {message}
         </div>
       ))}
