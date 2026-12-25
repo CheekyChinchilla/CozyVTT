@@ -95,6 +95,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The AoE Shape panel leaves a phone's map in view.** It covered more than half its width, and a selected token's details lay over its foot. It now sits across the top, or at the left on a phone turned sideways, clear of the details, and folds to its row of shapes. See [The campaign page on a phone or tablet](docs/USER_GUIDE.md#the-campaign-page-on-a-phone-or-tablet).
 
+- **Holding a token on a phone turned sideways no longer covers the map's controls.** On a small one **Put back** lay over **Preview Player View** and the distance carried. That distance is now in the token's details, which are left out where they do not fit. See [On a touch screen](docs/PLAYER_GUIDE.md#on-a-touch-screen).
+
 - **The magnifying glass in a search box can be seen.** It was a pale smudge in the **Creature Library**, **Token Templates**, the Character Templates page and the Admin Panel, because the box blurred it.
 
 - **Create Map and Edit Map call Fantasy d20 by its name.** The **Alternating** choice under **Diagonal Movement** read "ORC d20 default", and now reads "Fantasy d20 default".

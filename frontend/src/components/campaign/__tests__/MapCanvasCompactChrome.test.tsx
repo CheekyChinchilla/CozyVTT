@@ -598,23 +598,45 @@ describe('what sits under the band', () => {
       expect(plain(panel().style.maxHeight)).toBe('calc(100%-70px)');
     });
 
+    const carriedShown = () => screen.getAllByText(/^Carried /).filter((el) => window.getComputedStyle(el).visibility !== 'hidden');
+
     // At 568 by 320 Put back lay over the line above the card.
-    it('says how far a held token has come in its card, and ends the dock under Put back', () => {
+    it('says how far a held token has come in its card', () => {
       holdWithPanel();
-      expect(card()).toContainElement(screen.getByText(/^Carried /));
+      expect(carriedShown()).toHaveLength(1);
+      expect(card()).toContainElement(carriedShown()[0]);
       expect(card()).toContainElement(screen.getByText('Goblin', { selector: 'span.truncate' }));
-      // Put back's foot (124) and a gap. The card gives way, the rest does not.
-      expect(plain(dockContent().style.maxHeight)).toBe('calc(100%-132px)');
-      expect(classesOf(rows())).toContain('min-h-0');
-      expect(classesOf(card())).toEqual(expect.arrayContaining(['min-h-0', 'overflow-hidden']));
     });
 
-    it('leaves the dock its height, and Put back the middle, once the panel is away', () => {
+    // Under Put back a card taller than the room was cut to a strip, and a
+    // note pushed Preview's controls off the foot of the screen.
+    it('leaves the card out where it does not fit under Put back, and says how far the token has come without it', () => {
+      const heights: Record<string, number> = { controls: 44, details: 80, carried: 28 };
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+        return heights[this.dataset.dockPart ?? ''] ?? 0;
+      });
+      h.set({ currentMap: mapWith({ fogEnabled: true }) });
+      const place = (height: number) => { mapContainer().getBoundingClientRect = () => box(0, 0, 568, height); act(() => { window.dispatchEvent(new Event('resize')); }); };
+      holdWithPanel();
+      // Put back's foot (124), a gap, the controls, a gap, the card and the 8 under it.
+      place(272);
+      expect(screen.getByRole('button', { name: 'Close details' })).toBeInTheDocument();
+      place(271);
+      expect(screen.queryByRole('button', { name: 'Close details' })).toBeNull();
+      expect(carriedShown()).toHaveLength(1);
+      expect(rows()).toContainElement(carriedShown()[0]);
+      expect(screen.getByRole('button', { name: /Preview Player View/ })).toBeInTheDocument();
+      vi.restoreAllMocks();
+    });
+
+    // At 320 pixels tall the line above the card, and Preview's controls over
+    // that, reached up under Put back with the panel away too.
+    it('gives Put back the middle once the panel is away, and keeps the distance in the card', () => {
       holdWithPanel();
       pressRow('Put the AoE shape away');
-      expect(dockContent().style.maxHeight).toBe('');
       expect(classesOf(bar())).toContain('left-1/2');
-      expect(card()).not.toContainElement(screen.getByText(/^Carried /));
+      expect(carriedShown()).toHaveLength(1);
+      expect(card()).toContainElement(carriedShown()[0]);
     });
   });
 

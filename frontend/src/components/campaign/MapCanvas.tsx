@@ -164,6 +164,7 @@ import { preparingHoldsBack } from '@/components/campaign/PreparingBanner';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { canDraw, canEraseDrawing, drawingSentTo } from '@/utils/drawingRules';
 import HeldTokenBar from '@/components/campaign/HeldTokenBar';
+import DockParts, { type DockPart } from '@/components/campaign/DockParts';
 import TokenDetailsCard from '@/components/campaign/TokenDetailsCard';
 import MapMenuRows from '@/components/campaign/MapMenuRows';
 import { flipOntoScreen } from '@/components/ui/menu';
@@ -216,12 +217,17 @@ const NO_TOKEN_TO_SEE_THROUGH = {
 
 /** How a note at the foot of the map looks: the ruler's, and the one saying there is no token to see through. */
 const MAP_NOTE = 'bg-black/60 text-white text-xs px-3 py-1.5 rounded-full text-center';
+/** The same on a phone on its side, where there is little height and a note beside the AoE panel runs to two lines. */
+const MAP_NOTE_LOW = 'bg-black/60 text-white text-xs leading-tight px-2 py-px rounded-lg text-center';
 
 /**
  * The compact layout's dock at the foot of the map: its floating rows keep
  * 8 pixels from either side, or clear of a phone's notch.
  */
-const DOCK_ROW = 'pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]';
+const DOCK_ROW = '@container/dock pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]';
+
+/** The room under the dock's rows (`pb-2`), in pixels. */
+const DOCK_FOOT = 8;
 
 /**
  * On a phone on its side the AoE panel is a column at the left and the Put
@@ -232,7 +238,7 @@ const DOCK_ROW = 'pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(
  * are used.
  */
 const AOE_SIDE = '[--aoe-side:min(18rem,calc(100%_-_max(0.5rem,env(safe-area-inset-left))_-_max(0.5rem,env(safe-area-inset-right))_-_15.5rem))] [--beside-aoe:calc(max(0.5rem,env(safe-area-inset-left))_+_var(--aoe-side)_+_0.5rem)]';
-const DOCK_ROW_BESIDE_AOE = 'min-h-0 @container/dock short:pl-(--beside-aoe)';
+const DOCK_ROW_BESIDE_AOE = 'short:pl-(--beside-aoe)';
 
 /** The screen's pixel ratio; 1 where there is no window to ask. */
 function readDeviceRatio(): number {
@@ -4068,15 +4074,18 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // under the band there. The AoE panel starts under the band with every
   // pointer, and while both show, under the bar, which would otherwise lie
   // over its shape buttons. On a phone on its side there is no height for
-  // that: the bar and the dock's rows stand beside the panel, and the dock
-  // ends under the bar. A strip in the dock still spans the map.
+  // that: the bar and the dock's rows stand beside the panel. The panel up or
+  // not, the dock on such a phone has the room under the bar and leaves out
+  // what does not fit it (DockParts). A strip in the dock still spans the map.
   const underToolbar = underBand(topBand, coarsePointer || compact);
   const putBackShown = draggedToken !== null && putBackOffered && !fingerCarrying;
   const heldBarBottom = useMeasuredBottom(heldBarRef, containerRef, putBackShown, underToolbar);
-  const aoeBesideDock = compact && short && showAoE && drawKind === null && !paint.on;
+  const lowDock = compact && short && drawKind === null && !paint.on;
+  const aoeBesideDock = lowDock && showAoE;
   const underHeldBar = heldBarBottom !== null ? heldBarBottom + BAND_GAP : null;
   const aoeTop = (aoeBesideDock ? null : underHeldBar) ?? belowBand(topBand);
-  const dockTop = aoeBesideDock ? underHeldBar ?? belowBand(topBand) : null;
+  const dockTop = lowDock ? underHeldBar ?? belowBand(topBand) : null;
+  const dockRoom = dockTop !== null && canvasSize.height > 0 ? canvasSize.height - dockTop - DOCK_FOOT : null;
   const aoeMaxHeight = aoeBesideDock
     ? `calc(100% - ${(aoeTop ?? 0) + BAND_GAP}px)`
     : compact && dockHeight !== null
@@ -4431,8 +4440,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       {!detailsCardShown && heldDistanceText}
     </>
   );
-  // In the card itself beside the AoE panel, where a line above it has no room.
-  const heldDistancePlace = aoeBesideDock ? { beside: true, carried: heldDistanceText } : { above: heldDistanceCard };
+  // In the card itself on a phone on its side, where a line above it has no room.
+  const heldDistancePlace = aoeBesideDock || (lowDock && heldDistanceText)
+    ? { low: true, carried: heldDistanceText }
+    : { above: heldDistanceCard };
   /**
    * The token's details: in the map's bottom left corner, or `docked` in
    * the compact layout's dock, across the map's foot.
@@ -4481,6 +4492,44 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // ============================================
   // Render
   // ============================================
+
+  // The dock's rows from the top (see where it is drawn, below). Preview's
+  // controls stay on the screen first, then a note that says why there is
+  // nothing to see or measure, then the token's details; where those do not
+  // fit, how far a held token has come is said without them, as Put back
+  // names it.
+  const mapNote = lowDock ? MAP_NOTE_LOW : MAP_NOTE;
+  const dockParts: (DockPart | null)[] = compact ? [
+    noTokenNote ? { name: 'no-token', rank: 1, content: <div className={`self-center ${mapNote}`}>{noTokenNote}</div> } : null,
+    rulerNeedsToken ? { name: 'ruler', rank: 2, content: <div className={`self-center ${mapNote}`}>{RULER_NEEDS_TOKEN}</div> } : null,
+    lowDock && detailsCardShown && heldDistanceCard
+      ? { name: 'carried', rank: 4, insteadOf: 'details', content: <div className="self-start">{heldDistanceCard}</div> }
+      : null,
+    // The square under the pointer and the GM's Preview controls share a row,
+    // the square at the left: stacked, the controls rose and fell as the
+    // square came and went, out from under the pointer. Where they do not
+    // fit one row the square goes on one above.
+    previewOffered || cornerPanelShown ? {
+      name: 'controls',
+      rank: 0,
+      content: (
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          {cornerPanelShown && (
+            <div className="self-start min-w-0 glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs flex items-baseline gap-3">
+              {cornerPanelText}
+            </div>
+          )}
+          {previewOffered && (
+            <div className="self-end ml-auto min-w-0 max-w-full flex items-center gap-1 pointer-events-auto *:min-h-11">
+              {playerPreviewControls}
+            </div>
+          )}
+        </div>
+      ),
+    } : null,
+    // Not while the strip is up: the two left a phone little map to draw on.
+    detailsCardShown && !drawPanel && !paint.on ? { name: 'details', rank: 3, content: tokenDetails(true) } : null,
+  ] : [];
 
   return (
     <div
@@ -4798,6 +4847,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             name={name}
             top={underToolbar}
             besideAoe={aoeBesideDock}
+            low={lowDock}
             ref={heldBarRef}
             onPutBack={() => {
               cancelHold();
@@ -5228,40 +5278,15 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           row of the square under the pointer at the left and the GM's
           Player Preview controls at the right, and the token's details.
           Laid out as a column from the foot, so each stands clear of the
-          one below it whatever its height. It is the map's size, a size container, so the
+          one below it whatever its height (DockParts). It is the map's size, a size container, so the
           Draw strip's height is a share of the map's (cqh). It lets presses
           through to the map, except on its controls. */}
       {compact && (
         <div data-map-dock="" className="absolute inset-0 z-30 flex flex-col justify-end pointer-events-none [container-type:size]">
           {/* What the dock holds, measured: the GM's stack stops above it. */}
-          <div
-            ref={dockContentRef}
-            className="flex min-h-0 flex-col"
-            style={dockTop !== null ? { maxHeight: `calc(100% - ${dockTop}px)` } : undefined}
-          >
-            <div className={`${DOCK_ROW} flex flex-col gap-2 pb-2${aoeBesideDock ? ` ${DOCK_ROW_BESIDE_AOE}` : ''}`}>
-              {noTokenNote && <div className={`self-center ${MAP_NOTE}`}>{noTokenNote}</div>}
-              {rulerNeedsToken && <div className={`self-center ${MAP_NOTE}`}>{RULER_NEEDS_TOKEN}</div>}
-              {/* The square under the pointer and the GM's Preview controls share
-                  a row, the square at the left: stacked, the controls rose and
-                  fell as the square came and went, out from under the pointer.
-                  Where they do not fit one row the square goes on one above. */}
-              {(previewOffered || cornerPanelShown) && (
-                <div className="flex flex-wrap shrink-0 items-end justify-between gap-2">
-                  {cornerPanelShown ? (
-                    <div className="self-start min-w-0 glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs flex items-baseline gap-3">
-                      {cornerPanelText}
-                    </div>
-                  ) : <span aria-hidden="true" />}
-                  {previewOffered && (
-                    <div className="self-end ml-auto min-w-0 max-w-full flex items-center gap-1 pointer-events-auto *:min-h-11">
-                      {playerPreviewControls}
-                    </div>
-                  )}
-                </div>
-              )}
-              {/* Not while the strip is up: the two left a phone little map to draw on. */}
-              {!drawPanel && !paint.on && tokenDetails(true)}
+          <div ref={dockContentRef} className="flex min-h-0 flex-col">
+            <div className={`${DOCK_ROW} pb-2${aoeBesideDock ? ` ${DOCK_ROW_BESIDE_AOE}` : ''}`}>
+              <DockParts room={dockRoom} parts={dockParts} />
             </div>
             {drawPanel && currentMap && <DrawStrip {...drawPanel} />}
             {paint.on && currentMap && (

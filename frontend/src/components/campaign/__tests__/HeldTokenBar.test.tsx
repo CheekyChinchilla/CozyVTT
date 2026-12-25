@@ -94,4 +94,13 @@ describe('HeldTokenBar on a touch screen', () => {
     expect(classes).not.toContain('-translate-x-1/2');
     expect(classes).not.toContain('max-w-[calc(100%-2rem)]');
   });
+
+  it('is slimmer on a phone on its side', () => {
+    const { container, rerender } = render(<HeldTokenBar name="Goblin" onPutBack={() => undefined} />);
+    const classes = () => (container.firstElementChild as HTMLElement).className.split(/\s+/);
+    expect(classes()).toContain('py-2');
+    rerender(<HeldTokenBar name="Goblin" onPutBack={() => undefined} low />);
+    expect(classes()).toContain('py-1');
+    expect(classes()).not.toContain('py-2');
+  });
 });
