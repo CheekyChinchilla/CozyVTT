@@ -17,7 +17,7 @@ import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../
 import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
-import { filterTokensByRole, getSpiritVisibilityBatch, tokensSentTo, type MapTokenSight } from '../../utils/spirit-layer';
+import { filterTokensByRole, getSpiritVisibilityBatch, tokenNamed, tokensSentTo, type MapTokenSight } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
   getState as getCombatState,
@@ -36,7 +36,7 @@ import {
   type CombatState,
 } from '../initiativeState';
 import { bestEffort, campaignSockets, getSocketInstance, stillInCampaign } from '../utils';
-import { stateRequestAllowed, withinCeiling } from '../shared';
+import { stateRequestAllowed, withinCeiling, type Token } from '../shared';
 import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
@@ -182,6 +182,18 @@ export async function resendInitiative(campaignId: string, options: { evenWhenEm
     return;
   }
   await resendInitiativeState(io, campaignId);
+}
+
+/**
+ * Whether a change of these tokens can change what anyone is sent of the
+ * order: a combatant's own entry follows its token, and a player's token can
+ * take them from one plane to the other. Any other token's change is no
+ * reason to send the order again, which would tell players that something
+ * they are not sent had changed.
+ */
+export function orderFollows(campaignId: string, changed: Pick<Token, 'id' | 'controlledBy'>[]): boolean {
+  const inOrder = new Set(getCombatState(campaignId).combatants.map((c) => c.tokenId));
+  return changed.some((token) => token.controlledBy || inOrder.has(token.id));
 }
 
 /**
@@ -438,11 +450,11 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         return;
       }
 
-      const tokens = readTokens(map.tokens);
-      const tokenIndex = tokens.findIndex((t) => t.id === tokenId);
-      if (tokenIndex === -1) { socket.emit('error', { message: 'Token not found' }); return; }
+      // One under the fog, out of their sight or hidden is no token to a
+      // player who does not control it (tokenNamed).
+      const token = await tokenNamed(map, socket.role, socket.userId, tokenId);
+      if (!token) { socket.emit('error', { message: 'Token not found' }); return; }
 
-      const token = tokens[tokenIndex];
       const state = getCombatState(socket.campaignId);
       const existingIndex = state.combatants.findIndex((c) => c.tokenId === tokenId);
 

@@ -13,7 +13,8 @@ import { Token, broadcastMapData, withinCeiling } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { getState as getCombatState } from '../initiativeState';
-import { resendInitiativeState } from './initiative';
+import { orderFollows, resendInitiativeState } from './initiative';
+import { tokenNews } from '../fogTokens';
 import { bestEffort, campaignSockets } from '../utils';
 
 export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket): void {
@@ -153,7 +154,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
         if (!held) return null;
         const token: Token = { ...held, visible };
-        return { token, row: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } }) };
+        return { held, token, row: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } }) };
       });
 
       if (!updated) {
@@ -178,12 +179,12 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         // client onto the map it carries.
         const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
         if (campaign?.currentMapId === mapId) {
-          await broadcastMapData(io, campaignId, updated.row);
+          await broadcastMapData(io, campaignId, updated.row, tokenNews(updated.row, [updated.held, updated.token]));
         }
-        // Any token: revealing or hiding a player's own spirit-plane token
-        // moves them between planes, which changes what they are sent of the
-        // whole order, not only an entry of that token.
-        if (getCombatState(campaignId).combatants.length > 0) {
+        // A player's token too: revealing or hiding their own spirit-plane
+        // token moves them between planes, which changes what they are sent
+        // of the whole order, not only an entry of that token.
+        if (getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, [updated.token])) {
           await resendInitiativeState(io, campaignId);
         }
       });

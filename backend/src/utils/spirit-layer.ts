@@ -883,6 +883,26 @@ export function tokensSentTo(
 }
 
 /**
+ * The token a member's request names, if they may know it is there: any for
+ * the GM, and for anyone else one they control or are sent. Undefined for any
+ * other, so that a request naming it is answered as one naming no token is,
+ * and takes the same reads to answer.
+ */
+export async function tokenNamed(
+  map: MapTokenSight & Pick<MapRow, 'campaignId'>,
+  userRole: string | undefined,
+  userId: string | undefined,
+  tokenId: string
+): Promise<Token | undefined> {
+  const token = readTokens(map.tokens).find((t) => t.id === tokenId);
+  if (userRole === 'GM') return token;
+  const viewer = viewerIdFor(userRole, userId);
+  if (token && viewer !== undefined && token.controlledBy === viewer) return token;
+  const spiritVisible = userId ? await getSpiritVisibility(map.campaignId, userId) : false;
+  return tokensSentTo(map, userRole ?? 'PLAYER', spiritVisible, userId).some((t) => t.id === tokenId) ? token : undefined;
+}
+
+/**
  * A map as one member is sent it, built from the lists above: the columns
  * everyone is sent as stored, then each one decided for this recipient.
  *

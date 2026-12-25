@@ -19,7 +19,6 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import type { Socket as ClientSocket } from 'socket.io-client';
-import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database';
 import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, waitForEvent, expectNoEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
@@ -47,12 +46,12 @@ const entry = (tokenId: string, initiative: number): CombatantEntry => ({
   tokenId, mapId, name: tokenId, imageUrl: '', initiative, hp: null, type: 'npc', disposition: null, characterId: null,
 });
 
-/** What the map holds at the start of every test, with one drawing (below). */
+/** What the map holds at the start of every test, with one drawing (below). Its fog is all revealed, so its tokens are the table's to see. */
 const MAP_CONTENTS = {
   tokens: toJson([token(tokenA), token(tokenB), token(tokenC)]),
   wallSegments: toJson([wall]),
   lights: toJson([light]),
-  fogData: Prisma.DbNull,
+  fogData: toJson({ fogCols: 20, fogRows: 20, cellPx: 50, revealed: Array.from({ length: 400 }, () => true) }),
 };
 
 /** One payload per GM-only event, naming things that exist. */

@@ -9,7 +9,7 @@ import { AuthenticatedFields, AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import {
   canActOnTokenPlane, fogHidesTokens, getSpiritVisibilityBatch, filterTokensByRole, filterTokensByLighting, outOfFog,
-  tokenForRecipient, tokenSight, viewerIdFor,
+  tokenForRecipient, tokenNamed, tokenSight, viewerIdFor,
 } from '../../utils/spirit-layer';
 import logger from '../../utils/logger';
 import { broadcastMapData, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
@@ -19,7 +19,7 @@ import { placeOf } from '../../utils/tokenCentre';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { bestEffort, campaignSockets, stillInCampaign } from '../utils';
 import { inBackground } from '../../utils/backgroundWork';
-import { readOnceSettled, sightChangesOf, tableOf, TOKEN_SIGHT_SELECT, type MapSeen } from '../fogTokens';
+import { readOnceSettled, sightChangesOf, tableOf, tokenNews, TOKEN_SIGHT_SELECT, type MapSeen } from '../fogTokens';
 import { createTurnQueue } from '../../utils/turnQueue';
 
 /** How one member is sent a dragged token. */
@@ -514,10 +514,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         return;
       }
 
-      // Get tokens array
-      const tokensArray = readTokens(map.tokens);
-      const token = tokensArray.find((t) => t.id === tokenId);
-
+      // One a player is not sent and does not control is no token to them.
+      const token = await tokenNamed(map, socket.role, socket.userId, tokenId);
       if (!token) {
         socket.emit('error', { message: 'Token not found' });
         return;
@@ -700,17 +698,13 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         return;
       }
 
-      // Get tokens array
-      const tokensArray = readTokens(map.tokens);
-      const tokenIndex = tokensArray.findIndex((t) => t.id === tokenId);
-
-      if (tokenIndex === -1) {
+      const token = await tokenNamed(map, socket.role, socket.userId, tokenId);
+      if (!token && !readTokens(map.tokens).some((t) => t.id === tokenId)) {
         forgetAudience(tokenId, mapId);
         socket.emit('error', { message: 'Token not found' });
         return;
       }
 
-      const token = tokensArray[tokenIndex];
       // The drag is over; the next one is decided afresh. Who its frames
       // went to is kept for a refused drop, below.
       const sawTheDrag = (await drags.get(tokenId)?.deciding.catch(() => null)) ?? null;
@@ -752,6 +746,14 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           }
         }
       };
+
+      // One a player is not sent and does not control is no token to them. A
+      // drag they began while they did is put back on the others' screens.
+      if (!token) {
+        socket.emit('error', { message: 'Token not found' });
+        if (sawTheDrag) await putBack();
+        return;
+      }
 
       // See token.move.start: one rule, shared with the REST update route.
       // Control can be taken away mid-drag (a demotion, a new controller).
@@ -897,9 +899,11 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // A token that had no place was the GM's alone, and what it sees
       // begins here: players are sent the map, read again after the telling
       // above so that a token hidden meanwhile is not among what they get.
+      // Under the fog only its controller is.
       if (!placeOf(was.position)) {
+        const news = tokenNews(stored, [written]);
         const now = await prisma.map.findUnique({ where: { id: mapId } });
-        if (now) await broadcastMapData(io, campaignId, now, 'players');
+        if (now) await broadcastMapData(io, campaignId, now, news === 'everyone' ? 'players' : news);
       }
 
       logger.debug('token.move.end', { tokenId, x, y, userId: socket.userId });

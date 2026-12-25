@@ -209,8 +209,15 @@ if (!canControlToken(role, token.controlledBy, userId)) {
 `canMoveTokensNow(role, campaign.status)` holds a player's move while the
 session is paused or has ended (`PAUSED`, `INACTIVE`), on the same four paths,
 and their turn (`rotation`) on the REST one; the GM moves and turns tokens at
-any time. A player's `conditions` are not held. The spectator
-clause matters: `controlledBy` is set once and is not cleared when someone is
+any time. A player's `conditions` are not held.
+
+Find the token a request names with `tokenNamed(map, role, userId, tokenId)`
+(`utils/spirit-layer.ts`) first. It gives a player or a spectator only a token
+they control or are sent, so a hidden one, or one under the fog, answers as an
+id that names nothing (404, or `error` with "Token not found").
+`canControlToken` then refuses one they are sent and do not control.
+
+The spectator clause matters: `controlledBy` is set once and is not cleared when someone is
 demoted, so a spectator can still hold a token from their time as a player.
 Such a token is nobody's for what the spectator is sent, too: the
 per-recipient filters ask `viewerIdFor(role, userId)`, which is undefined for

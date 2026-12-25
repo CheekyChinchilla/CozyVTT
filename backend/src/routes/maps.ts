@@ -11,7 +11,7 @@ import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middlewar
 import { prisma } from '../config/database';
 import {
   canActOnTokenPlane, filterMapData, filterTokensByRole, getSpiritVisibility, lightChangeReachesPlayers, lightChangeSentTo,
-  lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, MAP_SELECT_SENT_TO_EVERYONE,
+  lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, MAP_SELECT_SENT_TO_EVERYONE, tokenNamed,
   wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo,
 } from '../utils/spirit-layer';
 import { bestEffort, emitToMapReaders, emitToMapReadersAs, getSocketInstance, sendToMapReaders, type MapReaderEvent, type SendForReader } from '../websocket/utils';
@@ -48,7 +48,7 @@ import { pictureLimitProblem, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
-import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
+import { orderFollows, sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
 import { deleteExplored, tellExploredDeleted } from '../websocket/handlers/exploration';
 import {
@@ -60,8 +60,8 @@ import {
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import { Prisma, type Map as MapRow } from '@prisma/client';
-import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
-import { fogCrossings, noteSightChange, tellFogChange, type FogCrossings } from '../websocket/fogTokens';
+import { loadFogState, applyWsFogOperation, broadcastFogState, type MapAudience, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
+import { fogCrossings, noteSightChange, tellFogChange, tokenNews, type FogCrossings } from '../websocket/fogTokens';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
@@ -292,10 +292,10 @@ async function mapPictureSize(req: AuthenticatedRequest, imageUrl: string): Prom
  * here is logged, never answered as the change having failed.
  * Answers whether the map was sent.
  */
-async function resendIfCurrent(campaignId: string, map: Parameters<typeof broadcastMapData>[2]): Promise<boolean> {
+async function resendIfCurrent(campaignId: string, map: Parameters<typeof broadcastMapData>[2], audience?: MapAudience): Promise<boolean> {
   try {
     const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-    return campaign?.currentMapId === map.id && await broadcastMapData(getSocketInstance(), campaignId, map);
+    return campaign?.currentMapId === map.id && await broadcastMapData(getSocketInstance(), campaignId, map, audience);
   } catch (err) {
     logger.warn('Map not re-sent to the table; the change stands', { err, mapId: map.id });
     return false;
@@ -358,26 +358,28 @@ async function tellGmOfTokens(campaignId: string, mapId: string, tokenIds: Reado
  * once per TOKEN_RESEND_MS for each map, read as it stands when it goes: a
  * burst of changes reaches the table as one map carrying them all. The
  * window is fixed from the first request, so a steady stream cannot put the
- * re-send off, or multiply it.
+ * re-send off, or multiply it. `news` is whom each change is told to
+ * (tokenNews), and the map goes to all whom any of the burst is.
  */
 const TOKEN_RESEND_MS = 100;
-const pendingTokenResends = new Map<string, Set<string>>();
+const pendingTokenResends = new Map<string, { changed: Set<string>; news: ReturnType<typeof tokenNews> }>();
 
-function tellOfTokensSoon(campaignId: string, mapId: string, tokenIds: readonly string[]): void {
+function tellOfTokensSoon(campaignId: string, mapId: string, tokenIds: readonly string[], news: ReturnType<typeof tokenNews>): void {
   const key = `${campaignId}:${mapId}`;
   const waiting = pendingTokenResends.get(key);
   if (waiting) {
-    for (const id of tokenIds) waiting.add(id);
+    for (const id of tokenIds) waiting.changed.add(id);
+    waiting.news = waiting.news === 'everyone' || news === 'everyone' ? 'everyone' : new Set([...waiting.news, ...news]);
     return;
   }
-  const changed = new Set(tokenIds);
-  pendingTokenResends.set(key, changed);
+  const told = { changed: new Set(tokenIds), news };
+  pendingTokenResends.set(key, told);
   inBackgroundAfter('the map re-sent after a token change', TOKEN_RESEND_MS, async () => {
     pendingTokenResends.delete(key);
     try {
       const map = await prisma.map.findUnique({ where: { id: mapId } });
       if (!map || map.campaignId !== campaignId) return;
-      if (!(await resendIfCurrent(campaignId, map))) await tellGmOfTokens(campaignId, mapId, changed);
+      if (!(await resendIfCurrent(campaignId, map, told.news))) await tellGmOfTokens(campaignId, mapId, told.changed);
     } catch (err) {
       logger.warn('Map not re-sent to the table after a token change; the change stands', { err, mapId });
     }
@@ -1706,7 +1708,9 @@ router.put('/:id/set-current', campaignGM, async (req: AuthenticatedRequest, res
 // before: the same `map.changed` the GM's `map.change` sends. A change on any
 // other map goes to the GM's connections alone, token by token. The web app
 // used to follow each call with that emit itself, so a change from a script,
-// a second tab or a player's edit to their own token reached nobody.
+// a second tab or a player's edit to their own token reached nobody. A change
+// to a token under the fog, before and after, goes to the GM and its
+// controller alone (tokenNews).
 
 /**
  * POST /api/campaigns/:campaignId/maps/:id/tokens
@@ -1929,12 +1933,12 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     }, labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS));
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken } = appended.done;
-    tellOfTokensSoon(campaignId, mapId, [addedToken.id]);
+    tellOfTokensSoon(campaignId, mapId, [addedToken.id], tokenNews(updatedMap, [addedToken]));
 
     // A player's spirit-layer token placed on the map the table is on moves
     // them to the spirit plane, which changes what they are sent of the
     // order. Skipped while nothing is in it.
-    await resendInitiative(campaignId);
+    if (orderFollows(campaignId, [addedToken])) await resendInitiative(campaignId);
 
     return res.status(201).json({
       message: 'Token added successfully',
@@ -2011,20 +2015,16 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       return res.status(404).json({ error: 'Not Found', message: 'Map not found' });
     }
 
-    // Get existing tokens array
-    const tokensArray = readTokens(map.tokens);
+    // Find the token. One a player is not sent and does not control is no
+    // token to them, and is answered as an id that names none.
+    const existingToken = await tokenNamed(map, membership.role, userId, tokenId);
 
-    // Find the token
-    const tokenIndex = tokensArray.findIndex((t) => t.id === tokenId);
-
-    if (tokenIndex === -1) {
+    if (!existingToken) {
       return res.status(404).json({
         error: 'Not Found',
         message: 'Token not found on this map',
       });
     }
-
-    const existingToken = tokensArray[tokenIndex];
 
     // The same rule the socket move handlers apply: the GM, or a player (never
     // a spectator) whom the token names as its controller.
@@ -2173,7 +2173,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // between this route's read and the lock used to be judged by the old
     // token, leaving it off the map's edge or its metadata written over.
     const requested = shapes.value.position;
-    const written = await untilPackageFree(() => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ token: Token; map: MapRow }>> => {
+    const written = await untilPackageFree(() => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ was: Token; token: Token; map: MapRow }>> => {
       const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, gridType: true, width: true, height: true } });
       const current = readTokens(fresh.tokens).find((t) => t.id === tokenId);
       if (!current) return { status: 404, error: 'Not Found', message: 'Token not found on this map' };
@@ -2204,16 +2204,16 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
 
       const token: Token = { ...current, ...changes, ...(position && { position }), ...(metadata && { metadata }) };
       const map = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } });
-      return { done: { token, map } };
+      return { done: { was: current, token, map } };
     }, updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS));
     if (!('done' in written)) return sendRefusal(res, written);
-    const { token: updatedToken, map: updatedMap } = written.done;
-    tellOfTokensSoon(campaignId, mapId, [tokenId]);
+    const { was, token: updatedToken, map: updatedMap } = written.done;
+    tellOfTokensSoon(campaignId, mapId, [tokenId], tokenNews(updatedMap, [was, updatedToken]));
 
     // A combatant's own change follows the token. A layer, visibility or
-    // controller change on any token may move a player between planes,
+    // controller change on a player's token may move them between planes,
     // which changes what they are sent of the whole order.
-    if (updates.layer !== undefined || shapes.value.visible !== undefined || updates.controlledBy !== undefined) {
+    if ((updates.layer !== undefined || shapes.value.visible !== undefined || updates.controlledBy !== undefined) && orderFollows(campaignId, [was, updatedToken])) {
       await resendInitiative(campaignId);
     } else {
       await resendInitiativeFor(campaignId, tokenId);
@@ -2285,7 +2285,8 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       if (missing.length > 0) {
         return { refused: `Token not found on this map: ${missing.join(', ')}` };
       }
-      const moved = sourceTokens.filter((t) => wanted.has(t.id)).map((t) => tokenOnMap(t, target));
+      const left = sourceTokens.filter((t) => wanted.has(t.id));
+      const moved = left.map((t) => tokenOnMap(t, target));
       const targetTokens = [...withoutTokens(target.tokens, wanted), ...moved];
       const standing = readTokens(targetTokens).length;
       if (standing > MAP_LIMITS.maxTokens) {
@@ -2299,7 +2300,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         where: { id: targetMapId },
         data: { tokens: toJson(targetTokens) },
       });
-      return { moved, updatedSource, updatedTarget };
+      return { moved, updatedSource, updatedTarget, news: new Map([[sourceId, tokenNews(source, left)], [targetMapId, tokenNews(target, moved)]]) };
     }, named.length > 0 ? (tx) => lockPackageRows(tx, named) : undefined, GUARDED_TRANSACTION_MS));
     if ('refused' in outcome) {
       return res.status(404).json({ error: 'Not Found', message: outcome.refused });
@@ -2307,7 +2308,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     if (outcome.full !== undefined) {
       return res.status(400).json({ error: 'Limit Exceeded', message: tooManyTokensMessage(outcome.full) });
     }
-    const { moved, updatedSource, updatedTarget } = outcome;
+    const { moved, updatedSource, updatedTarget, news } = outcome;
 
     // A combatant follows its token: the order names the map each entry's
     // token is on, and the tracker looks for it there.
@@ -2327,13 +2328,14 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
       const io = getSocketInstance();
       for (const map of [updatedSource, updatedTarget]) {
-        if (campaign?.currentMapId === map.id) await broadcastMapData(io, campaignId, map);
-        else tellOfTokensSoon(campaignId, map.id, tokenIds);
+        const told = news.get(map.id) ?? 'everyone';
+        if (campaign?.currentMapId === map.id) await broadcastMapData(io, campaignId, map, told);
+        else tellOfTokensSoon(campaignId, map.id, tokenIds, told);
       }
-      // Any token, not only a combatant's: moving a player's spirit-layer
-      // token onto or off the map the table is on moves them between
-      // planes, which changes what they are sent of the whole order.
-      if (getCombatState(campaignId).combatants.length > 0) await sendInitiativeState(io, campaignId);
+      // A player's token too, not only a combatant's: moving their
+      // spirit-layer token onto or off the map the table is on moves them
+      // between planes, which changes what they are sent of the whole order.
+      if (getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, moved)) await sendInitiativeState(io, campaignId);
     } catch (error) {
       logger.warn('Table not told of a token move', { err: error });
     }
@@ -2390,18 +2392,21 @@ router.delete('/:id/tokens/:tokenId', campaignGM, async (req: AuthenticatedReque
 
     // Removed from the list as it is under the map's lock; several deletes
     // at once used to leave only whichever wrote last.
-    await withMapsLocked([mapId], async (tx) => {
+    const { updatedMap, removed } = await withMapsLocked([mapId], async (tx) => {
       const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
-      return tx.map.update({ where: { id: mapId }, data: { tokens: toJson(withoutTokens(fresh.tokens, new Set([tokenId]))) } });
+      return {
+        removed: readTokens(fresh.tokens).filter((t) => t.id === tokenId),
+        updatedMap: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(withoutTokens(fresh.tokens, new Set([tokenId]))) } }),
+      };
     });
-    tellOfTokensSoon(campaignId, mapId, [tokenId]);
+    tellOfTokensSoon(campaignId, mapId, [tokenId], tokenNews(updatedMap, removed));
 
     // The entry goes with the token, and the order is sent again without it.
-    // Any other token's deletion can move its controller between planes (a
-    // player's spirit-layer token), so the order is sent again then too.
+    // The deletion of any other token of a player's can move them between
+    // planes (one on the spirit layer), so the order is sent again then too.
     if (removeCombatants(campaignId, (c) => c.tokenId === tokenId)) {
       await resendInitiative(campaignId, { evenWhenEmpty: true });
-    } else {
+    } else if (orderFollows(campaignId, removed)) {
       await resendInitiative(campaignId);
     }
 

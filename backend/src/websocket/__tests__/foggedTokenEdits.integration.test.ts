@@ -1,0 +1,159 @@
+/**
+ * What players and spectators are told of a token that is added, changed or
+ * removed on a map with fog of war and no dynamic lighting: nothing at all
+ * while it stands under the fog, before the change and after it, not even
+ * that something changed. Its controller is told, as the GM is.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { toJson } from '../../utils/prisma-json';
+import { foggedTable, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
+
+jest.setTimeout(30000);
+
+let table: FoggedTable;
+beforeAll(async () => { table = await foggedTable('fogged-edits'); });
+afterAll(async () => { await table?.close(); });
+
+const GOBLIN = 'goblin';
+const SCOUT = 'scout';
+/** The revealed squares: columns 2 to 6 of row 3. */
+const CLEAR = [2, 3, 4, 5, 6].map((x) => square(x, 3));
+
+const at = (path: string, mapId = table.mapId) => `/api/campaigns/${table.campaignId}/maps/${mapId}/tokens${path}`;
+const goblin = (x: number, y: number, over: Record<string, unknown> = {}) => token(GOBLIN, x, y, over);
+const put = async (tokenId: string, body: Record<string, unknown>) => {
+  expect((await table.rest.gm.put(at(`/${tokenId}`)).send(body)).status).toBe(200);
+  await table.settled();
+};
+const expectNobodyTold = () => { for (const member of table.members()) expect(member.events()).toEqual([]); };
+const expectEach = (id: string, story: string[]) => { for (const member of table.members()) expect(member.storyOf(id)).toEqual(story); };
+
+describe('under the fog', () => {
+  it('a token added is the GM’s to hear of', async () => {
+    await table.set({ tokens: [], revealed: CLEAR });
+    const res = await table.rest.gm.post(at('')).send({ name: 'Lurker', position: { x: 13, y: 7 } });
+    expect(res.status).toBe(201);
+    await table.settled();
+    expect(table.gm.storyOf(res.body.token.id)).toEqual(['map']);
+    expectNobodyTold();
+  });
+
+  it.each([
+    ['its name', { name: 'Renamed' }], ['its hit points', { hp: { current: 1, max: 7, temp: 0 }, showHpBar: true }], ['its place, for another under the fog', { position: { x: 14, y: 2 } }],
+    ['its size', { size: { width: 2, height: 2 } }], ['whether it is hidden', { visible: false }], ['its plane', { layer: 'spirit' }],
+  ])('a token’s change of %s is the GM’s to hear of', async (_what, body) => {
+    await table.set({ tokens: [goblin(13, 7)], revealed: CLEAR });
+    await put(GOBLIN, body);
+    expect(table.gm.storyOf(GOBLIN)).toEqual(['map']);
+    expectNobodyTold();
+  });
+
+  it('a token deleted is the GM’s to hear of', async () => {
+    await table.set({ tokens: [goblin(13, 7)], revealed: CLEAR });
+    expect((await table.rest.gm.delete(at(`/${GOBLIN}`))).status).toBe(200);
+    await table.settled();
+    expect(table.gm.storyOf(GOBLIN)).toEqual(['map without']);
+    expectNobodyTold();
+  });
+
+  it('a token hidden and shown again by the GM is theirs to hear of', async () => {
+    await table.set({ tokens: [goblin(13, 7)], revealed: CLEAR });
+    for (const visible of [false, true]) {
+      table.gm.client.emit('spirit_layer.token.toggle', { mapId: table.mapId, tokenId: GOBLIN, visible });
+      await table.settled();
+    }
+    expect(table.gm.events('spirit_layer.token.toggled')).toHaveLength(2);
+    expectNobodyTold();
+  });
+
+  it('a token sent there from another map, and away again, is the GM’s to hear of', async () => {
+    await table.set({ tokens: [], revealed: CLEAR });
+    const { id: elsewhere } = await table.anotherMap({ tokens: toJson([goblin(13, 7)]) });
+    for (const [from, to] of [[elsewhere, table.mapId], [table.mapId, elsewhere]]) {
+      expect((await table.rest.gm.post(at('/move', from)).send({ tokenIds: [GOBLIN], targetMapId: to })).status).toBe(200);
+      await table.settled();
+    }
+    expect(table.gm.storyOf(GOBLIN)).toEqual(expect.arrayContaining(['map', 'map without']));
+    expectNobodyTold();
+  });
+
+  it('a token that had no place on the map is put down there without a word', async () => {
+    await table.set({ tokens: [{ ...goblin(0, 0), position: { x: 'lost', y: 1 } as never }], revealed: CLEAR });
+    table.gm.client.emit('token.move.end', { mapId: table.mapId, tokenId: GOBLIN, x: 13, y: 7 });
+    await table.settled();
+    expect(table.gm.storyOf(GOBLIN)).toContain('moved 13,7');
+    expectNobodyTold();
+  });
+
+  it('nor does a fight going on give away a token that is not in it', async () => {
+    await table.set({ tokens: [goblin(13, 7), token('ally', 3, 3)], revealed: CLEAR });
+    table.gm.client.emit('initiative.add', { mapId: table.mapId, tokenId: 'ally' });
+    await table.settled();
+    for (const member of table.members()) member.clear();
+    try {
+      const res = await table.rest.gm.post(at('')).send({ name: 'Lurker', position: { x: 12, y: 7 } });
+      await put(GOBLIN, { visible: false });
+      table.gm.client.emit('spirit_layer.token.toggle', { mapId: table.mapId, tokenId: GOBLIN, visible: true });
+      await table.settled();
+      expect((await table.rest.gm.delete(at(`/${res.body.token.id}`))).status).toBe(200);
+      await table.settled();
+      expectNobodyTold();
+    } finally {
+      table.gm.client.emit('initiative.end');
+      await table.settled();
+    }
+  });
+
+  it('a token’s controller is told of it, and nobody else', async () => {
+    await table.set({ tokens: [goblin(13, 7)], revealed: CLEAR });
+    await put(GOBLIN, { controlledBy: table.ids.player });
+    await put(GOBLIN, { name: 'Orla' });
+    await put(GOBLIN, { controlledBy: null });
+    expect(table.player.storyOf(GOBLIN)).toEqual(['map', 'map', 'map without']);
+    for (const member of [table.other, table.spectator]) expect(member.events()).toEqual([]);
+  });
+
+  it('and a controller’s own change of it reaches them and the GM', async () => {
+    await table.set({ tokens: [token(SCOUT, 12, 3, { controlledBy: table.ids.player })], revealed: CLEAR });
+    const res = await table.rest.player.put(at(`/${SCOUT}`)).send({ position: { x: 13, y: 3 } });
+    expect(res.status).toBe(200);
+    expect(res.body.token).toMatchObject({ id: SCOUT, position: { x: 13, y: 3 } });
+    await table.settled();
+    expect([table.gm.storyOf(SCOUT), table.player.storyOf(SCOUT)]).toEqual([['map'], ['map']]);
+    for (const member of [table.other, table.spectator]) expect(member.events()).toEqual([]);
+  });
+});
+
+describe('across the edge of the fog', () => {
+  it('a token whose new size brings its centre out appears, and goes when it shrinks back', async () => {
+    await table.set({ tokens: [goblin(1, 2)], revealed: CLEAR });
+    await put(GOBLIN, { size: { width: 3, height: 3 } });
+    expectEach(GOBLIN, ['map']);
+    await put(GOBLIN, { size: { width: 1, height: 1 } });
+    expectEach(GOBLIN, ['map', 'map without']);
+  });
+
+  it('a token moved by a script goes under it, and comes out', async () => {
+    await table.set({ tokens: [goblin(3, 3)], revealed: CLEAR });
+    await put(GOBLIN, { position: { x: 13, y: 7 } });
+    await put(GOBLIN, { position: { x: 4, y: 3 } });
+    expectEach(GOBLIN, ['map without', 'map']);
+    for (const member of table.members()) expect(JSON.stringify(member.events())).not.toContain('"x":13');
+  });
+
+  it('a token added or removed in the clear is told to everyone, though another changes under the fog just before', async () => {
+    await table.set({ tokens: [goblin(13, 7)], revealed: CLEAR });
+    const [, added] = await Promise.all([
+      table.rest.gm.put(at(`/${GOBLIN}`)).send({ name: 'Renamed' }),
+      table.rest.gm.post(at('')).send({ name: 'Ally', position: { x: 3, y: 3 } }),
+    ]);
+    await table.settled();
+    expectEach(added.body.token.id, ['map']);
+    for (const member of table.members()) expect(member.heardOf(GOBLIN)).toBe(false);
+    expect((await table.rest.gm.delete(at(`/${added.body.token.id}`))).status).toBe(200);
+    await table.settled();
+    expectEach(added.body.token.id, ['map', 'map without']);
+  });
+});

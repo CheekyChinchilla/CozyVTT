@@ -551,20 +551,27 @@ export interface HandlerContext {
 }
 
 /**
+ * Whom a map is sent to: everyone at its table, everyone but the GM, or the
+ * GM and the members of these user ids alone.
+ */
+export type MapAudience = 'everyone' | 'players' | ReadonlySet<string>;
+
+/**
  * Send every connected member the map as they are allowed to see it: the GM
  * everything, each player only what their role, plane and sight permit. One
  * resync path for a map switch, a spirit-realm crossing, a lighting or
  * Global Illumination change, and a light, wall or door change on a lit map,
  * so a player is never left holding a token the server would no longer send
  * them, or missing one it now would. `players` leaves out the GM, who is
- * sent everything whatever the light. Answers whether the map was sent: only
- * the table's is.
+ * sent everything whatever the light; a set of user ids is for a change that
+ * the rest are not to hear of (tokenNews). Answers whether the map was sent:
+ * only the table's is.
  */
 export async function broadcastMapData(
   io: Server,
   campaignId: string,
   map: MapRow,
-  audience: 'everyone' | 'players' = 'everyone'
+  audience: MapAudience = 'everyone'
 ): Promise<boolean> {
   const members = await campaignSockets(io, campaignId);
   const visibility = await getSpiritVisibilityBatch(
@@ -580,6 +587,7 @@ export async function broadcastMapData(
   for (const s of stillInCampaign(members, campaignId)) {
     const member = s as unknown as AuthenticatedSocket;
     if (audience === 'players' && member.role === 'GM') continue;
+    if (typeof audience !== 'string' && member.role !== 'GM' && !(member.userId && audience.has(member.userId))) continue;
     const spiritVisible = member.role === 'GM' ? true : member.userId ? (visibility.get(member.userId) ?? false) : false;
     const mapData = filterMapData(map, member.role || 'PLAYER', spiritVisible, member.userId);
     s.emit('map.changed', { mapId: map.id, mapData, spiritVisible });
