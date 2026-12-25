@@ -125,6 +125,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A new width or height covers the map again on every screen at once.** A page already on the map kept the squares that were revealed and explored before, so players could see parts you had not revealed until they reloaded it. **Edit Map** now says that both start again, and asks first. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
+- **A fog box drawn just as the map's size is saved in another tab no longer reveals the wrong squares.** The box is left out, and the fog on your screen is put right.
+
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
 - **A screen reader says which choice is picked in the Token Manager, the creature form and the asset screens.** **Token Type**, **Disposition**, **Place on Layer**, an asset's type, where to save or move it and the tag filters showed it by colour alone. A tag's remove button now has a name.

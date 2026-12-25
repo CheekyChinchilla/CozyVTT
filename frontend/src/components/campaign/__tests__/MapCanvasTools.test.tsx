@@ -908,6 +908,7 @@ describe('the fog box tools', () => {
     expect(sentOf('fog:operation')).toEqual([{
       mapId: 'map-a',
       operation: { op: 'reveal', cells: expect.arrayContaining([21, 22, 23, 41, 42, 43]) },
+      width: 20, height: 20, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0,
     }]);
     expect((sentOf('fog:operation')[0] as { operation: { cells: number[] } }).operation.cells).toHaveLength(6);
   });
@@ -917,7 +918,35 @@ describe('the fog box tools', () => {
 
     drag(px(60, 60), px(70, 70));
 
-    expect(sentOf('fog:operation')).toEqual([{ mapId: 'map-a', operation: { op: 'hide', cells: [21] } }]);
+    expect(sentOf('fog:operation')).toEqual([{ mapId: 'map-a', operation: { op: 'hide', cells: [21] }, width: 20, height: 20, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 }]);
+  });
+
+  // The server drops an operation of a map that has changed since, so each says which it is of.
+  it('says how the map lies on its picture, from its buttons too', () => {
+    h.set({ currentMap: mapWith({ fogEnabled: true, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 }) });
+    render(<MapCanvas />);
+    fire('fog:updated', { mapId: 'map-a', fogState });
+    fireEvent.click(screen.getByText('Fog of War'));
+    const lying = { width: 20, height: 20, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 };
+    for (const name of ['Reveal entire map', 'Hide entire map']) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      fireEvent.click(screen.getByRole('button', { name }));
+    }
+    expect(sentOf('fog:operation')).toEqual([
+      { mapId: 'map-a', operation: { op: 'reveal_all' }, ...lying },
+      { mapId: 'map-a', operation: { op: 'hide_all' }, ...lying },
+    ]);
+  });
+
+  // An operation the server dropped shows here as if it had been taken.
+  it('asks for the fog again when the map lies another way on its picture', () => {
+    h.set({ currentMap: mapWith({ fogEnabled: true }) });
+    const { rerender } = render(<MapCanvas />);
+    const before = sentOf('fog:request_state').length;
+    expect(before).toBeGreaterThan(0);
+    h.set({ currentMap: mapWith({ fogEnabled: true, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 }) });
+    rerender(<MapCanvas />);
+    expect(sentOf('fog:request_state')).toHaveLength(before + 1);
   });
 
   // The right button pans under the wall and light tools; under a fog box tool

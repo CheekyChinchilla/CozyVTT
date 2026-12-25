@@ -5,7 +5,7 @@
 import { Server } from 'socket.io';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
-import { FogOperationSchema } from '../../validators/walls';
+import { FogOperationSchema, isOfMapAsItIs, SeenMapSchema } from '../../validators/walls';
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
 import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, revealedCellIndices, broadcastFogState, FogTooLargeError } from '../shared';
@@ -20,6 +20,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
    * fog:operation — GM applies a fog operation (reveal/hide cells).
    * Throttled to 10 operations/second per user, across all their sockets.
    * GM receives full fogState; players receive only revealed cell indices.
+   * It may say which map the GM's page drew, as exploration:reveal does.
    */
   socket.on('fog:operation', async (data: { mapId: string; operation: unknown }) => {
     try {
@@ -42,6 +43,11 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid fog operation' });
         return;
       }
+      const seen = SeenMapSchema.safeParse(data);
+      if (!seen.success) {
+        socket.emit('error', { message: seen.error.issues[0]?.message ?? 'Invalid fog operation' });
+        return;
+      }
 
       // The whole grid is read, changed and written back, so this runs under
       // the map's lock and reads the grid after taking it: two operations
@@ -49,20 +55,28 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // writing the earlier one's cells away.
       const campaignId = socket.campaignId;
       const op = parsed.data;
-      const outcome = await withMapsLocked([mapId], async (tx): Promise<{ refused: string } | { fog: FogState }> => {
+      const outcome = await withMapsLocked([mapId], async (tx): Promise<{ refused: string } | { fog: FogState } | null> => {
         const map = await tx.map.findUnique({
           where: { id: mapId },
-          select: { campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true },
+          select: {
+            campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true,
+            imageCellSize: true, imageOffsetX: true, imageOffsetY: true,
+          },
         });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
         // The map's flag is the single source of truth for whether fog applies.
         if (!map.fogEnabled) return { refused: 'Fog of war is off for this map' };
+        // Its cells are numbered as on the map the GM's page drew. An edit it
+        // had not heard of yet leaves them naming other places, which players
+        // would be shown. The page asks for the fog again when it hears.
+        if (!isOfMapAsItIs(seen.data, map)) return null;
 
         const fog: FogState = loadFogState(map, map.fogData);
         applyWsFogOperation(fog, op);
         await tx.map.update({ where: { id: mapId }, data: { fogData: toJson(fog) } });
         return { fog };
       });
+      if (!outcome) return;
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });
         return;

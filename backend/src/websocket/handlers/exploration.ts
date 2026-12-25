@@ -17,7 +17,7 @@ import { Server } from 'socket.io';
 import type { Prisma } from '@prisma/client';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
-import { DrawnMapSchema, ExplorationRevealSchema, type DrawnMap } from '../../validators/walls';
+import { ExplorationRevealSchema, isOfMapAsItIs } from '../../validators/walls';
 import { MAX_EXPLORATION_REPORT_CELLS, MAX_FOG_CELLS } from '../../validators/mapLimits';
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
@@ -33,11 +33,6 @@ const MAP_SELECT = {
   imageCellSize: true, imageOffsetX: true, imageOffsetY: true,
   campaign: { select: { currentMapId: true } },
 } as const;
-
-/** Whether what a report says of the map it was drawn from is what the map is now. One that says nothing is taken as it is. */
-function isOfMapAsItIs(seen: Partial<DrawnMap>, map: DrawnMap): boolean {
-  return (Object.keys(DrawnMapSchema.shape) as (keyof DrawnMap)[]).every((key) => seen[key] === undefined || seen[key] === map[key]);
-}
 
 /**
  * The reports one sight of the largest map is sent in: a page reports what

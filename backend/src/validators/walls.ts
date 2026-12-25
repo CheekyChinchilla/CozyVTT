@@ -134,12 +134,22 @@ export const DrawnMapSchema = z.object({
 export type DrawnMap = z.output<typeof DrawnMapSchema>;
 
 /**
+ * What a message naming a map's cells by number may say of the map its page
+ * drew. A page from before 1.10.0, or a script, says none of it.
+ */
+export const SeenMapSchema = DrawnMapSchema.partial();
+
+/** Whether what a message says of the map it was drawn from is what the map is now. One that says nothing is taken as it is. */
+export function isOfMapAsItIs(seen: z.output<typeof SeenMapSchema>, map: DrawnMap): boolean {
+  return (Object.keys(DrawnMapSchema.shape) as (keyof DrawnMap)[]).every((key) => seen[key] === undefined || seen[key] === map[key]);
+}
+
+/**
  * A player's vision covered these fog cells. Bounded so a client cannot push
  * a whole large map every frame; the handler unions it with what is stored.
- * With them, the map the page drew as it saw them; a page from before 1.10.0
- * says none of it.
+ * With them, the map the page drew as it saw them.
  */
-export const ExplorationRevealSchema = DrawnMapSchema.partial().extend({
+export const ExplorationRevealSchema = SeenMapSchema.extend({
   mapId: z.string().uuid(),
   cells: z.array(z.number().int().nonnegative()).max(MAX_EXPLORATION_REPORT_CELLS),
   /** Whose memory to write. Only a GM may name someone else (Player Preview). */
