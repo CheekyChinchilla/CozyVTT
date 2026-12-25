@@ -656,8 +656,8 @@ is read: the token stays where it is stored, and is put back as after any
 `token.move.start` that was refused still opens the drag, and the frames are
 then judged by their own checks: a player who picked a token up while the
 session was paused is let through once it resumes. It opens none when it was
-past its flood ceiling, or named a map the sender may not read or a token that
-is not on that map. A drag also ends when one of its frames finds the token gone
+past its flood ceiling, or named a map the sender may not read, a token that
+is not on that map, or one the sender is not sent and does not control. A drag also ends when one of its frames finds the token gone
 from the map, and when its connection closes or leaves the campaign, so after a
 reconnect send `token.move.start` again before more frames, once `authenticated`
 has arrived. The web client does so for a token held through the reconnect.
@@ -681,7 +681,7 @@ answers properly.
 - Coordinates must be finite numbers, counted in grid squares. A fraction is passed on as it is sent, on a map of any type: the drop decides what is stored
 - X must be >= 0 and < map.width (the map's width in squares)
 - Y must be >= 0 and < map.height (the map's height in squares)
-- A position off the map is answered with `error` "Token position out of bounds" on every frame, and this check comes before the permission check, so a sender who may not move the token gets it too. Other invalid data (a frame outside a drag, a missing id, a coordinate that is not a finite number, a map the sender may not read) is ignored without an answer, and nobody is sent the frame
+- A position off the map is answered with `error` "Token position out of bounds" on every frame that arrives once the drag's `token.move.start` has been judged, and this check comes before the permission check, so a sender who may not move the token gets it too. Other invalid data (a frame outside a drag, a missing id, a coordinate that is not a finite number, a map the sender may not read) is ignored without an answer, and nobody is sent the frame
 
 **Broadcast:** `token.moved` to the members the map fetch would send this token to (every GM; a player only if the token is visible and on a plane they can see), the sender excluded. On a lit map each frame goes to the GM and to the players whose tokens can see the token at that frame's position, tested against the line of sight decided for the drag (see `token.move.start`). A player who had the token and cannot see the frame's position is sent `token:disappeared` instead, once, and no frames while it stays out of their sight. A player who does not have the token and can see the frame's position is sent `token:appeared` first, with the token at that position and only the fields they may have, then the frame; this is also how a cancelled drag's last frame gives the token back to a player who lost sight of it on the way. On a map with fog of war alone the same holds by the fog: a frame whose position puts the token's centre on a covered square goes to the GM and the token's controller, the frame that takes the token under the fog is `token:disappeared` to everyone else who had it, and the one that brings it out is `token:appeared` and then the frame. The drop (`token.move.end`) then decides as before.
 **Broadcast Payload:**

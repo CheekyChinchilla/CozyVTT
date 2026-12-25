@@ -50,6 +50,8 @@ interface DragAudience {
 interface Drag {
   taken: number;
   sent: number;
+  /** Its pick-up named a token the sender may know of (tokenNamed). Until that is judged no frame is answered: an answer would tell the two apart. */
+  named: boolean;
 }
 
 /** Why a socket may not move a token, in the words the client already shows. */
@@ -486,7 +488,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // Its frames count from here. A pick-up refused below for any other
       // reason than naming no token leaves them to their own checks, which
       // are the same: a session resumed mid-drag lets the rest through.
-      const drag: Drag = { taken: 0, sent: 0 };
+      const drag: Drag = { taken: 0, sent: 0, named: false };
       carrying.set(tokenId, drag);
       forgetUnlessFound = () => {
         if (carrying.get(tokenId) === drag) carrying.delete(tokenId);
@@ -521,6 +523,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         return;
       }
       forgetUnlessFound = undefined;
+      drag.named = true;
 
       // The same rule the REST update route applies, so the channels cannot
       // drift: the GM, or a player (never a spectator) who controls it.
@@ -593,7 +596,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // Validate coordinates are within map bounds
       if (x < 0 || x >= map.width || y < 0 || y >= map.height) {
-        socket.emit('error', { message: 'Token position out of bounds' });
+        if (drag.named) socket.emit('error', { message: 'Token position out of bounds' });
         return;
       }
 

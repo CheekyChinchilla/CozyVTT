@@ -61,6 +61,25 @@ describe.each([['under fog', fogged], ['on a lit map', lit]] as const)('a token 
   });
 });
 
+it('a frame off the map says no more of a token under the fog than of none, sent while its pick-ups wait their turn', async () => {
+  await fogged();
+  const said = async (tokenId: string) => {
+    table.player.clear();
+    const carry = { mapId: table.mapId, tokenId };
+    for (let i = 0; i < 20; i += 1) table.player.client.emit('token.move.start', carry);
+    table.player.client.emit('token.move', { ...carry, x: 5, y: 5 });
+    for (let i = 0; i < 4; i += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      table.player.client.emit('token.move', { ...carry, x: 500, y: 5 });
+    }
+    await table.settled();
+    return table.player.events();
+  };
+  const unknown = await said(NOBODY);
+  await new Promise((resolve) => { setTimeout(resolve, 1000); });
+  expect(await said(LURKER)).toEqual(unknown);
+});
+
 it('a token a player is sent but does not control is refused as theirs to leave', async () => {
   await fogged();
   expect(await answers(table.player, 'token.move.start', ALLY)).toEqual([{ event: 'error', data: { message: 'You do not have permission to move this token' } }]);
