@@ -25,6 +25,7 @@ import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/regis
 import { withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import { placeOf } from '../utils/tokenCentre';
 import { coordinateAsRead } from '../utils/storedGeometry';
+import { cellsKept, moves, needsPictureSize, pictureMove, tokenWithPicture, type PictureMove, type PictureSize } from '../utils/picturePlacement';
 import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
@@ -53,7 +54,7 @@ import { currentMapChanged } from '../websocket/handlers/drawings';
 import {
   isLight, isWall, readFog, readJsonArray, readLights, readTokens, readWalls, replaceStored, replaceToken, toJson, withoutStored, withoutTokens,
 } from '../utils/prisma-json';
-import { drawingsFor, resendDrawings, scaleDrawings } from '../services/mapDrawings';
+import { drawingsFor, moveDrawings, resendDrawings } from '../services/mapDrawings';
 import {
   campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, drawnOnRefused, refuseDrawnEarlier, refusePlacedEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
 } from '../services/statBlockInCampaign';
@@ -263,27 +264,56 @@ type Region = ReturnType<typeof geometryRegion>;
  * sight reads it (storedNumber); one that gives no number stays as it is
  * stored.
  */
-const scaledTo = (stored: number, k: number, min: number, max: number): number => {
+const movedTo = (stored: number, { by, plus }: PictureMove['x'], min: number, max: number): number => {
   const at = coordinateAsRead(stored);
-  return Number.isFinite(at) ? Math.min(Math.max(Math.round(at * k), min), max) : at;
+  return Number.isFinite(at) ? Math.min(Math.max(Math.round(at * by + plus), min), max) : at;
 };
 
 /**
- * A map's stored walls, to be written back, with every end moved by `kx`
- * across and `ky` down and kept inside `region`, as its drawings are. An
- * entry that is no wall stays as it is stored.
+ * A map's stored walls, to be written back, with every end moved and kept
+ * inside `region`, as its drawings are. An entry that is no wall stays as it
+ * is stored.
  */
-function scaledWalls(stored: unknown, kx: number, ky: number, region: Region): unknown[] {
-  const across = (x: number) => scaledTo(x, kx, region.minX, region.maxX);
-  const down = (y: number) => scaledTo(y, ky, region.minY, region.maxY);
+function movedWalls(stored: unknown, move: PictureMove, region: Region): unknown[] {
+  const across = (x: number) => movedTo(x, move.x, region.minX, region.maxX);
+  const down = (y: number) => movedTo(y, move.y, region.minY, region.maxY);
   return readJsonArray(stored).map((w) => (isWall(w) ? { ...w, x1: across(w.x1), y1: down(w.y1), x2: across(w.x2), y2: down(w.y2) } : w));
 }
 
 /** A map's lights moved the same way; their radii are in squares and stay. */
-function scaledLights(stored: unknown, kx: number, ky: number, region: Region): unknown[] {
+function movedLights(stored: unknown, move: PictureMove, region: Region): unknown[] {
   return readJsonArray(stored).map((l) => (isLight(l) ? {
-    ...l, x: scaledTo(l.x, kx, region.minX, region.maxX), y: scaledTo(l.y, ky, region.minY, region.maxY),
+    ...l, x: movedTo(l.x, move.x, region.minX, region.maxX), y: movedTo(l.y, move.y, region.minY, region.maxY),
   } : l));
+}
+
+/**
+ * Where the file of a map's stored picture is, or null where its address
+ * names no asset, or one the caller may not read. The address is read the
+ * way the reference check reads it: a map from before addresses were checked
+ * can name another user's private file, and what is made from it would say
+ * something of it.
+ */
+async function mapPicturePath(req: AuthenticatedRequest, imageUrl: string): Promise<string | null> {
+  const assetId = extractAssetId(imageUrl);
+  const asset = assetId ? await prisma.asset.findUnique({ where: { id: assetId }, select: { filePath: true } }) : null;
+  if (!asset || !assetId || !(await canReadAssetById(assetId, req.session.userId!, req.session.platformRole === 'ADMIN'))) return null;
+  return storedFilePath(asset.filePath);
+}
+
+/**
+ * The size of a map's stored picture as it is shown, read from its file's
+ * header, or null where it cannot be: why is logged, and is not the caller's
+ * to know.
+ */
+async function mapPictureSize(req: AuthenticatedRequest, imageUrl: string): Promise<PictureSize | null> {
+  try {
+    const file = await mapPicturePath(req, imageUrl);
+    return file === null ? null : await pictureSize(file);
+  } catch (err) {
+    logger.warn("The size of a map's picture could not be read", { err, mapId: req.params.id });
+    return null;
+  }
 }
 
 /**
@@ -952,19 +982,12 @@ router.get(
           return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map has no image' });
         }
 
-        // Resolve asset file path. The file goes into the download, so the
-        // caller must be able to read it, and the address is read the way the
-        // reference check reads it: a map could otherwise name another user's
-        // private file and hand it over here.
-        const assetId = extractAssetId(map.imageUrl);
-        const asset = assetId
-          ? await prisma.asset.findUnique({ where: { id: assetId }, select: { filePath: true } })
-          : null;
-        if (!asset || !assetId || !(await canReadAssetById(assetId, req.session.userId!, req.session.platformRole === 'ADMIN'))) {
+        // The file goes into the download, so the caller must be able to read it.
+        const imagePath = await mapPicturePath(req, map.imageUrl);
+        if (!imagePath) {
           return res.status(422).json({ error: 'Unprocessable Entity', message: 'Map image asset not found' });
         }
 
-        const imagePath = storedFilePath(asset.filePath);
         let imageBuffer: Buffer;
         try {
           imageBuffer = await fs.readFile(imagePath);
@@ -1151,9 +1174,12 @@ async function tellMapSettings(campaignId: string, mapId: string, flagsSent: boo
   );
 }
 
+/** What PUT /maps/:id answers for a map to line up whose picture's size cannot be read (mapPictureSize). */
+const PICTURE_UNREADABLE_MESSAGE = "The map's picture could not be read, so its grid cannot be lined up with it.";
+
 /**
- * What PUT /maps/:id reads of the map under its lock: the size walls and
- * lights scale from, those two lists, whether fog was on, and each column
+ * What PUT /maps/:id reads of the map under its lock: the size and placement
+ * walls and lights move from, those two lists, whether fog was on, and each column
  * whose change sends the map again. Only these, so a rename does not hold
  * the lock while it reads the fog grid and every token.
  */
@@ -1367,65 +1393,96 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       });
     }
 
-    // Walls, doors, lights and drawings are stored in map pixels, and the
-    // picture is drawn across width × gridSize by height × gridSize, so when
-    // either side of that changes they scale with it, each axis by its own
-    // change, and stay on the art. The scale is taken from the map as it is under the
-    // lock, the walls and lights with it. Two edits at once used to scale
-    // from the size each read before the lock, so both doubled the walls,
-    // and a form sending back the old grid size left them doubled. `before`
-    // is that row, for what this edit changed; existingMap stays the check
-    // of what was sent.
-    const edit = await withMapsLocked([id], async (tx) => {
+    // Walls, doors, lights and drawings are stored in map pixels, and stay on
+    // the picture when an edit draws it elsewhere: at another size, or lined
+    // up with the grid in another way (pictureMove). What moves them is taken
+    // from the map as it is under the lock, the walls and lights with it. Two
+    // edits at once used to scale from the size each read before the lock, so
+    // both doubled the walls, and a form sending back the old grid size left
+    // them doubled. `before` is that row, for what this edit changed;
+    // existingMap stays the check of what was sent.
+    //
+    // Between stretched and lined up it takes the picture's own size, which
+    // is read from its file before the lock is taken. `measured` is what was
+    // read, of the picture at that address; where the map under the lock has
+    // another, this answers which to measure and writes nothing.
+    const save = (measured: { imageUrl: string; size: PictureSize | null } | null) => withMapsLocked([id], async (tx) => {
       const current = scaleInStep(await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ }));
       const size = (field: 'width' | 'height' | 'gridSize') =>
         typeof updateData[field] === 'number' ? (updateData[field] as number) : current[field];
+      const next = {
+        ...picturePlacementAfter(current, placementSent.data),
+        gridType: typeof updateData.gridType === 'string' ? updateData.gridType : current.gridType,
+        width: size('width'),
+        height: size('height'),
+        gridSize: size('gridSize'),
+      };
+      const problem = sendsPlacement ? picturePlacementProblem(next, gridTypeOf(next.gridType)) : null;
+      if (problem) return { refused: problem };
+
+      // What stands on a picture that is itself changed was put there over
+      // another one, so no point of it is the same and all of it keeps its
+      // cells. A stretched map is as it was: its size alone moves things.
+      const linedUp = current.imageCellSize !== null || next.imageCellSize !== null;
+      const newPicture = linedUp && updateData.imageUrl !== undefined && updateData.imageUrl !== current.imageUrl;
+      let picture: PictureSize | null = null;
+      if (!newPicture && needsPictureSize(current, next)) {
+        if (measured?.imageUrl !== current.imageUrl) return { measure: current.imageUrl };
+        picture = measured.size;
+        if (!picture && next.imageCellSize !== null) return { refused: PICTURE_UNREADABLE_MESSAGE };
+      }
+      const moveIn = (gridSizes: { before: number; after: number }): PictureMove => {
+        const [from, to] = [{ ...current, gridSize: gridSizes.before }, { ...next, gridSize: gridSizes.after }];
+        return newPicture ? cellsKept(from, to) : pictureMove(from, to, picture);
+      };
+
       // A map with no grid that becomes one of squares takes whole squares
       // from here on, and a map made smaller takes nothing past its new edge,
       // so in either case the tokens go where the map now takes them, in this
       // write, and the re-send below tells the table once. The type and the
       // size are those under the lock, so two edits at once agree on what
-      // changed. Only such an edit reads the tokens.
-      const next = {
-        gridType: typeof updateData.gridType === 'string' ? updateData.gridType : current.gridType,
-        width: size('width'),
-        height: size('height'),
-      };
-      const placement = picturePlacementAfter(current, placementSent.data);
-      const refused = sendsPlacement ? picturePlacementProblem(placement, gridTypeOf(next.gridType)) : null;
-      if (refused) return { refused };
+      // changed. A token on a stretched picture keeps its square otherwise.
+      // One on a picture drawn at its own shape goes with it, a new height
+      // included: the picture hangs from the top and a token counts from the
+      // bottom. Only an edit that may move one reads the tokens.
       const becomesSquare = next.gridType === 'square' && current.gridType !== 'square';
       const smaller = next.width < current.width || next.height < current.height;
+      const inCells = moveIn({ before: 1, after: 1 });
+      const withPicture = linedUp && (moves(inCells) || next.height !== current.height);
       // An edit that sends no scale writes the decimal one as it is read, which
       // puts back in step a pair an older version left apart.
-      const data: Prisma.MapUpdateInput = { distancePerCell: current.distancePerCell, ...updateData, ...(sendsPlacement ? placement : {}) };
+      const { imageCellSize, imageOffsetX, imageOffsetY } = next;
+      const data: Prisma.MapUpdateInput = {
+        distancePerCell: current.distancePerCell, ...updateData, ...(sendsPlacement ? { imageCellSize, imageOffsetX, imageOffsetY } : {}),
+      };
       let tokensMoved: Token[] = [];
-      if (becomesSquare || smaller) {
+      if (becomesSquare || smaller || withPicture) {
         const stored = await tx.map.findUniqueOrThrow({ where: { id }, select: { tokens: true } });
-        const placed = tokensOnMap(stored.tokens, next);
+        const placed = tokensOnMap(stored.tokens, next, withPicture ? (token) => tokenWithPicture(token, inCells, current, next) : undefined);
         data.tokens = toJson(placed.tokens);
         tokensMoved = placed.moved;
       }
-      const kx = (size('width') * size('gridSize')) / (current.width * current.gridSize);
-      const ky = (size('height') * size('gridSize')) / (current.height * current.gridSize);
-      if (kx === 1 && ky === 1) {
+      const inPixels = moveIn({ before: current.gridSize, after: next.gridSize });
+      if (!moves(inPixels)) {
         return { updatedMap: await tx.map.update({ where: { id }, data }), before: current, moved: null, tokensMoved };
       }
       // All of them kept to the region the map's new size lets them reach
       // (validators/maps.ts), the drawings in one statement.
-      const region = geometryRegion({ width: next.width, height: next.height, gridSize: size('gridSize') });
-      const walls = scaledWalls(current.wallSegments, kx, ky, region);
-      const lights = scaledLights(current.lights, kx, ky, region);
+      const region = geometryRegion(next);
+      const walls = movedWalls(current.wallSegments, inPixels, region);
+      const lights = movedLights(current.lights, inPixels, region);
       const updated = await tx.map.update({ where: { id }, data: { ...data, wallSegments: toJson(walls), lights: toJson(lights) } });
-      const drawingsScaled = await scaleDrawings(tx, id, kx, ky, region);
+      const drawingsMoved = await moveDrawings(tx, id, inPixels, region);
       return {
         updatedMap: updated,
         before: current,
-        moved: { wallsBefore: current.wallSegments, walls, lightsBefore: current.lights, lights, drawingsScaled },
+        moved: { wallsBefore: current.wallSegments, walls, lightsBefore: current.lights, lights, drawingsMoved },
         tokensMoved,
       };
     });
-    if ('refused' in edit) return res.status(400).json({ error: 'Validation Error', message: edit.refused });
+    let edit = await save(null);
+    while (edit.measure !== undefined) edit = await save({ imageUrl: edit.measure, size: await mapPictureSize(req, edit.measure) });
+    if (edit.refused !== undefined) return res.status(400).json({ error: 'Validation Error', message: edit.refused });
     const { updatedMap, before, moved, tokensMoved } = edit;
 
     // Open pages hold the walls and lights they loaded, and would go on
@@ -1435,7 +1492,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     if (moved) {
       await tellMapReadersAs(campaignId, id, 'walls:replaced', (role) => wallsReplacedSentTo(role, id, moved.wallsBefore, moved.walls));
       await tellMapReadersAs(campaignId, id, 'lights:replaced', (role) => lightsReplacedSentTo(role, id, moved.lightsBefore, moved.lights));
-      if (moved.drawingsScaled > 0) await resendDrawings(campaignId, id);
+      if (moved.drawingsMoved > 0) await resendDrawings(campaignId, id);
     }
 
     const flagsSent = updateData.lightingEnabled !== undefined || updateData.fogEnabled !== undefined || updateData.globalIllumination !== undefined || updateData.explorationEnabled !== undefined;

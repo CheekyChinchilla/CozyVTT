@@ -17,6 +17,7 @@ import { DRAWING_LIMITS } from '../validators/drawingLimits';
 import { withMapsLocked } from '../utils/mapTokens';
 import { readJsonArray, toJson } from '../utils/prisma-json';
 import { storedNumber } from '../utils/storedGeometry';
+import type { PictureMove } from '../utils/picturePlacement';
 import logger from '../utils/logger';
 
 /** A drawing as the server sends it. */
@@ -217,51 +218,51 @@ const POINTS_ARE_NUMBERS = Prisma.sql`CASE WHEN jsonb_typeof(points) = 'array' T
   ) ELSE false END`;
 
 /**
- * The points of a drawing that holds others too, scaled as scaleDrawings
- * scales the rest: a side that gives a number (storedNumber) becomes the
- * scaled one, and everything else stays as it is stored.
+ * The points of a drawing that holds others too, moved as moveDrawings moves
+ * the rest: a side that gives a number (storedNumber) becomes the moved one,
+ * and everything else stays as it is stored.
  */
-function scaledPoints(stored: Prisma.JsonArray, kx: number, ky: number, region: Region): unknown[] {
-  const side = (held: unknown, k: number, min: number, max: number) => {
+function movedPoints(stored: Prisma.JsonArray, { x, y }: PictureMove, region: Region): unknown[] {
+  const side = (held: unknown, { by, plus }: PictureMove['x'], min: number, max: number) => {
     const at = storedNumber(held);
-    return Number.isFinite(at) ? Math.min(Math.max(Math.round(at * k), min), max) : held;
+    return Number.isFinite(at) ? Math.min(Math.max(Math.round(at * by + plus), min), max) : held;
   };
   return stored.map((p) => (Array.isArray(p) && p.length === 2
-    ? [side(p[0], kx, region.minX, region.maxX), side(p[1], ky, region.minY, region.maxY)]
+    ? [side(p[0], x, region.minX, region.maxX), side(p[1], y, region.minY, region.maxY)]
     : p));
 }
 
 /**
- * Scale every drawing on a map, on every layer, as Edit Map scales its walls
- * when the map's drawn size changes: each point across by `kx` and down by
- * `ky`, rounded to whole pixels as walls are (half up), and kept inside
- * `region`, the box the resized map's drawings may lie in; each width by the
- * mean of the two, kept to DRAWING_LIMITS' 1 to 64. One statement for the
- * whole map, so the most drawing a map holds is scaled in one round trip
- * inside the map's lock; the points of a drawing that holds anything but
- * pairs of numbers, which would stop that statement, are scaled on their own
- * (scaledPoints). Returns how many drawings it changed.
+ * Move every drawing on a map, on every layer, as Edit Map moves its walls
+ * when its picture is drawn elsewhere: each point by `move` (pictureMove in
+ * utils/picturePlacement.ts), rounded to whole pixels as walls are (half up),
+ * and kept inside `region`, the box the edited map's drawings may lie in;
+ * each width by the mean of the two factors, kept to DRAWING_LIMITS' 1 to 64.
+ * One statement for the whole map, so the most drawing a map holds is moved
+ * in one round trip inside the map's lock; the points of a drawing that holds
+ * anything but pairs of numbers, which would stop that statement, are moved
+ * on their own (movedPoints). Returns how many drawings it changed.
  */
-export async function scaleDrawings(
+export async function moveDrawings(
   tx: Prisma.TransactionClient,
   mapId: string,
-  kx: number,
-  ky: number,
+  move: PictureMove,
   region: Region
 ): Promise<number> {
-  const kw = (kx + ky) / 2;
+  const { x, y } = move;
+  const kw = (x.by + y.by) / 2;
   const others = await tx.$queryRaw<Array<{ id: string; points: Prisma.JsonValue }>>`
     SELECT id, points FROM "MapDrawing" WHERE "mapId" = ${mapId} AND NOT (${POINTS_ARE_NUMBERS})`;
   for (const { id, points } of others) {
     if (!Array.isArray(points)) continue;
-    await tx.mapDrawing.update({ where: { id }, data: { points: toJson(scaledPoints(points, kx, ky, region)) } });
+    await tx.mapDrawing.update({ where: { id }, data: { points: toJson(movedPoints(points, move, region)) } });
   }
   return tx.$executeRaw`
     UPDATE "MapDrawing" SET
       points = CASE WHEN id = ANY(${others.map((row) => row.id)}::text[]) THEN points ELSE COALESCE((
         SELECT jsonb_agg(jsonb_build_array(
-          LEAST(GREATEST(floor((e.p->>0)::float8 * ${kx}::float8 + 0.5), ${region.minX}::float8), ${region.maxX}::float8)::int,
-          LEAST(GREATEST(floor((e.p->>1)::float8 * ${ky}::float8 + 0.5), ${region.minY}::float8), ${region.maxY}::float8)::int
+          LEAST(GREATEST(floor((e.p->>0)::float8 * ${x.by}::float8 + ${x.plus}::float8 + 0.5), ${region.minX}::float8), ${region.maxX}::float8)::int,
+          LEAST(GREATEST(floor((e.p->>1)::float8 * ${y.by}::float8 + ${y.plus}::float8 + 0.5), ${region.minY}::float8), ${region.maxY}::float8)::int
         ) ORDER BY e.ord)
         FROM jsonb_array_elements(points) WITH ORDINALITY AS e(p, ord)
       ), '[]'::jsonb) END,
@@ -271,7 +272,7 @@ export async function scaleDrawings(
 
 /**
  * Send everyone who may read a map its drawings again, as each may be sent
- * them, as `drawings:state`: after Edit Map has scaled them, and after a
+ * them, as `drawings:state`: after Edit Map has moved them, and after a
  * role change that alters which of them a member may have. The list is read
  * and sent under the map's lock, so a drawing added or erased while it is
  * read is in it or is sent after it, and never undone on a page by an older

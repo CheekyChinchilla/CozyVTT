@@ -354,7 +354,7 @@ describe('a change made over REST to a map the table is not on', () => {
   it.each([
     ['its size', { width: 7, height: 5, gridSize: 60 }],
     ['its type', { gridType: 'none' }],
-    ['how its picture lies under the grid', { imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 10.5 }],
+    ['its picture and how that lies under the grid', { imageUrl: `/api/assets/maps/${randomUUID()}`, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 10.5 }],
     ['its scale', { distancePerCell: 1.5, distanceUnit: 'm' }],
     ['its name', { name: 'Prepared, renamed' }],
   ])("sends the GM's pages a change of %s, with everything the map is drawn from, and players nothing", async (_what, body) => {

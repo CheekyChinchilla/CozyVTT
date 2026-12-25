@@ -8902,8 +8902,9 @@ paths:
         map to the nearest whole square inside the map, in the same write.
         Changing it from `square` to `none` moves nothing.
 
-        Tokens moved by an edit, by that change or by a smaller `width` or
-        `height` (below), are in the reply's `map`. For the map the campaign
+        Tokens moved by an edit, by that change, by a smaller `width` or
+        `height` or by a picture that moves under the grid (below), are in
+        the reply's `map`. For the map the campaign
         is showing, every member is told by the one `map.changed` below, and
         no `token.moved` is sent. For any other map, each of the GM's
         connections is sent a `token.moved` for every token that moved, with
@@ -8935,7 +8936,9 @@ paths:
         compared with the cell size the map has once the request is applied,
         so one can be sent alone on a map that is lined up. `imageCellSize:
         null` stretches the picture across the map again and sets both
-        offsets to 0.
+        offsets to 0. Lining up a map whose picture's size cannot be read
+        answers 400 (`The map's picture could not be read, so its grid cannot
+        be lined up with it.`).
 
         Turning `fogEnabled` or `explorationEnabled` on from off answers 400,
         and changes nothing, when the map would have more than 250,000 grid
@@ -8965,24 +8968,44 @@ paths:
         fresh, fully hidden grid, and the next fog operation overwrites it.
         Changing only `gridSize` keeps the stored fog and explored areas: the
         squares are the same, drawn larger or smaller.
+        Lining a map up, or moving its picture, while `width` and `height`
+        stay keeps them too: the revealed squares stay where they are in the
+        grid, and the picture moves under them.
 
-        Walls, doors and lights are stored in map pixels and the picture is
-        drawn across `width` × `gridSize` by `height` × `gridSize`, so a change
-        to either side of that moves every wall end and light by the same
-        factor on that axis, rounded to whole pixels and kept within 500
-        squares of the resized map's edges, under the map's lock.
-        Light radii are in squares and do not change, nor do token positions,
-        except on a map made smaller: a token whose footprint would be past
-        the new edge is moved inside it in the same write.
+        Walls, doors and lights are stored in map pixels, and stay on the
+        picture when an edit moves it, in the same write under the map's
+        lock. While `imageCellSize` is null the picture is drawn across
+        `width` × `gridSize` by `height` × `gridSize`, so a change to either
+        side of that moves every wall end and light by the same factor on
+        that axis. When the map is lined up before or after the edit, each is
+        moved to where the same point of the picture now is, and a change of
+        `width` or `height` alone moves none of them. Every end is rounded to
+        whole pixels and kept within 500 squares of the edited map's edges.
+        Light radii are in squares and do not change. A request that changes
+        `imageUrl` on a map lined up before or after it leaves walls, lights,
+        drawings and tokens on their cells, counted from the map's top left
+        corner, and so does one that stretches a picture whose size cannot be
+        read.
+
+        While the picture is stretched before and after, a token keeps its
+        position, except on a map made smaller: a token whose footprint would
+        be past the new edge is moved inside it in the same write. When the
+        map is lined up before or after, each token's centre is moved to the
+        same point of the picture, and the token goes to the nearest whole
+        square on a `square` map and to a thousandth of a cell on any other,
+        its whole footprint inside the map. Positions count from the bottom
+        and the picture hangs from the top, so a changed `height` changes
+        every token's `y` on such a map. Tokens moved so are in the reply's
+        `map`, and are told as above.
+
         Every member who may read the map is then sent `walls:replaced` and
         `lights:replaced`, as for a bulk replace and with no `opId`, so open
         pages draw them where they now are.
 
-        Drawings are stored in map pixels too, and are scaled under the same
-        lock, every drawing on the map in one statement: each point by the
-        same factor on each axis, rounded to whole pixels and kept within 500
-        squares of the resized map's edges, and each width by the mean of
-        the two factors, kept to 1 to 64. Every member who may read the map
+        Drawings are stored in map pixels too, and are moved under the same
+        lock, every drawing on the map in one statement: each point as a
+        wall's end is, and each width by the mean of the two factors, kept to
+        1 to 64. Every member who may read the map
         is then sent `drawings:state` with the drawings they may have, read
         under the map's lock.
 
