@@ -774,21 +774,23 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     }
   }, [putTableMap]);
 
-  // Every change of campaign.maps but a read of it is counted, so a read
-  // that one crossed is known to be older than it, and made again.
+  // Every map listed or dropped, and every change that does not say when it
+  // was made, is counted, so a read of the list that one crossed is known to
+  // be older than it, and made again. A change that says when is known by
+  // that (newerMap): a busy table sends one with each change of its tokens.
   const mapListSeq = useRef(0);
   /** campaign.maps as last drawn, for an event to look a map up in. */
   const mapListRef = useRef<readonly CampaignMap[]>([]);
   useEffect(() => { mapListRef.current = campaign?.maps ?? []; }, [campaign?.maps]);
   /** Changes one listed map, from its latest entry. */
   const patchListedMap = useCallback((mapId: string, changes: Partial<CampaignMap>) => {
-    mapListSeq.current += 1;
+    if (changes.updatedAt === undefined) mapListSeq.current += 1;
     setCampaign((prev) => (prev?.maps ? { ...prev, maps: prev.maps.map((m) => (m.id === mapId ? { ...m, ...changes } : m)) } : prev));
   }, []);
 
   // Keep campaign.maps in step with the Map Library (create, rename, import).
   const upsertCampaignMap = useCallback((map: CampaignMap) => {
-    mapListSeq.current += 1;
+    if (!mapListRef.current.some((m) => m.id === map.id)) mapListSeq.current += 1;
     setCampaign((prev) => {
       if (!prev) return prev;
       const maps = prev.maps ?? [];
@@ -1111,8 +1113,9 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
   // is drawn from; the table's is told with its four flags here, and the rest
   // in map.changed (listTableMap). A map this page has not heard of is a new
   // one: the list is read again, since the event is not the whole of what it
-  // holds. One read at a time, made again when the list changed meanwhile, so
-  // a script making many maps costs a read or two.
+  // holds. One read at a time, made again when a map was listed or dropped
+  // meanwhile, so a script making many maps costs a read or two. Of a map
+  // that was changed while it was read, the newer is kept.
   useEffect(() => {
     let reading: string | null = null;
     const readList = async (campaignId: string) => {
@@ -1126,7 +1129,11 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
           maps = await mapService.getMaps(campaignId);
           if (shownCampaignId.current !== campaignId) return;
         } while (seq !== mapListSeq.current);
-        setCampaign((prev) => (prev && prev.id === campaignId ? { ...prev, maps } : prev));
+        setCampaign((prev) => {
+          if (!prev || prev.id !== campaignId) return prev;
+          const held = new Map(prev.maps?.map((m) => [m.id, m]));
+          return { ...prev, maps: maps.map((read) => newerMap(held.get(read.id) ?? read, read)) };
+        });
       } catch (err) {
         console.error('[CampaignContext] Failed to read the list of maps:', errorSummary(err));
       } finally {

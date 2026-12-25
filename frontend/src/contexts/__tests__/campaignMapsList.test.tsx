@@ -180,6 +180,25 @@ describe('campaign.maps follows the Map Library', () => {
       expect(h.listMaps).toHaveBeenCalledTimes(2);
     });
 
+    // Every change of a token sends the table's map again, one after another at a busy table.
+    it("reads it once though the table's map is sent all the while, and keeps the newer of the two", async () => {
+      const get = await mount();
+      const table = (minute: number) => ({ ...mapMeta('m1', `Table ${minute}`), tokens: [], updatedAt: `2026-01-01T10:0${minute}:00.000Z` });
+      const settings = (minute: number) => ({ mapId: 'm1', name: `Table ${minute}`, updatedAt: table(minute).updatedAt, ...flags });
+      act(() => { get().receiveTableMap(table(0)); });
+      h.listMaps.mockImplementation(async () => {
+        const minute = h.listMaps.mock.calls.length;
+        if (minute < 5) {
+          act(() => { get().receiveTableMap(table(minute)); });
+          await hear('map:settings:updated', settings(minute));
+        }
+        return { maps: [{ ...mapMeta('m2', 'Two'), updatedAt: table(0).updatedAt }, table(0)] };
+      });
+      await hear('map:settings:updated', { mapId: 'm2', name: 'Two', ...flags });
+      await waitFor(() => expect(listed(get)).toEqual([['m2', 'Two'], ['m1', 'Table 1']]));
+      expect(h.listMaps).toHaveBeenCalledTimes(1);
+    });
+
     it('reads nothing for the four flags of a map it has not listed', async () => {
       const get = await mount();
       await hear('map:settings:updated', { mapId: 'm9', ...flags });
