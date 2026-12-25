@@ -14,7 +14,7 @@
 // the map, as it does for the same file uploaded again.
 // ============================================
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import { api } from '@/services/api';
 import { toHundredths } from '@/utils/distance';
@@ -85,7 +85,7 @@ const squaresOf = ({ width, height }: Size, { cellSize, offsetX, offsetY }: Line
   ({ width: squaresToHold(width, cellSize, offsetX), height: squaresToHold(height, cellSize, offsetY) });
 
 /** Where the values held put a picture: each offset is the one to the first line. */
-const placementAt = ({ offsetX, offsetY }: Held, cellSize: number): LinedUp =>
+const placementAt = ({ offsetX, offsetY }: Pick<Held, OffsetSide>, cellSize: number): LinedUp =>
   ({ cellSize, offsetX: toFirstLine(offsetX, cellSize), offsetY: toFirstLine(offsetY, cellSize) });
 
 const atFirstLines = (held: Held): Held => (held.cellSize === null ? held : {
@@ -125,7 +125,9 @@ export function useLineUp({ picture, pictureId, squaresAcross, drawn }: {
   }, [sizeUnknown, ownWidth, ownHeight]);
 
   const cellSize = !on ? null : held.cellSize ?? (loaded ? squareSizeAcross(width, squaresAcross) : null);
-  const placement = cellSize === null ? null : placementAt(held, cellSize);
+  const { offsetX, offsetY } = held;
+  // The same object until a number changes: the preview is drawn again for a new one.
+  const placement = useMemo(() => (cellSize === null ? null : placementAt({ offsetX, offsetY }, cellSize)), [cellSize, offsetX, offsetY]);
   const squares = placement && loaded ? squaresOf({ width, height }, placement) : null;
 
   /** The picture before and this one can be compared. */
@@ -159,8 +161,8 @@ export function useLineUp({ picture, pictureId, squaresAcross, drawn }: {
   return {
     on,
     cellSize,
-    offsetX: held.offsetX,
-    offsetY: held.offsetY,
+    offsetX,
+    offsetY,
     placement,
     squares,
     tooLarge: squares !== null && Math.max(squares.width, squares.height) > MAP_LIMITS.maxSide,

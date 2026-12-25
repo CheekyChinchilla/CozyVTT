@@ -456,6 +456,17 @@ describe('the grid found in the picture', () => {
 });
 
 describe('the preview with the grid lined up', () => {
+  it('is not drawn again by a key typed in Map Name', async () => {
+    await openCreate();
+    await tick();
+    const canvas = screen.getByLabelText<HTMLCanvasElement>('Grid alignment preview');
+    expect(drawing.take(canvas)).not.toHaveLength(0);
+    fireEvent.change(screen.getByRole('textbox', { name: /^Map Name/ }), { target: { value: 'The Shore at Night' } });
+    expect(drawing.take(canvas)).toHaveLength(0);
+    type(SIZE, '70.4');
+    expect(drawing.take(canvas)).not.toHaveLength(0);
+  });
+
   it('shows the middle or a corner, and zooms on until two squares fill it', async () => {
     await openCreate([5000, 3000]);
     const zoom = screen.getByRole<HTMLInputElement>('slider', { name: 'Preview zoom level' });
