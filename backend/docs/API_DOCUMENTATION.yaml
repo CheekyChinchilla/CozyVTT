@@ -10498,9 +10498,10 @@ paths:
         `imageCellSize`, `imageOffsetX` and `imageOffsetY`, each optional, as
         the socket event's may. When one of them is no longer the map's,
         nothing is stored and the answer is 409 with `code: MAP_CHANGED`,
-        `reveal_all` and `hide_all` included: read the map and its fog again.
-        One that no map can have answers 400. A value left out is not
-        compared, so a body with none is applied to the map as it is.
+        `reveal_all` included: read the map and its fog again. `hide_all` is
+        applied whatever map it says, as it hides every square of any. A
+        value no map can have answers 400. A value left out is not compared,
+        so a body with none is applied to the map as it is.
       operationId: applyFogOperation
       security:
         - cookieAuth: []

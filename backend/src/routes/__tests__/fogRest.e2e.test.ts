@@ -161,6 +161,18 @@ describe('an operation that says which map its squares are numbered on', () => {
     player.disconnect();
   });
 
+  // It names no square, and refused it would leave players seeing the map.
+  it('is applied when it hides the whole map, whatever map it says', async () => {
+    expect((await operation({ op: 'reveal_all' })).status).toBe(200);
+    const player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+    const covered = waitForEvent<{ revealedCells: number[] }>(player, 'fog:cells');
+    const res = await operation({ op: 'hide_all', ...DRAWN, width: 5, imageCellSize: null });
+    expect(res.status).toBe(200);
+    expect((await covered).revealedCells).toEqual([]);
+    expect(await stored()).toMatchObject({ revealed: Array.from({ length: 16 }, () => false) });
+    player.disconnect();
+  });
+
   it.each<[string, object]>([
     ['text', { width: '4' }],
     ['an offset below 0', { imageOffsetX: -1 }],

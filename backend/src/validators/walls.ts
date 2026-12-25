@@ -145,6 +145,15 @@ export function isOfMapAsItIs(seen: z.output<typeof SeenMapSchema>, map: DrawnMa
 }
 
 /**
+ * Whether a fog operation may be applied to the map as it is now, from what
+ * it says of the map it was drawn from. Hiding everything is right on any
+ * map, and left undone it would leave players seeing what the GM covered.
+ */
+export function fogOperationFits(op: z.output<typeof FogOperationSchema>, seen: z.output<typeof SeenMapSchema>, map: DrawnMap): boolean {
+  return op.op === 'hide_all' || isOfMapAsItIs(seen, map);
+}
+
+/**
  * A player's vision covered these fog cells. Bounded so a client cannot push
  * a whole large map every frame; the handler unions it with what is stored.
  * With them, the map the page drew as it saw them.

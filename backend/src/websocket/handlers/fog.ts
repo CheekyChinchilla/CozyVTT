@@ -5,7 +5,7 @@
 import { Server } from 'socket.io';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
-import { FogOperationSchema, isOfMapAsItIs, SeenMapSchema } from '../../validators/walls';
+import { FogOperationSchema, fogOperationFits, SeenMapSchema } from '../../validators/walls';
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
 import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, revealedCellIndices, broadcastFogState, FogTooLargeError } from '../shared';
@@ -69,7 +69,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         // Its cells are numbered as on the map the GM's page drew. An edit it
         // had not heard of yet leaves them naming other places, which players
         // would be shown. The page asks for the fog again when it hears.
-        if (!isOfMapAsItIs(seen.data, map)) return null;
+        if (!fogOperationFits(op, seen.data, map)) return null;
 
         const fog: FogState = loadFogState(map, map.fogData);
         applyWsFogOperation(fog, op);

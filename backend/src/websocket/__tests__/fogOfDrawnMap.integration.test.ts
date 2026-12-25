@@ -48,6 +48,9 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
+/** The map's fog with every square open. */
+const OPEN = { cellPx: 50, fogCols: 10, fogRows: 10, revealed: Array.from({ length: 100 }, () => true) };
+
 type Updated = { fogState: { revealed: boolean[] } };
 const reveal = { op: 'reveal', cells: [12] };
 const stored = async () => (await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).fogData;
@@ -75,6 +78,15 @@ it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
   gm.emit('fog:operation', { mapId, operation, ...DRAWN, ...odd });
   await quiet;
   expect(await stored()).toBeNull();
+});
+
+// It names no square, and left undone it would leave players seeing the map.
+it('takes one that hides the whole map, whatever map it was drawn from', async () => {
+  await prisma.map.update({ where: { id: mapId }, data: { fogData: { ...OPEN } } });
+  const updated = waitForEvent<Updated>(gm, 'fog:updated');
+  gm.emit('fog:operation', { mapId, operation: { op: 'hide_all' }, ...DRAWN, width: 12, imageCellSize: null });
+  expect((await updated).fogState.revealed.some(Boolean)).toBe(false);
+  expect(await stored()).toMatchObject({ revealed: Array.from({ length: 100 }, () => false) });
 });
 
 it.each<[string, Record<string, unknown>]>([
