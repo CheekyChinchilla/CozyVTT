@@ -68,7 +68,7 @@ import { extractAssetId } from '@/utils/assetUrl';
 import { cn } from '@/utils/cn';
 import { sizeInCells } from '@/utils/tokenCentre';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
-import { sameData, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
+import { sameData, useCloseWhenSaved, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
 import TokenDisplayModeField from './TokenDisplayModeField';
 import TokenSizeField from './TokenSizeField';
 import { autoPlacement } from './map/viewCentre';
@@ -444,8 +444,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const handleEdited = useCallback((updated: CreatureTemplate) => {
     setCreatures((prev) => prev.map((c) => c.id === updated.id ? updated : c));
     setFavoriteCreatures((prev) => prev.map((c) => c.id === updated.id ? updated : c));
-    closeForm();
-  }, [closeForm]);
+  }, []);
 
   // ── Toggle favorite ──
   const handleToggleFavorite = useCallback(async (creatureId: string) => {
@@ -843,9 +842,9 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           onCreated={(creature) => {
             setCreatures((prev) => [creature, ...prev]);
             setTotal((prev) => prev + 1);
-            closeForm();
           }}
           onEdited={handleEdited}
+          onSaved={closeForm}
           onCancel={() => leave(closeForm)}
           onUnsavedChange={onUnsavedChange}
         />
@@ -1122,12 +1121,15 @@ interface CreatureFormProps {
   headingRef: RefObject<HTMLHeadingElement | null>;
   onCreated: (creature: CreatureTemplate) => void;
   onEdited: (creature: CreatureTemplate) => void;
+  /** Closes the form once its save has answered. */
+  onSaved: () => void;
   onCancel: () => void;
   /** Told whether the form holds anything a save has not sent (libraryFormUnsaved.tsx). */
   onUnsavedChange: (unsaved: boolean) => void;
 }
 
-function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature, asStep, headingRef, onCreated, onEdited, onCancel, onUnsavedChange }: CreatureFormProps) {
+function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature, asStep, headingRef, onCreated, onEdited, onSaved, onCancel, onUnsavedChange }: CreatureFormProps) {
+  const closeWhenSaved = useCloseWhenSaved(onSaved);
   const isEdit = !!editingCreature;
   const sb = editingCreature?.statBlock;
   // Drawn again when a package's definition arrives or is dropped.
@@ -1333,6 +1335,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
         const creature = await api.createCreature(campaignId, payload, editing.kind === 'package' ? drawnFields(null, drawnWith) : {});
         onCreated(creature);
       }
+      closeWhenSaved();
     } catch (err) {
       if (isEdit && editingCreature && editing.kind === 'package' && isGameSystemChanged(err)) {
         // Drawn on a version an update has replaced: the stat block is read again as stored now, and what was changed is listed.

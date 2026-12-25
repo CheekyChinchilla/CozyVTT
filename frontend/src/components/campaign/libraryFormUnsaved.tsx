@@ -75,6 +75,22 @@ export function useReportUnsaved(fields: readonly unknown[], changedElsewhere: b
   }, [unsaved, onUnsavedChange]);
 }
 
+/**
+ * For a form's save: `close` closes the form if it is still the one that is
+ * open. A save can finish after its form was left for another, which keeps
+ * what is typed in it.
+ */
+export function useCloseWhenSaved(close: () => void): () => void {
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
+  return () => {
+    if (open.current) close();
+  };
+}
+
 /** Whether two values hold the same data. */
 export function sameData(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);

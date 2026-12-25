@@ -223,6 +223,22 @@ describe.each(LIBRARIES)('$library, with something typed', ({ Library, create, h
     await waitFor(() => expect(form(heading)).toBeNull());
     await waitFor(() => expect(question()).toBeNull());
   });
+
+  // It closed that form too, with whatever was typed in it by then.
+  it('leaves the form opened after it alone when a save finishes late', async () => {
+    let finish = () => {};
+    saved.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(creature('c3', 'Mud Toad')); }));
+    await openCreate();
+    await userEvent.click(screen.getByRole('button', { name: save }));
+    await openEdit('Cave Eel');
+    await answer('Discard');
+    expect(form(editHeading)).toBeVisible();
+    finish();
+    // The one saved is listed all the same.
+    expect(await screen.findByText('Mud Toad')).toBeVisible();
+    expect(form(editHeading)).toBeVisible();
+    expect(nameBox()).toHaveValue('Cave Eel');
+  });
 });
 
 it('does not take an opened Stat Block nobody filled in for something typed', async () => {

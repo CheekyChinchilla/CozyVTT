@@ -44,7 +44,7 @@ import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { cn } from '@/utils/cn';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
-import { sameData, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
+import { sameData, useCloseWhenSaved, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
 import { autoPlacement } from './map/viewCentre';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { systemEntry } from '@/game-systems/registry';
@@ -402,12 +402,9 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
           onCreated={(t) => {
             setTemplates((prev) => [t, ...prev]);
             setTotal((prev) => prev + 1);
-            closeForm();
           }}
-          onEdited={(t) => {
-            setTemplates((prev) => prev.map((x) => x.id === t.id ? t : x));
-            closeForm();
-          }}
+          onEdited={(t) => setTemplates((prev) => prev.map((x) => x.id === t.id ? t : x))}
+          onSaved={closeForm}
           onCancel={() => leave(closeForm)}
           onUnsavedChange={onUnsavedChange}
         />
@@ -669,12 +666,15 @@ interface TemplateFormProps {
   headingRef: RefObject<HTMLHeadingElement | null>;
   onCreated: (t: TokenTemplate) => void;
   onEdited: (t: TokenTemplate) => void;
+  /** Closes the form once its save has answered. */
+  onSaved: () => void;
   onCancel: () => void;
   /** Told whether the form holds anything a save has not sent (libraryFormUnsaved.tsx). */
   onUnsavedChange: (unsaved: boolean) => void;
 }
 
-function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreated, onEdited, onCancel, onUnsavedChange }: TemplateFormProps) {
+function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreated, onEdited, onSaved, onCancel, onUnsavedChange }: TemplateFormProps) {
+  const closeWhenSaved = useCloseWhenSaved(onSaved);
   const isEdit = !!editingTemplate;
   const { data: serverConfig } = useServerConfigQuery();
   // The stat block editor interprets a template differently per game system,
@@ -781,7 +781,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
         const changes = changedTemplateFields(editingTemplate, payload, hpMax);
         // Nothing to send, and the server refuses an empty update.
         if (Object.keys(changes).length === 0) {
-          onEdited(editingTemplate);
+          closeWhenSaved();
           return;
         }
         const updated = await api.updateTokenTemplate(campaignId, editingTemplate.id, changes, changes.statBlock !== undefined ? drawnFields(openedBlock, drawnWith) : {});
@@ -790,6 +790,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
         const created = await api.createTokenTemplate(campaignId, payload);
         onCreated(created);
       }
+      closeWhenSaved();
     } catch (err) {
       if (isEdit && editingTemplate && isGameSystemChanged(err)) {
         // Drawn on a version an update has replaced: the stat block is read again as stored now, and what was changed is listed.

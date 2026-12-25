@@ -85,7 +85,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Token Templates keeps at least two templates in sight beside its form.** In a low window the form left the list room for one. Where the two do not fit together, the form takes the list's place.
 
-- **The creature and token template forms ask before throwing away what you typed.** **Cancel**, the ✕, closing the panel, **Edit** on another row and the button for a new one each dropped it at once. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
+- **The creature and token template forms ask before throwing away what you typed.** **Cancel**, the ✕, closing the panel, **Edit** on another row and the button for a new one each dropped it at once. A slow save no longer closes the form opened after it. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
 
 - **Closing a creature or token template form takes you back to where you were.** Keyboard focus was lost, so **Tab** started again at the top of the panel. It now returns to the button that opened the form. A panel closed with its form up opens on its list the next time, where it showed the form again.
 
