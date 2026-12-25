@@ -868,14 +868,15 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
 
   // The table's map as every page is sent it (map.changed), for its entry in
   // campaign.maps: another page may have edited it. A map is sent again for
-  // each change of its tokens too, which the list holds nothing of.
+  // each change of its tokens too, which the list holds nothing of; the time
+  // of that change is kept, as an older answer is known by it (newerMap).
   const listTableMap = useCallback((map: CampaignMap) => {
     const {
       tokens: _tokens, annotations: _annotations, wallSegments: _walls, lights: _lights, fogData: _fog, updatedAt,
       ...listed
     } = map;
     const held = mapListRef.current.find((m) => m.id === map.id);
-    if (!held || (Object.keys(listed) as (keyof typeof listed)[]).every((key) => held[key] === listed[key])) return;
+    if (!held || (Object.keys({ ...listed, updatedAt }) as (keyof typeof listed | 'updatedAt')[]).every((key) => held[key] === map[key])) return;
     patchListedMap(map.id, { ...listed, updatedAt });
   }, [patchListedMap]);
 

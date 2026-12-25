@@ -193,13 +193,13 @@ describe('campaign.maps follows the Map Library', () => {
       expect(listed(get)).toEqual([]);
     });
 
-    it("follows an edit of the table's own map, and is left alone when only its tokens changed", async () => {
+    it("follows an edit of the table's own map, and only its time when only its tokens changed", async () => {
       const get = await mount();
       const table = { ...mapMeta('m1', 'First Map'), tokens: [], updatedAt: '2026-01-01T00:00:00.000Z' };
       act(() => { get().receiveTableMap(table); });
-      const before = get().campaign?.maps;
+      const before = get().campaign?.maps ?? [];
       act(() => { get().receiveTableMap({ ...table, tokens: [{ id: 't' }] as unknown as CampaignMap['tokens'], updatedAt: '2026-01-02T00:00:00.000Z' }); });
-      expect(get().campaign?.maps).toBe(before);
+      expect(get().campaign?.maps).toEqual(before.map((map) => (map.id === 'm1' ? { ...map, updatedAt: '2026-01-02T00:00:00.000Z' } : map)));
       act(() => { get().receiveTableMap({ ...table, name: 'Village at night' }); });
       expect(listed(get)).toEqual([['m1', 'Village at night']]);
     });
@@ -213,6 +213,16 @@ describe('campaign.maps follows the Map Library', () => {
       await heardOf(get, '2026-01-01T10:00:00.020Z');
       act(() => { get().upsertCampaignMap({ ...mapMeta('m1', 'Mine'), updatedAt: '2026-01-01T10:00:00.000Z' }); });
       expect(listed(get)).toEqual([['m1', 'Theirs']]);
+    });
+
+    // This page renamed the map, and another tab named it back a moment later.
+    it("is not taken back by that answer when the table's map came as it was listed", async () => {
+      const get = await mount();
+      const table = { ...mapMeta('m1', 'First Map'), updatedAt: '2026-01-01T09:00:00.000Z' };
+      act(() => { get().receiveTableMap(table); });
+      act(() => { get().receiveTableMap({ ...table, updatedAt: '2026-01-01T10:00:00.020Z' }); });
+      act(() => { get().upsertCampaignMap({ ...mapMeta('m1', 'Mine'), updatedAt: '2026-01-01T10:00:00.000Z' }); });
+      expect(listed(get)).toEqual([['m1', 'First Map']]);
     });
 
     it('is read afresh after a reconnect, for what was sent while the page was away', async () => {
