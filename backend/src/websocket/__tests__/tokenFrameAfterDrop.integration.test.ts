@@ -404,6 +404,39 @@ describe('a connection that carries a token in another campaign', () => {
     await joined;
   }
 
+  it('is sent to nobody here before a pick-up here, after it changed campaign in the middle of the drag', async () => {
+    await join(campaignId);
+    let screens = watching();
+    frame(8, 8);
+    expect(await screens.settled()).toEqual([[], []]);
+    await carry();
+    screens = watching();
+    drop(3, 4);
+    for (const moves of await screens.settled()) expect(moves).toEqual([expect.objectContaining({ x: 3, y: 4 })]);
+  });
+
+  it('is sent to nobody there or here when it is still being read as the connection changes campaign', async () => {
+    await prisma.campaignMembership.create({ data: { userId: gmId, campaignId: elsewhereId, role: 'GM', characterIds: [] } });
+    const gmThere = await server.connectAndAuth(await server.loginAs(gmId), elsewhereId);
+    const shown = waitForEvent<Moved>(gmThere, 'token.moved');
+    player.emit('token.move.start', { tokenId: HERO, mapId: elsewhereMapId });
+    player.emit('token.move', { tokenId: HERO, mapId: elsewhereMapId, x: 5, y: 5 });
+    expect(await shown).toMatchObject({ x: 5, y: 5, dragging: true });
+    await pause(40);
+
+    const screens = watching();
+    const there: Moved[] = [];
+    gmThere.on('token.moved', (moved: Moved) => { there.push(moved); });
+    const held = holdNextFrame();
+    player.emit('token.move', { tokenId: HERO, mapId: elsewhereMapId, x: 9, y: 9 });
+    await held.there;
+    await join(campaignId);
+    held.letGo();
+    expect(await screens.settled()).toEqual([[], []]);
+    expect(there).toEqual([expect.objectContaining(STORED)]);
+    gmThere.disconnect();
+  });
+
   it('is sent to nobody here before a pick-up here, after that campaign was deleted', async () => {
     await clearDeletedCampaignFromLiveSockets(elsewhereId);
     await join(campaignId);

@@ -17,6 +17,7 @@ import { prisma as appPrisma } from '../../config/database';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import type { Socket as ClientSocket } from 'socket.io-client';
+import { applyRoleToLiveSockets } from '../../websocket/utils';
 
 jest.setTimeout(30000);
 
@@ -264,6 +265,59 @@ describe('a change made over REST to a map the table is not on', () => {
       ['token:appeared', { token: tokenOf('ash'), mapId: otherId }],
     ]));
     expect(toPlayer).toEqual([]);
+  });
+
+  describe('with other GMs about', () => {
+    let secondId: string;
+    let elsewhereId: string;
+    let second: ClientSocket;
+    let elsewhere: ClientSocket;
+
+    beforeAll(async () => {
+      const stamp = randomUUID().slice(0, 8);
+      secondId = (await createTestUser({ email: `pmb-second-${stamp}@test.cozyvtt.local`, displayName: 'Second GM' })).id;
+      elsewhereId = (await createTestCampaign(secondId, { name: `Elsewhere ${stamp}` })).id;
+      await prisma.campaignMembership.createMany({
+        data: [elsewhereId, campaignId].map((id) => ({ userId: secondId, campaignId: id, role: 'GM' as const, characterIds: [] })),
+      });
+    });
+    beforeEach(async () => {
+      await prisma.campaignMembership.update({ where: { userId_campaignId: { userId: secondId, campaignId } }, data: { role: 'GM' } });
+      const cookie = await server.loginAs(secondId);
+      second = await server.connectAndAuth(cookie, campaignId);
+      elsewhere = await server.connectAndAuth(cookie, elsewhereId);
+    });
+    afterEach(() => {
+      second.disconnect();
+      elsewhere.disconnect();
+    });
+    afterAll(async () => {
+      await cleanupCampaigns([elsewhereId]);
+      await cleanupUsers([secondId]);
+    });
+
+    it("tells every GM of the campaign, and none of another campaign's connections, the same person's included", async () => {
+      await holds(preparedId, tokenOf('ash'));
+      const [ofSecond, ofElsewhere] = [second, elsewhere].map(everythingSentTo);
+      const { toGm } = await sentWhile(async () => {
+        ok(await rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'Ash the Tall' }));
+        ok(await rest.put(maps(preparedId)).send({ name: `Prepared ${randomUUID().slice(0, 4)}` }));
+      });
+      expect(toGm.map(([event]) => event).sort()).toEqual(['map:settings:updated', 'token:appeared']);
+      expect(ofSecond()).toEqual(toGm);
+      expect(ofElsewhere()).toEqual([]);
+    });
+
+    it('tells a GM nothing who was made a player after the change was saved and before it was announced', async () => {
+      await holds(preparedId, tokenOf('ash'));
+      const ofSecond = everythingSentTo(second);
+      const { toGm } = await sentWhile(async () => {
+        ok(await rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'Ash the Tall' }));
+        expect(await applyRoleToLiveSockets(secondId, campaignId, 'PLAYER')).toBe(1);
+      });
+      expect(toGm.map(([event]) => event)).toEqual(['token:appeared']);
+      expect(ofSecond()).toEqual([]);
+    });
   });
 
   it.each([
