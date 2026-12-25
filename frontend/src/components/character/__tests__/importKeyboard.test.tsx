@@ -1,12 +1,15 @@
 /**
- * The file to import is chosen with the keyboard too.
+ * Choosing the file to import: by keyboard, by a click in the drop area, and
+ * where the focus is once it is read.
  *
- * Choose File was a label over a hidden file box, so only a pointer reached
- * it: it took no focus and no key press.
+ * Choose File was a label over a hidden file box, so it took no focus and no
+ * key press. The area around it said "or click to browse" and a click did
+ * nothing. And a read file takes the area away, with the button the focus was
+ * on.
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ImportCharacterModal from '../ImportCharacterModal';
 
@@ -31,5 +34,51 @@ describe.each(['character', 'template'] as const)('Choose File in the %s import 
     // A click opens it once, as before.
     await user.click(button);
     expect(opened).toHaveBeenCalledTimes(3);
+  });
+});
+
+/** The window, with a character file ready to be chosen in it. */
+function openWindow(mode: 'character' | 'template') {
+  render(<ImportCharacterModal mode={mode} onClose={vi.fn()} onImport={vi.fn()} existingCharacterNames={[]} />);
+  const picker = document.getElementById('character-file-input') as HTMLInputElement;
+  const body = JSON.stringify({ cozyVttVersion: '1.0', character: { name: 'Tamsin Reed', gameSystem: 'FIFTH_EDITION', data: { grit: 40 } } });
+  const choose = () => fireEvent.change(picker, { target: { files: [new File([body], 'tamsin.json', { type: 'application/json' })] } });
+  return { picker, choose };
+}
+
+it('opens the picker once from a click in the drop area', async () => {
+  const user = userEvent.setup();
+  const { picker } = openWindow('character');
+  const opened = vi.fn();
+  picker.addEventListener('click', opened);
+
+  await user.click(screen.getByText('Drag and drop a JSON file, or click to browse'));
+
+  expect(opened).toHaveBeenCalledTimes(1);
+});
+
+describe.each([
+  ['character', 'Character Loaded Successfully'],
+  ['template', 'Sheet Loaded Successfully'],
+] as const)('once a file is read in the %s import window', (mode, title) => {
+  it('moves the focus to the heading of what it shows, as the button that had it has gone', async () => {
+    const { choose } = openWindow(mode);
+    screen.getByRole('button', { name: 'Choose File' }).focus();
+
+    choose();
+
+    const heading = await screen.findByRole('heading', { name: title });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it('leaves the focus on a control the user has moved it to', async () => {
+    const { choose } = openWindow(mode);
+    const close = screen.getByRole('button', { name: 'Close dialog' });
+    close.focus();
+
+    choose();
+
+    await screen.findByRole('heading', { name: title });
+    expect(close).toHaveFocus();
   });
 });
