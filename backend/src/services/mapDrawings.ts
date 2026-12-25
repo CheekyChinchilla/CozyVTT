@@ -254,9 +254,11 @@ export async function moveDrawings(
   region: Region
 ): Promise<number> {
   const { x, y } = move;
+  // A number near the largest or the smallest there is stops the statement when
+  // it is multiplied, so each is first brought to where every sum on it fits.
   const side = (at: 0 | 1, { by, plus }: PictureMove['x'], min: number, max: number) => (isStill({ by, plus })
     ? Prisma.sql`e.p->${at}::int`
-    : Prisma.sql`LEAST(GREATEST(floor((e.p->>${at}::int)::float8 * ${by}::float8 + ${plus}::float8 + 0.5), ${min}::float8), ${max}::float8)::int`);
+    : Prisma.sql`LEAST(GREATEST(floor(LEAST(GREATEST(round((e.p->>${at}::int)::numeric, 6), -1e15), 1e15)::float8 * ${by}::float8 + ${plus}::float8 + 0.5), ${min}::float8), ${max}::float8)::int`);
   const kw = (x.by + y.by) / 2;
   const others = await tx.$queryRaw<Array<{ id: string; points: Prisma.JsonValue }>>`
     SELECT id, points FROM "MapDrawing" WHERE "mapId" = ${mapId} AND NOT (${POINTS_ARE_NUMBERS})`;

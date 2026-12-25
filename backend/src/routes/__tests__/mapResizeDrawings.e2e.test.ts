@@ -159,6 +159,17 @@ it('scales a point held as text or null by the numbers it is read as, and keeps 
   }
 });
 
+// PostgreSQL refuses a sum whose result is too large, or too near 0, for a
+// number, and with it the whole resize.
+it.each([
+  ['larger', { width: 20, height: 20 }, [[26000, -25000], [0, 200]]],
+  ['smaller', { width: 1, height: 1 }, [[25050, -25000], [0, 10]]],
+])('brings a point held as a number near the largest there is back to the edge of the region, on a map made %s', async (_what, body, points) => {
+  const drawing = await draw([[1e308, -1.7e308], [5e-324, 100]]);
+  expect((await resize(body)).status).toBe(200);
+  expect((await stored(drawing.id)).points).toEqual(points);
+});
+
 it('leaves the drawings alone when the size stays the same', async () => {
   const drawing = await draw([[101, 51], [203, 155]], { width: 5 });
   expect((await resize({ name: 'Renamed', width: 10 })).status).toBe(200);
