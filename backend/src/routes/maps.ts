@@ -1147,7 +1147,7 @@ async function tellMapSettings(campaignId: string, mapId: string, flagsSent: boo
 }
 
 /** What PUT /maps/:id answers for a map to line up whose picture's size cannot be read (mapPictureSize). */
-const PICTURE_UNREADABLE_MESSAGE = "The map's picture could not be read, so its grid cannot be lined up with it.";
+export const PICTURE_UNREADABLE_MESSAGE = "The map's picture could not be read, so its grid cannot be lined up with it.";
 
 /**
  * What PUT /maps/:id reads of the map under its lock: the size and placement

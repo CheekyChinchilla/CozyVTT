@@ -82,9 +82,9 @@ export interface PicturePlacement {
 /** A picture stretched across its map, as on every map from before the columns. */
 export const STRETCHED_PICTURE: PicturePlacement = { imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 };
 
-const IMAGE_CELL_SIZE_MESSAGE = `Image cell size must be a number from ${MAP_LIMITS.minImageCellSize} to ${MAP_LIMITS.maxImageCellSize} pixels`;
-const imageOffsetMessage = (side: 'x' | 'y') => `Image offset (${side}) must be a number from 0 to less than the image cell size`;
-const IMAGE_OFFSET_ALONE_MESSAGE = 'An image offset needs an image cell size';
+export const IMAGE_CELL_SIZE_MESSAGE = `Image cell size must be a number from ${MAP_LIMITS.minImageCellSize} to ${MAP_LIMITS.maxImageCellSize} pixels`;
+export const imageOffsetMessage = (side: 'x' | 'y') => `Image offset (${side}) must be a number from 0 to less than the image cell size`;
+export const IMAGE_OFFSET_ALONE_MESSAGE = 'An image offset needs an image cell size';
 
 /** Kept as DistancePerCellSchema keeps a scale: the limits first, then two decimal places. */
 const ImageCellSizeSchema = z
