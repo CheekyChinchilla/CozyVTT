@@ -22,7 +22,7 @@ import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canC
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
 import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
-import { withMapsLocked, positionOnMap, tokensOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
+import { withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
 import { buildUVTT } from '../services/uvttExporter';
@@ -2053,7 +2053,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       if (missing.length > 0) {
         return { refused: `Token not found on this map: ${missing.join(', ')}` };
       }
-      const moved = tokensOnMap(sourceTokens.filter((t) => wanted.has(t.id)), target);
+      const moved = sourceTokens.filter((t) => wanted.has(t.id)).map((t) => tokenOnMap(t, target));
       const targetTokens = [...readTokens(target.tokens).filter((t) => !wanted.has(t.id)), ...moved];
       if (targetTokens.length > MAP_LIMITS.maxTokens) {
         return { full: targetTokens.length };

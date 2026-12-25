@@ -138,12 +138,6 @@ describe('a map with no grid made a map of squares', () => {
       low: { x: 3, y: 4 }, high: { x: 4, y: 5 }, edge: { x: 3, y: 4 }, whole: { x: 2, y: 5 }, hidden: { x: 1, y: 0 },
     });
   });
-
-  it('gives a token stored with no position that can be read one inside the map', async () => {
-    const mapId = await newMap({ gridType: 'none' }, [token('lost', { x: 1, y: 1 }, { position: { x: 'far', y: null } }), token('low', { x: 3.4, y: 4 })]);
-    expect((await edit(mapId, { gridType: 'square' })).status).toBe(200);
-    expect(spots((await stored(mapId)).tokens)).toEqual({ lost: { x: 0, y: 0 }, low: { x: 3, y: 4 } });
-  });
 });
 
 describe('a map made smaller', () => {
@@ -224,6 +218,24 @@ describe('a map made smaller', () => {
     await holder;
     expect(await answer).toBe(200);
     expect(spots((await stored(mapId)).tokens)).toEqual({ dropped: { x: 5, y: 9 } });
+  });
+});
+
+// Nothing the routes or an import store, but a list edited by hand may hold it.
+describe.each([
+  ['made one of squares', 'none', { gridType: 'square' }, { x: 3, y: 4 }],
+  ['made smaller', 'none', { width: 3 }, { x: 2, y: 4.25 }],
+] as const)('an entry that is no token, or has no position, on a map %s', (_what, gridType, body, at) => {
+  it.each([
+    ['null', null], ['text', 'low'], ['a number', 7], ['a list', [{ x: 9, y: 9 }]], ['nothing in it', {}],
+    ['no position', { id: 'odd', name: 'Odd' }], ['a position of null', { id: 'odd', position: null }],
+    ['a position that is no numbers', { id: 'odd', position: { x: 'far', y: null }, size: { width: 1, height: 1 } }],
+    ['half a position', { id: 'odd', position: { x: 9.5 } }],
+  ])('is kept as it is stored, in its place, and the tokens beside it move: %s', async (_kind, entry) => {
+    const mapId = await newMap({ gridType }, [entry, token('low', { x: 3.4, y: 4.25 }), entry]);
+    expect((await edit(mapId, body)).status).toBe(200);
+    const row = await prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
+    expect(row.tokens).toEqual([entry, token('low', at), entry]);
   });
 });
 

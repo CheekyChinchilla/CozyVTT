@@ -149,12 +149,27 @@ export function positionOnMap(
   };
 }
 
-/** Tokens that already stand somewhere, each at the position `map` takes for it (positionOnMap), and otherwise as stored. */
-export function tokensOnMap<T extends { position?: Partial<Point> | null; size?: StoredSize }>(
-  tokens: T[],
-  map: PositionedMap,
-): (T & { position: Point })[] {
-  return tokens.map((token) => ({ ...token, position: positionOnMap(map, token.position, token.size).position }));
+/** A token that already stands somewhere, at the position `map` takes for it (positionOnMap), and otherwise as stored. */
+export function tokenOnMap<T extends { position?: Partial<Point> | null; size?: StoredSize }>(token: T, map: PositionedMap): T & { position: Point } {
+  return { ...token, position: positionOnMap(map, token.position, token.size).position };
+}
+
+/** Whether an entry of a stored token list is a token whose position can be read. */
+function hasPosition(entry: unknown): entry is { position: Point; size?: StoredSize } {
+  if (typeof entry !== 'object' || entry === null || !('position' in entry)) return false;
+  const { position } = entry;
+  return typeof position === 'object' && position !== null && 'x' in position && 'y' in position
+    && Number.isFinite(position.x) && Number.isFinite(position.y);
+}
+
+/**
+ * A map's stored token list with every token where `map` takes it
+ * (tokenOnMap). An entry that is no token, or whose position cannot be read,
+ * stays as it is stored and in its place: an edit of the map is no reason to
+ * lose what the list holds, or to be refused over it.
+ */
+export function tokensOnMap<T>(stored: T[], map: PositionedMap): T[] {
+  return stored.map((entry) => (hasPosition(entry) ? tokenOnMap(entry, map) : entry));
 }
 
 /**
