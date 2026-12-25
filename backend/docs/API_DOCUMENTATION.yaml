@@ -9008,10 +9008,13 @@ paths:
         pages draw them where they now are.
 
         Drawings are stored in map pixels too, and are moved under the same
-        lock, every drawing on the map in one statement: each point as a
-        wall's end is, and each width by the mean of the two factors, kept to
-        1 to 64. Every member who may read the map
-        is then sent `drawings:state` with the drawings they may have, read
+        lock, every drawing on the map in one statement: each x and y that
+        moves goes to where the picture takes it, rounded to a whole pixel,
+        and each width by the mean of the two factors, kept to 1 to 64. An x
+        or a y further than 500 squares past the edited map's edges, or than
+        250,000 pixels from its corner, is brought back to there; on a map
+        larger than 250,000 pixels, to its edge. Every member who may read the
+        map is then sent `drawings:state` with the drawings they may have, read
         under the map's lock.
 
         `imageUrl` and `spiritLayerUrl` take an asset id or an asset's exact

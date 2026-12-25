@@ -366,7 +366,7 @@ describe('what a map holds that cannot be read, when its picture moves', () => {
     expect(map.tokens).toEqual([...odd, token('ash', 4, 7), token('sized', 4, 7, { size: { width: 'wide', height: null } })]);
     expect(map.wallSegments).toEqual([null, wall('text', 'a', '100', 44, {}), 'wall', wall('w', 45, 2, 47, 4)]);
     expect(map.lights).toEqual(['light', light('text', 144, [1, 2]), light('l', 45, 2)]);
-    expect(map.drawings[0].points).toEqual([[45, 2], ['a', 100], 7, null]);
+    expect(map.drawings[0].points).toEqual([[45, 2], ['a', '100'], 7, null]);
   });
 
   it('or stands far outside is kept within 500 squares of the map, a wall that comes no nearer aside, and a token inside it', async () => {

@@ -109,6 +109,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Making a map much larger keeps its walls and lights within reach.** One reaching far past the map's edge could be moved millions of pixels away, and importing an archive of the campaign then left it out. A wall now ends 500 squares from the map, along the same line, and a light stops there.
 
+- **Changing the size of a very large older map keeps its drawings in place.** On the largest maps made before version 1.5.1, drawings near the far edge were pushed together on one line.
+
 - **Importing a campaign keeps the fog of a map whose Grid Size was changed.** Such a map came in with every square hidden.
 
 - **Damaged fog no longer shows players a square the GM did not reveal.** A square stored as anything but revealed or hidden counted as revealed. It now counts as hidden, and so do explored areas stored that way.

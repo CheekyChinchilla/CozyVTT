@@ -75,7 +75,7 @@ export function pictureMove(before: PicturedMap, after: PicturedMap, picture: Pi
 }
 
 /** Whether nothing moves along a side. */
-const isStill = ({ by, plus }: SideMove): boolean => by === 1 && plus === 0;
+export const isStill = ({ by, plus }: SideMove): boolean => by === 1 && plus === 0;
 
 /** Whether a move moves anything. */
 export function moves({ x, y }: PictureMove): boolean {

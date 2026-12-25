@@ -118,13 +118,28 @@ it('brings a point the stretch takes too far out back to the edge of the region'
   expect((await stored(drawing.id)).points).toEqual([[26000, -25000], [0, 0]]);
 });
 
+// A map from before the limit of 500 squares can be wider than the furthest
+// a drawing may be sent from its corner, 250,000 pixels.
+it('takes a drawing as far as the edge of a map larger than one may be now', async () => {
+  await prisma.map.update({ where: { id: mapId }, data: { width: 2500, height: 600, gridSize: 120 } });
+  const drawing = await draw([[240000, 60000], [100, -100]]);
+  expect((await resize({ gridSize: 150 })).status).toBe(200);
+  expect((await stored(drawing.id)).points).toEqual([[300000, 75000], [125, -125]]);
+});
+
+it('leaves a side that keeps its size as it is, however far out a point is', async () => {
+  const drawing = await draw([[40000, 50], [-40000.5, 25500]]);
+  expect((await resize({ height: 20 })).status).toBe(200);
+  expect((await stored(drawing.id)).points).toEqual([[40000, 100], [-40000.5, 26000]]);
+});
+
 // The points are JSON nothing checks as they are read: a side may be text or
 // null, or give no number at all, and one of those must not stop the resize.
-it('scales a point held as text or null by the numbers it is read as, and keeps what gives none as it is stored', async () => {
+it('scales a point held as text or null by the numbers it is read as, and keeps what gives none, or does not move, as it is stored', async () => {
   const held: Array<[unknown, unknown]> = [
-    [[['100', 50], ['200', '150']], [[200, 50], [400, 150]]],
-    [[[null, 499], [10, null]], [[0, 499], [20, 0]]],
-    [[['a', 20], [100, 50], [{}, null]], [['a', 20], [200, 50], [{}, 0]]],
+    [[['100', 50], ['200', '150']], [[200, 50], [400, '150']]],
+    [[[null, 499], [10, null]], [[0, 499], [20, null]]],
+    [[['a', 20], [100, 50], [{}, null]], [['a', 20], [200, 50], [{}, null]]],
     [[7, [1, 2, 3], null, 'line', [30, 40]], [7, [1, 2, 3], null, 'line', [60, 40]]],
     [[['1e9', 5]], [[26000, 5]]],
     [{ x: 1 }, { x: 1 }],

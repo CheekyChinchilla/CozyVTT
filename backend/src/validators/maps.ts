@@ -217,6 +217,12 @@ export function geometryRegion(map: MapExtent): Region {
   };
 }
 
+/** The box an edit keeps a map's drawings in: geometryRegion, and all of a map stored larger than that is. */
+export function drawingRegion(map: MapExtent): Region {
+  const region = geometryRegion(map);
+  return { ...region, maxX: Math.max(region.maxX, map.width * map.gridSize), maxY: Math.max(region.maxY, map.height * map.gridSize) };
+}
+
 function pointInRegion(x: number, y: number, r: Region): boolean {
   return x >= r.minX && x <= r.maxX && y >= r.minY && y <= r.maxY;
 }

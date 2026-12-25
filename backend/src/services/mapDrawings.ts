@@ -18,7 +18,7 @@ import type { Region } from '../validators/maps';
 import { withMapsLocked } from '../utils/mapTokens';
 import { readJsonArray, toJson } from '../utils/prisma-json';
 import { storedNumber } from '../utils/storedGeometry';
-import type { PictureMove } from '../utils/picturePlacement';
+import { isStill, type PictureMove } from '../utils/picturePlacement';
 import logger from '../utils/logger';
 
 /** A drawing as the server sends it. */
@@ -217,13 +217,13 @@ const POINTS_ARE_NUMBERS = Prisma.sql`CASE WHEN jsonb_typeof(points) = 'array' T
 
 /**
  * The points of a drawing that holds others too, moved as moveDrawings moves
- * the rest: a side that gives a number (storedNumber) becomes the moved one,
- * and everything else stays as it is stored.
+ * the rest: a side that gives a number (storedNumber) and moves becomes the
+ * moved one, and everything else stays as it is stored.
  */
 function movedPoints(stored: Prisma.JsonArray, { x, y }: PictureMove, region: Region): unknown[] {
-  const side = (held: unknown, { by, plus }: PictureMove['x'], min: number, max: number) => {
+  const side = (held: unknown, move: PictureMove['x'], min: number, max: number) => {
     const at = storedNumber(held);
-    return Number.isFinite(at) ? Math.min(Math.max(Math.round(at * by + plus), min), max) : held;
+    return isStill(move) || !Number.isFinite(at) ? held : Math.min(Math.max(Math.round(at * move.by + move.plus), min), max);
   };
   return stored.map((p) => (Array.isArray(p) && p.length === 2
     ? [side(p[0], x, region.minX, region.maxX), side(p[1], y, region.minY, region.maxY)]
@@ -234,12 +234,18 @@ function movedPoints(stored: Prisma.JsonArray, { x, y }: PictureMove, region: Re
  * Move every drawing on a map, on every layer, as Edit Map moves its walls
  * when its picture is drawn elsewhere: each point by `move` (pictureMove in
  * utils/picturePlacement.ts), rounded to whole pixels as walls are (half up),
- * and kept inside `region`, the box the edited map's drawings may lie in;
- * each width by the mean of the two factors, kept to DRAWING_LIMITS' 1 to 64.
+ * and kept inside `region` (drawingRegion); a side nothing moves along stays
+ * as it is stored; each width by the mean of the two factors, kept to
+ * DRAWING_LIMITS' 1 to 64.
  * One statement for the whole map, so the most drawing a map holds is moved
  * in one round trip inside the map's lock; the points of a drawing that holds
  * anything but pairs of numbers, which would stop that statement, are moved
  * on their own (movedPoints). Returns how many drawings it changed.
+ *
+ * TODO(play): a point past `region` is brought in across and down each on its
+ * own, so a line or a stroke that reaches far past the map tilts, and crosses
+ * the map somewhere else. It should end at the region on the line it was
+ * drawn on, as a wall does (wallMoved).
  */
 export async function moveDrawings(
   tx: Prisma.TransactionClient,
@@ -248,6 +254,9 @@ export async function moveDrawings(
   region: Region
 ): Promise<number> {
   const { x, y } = move;
+  const side = (at: 0 | 1, { by, plus }: PictureMove['x'], min: number, max: number) => (isStill({ by, plus })
+    ? Prisma.sql`e.p->${at}::int`
+    : Prisma.sql`LEAST(GREATEST(floor((e.p->>${at}::int)::float8 * ${by}::float8 + ${plus}::float8 + 0.5), ${min}::float8), ${max}::float8)::int`);
   const kw = (x.by + y.by) / 2;
   const others = await tx.$queryRaw<Array<{ id: string; points: Prisma.JsonValue }>>`
     SELECT id, points FROM "MapDrawing" WHERE "mapId" = ${mapId} AND NOT (${POINTS_ARE_NUMBERS})`;
@@ -259,8 +268,7 @@ export async function moveDrawings(
     UPDATE "MapDrawing" SET
       points = CASE WHEN id = ANY(${others.map((row) => row.id)}::text[]) THEN points ELSE COALESCE((
         SELECT jsonb_agg(jsonb_build_array(
-          LEAST(GREATEST(floor((e.p->>0)::float8 * ${x.by}::float8 + ${x.plus}::float8 + 0.5), ${region.minX}::float8), ${region.maxX}::float8)::int,
-          LEAST(GREATEST(floor((e.p->>1)::float8 * ${y.by}::float8 + ${y.plus}::float8 + 0.5), ${region.minY}::float8), ${region.maxY}::float8)::int
+          ${side(0, x, region.minX, region.maxX)}, ${side(1, y, region.minY, region.maxY)}
         ) ORDER BY e.ord)
         FROM jsonb_array_elements(points) WITH ORDINALITY AS e(p, ord)
       ), '[]'::jsonb) END,
