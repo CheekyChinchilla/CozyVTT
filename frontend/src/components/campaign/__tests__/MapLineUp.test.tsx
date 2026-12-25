@@ -154,6 +154,15 @@ describe('Line the grid up in Create Map', () => {
     }));
   });
 
+  it('makes one map for a double click on Create Map', async () => {
+    h.createMap.mockReturnValue(new Promise(() => undefined));
+    await openCreate();
+    await tick();
+    await press('Create Map');
+    await press('Create Map');
+    expect(h.createMap).toHaveBeenCalledTimes(1);
+  });
+
   it('sends nothing of it for a stretched picture', async () => {
     await openCreate();
     await press('Create Map');

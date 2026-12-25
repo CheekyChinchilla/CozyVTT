@@ -122,6 +122,27 @@ describe('the same picture, lying otherwise under the grid', () => {
     expect(question()).toBeInTheDocument();
   });
 
+  it('sends one save for a double click on the answer', async () => {
+    await open(LINED_UP);
+    type(LEFT, '27');
+    await save();
+    const answer = screen.getByRole('button', { name: 'Move and Save' });
+    await click(answer);
+    // Still there, fading out.
+    expect(answer).toBeInTheDocument();
+    await click(answer);
+    expect(sent()).toEqual({ ...LINED_UP, imageOffsetX: 27 });
+  });
+
+  it('sends one save for a double click on Save Changes', async () => {
+    h.updateMap.mockReturnValue(new Promise(() => undefined));
+    await open(LINED_UP);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Fog of war on this map' }));
+    await save();
+    await save();
+    expect(sent()).toEqual({ fogEnabled: false });
+  });
+
   it('has nothing to say or to ask once it is put back, and sends none of it', async () => {
     await open(LINED_UP);
     type(LEFT, '27');
