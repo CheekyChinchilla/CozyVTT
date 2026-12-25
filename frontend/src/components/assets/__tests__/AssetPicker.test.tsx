@@ -8,7 +8,7 @@
  * has seen.
  */
 import { it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Asset } from '@/types';
 import { AssetType, AssetScope } from '@/types';
@@ -56,4 +56,16 @@ it('keeps naming the chosen asset after a search that leaves it out', async () =
   expect(screen.getByTitle('Desert')).toBeInTheDocument();
 
   expect(screen.getByText('Cavern')).toBeInTheDocument();
+});
+
+// The heading was a label of no box, and the search box was named only by
+// the example in it.
+it('names its buttons by its heading, and its search box', () => {
+  listAssets.mockResolvedValue({ assets: [], pagination: { page: 1, limit: 50, total: 0, totalPages: 0 } });
+  render(<AssetPicker label="Map picture" type={AssetType.MAP} selectedAssetId={null} onSelect={vi.fn()} />);
+  const picker = within(screen.getByRole('group', { name: 'Map picture' }));
+
+  fireEvent.click(picker.getByRole('button', { name: 'Browse Assets' }));
+
+  expect(picker.getByRole('textbox', { name: 'Search assets' })).toHaveValue('');
 });

@@ -29,3 +29,14 @@ it('shows each regenerated code as the server sends it', async () => {
   expect(screen.getByText('JKLM-NPQR')).toBeInTheDocument();
   expect(screen.queryByText(/--/)).not.toBeInTheDocument();
 });
+
+it('names the boxes of Disable and of Backup Codes by their labels', () => {
+  render(<MemoryRouter><MFASection /></MemoryRouter>);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+  expect(screen.getByLabelText('Current Password')).toHaveAttribute('type', 'password');
+  expect(screen.getByRole('textbox', { name: 'Authentication Code' })).toHaveValue('');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Backup Codes' }));
+  expect(screen.getByLabelText('Current Password')).toHaveAttribute('type', 'password');
+});

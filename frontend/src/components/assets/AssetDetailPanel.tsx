@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
 import { campaignsToPlaceAssetIn } from '@/utils/campaignRoles';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import {
@@ -44,6 +44,8 @@ interface AssetDetailPanelProps {
 export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }: AssetDetailPanelProps) {
   const { user } = useAuth();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const campaignListId = useId();
+  const moveHeadingId = useId();
 
   // Local asset state so scope changes reflect immediately
   const [currentAsset, setCurrentAsset] = useState<Asset>(asset);
@@ -312,16 +314,17 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
           {/* Move to… */}
           {canMove && availableMoveScopes.length > 0 && (
             <div>
-              <h3 className="text-lg font-semibold text-brand-ink mb-3 flex items-center gap-2">
+              <h3 id={moveHeadingId} className="text-lg font-semibold text-brand-ink mb-3 flex items-center gap-2">
                 <ArrowRightLeft className="w-5 h-5" />
                 Move to…
               </h3>
               <div className="p-4 bg-parchment/50 border border-moss-green/20 rounded-lg space-y-4">
                 {/* Scope selector buttons */}
-                <div className="flex flex-wrap gap-2">
+                <div role="group" aria-labelledby={moveHeadingId} className="flex flex-wrap gap-2">
                   {availableMoveScopes.map((scope) => (
                     <button
                       key={scope}
+                      aria-pressed={moveScope === scope}
                       onClick={() => {
                         setMoveScope(scope);
                         setMoveCampaignId('');
@@ -343,11 +346,11 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
                 {/* Campaign picker */}
                 {moveScope === AssetScope.CAMPAIGN && (
                   <div>
-                    {/* TODO(ui): this label names no list; tie it to the select with an id. */}
-                    <label className="block text-sm text-stone-gray/70 mb-1">
+                    <label htmlFor={campaignListId} className="block text-sm text-stone-gray/70 mb-1">
                       Select campaign
                     </label>
                     <select
+                      id={campaignListId}
                       value={moveCampaignId}
                       onChange={(e) => setMoveCampaignId(e.target.value)}
                       className="w-full px-3 py-2 bg-paper-white border border-moss-green/30 rounded-lg text-stone-gray text-sm focus:outline-hidden focus:border-moss-green"

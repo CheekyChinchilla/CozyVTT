@@ -41,6 +41,7 @@ import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { sameValue } from '@/utils/reapplyEdits';
 import Button from '@/components/ui/Button';
 import PortraitNotes from '../PortraitNotes';
+import PortraitPicker from '../PortraitPicker';
 import { ownKeys, partsShown, sectionsDrawn, storedText, type SheetReading } from './sheetValues';
 import { Anchored, SECTION_LINKS_FROM, SectionLinks, anchorId } from './SectionLinks';
 import { ownValue, sheetSent, withKey, type EditedSheet, type SheetEditing } from './sheetEdits';
@@ -233,8 +234,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
         <div className="flex items-center gap-4 min-w-0">
           {allowTokenPicture && (
             <div className="relative group w-16 shrink-0">
-              <input type="file" id={tokenInputId} accept="image/*" onChange={handleTokenImageChange} className="hidden" />
-              <label htmlFor={tokenInputId} className="cursor-pointer block relative">
+              <PortraitPicker inputId={tokenInputId} onChange={handleTokenImageChange} disabled={isSaving} labelClassName="cursor-pointer block relative">
                 {tokenImagePreview ? (
                   <img src={tokenImagePreview} alt={character.name} className="w-16 h-16 rounded-full border-2 border-moss-green/30 object-cover" />
                 ) : (
@@ -245,7 +245,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
                 <div className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                   <Upload className="w-6 h-6 text-white" />
                 </div>
-              </label>
+              </PortraitPicker>
               <PortraitNotes error={tokenError} personal={!character.campaignId} errorClassName="text-danger-ink" noteClassName="text-warning-ink" />
             </div>
           )}

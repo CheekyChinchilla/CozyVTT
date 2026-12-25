@@ -5,7 +5,7 @@
 // Shows MFA status and provides enable/disable/regenerate actions.
 // ============================================
 
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -35,6 +35,8 @@ function DisableForm({ onClose }: { onClose: () => void }) {
   const { disableMFA, user } = useAuth();
   const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
+  // Each label names its box by an id made from this.
+  const fieldId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
@@ -88,8 +90,9 @@ function DisableForm({ onClose }: { onClose: () => void }) {
         </div>
       )}
       <div>
-        <CurrentPasswordLabel className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
+        <CurrentPasswordLabel htmlFor={`${fieldId}-password`} className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
         <CurrentPasswordInput
+          id={`${fieldId}-password`}
           value={password}
           onValue={setPassword}
           disabled={submitting}
@@ -98,11 +101,11 @@ function DisableForm({ onClose }: { onClose: () => void }) {
         />
       </div>
       <div>
-        {/* TODO(accounts): this label names no box; tie it to the input with an id. */}
-        <label className="block text-xs font-medium text-stone-gray mb-1">
+        <label htmlFor={`${fieldId}-code`} className="block text-xs font-medium text-stone-gray mb-1">
           Authentication Code
         </label>
         <input
+          id={`${fieldId}-code`}
           type="text"
           inputMode="numeric"
           pattern="[0-9]*"
@@ -139,6 +142,7 @@ function DisableForm({ onClose }: { onClose: () => void }) {
 function RegenerateForm({ onClose }: { onClose: () => void }) {
   const { refreshUser } = useAuth();
   const [password, setPassword] = useState('');
+  const passwordId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [newCodes, setNewCodes] = useState<string[]>([]);
@@ -214,8 +218,9 @@ function RegenerateForm({ onClose }: { onClose: () => void }) {
         <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}</div>
       )}
       <div>
-        <CurrentPasswordLabel className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
+        <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
         <CurrentPasswordInput
+          id={passwordId}
           value={password}
           onValue={setPassword}
           disabled={submitting}

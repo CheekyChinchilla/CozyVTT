@@ -3,7 +3,7 @@
 // Protected route - requires authentication
 // ============================================
 
-import { useState, useRef, useCallback, useEffect, useId } from 'react';
+import { useState, useRef, useCallback, useEffect, useId, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -338,12 +338,23 @@ function SaveBar({
 // Main Page
 // ============================================
 
+/** The caption over a profile field: a label while there is a box for it to name, plain text while the value is only shown. */
+function FieldCaption({ boxId, children }: { boxId?: string; children: ReactNode }) {
+  const className = 'block text-xs font-medium text-stone-gray mb-1';
+  return boxId
+    ? <label htmlFor={boxId} className={className}>{children}</label>
+    : <span className={className}>{children}</span>;
+}
+
 export default function ProfilePage() {
   const { user, logout, refreshUser, changePassword } = useAuth();
   const { data: serverConfig } = useServerConfigQuery();
   const { appearance: systemAppearance, applyUserPreferences } = useTheme();
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // The labels below name their boxes by ids made from this.
+  const fieldId = useId();
 
   // ── Profile info edit ──
   const [editingProfile, setEditingProfile] = useState(false);
@@ -791,7 +802,7 @@ export default function ProfilePage() {
             <div className="flex-1 space-y-4">
               {/* Display name */}
               <div>
-                <label htmlFor="profile-display-name" className="block text-xs font-medium text-stone-gray mb-1">Display Name</label>
+                <FieldCaption boxId={editingProfile ? 'profile-display-name' : undefined}>Display Name</FieldCaption>
                 {editingProfile ? (
                   <>
                     <input
@@ -812,7 +823,7 @@ export default function ProfilePage() {
 
               {/* Email */}
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Email</label>
+                <FieldCaption>Email</FieldCaption>
                 <p className="text-brand-ink break-all">{user?.email}</p>
                 {user && (
                   <ChangeEmailForm
@@ -827,7 +838,7 @@ export default function ProfilePage() {
 
               {/* Role (read-only) */}
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Platform Role</label>
+                <FieldCaption>Platform Role</FieldCaption>
                 <span className="inline-block px-2 py-0.5 rounded-sm text-xs font-medium bg-moss-green/10 text-brand-ink border border-moss-green/20">
                   {user?.platformRole}
                 </span>
@@ -835,13 +846,13 @@ export default function ProfilePage() {
 
               {/* Bio */}
               <div>
-                {/* TODO(accounts): Bio, and the three boxes of Change Password below, are not named by their labels; tie each with an id. */}
-                <label className="block text-xs font-medium text-stone-gray mb-1">
+                <FieldCaption boxId={editingProfile ? `${fieldId}-bio` : undefined}>
                   Bio <span className="font-normal text-warm-gray">(optional)</span>
-                </label>
+                </FieldCaption>
                 {editingProfile ? (
                   <>
                     <textarea
+                      id={`${fieldId}-bio`}
                       value={bio}
                       onChange={(e) => setBio(e.target.value)}
                       maxLength={500}
@@ -905,9 +916,10 @@ export default function ProfilePage() {
               )}
 
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
+                <label htmlFor={`${fieldId}-current-password`} className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
                 <div className="relative">
                   <input
+                    id={`${fieldId}-current-password`}
                     type={showPwCurrent ? 'text' : 'password'}
                     value={pwCurrent}
                     onChange={(e) => setPwCurrent(e.target.value)}
@@ -927,9 +939,10 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">New Password</label>
+                <label htmlFor={`${fieldId}-new-password`} className="block text-xs font-medium text-stone-gray mb-1">New Password</label>
                 <div className="relative">
                   <input
+                    id={`${fieldId}-new-password`}
                     type={showPwNew ? 'text' : 'password'}
                     value={pwNew}
                     onChange={(e) => setPwNew(e.target.value)}
@@ -949,8 +962,9 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Confirm New Password</label>
+                <label htmlFor={`${fieldId}-confirm-password`} className="block text-xs font-medium text-stone-gray mb-1">Confirm New Password</label>
                 <input
+                  id={`${fieldId}-confirm-password`}
                   type="password"
                   value={pwConfirm}
                   onChange={(e) => setPwConfirm(e.target.value)}
@@ -1094,10 +1108,11 @@ export default function ProfilePage() {
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-danger-ink mb-1">
+                  <label htmlFor={`${fieldId}-delete-word`} className="block text-xs font-medium text-danger-ink mb-1">
                     Type <strong>DELETE</strong> to confirm
                   </label>
                   <input
+                    id={`${fieldId}-delete-word`}
                     type="text"
                     aria-label="Type DELETE to confirm"
                     value={deleteConfirmText}
@@ -1109,8 +1124,9 @@ export default function ProfilePage() {
                 </div>
 
                 <div>
-                  <CurrentPasswordLabel className="block text-xs font-medium text-danger-ink mb-1">Your Password</CurrentPasswordLabel>
+                  <CurrentPasswordLabel htmlFor={`${fieldId}-delete-password`} className="block text-xs font-medium text-danger-ink mb-1">Your Password</CurrentPasswordLabel>
                   <CurrentPasswordInput
+                    id={`${fieldId}-delete-password`}
                     value={deletePassword}
                     onValue={setDeletePassword}
                     className="input-cozy w-full border-danger/30 focus:ring-danger"

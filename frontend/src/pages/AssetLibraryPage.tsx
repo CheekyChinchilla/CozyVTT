@@ -234,6 +234,7 @@ export default function AssetLibraryPage() {
 
             {/* Type Filter */}
             <select
+              aria-label="Type filter"
               value={selectedType}
               onChange={(e) => setSelectedType(e.target.value as AssetType | 'all')}
               className="px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-stone-gray"
@@ -247,6 +248,7 @@ export default function AssetLibraryPage() {
 
             {/* Sort */}
             <select
+              aria-label="Sort order"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'name' | 'date' | 'size')}
               className="px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-stone-gray"
@@ -307,6 +309,7 @@ export default function AssetLibraryPage() {
                   <button
                     key={tag}
                     onClick={() => toggleTag(tag)}
+                    aria-pressed={selectedTags.includes(tag)}
                     className={`px-2 py-0.5 rounded-full text-xs font-medium border transition-colors ${
                       selectedTags.includes(tag)
                         ? 'bg-moss-green text-brand-text border-moss-green'

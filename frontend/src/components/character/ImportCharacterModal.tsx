@@ -5,7 +5,7 @@
  * with validation, preview, and name conflict handling.
  */
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Upload, AlertCircle, CheckCircle, FileText } from 'lucide-react';
 import { fileNamesPackage, GAME_SYSTEMS_UNCHECKED, readJSONFile, validateImportedCharacter } from '@/utils/character-export';
 import { fetchGameSystemsNow } from '@/hooks/queries';
@@ -70,6 +70,27 @@ export default function ImportCharacterModal({
   // Counts the files chosen, so a file still being read when another is
   // chosen (a slow check of the server's game systems) changes nothing.
   const readCount = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const loadedTitleRef = useRef<HTMLHeadingElement>(null);
+
+  // A read file takes the drop area away, and the focus with it where it was
+  // on Choose File. The heading of what came takes it, and a control the user
+  // has moved on to keeps it.
+  const loaded = previewData !== null;
+  useEffect(() => {
+    const title = loadedTitleRef.current;
+    const focused = document.activeElement;
+    if (loaded && title && (focused === null || focused.contains(title))) title.focus();
+  }, [loaded]);
+
+  // The notice of what was kept off the sheet takes the preview away, and
+  // Import with it. Close, the one control left, takes the focus Import had.
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const told = keptOff !== null;
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (told && (focused === null || focused === document.body)) closeRef.current?.focus();
+  }, [told]);
 
   // Handle file selection
   const handleFileSelect = async (selectedFile: File) => {
@@ -215,8 +236,9 @@ export default function ImportCharacterModal({
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
+            onClick={() => fileInputRef.current?.click()}
             className={`
-              border-2 border-dashed rounded-lg p-12 text-center transition-all
+              border-2 border-dashed rounded-lg p-12 text-center transition-all cursor-pointer
               ${isDragging ? 'border-moss-green bg-moss-green/10' : 'border-moss-green/30 hover:border-moss-green/50'}
             `}
           >
@@ -231,18 +253,17 @@ export default function ImportCharacterModal({
               Drag and drop a JSON file, or click to browse
             </p>
             <input
+              ref={fileInputRef}
               type="file"
               accept=".json,application/json"
               onChange={handleFileInputChange}
               className="hidden"
               id="character-file-input"
             />
-            <label
-              htmlFor="character-file-input"
-              className="btn-primary inline-block cursor-pointer"
-            >
+            {/* A press is a click, which the area around it answers. */}
+            <Button type="button" className="cursor-pointer">
               Choose File
-            </label>
+            </Button>
             <p className="text-xs text-ink-muted mt-4">
               Maximum file size: 5MB
             </p>
@@ -281,7 +302,7 @@ export default function ImportCharacterModal({
               </div>
             </div>
             <div className="flex justify-end">
-              <Button onClick={onClose}>Close</Button>
+              <Button ref={closeRef} onClick={onClose}>Close</Button>
             </div>
           </div>
         )}
@@ -293,7 +314,7 @@ export default function ImportCharacterModal({
               <div className="flex items-start gap-3 mb-4">
                 <CheckCircle className="w-5 h-5 text-brand-ink shrink-0 mt-0.5" />
                 <div>
-                  <h4 className="font-semibold text-brand-ink mb-1">
+                  <h4 ref={loadedTitleRef} tabIndex={-1} className="font-semibold text-brand-ink mb-1">
                     {isTemplate ? 'Sheet Loaded Successfully' : 'Character Loaded Successfully'}
                   </h4>
                   <p className="text-sm text-ink">

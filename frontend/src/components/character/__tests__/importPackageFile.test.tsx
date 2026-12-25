@@ -84,6 +84,7 @@ describe('a package character file in the import window', () => {
     render(<ImportCharacterModal onClose={onClose} onImport={onImport} existingCharacterNames={[]} />);
     choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage(), data: { grit: 40, motto: 'Read the water first.' } });
     expect(await screen.findByText('Character Loaded Successfully')).toBeInTheDocument();
+    screen.getByRole('button', { name: /^Import/ }).focus();
     fireEvent.click(screen.getByRole('button', { name: /^Import/ }));
 
     expect(await screen.findByRole('status')).toHaveTextContent(
@@ -91,6 +92,8 @@ describe('a package character file in the import window', () => {
     );
     expect(onImport).toHaveBeenCalledWith({ name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, data: { grit: 40, motto: 'Read the water first.' }, packageVersion: '1.0.0' });
     expect(onClose).not.toHaveBeenCalled();
+    // Import, which had the focus, has left the window with the preview.
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalled();
   });

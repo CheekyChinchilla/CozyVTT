@@ -8,7 +8,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import AssetUploadModal from '../AssetUploadModal';
 import { DRAWN_MAP_TAG } from '@/constants/assetLimits';
 import { AssetType } from '@/types';
@@ -334,3 +335,114 @@ describe('upload progress', () => {
   });
 });
 
+
+// The labels were only text: a screen reader read the boxes by the examples
+// in them, the list by no name, and nothing said what the buttons choose.
+describe('the labels of the upload dialog', () => {
+  beforeEach(() => { campaigns = [campaign('home', 'GM')]; });
+
+  it('name its boxes, its list, and each set of choices', async () => {
+    render(<AssetUploadModal isOpen onClose={() => undefined} onSuccess={() => undefined} />);
+    fireEvent.click(await screen.findByText('Campaign'));
+
+    expect(screen.getByRole('textbox', { name: 'Name' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Description (Optional)' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Tags (Optional)' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Select Campaign' })).toHaveValue('home');
+    expect(within(screen.getByRole('group', { name: 'Asset Type' })).getAllByRole('button')).toHaveLength(4);
+    expect(within(screen.getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'Personal' })).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: /^File/ })).getByText('Drag and drop your file here')).toBeInTheDocument();
+  });
+
+  it('name the choices of where to save a picture for a map', () => {
+    render(<AssetUploadModal isOpen onClose={() => undefined} onSuccess={() => undefined} defaultType={AssetType.MAP} campaignOption="home" />);
+
+    expect(within(screen.getByRole('group', { name: 'Save to' })).getAllByRole('button')).toHaveLength(2);
+  });
+});
+
+// The file could be chosen with a pointer only: the drop area took no focus
+// and no key press, and its file box is hidden.
+describe('choosing a file from the keyboard', () => {
+  beforeEach(() => { campaigns = []; });
+
+  it('reaches a button by Tab that opens the file picker with Enter and with Space', async () => {
+    const user = userEvent.setup();
+    open();
+    const picker = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const opened = vi.fn();
+    picker.addEventListener('click', opened);
+    const button = screen.getByRole('button', { name: 'Choose a file' });
+    for (let presses = 0; presses < 20 && document.activeElement !== button; presses++) await user.tab();
+    expect(button).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    expect(opened).toHaveBeenCalledTimes(1);
+    await user.keyboard(' ');
+    expect(opened).toHaveBeenCalledTimes(2);
+
+    // A click in the area opens it once, as before.
+    await user.click(screen.getByText('or click to browse'));
+    expect(opened).toHaveBeenCalledTimes(3);
+  });
+
+  it('says which file is chosen', () => {
+    open();
+    const picker = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const button = screen.getByRole('button', { name: 'Choose a file' });
+    expect(button).not.toHaveAccessibleDescription();
+
+    fireEvent.change(picker, { target: { files: [new File(['x'], 'hero.png', { type: 'image/png' })] } });
+
+    expect(button).toHaveAccessibleDescription('hero.png');
+  });
+});
+
+// The picked type and scope showed by their colour alone, and the button
+// that takes a tag off had only an icon.
+describe('what the upload dialog says about its choices and tags', () => {
+  beforeEach(() => { campaigns = [campaign('home', 'GM')]; });
+
+  it('says which type and which scope are picked', async () => {
+    render(<AssetUploadModal isOpen onClose={() => undefined} onSuccess={() => undefined} />);
+    fireEvent.click(await screen.findByText('Campaign'));
+
+    const pressed = (group: string) =>
+      within(screen.getByRole('group', { name: group }))
+        .getAllByRole('button')
+        .map((button) => [button.textContent, button.getAttribute('aria-pressed')]);
+    expect(pressed('Asset Type')).toEqual([['Map', 'true'], ['Token', 'false'], ['Audio', 'false'], ['Avatar', 'false']]);
+    expect(pressed('Scope')).toEqual([['Personal', 'false'], ['Campaign', 'true']]);
+
+    fireEvent.click(screen.getByText('Token'));
+    fireEvent.click(screen.getByText('Personal'));
+
+    expect(pressed('Asset Type')).toEqual([['Map', 'false'], ['Token', 'true'], ['Audio', 'false'], ['Avatar', 'false']]);
+    expect(pressed('Scope')).toEqual([['Personal', 'true'], ['Campaign', 'false']]);
+  });
+
+  it('says whether Global is picked, where it is offered', () => {
+    manager = true;
+    try {
+      open();
+      const global = screen.getByRole('button', { name: 'Global' });
+      expect(global).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(global);
+      expect(global).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      manager = false;
+    }
+  });
+
+  it('names each button that removes a tag for its tag', () => {
+    open();
+    const box = screen.getByRole('textbox', { name: 'Tags (Optional)' });
+    fireEvent.change(box, { target: { value: 'cave, night' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove tag cave' }));
+
+    expect(screen.queryByRole('button', { name: 'Remove tag cave' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove tag night' })).toBeInTheDocument();
+  });
+});

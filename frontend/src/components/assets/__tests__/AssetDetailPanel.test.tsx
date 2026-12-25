@@ -174,3 +174,31 @@ describe('the asset details panel as a dialog', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('the campaign list under Move to', () => {
+  it('is named by the label over it', async () => {
+    const art = { ...asset, type: AssetType.TOKEN, canChange: true } as unknown as Asset;
+    myCampaigns.list = [{ id: 'c1', name: 'Friday', userRole: 'GM' }];
+    render(<AssetDetailPanel asset={art} onClose={vi.fn()} onDelete={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Campaign' }));
+    expect(screen.getByRole('combobox', { name: 'Select campaign' })).toHaveValue('');
+  });
+
+  // The picked place showed by its colour alone.
+  it('is under a group of places that says which one is picked', async () => {
+    const art = { ...asset, type: AssetType.TOKEN, scope: AssetScope.GLOBAL, canChange: true } as unknown as Asset;
+    myCampaigns.list = [{ id: 'c1', name: 'Friday', userRole: 'GM' }];
+    render(<AssetDetailPanel asset={art} onClose={vi.fn()} onDelete={vi.fn()} />);
+    const campaignChoice = await screen.findByRole('button', { name: 'Campaign' });
+    const places = within(screen.getByRole('group', { name: 'Move to\u2026' }));
+    const personal = places.getByRole('button', { name: 'Personal' });
+    expect(personal).toHaveAttribute('aria-pressed', 'false');
+    expect(campaignChoice).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(campaignChoice);
+
+    expect(campaignChoice).toHaveAttribute('aria-pressed', 'true');
+    expect(personal).toHaveAttribute('aria-pressed', 'false');
+  });
+});
