@@ -286,6 +286,24 @@ export function carriedPosition(cells: GridCells, at: Position, takenBy: Positio
   return standsAnywhere(cells.type) ? kept : squareOf(kept);
 }
 
+/** Where a new token of `size` goes when it is dropped at a point: centred on it, or on the square it is in where the map has them. */
+export function droppedPosition(cells: GridCells, at: Position, size: Size): Position {
+  if (!standsAnywhere(cells.type)) return keptOnMap(cells, squareOf(at), size);
+  return keptOnMap(cells, { x: at.x - size.width / 2, y: at.y - size.height / 2 }, size);
+}
+
+/**
+ * Where a copy of a token goes: on a map of squares, one along and one up
+ * from it. With no grid, directly to its right, edge to edge, or to its left
+ * where the map has no room on the right.
+ */
+export function besidePosition(cells: GridCells, from: Position, size: Size): Position {
+  if (!standsAnywhere(cells.type)) return keptOnMap(cells, { x: from.x + 1, y: from.y + 1 }, size);
+  const right = from.x + size.width;
+  const left = from.x - size.width;
+  return keptOnMap(cells, { x: right + size.width <= cells.cols || left < 0 ? right : left, y: from.y }, size);
+}
+
 /** The position `steps` arrow presses away, each a square's worth, the token kept whole on the map. Up is a larger y. */
 export function stepFrom(cells: GridCells, from: Position, key: ArrowKey, steps: number, size: Size): Position {
   const dx = key === 'ArrowLeft' ? -steps : key === 'ArrowRight' ? steps : 0;

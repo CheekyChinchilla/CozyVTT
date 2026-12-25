@@ -12,7 +12,10 @@
  */
 
 import { TokenLayer, TokenType } from '@/types';
-import type { CreateTokenRequest, Position } from '@/types';
+import type { CreateTokenRequest, Position, Size } from '@/types';
+
+/** The size a dropped character's token starts at, which its place under the pointer is worked out by. */
+export const CHARACTER_TOKEN_SIZE: Size = { width: 1, height: 1 };
 
 /** Marks a drag as one of ours, so an unrelated drop is ignored. */
 export const CHARACTER_TOKEN_DRAG = 'character-token';
@@ -101,7 +104,7 @@ export function characterTokenRequest(
     name: drag.name || 'Token',
     imageUrl: drag.imageUrl,
     position,
-    size: { width: 1, height: 1 },
+    size: CHARACTER_TOKEN_SIZE,
     layer,
     visible: true,
     type: TokenType.PLAYER,

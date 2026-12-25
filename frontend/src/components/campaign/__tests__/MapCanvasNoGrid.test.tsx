@@ -367,14 +367,36 @@ describe('an arrow key', () => {
   });
 });
 
-describe('what still goes by the squares of the map\'s scale', () => {
-  it('is where a character dropped from the roster is put', async () => {
-    render(<MapCanvas />);
+describe('a new token', () => {
+  async function dropCharacter(point: { clientX: number; clientY: number }) {
     const drag = JSON.stringify({ type: 'character-token', characterId: 'char-1', name: 'Aria', imageUrl: '', userId: 'player-1' });
-    const event = new MouseEvent('drop', { bubbles: true, cancelable: true, ...at(3.7, 12.2) });
+    const event = new MouseEvent('drop', { bubbles: true, cancelable: true, ...point });
     Object.defineProperty(event, 'dataTransfer', { value: { getData: () => drag } });
     await act(async () => { fireEvent(surface(), event); });
-    expect(h.addToken.mock.calls.map(([, , request]) => (request as { position: unknown }).position)).toEqual([{ x: 3, y: 12 }]);
+  }
+  const placed = () => h.addToken.mock.calls.map(([, , request]) => (request as { position: unknown }).position);
+
+  it('dropped from the roster is centred under the pointer, and whole on the map at its edge', async () => {
+    render(<MapCanvas />);
+    await dropCharacter(at(3.7, 12.2));
+    await dropCharacter(at(0.1, 19.9));
+    expect(placed()).toEqual([{ x: 3.2, y: 11.7 }, { x: 0, y: 19 }]);
+  });
+
+  it('dropped from the roster goes on the square under the pointer on a map of squares', async () => {
+    h.set({ currentMap: mapWith('square') });
+    render(<MapCanvas />);
+    await dropCharacter(at(3.7, 12.2));
+    expect(placed()).toEqual([{ x: 3, y: 12 }]);
+  });
+
+  it.each([['none', { x: 5.5, y: 4.24 }], ['square', { x: 4, y: 5 }]] as const)('duplicated goes beside its original, on a map of kind %s', async (gridType, lands) => {
+    h.set({ currentMap: mapWith(gridType) });
+    render(<MapCanvas />);
+    show(goblin(gridType === 'none' ? 3.5 : 3, gridType === 'none' ? 4.24 : 4, { size: { width: 2, height: 2 } }));
+    fireEvent.contextMenu(surface(), at(4, 5));
+    await act(async () => { fireEvent.click(screen.getByText('Duplicate Token')); });
+    expect(placed()).toEqual([lands]);
   });
 });
 

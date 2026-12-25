@@ -63,7 +63,7 @@ describe('tokenCopyRequest', () => {
 });
 
 describe('copyPosition', () => {
-  const map = { width: 20, height: 10 };
+  const map = { width: 20, height: 10, gridType: 'square' } as const;
   const size = { width: 2, height: 2 };
 
   it('is one cell along and one up, with the whole footprint on the map', () => {
@@ -71,9 +71,22 @@ describe('copyPosition', () => {
     expect(copyPosition({ position: { x: 18, y: 8 }, size }, map)).toEqual({ x: 18, y: 8 });
   });
 
+  // One across and one up would put the copy of a large token over it.
+  it('is to the right, edge to edge, on a map with no grid, and to the left where there is no room', () => {
+    const open = { ...map, gridType: 'none' } as const;
+    expect(copyPosition({ position: { x: 3.337, y: 4.5 }, size }, open)).toEqual({ x: 5.337, y: 4.5 });
+    expect(copyPosition({ position: { x: 16, y: 4.5 }, size }, open)).toEqual({ x: 18, y: 4.5 });
+    expect(copyPosition({ position: { x: 16.001, y: 4.5 }, size }, open)).toEqual({ x: 14.001, y: 4.5 });
+  });
+
+  it('stays whole on a map with no grid that has room on neither side', () => {
+    expect(copyPosition({ position: { x: 1, y: 0 }, size }, { width: 3, height: 3, gridType: 'none' })).toEqual({ x: 1, y: 0 });
+  });
+
   it('is none for a token with no place', () => {
     for (const position of [{ x: null, y: 1 }, { x: '3', y: '1' }, null]) {
       expect(copyPosition({ position, size }, map)).toBeNull();
+      expect(copyPosition({ position, size }, { ...map, gridType: 'none' })).toBeNull();
     }
   });
 });

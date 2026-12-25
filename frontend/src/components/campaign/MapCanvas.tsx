@@ -103,7 +103,7 @@ import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt } from '.
 import { gridDistanceLabel } from '@/utils/geometry';
 import type { DoorViewer } from './map/doorAccess';
 import { announcedStanding, standingAt, tokenStanding } from './map/standing';
-import { gridExtentPx, gridSquaresToPx, hasGridLines, keptOnMap, mapCells, mapGrid, squareOf, tokenFogCell } from './map/coords';
+import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, mapCells, mapGrid, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
@@ -118,7 +118,7 @@ import { isPointVisible } from '@/utils/raycasting';
 const EMPTY_REVEALED: ReadonlySet<number> & Set<number> = new Set<number>();
 import { useTokenAnimation, useFogRevealAnimation, useCanvasTicker, pulsePhaseAt } from './map/useMapAnimations';
 import { playerColor } from '@/utils/playerColor';
-import { characterTokenRequest, readCharacterTokenDrag } from '@/utils/characterTokenDrag';
+import { CHARACTER_TOKEN_SIZE, characterTokenRequest, readCharacterTokenDrag } from '@/utils/characterTokenDrag';
 import { controlsToken } from '@/utils/tokenOwnership';
 import { ROTATION_STEP, turned } from '@/utils/tokenRotation';
 import { createTokenTurns } from './map/tokenTurns';
@@ -3299,7 +3299,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const screenY = e.clientY - rect.top;
     const gridCoords = mapControls.screenToGrid({ x: screenX, y: screenY });
 
-    const position = keptOnMap(mapCells(currentMap), squareOf(gridCoords));
+    const position = droppedPosition(mapCells(currentMap), gridCoords, CHARACTER_TOKEN_SIZE);
 
     // Place on spirit layer if GM is in single-plane spirit view; otherwise material
     const targetLayer = (!gmViewBothPlanes && (campaign?.spiritLayerEnabled ?? false))
