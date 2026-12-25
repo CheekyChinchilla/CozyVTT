@@ -75,6 +75,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
+- **A screen reader says which choice is picked in the Token Manager and the creature form.** The **Token Type**, **Disposition** and **Place on Layer** buttons showed it by colour alone.
+
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
 
 - **A token put down stays where it was put on everyone's screen.** After a quick move, other people at the table could go on seeing it where it had been carried, until it next moved.

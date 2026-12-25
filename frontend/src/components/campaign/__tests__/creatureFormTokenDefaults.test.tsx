@@ -105,6 +105,14 @@ it('creates a creature at the size and display mode chosen', async () => {
   expect(await saved('Create Creature')).toMatchObject({ size: { width: 3, height: 3 }, displayMode: 'full-art' });
 });
 
+it('says which disposition is picked, as its colour does', async () => {
+  await create();
+  const dispositions = () => within(screen.getByRole('group', { name: 'Disposition' }));
+  expect(lit(dispositions())).toEqual(['Hostile']);
+  await userEvent.click(dispositions().getByRole('button', { name: 'Friendly' }));
+  expect(lit(dispositions())).toEqual(['Friendly']);
+});
+
 it('shows a creature as stored, and saves what is changed', async () => {
   await edit({ ...lurker, size: { width: 2, height: 2 }, displayMode: 'top-down' });
   expect(lit(sizes())).toEqual(['Large 2×2']);

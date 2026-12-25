@@ -1114,6 +1114,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
   const [displayMode, setDisplayMode] = useState<TokenDisplayMode>(editingCreature?.displayMode ?? 'pog');
   const sizeLabelId = useId();
   const displayModeLabelId = useId();
+  const dispositionLabelId = useId();
 
   // ── Image field ──
   const [imageUrl, setImageUrl] = useState(editingCreature?.imageUrl ?? '');
@@ -1556,8 +1557,8 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
 
       {/* Disposition */}
       <div>
-        <label className="text-[10px] text-stone-gray block mb-0.5">Disposition</label>
-        <div className="flex gap-2">
+        <span id={dispositionLabelId} className="text-[10px] text-stone-gray block mb-0.5">Disposition</span>
+        <div role="group" aria-labelledby={dispositionLabelId} className="flex gap-2">
           {([
             { d: TokenDisposition.FRIENDLY, label: 'Friendly', color: 'teal' },
             { d: TokenDisposition.NEUTRAL, label: 'Neutral', color: 'amber' },
@@ -1566,6 +1567,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
             <button
               key={d}
               type="button"
+              aria-pressed={disposition === d}
               onClick={() => setDisposition(d)}
               className={`flex-1 py-1 text-[10px] rounded-cozy border transition-all ${
                 disposition === d

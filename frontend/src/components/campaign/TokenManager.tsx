@@ -87,6 +87,9 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
   const [tokenType, setTokenType] = useState<TokenType>(TokenType.NPC);
   const [displayMode, setDisplayMode] = useState<TokenDisplayMode>('pog');
   const displayModeLabelId = useId();
+  const typeLabelId = useId();
+  const dispositionLabelId = useId();
+  const layerLabelId = useId();
   const [disposition, setDisposition] = useState<TokenDisposition>(TokenDisposition.HOSTILE);
   const [hpMax, setHpMax] = useState<number>(0);
   const [tokenNotes, setTokenNotes] = useState('');
@@ -380,10 +383,10 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
           {/* Token Type Selector */}
           <div className="mb-3">
-            <label className="text-xs text-stone-gray font-medium block mb-1">
+            <span id={typeLabelId} className="text-xs text-stone-gray font-medium block mb-1">
               Token Type
-            </label>
-            <div className="flex gap-2">
+            </span>
+            <div role="group" aria-labelledby={typeLabelId} className="flex gap-2">
               {([
                 { type: TokenType.PLAYER, label: 'Player' },
                 { type: TokenType.NPC,    label: 'NPC / Creature' },
@@ -391,6 +394,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
               ] as const).map(({ type, label }) => (
                 <button
                   key={type}
+                  aria-pressed={tokenType === type}
                   onClick={() => { setTokenType(type); setPlaceHidden(type === TokenType.OBJECT); }}
                   className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                     tokenType === type
@@ -532,10 +536,10 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
             <>
               {/* Disposition */}
               <div className="mb-3">
-                <label className="text-xs text-stone-gray font-medium block mb-1">
+                <span id={dispositionLabelId} className="text-xs text-stone-gray font-medium block mb-1">
                   Disposition
-                </label>
-                <div className="flex gap-2">
+                </span>
+                <div role="group" aria-labelledby={dispositionLabelId} className="flex gap-2">
                   {([
                     { d: TokenDisposition.FRIENDLY, label: 'Friendly', color: 'teal' },
                     { d: TokenDisposition.NEUTRAL,  label: 'Neutral',  color: 'amber' },
@@ -543,6 +547,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                   ] as const).map(({ d, label, color }) => (
                     <button
                       key={d}
+                      aria-pressed={disposition === d}
                       onClick={() => setDisposition(d)}
                       className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                         disposition === d
@@ -661,11 +666,12 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
           {/* Layer (not shown for Object — always placed on material plane) */}
           {tokenType !== TokenType.OBJECT && (
             <div className="mb-3">
-              <label className="text-xs text-stone-gray font-medium block mb-1">
+              <span id={layerLabelId} className="text-xs text-stone-gray font-medium block mb-1">
                 Place on Layer
-              </label>
-              <div className="flex gap-2">
+              </span>
+              <div role="group" aria-labelledby={layerLabelId} className="flex gap-2">
                 <button
+                  aria-pressed={tokenLayer === TokenLayer.TOKEN}
                   onClick={() => setTokenLayer(TokenLayer.TOKEN)}
                   className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                     tokenLayer === TokenLayer.TOKEN
@@ -676,6 +682,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                   Material Plane
                 </button>
                 <button
+                  aria-pressed={tokenLayer === TokenLayer.SPIRIT}
                   onClick={() => setTokenLayer(TokenLayer.SPIRIT)}
                   className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                     tokenLayer === TokenLayer.SPIRIT
