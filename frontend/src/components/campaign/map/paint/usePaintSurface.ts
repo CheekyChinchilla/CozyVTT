@@ -361,7 +361,7 @@ interface Stroke {
 
 export interface PaintSurfaceOptions {
   /** The map on screen. */
-  map: Pick<CampaignMap, 'id' | 'name' | 'width' | 'height' | 'gridSize' | 'imageUrl' | 'drawnBackground'> | null;
+  map: Pick<CampaignMap, 'id' | 'name' | 'width' | 'height' | 'gridSize' | 'gridType' | 'imageUrl' | 'drawnBackground'> | null;
   campaignId: string | undefined;
   /** Told of a save: the map as pointed at its new picture, and the picture. */
   onSaved: (map: CampaignMap, picture: Asset) => void;

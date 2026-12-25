@@ -671,6 +671,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     gridSize: currentMap?.gridSize || 50,
     mapWidth: currentMap?.width || 20,
     mapHeight: currentMap?.height || 20,
+    gridType: currentMap?.gridType ?? 'square',
     minZoom: 0.1, // Allow large maps to fully fit
     maxZoom: 3,
   });

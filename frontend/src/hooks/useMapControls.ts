@@ -4,6 +4,7 @@
 // ============================================
 
 import { useState, useCallback, useMemo, useRef } from 'react';
+import type { GridType } from '@/utils/rules/mapGrid';
 import { gridExtentPx, gridSquaresToPx, mapGrid, positionAt, tokenRectPx } from '@/components/campaign/map/coords';
 
 interface MapControlsConfig {
@@ -13,6 +14,8 @@ interface MapControlsConfig {
   mapWidth: number;
   /** Map height in grid cells */
   mapHeight: number;
+  /** The map's kind of grid */
+  gridType: GridType;
   /** Minimum zoom level */
   minZoom?: number;
   /** Maximum zoom level */
@@ -48,13 +51,14 @@ export function useMapControls(config: MapControlsConfig) {
     gridSize,
     mapWidth,
     mapHeight,
+    gridType,
     minZoom = 0.5,
     maxZoom = 3,
   } = config;
 
   const grid = useMemo(
-    () => mapGrid({ width: mapWidth, height: mapHeight, gridSize }),
-    [mapWidth, mapHeight, gridSize]
+    () => mapGrid({ width: mapWidth, height: mapHeight, gridSize, gridType }),
+    [mapWidth, mapHeight, gridSize, gridType]
   );
 
   // State

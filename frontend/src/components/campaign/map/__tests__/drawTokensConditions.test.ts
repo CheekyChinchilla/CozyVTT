@@ -40,7 +40,7 @@ const token = (conditions: string[]): Token => ({
   type: TokenType.NPC, disposition: null, hp: null, showHpBar: false, notes: '', initiative: null,
 } as Token);
 
-const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 10, mapHeight: 10 };
+const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 10, mapHeight: 10, gridType: 'square' };
 
 const state = (t: Token, conditionSystem?: SystemEntry): TokenDrawState => ({
   tokens: [t], tokenImages: new Map(), animatingTokens: new Map(), heldAt: {}, now: 0,

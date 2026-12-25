@@ -7,7 +7,8 @@
 // mock 2D context and reusable across the layered canvases.
 // ============================================
 
-import { gridExtentPx, mapGrid, type GridOfMap, type GridType, type MapGrid } from '../coords';
+import type { GridType } from '@/utils/rules/mapGrid';
+import { gridExtentPx, mapGrid, type GridOfMap, type MapGrid } from '../coords';
 
 /**
  * Camera + the map's grid. Sizes are in grid CELLS; gridSize is px per cell.
@@ -19,8 +20,8 @@ export interface Viewport {
   gridSize: number;
   mapWidth: number;
   mapHeight: number;
-  /** The map's kind of grid; square where it is left out. */
-  gridType?: GridType;
+  /** The map's kind of grid. */
+  gridType: GridType;
 }
 
 /** The view of `map` at a zoom and a pan. */
@@ -32,7 +33,7 @@ export function viewportOf(map: GridOfMap, zoom: number, panOffset: Viewport['pa
 /** The grid of the map a layer draws. */
 export function viewportGrid(viewport: Viewport): MapGrid {
   return {
-    type: viewport.gridType ?? 'square',
+    type: viewport.gridType,
     cellPx: viewport.gridSize,
     cols: viewport.mapWidth,
     rows: viewport.mapHeight,

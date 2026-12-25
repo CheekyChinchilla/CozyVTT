@@ -15,7 +15,7 @@ import { act, renderHook } from '@testing-library/react';
 import { useMapControls } from '../useMapControls';
 
 /** 20 cols × 15 rows at 50px, a common map's shape. */
-const CONFIG = { gridSize: 50, mapWidth: 20, mapHeight: 15 };
+const CONFIG = { gridSize: 50, mapWidth: 20, mapHeight: 15, gridType: 'square' as const };
 
 function setup() {
   return renderHook(() => useMapControls(CONFIG));

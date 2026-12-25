@@ -21,7 +21,7 @@
 
 import type { CampaignMap, Position, Token, TokenMoveEvent } from '@/types';
 import { gridMeasure, type GridMeasure } from '@/utils/geometry';
-import { carriedPosition, mapCells } from './coords';
+import { carriedPosition, mapCells, type CellsOfMap } from './coords';
 
 /** The move that puts a held token back where it was picked up. */
 export function releaseHeldToken(token: Pick<Token, 'id' | 'position'>, mapId: string): TokenMoveEvent {
@@ -42,7 +42,7 @@ export interface Carrier {
  * offset, so the square it was taken by stays under the pointer, and kept
  * whole on the map.
  */
-export function carriedSquare(carrier: Carrier, size: Token['size'], map: { width: number; height: number }): Position {
+export function carriedSquare(carrier: Carrier, size: Token['size'], map: CellsOfMap): Position {
   return carriedPosition(mapCells(map), carrier.square, carrier.offset, size);
 }
 
@@ -51,7 +51,7 @@ export function carriedSquare(carrier: Carrier, size: Token['size'], map: { widt
  * does, and otherwise on its own square. `held` is the token as the store
  * has it, whose square someone else's move may have changed.
  */
-export function heldDrawnAt(held: Pick<Token, 'position' | 'size'>, carrier: Carrier | null, map: { width: number; height: number }): Position {
+export function heldDrawnAt(held: Pick<Token, 'position' | 'size'>, carrier: Carrier | null, map: CellsOfMap): Position {
   return carrier ? carriedSquare(carrier, held.size, map) : held.position;
 }
 
@@ -63,7 +63,7 @@ export function heldDrawnAt(held: Pick<Token, 'position' | 'size'>, carrier: Car
 export function carriedDistance(
   held: Pick<Token, 'position' | 'size'>,
   carrier: Carrier | null,
-  map: Pick<CampaignMap, 'width' | 'height' | 'feetPerSquare' | 'diagonalRule'>,
+  map: CellsOfMap & Pick<CampaignMap, 'feetPerSquare' | 'diagonalRule'>,
 ): GridMeasure {
   return gridMeasure(held.position, heldDrawnAt(held, carrier, map), map.feetPerSquare, map.diagonalRule);
 }

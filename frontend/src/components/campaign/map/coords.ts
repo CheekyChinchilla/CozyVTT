@@ -25,11 +25,9 @@
 
 import type { CampaignMap, Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
+import type { GridType } from '@/utils/rules/mapGrid';
 import { clampTokenPosition } from '@/utils/tokenCentre';
 import type { Point } from './mapGeometry';
-
-/** The kinds of grid a map may have. A new kind is added here. */
-export type GridType = 'square';
 
 /** A map's grid, which every conversion here is made by. */
 export interface MapGrid {
@@ -52,11 +50,14 @@ export type ArrowKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 const ONE_CELL: Size = { width: 1, height: 1 };
 
 /** The fields of a stored map its grid is made from. */
-export type GridOfMap = Pick<CampaignMap, 'width' | 'height' | 'gridSize'>;
+export type GridOfMap = Pick<CampaignMap, 'width' | 'height' | 'gridSize' | 'gridType'>;
+
+/** The fields its cells are, for what needs no pixels. */
+export type CellsOfMap = Omit<GridOfMap, 'gridSize'>;
 
 /** The cells of a map, as it is stored: where its kind of grid is read. */
-export function mapCells(map: Pick<GridOfMap, 'width' | 'height'>): GridCells {
-  return { type: 'square', cols: map.width, rows: map.height };
+export function mapCells(map: CellsOfMap): GridCells {
+  return { type: map.gridType, cols: map.width, rows: map.height };
 }
 
 /** The grid of a map, as it is stored. */
@@ -209,8 +210,12 @@ export function squareCentreWithin(value: number, cellPx: number, limit: number)
 /** What a point is snapped to: a corner of the grid, the middle of its square, or the nearer of the two. */
 export type SnapTo = 'line' | 'centre' | 'nearer';
 
-/** The part of the grid a point is snapped to, off the map as well as on it. */
-export function snapPx(grid: Pick<MapGrid, 'type' | 'cellPx'>, at: Point, to: SnapTo): Point {
+/**
+ * The part of the grid a point is snapped to, off the map as well as on it.
+ * A tool that snaps does so to squares of the map's scale on every kind of
+ * map; whether it snaps is the tool's to say.
+ */
+export function snapPx(grid: Pick<MapGrid, 'cellPx'>, at: Point, to: SnapTo): Point {
   const corner = { x: snapToGridLine(at.x, grid.cellPx), y: snapToGridLine(at.y, grid.cellPx) };
   if (to === 'line') return corner;
   const centre = { x: snapToSquareCentre(at.x, grid.cellPx), y: snapToSquareCentre(at.y, grid.cellPx) };

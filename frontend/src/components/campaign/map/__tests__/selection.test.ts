@@ -115,7 +115,7 @@ describe('the next token selected', () => {
 });
 
 describe('the square an arrow key moves a token to', () => {
-  const map = { width: 10, height: 10 };
+  const map = { width: 10, height: 10, gridType: 'square' as const };
   const one = { width: 1, height: 1 };
   const large = { width: 2, height: 2 };
 

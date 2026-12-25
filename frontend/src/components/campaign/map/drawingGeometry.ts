@@ -40,7 +40,7 @@ export function drawingOrder(a: Drawing, b: Drawing): number {
  * `gridSize` map pixels, in whole pixels.
  */
 export function snapToGrid(p: readonly [number, number], gridSize: number): [number, number] {
-  const nearer = snapPx({ type: 'square', cellPx: gridSize }, { x: p[0], y: p[1] }, 'nearer');
+  const nearer = snapPx({ cellPx: gridSize }, { x: p[0], y: p[1] }, 'nearer');
   // A corner at 0 from the left of it is 0, not -0.
   return [Math.round(nearer.x) || 0, Math.round(nearer.y) || 0];
 }
