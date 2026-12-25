@@ -143,7 +143,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A map with a damaged entry among its tokens, walls or lights opens, and all three can be used.** Players could not open such a map, and nobody could change the list the entry was in. CozyVTT now passes over it, and it stays stored until an edit replaces all the map's walls or lights at once.
 
-- **A Universal VTT file gives the right square size for a photo taken with the camera on its side.** It was worked out from the photo before it was turned upright, so another program's grid did not fit the picture. See [Exporting a Universal VTT file](docs/GM_GUIDE.md#exporting-a-universal-vtt-file).
+- **A Universal VTT file gives its picture's exact square size.** It was rounded to a whole number, and a photo taken with the camera on its side was measured before it was turned upright, so another program's grid did not fit the picture. See [Exporting a Universal VTT file](docs/GM_GUIDE.md#exporting-a-universal-vtt-file).
 
 - **A damaged Universal VTT file is refused with a reason that can be read.** The Map Library showed an internal error text for one that holds only `null`, and for some with a map height that is not a number. Others of those were imported at a height guessed from it.
 

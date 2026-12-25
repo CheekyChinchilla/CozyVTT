@@ -99,6 +99,17 @@ describe('a picture stretched across its map', () => {
     const map = await mapOf(await plain(600, 300).jpeg().withMetadata({ orientation: 3 }).toBuffer(), 'jpeg', { width: 10, height: 5 });
     expect((await resolutionOf(map.id)).pixels_per_grid).toBe(60);
   });
+
+  it.each([[1408, 20, 70.4], [1000, 30, 33.33], [1000, 7, 142.86]])('of %i pixels across %i squares with %d of them to a square', async (across, squares, perSquare) => {
+    const map = await mapOf(await plain(across, 300).png().toBuffer(), 'png', { width: squares, height: 4 });
+    expect((await resolutionOf(map.id)).pixels_per_grid).toBe(perSquare);
+  });
+
+  it('comes back from the file with the same squares on it, and nothing to say', async () => {
+    const map = await mapOf(await plain(1408, 704).png().toBuffer(), 'png', { width: 20, height: 10 });
+    const res = await gm.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).attach('file', await fileOf(map.id), 'quay.uvtt');
+    expect(res.body).toMatchObject({ map: { width: 20, height: 10, imageCellSize: 70.4, imageOffsetX: 0, imageOffsetY: 0 }, warnings: [] });
+  });
 });
 
 describe('a picture lined up with the grid', () => {
