@@ -83,6 +83,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A screen reader says which choice is picked in the Token Manager and the creature form.** The **Token Type**, **Disposition** and **Place on Layer** buttons showed it by colour alone.
 
+- **A screen reader names the boxes of the token template form.** Most of them, and of those in a stat block there and in **Edit Token**, had no name or were read by the example shown in them. A click on a label now goes to its box.
+
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
 
 - **A token put down stays where it was put on everyone's screen.** After a quick move, other people at the table could go on seeing it where it had been carried, until it next moved.
