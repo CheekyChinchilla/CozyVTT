@@ -25,7 +25,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { extractAssetId } from '../utils/asset-urls';
-import { readJsonObject, readTokens } from '../utils/prisma-json';
+import { readJsonObject, tokenPictures } from '../utils/prisma-json';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
 import { readSomeUnreadDocuments } from './sharedDocumentPictures';
 import { canReadAsset } from './permissions';
@@ -147,7 +147,7 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
   }
 
   for (const m of mapsWithTokens) {
-    const count = readTokens(m.tokens).filter((t) => names(t.imageUrl)).length;
+    const count = tokenPictures(m.tokens).filter((t) => names(t.imageUrl)).length;
     if (count > 0) {
       uses.push({
         kind: 'token', name: m.name, campaignId: m.campaignId, campaignName: m.campaignName,
@@ -371,7 +371,7 @@ export async function usedByOthersThan(assetId: string, userId: string): Promise
   if (uses.some((use) => use.kind === 'token')) {
     const names = (address: string | null | undefined): boolean => extractAssetId(address) === assetId;
     const maps = await mapsWithTokensMentioning(assetId);
-    if (maps.some((m) => readTokens(m.tokens).some((t) => names(t.imageUrl) && t.controlledBy !== userId))) return 'others';
+    if (maps.some((m) => tokenPictures(m.tokens).some((t) => names(t.imageUrl) && t.controlledBy !== userId))) return 'others';
   }
   if ((await documentsShowing(assetId)).some((doc) => doc.uploadedById !== userId)) return 'others';
   return uses.some((use) => use.kind === 'characterTemplate') ? 'character-template' : null;

@@ -308,6 +308,14 @@ describe('what else reads the tokens', () => {
     expect((await findUses(assetId)).length).toBeGreaterThan(0);
   });
 
+  // Deleting a picture is for good, so the whole list is asked, not only the
+  // tokens in it.
+  it('a picture named only by an entry with no position is still in use', async () => {
+    await prisma.map.update({ where: { id: mapId }, data: { name: 'Attic', tokens: toJson(listOf(HERO(), { id: 'lost', name: 'Lost', imageUrl: PICTURE() })) } });
+    expect(await findUses(assetId)).toContainEqual(expect.objectContaining({ kind: 'token', name: 'Attic', count: 1 }));
+    expect(await canReadAssetById(assetId, playerId, false)).toBe(true);
+  });
+
   it('a picture on a token of a map being prepared counts as in the campaign', async () => {
     const prepared = await newMap();
     await prisma.map.update({ where: { id: prepared }, data: { tokens: toJson(listOf({ ...WOLF(), imageUrl: PICTURE() })) } });

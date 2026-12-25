@@ -103,6 +103,19 @@ export function changeTokens(stored: unknown, change: (token: Token) => Token): 
   return readJsonArray(stored).map((entry) => (isToken(entry) ? change(entry) : entry));
 }
 
+/**
+ * The pictures a map's stored token list names, each with who controls the
+ * token, by every entry that names one, a token (isToken) or not. Whether a
+ * picture is in use is asked of the whole list: one deleted because the entry
+ * naming it could not be read would be gone for good.
+ */
+export function tokenPictures(stored: unknown): Array<{ imageUrl: string; controlledBy: unknown }> {
+  return readJsonArray(stored).flatMap((entry) =>
+    typeof entry === 'object' && entry !== null && 'imageUrl' in entry && typeof entry.imageUrl === 'string'
+      ? [{ imageUrl: entry.imageUrl, controlledBy: 'controlledBy' in entry ? entry.controlledBy : undefined }]
+      : []);
+}
+
 /** The stored list with `token` in the place of the one it holds under that id. */
 export function replaceToken(stored: unknown, token: Token): unknown[] {
   let placed = false;
