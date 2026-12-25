@@ -9,7 +9,7 @@ import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, UpdateMapRequest } from '@/types';
 import { AssetType } from '@/types';
-import { gridTypeOf, mapScale, type DistanceUnit, type GridType } from '@/utils/rules/mapGrid';
+import { gridTypeOf, mapScale, type GridType, type MapScale } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
@@ -52,8 +52,8 @@ interface MapValues {
   imageCellSize: number | null;
   imageOffsetX: number;
   imageOffsetY: number;
-  distanceUnit: DistanceUnit;
-  distancePerCell: number;
+  /** One choice, stored in more than one field, which only mapScale reads. */
+  scale: MapScale;
   diagonalRule: 'flat' | 'alternating';
   gridType: GridType;
   lightingEnabled: boolean;
@@ -71,7 +71,6 @@ type Edits = Partial<Omit<MapValues, (typeof PLACEMENT)[number]>>;
 
 /** What a map is saved with, and a default for what it was sent without. */
 function savedValues(map: CampaignMap): MapValues {
-  const { perCell, unit } = mapScale(map);
   return {
     name: map.name,
     imageUrl: extractAssetId(map.imageUrl),
@@ -79,8 +78,7 @@ function savedValues(map: CampaignMap): MapValues {
     height: map.height,
     gridSize: map.gridSize,
     ...placementFields(placementOf(map)),
-    distanceUnit: unit,
-    distancePerCell: perCell,
+    scale: mapScale(map),
     diagonalRule: (map.diagonalRule as 'flat' | 'alternating') ?? 'flat',
     gridType: gridTypeOf(map.gridType),
     lightingEnabled: map.lightingEnabled ?? false,
@@ -90,13 +88,23 @@ function savedValues(map: CampaignMap): MapValues {
   };
 }
 
-/** The fields whose value differs from what the map is saved with. */
+/** Whether two sets of the form's values hold the same in one field. */
+const sameIn = (key: keyof MapValues, a: Partial<MapValues>, b: Partial<MapValues>): boolean =>
+  key === 'scale' ? a.scale?.perCell === b.scale?.perCell && a.scale?.unit === b.scale?.unit : a[key] === b[key];
+
+/**
+ * The fields whose value differs from what the map is saved with. The unit
+ * and the scale go together when either is changed. One alone would be stored
+ * beside the other as the server has it, which another tab may have saved a
+ * moment ago: 10 ft picked here on a map now in metres would be 10 m.
+ */
 function changedFields(saved: MapValues, current: MapValues): UpdateMapRequest {
+  const { scale, ...fields } = current;
   const changed: UpdateMapRequest = {};
-  for (const key of Object.keys(current) as (keyof MapValues)[]) {
-    if (saved[key] !== current[key]) Object.assign(changed, { [key]: current[key] });
+  for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
+    if (!sameIn(key, saved, current)) Object.assign(changed, { [key]: fields[key] });
   }
-  return changed;
+  return sameIn('scale', saved, current) ? changed : { ...changed, distanceUnit: scale.unit, distancePerCell: scale.perCell };
 }
 
 /** What a save does, before it is made. The place for it stays in the page, so that a screen reader reads what comes into it. */
@@ -125,25 +133,23 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
   /** Changes some fields. One put back to what the map is saved with is no change, and follows the map again. */
   const edit = (changed: Edits) => setEdits((before) => {
     const now: Edits = { ...before, ...changed };
-    // The unit and the scale are one choice.
-    const scaleKept = now.distanceUnit === saved.distanceUnit && now.distancePerCell === saved.distancePerCell;
     for (const key of Object.keys(changed) as (keyof Edits)[]) {
-      if (key === 'distanceUnit' || key === 'distancePerCell' ? scaleKept : now[key] === saved[key]) delete now[key];
+      if (sameIn(key, now, saved)) delete now[key];
     }
     return now;
   });
   const {
-    name, imageUrl: mapAssetId, width, height, gridSize, distanceUnit, distancePerCell, diagonalRule, gridType,
+    name, imageUrl: mapAssetId, width, height, gridSize, scale: chosenScale, diagonalRule, gridType,
     lightingEnabled, fogEnabled, globalIllumination, explorationEnabled,
   } = { ...saved, ...edits };
 
   // The Custom box was asked for, which shows it for a usual scale too.
   const [customScale, setCustomScale] = useState(false);
-  const usual = scaleChoice({ perCell: distancePerCell, unit: distanceUnit });
+  const usual = scaleChoice(chosenScale);
   const scale: ScaleChoice = { ...usual, custom: customScale || usual.custom };
   const changeScale = ({ perCell, unit, custom }: ScaleChoice) => {
     setCustomScale(custom);
-    edit({ distanceUnit: unit, distancePerCell: perCell });
+    edit({ scale: { perCell, unit } });
   };
 
   // The spirit layer picture the GM picked, sent only once its picker was
@@ -268,8 +274,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
         ...size,
         gridSize,
         ...laid,
-        distanceUnit,
-        distancePerCell,
+        scale: chosenScale,
         diagonalRule,
         gridType,
         lightingEnabled,
@@ -278,13 +283,8 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
         explorationEnabled,
       };
       const data: UpdateMapRequest = changedFields({ ...saved, name: saved.name.trim() }, current);
-      // The unit and the scale go together when either is changed. One alone
-      // would be stored beside the other as the server has it, which another
-      // tab may have saved a moment ago: 10 ft picked here on a map now in
-      // metres would be 10 m.
-      if ('distanceUnit' in data || 'distancePerCell' in data) Object.assign(data, { distanceUnit, distancePerCell });
-      // So do the map's size and how its picture lies under its grid, for the
-      // same reason; and with a new picture on a map lined up before or now,
+      // The map's size and how its picture lies under its grid go together,
+      // as the unit and the scale do and for the same reason; and with a new picture on a map lined up before or now,
       // which the server then changes in one go.
       if (LAID_TOGETHER.some((key) => key in data) || ('imageUrl' in data && (wasLinedUp || laid.imageCellSize !== null))) {
         Object.assign(data, size, laid);
@@ -447,7 +447,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                       </Notice>
                     </div>
 
-                    <MapScaleField value={scale} onChange={changeScale} saved={mapScale(map)} hint={words.scaleHint} />
+                    <MapScaleField value={scale} onChange={changeScale} saved={saved.scale} hint={words.scaleHint} />
 
                     {gridType === 'square' && <MapDiagonalRuleField value={diagonalRule} onChange={(chosen) => edit({ diagonalRule: chosen })} scale={scale} />}
                   </div>
