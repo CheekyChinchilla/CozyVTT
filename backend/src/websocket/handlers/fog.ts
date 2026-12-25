@@ -5,13 +5,14 @@
 import { Server } from 'socket.io';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
-import { FogOperationSchema, fogOperationFits, SeenMapSchema } from '../../validators/walls';
+import { FogOperationSchema, fogOperationFits, isOfMapAsItIs, SeenMapSchema } from '../../validators/walls';
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
 import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, sendFogTo, broadcastFogState, FogTooLargeError } from '../shared';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { bestEffort } from '../utils';
+import { sendMapToGm } from '../mapNews';
 import { withMapsLocked } from '../../utils/mapTokens';
 
 export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): void {
@@ -19,7 +20,9 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
    * fog:operation — GM applies a fog operation (reveal/hide cells).
    * Throttled to 10 operations/second per user, across all their sockets.
    * GM receives full fogState; players receive only revealed cell indices.
-   * It may say which map the GM's page drew, as exploration:reveal does.
+   * It may say which map the GM's page drew, as exploration:reveal does; one
+   * of a map that has changed is not applied, and answered with the fog and
+   * the map as they are.
    */
   socket.on('fog:operation', async (data: { mapId: string; operation: unknown }) => {
     try {
@@ -65,12 +68,16 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
         // The map's flag is the single source of truth for whether fog applies.
         if (!map.fogEnabled) return { refused: 'Fog of war is off for this map' };
+        const fog: FogState = loadFogState(map, map.fogData);
         // Its cells are numbered as on the map the GM's page drew. An edit it
         // had not heard of yet leaves them naming other places, which players
-        // would be shown. The page asks for the fog again when it hears.
-        if (!fogOperationFits(op, seen.data, map)) return null;
-
-        const fog: FogState = loadFogState(map, map.fogData);
+        // would be shown. The page has drawn it already, and may never hear
+        // of the edit, so it is sent both as they are: the fog first, as an
+        // edit does, then the map.
+        const fits = fogOperationFits(op, seen.data, map);
+        if (!fits && socket.campaignId === campaignId && socket.role === 'GM') sendFogTo(socket, mapId, fog);
+        if (!isOfMapAsItIs(seen.data, map)) await sendMapToGm(tx, socket, campaignId, mapId);
+        if (!fits) return null;
         applyWsFogOperation(fog, op);
         await tx.map.update({ where: { id: mapId }, data: { fogData: toJson(fog) } });
         return { fog };

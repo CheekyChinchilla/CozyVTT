@@ -47,6 +47,7 @@ import { NotAPictureError } from '../utils/sharpInput';
 import { measureNewPicture, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
+import { DRAWN_FROM_SELECT, FLAGS_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP, preparedMapSettings } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
@@ -1087,36 +1088,6 @@ router.get('/:id', campaignMember, async (req: AuthenticatedRequest, res: Respon
 });
 
 /**
- * The columns whose change by PUT /maps/:id sends every member the map on
- * screen again: what the canvas draws from the row itself (the picture and how
- * it lies under the grid, the size, the grid and its scale, the name and the
- * spirit layer), and Lighting
- * and Global Illumination, which decide which tokens each player is sent. The
- * flags alone would leave a player holding a token the server would no longer
- * send, or missing one it now would.
- */
-export const MAP_FIELDS_THAT_RESEND_THE_MAP = [
-  'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize', 'imageCellSize', 'imageOffsetX', 'imageOffsetY',
-  'gridType', 'distanceUnit', 'distancePerCell', 'feetPerSquare', 'diagonalRule', 'spiritLayerUrl',
-  'lightingEnabled', 'globalIllumination',
-] as const satisfies readonly (keyof MapRow)[];
-
-/** The columns everyone is sent whose change does not send the map again, each with the reason. */
-export const MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP = {
-  id: 'never changes',
-  campaignId: 'never changes',
-  createdAt: 'never changes',
-  drawnBackground: 'set when a drawn map is made, and never changed',
-  updatedAt: 'changes with every edit, and tells a member nothing the edit does not',
-  fogEnabled: 'reaches every reader in map:settings:updated, and decides no token',
-  explorationEnabled: 'reaches every reader in map:settings:updated, and decides no token',
-} as const satisfies Partial<Record<keyof MapRow, string>>;
-
-/** The columns above, and the four flags, as a read of the map's row asks for them. */
-const DRAWN_FROM_SELECT = Object.fromEntries(MAP_FIELDS_THAT_RESEND_THE_MAP.map((key) => [key, true])) as Record<(typeof MAP_FIELDS_THAT_RESEND_THE_MAP)[number], true>;
-const FLAGS_SELECT = { lightingEnabled: true, fogEnabled: true, globalIllumination: true, explorationEnabled: true } as const satisfies Prisma.MapSelect;
-
-/**
  * Tell those who may read a map of its settings (`map:settings:updated`), as
  * they stand (tellMapReadersAsItStands).
  *
@@ -1139,7 +1110,7 @@ async function tellMapSettings(campaignId: string, mapId: string, flagsSent: boo
       const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = settings;
       const flags = { mapId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled };
       return (role, onTable) => {
-        if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: { mapId, ...scaleInStep(settings) } };
+        if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: preparedMapSettings(mapId, settings) };
         return flagsSent ? { event: 'map:settings:updated', data: flags } : null;
       };
     }
@@ -3030,7 +3001,7 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
       if (!fresh.fogEnabled) {
         return { status: 409, error: 'Conflict', message: 'Fog of war is off for this map' };
       }
-      // The socket drops one of a map that has changed since; here it is said.
+      // One of a map that has changed since is not applied, as on the socket; here it is said.
       if (!fogOperationFits(op, seen.data, fresh)) return MAP_CHANGED;
       const fog: FogState = loadFogState(fresh, fresh.fogData);
       applyWsFogOperation(fog, op);

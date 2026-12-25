@@ -1,8 +1,10 @@
 /**
  * A fog operation names squares by number, row by row, on the map the GM's
  * page drew. It says which map that was, as a report of explored ground does,
- * and one of a map that has changed since is dropped: its numbers are other
- * squares now, which players would be shown.
+ * and one of a map that has changed since is not applied: its numbers are
+ * other squares now, which players would be shown. The page that sent it had
+ * not heard of the change and has already drawn it, so that page alone is
+ * sent the fog and the map as they are.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -20,15 +22,26 @@ let server: WsTestServer;
 let gmId: string;
 let campaignId: string;
 let mapId: string;
+let playerId: string;
 let gm: Socket;
+let otherGm: Socket;
+let player: Socket;
 
 beforeAll(async () => {
   const run = randomUUID().slice(0, 8);
   gmId = (await prisma.user.create({ data: { email: `fog-drawn-${run}@test.cozyvtt.local`, passwordHash: 'not-used-by-socket-auth', displayName: 'Fog drawn GM' } })).id;
   campaignId = (await prisma.campaign.create({ data: { name: `Fog drawn ${run}`, ownerId: gmId, vibeSettings: {} } })).id;
-  await prisma.campaignMembership.create({ data: { userId: gmId, campaignId, role: 'GM', characterIds: [] } });
+  playerId = (await prisma.user.create({ data: { email: `fog-drawn-player-${run}@test.cozyvtt.local`, passwordHash: 'not-used-by-socket-auth', displayName: 'Fog drawn player' } })).id;
+  await prisma.campaignMembership.createMany({
+    data: [
+      { userId: gmId, campaignId, role: 'GM', characterIds: [] },
+      { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] },
+    ],
+  });
   server = await createWsTestServer();
   gm = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+  otherGm = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+  player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
 });
 
 beforeEach(async () => {
@@ -37,20 +50,25 @@ beforeEach(async () => {
   mapId = (await prisma.map.create({
     data: { campaignId, name: 'Fogged', imageUrl: '', baseLayerUrl: '', gridSize: 50, tokens: [], annotations: [], fogEnabled: true, ...DRAWN },
   })).id;
+  await tableIsOn(mapId);
 });
 
+const tableIsOn = (id: string | null) => prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: id } });
+
 afterAll(async () => {
-  gm?.disconnect();
+  for (const socket of [gm, otherGm, player]) socket?.disconnect();
   await server?.close();
+  await tableIsOn(null);
   await prisma.map.deleteMany({ where: { campaignId } });
   await prisma.campaign.deleteMany({ where: { id: campaignId } });
-  await prisma.user.deleteMany({ where: { id: gmId } });
+  await prisma.user.deleteMany({ where: { id: { in: [gmId, playerId] } } });
   await prisma.$disconnect();
 });
 
 /** The map's fog with every square open. */
 const OPEN = { cellPx: 50, fogCols: 10, fogRows: 10, revealed: Array.from({ length: 100 }, () => true) };
 
+type Changed = { mapId: string; mapData: Record<string, unknown> };
 type Updated = { fogState: { revealed: boolean[] } };
 const reveal = { op: 'reveal', cells: [12] };
 const stored = async () => (await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).fogData;
@@ -73,18 +91,40 @@ it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
   ['a picture a little to the side', reveal, { imageOffsetX: 27 }],
   ['a picture a little lower', reveal, { imageOffsetY: 1 }],
   ['another width, for the whole map', { op: 'reveal_all' }, { width: 12 }],
-])('drops one of a map with %s, without a word', async (_what, operation, odd) => {
-  const quiet = Promise.all([expectNoEvent(gm, 'fog:updated', 500), expectNoEvent(gm, 'error', 500)]);
+])('does not apply one of a map with %s, and sends the page that sent it the fog and the map as they are', async (_what, operation, odd) => {
+  const answered = Promise.all([waitForEvent<Updated>(gm, 'fog:updated'), waitForEvent<Changed>(gm, 'map.changed')]);
+  const quiet = Promise.all([
+    expectNoEvent(gm, 'error', 500),
+    ...[otherGm, player].flatMap((socket) => ['fog:updated', 'fog:cells', 'map.changed', 'map:settings:updated'].map((event) => expectNoEvent(socket, event, 500))),
+  ]);
   gm.emit('fog:operation', { mapId, operation, ...DRAWN, ...odd });
+  const [fog, map] = await answered;
+  expect(fog.fogState.revealed).toEqual(Array.from({ length: 100 }, () => false));
+  expect(map).toMatchObject({ mapId, mapData: { id: mapId, ...DRAWN, fogData: null } });
   await quiet;
   expect(await stored()).toBeNull();
 });
 
+// map.changed puts a page onto the map it carries, so it never carries one the table is not on.
+it('sends the page what a map being prepared is drawn from, and leaves it on that map', async () => {
+  await tableIsOn(null);
+  await prisma.map.update({ where: { id: mapId }, data: { fogData: { ...OPEN } } });
+  const answered = Promise.all([waitForEvent<Updated>(gm, 'fog:updated'), waitForEvent(gm, 'map:settings:updated')]);
+  const quiet = Promise.all([expectNoEvent(gm, 'map.changed', 500), expectNoEvent(otherGm, 'map:settings:updated', 500), expectNoEvent(player, 'map:settings:updated', 500)]);
+  gm.emit('fog:operation', { mapId, operation: { op: 'hide', cells: [12] }, ...DRAWN, width: 12 });
+  const [fog, settings] = await answered;
+  expect(fog.fogState.revealed).toEqual(OPEN.revealed);
+  expect(settings).toMatchObject({ mapId, name: 'Fogged', ...DRAWN, fogEnabled: true });
+  await quiet;
+});
+
 // It names no square, and left undone it would leave players seeing the map.
-it('takes one that hides the whole map, whatever map it was drawn from', async () => {
+it('takes one that hides the whole map, whatever map it was drawn from, and sends its page the map as it is', async () => {
   await prisma.map.update({ where: { id: mapId }, data: { fogData: { ...OPEN } } });
   const updated = waitForEvent<Updated>(gm, 'fog:updated');
+  const map = waitForEvent<Changed>(gm, 'map.changed');
   gm.emit('fog:operation', { mapId, operation: { op: 'hide_all' }, ...DRAWN, width: 12, imageCellSize: null });
+  expect((await map).mapData).toMatchObject(DRAWN);
   expect((await updated).fogState.revealed.some(Boolean)).toBe(false);
   expect(await stored()).toMatchObject({ revealed: Array.from({ length: 100 }, () => false) });
 });

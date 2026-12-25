@@ -1519,7 +1519,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // it (GMs get the full grid, players their revealed cells), once the socket
   // can be answered and again after a reconnect. Off: nothing to ask for.
   // A GM's asks again when the map lies another way on its picture: a box
-  // drawn just before was dropped by the server, and still shows here.
+  // drawn just before was not applied by the server, and shows here until the
+  // fog as it is arrives.
   useFogStateRequest(socket, currentMap?.id, fogEnabled, joinedEpoch, isGM && currentMap ? JSON.stringify(drawnMapOf(currentMap)) : '');
 
   // Explored memory: the cells this viewer's vision has covered on this map,

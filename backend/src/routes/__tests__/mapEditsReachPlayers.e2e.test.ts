@@ -19,7 +19,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUs
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { MAP_FIELDS_SENT_TO_EVERYONE } from '../../utils/spirit-layer';
-import { MAP_FIELDS_THAT_RESEND_THE_MAP, MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP } from '../maps';
+import { MAP_FIELDS_THAT_RESEND_THE_MAP, MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP } from '../../websocket/mapNews';
 
 jest.setTimeout(30000);
 
