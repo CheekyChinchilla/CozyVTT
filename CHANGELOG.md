@@ -87,6 +87,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The creature and token template forms ask before throwing away what you typed.** **Cancel**, the ✕, closing the panel, **Edit** on another row and the button for a new one each dropped it at once. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
 
+- **The Creature Library's CR filter shows the whole rating.** It was too narrow, so **All CR** read "All C".
+
 - **A creature's CR stays on one line on a phone.** Beside a long creature type in the **Creature Library**, a rating such as "CR 1/4" broke onto two lines.
 
 - **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.

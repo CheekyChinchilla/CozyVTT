@@ -559,7 +559,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 aria-label="Source filter"
                 value={sourceFilter}
                 onChange={(e) => setSourceFilter(e.target.value)}
-                className="input-cozy text-xs flex-1"
+                className="input-cozy text-xs flex-1 min-w-0"
               >
                 {SOURCE_FILTERS.map((f) => (
                   <option key={f.value} value={f.value}>{f.label}</option>
@@ -570,7 +570,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                   aria-label="CR filter"
                   value={crFilter}
                   onChange={(e) => setCrFilter(e.target.value)}
-                  className="input-cozy text-xs w-20"
+                  className="input-cozy text-xs w-auto shrink-0"
                 >
                   <option value="">All CR</option>
                   {CR_OPTIONS.map((cr) => (
