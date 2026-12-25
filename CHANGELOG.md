@@ -39,7 +39,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 **If you gave a map no grid, another unit or a decimal scale and then go back,** 1.9.0 shows it as a map of squares, in feet, with its scale as the nearest whole number from 1 to 100. A token standing between squares stays there until someone drags it, which puts it on a whole square; the arrow keys may not move it before that. Upgrading again brings back the map's grid and unit. Its scale comes back too, decimals included, unless you changed **Grid Scale** on 1.9.0. The one you chose there is then kept, in the map's own unit: 10 ft chosen for a map in metres becomes 10 m.
 
-**If you lined a map's grid up with its picture and then go back,** 1.9.0 stretches the picture across the map again, so the walls, lights and tokens no longer sit on it. Leave that map's **Width**, **Height** and picture alone there, and upgrading again puts everything back. If you did change one of them, open **Edit Map** after the upgrade and line the grid up again.
+**If you lined a map's grid up with its picture and then go back,** 1.9.0 stretches the picture across the map again, so the walls, lights and tokens no longer sit on it. Leave that map's **Width**, **Height** and picture alone there, and upgrading again puts everything back. If you do change one of them, change it back on 1.9.0 before you upgrade again. If you upgrade without that, the walls and lights stay off the picture, and you have to place them again by hand.
 
 ### Added
 

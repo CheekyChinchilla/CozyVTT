@@ -487,11 +487,16 @@ about; the list is not exhaustive.
   a map lined up here the picture sits differently under the walls, lights,
   drawings and tokens, which stay stored where they are. A later upgrade
   finds the three as they were, and the picture is back under them, unless
-  the map was edited in between. 1.9.0 moves walls, lights and drawings when
-  it changes a map's `width` or `height`, and changes `imageUrl`, and leaves
-  the three as they are in both cases, so such a map has to be lined up again
-  in Edit Map after the upgrade. A changed `gridSize` needs nothing: it
-  scales the picture and what is on it alike.
+  the map was edited in between. 1.9.0 scales walls, lights and drawings when
+  it changes a map's `width` or `height`, and leaves the three as they are.
+  Setting both back while 1.9.0 still runs scales them back, to within a
+  pixel. After the upgrade it no longer does: on a map with an
+  `imageCellSize` a new `width` or `height` moves nothing on the picture, and
+  a change of the three moves walls and lights with the picture, so those
+  that are off it stay off it and are placed again by hand. An `imageUrl`
+  changed on 1.9.0 moves nothing, and can be set back before the upgrade or
+  after it. A changed `gridSize` needs nothing: it scales the picture and
+  what is on it alike.
 
   `src/__tests__/mapPicturePlacementColumns.test.ts` checks the defaults and
   that the file only adds.
