@@ -24,6 +24,7 @@ import { blankPicture, pictureToPng, releaseCanvas } from './map/paint/blankPict
 import { PAINT_COLOURS, pickedColour } from './map/paint/paintColours';
 import { DrawnPictureRefused, uploadDrawnPicture } from '@/services/drawnPicture';
 import MapGridPreview from './MapGridPreview';
+import { useMapPicture } from './useMapPicture';
 import MapDimensionField from './MapDimensionField';
 import MapGridTypeField from './MapGridTypeField';
 import MapScaleField from './MapScaleField';
@@ -114,35 +115,43 @@ export default function CreateMapModal({
     }
   }, [isOpen, startingDiagonalRule, startingGridType]);
 
+  const picture = useMapPicture(mapAssetId ? api.getAssetUrl(mapAssetId, 'maps') : null);
+
   // When the map image changes, attempt to auto-detect the grid
   useEffect(() => {
-    if (!mapAssetId) {
-      setDetectedGrid(null);
-      return;
-    }
+    setDetectedGrid(null);
+    setIsDetecting(false);
+    if (picture.state !== 'ready') return;
     let cancelled = false;
     setIsDetecting(true);
-    setDetectedGrid(null);
-    detectMapGrid(api.getAssetUrl(mapAssetId, 'maps'))
+    detectMapGrid(picture.image)
       .then((result) => {
         if (!cancelled) setDetectedGrid(result);
       })
       .catch(() => { /* detection failure is non-fatal */ })
       .finally(() => { if (!cancelled) setIsDetecting(false); });
     return () => { cancelled = true; };
-  }, [mapAssetId]);
+  }, [picture]);
 
   const handleMapAssetSelect = (asset: Asset | null) => {
     setMapAssetId(asset?.id ?? null);
     setPreviewZoom(1); // reset zoom when switching images
   };
 
+  // The squares the detected size makes of the picture, inside the map's limits.
+  const detectedSquares = detectedGrid && picture.state === 'ready'
+    ? withinMapLimits({
+      width: picture.width / detectedGrid.cellSize,
+      height: picture.height / detectedGrid.cellSize,
+      gridSize: detectedGrid.cellSize,
+    })
+    : null;
+
   const applyDetectedGrid = () => {
-    if (!detectedGrid) return;
-    const fitted = withinMapLimits(detectedGrid);
-    setWidth(fitted.width);
-    setHeight(fitted.height);
-    setGridSize(fitted.gridSize);
+    if (!detectedSquares) return;
+    setWidth(detectedSquares.width);
+    setHeight(detectedSquares.height);
+    setGridSize(detectedSquares.gridSize);
     setDetectedGrid(null); // dismiss banner after applying
   };
 
@@ -243,9 +252,6 @@ export default function CreateMapModal({
       setIsSubmitting(false);
     }
   };
-
-  // URL for the preview canvas — derived from the selected asset ID
-  const previewImageUrl = mapAssetId ? api.getAssetUrl(mapAssetId, 'maps') : null;
 
   if (!isOpen) return null;
 
@@ -489,7 +495,7 @@ export default function CreateMapModal({
                   </div>
 
                   <MapGridPreview
-                    imageUrl={previewImageUrl}
+                    picture={picture}
                     width={width}
                     height={height}
                     gridSize={gridSize}
@@ -514,13 +520,13 @@ export default function CreateMapModal({
                   </div>
 
                   {/* Auto-detect suggestion banner. A grid found in the picture is offered for a map of squares alone, and kept for when Square is chosen again. */}
-                  {gridType === 'square' && detectedGrid && (
+                  {gridType === 'square' && detectedGrid && detectedSquares && (
                     <div className="flex items-start gap-2 p-2.5 bg-warning/10 border border-warning/30 rounded-lg">
                       <Sparkles className="w-4 h-4 text-warning-ink shrink-0 mt-0.5" />
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-medium text-warning-ink">Grid detected</p>
                         <p className="text-xs text-warning-ink mt-0.5">
-                          {detectedGrid.width}×{detectedGrid.height} squares · {detectedGrid.gridSize}px/sq
+                          {detectedSquares.width}×{detectedSquares.height} squares · {detectedGrid.cellSize}px/sq
                           <span className="text-warning-ink ml-1">
                             ({Math.round(detectedGrid.confidence * 100)}% confidence)
                           </span>
@@ -546,7 +552,7 @@ export default function CreateMapModal({
                     </div>
                   )}
 
-                  {gridType === 'square' && !isDetecting && !detectedGrid && mapAssetId && (
+                  {gridType === 'square' && !isDetecting && !detectedGrid && picture.state === 'ready' && (
                     <p className="text-xs text-stone-gray/50 text-center leading-relaxed">
                       No grid detected automatically.<br />Use the sliders to align manually.
                     </p>

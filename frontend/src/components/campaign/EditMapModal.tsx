@@ -17,6 +17,7 @@ import { withinMapLimits } from '@/utils/mapSize';
 import { Button, Modal } from '@/components/ui';
 import { extractAssetId } from '@/utils/assetUrl';
 import MapGridPreview from './MapGridPreview';
+import { useMapPicture } from './useMapPicture';
 import MapDimensionField from './MapDimensionField';
 import MapGridTypeField from './MapGridTypeField';
 import MapScaleField from './MapScaleField';
@@ -147,6 +148,8 @@ export default function EditMapModal({
     }
   }, [isOpen, map]);
 
+  const picture = useMapPicture(isOpen && mapAssetId ? api.getAssetUrl(mapAssetId, 'maps') : null);
+
   // When the map image is swapped to a different one, attempt auto-detection
   // (Don't run on initial open — the existing settings are already correct)
   const initialAssetId = useRef<string | null>(null);
@@ -156,31 +159,37 @@ export default function EditMapModal({
       initialAssetId.current = mapAssetId; // record the pre-filled ID
       return;
     }
-    if (!mapAssetId || mapAssetId === initialAssetId.current) {
-      setDetectedGrid(null);
-      return;
-    }
+    setDetectedGrid(null);
+    setIsDetecting(false);
+    if (picture.state !== 'ready' || mapAssetId === initialAssetId.current) return;
     let cancelled = false;
     setIsDetecting(true);
-    setDetectedGrid(null);
-    detectMapGrid(api.getAssetUrl(mapAssetId, 'maps'))
+    detectMapGrid(picture.image)
       .then((result) => { if (!cancelled) setDetectedGrid(result); })
       .catch(() => { /* non-fatal */ })
       .finally(() => { if (!cancelled) setIsDetecting(false); });
     return () => { cancelled = true; };
-  }, [mapAssetId, isOpen]);
+  }, [mapAssetId, isOpen, picture]);
 
   const handleMapAssetSelect = (asset: Asset | null) => {
     setMapAssetId(asset?.id ?? null);
     setPreviewZoom(1); // reset zoom when switching images
   };
 
+  // The squares the detected size makes of the picture, inside the map's limits.
+  const detectedSquares = detectedGrid && picture.state === 'ready'
+    ? withinMapLimits({
+      width: picture.width / detectedGrid.cellSize,
+      height: picture.height / detectedGrid.cellSize,
+      gridSize: detectedGrid.cellSize,
+    })
+    : null;
+
   const applyDetectedGrid = () => {
-    if (!detectedGrid) return;
-    const fitted = withinMapLimits(detectedGrid);
-    setWidth(fitted.width);
-    setHeight(fitted.height);
-    setGridSize(fitted.gridSize);
+    if (!detectedSquares) return;
+    setWidth(detectedSquares.width);
+    setHeight(detectedSquares.height);
+    setGridSize(detectedSquares.gridSize);
     setDetectedGrid(null);
   };
 
@@ -236,9 +245,6 @@ export default function EditMapModal({
       setIsSubmitting(false);
     }
   };
-
-  // URL for the preview canvas — derived from the selected asset ID
-  const previewImageUrl = mapAssetId ? api.getAssetUrl(mapAssetId, 'maps') : null;
 
   if (!isOpen) return null;
 
@@ -386,7 +392,7 @@ export default function EditMapModal({
                   </div>
 
                   <MapGridPreview
-                    imageUrl={previewImageUrl}
+                    picture={picture}
                     width={width}
                     height={height}
                     gridSize={gridSize}
@@ -411,13 +417,13 @@ export default function EditMapModal({
                   </div>
 
                   {/* Auto-detect suggestion banner shown when the picture is changed, for a map of squares alone; kept for when Square is chosen again */}
-                  {gridType === 'square' && detectedGrid && (
+                  {gridType === 'square' && detectedGrid && detectedSquares && (
                     <div className="flex items-start gap-2 p-2.5 bg-warning/10 border border-warning/30 rounded-lg">
                       <Sparkles className="w-4 h-4 text-warning-ink shrink-0 mt-0.5" />
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-medium text-warning-ink">Grid detected</p>
                         <p className="text-xs text-warning-ink mt-0.5">
-                          {detectedGrid.width}×{detectedGrid.height} squares · {detectedGrid.gridSize}px/sq
+                          {detectedSquares.width}×{detectedSquares.height} squares · {detectedGrid.cellSize}px/sq
                           <span className="text-warning-ink ml-1">
                             ({Math.round(detectedGrid.confidence * 100)}% confidence)
                           </span>

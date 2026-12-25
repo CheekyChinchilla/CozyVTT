@@ -14,18 +14,19 @@ import { useEffect, useRef } from 'react';
 import type { GridType } from '@/utils/rules/mapGrid';
 import { hasGridLines } from './map/coords';
 import { effectiveDpr } from './map/layerCanvas';
+import type { MapPicture } from './useMapPicture';
 
 const PREVIEW_PX = 280;
 
 export default function MapGridPreview({
-  imageUrl,
+  picture,
   width,
   height,
   gridSize,
   gridType,
   zoom,
 }: {
-  imageUrl: string | null;
+  picture: MapPicture;
   width: number;
   height: number;
   gridSize: number;
@@ -47,7 +48,7 @@ export default function MapGridPreview({
     ctx.fillStyle = '#E8E0D0';
     ctx.fillRect(0, 0, PREVIEW_PX, PREVIEW_PX);
 
-    if (!imageUrl) {
+    if (picture.state === 'none') {
       ctx.fillStyle = '#9C8E7A';
       ctx.font = '13px Georgia, serif';
       ctx.textAlign = 'center';
@@ -56,6 +57,7 @@ export default function MapGridPreview({
       lines.forEach((line, i) => ctx.fillText(line, PREVIEW_PX / 2, PREVIEW_PX / 2 + 20 * i - 10 * (lines.length - 1)));
       return;
     }
+    if (picture.state !== 'ready') return;
 
     const mapPixelW = width * gridSize;
     const mapPixelH = height * gridSize;
@@ -70,52 +72,35 @@ export default function MapGridPreview({
     const offsetX = (PREVIEW_PX - drawW) / 2;
     const offsetY = (PREVIEW_PX - drawH) / 2;
 
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      if (!canvasRef.current) return;
-      const c = canvasRef.current;
-      const cx = c.getContext('2d');
-      if (!cx) return;
-      cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.drawImage(picture.image, offsetX, offsetY, drawW, drawH);
 
-      // Redraw background (image load is async; state may have changed by now)
-      cx.clearRect(0, 0, PREVIEW_PX, PREVIEW_PX);
-      cx.fillStyle = '#E8E0D0';
-      cx.fillRect(0, 0, PREVIEW_PX, PREVIEW_PX);
+    if (!hasGridLines(gridType)) return;
 
-      // Map image
-      cx.drawImage(img, offsetX, offsetY, drawW, drawH);
+    // Grid overlay, clipped to the map bounds so lines don't bleed outside
+    const cellSize = gridSize * scale;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(offsetX, offsetY, drawW, drawH);
+    ctx.clip();
 
-      if (!hasGridLines(gridType)) return;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.lineWidth = 1;
 
-      // Grid overlay, clipped to the map bounds so lines don't bleed outside
-      const cellSize = gridSize * scale;
-      cx.save();
-      cx.beginPath();
-      cx.rect(offsetX, offsetY, drawW, drawH);
-      cx.clip();
+    for (let x = 0; x <= width; x++) {
+      ctx.beginPath();
+      ctx.moveTo(offsetX + x * cellSize, offsetY);
+      ctx.lineTo(offsetX + x * cellSize, offsetY + drawH);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= height; y++) {
+      ctx.beginPath();
+      ctx.moveTo(offsetX, offsetY + y * cellSize);
+      ctx.lineTo(offsetX + drawW, offsetY + y * cellSize);
+      ctx.stroke();
+    }
 
-      cx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
-      cx.lineWidth = 1;
-
-      for (let x = 0; x <= width; x++) {
-        cx.beginPath();
-        cx.moveTo(offsetX + x * cellSize, offsetY);
-        cx.lineTo(offsetX + x * cellSize, offsetY + drawH);
-        cx.stroke();
-      }
-      for (let y = 0; y <= height; y++) {
-        cx.beginPath();
-        cx.moveTo(offsetX, offsetY + y * cellSize);
-        cx.lineTo(offsetX + drawW, offsetY + y * cellSize);
-        cx.stroke();
-      }
-
-      cx.restore();
-    };
-    img.src = imageUrl;
-  }, [imageUrl, width, height, gridSize, gridType, zoom, dpr]);
+    ctx.restore();
+  }, [picture, width, height, gridSize, gridType, zoom, dpr]);
 
   return (
     <canvas

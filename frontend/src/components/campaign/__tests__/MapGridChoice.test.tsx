@@ -66,8 +66,13 @@ function openEdit(gridType: GridType) {
 const FORMS: [string, () => void][] = [['Create Map', openCreate], ['Edit Map', () => openEdit('square')]];
 
 const grid = (name: 'Square' | 'None') => screen.getByRole<HTMLInputElement>('radio', { name });
+/** Picks a picture of 1680 by 1260 pixels, which then loads. */
 const pickPicture = async () => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pick Map Image' })); });
+  const picture = pictures[pictures.length - 1];
+  picture.naturalWidth = 1680;
+  picture.naturalHeight = 1260;
+  await act(async () => { picture.load(); });
 };
 const press = async (name: string) => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
@@ -140,10 +145,11 @@ describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
   });
 
   it('offers a grid found in the picture on Square alone, and again when Square is chosen back', async () => {
-    h.detectMapGrid.mockResolvedValue({ width: 24, height: 18, gridSize: 70, confidence: 0.9 });
+    h.detectMapGrid.mockResolvedValue({ cellSize: 70, confidence: 0.9 });
     open();
     await pickPicture();
     expect(await screen.findByText('Grid detected')).toBeInTheDocument();
+    expect(screen.getByText(/24×18 squares · 70px\/sq/)).toBeInTheDocument();
     fireEvent.click(grid('None'));
     expect(screen.queryByText('Grid detected')).toBeNull();
     fireEvent.click(grid('Square'));
@@ -153,10 +159,7 @@ describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
   it('draws the preview\'s lines on Square alone', async () => {
     open();
     await pickPicture();
-    const drawn = (label: string) => {
-      pictures[pictures.length - 1].load();
-      return drawing.take(screen.getByLabelText<HTMLCanvasElement>(label));
-    };
+    const drawn = (label: string) => drawing.take(screen.getByLabelText<HTMLCanvasElement>(label));
     expect(drawn('Grid alignment preview').filter((c) => c.method === 'lineTo').length).toBeGreaterThan(0);
     fireEvent.click(grid('None'));
     const calls = drawn('Map preview');

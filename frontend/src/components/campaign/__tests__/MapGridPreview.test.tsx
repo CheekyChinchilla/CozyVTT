@@ -10,7 +10,8 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import MapGridPreview from '../MapGridPreview';
-import { recordDrawing, pictures } from '@/test/recordingCanvas';
+import type { MapPicture } from '../useMapPicture';
+import { recordDrawing } from '@/test/recordingCanvas';
 import createSource from '../CreateMapModal.tsx?raw';
 import editSource from '../EditMapModal.tsx?raw';
 
@@ -22,14 +23,15 @@ function atRatio(ratio: number) {
 
 afterEach(() => atRatio(1));
 
+const picture: MapPicture = { state: 'ready', image: document.createElement('img'), width: 1000, height: 1000 };
+
 describe('the grid preview', () => {
   it('holds 280 CSS pixels times the screen\'s ratio and draws through that scale', () => {
     atRatio(3);
-    render(<MapGridPreview imageUrl="/map.png" width={10} height={10} gridSize={100} gridType="square" zoom={1} />);
+    render(<MapGridPreview picture={picture} width={10} height={10} gridSize={100} gridType="square" zoom={1} />);
     const canvas = screen.getByLabelText('Grid alignment preview') as HTMLCanvasElement;
     expect(canvas.width).toBe(840);
     expect(canvas.height).toBe(840);
-    pictures[0].load();
     const calls = drawing.take(canvas);
     const scaled = calls.filter((c) => c.method === 'setTransform').slice(-1)[0];
     expect(scaled?.args).toEqual([3, 0, 0, 3, 0, 0]);
@@ -38,7 +40,7 @@ describe('the grid preview', () => {
   });
 
   it('holds 280 pixels on a screen of ratio 1', () => {
-    render(<MapGridPreview imageUrl={null} width={10} height={10} gridSize={100} gridType="square" zoom={1} />);
+    render(<MapGridPreview picture={{ state: 'none' }} width={10} height={10} gridSize={100} gridType="square" zoom={1} />);
     const canvas = screen.getByLabelText('Grid alignment preview') as HTMLCanvasElement;
     expect(canvas.width).toBe(280);
     expect(drawing.take(canvas).some((c) => c.method === 'fillText' && c.args[0] === 'Select a map image')).toBe(true);

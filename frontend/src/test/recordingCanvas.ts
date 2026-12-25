@@ -79,6 +79,8 @@ export class FakeImage {
   crossOrigin = '';
   width = 1000;
   height = 1000;
+  naturalWidth = 1000;
+  naturalHeight = 1000;
   private source = '';
   set src(value: string) { this.source = value; pictures.push(this); }
   get src() { return this.source; }
