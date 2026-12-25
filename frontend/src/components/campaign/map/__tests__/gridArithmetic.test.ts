@@ -188,11 +188,11 @@ const FEET_ALLOWED: Record<string, { count: number; why: string }> = {
 const CAMPAIGN_CODE = APP.filter(([file]) => file.startsWith('components/campaign/'));
 
 describe("a map's scale", () => {
-  it('is read by mapScale and nothing else', () => {
+  it("is read in utils/rules/mapGrid.ts and nowhere else", () => {
     expect(APP.map(([file]) => file)).toEqual(expect.arrayContaining(['utils/rules/mapGrid.ts', 'components/campaign/EditMapModal.tsx', 'pages/CampaignPage.tsx']));
     const read = APP.flatMap(([file, text]) => scaleReads(file, text));
     expect(read.filter((at) => !at.startsWith('utils/rules/mapGrid.ts:'))).toEqual([]);
-    expect(read).toHaveLength(3);
+    expect(read).toHaveLength(5);
   });
 
   it.each([

@@ -4,6 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { feetBesideDistance } from '@/utils/rules/mapGrid';
 import {
   calcGridDistance,
   gridMeasure,
@@ -53,7 +54,7 @@ describe('calcGridDistance', () => {
 describe('gridMeasure', () => {
   const map = (feetPerSquare: number, diagonalRule: MeasuredMap['diagonalRule'], extra: Partial<MeasuredMap> = {}): MeasuredMap =>
     ({ gridType: 'square', feetPerSquare, distancePerCell: null, distanceUnit: 'ft', diagonalRule, ...extra });
-  const metres = (distancePerCell: number, diagonalRule: MeasuredMap['diagonalRule']) => map(2, diagonalRule, { distancePerCell, distanceUnit: 'm' });
+  const metres = (distancePerCell: number, diagonalRule: MeasuredMap['diagonalRule']) => map(feetBesideDistance(distancePerCell), diagonalRule, { distancePerCell, distanceUnit: 'm' });
   const said = (across: number, up: number, on: MeasuredMap) => gridDistanceLabel(gridMeasure({ x: 1, y: 1 }, { x: 1 + across, y: 1 + up }, on));
 
   it('counts the larger of the two steps as the squares, and prices them by the diagonal rule', () => {
@@ -72,6 +73,13 @@ describe('gridMeasure', () => {
     expect(said(3, 0, map(3, 'flat', { distancePerCell: 2.5 }))).toBe('7.5 ft  (3 sq)');
   });
 
+  // An older version changes the whole number and leaves the decimal one.
+  it('is by the whole number where that was changed after the decimal scale', () => {
+    expect(said(3, 0, map(10, 'flat', { distancePerCell: 5 }))).toBe('30 ft  (3 sq)');
+    expect(said(3, 0, map(2, 'flat', { distancePerCell: 1.5 }))).toBe('4.5 ft  (3 sq)');
+    expect(said(3, 0, map(3, 'flat', { distancePerCell: 1.5 }))).toBe('9 ft  (3 sq)');
+  });
+
   it('shows as many decimal places as the scale has, and no more', () => {
     expect(said(3, 0, map(1, 'flat', { distancePerCell: 0.25, distanceUnit: 'km' }))).toBe('0.75 km  (3 sq)');
     expect(said(3, 0, map(1, 'flat', { distancePerCell: 0.1, distanceUnit: 'km' }))).toBe('0.3 km  (3 sq)');
@@ -82,7 +90,7 @@ describe('gridMeasure', () => {
 // Where nothing is counted in squares, a distance is the straight line.
 describe('gridMeasure on a map with no grid', () => {
   const none = (distancePerCell: number, distanceUnit: MeasuredMap['distanceUnit']): MeasuredMap =>
-    ({ gridType: 'none', feetPerSquare: 1, distancePerCell, distanceUnit, diagonalRule: 'alternating' });
+    ({ gridType: 'none', feetPerSquare: feetBesideDistance(distancePerCell), distancePerCell, distanceUnit, diagonalRule: 'alternating' });
 
   it.each([
     [3.2, 1.2, 5, 'ft', '17 ft'],

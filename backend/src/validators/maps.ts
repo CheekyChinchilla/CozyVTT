@@ -62,14 +62,6 @@ export const DistancePerCellSchema = z
   .max(MAP_LIMITS.maxDistancePerCell, DISTANCE_MESSAGE)
   .transform((distance) => Math.round(distance * 100) / 100);
 
-/**
- * The whole number stored beside a decimal scale, for programs that know only
- * `feetPerSquare`: the nearest one to it that field may hold.
- */
-export function feetBesideDistance(distancePerCell: number): number {
-  return Math.min(MAP_LIMITS.maxFeetPerSquare, Math.max(MAP_LIMITS.minFeetPerSquare, Math.round(distancePerCell)));
-}
-
 /** The colour a map drawn in CozyVTT was made in, as #rrggbb. */
 export const DrawnBackgroundSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 

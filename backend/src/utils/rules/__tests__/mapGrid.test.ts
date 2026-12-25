@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'fs';
 import path from 'path';
-import { DISTANCE_UNITS, GRID_TYPES, mapScale, roundPosition } from '../mapGrid';
+import { DISTANCE_UNITS, feetBesideDistance, GRID_TYPES, mapScale, roundPosition, scaleInStep } from '../mapGrid';
 
 describe('the values a map stores', () => {
   it('are the grid types and the units a script and an archive name', () => {
@@ -39,8 +39,43 @@ describe('mapScale', () => {
     expect(mapScale({ feetPerSquare: 6, distancePerCell: null, distanceUnit: 'mi' })).toEqual({ perCell: 6, unit: 'mi' });
   });
 
-  it('is the decimal scale where one is set, whatever the whole number beside it', () => {
+  it('is the decimal scale where one is set, with the whole number a save writes beside it', () => {
     expect(mapScale({ feetPerSquare: 2, distancePerCell: 1.5, distanceUnit: 'm' })).toEqual({ perCell: 1.5, unit: 'm' });
+    expect(mapScale({ feetPerSquare: 100, distancePerCell: 250, distanceUnit: 'm' })).toEqual({ perCell: 250, unit: 'm' });
+    expect(mapScale({ feetPerSquare: 1, distancePerCell: 0.1, distanceUnit: 'km' })).toEqual({ perCell: 0.1, unit: 'km' });
+  });
+
+  // A server taken back to 1.9.0 saves the whole number and leaves the other.
+  it.each([
+    [5, 10], [1.5, 3], [1.5, 1], [250, 99], [0.4, 2],
+  ])('is the whole number where a decimal scale of %p has %p beside it, which no save here writes', (distancePerCell, feetPerSquare) => {
+    expect(mapScale({ feetPerSquare, distancePerCell, distanceUnit: 'm' })).toEqual({ perCell: feetPerSquare, unit: 'm' });
+  });
+
+  it('is the whole number where the decimal scale is no number', () => {
+    expect(mapScale({ feetPerSquare: 5, distancePerCell: NaN, distanceUnit: 'ft' })).toEqual({ perCell: 5, unit: 'ft' });
+  });
+});
+
+describe('feetBesideDistance', () => {
+  it.each([
+    [1.5, 2], [2.49, 2], [0.1, 1], [5, 5], [100.4, 100], [1000, 100],
+  ])('writes %p as %p, the nearest whole number from 1 to 100', (distancePerCell, feetPerSquare) => {
+    expect(feetBesideDistance(distancePerCell)).toBe(feetPerSquare);
+  });
+});
+
+describe('scaleInStep', () => {
+  it('gives a map whose two scale fields agree back as it is', () => {
+    for (const map of [{ id: 'a', feetPerSquare: 2, distancePerCell: 1.5 }, { id: 'b', feetPerSquare: 7, distancePerCell: null }]) {
+      expect(scaleInStep(map)).toBe(map);
+    }
+  });
+
+  it('drops a decimal scale the whole number was changed after, and nothing else of the map', () => {
+    const map = { id: 'a', feetPerSquare: 10, distancePerCell: 5 };
+    expect(scaleInStep(map)).toEqual({ id: 'a', feetPerSquare: 10, distancePerCell: null });
+    expect(map.distancePerCell).toBe(5);
   });
 });
 

@@ -133,6 +133,7 @@ describe('Create Map', () => {
 describe('Edit Map', () => {
   it.each<[string, Partial<CampaignMap>, string, (string | null)[]]>([
     ['a whole scale of an older map', { feetPerSquare: 10 }, 'ft', ['5 ft', '[10 ft]', 'Custom']],
+    ['a whole scale saved by an older version over a decimal one', { distancePerCell: 5, feetPerSquare: 10 }, 'ft', ['5 ft', '[10 ft]', 'Custom']],
     ["one of its unit's own", { distanceUnit: 'km', distancePerCell: 10, feetPerSquare: 10 }, 'km', ['1 km', '[10 km]', 'Custom']],
     ["one that is not", { distanceUnit: 'm', distancePerCell: 5, feetPerSquare: 5 }, 'm', ['1.5 m', '2 m', '[Custom]']],
   ])('opens on the scale the map is saved with: %s', (_which, map, unit, offered) => {

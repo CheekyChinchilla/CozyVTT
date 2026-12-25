@@ -381,8 +381,28 @@ describe('a map\'s grid type, unit and scale', () => {
     });
   });
 
-  it('keep the two scale fields in step, whatever the archive has beside a decimal one', async () => {
-    expect((await layoutOf({ distancePerCell: 2.499, feetPerSquare: 90 })).stored).toEqual({ ...plain, distancePerCell: 2.5, feetPerSquare: 3 });
+  it('keep a decimal scale with the whole number a save writes beside it', async () => {
+    expect(await layoutOf({ distancePerCell: 2.499, feetPerSquare: 3 })).toEqual({ stored: { ...plain, distancePerCell: 2.5, feetPerSquare: 3 }, warnings: [] });
+  });
+
+  it('take the whole number where the decimal scale beside it is another, as a stored map is read, and the import says so', async () => {
+    expect(await layoutOf({ distancePerCell: 1.5, distanceUnit: 'm' })).toEqual({
+      stored: { ...plain, distanceUnit: 'm' },
+      warnings: ['Map "Cellar": came in at the whole number of its scale, 10, as its decimal scale, 1.5, does not match it.'],
+    });
+  });
+
+  it('go into an archive in step, so a scale changed on 1.9.0 comes back', async () => {
+    const source = await createTestCampaign(userId, { name: 'Went back' });
+    await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
+    await prisma.map.create({
+      data: { campaignId: source.id, name: 'Moor', imageUrl: '', baseLayerUrl: '', width: 8, height: 6, tokens: [], annotations: [], distancePerCell: 5, feetPerSquare: 10 },
+    });
+    const file = path.join(SCRATCH, 'went-back.cozyvtt');
+    await (await prepareCampaignExport(source.id, { userId, isAdmin: false })).writeTo(fs.createWriteStream(file));
+    const result = await importCampaign(file, userId);
+    expect(result.warnings).toEqual([]);
+    expect(await importedMaps(result.campaignId)).toEqual([expect.objectContaining({ distancePerCell: null, feetPerSquare: 10 })]);
   });
 });
 

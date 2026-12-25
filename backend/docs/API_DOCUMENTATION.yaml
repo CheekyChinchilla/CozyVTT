@@ -8892,6 +8892,12 @@ paths:
         | `distancePerCell: null` | `distancePerCell` null, `feetPerSquare` as it was, or as sent beside it |
         | neither | nothing changes |
 
+        A stored `feetPerSquare` that is not the whole number written beside
+        the stored `distancePerCell` was changed later, by a server before
+        1.10.0, which knows no other scale. It is the map's scale then: the
+        map is sent and exported with it and a null `distancePerCell`, and
+        the next request to this route that sends neither stores it so.
+
         Turning `fogEnabled` or `explorationEnabled` on from off answers 400,
         and changes nothing, when the map would have more than 250,000 grid
         squares (500 by 500): fog and explored areas are stored one cell per
@@ -12182,7 +12188,11 @@ paths:
         a scale of 1 to 100, refused as `Scale per square must be a whole
         number from 1 to 100`), when its file is missing from the archive or holds
         no map object, or when it nests too deeply (above), and is then
-        listed in `skipped` with the reason.
+        listed in `skipped` with the reason. One whose `feetPerSquare` is not
+        the whole number that goes with its `distancePerCell` comes in with
+        the whole number as its scale (`Map "<name>": came in at the whole
+        number of its scale, 10, as its decimal scale, 1.5, does not match
+        it.`).
         Creatures, templates and assets that cannot be imported are listed
         in `skipped` too. Each list holds at most 200 entries; a final
         warning counts the rest.
@@ -16887,7 +16897,7 @@ components:
           nullable: true
           minimum: 0.1
           maximum: 1000
-          description: How far one cell is, in the map's unit, from 0.1 to 1,000 and kept to two decimal places. Null on a map whose scale is `feetPerSquare`. Where it is set it is the map's scale. Use this field from 1.10.0.
+          description: How far one cell is, in the map's unit, from 0.1 to 1,000 and kept to two decimal places. Null on a map whose scale is `feetPerSquare`, and on one whose `feetPerSquare` a server before 1.10.0 changed after this was set. Where it is set it is the map's scale. Use this field from 1.10.0.
         feetPerSquare:
           type: integer
           default: 5

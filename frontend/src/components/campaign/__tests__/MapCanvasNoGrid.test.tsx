@@ -623,9 +623,9 @@ describe('where things stand', () => {
       render(<MapCanvas />);
       mouse.move(surface(), at(3.7, 12.2));
       expect(screen.getByText('19 ft across, 39 ft down')).toBeInTheDocument();
-      save({ distanceUnit: 'm', distancePerCell: 1.5 });
+      save({ distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 });
       expect(screen.getByText('5.6 m across, 11.7 m down')).toBeInTheDocument();
-      save({ distanceUnit: 'm', distancePerCell: 2 });
+      save({ distanceUnit: 'm', distancePerCell: 2, feetPerSquare: 2 });
       expect(screen.getByText('7.4 m across, 15.6 m down')).toBeInTheDocument();
     });
 
@@ -634,7 +634,7 @@ describe('where things stand', () => {
       show(goblin(3.5, 4.24));
       act(() => { useGameStore.getState().selectToken('tok-goblin'); });
       mouse.move(surface(), at(3.7, 4.6));
-      save({ distanceUnit: 'm', distancePerCell: 1.5 });
+      save({ distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 });
       expect(screen.getByText('6 m across, 22.9 m down')).toBeInTheDocument();
       expect(screen.getByText('Selected Goblin, 6 m from the left edge, 22.9 m from the top edge')).toBeInTheDocument();
     });
@@ -644,7 +644,7 @@ describe('where things stand', () => {
     render(<MapCanvas />);
     mouse.move(surface(), at(3.7, 12.2));
     mouse.leave(surface());
-    fire('map:settings:updated', { mapId: 'map-a', ...FLAGS, distanceUnit: 'm', distancePerCell: 1.5 });
+    fire('map:settings:updated', { mapId: 'map-a', ...FLAGS, distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 });
     expect(screen.queryByText(/across, .* down$/)).toBeNull();
   });
 

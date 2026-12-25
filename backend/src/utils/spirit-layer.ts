@@ -8,6 +8,7 @@ import { ownReach, placeOf, tokenCentre } from './tokenCentre';
 import type { FogState, LightSource, WallSegment } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { readFog, readLights, readTokens, readWalls } from './prisma-json';
+import { scaleInStep } from './rules/mapGrid';
 import { lightsThatShine, sightRadiusInCells } from './storedGeometry';
 import logger from './logger';
 import type { Token } from '../websocket/shared';
@@ -755,7 +756,8 @@ export function lightRemovalSentTo(
  * one, and keepInStep.test.ts fails otherwise, so a column added later fails
  * the suite until someone decides who may see it and puts it in one.
  *
- * Sent to everyone, as stored: what every member needs to draw the map.
+ * Sent to everyone, as stored but for the scale, whose two fields are sent in
+ * step (scaleInStep): what every member needs to draw the map.
  */
 export const MAP_FIELDS_SENT_TO_EVERYONE = [
   'id', 'campaignId', 'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize',
@@ -784,7 +786,8 @@ type MapFieldDecidedPerRecipient = (typeof MAP_FIELDS_DECIDED_PER_RECIPIENT)[num
 /**
  * The columns sent to everyone, as a Prisma select. The map list and the
  * campaign fetch read each map's metadata with it, leaving out its tokens,
- * walls, lights and fog, and decide the spirit layer address themselves.
+ * walls, lights and fog, decide the spirit layer address themselves, and send
+ * the scale in step as filterMapData does.
  */
 export const MAP_SELECT_SENT_TO_EVERYONE = Object.fromEntries(
   MAP_FIELDS_SENT_TO_EVERYONE.map((field) => [field, true])
@@ -812,7 +815,8 @@ type DecidedForRecipient = { [K in MapFieldDecidedPerRecipient]: MapFieldsDecide
 /** A map as one member is sent it: the columns sent to everyone, and those decided for them. */
 export type MapSent = Pick<MapRow, MapFieldSentToEveryone> & DecidedForRecipient;
 
-function mapFieldsSentToEveryone(map: MapRow): Pick<MapRow, MapFieldSentToEveryone> {
+function mapFieldsSentToEveryone(stored: MapRow): Pick<MapRow, MapFieldSentToEveryone> {
+  const map = scaleInStep(stored);
   return Object.fromEntries(MAP_FIELDS_SENT_TO_EVERYONE.map((field) => [field, map[field]])) as Pick<MapRow, MapFieldSentToEveryone>;
 }
 

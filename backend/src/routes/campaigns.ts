@@ -5,6 +5,7 @@ import { authenticated, campaignMember, campaignGM, adminOnly } from '../middlew
 import { prisma } from '../config/database';
 import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permissions';
 import { getSpiritVisibility, MAP_SELECT_SENT_TO_EVERYONE } from '../utils/spirit-layer';
+import { scaleInStep } from '../utils/rules/mapGrid';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiative } from '../websocket/handlers/initiative';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance, LEFT_MESSAGE } from '../websocket/utils';
@@ -365,7 +366,7 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
     const spiritVisible = role === 'GM' || (await getSpiritVisibility(campaignId, req.session.userId!));
     // A player is told about the map the campaign is showing and no other;
     // the rest are the GM's until they switch to them (canReadMap).
-    const shown = campaignRest.maps.filter((m) => canReadMap(role, m.id, campaignRest.currentMapId));
+    const shown = campaignRest.maps.filter((m) => canReadMap(role, m.id, campaignRest.currentMapId)).map(scaleInStep);
     const maps = spiritVisible
       ? shown
       : shown.map((m) => ({ ...m, spiritLayerUrl: null }));
