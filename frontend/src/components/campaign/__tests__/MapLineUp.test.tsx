@@ -296,6 +296,70 @@ describe('Line the grid up in Create Map', () => {
     expect(button('Create Map')).toBeEnabled();
   });
 
+  describe('used while another picture still loads', () => {
+    /** The first picture lined up at 70.4 and 26, unticked again if asked, and another picked that has not loaded. */
+    async function pickSlow(unticked = false) {
+      await openCreate();
+      await tick();
+      type(SIZE, '70.4');
+      type(LEFT, '26');
+      if (unticked) await tick();
+      await pick('slow');
+      expect(screen.queryByRole('spinbutton', { name: SIZE }) !== null).toBe(!unticked);
+    }
+
+    it.each([
+      ['a button pressed', () => press('Offset from Left: 1 more')],
+      ['a size typed', async () => { type(SIZE, '71'); }],
+      ['a box left', async () => { leave(LEFT); }],
+    ])('does not take the numbers of the one before for a picture of another size: %s', async (_what, use) => {
+      await pickSlow();
+      await use();
+      await load([2928, 1690]);
+      expect(tickBox()).not.toBeChecked();
+      expect(screen.getByText(/^This picture is not the size of the one before, so/)).toBeInTheDocument();
+      await tick();
+      expect([box(SIZE).value, box(LEFT).value]).toEqual(['146.4', '0']);
+    });
+
+    it('does not either when the box is ticked meanwhile', async () => {
+      await pickSlow(true);
+      await tick();
+      await load([2928, 1690]);
+      expect(tickBox()).not.toBeChecked();
+      await tick();
+      expect([box(SIZE).value, box(LEFT).value]).toEqual(['146.4', '0']);
+    });
+
+    it('keeps what was entered for a picture that turns out to be the same size', async () => {
+      await pickSlow();
+      type(SIZE, '71');
+      await load();
+      expect(tickBox()).toBeChecked();
+      expect([box(SIZE).value, box(LEFT).value]).toEqual(['71', '26']);
+    });
+
+    it('nor when the new picture has loaded and the one before has not', async () => {
+      await openCreate(null);
+      await tick();
+      await load();
+      type(SIZE, '70.4');
+      await pick('second');
+      type(SIZE, '71');
+      await pick('third');
+      await load([2928, 1690], 'third');
+      expect(tickBox()).not.toBeChecked();
+    });
+
+    it('is ticked for the new picture where nothing was entered before', async () => {
+      await openCreate(null);
+      await tick();
+      await load([2928, 1690]);
+      expect(tickBox()).toBeChecked();
+      expect(box(SIZE)).toHaveValue('146.4');
+    });
+  });
+
   it('forgets it all when the window is closed', async () => {
     const props = { campaignId: 'campaign-1', gameSystem: null, onClose: vi.fn(), onCreated: vi.fn() };
     const { rerender } = render(<CreateMapModal isOpen {...props} />);

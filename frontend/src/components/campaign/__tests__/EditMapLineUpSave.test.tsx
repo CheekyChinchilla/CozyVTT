@@ -232,6 +232,22 @@ describe('another picture', () => {
     expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
   });
 
+  it('is not given the old numbers by a button pressed before the old picture was read', async () => {
+    await act(async () => {
+      render(<EditMapModal isOpen map={{ ...STORED, ...LINED_UP }} campaignId="campaign-1" onClose={vi.fn()} onUpdated={vi.fn()} />);
+    });
+    await pick('other');
+    const last = (end: string) => pictures.filter((p) => p.src.endsWith(end)).slice(-1)[0];
+    const other = last('/other');
+    [other.naturalWidth, other.naturalHeight] = [3000, 3000];
+    await act(async () => { other.load(); });
+    await click(screen.getByRole('button', { name: 'Offset from Left: 1 more' }));
+    const stored = last('/stored');
+    [stored.naturalWidth, stored.naturalHeight] = [1464, 845];
+    await act(async () => { stored.load(); });
+    expect(screen.getByRole('checkbox', { name: 'Line the grid up' })).not.toBeChecked();
+  });
+
   describe('where the one before it is gone from the server', () => {
     /** Opens the lined-up map, whose own picture never loads, and picks another of this size. */
     async function replaceLost(size: [number, number]) {

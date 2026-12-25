@@ -7,10 +7,11 @@
 // The values belong to the picture they were entered for, by its size in
 // pixels. Another picture of that size keeps them. One of another size is
 // not lined up, and picking one of the first size again brings them back.
+// What is entered before the two can be compared still belongs to the first.
 // Where the first picture had not loaded when the other was picked, it is
-// loaded here for its size. One that cannot be loaded leaves only the size
-// of the map it was on: the other keeps the values if they give it the same
-// squares, as the same file uploaded again does.
+// loaded here for its size. One that cannot be loaded leaves only what its
+// map was saved with: the other is lined up if that gives it the squares of
+// the map, as it does for the same file uploaded again.
 // ============================================
 
 import { useCallback, useEffect, useState } from 'react';
@@ -36,11 +37,11 @@ interface Held {
   /** The picture the values were entered for, and its size once it has loaded. */
   pictureId: string | null;
   pictureSize: Size | null;
-  /** The size in squares of the map these values are saved on. */
-  mapSize: Size | null;
+  /** What the map was lined up with when the form took it, and its size in squares. */
+  saved: { placement: LinedUp; mapSize: Size } | null;
 }
 
-const NEVER: Held = { on: false, cellSize: null, offsetX: 0, offsetY: 0, pictureId: null, pictureSize: null, mapSize: null };
+const NEVER: Held = { on: false, cellSize: null, offsetX: 0, offsetY: 0, pictureId: null, pictureSize: null, saved: null };
 
 export interface LineUp {
   /** The picture is lined up. */
@@ -109,8 +110,8 @@ export function useLineUp({ picture, pictureId, squaresAcross, drawn }: {
   const first = useMapPicture(sizeUnknown && !own && pictureId && held.pictureId ? api.getAssetUrl(held.pictureId, 'maps') : null);
   const fits = () => {
     if (held.pictureSize !== null) return isSize(held.pictureSize, { width, height });
-    if (first.state !== 'failed' || held.cellSize === null || held.mapSize === null) return true;
-    return isSize(held.mapSize, squaresOf({ width, height }, placementAt(held, held.cellSize)));
+    if (first.state !== 'failed' || held.saved === null) return true;
+    return isSize(held.saved.mapSize, squaresOf({ width, height }, held.saved.placement));
   };
   const otherSize = loaded && !fits();
   const on = held.on && pictureId !== null && !otherSize && (own || !drawn);
@@ -127,10 +128,13 @@ export function useLineUp({ picture, pictureId, squaresAcross, drawn }: {
   const placement = cellSize === null ? null : placementAt(held, cellSize);
   const squares = placement && loaded ? squaresOf({ width, height }, placement) : null;
 
-  /** The values changed by hand: they are this picture's from now on. */
+  /** The picture before and this one can be compared. */
+  const compared = loaded && (held.pictureSize !== null || first.state === 'failed');
+  const thisPicture = { pictureId, pictureSize: loaded ? { width, height } : own ? held.pictureSize : null };
+  /** The values changed by hand. They are this picture's from now on, unless that could still turn out to be of another size than the one they came from. */
   const change = (made: (before: Held) => Partial<Held>) => setHeld((before) => {
-    const now = { ...before, cellSize: before.cellSize ?? cellSize };
-    return { ...now, ...made(now), pictureId, pictureSize: loaded ? { width, height } : own ? before.pictureSize : null };
+    const now = { ...before, cellSize: before.cellSize ?? cellSize, ...(own || compared || before.cellSize === null ? thisPicture : {}) };
+    return { ...now, ...made(now) };
   });
   /** Ticked: with the values from before where they fit this picture, a size given as `sure` over them, and otherwise from `found` or the squares across. */
   const start = (sure: number | null, found: number | null) => change((before) => {
@@ -138,6 +142,7 @@ export function useLineUp({ picture, pictureId, squaresAcross, drawn }: {
     const size = sure ?? (again ? before.cellSize : found);
     return atFirstLines({
       ...before,
+      ...(again ? {} : thisPicture),
       on: true,
       cellSize: size !== null ? withinSize(size) : loaded ? squareSizeAcross(width, squaresAcross) : null,
       offsetX: again ? before.offsetX : 0,
@@ -146,7 +151,9 @@ export function useLineUp({ picture, pictureId, squaresAcross, drawn }: {
   });
 
   const reset = useCallback((saved: PicturePlacement, id: string | null, mapSize: Size | null) => {
-    setHeld(saved ? { on: true, ...saved, pictureId: id, pictureSize: null, mapSize } : { ...NEVER, pictureId: id });
+    setHeld(saved
+      ? { on: true, ...saved, pictureId: id, pictureSize: null, saved: mapSize && { placement: saved, mapSize } }
+      : { ...NEVER, pictureId: id });
   }, []);
 
   return {
