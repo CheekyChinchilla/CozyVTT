@@ -36,6 +36,7 @@ jest.mock('../../utils/spirit-layer', () => {
 
 import { prisma } from '../../config/database';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { SOCKET_CEILINGS } from '../shared';
 
 jest.setTimeout(30000);
 
@@ -220,6 +221,34 @@ describe('a frame sent with the token put down', () => {
     await pause(100);
     frame(8, 8);
     for (const moves of await screens.settled()) expect(moves).toEqual([expect.objectContaining(STORED)]);
+  });
+
+  it('is sent to nobody after a drop past the ceiling, which is not read', async () => {
+    await carry();
+    const { limit } = SOCKET_CEILINGS['token.move.end'].windows[0];
+    const refused = new Promise<void>((resolve) => {
+      player.on('error', ({ message }: { message: string }) => { if (message === SOCKET_CEILINGS['token.move.end'].refusal) resolve(); });
+    });
+    for (let i = 0; i < limit; i++) player.emit('token.move.end', { tokenId: 'nobody', mapId, x: 2, y: 2 });
+    drop(3, 4);
+    await refused;
+    const screens = watching();
+    for (let x = 2; x < 6; x++) {
+      frame(x, 8);
+      await pause(20);
+    }
+    expect(await screens.settled()).toEqual([[], []]);
+    await pause(1100);
+  });
+
+  it.each([['none', undefined], ['a number', 7], ['empty', '']])('is sent to nobody after a drop whose mapId is %s', async (_what, id) => {
+    await carry();
+    const answered = waitForEvent(player, 'error');
+    player.emit('token.move.end', { tokenId: HERO, mapId: id, x: 3, y: 4 });
+    expect(await answered).toEqual({ message: 'Invalid token move data' });
+    const screens = watching();
+    frame(8, 8);
+    expect(await screens.settled()).toEqual([[], []]);
   });
 
   it('is sent to nobody when it was never picked up', async () => {

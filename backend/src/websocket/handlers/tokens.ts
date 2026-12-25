@@ -90,8 +90,11 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * one sent with no pick-up before it. Both ends are noted as the events
    * arrive, before anything is awaited, so no order of reads lets a frame by.
    *
-   * Holds only tokens there are, and pick-ups still being read: one that
-   * names no token here is taken out again.
+   * A drop ends the drag whatever else becomes of it: over its flood
+   * ceiling, or with a map id that is none, it is still the mover putting
+   * the token down. A pick-up opens one only if it is inside its own ceiling
+   * and names a token on a map this member may read; it is noted while that
+   * is being read, and taken out again if there is none.
    */
   const carrying = new Map<string, symbol>();
   function dragAudienceFor(mapId: string, token: Token): Promise<DragAudience> {
@@ -540,6 +543,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         return;
       }
 
+      // The drag ends here for its frames, whatever becomes of the drop: one
+      // refused below has still put the token down.
+      if (typeof data?.tokenId === 'string') carrying.delete(data.tokenId);
+
       // Flood ceiling, before any work: each drop is a write under the
       // map's lock and, on a lit map, line of sight for every player. A drag
       // ends with one, so the drops have a budget of their own; the frames
@@ -554,9 +561,6 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         socket.emit('error', { message: 'Invalid token move data' });
         return;
       }
-
-      // The drag ends here for its frames, whatever becomes of the drop.
-      carrying.delete(tokenId);
 
       // After this token's pick-up, so the drag it began is recorded.
       done = await moveTurns.turnFor(tokenId);

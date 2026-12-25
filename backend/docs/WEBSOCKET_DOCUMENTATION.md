@@ -643,17 +643,20 @@ socket.on('token.move.start', (data) => {
 **Only inside a drag:** a frame is passed on only while its drag goes on, which
 is from the connection's `token.move.start` for that token to its next
 `token.move.end` for it, as the server receives them. A frame sent with no
-`token.move.start` before it, one sent after the drop, and one the drop
-overtook while the server was still reading it are dropped without an answer,
-so no frame of a drag follows its drop's `token.moved`, a refused drop's
-included. A `token.move.end` past its flood ceiling is not read, and ends
-nothing. A `token.move.start` that was refused still opens
-the drag, unless it named a map or token that is not there, and the frames are
+`token.move.start` before it, one sent after the drop, and one the drop overtook
+while the server was still reading it are dropped without an answer, so no frame
+of a drag follows its drop's `token.moved`, a refused drop's included. Any
+`token.move.end` that names the token ends the drag, even one refused for its
+`mapId` or for being past its flood ceiling. Past the ceiling nothing else of it
+is read: the token stays where it is stored, and only the sender is answered. A
+`token.move.start` that was refused still opens the drag, and the frames are
 then judged by their own checks: a player who picked a token up while the
-session was paused is let through once it resumes. A drag also ends when its
-connection closes or leaves the campaign, so after a reconnect send
-`token.move.start` again before more frames, once `authenticated` has arrived.
-The web client does so for a token held through the reconnect.
+session was paused is let through once it resumes. It opens none when it was
+past its flood ceiling, or named a map the sender may not read or a token that
+is not on that map. A drag also ends when its connection closes or leaves the
+campaign, so after a reconnect send `token.move.start` again before more frames,
+once `authenticated` has arrived. The web client does so for a token held
+through the reconnect.
 
 **Permission:** the same as `token.move.start`, and checked again here on every
 event, since control can be taken away during a drag.
