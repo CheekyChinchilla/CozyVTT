@@ -24,6 +24,7 @@ import { echoedOpId } from '../opId';
 import { campaignSockets } from '../utils';
 import { withinCeiling, stateRequestAllowed, drawingPreviewLimiter, DRAWING_PREVIEWS_PER_SECOND, limiterKey, tellingChange } from '../shared';
 import { emitNewestState } from '../outgoingQueue';
+import { tableOf, toldApart } from '../readAgain';
 import {
   canReadMap, canDraw, drawRefusal, canDrawOnLayer, canEraseDrawing, eraseRefusal, drawingSentTo, DRAW_LAYER_REFUSAL,
 } from '../../services/permissions';
@@ -57,8 +58,9 @@ type PreviewDecision = { allowed: boolean; currentMapId: string | null };
  */
 const currentMapChanges = new Map<string, number>();
 
-/** The campaign has switched maps (PUT .../maps/:id/set-current): every stroke under way is decided again. */
+/** The campaign has switched maps (PUT .../maps/:id/set-current): every stroke under way is decided again, and what is being told of a map is read again. */
 export function currentMapChanged(campaignId: string): void {
+  toldApart(tableOf(campaignId));
   currentMapChanges.set(campaignId, (currentMapChanges.get(campaignId) ?? 0) + 1);
 }
 

@@ -23,6 +23,7 @@ import { MAP_LIMITS, MAX_FOG_CELLS } from '../validators/maps';
 import { emitNewestState } from './outgoingQueue';
 import { tellInMapTurn, type MapTelling, type MapTurn } from '../utils/mapTokens';
 import { preparedMapSettings } from './mapNews';
+import { exploredOf, sendAsRead, tableOf, toldApart } from './readAgain';
 
 /**
  * A token as stored in the `Map.tokens` JSON column.
@@ -521,18 +522,23 @@ export function tellingFog(io: Server, campaignId: string, mapId: string, fog: F
  * follows the memory as it grows. Each send is the whole memory, a few times
  * a second while a player moves, so a GM socket not previewing them is not
  * sent it. Nobody else: one player's memory is never another's to see.
+ * `isStored` is asked last: a memory deleted since it was written is not sent
+ * after the news that it is gone.
  */
 export async function broadcastExplorationState(
   io: Server,
   campaignId: string,
   mapId: string,
   userId: string,
-  cells: number[]
+  cells: number[],
+  isStored: () => boolean = () => true
 ): Promise<void> {
   const sockets = await campaignSockets(io, campaignId);
   // The user's own screens only for a map they may read: a write queued
   // while the table was on this map can land after it has left.
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
+  if (!isStored()) return;
+  toldApart(exploredOf(mapId));
   sendMemoryTo(sockets, mapId, campaign?.currentMapId, userId, cells);
 }
 
@@ -680,11 +686,12 @@ export async function tellNews(io: Server, campaignId: string, mapId: string, ne
  * to change what a page holds, which is then not what it was.
  */
 export function tellingChange(io: Server, campaignId: string, mapId: string, _what: string, sendFor: SendForReader, orElse: MapNews): MapTelling {
-  return tellingOr(io, campaignId, mapId, orElse, async (turn) => {
-    const members = await campaignSockets(io, campaignId);
-    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
+  return tellingOr(io, campaignId, mapId, orElse, (turn) => sendAsRead([tableOf(campaignId)], async () => ({
+    members: await campaignSockets(io, campaignId),
+    campaign: await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),
+  }), ({ members, campaign }) => {
     turn.send(() => sendToReadersAmong(stillInCampaign(members, campaignId), mapId, campaign?.currentMapId ?? null, sendFor));
-  });
+  }));
 }
 
 /** tellingChange, for a change whose events differ by more than the reader's role: `tell` reads and sends them itself. */
@@ -704,11 +711,18 @@ export function tellingOr(io: Server, campaignId: string, mapId: string, orElse:
  *
  * Everything is read first, the map last, and then sent in one step, so a
  * read that fails leaves the pages with all of it or none, and nothing else of
- * the map is told in between. No connection is held while each player's sight
- * is worked out.
+ * the map is told in between; it is all read again where the table went to
+ * another map or a player explored more of it meanwhile (sendAsRead). No
+ * connection is held while each player's sight is worked out.
  */
 export async function tellMap(io: Server, campaignId: string, mapId: string, turn: MapTurn, asked: MapNews, own?: (members: readonly CampaignSocket[]) => void): Promise<void> {
   const news = bothNews(untold.get(mapId)?.news, asked);
+  const holds = news.explored ? [tableOf(campaignId), exploredOf(mapId)] : [tableOf(campaignId)];
+  await sendAsRead(holds, () => readForPages(io, campaignId, mapId, news), (read) => sendToPages(campaignId, mapId, turn, news, read, own));
+}
+
+/** What tellMap sends `news` from. */
+async function readForPages(io: Server, campaignId: string, mapId: string, news: MapNews) {
   const members = await campaignSockets(io, campaignId);
   const drawings = news.drawings ? await drawingsFor(mapId, 'GM') : [];
   const shown = new Set(members.map((s) => s as unknown as AuthenticatedSocket).map((s) => s.previewingMemoryOf ?? s.userId));
@@ -721,6 +735,15 @@ export async function tellMap(io: Server, campaignId: string, mapId: string, tur
   // would put the table back. Who is on the spirit plane is decided by the
   // same row, so by the tokens of the map that is sent.
   const row = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: PLANES_SELECT } } });
+  return { members, drawings, memories, row };
+}
+
+/** Send a map's pages `news` of it from what was read, in one step. */
+function sendToPages(
+  campaignId: string, mapId: string, turn: MapTurn, news: MapNews,
+  { members, drawings, memories, row }: Awaited<ReturnType<typeof readForPages>>,
+  own?: (members: readonly CampaignSocket[]) => void
+): void {
   if (!row) {
     forgetNews(mapId);
     return;
@@ -800,6 +823,7 @@ export async function tellMap(io: Server, campaignId: string, mapId: string, tur
       tellMapReadersAs('token:disappeared', () => changed.filter((id) => !tokens.has(id)).map((tokenId) => ({ event: 'token:disappeared', data: { tokenId, mapId } })));
     }
     if (news.explored) {
+      toldApart(exploredOf(mapId));
       tellMapReadersAs('exploration:state', () => ({ event: 'exploration:state', data: { mapId, userId: null, cells: [] } }));
       if (map.explorationEnabled && fogFits(map)) {
         for (const { userId, explored } of memories) {

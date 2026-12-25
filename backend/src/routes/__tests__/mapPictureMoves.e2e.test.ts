@@ -39,9 +39,10 @@ jest.setTimeout(30000);
 // The delete of explored areas, for a test to fail.
 jest.mock('../../websocket/handlers/exploration', () => {
   const actual = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');
-  return { ...actual, deleteExplored: jest.fn(actual.deleteExplored) };
+  return { ...actual, deleteExplored: jest.fn(actual.deleteExplored), deleteExploredNow: jest.fn(actual.deleteExploredNow) };
 });
 const deleteExplored = jest.mocked(exploration.deleteExplored);
+const deleteExploredNow = jest.mocked(exploration.deleteExploredNow);
 
 const UNREADABLE_MESSAGE = "The map's picture could not be read, so its grid cannot be lined up with it.";
 
@@ -557,16 +558,16 @@ describe('fog and explored areas, when a picture moves', () => {
   // and reports that as it goes.
   it('and what a page reports of the map as it was, while the edit is told, is forgotten too', async () => {
     const mapId = await explored(lit());
-    const { deleteExplored: works } = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');
+    const { deleteExploredNow: works } = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');
     // Forgotten with the save, then once more when the report is written.
     let written = 0;
-    deleteExplored.mockImplementationOnce(works).mockImplementationOnce(async (tx, id) => {
+    deleteExploredNow.mockImplementationOnce(async (id, isWanted) => {
       const giveUp = Date.now() + 3000;
       while (written === 0 && Date.now() < giveUp) {
         await pause(20);
         written = await prisma.mapExploration.count({ where: { mapId } });
       }
-      await works(tx, id);
+      await works(id, isWanted);
     });
     const reported = waitForEvent(player, 'walls:replaced').then(() => { player.emit('exploration:reveal', { mapId, cells: [40] }); });
     await save(mapId, FAR);
@@ -603,18 +604,14 @@ describe('fog and explored areas, when a picture moves', () => {
   });
 
   describe('where the map is saved and they cannot be deleted once more', () => {
-    /** Fails every delete that comes once the save is there to be read, and none that is part of it. */
+    /** Fails every delete that comes after the save, and not the one that is part of it. */
     async function saveWithNoDeleteAfter(mapId: string) {
-      const { deleteExplored: works } = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');
-      deleteExplored.mockImplementation(async (tx, id) => {
-        const { imageCellSize } = await prisma.map.findUniqueOrThrow({ where: { id }, select: { imageCellSize: true } });
-        if (imageCellSize === FAR.imageCellSize) throw new Error('The database has gone away');
-        await works(tx, id);
-      });
+      const { deleteExploredNow: works } = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');
+      deleteExploredNow.mockRejectedValue(new Error('The database has gone away'));
       try {
         return await save(mapId, FAR);
       } finally {
-        deleteExplored.mockImplementation(works);
+        deleteExploredNow.mockImplementation(works);
       }
     }
 

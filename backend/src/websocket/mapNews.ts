@@ -8,6 +8,7 @@ import { filterMapData } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
 import type { AuthenticatedSocket } from './auth';
 import { emitNewestState } from './outgoingQueue';
+import { sendAsRead, tableOf } from './readAgain';
 
 /**
  * The columns whose change by PUT /maps/:id sends every member the map on
@@ -61,12 +62,14 @@ export function preparedMapSettings(mapId: string, map: PreparedMapRow): { mapId
  * campaign is sent nothing.
  */
 export async function sendMapToGm(tx: Prisma.TransactionClient, socket: AuthenticatedSocket, campaignId: string, mapId: string): Promise<void> {
-  const map = await tx.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: { currentMapId: true } } } });
-  if (!map || socket.campaignId !== campaignId || socket.role !== 'GM') return;
-  // map.changed puts the page onto the map it carries, so only the table's.
-  if (map.campaign.currentMapId === mapId) {
-    emitNewestState(socket, 'map.changed', { mapId, mapData: filterMapData(map, 'GM', true, socket.userId), spiritVisible: true }, mapId);
-  } else {
-    emitNewestState(socket, 'map:settings:updated', preparedMapSettings(mapId, map), mapId);
-  }
+  const read = () => tx.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: { currentMapId: true } } } });
+  await sendAsRead([tableOf(campaignId)], read, (map) => {
+    if (!map || socket.campaignId !== campaignId || socket.role !== 'GM') return;
+    // map.changed puts the page onto the map it carries, so only the table's.
+    if (map.campaign.currentMapId === mapId) {
+      emitNewestState(socket, 'map.changed', { mapId, mapData: filterMapData(map, 'GM', true, socket.userId), spiritVisible: true }, mapId);
+    } else {
+      emitNewestState(socket, 'map:settings:updated', preparedMapSettings(mapId, map), mapId);
+    }
+  });
 }

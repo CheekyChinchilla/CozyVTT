@@ -53,7 +53,7 @@ import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
-import { deleteExplored } from '../websocket/handlers/exploration';
+import { deleteExplored, deleteExploredNow } from '../websocket/handlers/exploration';
 import {
   isLight, isWall, readFog, readJsonArray, readLights, readTokens, readWalls, replaceStored, replaceToken, toJson, withoutStored, withoutTokens,
 } from '../utils/prisma-json';
@@ -1251,6 +1251,8 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       && (needsPictureSize(from, to) || (hasSameSquares(from, to) && from.imageCellSize !== to.imageCellSize));
     const measure = async (imageUrl: string) => ({ imageUrl, size: await mapPictureSize(req, imageUrl) });
 
+    // What was reported and not yet written, dropped with the explored areas, comes back where the edit is not saved.
+    let putBackReported: (() => void) | undefined;
     const save = (measured: Awaited<ReturnType<typeof measure>> | null) => withMapsLockedForGm(req, [id], async (tx) => {
       const current = scaleInStep(await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ }));
       const next = edited(current);
@@ -1294,7 +1296,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         distancePerCell: current.distancePerCell, ...updateData, ...(sendsPlacement ? { imageCellSize, imageOffsetX, imageOffsetY } : {}),
         ...(startsAgain ? { fogData: Prisma.DbNull } : {}),
       };
-      if (startsAgain) await deleteExplored(tx, id);
+      if (startsAgain) putBackReported = await deleteExplored(tx, id);
       let tokensMoved: Token[] = [];
       if (becomesSquare || smaller || withPicture) {
         const stored = await tx.map.findUniqueOrThrow({ where: { id }, select: { tokens: true } });
@@ -1348,6 +1350,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         };
         if (!startsAgain) return tellingNews(io, campaignId, id, news);
         let told = false;
+        let forgotten = false;
         return {
           tell: async (turn) => {
             if (!told) await tellMap(io, campaignId, id, turn, news);
@@ -1356,17 +1359,23 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
             // page has the map: until then a page went on seeing it as it was,
             // and reported that as explored. Only in this turn: once it is
             // over, players may have explored the map as it is now, so what is
-            // kept of this news never deletes.
-            await bestEffort('explored areas forgotten again', () => prisma.$transaction(async (tx) => {
-              await deleteExplored(tx, id);
-              if (turn.over) throw new Error("The map's turn is over, so nothing is deleted");
-            }));
+            // kept of this news never deletes. And once: a second try only
+            // sends, since players explore the map they were sent by then.
+            if (!forgotten) {
+              await bestEffort('explored areas forgotten again', async () => {
+                await deleteExploredNow(id, () => !turn.over);
+                forgotten = true;
+              });
+            }
             // Whether or not that went through: they are sent what is stored.
             await tellMap(io, campaignId, id, turn, { explored: true });
           },
           missed: () => keepNews(io, campaignId, id, { ...(told ? {} : news), explored: true }),
         };
       }),
+    }).catch((error: unknown) => {
+      putBackReported?.();
+      throw error;
     });
     let edit = await save(takesPictureSize(existingMap, edited(existingMap)) ? await measure(existingMap.imageUrl) : null);
     while (!('status' in edit) && edit.measure !== undefined) edit = await save(await measure(edit.measure));

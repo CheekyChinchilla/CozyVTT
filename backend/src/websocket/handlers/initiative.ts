@@ -360,8 +360,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     try {
       if (!socket.campaignId) { socket.emit('error', { message: 'Not authenticated to a campaign' }); return; }
       if (!withinCeiling(socket, 'initiative.set')) return;
+      if (socket.role !== 'GM') { socket.emit('error', { message: MODIFY_GM_ONLY }); return; }
       const { campaignId, userId, role } = socket;
-      if (role !== 'GM') { socket.emit('error', { message: MODIFY_GM_ONLY }); return; }
 
       const { tokenId, mapId, value } = data;
       if (!tokenId || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
