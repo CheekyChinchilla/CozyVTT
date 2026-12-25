@@ -6,7 +6,7 @@
  * stood somewhere goes on standing there, whatever form it is stored in.
  */
 
-import { sightRadiusInCells, storedNumber, wallEnds } from '../storedGeometry';
+import { lightAsRead, sightRadiusInCells, storedNumber, wallEnds } from '../storedGeometry';
 import { computeVisibility, isPointVisible } from '../raycasting';
 import type { WallSegment } from '../../types/walls';
 
@@ -37,4 +37,12 @@ it.each(FORMS)('a wall with its left end stored as %s hides what is behind it on
 
 it('reads a sight radius the same way, and one that gives no number as none', () => {
   expect(['"12"', '[12]', '[]', '[1,2]', '{"valueOf":12}', '-3'].map((held) => sightRadiusInCells(JSON.parse(held)))).toEqual([12, 12, 0, 0, 0, 0]);
+});
+
+it('reads a light as on only where that is stored as true, and off otherwise', () => {
+  const lamp = { id: 'l', x: 10, y: 10, brightRadius: 1, dimRadius: 2, color: '#ffcc66', enabled: true };
+  for (const light of [lamp, { ...lamp, enabled: false }]) expect(lightAsRead(light)).toBe(light);
+  for (const held of ['"false"', '"true"', '1', 'null', '{}']) {
+    expect(lightAsRead({ ...lamp, enabled: JSON.parse(held) })).toEqual({ ...lamp, enabled: false });
+  }
 });

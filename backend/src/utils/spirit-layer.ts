@@ -773,8 +773,8 @@ export const MAP_FIELDS_DECIDED_PER_RECIPIENT = [
  * (filterMapData, and the selects built from the first list). Four replies to
  * the GM alone return the stored row whole: `POST /maps`,
  * `POST /maps/import-uvtt`, `PUT /maps/:id` and `POST /maps/:id/tokens`, the
- * last two with only the tokens, walls and lights its lists hold
- * (withReadLists in routes/maps.ts).
+ * last two with only the tokens, walls and lights its lists hold, and its fog
+ * as it is read (withReadLists in routes/maps.ts).
  */
 export const MAP_FIELDS_NEVER_SENT = [] as const satisfies readonly (keyof MapRow)[];
 

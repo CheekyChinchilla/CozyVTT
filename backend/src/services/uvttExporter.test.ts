@@ -99,10 +99,11 @@ describe('buildUVTT windows, doors and lights', () => {
   });
 
   it('keeps a switched-off light, marked as off', () => {
-    const { lights } = exportOf([], [light({ enabled: false }), light({ id: 'l2' })]);
-    expect(lights).toHaveLength(2);
+    const { lights } = exportOf([], [light({ enabled: false }), light({ id: 'l2' }), { ...light(), enabled: JSON.parse('"false"') }]);
+    expect(lights).toHaveLength(3);
     expect(lights[0]).toMatchObject({ enabled: false, intensity: 0 });
     expect(lights[1]).toMatchObject({ enabled: true, intensity: 1 });
+    expect(lights[2]).toMatchObject({ enabled: false, intensity: 0 });
   });
 
   it('writes the bright radius as well as the range', () => {

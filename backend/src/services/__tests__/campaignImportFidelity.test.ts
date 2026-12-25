@@ -467,11 +467,13 @@ describe('walls and lights', () => {
         'lamp',
         { id: 'e', x: 100, y: 450, brightRadius: 4, color, enabled: true },
         { id: 'f', x: {}, y: 450, brightRadius: 1, dimRadius: 2, color, enabled: true },
+        { id: 'g', x: 50, y: 50, brightRadius: 1, dimRadius: 2, color, enabled: 'false' },
       ],
     };
     const read = {
       wallSegments: [{ x1: 250, y1: 0, x2: 250, y2: 500, type: 'wall' }, { x1: 100, y1: 400, x2: 150.5, y2: 400, type: 'door-locked' }],
-      lights: [{ x: 100, y: 0, brightRadius: 1, dimRadius: 8, color, enabled: true }, { x: 100, y: 450, brightRadius: 4, dimRadius: 4, color, enabled: true }],
+      lights: [{ x: 100, y: 0, brightRadius: 1, dimRadius: 8, color, enabled: true }, { x: 100, y: 450, brightRadius: 4, dimRadius: 4, color, enabled: true },
+        { x: 50, y: 50, brightRadius: 1, dimRadius: 2, color, enabled: false }],
     };
     const warnings = (name: string) => [
       `Map "${name}": left out 2 walls or doors the app cannot store.`,
@@ -528,7 +530,7 @@ describe('walls and lights', () => {
       const written = (await readZip(file)).find((entry) => entry.path === 'maps/map-0.json');
       expect(JSON.parse(written?.data.toString('utf8') ?? 'null')).toMatchObject({
         wallSegments: [{ id: 'a', ...read.wallSegments[0] }, null, { id: 'b', ...read.wallSegments[1] }, held.wallSegments[3]],
-        lights: [{ id: 'd', ...read.lights[0] }, 'lamp', { id: 'e', ...read.lights[1] }, held.lights[3]],
+        lights: [{ id: 'd', ...read.lights[0] }, 'lamp', { id: 'e', ...read.lights[1] }, held.lights[3], { id: 'g', ...read.lights[2] }],
       });
       const result = await importCampaign(file, userId);
       const [stored] = await importedMaps(result.campaignId);
