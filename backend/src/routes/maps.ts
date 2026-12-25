@@ -205,7 +205,7 @@ async function tellMapReadersAs(
   campaignId: string,
   mapId: string,
   what: string,
-  sendFor: (role: string | undefined) => MapReaderEvent | MapReaderEvent[] | null
+  sendFor: (role: string | undefined, onTable: boolean) => MapReaderEvent | MapReaderEvent[] | null
 ): Promise<void> {
   try {
     await emitToMapReadersAs(getSocketInstance(), campaignId, mapId, what, sendFor);
@@ -264,26 +264,57 @@ function temporaryHitPointsRefused(hp: { temp: number } | null | undefined, stat
 }
 
 /**
- * resendIfCurrent for the token routes, which a player may call for a token
- * they control as often as the request limit allows. Each re-send builds the
- * map for every member, with sight on a lit map, so these routes ask for one
- * and it goes at most once per TOKEN_RESEND_MS for each map, read as it
- * stands when it goes: a burst of changes reaches the table as one map
- * carrying them all. The window is fixed from the first request, so a steady
- * stream cannot put the re-send off, or multiply it.
+ * Tell the GM's connections how each of `tokenIds` stands on a map the table
+ * is not on: `token:appeared` with the token as it is stored, which a page
+ * that holds it takes in its place, or `token:disappeared` for one no longer
+ * there. The map is the GM's alone, so no other role is told, whatever map
+ * the table has come to since.
+ */
+async function tellGmOfTokens(campaignId: string, map: Pick<MapRow, 'id' | 'tokens'>, tokenIds: ReadonlySet<string>): Promise<void> {
+  const mapId = map.id;
+  const standing = readTokens(map.tokens).filter((token) => tokenIds.has(token.id));
+  const gone = [...tokenIds].filter((id) => !standing.some((token) => token.id === id));
+  if (standing.length > 0) {
+    await tellMapReadersAs(campaignId, mapId, 'token:appeared', (role, onTable) =>
+      (role === 'GM' && !onTable ? standing.map((token) => ({ event: 'token:appeared', data: { token, mapId } })) : null));
+  }
+  if (gone.length > 0) {
+    await tellMapReadersAs(campaignId, mapId, 'token:disappeared', (role, onTable) =>
+      (role === 'GM' && !onTable ? gone.map((tokenId) => ({ event: 'token:disappeared', data: { tokenId, mapId } })) : null));
+  }
+}
+
+/**
+ * Tell those who may read a map that `tokenIds` changed on it: the table is
+ * sent the map again when it is the one on screen (resendIfCurrent), and the
+ * GM's connections those tokens when it is another (tellGmOfTokens).
+ *
+ * A player may call the token routes for a token they control as often as
+ * the request limit allows. Each re-send builds the map for every member,
+ * with sight on a lit map, so these routes ask for one and it goes at most
+ * once per TOKEN_RESEND_MS for each map, read as it stands when it goes: a
+ * burst of changes reaches the table as one map carrying them all. The
+ * window is fixed from the first request, so a steady stream cannot put the
+ * re-send off, or multiply it.
  */
 const TOKEN_RESEND_MS = 100;
-const pendingTokenResends = new Set<string>();
+const pendingTokenResends = new Map<string, Set<string>>();
 
-function resendSoonIfCurrent(campaignId: string, mapId: string): void {
+function tellOfTokensSoon(campaignId: string, mapId: string, tokenIds: readonly string[]): void {
   const key = `${campaignId}:${mapId}`;
-  if (pendingTokenResends.has(key)) return;
-  pendingTokenResends.add(key);
+  const waiting = pendingTokenResends.get(key);
+  if (waiting) {
+    for (const id of tokenIds) waiting.add(id);
+    return;
+  }
+  const changed = new Set(tokenIds);
+  pendingTokenResends.set(key, changed);
   inBackgroundAfter('the map re-sent after a token change', TOKEN_RESEND_MS, async () => {
     pendingTokenResends.delete(key);
     try {
       const map = await prisma.map.findUnique({ where: { id: mapId } });
-      if (map && map.campaignId === campaignId) await resendIfCurrent(campaignId, map);
+      if (!map || map.campaignId !== campaignId) return;
+      if (!(await resendIfCurrent(campaignId, map))) await tellGmOfTokens(campaignId, map, changed);
     } catch (err) {
       logger.warn('Map not re-sent to the table after a token change; the change stands', { err, mapId });
     }
@@ -1016,6 +1047,31 @@ export const MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP = {
 } as const satisfies Partial<Record<keyof MapRow, string>>;
 
 /**
+ * Tell those who may read a map of its settings (`map:settings:updated`).
+ *
+ * Every reader is sent the four flags in one event, so a client never holds
+ * a stale one, when the request carried any (`flagsSent`). The table has the
+ * rest from `map.changed`, which puts every page onto its map and so is
+ * never sent for another: for a map the table is not on, the GM's
+ * connections are sent the columns it is drawn from beside the flags, and
+ * after a change of either. Those are the GM's alone, as the map is.
+ */
+async function tellMapSettings(campaignId: string, map: MapRow, flagsSent: boolean): Promise<void> {
+  const flags = {
+    mapId: map.id,
+    lightingEnabled: map.lightingEnabled,
+    fogEnabled: map.fogEnabled,
+    globalIllumination: map.globalIllumination,
+    explorationEnabled: map.explorationEnabled,
+  };
+  const drawnFrom = Object.fromEntries(MAP_FIELDS_THAT_RESEND_THE_MAP.map((key) => [key, map[key]]));
+  await tellMapReadersAs(campaignId, map.id, 'map:settings:updated', (role, onTable) => {
+    if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: { ...drawnFrom, ...flags } };
+    return flagsSent ? { event: 'map:settings:updated', data: flags } : null;
+  });
+}
+
+/**
  * What PUT /maps/:id reads of the map under its lock: the size walls and
  * lights scale from, those two lists, whether fog was on, and each column
  * whose change sends the map again. Only these, so a rename does not hold
@@ -1287,19 +1343,9 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       if (moved.drawingsScaled > 0) await resendDrawings(campaignId, id);
     }
 
-    // Any per-map flag change reaches every connected client at once, as one
-    // event carrying all of them, so a client never holds a stale flag.
-    if (updateData.lightingEnabled !== undefined || updateData.fogEnabled !== undefined || updateData.globalIllumination !== undefined || updateData.explorationEnabled !== undefined) {
-      try {
-        await tellMapReaders(campaignId, id, 'map:settings:updated', {
-          mapId: id,
-          lightingEnabled: updatedMap.lightingEnabled,
-          fogEnabled: updatedMap.fogEnabled,
-          globalIllumination: updatedMap.globalIllumination,
-          explorationEnabled: updatedMap.explorationEnabled,
-        });
-      } catch { /* non-fatal */ }
-    }
+    const flagsSent = updateData.lightingEnabled !== undefined || updateData.fogEnabled !== undefined || updateData.globalIllumination !== undefined || updateData.explorationEnabled !== undefined;
+    const drawnFromChanged = MAP_FIELDS_THAT_RESEND_THE_MAP.some((key) => updatedMap[key] !== before[key]);
+    if (flagsSent || drawnFromChanged) await tellMapSettings(campaignId, updatedMap, flagsSent);
 
     // Fog switched on: push the fog state at once. A client asks for it when
     // its flag flips, but the flip it sees first is its own optimistic one,
@@ -1312,7 +1358,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
 
     // Every client gets the map again as they can now see it when the edit
     // changes what it draws or which tokens a player is sent.
-    if (MAP_FIELDS_THAT_RESEND_THE_MAP.some((key) => updatedMap[key] !== before[key])) {
+    if (drawnFromChanged) {
       // Only for the map the table is on. A map being edited in the library is
       // nobody's canvas, and map.changed would put every client onto it. The
       // GM may have it open in another tab, though, whose tokens would stand
@@ -1486,10 +1532,11 @@ router.put('/:id/set-current', campaignGM, async (req: AuthenticatedRequest, res
 
 // Every route here that changes a map's tokens sends the map again to the
 // table, as each member may see it, when it is the map the campaign is
-// showing (resendSoonIfCurrent, a moment later), and the initiative order as
-// before: the same `map.changed` the GM's `map.change` sends. The web app used to follow each
-// call with that emit itself, so a change from a script, a second tab or a
-// player's edit to their own token reached nobody.
+// showing (tellOfTokensSoon, a moment later), and the initiative order as
+// before: the same `map.changed` the GM's `map.change` sends. A change on any
+// other map goes to the GM's connections alone, token by token. The web app
+// used to follow each call with that emit itself, so a change from a script,
+// a second tab or a player's edit to their own token reached nobody.
 
 /**
  * POST /api/campaigns/:campaignId/maps/:id/tokens
@@ -1712,7 +1759,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     }, labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS));
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken } = appended.done;
-    resendSoonIfCurrent(campaignId, mapId);
+    tellOfTokensSoon(campaignId, mapId, [addedToken.id]);
 
     // A player's spirit-layer token placed on the map the table is on moves
     // them to the spirit plane, which changes what they are sent of the
@@ -1991,7 +2038,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     }, updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined, GUARDED_TRANSACTION_MS));
     if (!('done' in written)) return sendRefusal(res, written);
     const { token: updatedToken, map: updatedMap } = written.done;
-    resendSoonIfCurrent(campaignId, mapId);
+    tellOfTokensSoon(campaignId, mapId, [tokenId]);
 
     // A combatant's own change follows the token. A layer, visibility or
     // controller change on any token may move a player between planes,
@@ -2103,12 +2150,14 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     }
 
     // Whichever of the two maps the table is on is sent again, as each
-    // member may see it; the other is the GM's alone until they switch.
+    // member may see it; the other is the GM's alone until they switch, and
+    // their pages are told which tokens left it or came to it.
     try {
       const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
       const io = getSocketInstance();
       for (const map of [updatedSource, updatedTarget]) {
         if (campaign?.currentMapId === map.id) await broadcastMapData(io, campaignId, map);
+        else tellOfTokensSoon(campaignId, map.id, tokenIds);
       }
       // Any token, not only a combatant's: moving a player's spirit-layer
       // token onto or off the map the table is on moves them between
@@ -2174,7 +2223,7 @@ router.delete('/:id/tokens/:tokenId', campaignGM, async (req: AuthenticatedReque
       const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
       return tx.map.update({ where: { id: mapId }, data: { tokens: toJson(withoutTokens(fresh.tokens, new Set([tokenId]))) } });
     });
-    resendSoonIfCurrent(campaignId, mapId);
+    tellOfTokensSoon(campaignId, mapId, [tokenId]);
 
     // The entry goes with the token, and the order is sent again without it.
     // Any other token's deletion can move its controller between planes (a
@@ -2840,18 +2889,8 @@ router.put('/:id/lighting', campaignGM, async (req: AuthenticatedRequest, res: R
       data: { lightingEnabled: req.body.enabled },
     });
 
-    // Broadcast to all clients in this campaign so they don't need to reload
-    try {
-      await tellMapReaders(campaignId, id, 'map:settings:updated', {
-        mapId: id,
-        lightingEnabled: updated.lightingEnabled,
-        fogEnabled: updated.fogEnabled,
-        globalIllumination: updated.globalIllumination,
-        explorationEnabled: updated.explorationEnabled,
-      });
-    } catch {
-      // Socket may not be initialized in tests — log and continue
-    }
+    // Told to all who may read the map, so they don't need to reload
+    await tellMapSettings(campaignId, updated, true);
 
     // See PUT /:id: a lighting change alters which tokens players are sent,
     // and only the map the table is on is anyone's canvas.

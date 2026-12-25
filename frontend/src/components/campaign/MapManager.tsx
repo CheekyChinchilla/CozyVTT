@@ -320,10 +320,9 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
   const handleUpdated = (updated: CampaignMap) => {
     setMaps((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
     upsertCampaignMap(updated);
-    // The table's map or the one being prepared, whichever this is. A map
-    // being prepared is told of its edit by nothing else, but for where the
-    // edit moved its tokens (token.moved): the server sends map.changed for
-    // the table's map alone.
+    // The table's map or the one being prepared, whichever this is, shown at
+    // once. The server tells the GM's other pages: map.changed for the
+    // table's map, map:settings:updated for one being prepared.
     updateMap(updated.id, updated);
   };
 

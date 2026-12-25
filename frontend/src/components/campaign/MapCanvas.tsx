@@ -29,6 +29,7 @@ import type {
   VibeUpdatedBroadcast,
   Character,
   MapPingedBroadcast,
+  MapSettingsBroadcast,
 } from '@/types';
 import { TokenLayer } from '@/types';
 import type { WallSegment, FogState, LightSource } from '@/types/walls';
@@ -1561,8 +1562,21 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     // visible). Store writes are synchronous, so if token:appeared fires for
     // multiple tokens in the same macro-task (server re-sync after player
     // move), each call builds on the previous result.
+    //
+    // The GM's page has every token of its map, so one sent to it was added
+    // or changed on the map being prepared, by another page or a script, and
+    // is taken whole. A turn this page is still sending stays as it is shown.
     const handleTokenAppeared = (data: { token: Token; mapId: string }) => {
-      useGameStore.getState().onMapTokens(data.mapId, () => useGameStore.getState().revealToken(data.token));
+      useGameStore.getState().onMapTokens(data.mapId, () => {
+        const store = useGameStore.getState();
+        if (userRoleRef.current !== 'GM') {
+          store.revealToken(data.token);
+          return;
+        }
+        const turning = tokenTurns.heard({ mapId: data.mapId, tokenId: data.token.id }, data.token.rotation);
+        const shown = store.tokens[data.token.id];
+        store.addToken(turning && shown ? { ...data.token, rotation: shown.rotation } : data.token);
+      });
     };
 
     // Dynamic lighting: token left this player's view
@@ -1575,18 +1589,15 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
     // Dynamic lighting toggle broadcast from GM
     // Every per-map flag arrives on one event, so a GM changing any of them
-    // in Edit Map or a control panel reaches every client at once.
-    // Only the flags change, on the map as it is now: spreading the map this
-    // listener captured put back a picture or grid size edited since.
-    const handleSettingsUpdated = (data: { mapId: string; lightingEnabled: boolean; fogEnabled: boolean; globalIllumination: boolean; explorationEnabled: boolean }) => {
+    // in Edit Map or a control panel reaches every client at once. For a map
+    // the GM is preparing it also carries what the map is drawn from (its
+    // name, picture, size, type and scale), which the table has from
+    // map.changed.
+    // Only what it carries changes, on the map as it is now: spreading the map
+    // this listener captured put back a picture or grid size edited since.
+    const handleSettingsUpdated = ({ mapId, ...settings }: MapSettingsBroadcast) => {
       // The table's map or the one being prepared, whichever it names.
-      updateMap(data.mapId, (latest) => ({
-        ...latest,
-        lightingEnabled: data.lightingEnabled,
-        fogEnabled: data.fogEnabled,
-        globalIllumination: data.globalIllumination,
-        explorationEnabled: data.explorationEnabled,
-      }));
+      updateMap(mapId, (latest) => ({ ...latest, ...settings }));
     };
 
     socketInstance.on('token:appeared', handleTokenAppeared);
@@ -1644,7 +1655,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       socketInstance.off('light:updated', handleLightUpdated);
       socketInstance.off('lights:replaced', handleLightsReplaced);
     };
-  }, [socket, currentMapId, joinedEpoch, ownEdits, updateMap, carryWallHistory, carryIntoDrags, revealOpacityRef]);
+  }, [socket, currentMapId, joinedEpoch, ownEdits, updateMap, carryWallHistory, carryIntoDrags, revealOpacityRef, tokenTurns]);
 
   // ============================================
   // Map pings — receive, name, and expire

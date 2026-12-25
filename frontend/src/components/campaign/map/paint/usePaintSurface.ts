@@ -1294,8 +1294,8 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
     try {
       await s.history.settled();
       // The map as the server has it now: a picture changed elsewhere,
-      // which this page may not have been told of (a map being prepared
-      // hears nothing of another tab's save), is asked about first.
+      // which this page may not have been told of yet (its connection was
+      // down, or the word is on its way), is asked about first.
       const latest = await mapService.getMap(campaignId, s.mapId);
       const previous = latest.imageUrl ?? '';
       if (previous !== s.baseUrl && !overwrite) {

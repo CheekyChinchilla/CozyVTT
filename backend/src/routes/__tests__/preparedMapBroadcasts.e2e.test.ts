@@ -164,3 +164,169 @@ describe('deleting a map the table is not on', () => {
     await quiet;
   });
 });
+
+// The GM may have a prepared map open on another page, whose tokens and size
+// stood as they were loaded while a script or another tab changed them. Those
+// pages are told, and nobody else is: the map is not the players' to read.
+describe('a change made over REST to a map the table is not on', () => {
+  type Sent = [string, unknown][];
+  /** Every event the server sends a socket until it is stopped, by name. */
+  function everythingSentTo(socket: ClientSocket): () => Sent {
+    const sent: Sent = [];
+    const keep = (event: string, data: unknown) => { sent.push([event, data]); };
+    socket.onAny(keep);
+    return () => { socket.offAny(keep); return sent; };
+  }
+  const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+  /** What the GM's page and a player's are sent while `act` runs, and for long enough after it. */
+  async function sentWhile(act: () => Promise<void>): Promise<{ toGm: Sent; toPlayer: Sent }> {
+    const [ofGm, ofPlayer] = [gm, player].map(everythingSentTo);
+    await act();
+    await pause(500);
+    return { toGm: ofGm(), toPlayer: ofPlayer() };
+  }
+  const ok = (answer: request.Response, status = 200) => { expect([answer.status, answer.body]).toEqual([status, answer.body]); return answer; };
+  const tokenOf = (id: string, name = id) => ({
+    id, name, imageUrl: '', position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, layer: 'token', visible: true,
+    controlledBy: playerId, rotation: 0, conditions: [], metadata: {}, notes: 'for the GM alone',
+  });
+  const holds = (mapId: string, ...tokens: Array<ReturnType<typeof tokenOf>>) => prisma.map.update({ where: { id: mapId }, data: { tokens } });
+  let otherId: string;
+
+  beforeAll(async () => {
+    const row = await prisma.map.findUniqueOrThrow({
+      where: { id: preparedId },
+      select: { campaignId: true, imageUrl: true, baseLayerUrl: true, width: true, height: true, gridSize: true },
+    });
+    otherId = (await prisma.map.create({ data: { ...row, name: 'Prepared too', tokens: [], annotations: [] } })).id;
+  });
+
+  beforeEach(async () => {
+    await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: shownId } });
+    await holds(shownId);
+    await holds(preparedId);
+    await holds(otherId);
+  });
+
+  it("sends the GM's pages a token added there, whole, and players nothing", async () => {
+    let added: unknown;
+    const { toGm, toPlayer } = await sentWhile(async () => {
+      added = ok(await rest.post(`${maps(preparedId)}/tokens`).send({ name: 'Ash', position: { x: 2, y: 3 }, notes: 'waits' }), 201).body.token;
+    });
+    expect(toGm).toEqual([['token:appeared', { token: added, mapId: preparedId }]]);
+    expect(toPlayer).toEqual([]);
+  });
+
+  it("sends the GM's pages a token changed there, as it is stored, and players nothing, its controller included", async () => {
+    await holds(preparedId, tokenOf('ash'), tokenOf('birch'));
+    let changed: unknown;
+    const { toGm, toPlayer } = await sentWhile(async () => {
+      changed = ok(await rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'Ash the Tall', hp: { current: 3, max: 9, temp: 0 }, size: { width: 2, height: 2 } })).body.token;
+    });
+    expect(changed).toMatchObject({ id: 'ash', name: 'Ash the Tall', notes: 'for the GM alone', size: { width: 2, height: 2 } });
+    expect(toGm).toEqual([['token:appeared', { token: changed, mapId: preparedId }]]);
+    expect(toPlayer).toEqual([]);
+  });
+
+  it("tells the GM's pages of a token deleted there, and players nothing", async () => {
+    await holds(preparedId, tokenOf('ash'), tokenOf('birch'));
+    const { toGm, toPlayer } = await sentWhile(async () => {
+      ok(await rest.delete(`${maps(preparedId)}/tokens/ash`));
+    });
+    expect(toGm).toEqual([['token:disappeared', { tokenId: 'ash', mapId: preparedId }]]);
+    expect(toPlayer).toEqual([]);
+  });
+
+  it('sends a burst of changes once, each token as it stands at the end', async () => {
+    await holds(preparedId, tokenOf('ash'), tokenOf('birch'));
+    const { toGm } = await sentWhile(async () => {
+      await Promise.all([
+        rest.put(`${maps(preparedId)}/tokens/ash`).send({ rotation: 45 }).then(() => rest.put(`${maps(preparedId)}/tokens/ash`).send({ rotation: 90 })).then(ok),
+        rest.delete(`${maps(preparedId)}/tokens/birch`).then(ok),
+      ]);
+    });
+    const last = new Map(toGm.map(([event, data]) => {
+      const { token, tokenId } = data as { token?: { id: string; rotation: number }; tokenId?: string };
+      return [token?.id ?? tokenId, [event, token?.rotation]];
+    }));
+    expect(last).toEqual(new Map([['ash', ['token:appeared', 90]], ['birch', ['token:disappeared', undefined]]]));
+  });
+
+  it("tells the GM's pages of tokens sent from one prepared map to another, and players nothing", async () => {
+    await holds(preparedId, tokenOf('ash'), tokenOf('birch'));
+    const { toGm, toPlayer } = await sentWhile(async () => {
+      ok(await rest.post(`${maps(preparedId)}/tokens/move`).send({ tokenIds: ['ash'], targetMapId: otherId }));
+    });
+    expect(toGm).toHaveLength(2);
+    expect(toGm).toEqual(expect.arrayContaining([
+      ['token:disappeared', { tokenId: 'ash', mapId: preparedId }],
+      ['token:appeared', { token: tokenOf('ash'), mapId: otherId }],
+    ]));
+    expect(toPlayer).toEqual([]);
+  });
+
+  it.each([
+    ['to the table', () => [preparedId, shownId], 'token:disappeared'],
+    ['from the table', () => [shownId, preparedId], 'token:appeared'],
+  ] as const)("tells the GM's pages what a token sent %s changed on the prepared map, and players only of the table's", async (_what, ends, event) => {
+    const [from, to] = ends();
+    await holds(from, tokenOf('ash'));
+    const { toGm, toPlayer } = await sentWhile(async () => {
+      ok(await rest.post(`${maps(from)}/tokens/move`).send({ tokenIds: ['ash'], targetMapId: to }));
+    });
+    const data = event === 'token:appeared' ? { token: tokenOf('ash'), mapId: preparedId } : { tokenId: 'ash', mapId: preparedId };
+    expect(toGm.filter(([name]) => name !== 'map.changed')).toEqual([[event, data]]);
+    expect(toPlayer.map(([name]) => name)).toEqual(['map.changed']);
+  });
+
+  it.each([
+    ['its size', { width: 7, height: 5, gridSize: 60 }],
+    ['its type', { gridType: 'none' }],
+    ['its scale', { distancePerCell: 1.5, distanceUnit: 'm' }],
+    ['its name', { name: 'Prepared, renamed' }],
+  ])("sends the GM's pages a change of %s, with everything the map is drawn from, and players nothing", async (_what, body) => {
+    const { toGm, toPlayer } = await sentWhile(async () => { ok(await rest.put(maps(preparedId)).send(body)); });
+    const row = await prisma.map.findUniqueOrThrow({ where: { id: preparedId } });
+    expect(row).toMatchObject(body);
+    const { name, imageUrl, baseLayerUrl, spiritLayerUrl, width, height, gridSize, gridType, distanceUnit, distancePerCell, feetPerSquare, diagonalRule } = row;
+    const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = row;
+    expect(toGm.filter(([event]) => event === 'map:settings:updated')).toEqual([['map:settings:updated', {
+      mapId: preparedId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled,
+      name, imageUrl, baseLayerUrl, spiritLayerUrl, width, height, gridSize, gridType, distanceUnit, distancePerCell, feetPerSquare, diagonalRule,
+    }]]);
+    expect(toGm.map(([event]) => event)).not.toContain('map.changed');
+    expect(toPlayer).toEqual([]);
+  });
+
+  it('sends nothing for an edit that changes nothing', async () => {
+    const { name, width } = await prisma.map.findUniqueOrThrow({ where: { id: preparedId } });
+    const { toGm, toPlayer } = await sentWhile(async () => { ok(await rest.put(maps(preparedId)).send({ name, width })); });
+    expect([toGm, toPlayer]).toEqual([[], []]);
+  });
+
+  it("sends the four flags and no more for the map the table is on, whose map.changed carries the rest", async () => {
+    const { toGm, toPlayer } = await sentWhile(async () => { ok(await rest.put(maps(shownId)).send({ fogEnabled: true, name: 'Shown, renamed' })); });
+    for (const sent of [toGm, toPlayer]) {
+      const flags = sent.filter(([event]) => event === 'map:settings:updated').map(([, data]) => Object.keys(data as object).sort());
+      expect(flags).toEqual([['explorationEnabled', 'fogEnabled', 'globalIllumination', 'lightingEnabled', 'mapId']]);
+      expect(sent.map(([event]) => event)).toContain('map.changed');
+    }
+  });
+
+  // The change is announced a moment after it is saved, and the table may
+  // come to the map in that moment.
+  it('sends players the map alone when the table comes to it before the change is announced', async () => {
+    await holds(preparedId, tokenOf('ash'), { ...tokenOf('birch'), visible: false });
+    const { toPlayer } = await sentWhile(async () => {
+      await Promise.all([
+        rest.put(`${maps(preparedId)}/tokens/birch`).send({ name: 'Birch, waiting' }).then(ok),
+        rest.put(maps(preparedId)).send({ gridSize: 70 }).then(ok),
+        rest.put(`${maps(preparedId)}/set-current`).then(ok),
+      ]);
+    });
+    const names = toPlayer.map(([event]) => event);
+    expect(names).toContain('map.changed');
+    for (const event of ['token:appeared', 'token:disappeared', 'token.moved', 'map:settings:updated']) expect(names).not.toContain(event);
+    expect(JSON.stringify(toPlayer)).not.toContain('Birch');
+  });
+});

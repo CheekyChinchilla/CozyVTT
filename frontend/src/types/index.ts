@@ -1771,6 +1771,14 @@ export interface SpiritLayerTokenToggledBroadcast {
   timestamp: string;
 }
 
+/**
+ * `map:settings:updated`: a map's four flags. On a map the table is not on,
+ * the GM's pages are sent the columns the map is drawn from beside them.
+ */
+export type MapSettingsBroadcast = { mapId: string }
+  & Required<Pick<CampaignMap, 'lightingEnabled' | 'fogEnabled' | 'globalIllumination' | 'explorationEnabled'>>
+  & Partial<Omit<CampaignMap, 'id' | 'campaignId' | 'tokens'>>;
+
 // ============================================
 // Character HP Events
 // ============================================

@@ -33,9 +33,9 @@ export interface TokenTurns {
    * The server sent a token's facing as it stores it (the map sent again
    * after a change, another member's turn included). Kept for a refusal to
    * put back while a turn of that token waits; otherwise there is nothing
-   * to keep, since the screen already shows it.
+   * to keep, since the screen already shows it. Answers whether one waits.
    */
-  heard(target: Pick<TurnTarget, 'mapId' | 'tokenId'>, rotation: number): void;
+  heard(target: Pick<TurnTarget, 'mapId' | 'tokenId'>, rotation: number): boolean;
 }
 
 interface Pending {
@@ -89,6 +89,7 @@ export function createTokenTurns({ send, show, refused }: TokenTurnsOptions): To
     heard(target, rotation) {
       const entry = pending.get(keyOf(target));
       if (entry) entry.stored = rotation;
+      return entry !== undefined;
     },
   };
 }

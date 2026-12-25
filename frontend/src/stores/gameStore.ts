@@ -194,7 +194,7 @@ interface GameState {
    * request named, when given: a token of another map is not added.
    */
   addToken: (token: Token, mapId?: string) => void;
-  /** `token:appeared` — update position if known, otherwise add. */
+  /** `token:appeared` for a player — update position if known, otherwise add. The GM's page takes it whole (addToken). */
   revealToken: (token: Token) => void;
   /** `token:disappeared` / delete. `mapId` as for addToken. */
   removeToken: (tokenId: string, mapId?: string) => void;
