@@ -136,3 +136,10 @@ it('says where a spirit token stands as the map does', () => {
   render(<SpiritLayerControls isOpen onClose={() => {}} />);
   expect(screen.getByText('20 ft across, 76 ft down')).toBeInTheDocument();
 });
+
+it('follows a spirit token that moves while the panel is open', () => {
+  useGameStore.getState().setTokens([shade(3, 4)], 'map-1');
+  render(<SpiritLayerControls isOpen onClose={() => {}} />);
+  act(() => { useGameStore.getState().patchToken('shade', { position: { x: 7, y: 2 } }); });
+  expect(screen.getByText('(7, 2)')).toBeInTheDocument();
+});
