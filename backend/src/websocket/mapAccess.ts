@@ -6,7 +6,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
-import { withMapsLocked, type MapChange } from '../utils/mapTokens';
+import { MAP_TURN_LIMITS, within, withMapsLocked, type MapChange } from '../utils/mapTokens';
 import { createTurnQueue } from '../utils/turnQueue';
 import type { AuthenticatedFields } from './auth';
 
@@ -46,7 +46,7 @@ export async function withMapLockedFor<T>(
   const next = await asking.turnFor(`${member.campaignId}:${mapId}`);
   let changing: Promise<T>;
   try {
-    if (!(await mayActOnMap(mapId, member))) return null;
+    if (!(await within(MAP_TURN_LIMITS.tellMs, 'Asking whose map it is', mayActOnMap(mapId, member)))) return null;
     // Takes its place in the map's line as it is called, before the next event asks.
     changing = withMapsLocked([mapId], fn, change);
   } finally {

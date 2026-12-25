@@ -20,12 +20,12 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { whenPagesAreRead, type HookedReads } from '../../__tests__/helpers/tellingReads';
 import { prisma as appPrisma } from '../../config/database';
-import { resendDrawings } from '../../services/mapDrawings';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
-import * as spiritLayer from '../../utils/spirit-layer';
+import { mapsWithUntoldNews, resendDrawings } from '../../websocket/shared';
 
 jest.setTimeout(20000);
 
@@ -147,6 +147,9 @@ async function settled(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 100));
 }
 
+/** Until both tries to tell the pages of the map have failed, and what they have missed is kept. */
+const keptForLater = () => until('the news kept', () => mapsWithUntoldNews().includes(mapId));
+
 /** The names of the events of this map a page is sent, in order. */
 function eventsOf(socket: Socket): string[] {
   const names: string[] = [];
@@ -198,7 +201,7 @@ it('sends no map until the covered fog has gone, when both tries fail, and the f
   const toPlayer = eventsOf(player);
   const down = jest.spyOn(server.io, 'in').mockImplementation(() => { throw new Error('the database is down'); });
   await resize();
-  await settled();
+  await keptForLater();
   expect(toPlayer).toEqual([]);
   down.mockRestore();
   gm.emit('map.change', { mapId });
@@ -211,7 +214,7 @@ it('does not send the later fog of an operation ahead of the edit the pages have
   const toPlayer = eventsOf(player);
   const down = jest.spyOn(server.io, 'in').mockImplementation(() => { throw new Error('the database is down'); });
   await resize();
-  await settled();
+  await keptForLater();
   down.mockRestore();
   expect((await agent.post(`${address()}/fog/operation`).send({ op: 'reveal', cells: [3] })).status).toBe(200);
   await settled();
@@ -281,11 +284,11 @@ describe('a change saved first and slow to be sent', () => {
       return held;
     }
     /** The first question asked of who is connected, or of what each player sees, once a change is saved: answered late. */
+    let planes: HookedReads;
     function slowly(ask: 'sockets' | 'planes'): void {
       const wait = () => new Promise((resolve) => setTimeout(resolve, SLOW_MS));
       if (ask === 'planes') {
-        const planes = spiritLayer.getSpiritVisibilityBatch;
-        jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockImplementationOnce(async (...args) => { await wait(); return planes(...args); });
+        planes = whenPagesAreRead(async (read) => { await wait(); return read(); }, 1);
         return;
       }
       const room = server.io.in.bind(server.io);
@@ -329,7 +332,7 @@ describe('a change saved first and slow to be sent', () => {
         const held = tokenHeldBy(gm);
         slowly('planes');
         end(carrier);
-        await until('the question', () => jest.mocked(spiritLayer.getSpiritVisibilityBatch).mock.calls.length > 0);
+        await until('the question', () => planes.calls > 0);
         await resize({ width: 5 });
         await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
         await settled();
@@ -350,6 +353,19 @@ describe('a change saved first and slow to be sent', () => {
   });
 });
 
+it('sends the map a token was hidden on with the news of it, before a later edit', async () => {
+  const token = { id: randomUUID(), name: 'Rook', position: { x: 2, y: 2 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: null };
+  await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([token]) } });
+  const [toGm, toPlayer] = [eventsOf(gm), eventsOf(player)];
+  const held: string[][] = [];
+  player.on('map.changed', ({ mapData }: { mapData: { tokens: Array<{ id: string }> } }) => held.push(mapData.tokens.map(({ id }) => id)));
+  await inLine(() => gm.emit('spirit_layer.token.toggle', { mapId, tokenId: token.id, visible: false }), () => gm.emit('wall:add', { mapId, segment: ADDED_WALL }));
+  player.off('map.changed');
+  expect(toGm).toEqual(['spirit_layer.token.toggled', 'map.changed', 'wall:added']);
+  expect(toPlayer).toEqual(['map.changed', 'wall:added']);
+  expect(held).toEqual([[]]);
+});
+
 describe('while the pages are told', () => {
   /** Whether a transaction holds the map's lock now. */
   const lockIsHeld = async (): Promise<boolean> => {
@@ -359,19 +375,13 @@ describe('while the pages are told', () => {
 
   it('holds no transaction open, for an edit, a map sent again or its drawings', async () => {
     const held: boolean[] = [];
-    const visibility = spiritLayer.getSpiritVisibilityBatch;
-    jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockImplementation(async (...args) => {
+    whenPagesAreRead(async (read) => {
       held.push(await lockIsHeld());
-      return visibility(...args);
+      return read();
     });
     await resize();
     gm.emit('map.change', { mapId });
     await until('both maps', () => held.length === 2);
-    const ask = appPrisma.campaign.findUnique.bind(appPrisma.campaign);
-    jest.spyOn(appPrisma.campaign, 'findUnique').mockImplementationOnce((async (args: Parameters<typeof ask>[0]) => {
-      held.push(await lockIsHeld());
-      return ask(args);
-    }) as never);
     await resendDrawings(campaignId, mapId);
     expect(held).toEqual([false, false, false]);
   });
@@ -420,11 +430,7 @@ describe('while the pages are told', () => {
   it('answers the edit though a read for telling them does not come back', async () => {
     let comeBack!: () => void;
     const back = new Promise<void>((resolve) => { comeBack = resolve; });
-    const visibility = spiritLayer.getSpiritVisibilityBatch;
-    jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockImplementationOnce(async (...args) => {
-      await back;
-      return visibility(...args);
-    });
+    whenPagesAreRead(async (read) => { await back; return read(); }, 1);
     let answered = false;
     const edit = resize().then(() => { answered = true; });
     await until('the answer', () => answered);

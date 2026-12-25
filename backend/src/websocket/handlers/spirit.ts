@@ -9,12 +9,12 @@ import { prisma } from '../../config/database';
 import { sendSystemMessage } from '../utils';
 import logger from '../../utils/logger';
 import { isValidSpiritStyle } from '../../utils/styleAllowlists';
-import { Token, broadcastMapData, withinCeiling } from '../shared';
+import { Token, broadcastMapData, keepNews, tellMap, withinCeiling } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { getState as getCombatState } from '../initiativeState';
 import { resendInitiativeState } from './initiative';
-import { bestEffort, campaignSockets } from '../utils';
+import { bestEffort } from '../utils';
 
 export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -156,14 +156,19 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } });
         return token;
       }, {
-        // The GM's own clients get the toggle with the token, in the map's
-        // turn: it says where the token stands, which a later edit may change.
-        tell: async (token) => {
-          if (!token) return;
-          const toggled = { mapId, tokenId, visible, token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
-          for (const s of await campaignSockets(io, campaignId)) {
-            if ((s as unknown as AuthenticatedSocket).role === 'GM') s.emit('spirit_layer.token.toggled', toggled);
-          }
+        // The GM's own clients get the toggle with the token. Then everyone,
+        // the GM included, gets the map again as they may see it: a player is
+        // sent the token only if the map fetch would send it (visible, on
+        // their plane, in their sight on a lit map), and never with the GM's
+        // notes. Nobody is, when this is not the map the table is on.
+        telling: (token) => token && {
+          tell: (turn) => tellMap(io, campaignId, mapId, turn, { map: 'everyone' }, (members) => {
+            const toggled = { mapId, tokenId, visible, token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
+            for (const s of members) {
+              if ((s as unknown as AuthenticatedSocket).role === 'GM') s.emit('spirit_layer.token.toggled', toggled);
+            }
+          }),
+          missed: () => keepNews(io, campaignId, mapId, { map: 'everyone', tokens: [tokenId] }),
         },
       });
 
@@ -172,15 +177,9 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         return;
       }
 
-      // Then everyone, the GM included, gets the map again as they may see
-      // it: a player is sent the token only if the map fetch would send it
-      // (visible, on their plane, in their sight on a lit map), and never
-      // with the GM's notes. This used to hand every player the whole token.
       // The token is saved by now: a failure to tell the table is logged,
       // not reported to the GM as a failed toggle.
       await bestEffort('spirit_layer.token.toggle re-send', async () => {
-        // Nobody is, when this is not the map the table is on.
-        await broadcastMapData(io, campaignId, mapId);
         // Any token: revealing or hiding a player's own spirit-plane token
         // moves them between planes, which changes what they are sent of the
         // whole order, not only an entry of that token.

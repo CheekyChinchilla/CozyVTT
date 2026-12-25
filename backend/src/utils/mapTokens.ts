@@ -20,7 +20,6 @@ import { roundPosition } from './rules/mapGrid';
 import { clampTokenPosition, placeOf, type StoredPosition, type StoredSize } from './tokenCentre';
 import { inBackground } from './backgroundWork';
 import logger from './logger';
-import { tellTwice } from './tellTwice';
 import { createTurnQueue } from './turnQueue';
 
 /**
@@ -46,46 +45,107 @@ async function turnsFor(ids: readonly string[]): Promise<() => void> {
   return () => { for (const release of releases.reverse()) release(); };
 }
 
-/**
- * Run `work` in a map's turn, with no transaction and no database lock: for
- * what only tells the pages of the map as it stands. A change of the map is
- * saved in its turn, and one of its walls, lights, fog, drawings or settings
- * is told in it too (withMapsLocked's `tell`), so a row read here holds
- * nothing of those the pages have not been told, and nothing newer is told
- * before `work` ends. It waits for no transaction of another kind, such as
- * the update of a game system, which holds the locks of many maps for as long
- * as it takes. `work` may not ask for the same map's turn again: it would
- * wait for itself.
- */
-export async function inMapTurn<T>(mapId: string, work: () => Promise<T>): Promise<T> {
-  const release = await turnsFor([mapId]);
-  try {
-    return await work();
-  } finally {
-    release();
-  }
-}
-
 /** The longest a caller whose change is saved waits for the pages to be told of it. */
 const ANSWER_BY_MS = 1000;
 
+/** How long after a failure the pages are told once more. */
+const TELL_AGAIN_MS = 250;
+
 /**
- * Tell the pages of a change that is saved, then give its maps' turns back.
- * Returns once they have been told, once a first try has failed, or after
- * ANSWER_BY_MS: the change stands whatever happens here, so its caller is
- * answered while the second try (tellTwice) goes on holding the turns. That
- * is counted, so a shutdown lets it end.
+ * How long a map's turn may be held, so that a read that never comes back
+ * holds one map for a while and not until the server restarts.
+ *
+ * `tellMs`: for telling its pages, both tries together. A telling is a few
+ * reads of milliseconds and each player's sight, 0.2 seconds a player on the
+ * largest map there can be; a try that waits for a connection fails after
+ * CONNECT_TIMEOUT_MS (5 seconds), and two of those and the wait between them
+ * fit. `saveMs`: beyond the time a change's transaction is given, which it is
+ * undone after, so what is saved is not given up on.
  */
-async function tellThenRelease(tell: () => Promise<void>, release: () => void): Promise<void> {
+export const MAP_TURN_LIMITS = { tellMs: 12_000, saveMs: 5_000 };
+
+/** The time Prisma gives a transaction that asks for none. */
+const TRANSACTION_MS = 5000;
+
+/** A map's turn, as whoever tells the pages in it holds it. */
+export interface MapTurn {
+  /**
+   * Run `emit`, which sends and waits for nothing. Everything told in a turn
+   * is sent through here, once all of it has been read: when the turn was
+   * given back meanwhile (MAP_TURN_LIMITS), newer news may have gone, so this
+   * fails and nothing is sent.
+   */
+  send(emit: () => void): void;
+  /** Whether the turn has been given back. */
+  readonly over: boolean;
+}
+
+/** `work`, or a failure once `ms` have passed. */
+export async function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`${what} took longer than ${ms / 1000} seconds`)), ms); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** How a map's pages are told of something, in its turn. */
+export interface MapTelling {
+  /**
+   * Reads what the pages are sent, then sends it through the turn. It holds no
+   * connection and no database lock but those of its own reads. It fails when
+   * it cannot read something, and is then run once more, so it sends nothing
+   * before it has read everything. It may not ask for the same map's turn
+   * again: it would wait for itself.
+   */
+  tell: (turn: MapTurn) => Promise<void>;
+  /** Called when the pages could not be told, before anyone else has the turn: keeps the news, for later (keepNews in websocket/shared.ts). */
+  missed: () => void;
+}
+
+/**
+ * Tell the pages, then give the turn back. Returns once they have been told,
+ * once a first try has failed, or after ANSWER_BY_MS: what is told is saved
+ * already, so its caller is answered while the second try goes on holding the
+ * turn. All of it is counted (utils/backgroundWork.ts), so a shutdown lets it
+ * end. It never fails: what could not be told is `missed`.
+ */
+async function tellThenRelease({ tell, missed }: MapTelling, release: () => void): Promise<void> {
+  let over = false;
+  const turn: MapTurn = {
+    get over() { return over; },
+    send(emit) {
+      if (over) throw new Error("The map's turn is over, so nothing is sent");
+      emit();
+    },
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   await new Promise<void>((answer) => {
-    timer = setTimeout(answer, ANSWER_BY_MS);
-    inBackground('the table told of a change of a map', async () => {
+    const tries = async () => {
       try {
-        await tellTwice(tell, answer);
+        await tell(turn);
       } catch (error) {
-        logger.warn('The table was not told of a change of a map; the change stands', { err: error });
+        if (over) return;
+        logger.warn('The pages could not be told of a change of a map; trying once more', { err: error });
+        answer();
+        await new Promise((again) => setTimeout(again, TELL_AGAIN_MS));
+        if (!over) await tell(turn);
+      }
+    };
+    timer = setTimeout(answer, ANSWER_BY_MS);
+    inBackground('the pages told of a change of a map', async () => {
+      try {
+        await within(MAP_TURN_LIMITS.tellMs, 'Telling the pages', tries());
+      } catch (error) {
+        logger.warn('The pages were not told of a change of a map yet; the change stands', { err: error });
+        over = true;
+        missed();
       } finally {
+        over = true;
         release();
         answer();
       }
@@ -95,11 +155,18 @@ async function tellThenRelease(tell: () => Promise<void>, release: () => void): 
 }
 
 /**
- * Tell the pages of a map, in its turn, of something already saved outside
- * it: a map just made. Returns as tellThenRelease does.
+ * Tell a map's pages something in its turn, with no transaction and no
+ * database lock: the map as it stands, or one just made. A change of the map
+ * is saved in its turn, and one of its walls, lights, fog, drawings, tokens
+ * or settings is told in it too (withMapsLocked's `tell`), so a row read here
+ * holds nothing of those the pages have not been told, or are still to be
+ * (keepNews), and nothing newer is told before this. It waits for the changes
+ * of this map ahead of it in the line, and for no lock of the database, such
+ * as those the update of a game system holds on many maps for as long as it
+ * takes. Returns as tellThenRelease does, and never fails.
  */
-export async function tellInMapTurn(mapId: string, tell: () => Promise<void>): Promise<void> {
-  await tellThenRelease(tell, await turnsFor([mapId]));
+export async function tellInMapTurn(mapId: string, telling: MapTelling): Promise<void> {
+  await tellThenRelease(telling, await turnsFor([mapId]));
 }
 
 /** What withMapsLocked may be given beside the change itself. */
@@ -118,14 +185,12 @@ export interface MapChange<T> {
   /** How many milliseconds the transaction is given. */
   timeout?: number;
   /**
-   * Tells the pages of the change, once it is committed and before any other
-   * writer or telling of these maps has its turn, so what the pages are sent
-   * comes in the order it was saved. It holds no connection and no database
-   * lock but those of its own reads, is given what the change answered, and
-   * is run once more if it fails (tellThenRelease). It may not ask for these
-   * maps' turns again: it would wait for itself.
+   * How the pages are told of the change (MapTelling), given what it answered,
+   * or null where there is nothing to tell. They are told once it is committed
+   * and before any other writer or telling of these maps has its turn, so what
+   * they are sent comes in the order it was saved.
    */
-  tell?: (result: T) => Promise<void>;
+  telling?: (result: T) => MapTelling | null;
 }
 
 /**
@@ -141,31 +206,42 @@ export interface MapChange<T> {
  * not would hold up another campaign's table (withMapLockedFor in
  * websocket/mapAccess.ts, for the socket events that name a map).
  *
- * News of the change that is not read again as it is sent goes in `tell`, not
- * after this returns: by then a later change of the map may have been told.
+ * News of the change that is not read again as it is sent goes in `telling`,
+ * not after this returns: by then a later change of the map may have been told.
  */
 export async function withMapsLocked<T>(
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  { first, timeout, tell }: MapChange<T> = {},
+  { first, timeout, telling }: MapChange<T> = {},
 ): Promise<T> {
   const ids = [...new Set(mapIds)].sort();
   const release = await turnsFor(ids);
   let result: T;
+  const saving = prisma.$transaction(async (tx) => {
+    if (first !== undefined) await first(tx);
+    for (const mapId of ids) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
+    }
+    return fn(tx);
+  }, timeout === undefined ? undefined : { timeout });
+  let givenUp = false;
+  // Saved after all, once its turn was given back: the pages are told later.
+  saving.then((late) => { if (givenUp) telling?.(late)?.missed(); }, () => undefined);
   try {
-    result = await prisma.$transaction(async (tx) => {
-      if (first !== undefined) await first(tx);
-      for (const mapId of ids) {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
-      }
-      return fn(tx);
-    }, timeout === undefined ? undefined : { timeout });
+    result = await within((timeout ?? TRANSACTION_MS) + MAP_TURN_LIMITS.saveMs, 'Saving a change of a map', saving);
   } catch (error) {
+    givenUp = true;
     release();
     throw error;
   }
-  if (tell === undefined) release();
-  else await tellThenRelease(() => tell(result), release);
+  let how: MapTelling | null = null;
+  try {
+    how = telling?.(result) ?? null;
+  } catch (error) {
+    logger.error('What the pages are told of a change of a map could not be worked out; the change stands', { err: error });
+  }
+  if (how === null) release();
+  else await tellThenRelease(how, release);
   return result;
 }
 

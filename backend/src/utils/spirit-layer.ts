@@ -162,6 +162,26 @@ export async function getSpiritVisibilityBatch(
   return result;
 }
 
+/** What of a campaign says who sees the spirit plane at its table. */
+export const PLANES_SELECT = {
+  currentMapId: true, spiritLayerEnabled: true, memberships: { select: { userId: true, role: true } },
+} as const satisfies Prisma.CampaignSelect;
+
+/**
+ * As getSpiritVisibilityBatch answers, reading nothing: from the campaign
+ * (PLANES_SELECT) and the tokens of the map its table is on. For a caller that
+ * sends that map: asked of the database apart, the answer could be of another
+ * map, which the table was on a moment before, or of the tokens as they were.
+ */
+export function planesOn(
+  tokens: unknown,
+  campaign: Prisma.CampaignGetPayload<{ select: typeof PLANES_SELECT }>
+): (userId: string | undefined) => boolean {
+  const spiritTokens = shownSpiritTokens(tokens);
+  const roles = new Map(campaign.memberships.map((m) => [m.userId, m.role]));
+  return (userId) => userId !== undefined && seesSpiritPlane(roles.get(userId), campaign.spiritLayerEnabled, spiritTokens, userId);
+}
+
 /**
  * The other way round from getSpiritVisibilityBatch: one user, many
  * campaigns. Whether they see the spirit plane in each campaign they are a

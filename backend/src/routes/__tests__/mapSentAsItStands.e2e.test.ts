@@ -16,7 +16,7 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
-import * as spiritLayer from '../../utils/spirit-layer';
+import { whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 
 jest.setTimeout(20000);
 
@@ -85,13 +85,12 @@ function widthsSentTo(socket: Socket): number[] {
 it('is never followed by an older one, when two edits are told at once', async () => {
   const widths = [widthsSentTo(gm), widthsSentTo(player)];
   // The first edit's telling is under way when the second edit is made.
-  const visibility = spiritLayer.getSpiritVisibilityBatch;
   let second: Promise<void> | undefined;
-  jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockImplementationOnce(async (...args) => {
+  whenPagesAreRead(async (read) => {
     second = edit(tableMapId, { width: 14 });
     await pause(400);
-    return visibility(...args);
-  });
+    return read();
+  }, 1);
   await edit(tableMapId, { width: 12 });
   await second;
   await pause(200);
@@ -99,25 +98,24 @@ it('is never followed by an older one, when two edits are told at once', async (
 });
 
 it('is the map as it stands, a change saved since the edit included', async () => {
-  const visibility = spiritLayer.getSpiritVisibilityBatch;
-  jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockImplementationOnce(async (...args) => {
+  whenPagesAreRead(async (read) => {
     await prisma.map.update({ where: { id: tableMapId }, data: { width: 16 } });
-    return visibility(...args);
-  });
+    return read();
+  }, 1);
   const told = waitForEvent<Changed>(player, 'map.changed');
   await edit(tableMapId, { width: 12 });
   expect((await told).mapData.width).toBe(16);
 });
 
 it('is sent again when a read for it fails once', async () => {
-  jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockRejectedValueOnce(new Error('the database is busy'));
+  whenPagesAreRead(() => Promise.reject(new Error('the database is busy')), 1);
   const told = Promise.all([waitForEvent<Changed>(gm, 'map.changed'), waitForEvent<Changed>(player, 'map.changed')]);
   await edit(tableMapId, { width: 12 });
   expect((await told).map((sent) => sent.mapData.width)).toEqual([12, 12]);
 });
 
 it('leaves the edit saved and answered when the reads go on failing', async () => {
-  jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockRejectedValue(new Error('the database is down'));
+  whenPagesAreRead(() => Promise.reject(new Error('the database is down')));
   const nothing = expectNoEvent(player, 'map.changed', 900);
   await edit(tableMapId, { width: 12 });
   await nothing;

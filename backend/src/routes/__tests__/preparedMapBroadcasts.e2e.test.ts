@@ -271,7 +271,7 @@ describe('a change made over REST to a map the table is not on', () => {
   it('reads each map once, in its turn, to say which tokens stand there and which have gone', async () => {
     await holds(preparedId, tokenOf('ash'), tokenOf('birch'));
     const locked = jest.spyOn(mapTokens, 'withMapsLocked');
-    const inTurn = jest.spyOn(mapTokens, 'inMapTurn');
+    const inTurn = jest.spyOn(mapTokens, 'tellInMapTurn');
     try {
       const { toGm } = await sentWhile(async () => {
         ok(await rest.post(`${maps(preparedId)}/tokens/move`).send({ tokenIds: ['ash', 'birch'], targetMapId: otherId }));
@@ -394,26 +394,7 @@ describe('a change made over REST to a map the table is not on', () => {
   // A change is announced a moment after it is saved. One made meanwhile may
   // be announced first, and its news must be the last a page is sent.
   describe('announced after a later change of the same thing', () => {
-    /**
-     * Hold the next question of which map the table is on, which every
-     * announcement of a token asks before it is sent.
-     */
-    function holdNextTokenAnnouncement(): { there: Promise<void>; letGo: () => void } {
-      const read = appPrisma.campaign.findUnique.bind(appPrisma.campaign);
-      let reached!: () => void;
-      const there = new Promise<void>((resolve) => { reached = resolve; });
-      let letGo!: () => void;
-      const until = new Promise<void>((resolve) => { letGo = resolve; });
-      let held = false;
-      jest.spyOn(appPrisma.campaign, 'findUnique').mockImplementation(((args: Parameters<typeof read>[0]) => {
-        if (held || JSON.stringify(args.select) !== JSON.stringify({ currentMapId: true })) return read(args);
-        held = true;
-        reached();
-        return until.then(() => read(args));
-      }) as never);
-      return { there, letGo };
-    }
-    /** The same of an edit of the map itself: it is held at the read of what it sends. */
+    /** Hold the next news of a map at the read of what it sends, which it makes in the map's turn. */
     function holdNextMapAnnouncement(): { there: Promise<void>; letGo: () => void } {
       const read = appPrisma.map.findUnique.bind(appPrisma.map);
       let reached!: () => void;
@@ -435,11 +416,12 @@ describe('a change made over REST to a map the table is not on', () => {
       await holds(preparedId, tokenOf('ash'));
       const { toGm } = await sentWhile(async () => {
         ok(await rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'First' }));
-        const held = holdNextTokenAnnouncement();
+        const held = holdNextMapAnnouncement();
         await held.there;
-        ok(await rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'Second' }));
+        const later = rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'Second' }).then(ok);
         await pause(300);
         held.letGo();
+        await later;
       });
       const names = toGm.map(([, data]) => (data as { token: { name: string } }).token.name);
       expect(names.length).toBeGreaterThan(0);
@@ -450,11 +432,12 @@ describe('a change made over REST to a map the table is not on', () => {
       await holds(preparedId, tokenOf('ash'));
       const { toGm } = await sentWhile(async () => {
         ok(await rest.put(`${maps(preparedId)}/tokens/ash`).send({ name: 'First' }));
-        const held = holdNextTokenAnnouncement();
+        const held = holdNextMapAnnouncement();
         await held.there;
-        ok(await rest.delete(`${maps(preparedId)}/tokens/ash`));
+        const later = rest.delete(`${maps(preparedId)}/tokens/ash`).then(ok);
         await pause(300);
         held.letGo();
+        await later;
       });
       expect(toGm[toGm.length - 1]).toEqual(['token:disappeared', { tokenId: 'ash', mapId: preparedId }]);
     });

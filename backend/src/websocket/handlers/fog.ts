@@ -8,7 +8,7 @@ import { prisma } from '../../config/database';
 import { FogOperationSchema, fogOperationFits, isOfMapAsItIs, SeenMapSchema } from '../../validators/walls';
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
-import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, sendFogTo, broadcastFogState, FogTooLargeError } from '../shared';
+import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, sendFogTo, tellingFog, FogTooLargeError } from '../shared';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { sendMapToGm } from '../mapNews';
@@ -81,10 +81,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         await tx.map.update({ where: { id: mapId }, data: { fogData: toJson(fog) } });
         return { fog };
       }, {
-        // Saved: failing to tell the table is logged, not reported as failed.
-        tell: async (edit) => {
-          if ('fog' in edit) await broadcastFogState(io, campaignId, mapId, edit.fog);
-        },
+        telling: (edit) => 'fog' in edit ? tellingFog(io, campaignId, mapId, edit.fog) : null,
       })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) socket.emit('error', { message: outcome.refused });
     } catch (error) {

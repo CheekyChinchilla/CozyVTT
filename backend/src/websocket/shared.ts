@@ -10,19 +10,18 @@ import type { FogState, FogOperation } from '../types/walls';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
-import { getSpiritVisibilityBatch, filterMapData, lightsReplacedSentTo, wallsReplacedSentTo } from '../utils/spirit-layer';
+import { filterMapData, lightsReplacedSentTo, planesOn, PLANES_SELECT, wallsReplacedSentTo } from '../utils/spirit-layer';
 import { readFog, readTokens } from '../utils/prisma-json';
 import { drawingSentTo } from '../utils/drawingRules';
-import { tellTwice } from '../utils/tellTwice';
 import { drawingsFor, type DrawingsStateBroadcast } from '../services/mapDrawings';
-import { campaignSockets, sendToReadersAmong, stillInCampaign, type SendForReader } from './utils';
+import { campaignSockets, getSocketInstance, oncePerMember, sendToReadersAmong, stillInCampaign, type CampaignSocket, type SendForReader } from './utils';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import logger from '../utils/logger';
 import { inBackgroundAfter, type WaitingWork } from '../utils/backgroundWork';
 import { MAP_LIMITS, MAX_FOG_CELLS } from '../validators/maps';
 import { emitNewestState } from './outgoingQueue';
-import { inMapTurn } from '../utils/mapTokens';
+import { tellInMapTurn, type MapTelling, type MapTurn } from '../utils/mapTokens';
 import { preparedMapSettings } from './mapNews';
 
 /**
@@ -502,25 +501,17 @@ export function sendFogTo(socket: Pick<AuthenticatedSocket, 'id' | 'role' | 'emi
 }
 
 /**
- * Send a map's fog to every socket in the campaign, by role: the GM gets the
- * full grid, everyone else their revealed cells. The socket handler and the
- * REST route both go through this, so a reveal reaches the table the same
- * way whichever path made it. Called in the map's turn, by the operation that
- * wrote `fog`. Where the pages have not been told of an edit (untold), its
- * squares are not the ones they would draw it by, so they are told of both.
+ * How a map's readers are told of its fog after an operation that left it as
+ * `fog`, by role: the GM the full grid, everyone else their revealed cells.
+ * The socket handler and the REST route both tell it by this, so a reveal
+ * reaches the table the same way whichever path made it. A prepared map's fog
+ * is the GM's until they switch to it (canReadMap).
  */
-export async function broadcastFogState(io: Server, campaignId: string, mapId: string, fog: FogState): Promise<void> {
-  if (untold.has(mapId)) {
-    await tellMap(io, campaignId, mapId, { fog: 'shown' });
-    return;
-  }
-  // A prepared map's fog is the GM's until they switch to it (canReadMap).
-  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-  const sockets = await campaignSockets(io, campaignId);
-  for (const s of sockets) {
-    const member = s as unknown as AuthenticatedSocket;
-    if (canReadMap(member.role, mapId, campaign?.currentMapId)) sendFogTo(member, mapId, fog);
-  }
+export function tellingFog(io: Server, campaignId: string, mapId: string, fog: FogState): MapTelling {
+  const cells = fogForPlayers(mapId, fog);
+  return tellingChange(io, campaignId, mapId, 'fog:updated', (role) => (
+    role === 'GM' ? { event: 'fog:updated', data: { mapId, fogState: fog } } : { event: 'fog:cells', data: cells }
+  ), { fog: 'shown' });
 }
 
 /**
@@ -542,9 +533,14 @@ export async function broadcastExplorationState(
   // The user's own screens only for a map they may read: a write queued
   // while the table was on this map can land after it has left.
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
+  sendMemoryTo(sockets, mapId, campaign?.currentMapId, userId, cells);
+}
+
+/** broadcastExplorationState, among sockets the caller has found and with the current map it has read. */
+function sendMemoryTo(sockets: readonly CampaignSocket[], mapId: string, currentMapId: string | null | undefined, userId: string, cells: number[]): void {
   for (const s of sockets) {
     const member = s as unknown as AuthenticatedSocket;
-    const own = member.userId === userId && canReadMap(member.role, mapId, campaign?.currentMapId);
+    const own = member.userId === userId && canReadMap(member.role, mapId, currentMapId);
     if (own || (member.role === 'GM' && member.previewingMemoryOf === userId)) {
       emitNewestState(s, 'exploration:state', { mapId, userId, cells }, `${mapId}:${userId}`);
     }
@@ -586,123 +582,233 @@ export interface MapNews {
   map?: 'everyone' | 'players';
   /** Tokens that stand elsewhere, told to the GM one by one where the table is not on the map. */
   tokensMoved?: readonly string[];
-  /** What follows once the pages have all of the above. */
-  afterwards?: () => Promise<void>;
+  /** Tokens added, changed or taken away, told to the GM whole where the table is not on the map; `map` carries them where it is. */
+  tokens?: readonly string[];
+  /** What each page holds of explored areas: it forgets all of it, and is sent what is stored for the player it shows. */
+  explored?: true;
 }
-
-/**
- * What the pages of a map have not been told, by its id, because every try
- * failed. It goes with the next news of the map, in its place in the order,
- * so a map is never sent ahead of the fog that covers it.
- */
-const untold = new Map<string, MapNews>();
 
 /** Two pieces of news of one map, as one: whoever was to be told of either is. */
 function bothNews(older: MapNews | undefined, news: MapNews): MapNews {
   if (!older) return news;
   return {
     drawings: news.drawings ?? older.drawings,
-    afterwards: news.afterwards ?? older.afterwards,
+    explored: news.explored ?? older.explored,
     fog: older.fog === 'covered' ? 'covered' : news.fog ?? older.fog,
     walls: older.walls ?? news.walls,
     lights: older.lights ?? news.lights,
     settings: older.settings === 'flags' ? 'flags' : news.settings ?? older.settings,
     map: older.map === 'everyone' ? 'everyone' : news.map ?? older.map,
     tokensMoved: [...new Set([...(older.tokensMoved ?? []), ...(news.tokensMoved ?? [])])],
+    tokens: [...new Set([...(older.tokens ?? []), ...(news.tokens ?? [])])],
+  };
+}
+
+/** What a map's pages have not been told, and when they are told next. */
+interface UntoldNews {
+  news: MapNews;
+  tries: number;
+  due: number;
+  waiting: WaitingWork;
+}
+
+/**
+ * The news the pages of a map have missed, by the map's id, because it could
+ * not be read or sent in its turn: one entry a map, however much it missed,
+ * naming what to send and not holding it, so what is sent is always the map as
+ * it is then. It goes with the next news of that map, in its place in the
+ * order, so a map is never sent ahead of the fog that covers it, and is tried
+ * on its own meanwhile, after 1 second, 2, 4 and so on to a minute. Dropped
+ * once told, once the map is gone, and once nobody is connected to the
+ * campaign: a page that connects reads the map itself.
+ */
+const untold = new Map<string, UntoldNews>();
+const TELL_LATER_MS = 1000;
+const TELL_LATER_AT_MOST_MS = 60_000;
+
+/** The maps with news their pages have missed, for the tests. */
+export function mapsWithUntoldNews(): string[] {
+  return [...untold.keys()];
+}
+
+/** Keep news the pages of a map could not be told (MapTelling's `missed`). */
+export function keepNews(io: Server, campaignId: string, mapId: string, news: MapNews): void {
+  const held = untold.get(mapId);
+  held?.waiting.cancel();
+  const tries = (held?.tries ?? 0) + 1;
+  const wait = Math.min(TELL_LATER_MS * 2 ** Math.min(tries - 1, 10), TELL_LATER_AT_MOST_MS);
+  waitToTell(io, campaignId, mapId, { news: bothNews(held?.news, news), tries, due: Date.now() + wait });
+}
+
+/**
+ * Looks again within a second, whenever the next try is due, so a shutdown,
+ * which disconnects every page first, is not kept waiting for it.
+ */
+function waitToTell(io: Server, campaignId: string, mapId: string, held: Omit<UntoldNews, 'waiting'>): void {
+  const waiting = inBackgroundAfter('the pages told of a change of a map later', Math.max(0, Math.min(TELL_LATER_MS, held.due - Date.now())), async () => {
+    const connected = await campaignSockets(io, campaignId).catch(() => null);
+    if (untold.get(mapId)?.waiting !== waiting) return;
+    if (connected?.length === 0) untold.delete(mapId);
+    else if (Date.now() < held.due) waitToTell(io, campaignId, mapId, held);
+    else await tellNews(io, campaignId, mapId, {});
+  });
+  untold.set(mapId, { ...held, waiting });
+}
+
+/** Drop what the pages of a map have missed: they have been told, or the map is gone. */
+export function forgetNews(mapId: string): void {
+  untold.get(mapId)?.waiting.cancel();
+  untold.delete(mapId);
+}
+
+/** How a map's pages are told `news` of it (tellMap), and what is kept when they cannot be: the same news. */
+export function tellingNews(io: Server, campaignId: string, mapId: string, news: MapNews): MapTelling {
+  return { tell: (turn) => tellMap(io, campaignId, mapId, turn, news), missed: () => keepNews(io, campaignId, mapId, news) };
+}
+
+/** Tell a map's pages `news` of it, in a turn of its own. A caller has therefore given back the map's turn before it calls this. */
+export async function tellNews(io: Server, campaignId: string, mapId: string, news: MapNews): Promise<void> {
+  await tellInMapTurn(mapId, tellingNews(io, campaignId, mapId, news));
+}
+
+/**
+ * How those who may read a map are told of one change to it by the change's
+ * own events, `sendFor` each reader's role (`_what` names the event they stand
+ * for, which the list of events is read from). `orElse` is the news that says
+ * the same: it is kept when they cannot be told, and told in place of the
+ * events where they have missed something before this, since an event says how
+ * to change what a page holds, which is then not what it was.
+ */
+export function tellingChange(io: Server, campaignId: string, mapId: string, _what: string, sendFor: SendForReader, orElse: MapNews): MapTelling {
+  return tellingOr(io, campaignId, mapId, orElse, async (turn) => {
+    const members = await campaignSockets(io, campaignId);
+    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
+    turn.send(() => sendToReadersAmong(stillInCampaign(members, campaignId), mapId, campaign?.currentMapId ?? null, sendFor));
+  });
+}
+
+/** tellingChange, for a change whose events differ by more than the reader's role: `tell` reads and sends them itself. */
+export function tellingOr(io: Server, campaignId: string, mapId: string, orElse: MapNews, tell: MapTelling['tell']): MapTelling {
+  return {
+    tell: (turn) => (untold.has(mapId) ? tellMap(io, campaignId, mapId, turn, orElse) : tell(turn)),
+    missed: () => keepNews(io, campaignId, mapId, orElse),
   };
 }
 
 /**
- * Tell a map's pages `news` of it, in the one order they can take it in: the
- * fog that covers it, its walls, its lights, its drawings, its settings, fog
- * switched on, the map or the tokens that moved, and what follows. Called in
- * the map's turn (withMapsLocked's `tell`, inMapTurn), so nothing else of the
- * map is told in between.
+ * Tell a map's pages `asked` of it and what they have missed (untold), in the
+ * one order they can take it in: the fog that covers it, its walls, its
+ * lights, its drawings, its settings, fog switched on, the map or the tokens
+ * that changed, and explored areas. `own` sends the change's own event to the
+ * members it is given, ahead of the map.
  *
- * Everything is read first and then sent in one step, so a read that fails
- * leaves the pages with all of it or none; what was to be told is kept
- * (untold), and goes with the next news of the map. No connection is held
- * while each player's sight is worked out. Answers whether the map itself was
- * sent: only the table's is.
+ * Everything is read first, the map last, and then sent in one step, so a
+ * read that fails leaves the pages with all of it or none, and nothing else of
+ * the map is told in between. No connection is held while each player's sight
+ * is worked out.
  */
-export async function tellMap(io: Server, campaignId: string, mapId: string, news: MapNews): Promise<boolean> {
-  const all = bothNews(untold.get(mapId), news);
-  untold.set(mapId, all);
+export async function tellMap(io: Server, campaignId: string, mapId: string, turn: MapTurn, asked: MapNews, own?: (members: readonly CampaignSocket[]) => void): Promise<void> {
+  const news = bothNews(untold.get(mapId)?.news, asked);
   const members = await campaignSockets(io, campaignId);
-  const visibility = all.map === undefined ? null : await getSpiritVisibilityBatch(
-    campaignId,
-    members.map((s) => (s as unknown as AuthenticatedSocket).userId).filter((id): id is string => !!id)
-  );
-  const drawings = all.drawings ? await drawingsFor(mapId, 'GM') : [];
+  const drawings = news.drawings ? await drawingsFor(mapId, 'GM') : [];
+  const shown = new Set(members.map((s) => s as unknown as AuthenticatedSocket).map((s) => s.previewingMemoryOf ?? s.userId));
+  const memories = !news.explored ? [] : await prisma.mapExploration.findMany({
+    where: { mapId, userId: { in: [...shown].filter((id) => id !== undefined) } }, select: { userId: true, explored: true },
+  });
   // map.changed puts every page onto the map it carries, so it only ever
   // carries the table's. Asked last, with the map, and with no wait from here
   // to the last send: the GM may have switched maps since the change, and it
-  // would put the table back.
-  const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: { currentMapId: true } } } });
-  if (!map) {
-    untold.delete(mapId);
-    return false;
+  // would put the table back. Who is on the spirit plane is decided by the
+  // same row, so by the tokens of the map that is sent.
+  const row = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: PLANES_SELECT } } });
+  if (!row) {
+    forgetNews(mapId);
+    return;
   }
-  const { campaign: { currentMapId } } = map;
+  const { campaign, ...map } = row;
+  const { currentMapId } = campaign;
   const onTable = currentMapId === mapId;
-  const here = stillInCampaign(members, campaignId);
-  // Named as the event it sends, which the list of events is read from.
-  const tellMapReadersAs = (_what: string, sendFor: SendForReader) => sendToReadersAmong(here, mapId, currentMapId, sendFor);
+  turn.send(() => {
+    const here = stillInCampaign(members, campaignId);
+    // Named as the event it sends, which the list of events is read from. One
+    // that a stored value keeps from being worked out is left out: another try
+    // would do no better, and the pages are still told the rest.
+    const attempt = (what: string, send: () => void) => {
+      try {
+        send();
+      } catch (error) {
+        logger.error('Part of what the pages are told of a map could not be worked out; the rest is sent', { err: error, event: what, mapId });
+      }
+    };
+    const tellMapReadersAs = (what: string, sendFor: SendForReader) => attempt(what, () => sendToReadersAmong(here, mapId, currentMapId, sendFor));
 
-  // One stored before the size limits can be too large for fog.
-  const tellFog = () => {
-    if (!map.fogEnabled || !fogFits(map)) return;
-    const fog = loadFogState(map, map.fogData);
-    const cells = fogForPlayers(mapId, fog);
-    tellMapReadersAs('fog:updated', (role) => (role === 'GM' ? { event: 'fog:updated', data: { mapId, fogState: fog } } : null));
-    tellMapReadersAs('fog:cells', (role) => (role === 'GM' ? null : { event: 'fog:cells', data: cells }));
-  };
+    // One stored before the size limits can be too large for fog.
+    const tellFog = () => {
+      if (!map.fogEnabled || !fogFits(map)) return;
+      const fog = loadFogState(map, map.fogData);
+      const cells = fogForPlayers(mapId, fog);
+      tellMapReadersAs('fog:updated', (role) => (role === 'GM' ? { event: 'fog:updated', data: { mapId, fogState: fog } } : null));
+      tellMapReadersAs('fog:cells', (role) => (role === 'GM' ? null : { event: 'fog:cells', data: cells }));
+    };
 
-  if (all.fog === 'covered') tellFog();
-  // Open pages hold the walls and lights they loaded, and would go on drawing
-  // them where they were, and send them back with their next bulk edit. They
-  // are told as a bulk replace is, with no operation id, so the page that made
-  // the change takes them too.
-  const { walls, lights } = all;
-  if (walls) tellMapReadersAs('walls:replaced', (role) => wallsReplacedSentTo(role, mapId, walls.before, map.wallSegments));
-  if (lights) tellMapReadersAs('lights:replaced', (role) => lightsReplacedSentTo(role, mapId, lights.before, map.lights));
-  if (all.drawings) {
-    tellMapReadersAs('drawings:state', (role) => ({
-      event: 'drawings:state', data: { mapId, drawings: drawings.filter((d) => drawingSentTo(role, d)) } satisfies DrawingsStateBroadcast,
-    }));
-  }
-  // The table has what the map is drawn from in map.changed, which is never
-  // sent for another map: that one's columns are the GM's alone, as it is.
-  if (all.settings) {
-    // With when it was changed: a page's own older answer is known by it, and
-    // a change of the fog or explored areas flag alone sends no map that would say so.
-    const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled, updatedAt } = map;
-    const flags = { mapId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled, updatedAt };
-    tellMapReadersAs('map:settings:updated', (role) => {
-      if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: preparedMapSettings(mapId, map) };
-      return all.settings === 'flags' ? { event: 'map:settings:updated', data: flags } : null;
-    });
-  }
-  if (all.fog === 'shown') tellFog();
-  const mapSent = onTable && visibility !== null;
-  if (mapSent) {
-    for (const s of here) {
-      const member = s as unknown as AuthenticatedSocket;
-      if (all.map === 'players' && member.role === 'GM') continue;
-      const spiritVisible = member.role === 'GM' ? true : member.userId ? (visibility.get(member.userId) ?? false) : false;
-      const mapData = filterMapData(map, member.role || 'PLAYER', spiritVisible, member.userId);
-      s.emit('map.changed', { mapId, mapData, spiritVisible });
+    if (news.fog === 'covered') tellFog();
+    // Open pages hold the walls and lights they loaded, and would go on drawing
+    // them where they were, and send them back with their next bulk edit. They
+    // are told as a bulk replace is, with no operation id, so the page that made
+    // the change takes them too.
+    const { walls, lights } = news;
+    if (walls) tellMapReadersAs('walls:replaced', (role) => wallsReplacedSentTo(role, mapId, walls.before, map.wallSegments));
+    if (lights) tellMapReadersAs('lights:replaced', (role) => lightsReplacedSentTo(role, mapId, lights.before, map.lights));
+    if (news.drawings) {
+      tellMapReadersAs('drawings:state', (role) => ({
+        event: 'drawings:state', data: { mapId, drawings: drawings.filter((d) => drawingSentTo(role, d)) } satisfies DrawingsStateBroadcast,
+      }));
     }
-  } else if (!onTable && all.tokensMoved?.length) {
-    const moved = new Set(all.tokensMoved);
-    const placed = readTokens(map.tokens).filter((token) => moved.has(token.id));
-    tellMapReadersAs('token.moved', () => placed.map(({ id: tokenId, position: { x, y } }) => (
-      { event: 'token.moved', data: { tokenId, mapId, x, y, movedBy: null } }
-    )));
-  }
-  untold.delete(mapId);
-  await all.afterwards?.();
-  return mapSent;
+    // The table has what the map is drawn from in map.changed, which is never
+    // sent for another map: that one's columns are the GM's alone, as it is.
+    if (news.settings) {
+      // With when it was changed: a page's own older answer is known by it, and
+      // a change of the fog or explored areas flag alone sends no map that would say so.
+      const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled, updatedAt } = map;
+      const flags = { mapId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled, updatedAt };
+      tellMapReadersAs('map:settings:updated', (role) => {
+        if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: preparedMapSettings(mapId, map) };
+        return news.settings === 'flags' ? { event: 'map:settings:updated', data: flags } : null;
+      });
+    }
+    if (news.fog === 'shown') tellFog();
+    own?.(here);
+    if (onTable && news.map) {
+      const seesSpirits = planesOn(map.tokens, campaign);
+      const sentTo = oncePerMember((role, userId) => {
+        const spiritVisible = role === 'GM' || seesSpirits(userId);
+        return { mapId, mapData: filterMapData(map, role || 'PLAYER', spiritVisible, userId), spiritVisible };
+      });
+      for (const s of here) {
+        if (news.map === 'players' && (s as unknown as AuthenticatedSocket).role === 'GM') continue;
+        attempt('map.changed', () => s.emit('map.changed', sentTo(s)));
+      }
+    } else if (!onTable) {
+      const tokens = new Map(readTokens(map.tokens).map((token) => [token.id, token]));
+      // A page that holds the token takes the one it is sent in its place.
+      const changed = news.tokens ?? [];
+      const moved = (news.tokensMoved ?? []).filter((id) => !changed.includes(id));
+      tellMapReadersAs('token.moved', () => moved.flatMap((id) => tokens.get(id) ?? []).map(({ id: tokenId, position: { x, y } }) => (
+        { event: 'token.moved', data: { tokenId, mapId, x, y, movedBy: null } }
+      )));
+      tellMapReadersAs('token:appeared', () => changed.flatMap((id) => tokens.get(id) ?? []).map((token) => ({ event: 'token:appeared', data: { token, mapId } })));
+      tellMapReadersAs('token:disappeared', () => changed.filter((id) => !tokens.has(id)).map((tokenId) => ({ event: 'token:disappeared', data: { tokenId, mapId } })));
+    }
+    if (news.explored) {
+      tellMapReadersAs('exploration:state', () => ({ event: 'exploration:state', data: { mapId, userId: null, cells: [] } }));
+      if (map.explorationEnabled && fogFits(map)) {
+        for (const { userId, explored } of memories) {
+          attempt('exploration:state', () => sendMemoryTo(here, mapId, currentMapId, userId, revealedCellIndices(loadFogState(map, explored))));
+        }
+      }
+    }
+    forgetNews(mapId);
+  });
 }
 
 /**
@@ -712,26 +818,34 @@ export async function tellMap(io: Server, campaignId: string, mapId: string, new
  * Global Illumination change, and a light, wall or door change on a lit map,
  * so a player is never left holding a token the server would no longer send
  * them, or missing one it now would. `players` leaves out the GM, who is
- * sent everything whatever the light. Answers whether the map was sent: only
- * the table's is.
+ * sent everything whatever the light. Only the table's map is sent.
  *
- * It sends the map as it stands, read and sent in the map's turn (tellMap),
+ * It sends the map as it stands, read and sent in the map's turn (tellNews),
  * after everything an edit ahead of it had to tell, so no page is sent an
- * older map, or this one before the fog that covers it. A caller has
- * therefore given back the map's turn before it calls this. A failed read is
- * tried once more (tellTwice).
+ * older map, or this one before the fog that covers it. It never fails: a map
+ * that cannot be read now is sent later.
  */
 export async function broadcastMapData(
   io: Server,
   campaignId: string,
   mapId: string,
   audience: 'everyone' | 'players' = 'everyone'
-): Promise<boolean> {
-  return tellTwice(async () => {
-    // Most changes of a map the table is not on end here, waiting for nobody.
-    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-    return campaign?.currentMapId === mapId && inMapTurn(mapId, () => tellMap(io, campaignId, mapId, { map: audience }));
-  });
+): Promise<void> {
+  // Most changes of a map the table is not on end here, waiting for nobody.
+  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }).catch(() => null);
+  if (campaign && campaign.currentMapId !== mapId) return;
+  await tellNews(io, campaignId, mapId, { map: audience });
+}
+
+/**
+ * Send everyone who may read a map its drawings again, as each may be sent
+ * them, as `drawings:state`, after a role change that alters which of them a
+ * member may have. The list is read and sent in the map's turn, so a drawing
+ * added or erased while it is read is in it or is sent after it, and never
+ * undone on a page by an older list.
+ */
+export async function resendDrawings(campaignId: string, mapId: string): Promise<void> {
+  await tellNews(getSocketInstance(), campaignId, mapId, { drawings: true });
 }
 
 /**
@@ -749,8 +863,7 @@ export async function broadcastMapData(
  *
  * Changes come in bursts (a wall drawn as two segments, a replace after a
  * drag), so one re-send per map follows the last change of a burst by
- * SIGHT_RESEND_MS. Best-effort: the change is saved by then, so a failure is
- * logged and nothing else.
+ * SIGHT_RESEND_MS.
  */
 const SIGHT_RESEND_MS = 150;
 const pendingSightResends = new Map<string, WaitingWork>();
@@ -760,11 +873,8 @@ export function resendSightAfterChange(io: Server, campaignId: string, mapId: st
   pendingSightResends.get(key)?.cancel();
   pendingSightResends.set(key, inBackgroundAfter('sight re-sent after a light or wall change', SIGHT_RESEND_MS, async () => {
     pendingSightResends.delete(key);
-    try {
-      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { lightingEnabled: true } });
-      if (map?.lightingEnabled) await broadcastMapData(io, campaignId, mapId, 'players');
-    } catch (err) {
-      logger.warn('Players not sent their sight after a light or wall change; the change stands', { err, mapId });
-    }
+    // Asked first, as most maps are not lit; where it cannot be, they are sent it.
+    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { lightingEnabled: true } }).catch(() => ({ lightingEnabled: true }));
+    if (map?.lightingEnabled) await broadcastMapData(io, campaignId, mapId, 'players');
   }));
 }

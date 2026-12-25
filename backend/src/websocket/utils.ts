@@ -191,56 +191,48 @@ export interface MapReaderEvent { event: string; data: unknown }
 export type SendForReader = (role: string | undefined, onTable: boolean) => MapReaderEvent | MapReaderEvent[] | null;
 
 /**
- * emitToMapReaders, with the event and its data decided per reader from
+ * As emitToMapReaders, with the event and its data decided per reader from
  * their role: what a player may be sent of a map's walls and lights differs
  * from what the GM is. `sendFor` returns null for a reader who is told
- * nothing, and a list for one who is told several things at once.
+ * nothing, and a list for one who is told several things at once. Among
+ * sockets the caller has found (campaignSockets), all in one step; what a role
+ * is sent is worked out once, however many connections have it.
  */
-export async function emitToMapReadersAs(
-  io: Server,
-  campaignId: string,
-  mapId: string,
-  what: string,
-  sendFor: SendForReader
-): Promise<void> {
-  try {
-    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-    await sendToMapReaders(io, campaignId, mapId, campaign?.currentMapId ?? null, sendFor);
-  } catch (error) {
-    logger.warn(`${what} not broadcast; the change stands`, { err: error, mapId });
-  }
-}
-
-/**
- * emitToMapReadersAs, for a caller that has read the campaign's current map
- * itself. It reads nothing from the database.
- */
-export async function sendToMapReaders(
-  io: Server,
-  campaignId: string,
-  mapId: string,
-  currentMapId: string | null,
-  sendFor: SendForReader
-): Promise<void> {
-  sendToReadersAmong(await campaignSockets(io, campaignId), mapId, currentMapId, sendFor);
-}
-
-/** sendToMapReaders, among sockets the caller has found (campaignSockets), all in one step. */
 export function sendToReadersAmong(
   sockets: readonly CampaignSocket[],
   mapId: string,
   currentMapId: string | null,
   sendFor: SendForReader
 ): void {
+  const byRole = new Map<string | undefined, MapReaderEvent[]>();
   for (const s of sockets) {
     const role = (s as unknown as AuthenticatedFields).role;
     if (!canReadMap(role, mapId, currentMapId)) continue;
-    for (const send of [sendFor(role, currentMapId === mapId) ?? []].flat()) {
+    const sent = byRole.get(role) ?? [sendFor(role, currentMapId === mapId) ?? []].flat();
+    byRole.set(role, sent);
+    for (const send of sent) {
       // A whole list of the map's walls, lights or drawings, or its fog: the newest is all a reader needs.
       if (WHOLE_LIST_EVENTS.has(send.event)) emitNewestState(s, send.event, send.data, mapId);
       else s.emit(send.event, send.data);
     }
   }
+}
+
+/**
+ * `work`, done once for each member it is asked for: in one pass over a
+ * campaign's connections, of which one member may have many. What a member is
+ * sent of a lit map takes a cast of rays from each of their tokens, and is
+ * the same on every one of their pages.
+ */
+export function oncePerMember<V>(work: (role: string | undefined, userId: string | undefined) => V): (socket: unknown) => V {
+  const done = new Map<string, { made: V }>();
+  return (socket) => {
+    const { role, userId } = socket as AuthenticatedFields;
+    const key = `${role}:${userId}`;
+    const held = done.get(key) ?? { made: work(role, userId) };
+    done.set(key, held);
+    return held.made;
+  };
 }
 
 /**

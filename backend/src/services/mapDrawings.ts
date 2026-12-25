@@ -11,15 +11,11 @@
 import { Prisma, type MapDrawing } from '@prisma/client';
 import { pointsCanMatter, drawingShare, type MarkupHeld, type MarkupShare, type DrawingPreview } from '../validators/drawings';
 import { prisma } from '../config/database';
-import { getSocketInstance, emitToMapReadersAs } from '../websocket/utils';
-import { drawingSentTo } from '../utils/drawingRules';
 import { DRAWING_LIMITS } from '../validators/drawingLimits';
 import type { Region } from '../validators/maps';
-import { inMapTurn } from '../utils/mapTokens';
 import { readJsonArray, toJson } from '../utils/prisma-json';
 import { storedNumber } from '../utils/storedGeometry';
 import { isStill, type PictureMove } from '../utils/picturePlacement';
-import logger from '../utils/logger';
 
 /** A drawing as the server sends it. */
 export interface DrawingSent {
@@ -274,27 +270,4 @@ export async function moveDrawings(
       ), '[]'::jsonb) END,
       width = LEAST(GREATEST(floor(width * ${kw}::float8 + 0.5), ${DRAWING_LIMITS.minWidth}::float8), ${DRAWING_LIMITS.maxWidth}::float8)::int
     WHERE "mapId" = ${mapId}`;
-}
-
-/**
- * Send everyone who may read a map its drawings again, as each may be sent
- * them, as `drawings:state`, after a role change that alters which of them a
- * member may have. The list is read and sent in the map's turn, so a drawing
- * added or erased while it is read is in it or is sent after it, and never
- * undone on a page by an older list; the caller must not hold the turn.
- * Best-effort: the change is saved by then, so a failure is logged and
- * nothing else.
- */
-export async function resendDrawings(campaignId: string, mapId: string): Promise<void> {
-  try {
-    const io = getSocketInstance();
-    await inMapTurn(mapId, async () => {
-      const all = await drawingsFor(mapId, 'GM');
-      await emitToMapReadersAs(io, campaignId, mapId, 'drawings:state', (role) => ({
-        event: 'drawings:state', data: { mapId, drawings: all.filter((d) => drawingSentTo(role, d)) } satisfies DrawingsStateBroadcast,
-      }));
-    });
-  } catch (error) {
-    logger.warn('Drawings not sent again; the change stands', { err: error, mapId });
-  }
 }

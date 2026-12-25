@@ -13,7 +13,7 @@
 
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
-import { withMapsLocked } from '../mapTokens';
+import { MAP_TURN_LIMITS, tellInMapTurn, withMapsLocked, type MapTurn } from '../mapTokens';
 
 afterAll(async () => {
   await prisma.$disconnect();
@@ -63,5 +63,61 @@ describe('withMapsLocked', () => {
     const next = withMapsLocked([mapId], async () => 'ran');
     await expect(failed).rejects.toThrow('refused');
     await expect(next).resolves.toBe('ran');
+  });
+});
+
+describe("a map's turn", () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+  /** A promise, and what settles it. */
+  function pending<T>() {
+    let settle!: (value: T) => void;
+    return { promise: new Promise<T>((resolve) => { settle = resolve; }), settle };
+  }
+
+  it('is given back when the pages are not told in time, and what is read after that sends nothing', async () => {
+    jest.replaceProperty(MAP_TURN_LIMITS, 'tellMs', 100);
+    const [mapId, read] = [randomUUID(), pending<void>()];
+    const [sent, turns]: [string[], MapTurn[]] = [[], []];
+    const refused = pending<unknown>();
+    const missed = jest.fn(() => { sent.push('kept'); });
+    const first = tellInMapTurn(mapId, {
+      tell: async (turn) => {
+        turns.push(turn);
+        await read.promise;
+        try {
+          turn.send(() => { sent.push('first'); });
+        } catch (error) {
+          refused.settle(error);
+          throw error;
+        }
+      },
+      missed,
+    });
+    await tellInMapTurn(mapId, { tell: async (turn) => turn.send(() => { sent.push('second'); }), missed: () => undefined });
+    await first;
+    // Kept before anyone else has the turn.
+    expect(sent).toEqual(['kept', 'second']);
+    read.settle();
+    expect(await refused.promise).toEqual(new Error("The map's turn is over, so nothing is sent"));
+    expect(sent).toEqual(['kept', 'second']);
+    expect(missed).toHaveBeenCalledTimes(1);
+    expect(turns.map(({ over }) => over)).toEqual([true]);
+  });
+
+  it('is given back when a save does not end, and the pages are told later of one that ends after all', async () => {
+    jest.replaceProperty(MAP_TURN_LIMITS, 'saveMs', 50);
+    const [mapId, save] = [randomUUID(), pending<string>()];
+    jest.spyOn(prisma, '$transaction').mockImplementationOnce((() => save.promise) as never);
+    const [tell, missed, telling] = [jest.fn(), jest.fn(), jest.fn()];
+    const saving = withMapsLocked([mapId], async () => '', { timeout: 50, telling: (saved) => { telling(saved); return { tell, missed }; } });
+    const next = withMapsLocked([mapId], async () => 'ran');
+    await expect(saving).rejects.toThrow('Saving a change of a map took longer than 0.1 seconds');
+    await expect(next).resolves.toBe('ran');
+    expect(telling).not.toHaveBeenCalled();
+    save.settle('late');
+    await pause(0);
+    expect(telling).toHaveBeenCalledWith('late');
+    expect(missed).toHaveBeenCalledTimes(1);
+    expect(tell).not.toHaveBeenCalled();
   });
 });

@@ -21,8 +21,8 @@ import logger from '../../utils/logger';
 import { NOT_THEIR_MAP, withMapLockedFor } from '../mapAccess';
 import { ackFrom, refuseRequest } from '../ack';
 import { echoedOpId } from '../opId';
-import { campaignSockets, emitToMapReadersAs } from '../utils';
-import { withinCeiling, stateRequestAllowed, drawingPreviewLimiter, DRAWING_PREVIEWS_PER_SECOND, limiterKey } from '../shared';
+import { campaignSockets } from '../utils';
+import { withinCeiling, stateRequestAllowed, drawingPreviewLimiter, DRAWING_PREVIEWS_PER_SECOND, limiterKey, tellingChange } from '../shared';
 import { emitNewestState } from '../outgoingQueue';
 import {
   canReadMap, canDraw, drawRefusal, canDrawOnLayer, canEraseDrawing, eraseRefusal, drawingSentTo, DRAW_LAYER_REFUSAL,
@@ -155,14 +155,14 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }, {
         // Told in the map's turn: after an edit has moved the drawings, one
         // added before it would arrive where it was drawn.
-        tell: async (edit) => {
-          if ('refused' in edit) return;
+        telling: (edit) => {
+          if ('refused' in edit) return null;
           const row = edit.done;
           const sent = drawingSent(row);
           const labels = { ...echoedOpId(data), ...(previewId ? { previewId } : {}) };
-          await emitToMapReadersAs(io, campaignId, mapId, 'drawing:added', (reader) =>
+          return tellingChange(io, campaignId, mapId, 'drawing:added', (reader) => (
             drawingSentTo(reader, row) ? { event: 'drawing:added', data: { mapId, drawing: sent, ...labels } satisfies DrawingAddedBroadcast } : null
-          );
+          ), { drawings: true });
         },
       })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
@@ -207,12 +207,9 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         await tx.mapDrawing.delete({ where: { id: drawingId } });
         return { done: drawing };
       }, {
-        tell: async (edit) => {
-          if ('refused' in edit) return;
-          await emitToMapReadersAs(io, campaignId, mapId, 'drawing:removed', (reader) =>
-            drawingSentTo(reader, edit.done) ? { event: 'drawing:removed', data: { mapId, drawingId, ...echoedOpId(data) } satisfies DrawingRemovedBroadcast } : null
-          );
-        },
+        telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'drawing:removed', (reader) => (
+          drawingSentTo(reader, edit.done) ? { event: 'drawing:removed', data: { mapId, drawingId, ...echoedOpId(data) } satisfies DrawingRemovedBroadcast } : null
+        ), { drawings: true }),
       })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
         refuse(outcome.refused);
@@ -259,13 +256,13 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         if (!(await readableMap(tx, mapId, campaignId, role))) return { refused: MAP_NOT_FOUND };
         return { done: await clearWhere(tx, { mapId, layer: 'MARKUP', authorId: userId, ...(role === 'GM' ? {} : { audience: 'ALL' as const }) }) };
       }, {
-        tell: async (edit) => {
-          if ('refused' in edit) return;
+        telling: (edit) => {
+          if ('refused' in edit) return null;
           const { all, forEveryone } = edit.done;
           const cleared = { mapId, layer: 'MARKUP', authorId: userId, ...echoedOpId(data) } satisfies DrawingsClearedBroadcast;
-          await emitToMapReadersAs(io, campaignId, mapId, 'drawings:cleared', (reader) =>
+          return tellingChange(io, campaignId, mapId, 'drawings:cleared', (reader) => (
             (reader === 'GM' ? all : forEveryone) > 0 ? { event: 'drawings:cleared', data: cleared } : null
-          );
+          ), { drawings: true });
         },
       })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
@@ -315,13 +312,13 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         if (!(await readableMap(tx, mapId, campaignId, 'GM'))) return { refused: MAP_NOT_FOUND };
         return { done: await clearWhere(tx, { mapId, layer, ...whose }) };
       }, {
-        tell: async (edit) => {
-          if ('refused' in edit) return;
+        telling: (edit) => {
+          if ('refused' in edit) return null;
           const { all, forEveryone } = edit.done;
           const cleared = { mapId, layer, ...(authorId === undefined ? {} : { authorId }), ...echoedOpId(data) } satisfies DrawingsClearedBroadcast;
-          await emitToMapReadersAs(io, campaignId, mapId, 'drawings:cleared', (reader) =>
+          return tellingChange(io, campaignId, mapId, 'drawings:cleared', (reader) => (
             (reader === 'GM' ? all : forEveryone) > 0 ? { event: 'drawings:cleared', data: cleared } : null
-          );
+          ), { drawings: true });
         },
       })) ?? NOT_THEIR_MAP;
       if ('refused' in outcome) {
