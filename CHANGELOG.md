@@ -83,6 +83,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A Darkvision or Facing you are typing in Edit Token stays as you type it.** It was replaced when the same number was changed on another screen before you left the box.
 
+- **The Lights panel's sliders follow a light that is changed on another screen.** Once you had moved one it kept its own number, and moving the other could put that number back on the light. A screen reader now names both sliders.
+
 - **The map can no longer be narrowed to a sliver on a computer.** It now keeps at least 30% of the width. Double-clicking a divider, which could hide the party panel or squeeze the map, now puts a column back to its usual width.
 
 - **The Map Library's Close button is on the screen on a phone.** It was past the right edge, and part of **Create Map** too on the narrowest phones. **Import UVTT** and **Create Map** now have a row of their own under the title.
