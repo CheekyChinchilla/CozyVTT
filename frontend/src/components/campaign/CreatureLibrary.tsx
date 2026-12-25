@@ -1405,7 +1405,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       </div>
 
       {formError && (
-        <div className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
+        <div role="alert" className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
       )}
 
       {/* Name */}

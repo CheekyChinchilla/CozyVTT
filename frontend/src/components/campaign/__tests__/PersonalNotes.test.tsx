@@ -283,3 +283,15 @@ describe('in the compact layout', () => {
     expect(desktopButton.className.split(/\s+/)).not.toContain('touch-target');
   });
 });
+
+describe('notes that do not load', () => {
+  it('has the failure read out', async () => {
+    listNotes.mockRejectedValue(new Error('offline'));
+    render(<PersonalNotes />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load your notes.');
+  });
+});

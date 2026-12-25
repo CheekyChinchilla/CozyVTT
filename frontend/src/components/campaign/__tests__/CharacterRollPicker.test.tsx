@@ -538,3 +538,11 @@ it('names the Roll mode button by what it is and its value, and marks the mode c
   expect(screen.getByRole('button', { name: 'Fortune' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: 'Normal' })).toHaveAttribute('aria-pressed', 'false');
 });
+
+describe('a picker with no character to read', () => {
+  it('has the reason read out', async () => {
+    render(<CharacterRollPicker onRoll={vi.fn()} onClose={() => undefined} anchorX={0} anchorY={0} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('No character provided');
+  });
+});

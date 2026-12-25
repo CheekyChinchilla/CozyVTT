@@ -334,7 +334,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
 
       {/* Error */}
       {error && (
-        <div className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
+        <div role="alert" className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
           {error}
         </div>
       )}
@@ -841,7 +841,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
       </div>
 
       {formError && (
-        <div className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
+        <div role="alert" className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
       )}
 
       {/* Name */}

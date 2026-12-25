@@ -75,7 +75,7 @@ describe('a move the server refuses', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Personal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Move to Personal' }));
 
-    expect(await screen.findByText('Only the asset owner or campaign GM can move this asset')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only the asset owner or campaign GM can move this asset');
     expect(screen.queryByText('Forbidden')).not.toBeInTheDocument();
   });
 });
@@ -200,5 +200,22 @@ describe('the campaign list under Move to', () => {
 
     expect(campaignChoice).toHaveAttribute('aria-pressed', 'true');
     expect(personal).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
+describe('a move that goes through', () => {
+  it('is said in a region already in the page', async () => {
+    // With a campaign to move it on to, the Move to part stays after the move.
+    myCampaigns.list = [{ id: 'c2', name: 'The Table', userRole: 'GM' }];
+    const art = { ...asset, type: AssetType.TOKEN, scope: AssetScope.CAMPAIGN, campaignId: 'c1', canChange: true } as unknown as Asset;
+    patchAssetScope.mockResolvedValue({ asset: { ...art, scope: AssetScope.USER, campaignId: null } });
+    render(<AssetDetailPanel asset={art} onClose={vi.fn()} onDelete={vi.fn()} />);
+    const regions = screen.getAllByRole('status');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Personal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move to Personal' }));
+
+    const note = await screen.findByText('Asset moved successfully.');
+    expect(regions.some((region) => region.contains(note))).toBe(true);
   });
 });

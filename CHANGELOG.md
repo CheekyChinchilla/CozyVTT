@@ -135,7 +135,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A screen reader says whether more menus and sections are open, and which roll mode or theme colour is picked.** This covers **Backup Codes**, **Disable**, **Roll mode**, **Copy** in Token Templates, **Character actions**, **Add Section** and **Change theme color**. A Flexible sheet's section buttons now name their sections.
 
-- **A screen reader reads more notices as they come up.** A failed **Copy**, what **Profile** or the sign-in settings saved, a full list on a sheet and the outcome of importing a map, creatures or a character file were often passed over.
+- **A screen reader reads more notices as they come up.** A failed **Copy**, what **Profile** or the sign-in settings saved, a full list on a sheet, a drawn map too large to make and the outcome of importing a map, creatures or a character file were often passed over.
 
 - **A screen reader reads an error as it comes up.** A failed save, a refused form or a page that did not load showed its message and said nothing, and a refused box was not read with its message.
 

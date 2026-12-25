@@ -481,7 +481,7 @@ export default function CharacterRollPicker({
         )}
 
         {error && (
-          <div className="px-3 py-4 text-sm text-danger-ink text-center">{error}</div>
+          <div role="alert" className="px-3 py-4 text-sm text-danger-ink text-center">{error}</div>
         )}
 
         {/* Initiative — offered only while this token is in the initiative

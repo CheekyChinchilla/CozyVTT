@@ -367,14 +367,17 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
 
                 {/* Error / success */}
                 {moveError && (
-                  <p className="text-sm text-danger-ink">{moveError}</p>
+                  <p role="alert" className="text-sm text-danger-ink">{moveError}</p>
                 )}
-                {moveSuccess && (
-                  <p className="flex items-center gap-1 text-sm text-brand-ink">
-                    <Check className="w-4 h-4" />
-                    Asset moved successfully.
-                  </p>
-                )}
+                {/* It stays in the page, so that a screen reader reads what comes into it. */}
+                <p role="status" className={moveSuccess ? 'flex items-center gap-1 text-sm text-brand-ink' : 'empty:no-room'}>
+                  {moveSuccess ? (
+                    <>
+                      <Check className="w-4 h-4" />
+                      Asset moved successfully.
+                    </>
+                  ) : null}
+                </p>
 
                 {/* Confirm button */}
                 {moveScope && !moveSuccess && (

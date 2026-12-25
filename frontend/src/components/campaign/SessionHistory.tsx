@@ -139,7 +139,7 @@ export default function SessionHistory() {
 
       {expanded && (
         <div className="space-y-3">
-          {error && <p className="text-xs text-danger-ink">{error}</p>}
+          {error && <p role="alert" className="text-xs text-danger-ink">{error}</p>}
 
           {!error && past.length === 0 && !loading && (
             <p className="text-xs text-warm-gray">

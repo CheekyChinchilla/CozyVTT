@@ -540,7 +540,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
         {/* Content */}
         <div className="p-6">
           {(error ?? tableSwitch.error) && (
-            <div className="mb-4 p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm flex items-start gap-2">
+            <div role="alert" className="mb-4 p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               {error ?? tableSwitch.error}
             </div>

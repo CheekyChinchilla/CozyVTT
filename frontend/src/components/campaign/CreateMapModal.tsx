@@ -405,9 +405,12 @@ export default function CreateMapModal({
                             It is painted at {count(drawnSize.width)} × {count(drawnSize.height)} px.
                           </p>
                         )}
-                        {drawnNote && (
-                          <p className={`text-xs mt-1 ${drawnSize.fits ? 'text-info-ink' : 'text-danger-ink'}`}>{drawnNote}</p>
-                        )}
+                        {/* It stays in the page, so that a screen reader reads what comes into it. */}
+                        <div role="status" className="empty:no-room">
+                          {drawnNote && (
+                            <p className={`text-xs mt-1 ${drawnSize.fits ? 'text-info-ink' : 'text-danger-ink'}`}>{drawnNote}</p>
+                          )}
+                        </div>
                       </>
                     ) : (
                       <>
