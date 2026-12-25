@@ -173,7 +173,7 @@ axios 1.x
   License: MIT
   https://github.com/axios/axios
 
-framer-motion 14.x
+framer-motion 15.x
   Copyright (c) Framer B.V.
   License: MIT
   https://github.com/motiondivision/motion
@@ -242,11 +242,6 @@ zustand 5.x
   Copyright (c) 2019 Paul Henschel
   License: MIT
   https://github.com/pmndrs/zustand
-
-tslib 2.x
-  Copyright (c) Microsoft Corporation
-  License: 0BSD
-  https://github.com/Microsoft/tslib
 
 unified 11.x (and the remark, rehype and micromark packages around it)
   Copyright (c) Titus Wormer
@@ -333,7 +328,7 @@ file-type 22.x
   License: MIT
   https://github.com/sindresorhus/file-type
 
-helmet 8.x
+helmet 9.x
   Copyright (c) Evan Hahn, Adam Baldwin
   License: MIT
   https://github.com/helmetjs/helmet
@@ -415,7 +410,7 @@ The packages above depend on others in turn. Every package an instance runs,
 listed above or not, is under one of these licences, as the lockfiles record
 them:
 
-  Frontend: 0BSD, ISC, MIT
+  Frontend: ISC, MIT
   Backend:  0BSD, Apache-2.0, BSD-2-Clause, BSD-3-Clause, EPL-2.0, ISC,
             LGPL-3.0-or-later, MIT, MIT-0, Unlicense
 
