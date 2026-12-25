@@ -51,10 +51,14 @@ export function snapSpanCentre(value: number, gridSize: number, squares: number)
     : snapToSquareCentre(value, gridSize);
 }
 
-/** How many grid squares a distance in feet covers. */
-export function squaresFor(feet: number, feetPerSquare: number): number {
-  if (!Number.isFinite(feetPerSquare) || feetPerSquare <= 0) return 0;
-  return feet / feetPerSquare;
+/**
+ * How many grid squares a distance covers, where a square is `perCell` of
+ * the same unit. A whole count comes out whole, though 0.3 / 0.1 is held as
+ * 2.9999999999999996: what a shape snaps to goes by whether it is.
+ */
+export function squaresFor(distance: number, perCell: number): number {
+  if (!Number.isFinite(perCell) || perCell <= 0) return 0;
+  return Math.round((distance / perCell) * 1e6) / 1e6;
 }
 
 /**

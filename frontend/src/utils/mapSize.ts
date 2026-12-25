@@ -19,9 +19,3 @@ export function withinMapLimits(grid: { width: number; height: number; gridSize:
     gridSize: clamp(Math.round(grid.gridSize), MAP_LIMITS.minGridSize, MAP_LIMITS.maxGridSize),
   };
 }
-
-/** A feet-per-square value typed in the Custom box, kept within the limits. */
-export function feetPerSquareWithinLimits(raw: string): number {
-  const value = parseInt(raw, 10) || MAP_LIMITS.minFeetPerSquare;
-  return clamp(value, MAP_LIMITS.minFeetPerSquare, MAP_LIMITS.maxFeetPerSquare);
-}

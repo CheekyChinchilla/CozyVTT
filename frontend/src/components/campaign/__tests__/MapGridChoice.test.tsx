@@ -52,7 +52,7 @@ const ZOOM_IN = /Zoom in to verify the grid aligns/;
 
 const saved = (gridType: GridType): CampaignMap => ({
   id: 'map-1', name: 'The Shore', imageUrl: '/api/assets/maps/map-asset', width: 20, height: 15, gridSize: 50,
-  feetPerSquare: 5, diagonalRule: 'flat', gridType, lightingEnabled: false, fogEnabled: true,
+  distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5, diagonalRule: 'flat', gridType, lightingEnabled: false, fogEnabled: true,
   globalIllumination: true, explorationEnabled: true, tokens: [],
 } as unknown as CampaignMap);
 
@@ -114,6 +114,16 @@ describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
       expect(screen.getByRole('spinbutton', { name })).toBeInTheDocument();
     }
     expect(screen.getByText('How many feet each grid square represents.')).toBeInTheDocument();
+  });
+
+  it('offers no diagonal rule with None chosen, and the one chosen before with Square again', () => {
+    open();
+    fireEvent.click(screen.getByRole('radio', { name: /^Alternating/ }));
+    fireEvent.click(grid('None'));
+    expect(screen.queryByText('Diagonal Movement')).toBeNull();
+    expect(screen.queryByRole('radio', { name: /^(Flat|Alternating)/ })).toBeNull();
+    fireEvent.click(grid('Square'));
+    expect(screen.getByRole('radio', { name: /^Alternating/ })).toBeChecked();
   });
 
   it('shows the picture with no lines over it with None chosen, and says nothing of lining a grid up', () => {
@@ -227,6 +237,6 @@ describe('Edit Map', () => {
     openEdit('none');
     fireEvent.click(screen.getByRole('button', { name: '10 ft' }));
     await press('Save Changes');
-    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-1', { feetPerSquare: 10 });
+    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-1', { distancePerCell: 10 });
   });
 });

@@ -29,6 +29,8 @@ import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import AssetGrid from '@/components/assets/AssetGrid';
 import TokenVisionField from './TokenVisionField';
+import { STARTING_SCALE } from '@/utils/distance';
+import { mapScale } from '@/utils/rules/mapGrid';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import { setTokenFlag } from '@/utils/tokenFlags';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
@@ -737,7 +739,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
           {/* Darkvision (NPC and Player only; objects do not see) */}
           {tokenType !== TokenType.OBJECT && (
-            <TokenVisionField value={sightRadius} onChange={setSightRadius} feetPerSquare={viewedMap?.feetPerSquare ?? 5} />
+            <TokenVisionField value={sightRadius} onChange={setSightRadius} scale={viewedMap ? mapScale(viewedMap) : STARTING_SCALE} />
           )}
 
           {/* Assign to player (NPC and Player only) */}

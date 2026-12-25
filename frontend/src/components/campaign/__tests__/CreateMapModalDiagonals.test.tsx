@@ -36,6 +36,9 @@ it('describes the alternating rule at the Grid Scale chosen, a custom one includ
   fireEvent.click(screen.getByText('Custom'));
   fireEvent.change(screen.getByPlaceholderText('ft'), { target: { value: '3' } });
   expect(screen.getByText('Alternating - 3/6/3/6 ft diagonals')).toBeInTheDocument();
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Distance Unit' }), { target: { value: 'm' } });
+  expect(screen.getByText('Alternating - 1.5/3/1.5/3 m diagonals')).toBeInTheDocument();
 });
 
 it('names the game system whose default the flat rule is by its short name', () => {

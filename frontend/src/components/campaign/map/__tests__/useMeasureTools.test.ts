@@ -13,6 +13,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useMeasureTools } from '../tools/useMeasureTools';
 import type { PointerAt } from '../tools/types';
+import type { GridType } from '@/utils/rules/mapGrid';
 import type { MapPointer, PointerKind } from '../mapPointer';
 
 type Square = { x: number; y: number };
@@ -37,9 +38,12 @@ function on(square: Square, how: 'mouse' | 'tap' | 'drag' | 'pen'): PointerAt {
   };
 }
 
-function setup(who: 'GM' | 'PLAYER', options: { hasToken?: boolean; movableAt?: Square; holding?: { now: boolean } } = {}) {
+function setup(who: 'GM' | 'PLAYER', options: { hasToken?: boolean; movableAt?: Square; holding?: { now: boolean }; gridType?: GridType } = {}) {
+  const map = { gridType: options.gridType ?? 'square' };
   const view = renderHook(() => useMeasureTools({
     isGM: who === 'GM',
+    gridType: map.gridType,
+    scale: { perCell: 5, unit: 'ft' },
     markDirty: vi.fn(),
     measuresFromToken: () => options.hasToken ?? true,
     picksUpAt: (s) => options.movableAt !== undefined && s.x === options.movableAt.x && s.y === options.movableAt.y,
@@ -62,7 +66,9 @@ function setup(who: 'GM' | 'PLAYER', options: { hasToken?: boolean; movableAt?: 
     act(() => { tools().tool.up?.(on(to, how)); });
     return took;
   };
-  return { tools, press, drag };
+  /** Another map comes on, or this one's grid is changed. */
+  const turnTo = (gridType: GridType) => { map.gridType = gridType; view.rerender(); };
+  return { tools, press, drag, turnTo };
 }
 
 const ends = (t: { rulerOrigin: Square | null; rulerEnd: Square | null }) => ({ origin: t.rulerOrigin, end: t.rulerEnd });
@@ -211,20 +217,46 @@ describe("the GM's start before its end", () => {
   });
 });
 
-// The pointer gives an exact point on a map with no grid; the ruler runs from
-// the middle of one square to the middle of another.
-it('measures between whole squares, wherever in them the presses are', () => {
-  const { tools, drag } = setup('GM');
+// The pointer gives the exact point on a map with no grid.
+describe('on a map with no grid', () => {
+  it('measures between the exact points of the presses', () => {
+    const { tools, drag } = setup('GM', { gridType: 'none' });
 
-  drag({ x: 1.7, y: 1.2 }, { x: 4.05, y: 6.9 });
+    drag({ x: 1.7, y: 1.2 }, { x: 4.05, y: 6.9 });
 
-  expect(ends(tools())).toEqual({ origin: { x: 1, y: 1 }, end: { x: 4, y: 6 } });
+    expect(ends(tools())).toEqual({ origin: { x: 1.7, y: 1.2 }, end: { x: 4.05, y: 6.9 } });
+  });
+
+  // A pen's press moves a pixel or two before it lifts: that is a tap.
+  it("takes a pen's press that all but holds still as a tap, and one that moves away as a drag", () => {
+    const { tools, drag } = setup('GM', { gridType: 'none' });
+
+    drag({ x: 1.7, y: 1.2 }, { x: 1.74, y: 1.23 }, 'pen');
+    expect(ends(tools())).toEqual({ origin: { x: 1.7, y: 1.2 }, end: null });
+    drag({ x: 4.5, y: 1.2 }, { x: 4.55, y: 1.2 }, 'pen');
+    expect(ends(tools())).toEqual({ origin: { x: 1.7, y: 1.2 }, end: { x: 4.5, y: 1.2 } });
+
+    drag({ x: 2.1, y: 2.1 }, { x: 2.6, y: 2.4 }, 'pen');
+    expect(ends(tools())).toEqual({ origin: { x: 2.1, y: 2.1 }, end: { x: 2.6, y: 2.4 } });
+  });
+});
+
+// An exact point is no square, and a square's number no point.
+it("starts again on a map of the other kind, still in hand", () => {
+  const { tools, press, turnTo } = setup('GM', { gridType: 'none' });
+  press({ x: 1.7, y: 1.2 }, 'tap');
+  press({ x: 4.05, y: 6.9 }, 'tap');
+
+  turnTo('square');
+
+  expect(ends(tools())).toEqual({ origin: null, end: null });
+  expect(tools().showRuler).toBe(true);
 });
 
 it('asks for a token to pick up at the exact point pressed', () => {
-  const { tools, press } = setup('PLAYER', { movableAt: { x: 2.5, y: 3.25 } });
+  const { tools, press } = setup('PLAYER', { movableAt: { x: 2.5, y: 3.25 }, gridType: 'none' });
 
   expect(press({ x: 2.5, y: 3.25 }, 'tap')).toBe(false);
   expect(press({ x: 2.4, y: 3.25 }, 'tap')).toBe(true);
-  expect(tools().rulerEnd).toEqual({ x: 2, y: 3 });
+  expect(tools().rulerEnd).toEqual({ x: 2.4, y: 3.25 });
 });

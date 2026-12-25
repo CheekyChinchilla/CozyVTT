@@ -195,7 +195,7 @@ Once your map is in the asset library:
 
 1. Inside your campaign, click **Map Library** (the map icon) in the header
 2. The Map Library panel opens
-3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
+3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)). **Distance Unit** and **Grid Scale** start at 5 ft a square; a map can also be in metres, miles or kilometres (see [A map's unit and scale](#a-maps-unit-and-scale)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
 4. The map is now available to switch to at any time
 
 With the campaign open in more than one tab or device, a map you create, import, rename or delete in one of them shows in the Map Library of the others at once. Your players are told nothing of it, unless it is the map they are on.
@@ -217,7 +217,7 @@ You can change a map's **Width**, **Height** and **Grid Size** later with the **
 |---|---|---|
 | Width and Height (grid squares) | 1 | 500 |
 | Grid Size (pixels per square) | 10 | 500 |
-| Feet per square (**Grid Scale**) | 1 | 100 |
+| Distance per square (**Grid Scale**), in the map's unit | 0.1 | 1,000 |
 
 Create Map and Edit Map offer nothing outside these, and applying a **Grid detected** suggestion keeps it inside them. A Universal VTT file whose map is more than 500 squares on a side is refused when you import it. A map you draw in CozyVTT has a limit of its own besides (see [Drawing a map](#drawing-a-map)).
 
@@ -226,6 +226,25 @@ A map holds up to **1,000 tokens**. Adding one more, or moving tokens onto a map
 A map made before version 1.5.1 may be larger than this. It still opens, and Edit Map still saves changes that leave its size alone, but fog of war and explored areas cannot be turned on for a map with more than 250,000 squares (500 by 500). Turning either on there says so, and a map that already had fog on shows none. To use fog on it, make it 500 squares or fewer on each side in Edit Map.
 
 *Screenshot pending — Map Library panel with multiple maps.*
+
+### A map's unit and scale
+
+Each map has a unit its distances are shown in, and a scale that says how far one square is. Set them in **Create Map** or **Edit Map**, under **Grid Settings**. A new map is in feet, at 5 ft a square.
+
+| Distance Unit | What Grid Scale offers |
+|---|---|
+| **Feet** | **5 ft**, **10 ft** or **Custom** |
+| **Metres** | **1.5 m**, **2 m** or **Custom** |
+| **Miles** | **1 mi**, **6 mi** or **Custom** |
+| **Kilometres** | **1 km**, **10 km** or **Custom** |
+
+**Custom** opens a box for any other scale from 0.1 to 1,000, with up to two decimal places, such as 2.5 ft or 0.25 km.
+
+**Changing the unit converts nothing.** When you choose another unit, **Grid Scale** goes to the first scale in that unit's row: a map at 5 ft a square becomes 1.5 m a square when you choose **Metres**. Check it before you save. Choosing the unit the map was saved in puts its saved scale back. Nothing on the map moves or changes size: tokens, walls, lights, fog and darkvision all count in squares.
+
+Everyone at the table then reads the map's distances in its unit: the **Ruler**, the distance shown while a token is carried, the sizes of spell areas and, on a [map with no grid](#maps-with-no-grid), where a token stands. So do the **Diagonal Movement** choices in the form and the hint under **Darkvision**.
+
+**Character sheets do not change.** Speeds and ranges stay as each sheet has them, in feet in 5E and Fantasy d20. For a table that plays in metres, 1.5 m a square is the scale to choose: one square is then 5 ft on a sheet and 1.5 m on the map, so a speed of 30 ft is 6 squares, or 9 m.
 
 ### Maps with no grid
 
@@ -242,8 +261,11 @@ A map does not need squares. Set **Grid** to **None** in **Create Map** or **Edi
 | Where a token stands | Its card says how far it is from the left and top edges of the map, such as "20 ft across, 76 ft down" |
 | Fog of war | You still paint it in squares of the map's scale. A token is under fog when the square its centre is in is under fog |
 | **Walls** and **Draw** | Points go exactly where you click, and **Snap to grid** is not offered. **Mapmaker** still has it, and still paints rooms and stamps on squares |
+| Measuring | The **Ruler** and the distance shown while you carry a token are a straight line from point to point, such as "17 ft", with no count of squares |
+| Spell areas | **AoE Shape** puts a shape exactly where you click, and **Snap to grid** is not offered |
+| **Diagonal Movement** | Not offered in **Create Map** or **Edit Map**, since a straight line has no diagonal steps. A map you change to **None** keeps its rule for when you change it back |
 
-**The map keeps its scale.** The squares are not drawn, but the map is still sized by them: a token's size, its darkvision, lights, fog and the arrow keys all count in squares. **Grid Scale** says how many feet one is. The other boxes in the form are named after it: at 5 ft, **Grid Size** becomes **Pixels per 5 ft**, and the map's sides are in **squares of 5 ft**. The [size limits](#adding-maps-to-your-campaign) are the same.
+**The map keeps its scale.** The squares are not drawn, but the map is still sized by them: a token's size, its darkvision, lights, fog and the arrow keys all count in squares. **Distance Unit** and **Grid Scale** say how far one is (see [A map's unit and scale](#a-maps-unit-and-scale)). The other boxes in the form are named after it: at 5 ft, **Grid Size** becomes **Pixels per 5 ft**, and the map's sides are in **squares of 5 ft**; at 1.5 m they are **Pixels per 1.5 m** and **squares of 1.5 m**. The [size limits](#adding-maps-to-your-campaign) are the same.
 
 **Changing a map later.** Open **Edit Map** (the **pencil** in the Map Library) and choose the other setting under **Grid**.
 
@@ -433,7 +455,7 @@ The Token Manager opens on the form for a new token. Fill in what applies, then 
 - **Disposition** (Friendly, Neutral or Hostile), **HP Max** (0 means no HP bar; once it is above 0, **Show HP bar to players** appears, ticked by default) and **Initiative** — for creatures
 - **GM Notes** (never shown to players) and **Hidden from players on placement** — for creatures and objects
 - **Size (grid cells)** — Small/Med, Large or Huge
-- **Darkvision** — How far the token sees with no light, in grid squares (0 = none; at the usual 5 ft a square, 12 = 60 ft, and the hint works it out for the map's own scale); not offered for Objects
+- **Darkvision**: How far the token sees with no light, in grid squares (0 = none; at the usual 5 ft a square, 12 = 60 ft, and the hint works it out for the map's own scale and unit); not offered for Objects
 - **Controlled by** — Which player may move it
 
 *Screenshot pending — Token creation form.*
@@ -452,7 +474,7 @@ Tokens aren't automatically placed on the map. Where they come from depends on w
 
 Everything except a character dragged from the roster lands near the middle of what you are looking at, as the map is panned and zoomed on your screen: on the nearest square that no other token on its layer covers, whatever its size, so tokens added one after another do not pile up. When the map has a token of the same name already, the new one is numbered, "Goblin 2", "Goblin 3", and so on; the creature or template it came from keeps its own name. If you add several at once from two screens, each still gets a square and a number of its own. Move it where it belongs the way you move any token: **click** it to pick it up, move the pointer to the square, and **click** that square to put it down. Letting go of the mouse button does not put a token down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. While you hold one, the bottom left of the map shows how far it has come from its square, such as "Carried 15 ft (3 sq)", measured as the ruler measures (the player guide's [Moving Your Token](PLAYER_GUIDE.md#moving-your-token) has it in full); in Player Preview it shows only for a token the preview draws. You can move any token at any time, a paused or ended session included. On a touch screen, put your finger on a token and slide it to the square, or tap it and then tap the square, as the player guide's [On a touch screen](PLAYER_GUIDE.md#on-a-touch-screen) describes; with a wall, fog or light tool or **Draw** up, your finger goes to the tool instead.
 
-**On a map with no grid**, click exactly where the token should go, and it is put down there. The part of the token you picked it up by stays under the pointer. A character you drag from the roster lands centred under the pointer, and a duplicate lands beside its original. Tokens placed with **Place on Map** or **Add to Map** still go on the nearest free square of the map's scale, so they do not pile up. The arrow keys move a token as far as one square, or five with **Shift**. See [Maps with no grid](#maps-with-no-grid).
+**On a map with no grid**, click exactly where the token should go, and it is put down there. The part of the token you picked it up by stays under the pointer. While you hold it, the distance shown is the straight line from where it stood, such as "Carried 17 ft". A character you drag from the roster lands centred under the pointer, and a duplicate lands beside its original. Tokens placed with **Place on Map** or **Add to Map** still go on the nearest free square of the map's scale, so they do not pile up. The arrow keys move a token as far as one square, or five with **Shift**. See [Maps with no grid](#maps-with-no-grid).
 
 Clicking a token also selects it, with a dashed light-blue ring, and right-clicking a token selects the one whose menu opens. A click on empty ground clears the selection; dragging the map leaves it alone. While a wall, fog or light tool, **Draw**, the ruler or the area template is up, or **Ping** is pressed, a click goes to that tool, so the selection stays as it was. Switching maps starts with nothing selected.
 
@@ -923,12 +945,15 @@ An archive exported by an older version of CozyVTT imports into a newer one, wit
 - **Creatures and token templates past 2,000:** an archive carries up to 2,000 of each. Any after the first 2,000 are left out and listed under **Left out** as one line. Exporting a campaign with more than 2,000 custom creatures or token templates says so instead of saving an archive.
 - **Shortened:** a map name over 200 characters, a token name over 200 characters, an asset's name over 200 characters or description over 1,000, token notes over 5,000 characters, and text or lists in a stat block longer than the creature editor allows (an action's description over 5,000 characters, say, or more than 50 actions). Older versions of CozyVTT stored some of these at any length, and an imported creature that kept them could not be placed on a map or saved.
 - **Game system:** a campaign or creature whose game system this server does not know, from a hand-edited archive for example, is imported with none. A campaign on a game system your administrator installed is described under [Campaigns on an installed game system](#campaigns-on-an-installed-game-system).
-- **A map's grid, unit and scale:** a grid or a unit of distance this server does not know, or a decimal scale outside 0.1 to 1,000, as a hand-edited archive can hold, does not keep the map out. It arrives with squares, in feet, or at the whole number its scale is stored with, and **Changed to fit** says which.
+- **A map's grid, unit and scale:** a map arrives with the grid, the unit of distance and the scale it was exported with. An archive from 1.9.0 or older holds no unit, so its maps arrive with squares and in feet, at the scale they had. A hand-edited archive can hold a value CozyVTT cannot use. These do not keep the map out, and **Changed to fit** says which was changed:
+  - A grid this server does not know becomes squares.
+  - A unit this server does not know becomes feet. The number stays as it is: 1.5 of the unknown unit becomes 1.5 ft.
+  - A decimal scale outside 0.1 to 1,000, or one that is not a number, is dropped, and the map takes the whole number stored beside it, in the same unit. An archive holds both for every map with a decimal scale, since older versions of CozyVTT read only the whole one: a map at 1.5 m a square also has a 2, and would arrive at 2 m.
 - **Creatures of a game system your administrator installed:** a creature, token template or token whose stat block is that game system's keeps its numbers when the same game system is installed on this server and they fit it. When some fit, it keeps those and the game system, and only the rest are written into its **Notes** as below; when none fit, it keeps the game system with every number in its **Notes**, so it still opens in that game system's boxes. When the game system is not installed here, or the campaign is imported on another game system, its stat block arrives with no game system, its numbers are written into its **Notes** (under the names the archive's copy of the game system gives them, and as the archive stored them when it carries no copy), and what the notes' 5,000 characters cannot hold into further traits named **Values (part 2)** and on, and **Changed to fit** says so. A stat block names such a game system only in a campaign on it, and so does a creature in the library, which is otherwise imported with none, also listed.
 - **Moved:** a token that hangs off the edge of its map is put inside it, and on a map with a square grid a token between squares is put on the nearest whole one.
 - **Left out on its own:** a token that CozyVTT cannot store (one with no position, for example), and any tokens past the first 1,000 on a map. The rest of the map is imported. A stat block that cannot be stored even when shortened is left off its token or template, which are kept; a creature, which needs one, is left out.
 - **Walls, doors and lights left behind:** a wall, door or light that CozyVTT cannot store, one more than 500 squares outside its map, and any past the first 5,000 walls and doors or the first 200 lights on a map are not imported. The rest of the map is. The window lists these under **Changed to fit**, as a note on the map they belonged to, and not under **Left out**.
-- **Left out whole:** a map larger than the map limits (more than 500 squares on a side, a grid size outside 10 to 500, or more than 100 feet per square). Make the map smaller on the server it came from, export again and import that.
+- **Left out whole:** a map of more than 500 squares on a side, or with a grid size outside 10 to 500. So is a map whose whole-number scale is missing or outside 1 to 100, even when its decimal scale is a good one. **Left out** gives the reason; for the scale it is "Feet per square must be a whole number from 1 to 100", whatever unit the map is in. On the server the map came from, open **Edit Map**, make the map smaller or choose another **Grid Scale**, then export again and import that.
 - **Files built too deeply:** a data file built far more deeply than any export writes, as a damaged or hand-made file can be, costs only what it holds. For a map, that map is left out; the creatures file leaves out every creature, and the token templates file every template, each listed under **Left out**. In the campaign's own files (its settings and the lists of what the archive holds) it stops the import, with a message naming the file.
 - **Pictures and sound** that are missing from the archive, larger than an upload of their kind may be, or not a format the upload window accepts, are left out, and whatever used them arrives without them. So is a picture over the size and frame limits an upload has (see [Asset Types](USER_GUIDE.md#asset-types) in the User Guide), with the limit it is over as the reason.
 
@@ -1090,13 +1115,15 @@ Two tools in the map toolbar help you work out what a spell or a move actually r
 
 **Your players have both tools too**, working the same way on their own screens, so a player can check their own spell's reach without asking you to measure it for them. The one difference is the ruler, below.
 
-**Ruler** (the ruler icon) — click a start point, then move the cursor to measure the distance between two squares in feet, using the map's own scale and its diagonal rule. For a player there's nothing to click: their ruler always measures from their own token. On a touch screen, tap the start, which shows as a dot, and then the end, and the line stays; the third tap starts again. Or put your finger on the start and slide it to the end. While the ruler is up a finger measures and does not move the map; use two fingers for that. While you hold a token you tapped, a tap puts it down, as it would with the ruler away.
+**Ruler** (the ruler icon): click a start point, then move the cursor to measure the distance between two squares, in the map's unit, using its scale and its diagonal rule: "15 ft (3 sq)", or "4.5 m (3 sq)" on a map at 1.5 m a square. On a map with no grid it measures the straight line from the exact point you clicked to the cursor, and shows the distance alone, such as "17 ft". For a player there's nothing to click: their ruler always measures from their own token, and on a map with no grid from its middle. On a touch screen, tap the start, which shows as a dot, and then the end, and the line stays; the third tap starts again. Or put your finger on the start and slide it to the end. While the ruler is up a finger measures and does not move the map; use two fingers for that. While you hold a token you tapped, a tap puts it down, as it would with the ruler away.
 
-**AoE Shape** (the lightning icon) — overlays a spell area on the map. Pick **Circle**, **Cone**, **Line** or **Cube**, set the size in feet (or use a preset), and move the cursor to position it. Click the map to pin the shape in place; with a shape pinned, moving the cursor aims cone and line templates. Press **Esc** to drop the placement, and again to put the tool away.
+**AoE Shape** (the lightning icon): overlays a spell area on the map. Pick **Circle**, **Cone**, **Line** or **Cube**, set the size in the map's unit, and move the cursor to position it. The **Presets** are 2, 3, 4, 6 and 12 squares' worth: 10, 15, 20, 30 and 60 ft at 5 ft a square, or 3, 4.5, 6, 9 and 18 m at 1.5 m. The smallest size is one square's worth, or 5 ft on a map in feet with larger squares. Click the map to pin the shape in place; with a shape pinned, moving the cursor aims cone and line templates. Press **Esc** to drop the placement, and again to put the tool away.
 
 **Aiming a cone or line.** Click the square the effect comes from — usually the caster's token — and that square becomes the pivot. Moving the cursor then swings the shape around it, and the point it starts from slides around that square's edge to follow: straight out the middle of an edge when you aim along a row or column, out the corner when you aim diagonally. It always leaves on the side you're aiming at, so the shape sweeps *around* the token rather than back through it. The pivot stays put however far you swing, so you can keep turning until you've found what the attack actually catches.
 
 **Placing something away from the caster.** Some effects aren't measured from anyone — a wall of fire is a line you drop wherever you like within range. **Alt+click** places the shape freely: it ignores the grid and pins the origin exactly where you clicked, and the shape then turns about that point. Unticking **Snap to grid** in the AoE panel does the same for every click or tap until you tick it again, which is the way on a touch screen.
+
+**On a map with no grid** every shape is placed that way: it goes exactly where you click, with no need for **Alt**, and **Snap to grid** is not offered. A circle or a cube is centred on that point, and a cone or a line starts there and turns about it. To aim one from a creature, click the edge of its token on the side it is aiming.
 
 Otherwise templates snap to your map's grid, so a shape covers whole squares rather than straddling them:
 
@@ -1105,7 +1132,7 @@ Otherwise templates snap to your map's grid, so a shape covers whole squares rat
 - **Cone** — its point sits on the edge of the square you pinned, so the cone leaves that square evenly. Its shape follows your campaign's system: in 5E it is as wide at its far end as it is long, and in Fantasy d20 it is a quarter circle. The spreading edges are at an angle, so they'll still cut across squares — that's the shape, not a bug. Judge affected squares by how much of each is covered, as you would at the table
 - **Circle** — centred on the square under the cursor
 
-> Sizes use the map's **feet per square** setting (**Grid Scale** in Edit Map), which defaults to 5 ft. If your templates look twice or half the size you expect, check that value first.
+> Sizes use the map's **Distance Unit** and **Grid Scale**, both in Edit Map, which start at 5 ft a square. If your templates look twice or half the size you expect, check those first. A spell written in feet has to be converted on a map in another unit: at 1.5 m a square, 20 ft is 4 squares, or 6 m.
 
 ### Drawing on the map
 
@@ -1702,7 +1729,7 @@ On a map with dynamic lighting, the places a player's tokens have seen stay on t
 
 ### Darkvision
 
-Each token has a **Darkvision** value, in grid squares: how far it makes things out with no light at all. **0 means none**, which is what a new token starts with; 12 squares is 60 ft at the usual 5 ft a square, the common darkvision, and the field's hint works the feet out for the map's own scale. It never limits how far a lit thing can be noticed.
+Each token has a **Darkvision** value, in grid squares: how far it makes things out with no light at all. **0 means none**, which is what a new token starts with; 12 squares is 60 ft at the usual 5 ft a square, the common darkvision, and the field's hint works the distance out for the map's own scale, in its unit. It never limits how far a lit thing can be noticed.
 
 Set it in the **Token Manager** when placing a token, or afterwards from **Edit Token** (right-click the token, or the pencil in the Token Roster), which opens for player tokens too. Only you can change it: it decides what the server sends that token's player.
 

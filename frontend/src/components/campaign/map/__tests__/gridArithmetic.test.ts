@@ -14,6 +14,10 @@
  *
  * Nor is a grid's kind written by hand, there or in coords.ts: it is the
  * map's own `gridType`, or a map with no grid would be treated as squares.
+ *
+ * And a map's scale is read in the whole app by `mapScale` alone, which knows
+ * which of its two numbers counts, and no unit is written by hand in the
+ * campaign's screens: `distanceText` writes a distance in the map's own.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -128,6 +132,95 @@ describe("a grid's kind", () => {
     ["const token = { type: 'npc' };", 0],
   ])('is found in %s: %i', (code, count) => {
     expect(kindsByHand('made.ts', code)).toHaveLength(count);
+  });
+});
+
+const APP = Object.entries(
+  import.meta.glob(['/src/**/*.ts', '/src/**/*.tsx', '!/src/**/*.test.*', '!/src/**/__tests__/**'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+).map(([file, text]) => [file.replace(/^\/src\//, ''), text] as const);
+
+const SCALE_FIELDS: ReadonlySet<string> = new Set(['feetPerSquare', 'distancePerCell', 'distanceUnit']);
+
+/** Each place a file reads one field of a map's scale, with its line. Setting one, as a request does, is no reading. */
+function scaleReads(file: string, text: string): string[] {
+  if (![...SCALE_FIELDS].some((field) => text.includes(field))) return [];
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const found: string[] = [];
+  const scan = (node: ts.Node): void => {
+    const field = ts.isPropertyAccessExpression(node) ? node.name.text
+      : ts.isElementAccessExpression(node) && ts.isStringLiteral(node.argumentExpression) ? node.argumentExpression.text
+        : ts.isBindingElement(node) ? (node.propertyName ?? node.name).getText(source)
+          : null;
+    const set = ts.isBinaryExpression(node.parent) && node.parent.left === node && node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+    if (field !== null && SCALE_FIELDS.has(field) && !set) {
+      found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: ${node.getText(source)}`);
+    }
+    ts.forEachChild(node, scan);
+  };
+  ts.forEachChild(source, scan);
+  return found;
+}
+
+/** Each text in a file that names feet, with its line. */
+function feetByHand(file: string, text: string): string[] {
+  if (!/\b(ft|feet)\b/i.test(text)) return [];
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const found: string[] = [];
+  const scan = (node: ts.Node): void => {
+    const words = ts.isStringLiteralLike(node) || ts.isJsxText(node)
+      || node.kind === ts.SyntaxKind.TemplateHead || node.kind === ts.SyntaxKind.TemplateMiddle || node.kind === ts.SyntaxKind.TemplateTail;
+    if (words && /\b(ft|feet)\b/i.test(node.getText(source))) {
+      found.push(`${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: ${node.getText(source).trim()}`);
+    }
+    ts.forEachChild(node, scan);
+  };
+  scan(source);
+  return found;
+}
+
+/** A creature's speed and senses are its rules' own words, in feet on any map. */
+const FEET_ALLOWED: Record<string, { count: number; why: string }> = {
+  'components/campaign/CreatureLibrary.tsx': { count: 2, why: "a creature's speed and senses" },
+  'components/campaign/npc-stat-blocks/StatBlockEditor.tsx': { count: 1, why: "a creature's speed" },
+  'components/campaign/npc-stat-blocks/creatureModel.ts': { count: 1, why: "a creature's speed" },
+  'components/campaign/map/aoeSize.ts': { count: 1, why: "asks whether the map's unit is feet, whose smallest area and line are 5 ft" },
+};
+const CAMPAIGN_CODE = APP.filter(([file]) => file.startsWith('components/campaign/'));
+
+describe("a map's scale", () => {
+  it('is read by mapScale and nothing else', () => {
+    expect(APP.map(([file]) => file)).toEqual(expect.arrayContaining(['utils/rules/mapGrid.ts', 'components/campaign/EditMapModal.tsx', 'pages/CampaignPage.tsx']));
+    const read = APP.flatMap(([file, text]) => scaleReads(file, text));
+    expect(read.filter((at) => !at.startsWith('utils/rules/mapGrid.ts:'))).toEqual([]);
+    expect(read).toHaveLength(3);
+  });
+
+  it.each([
+    ['const feet = map.feetPerSquare ?? 5;', 1],
+    ['const unit = currentMap?.distanceUnit;', 1],
+    ["const cell = map['distancePerCell'];", 1],
+    ['const { distanceUnit: unit, feetPerSquare } = map;', 2],
+    ['const sent = { distanceUnit: scale.unit, distancePerCell: scale.perCell };', 0],
+    ['data.distancePerCell = scale.perCell;', 0],
+  ])('is found read in %s: %i', (code, count) => {
+    expect(scaleReads('made.ts', code)).toHaveLength(count);
+  });
+
+  it('is written in its own unit in every campaign screen', () => {
+    expect(CAMPAIGN_CODE.map(([file]) => file)).toEqual(expect.arrayContaining(Object.keys(FEET_ALLOWED)));
+    const byHand = CAMPAIGN_CODE.map(([file, text]) => ({ file, found: feetByHand(file, text) }))
+      .filter(({ file, found }) => found.length !== (FEET_ALLOWED[file]?.count ?? 0));
+    expect(byHand).toEqual([]);
+  });
+
+  it.each([
+    ['const label = `${n} ft`;', 1],
+    ['const label = `${n} ft of ${m}`;', 1],
+    ["const hint = 'How many feet';", 1],
+    ['const at = <p>{n} ft diagonals</p>;', 1],
+    ['// 12 squares is 60 ft\nconst left = "left";', 0],
+  ])('is found in feet by hand in %s: %i', (code, count) => {
+    expect(feetByHand('made.tsx', code)).toHaveLength(count);
   });
 });
 

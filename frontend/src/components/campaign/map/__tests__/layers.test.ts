@@ -1582,6 +1582,12 @@ describe('drawFogSelection', () => {
     expect(count(ctx, 'fillText')).toBe(0);
   });
 
+  it("outlines a square of the map's scale on a map with no grid too", () => {
+    const ctx = makeMockCtx();
+    drawFogSelection(ctx, fogState({ cursor: { x: 137, y: 88 } }), { ...viewport3x3, gridType: 'none' });
+    expect(rects(ctx, 'strokeRect')).toEqual([[100, 50, 50, 50]]);
+  });
+
   it('draws nothing when the cursor is off the map', () => {
     const ctx = makeMockCtx();
     drawFogSelection(ctx, fogState({ cursor: { x: -10, y: -10 } }), viewport3x3);

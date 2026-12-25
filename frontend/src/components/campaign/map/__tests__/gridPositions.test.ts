@@ -266,7 +266,7 @@ describe('the ruler', () => {
     [odd, { x: 2, y: 1 }, { x: 2, y: 7 }, [142.5, 370.5], [142.5, 28.5]],
   ])('runs from the middle of one square to the middle of the other', (view, origin, target, from, to) => {
     const { ctx, calls } = recordingContext(document.createElement('canvas'));
-    drawRuler(ctx, { origin, target, color: 'amber', feetPerSquare: 5, diagonalRule: 'flat' }, view);
+    drawRuler(ctx, { origin, target, color: 'amber', map: { gridType: 'square', feetPerSquare: 5, distancePerCell: null, distanceUnit: 'ft', diagonalRule: 'flat' } }, view);
     expect(calls.find((c) => c.method === 'moveTo')?.args).toEqual(from);
     expect(calls.find((c) => c.method === 'lineTo')?.args).toEqual(to);
   });
@@ -277,23 +277,31 @@ describe('a spell area', () => {
     const { ctx, calls } = recordingContext(document.createElement('canvas'));
     drawAoEOverlay(ctx, {
       config, anchor: { point: { x: 130, y: 260 }, exact }, hoverMapPx: null, aimMapPx: null, hoverExact: false,
-      feetPerSquare: 5, coneRule: 'width-equals-distance',
+      scale: { perCell: 5, unit: 'ft' }, coneRule: 'width-equals-distance',
     }, view);
     return calls;
   };
 
   it('is centred on the square it is placed in, its radius in squares', () => {
-    const calls = draw({ shape: 'sphere', sizeFt: 20 }, false, viewport);
+    const calls = draw({ shape: 'sphere', size: 20 }, false, viewport);
     expect(calls.find((c) => c.method === 'arc')?.args.slice(0, 3)).toEqual([125, 275, 200]);
   });
 
   it('sits on the exact point where it is placed freely', () => {
-    const calls = draw({ shape: 'cube', sizeFt: 10 }, true, viewport);
+    const calls = draw({ shape: 'cube', size: 10 }, true, viewport);
     expect(calls.find((c) => c.method === 'rect')?.args).toEqual([80, 210, 100, 100]);
   });
 
+  it('sits on the exact point, its size in squares of the scale, on a map with no grid however it was placed', () => {
+    const free: Viewport = { ...viewport, gridType: 'none' };
+    expect(draw({ shape: 'sphere', size: 20 }, false, free).find((c) => c.method === 'arc')?.args.slice(0, 3)).toEqual([130, 260, 200]);
+    expect(draw({ shape: 'cube', size: 10 }, false, free).find((c) => c.method === 'rect')?.args).toEqual([80, 210, 100, 100]);
+    // A cone or a line starts at the point itself.
+    expect(draw({ shape: 'cone', size: 10 }, false, free).find((c) => c.method === 'moveTo')?.args).toEqual([130, 260]);
+  });
+
   it('leaves its square by the middle of the side it is aimed at, as wide as its squares', () => {
-    const calls = draw({ shape: 'line', sizeFt: 30, widthFt: 10 }, false, viewport);
+    const calls = draw({ shape: 'line', size: 30, width: 10 }, false, viewport);
     const corners = calls.filter((c) => c.method === 'moveTo' || c.method === 'lineTo').map((c) => c.args.map(Number));
     [[150, 325], [450, 325], [450, 225], [150, 225]].forEach(([x, y], i) => {
       expect(corners[i][0]).toBeCloseTo(x);

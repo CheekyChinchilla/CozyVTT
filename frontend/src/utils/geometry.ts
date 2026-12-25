@@ -7,13 +7,19 @@
 // unit-testable and reusable by the upcoming draw-layer modules.
 // ============================================
 
+import { hasGridLines } from '@/components/campaign/map/coords';
+import { distanceText, straightDistance, toHundredths, type ScaledMap } from '@/utils/distance';
+import { mapScale, type MapScale } from '@/utils/rules/mapGrid';
+import type { CampaignMap } from '@/types';
+
 export interface Point {
   x: number;
   y: number;
 }
 
 /**
- * Calculate grid distance in feet between two positions.
+ * The distance between two squares, `dx` across and `dy` up, where a square
+ * is `perCell` of the map's unit.
  * flat: Chebyshev — every diagonal costs the same as a straight move (5E)
  * alternating: every second diagonal costs two squares instead of one (Fantasy d20:
  * 5 ft, then 10 ft, on 5 ft squares)
@@ -21,48 +27,51 @@ export interface Point {
 export function calcGridDistance(
   dx: number,
   dy: number,
-  feetPerSquare: number,
+  perCell: number,
   diagonalRule: 'flat' | 'alternating'
 ): number {
   if (diagonalRule === 'alternating') {
     const diag = Math.min(dx, dy);
     const straight = Math.max(dx, dy) - diag;
-    const diagCost = (diag + Math.floor(diag / 2)) * feetPerSquare;
-    return diagCost + straight * feetPerSquare;
+    const diagCost = (diag + Math.floor(diag / 2)) * perCell;
+    return diagCost + straight * perCell;
   }
-  return Math.max(dx, dy) * feetPerSquare;
+  return Math.max(dx, dy) * perCell;
 }
 
-/** A distance over the grid: the squares crossed, and the feet they come to. */
+/** The fields of a stored map a distance on it is measured by. */
+export type MeasuredMap = ScaledMap & Pick<CampaignMap, 'gridType' | 'diagonalRule'>;
+
+/** A distance on a map, as it is shown: the squares crossed, or null where there is no grid to count, and what it comes to in the map's unit. */
 export interface GridMeasure {
-  squares: number;
-  feet: number;
+  squares: number | null;
+  distance: number;
+  unit: MapScale['unit'];
 }
 
 /**
- * The distance from square `from` to square `to` on a map: the larger of the
- * two steps in squares, a diagonal counting one, and the feet by the map's
- * diagonal rule. The ruler measures with it, and so does the readout of how
+ * The distance from `from` to `to` on a map. With no grid it is the straight
+ * line between the two points. On a map of squares it is the larger of the
+ * two steps in squares, a diagonal counting one, and the distance by the map's
+ * scale and diagonal rule. The ruler measures with it, and so does the readout of how
  * far a held token has come (map/tokenHold.ts), so the two never disagree.
  */
-export function gridMeasure(
-  from: Point,
-  to: Point,
-  feetPerSquare: number,
-  diagonalRule: 'flat' | 'alternating'
-): GridMeasure {
+export function gridMeasure(from: Point, to: Point, map: MeasuredMap): GridMeasure {
+  const { perCell, unit } = mapScale(map);
   const dx = Math.abs(to.x - from.x);
   const dy = Math.abs(to.y - from.y);
-  return { squares: Math.max(dx, dy), feet: calcGridDistance(dx, dy, feetPerSquare, diagonalRule) };
+  if (!hasGridLines(map.gridType)) return { squares: null, distance: straightDistance(Math.hypot(dx, dy) * perCell, unit), unit };
+  return { squares: Math.max(dx, dy), distance: toHundredths(calcGridDistance(dx, dy, perCell, map.diagonalRule)), unit };
 }
 
 /**
  * A distance as the ruler and the held token's readout write it,
- * "15 ft  (3 sq)". The two spaces part the numbers on the ruler's canvas
- * label; a page shows them as one.
+ * "15 ft  (3 sq)", or "17 ft" on a map with no grid. The two spaces part the
+ * numbers on the ruler's canvas label; a page shows them as one.
  */
-export function gridDistanceLabel({ squares, feet }: GridMeasure): string {
-  return `${feet} ft  (${squares} sq)`;
+export function gridDistanceLabel({ squares, distance, unit }: GridMeasure): string {
+  const text = distanceText(distance, unit);
+  return squares === null ? text : `${text}  (${squares} sq)`;
 }
 
 /**
@@ -208,15 +217,15 @@ export function edgeSnapPoints(
 }
 
 /**
- * What each of the first `count` diagonal steps costs in feet under a rule
- * (calcGridDistance), as Create Map and Edit Map list them beside the
+ * What each of the first `count` diagonal steps costs under a rule
+ * (calcGridDistance), in the map's unit, as Create Map and Edit Map list them beside the
  * alternating rule: 5/10/5/10 on 5 ft squares, 10/20/10/20 on 10 ft ones.
  */
 export function diagonalStepCosts(
-  feetPerSquare: number,
+  perCell: number,
   diagonalRule: 'flat' | 'alternating',
   count = 4
 ): number[] {
   return Array.from({ length: count }, (_, i) =>
-    calcGridDistance(i + 1, i + 1, feetPerSquare, diagonalRule) - calcGridDistance(i, i, feetPerSquare, diagonalRule));
+    toHundredths(calcGridDistance(i + 1, i + 1, perCell, diagonalRule) - calcGridDistance(i, i, perCell, diagonalRule)));
 }

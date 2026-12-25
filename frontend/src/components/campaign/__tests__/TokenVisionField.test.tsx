@@ -4,21 +4,26 @@ import TokenVisionField from '../TokenVisionField';
 
 describe('TokenVisionField', () => {
   it('shows the value and the units', () => {
-    render(<TokenVisionField value={12} onChange={() => {}} feetPerSquare={5} />);
+    render(<TokenVisionField value={12} onChange={() => {}} scale={{ perCell: 5, unit: 'ft' }} />);
     expect((screen.getByLabelText('Darkvision in grid squares') as HTMLInputElement).value).toBe('12');
     expect(screen.getByText(/0 = none, 12 = 60 ft/)).toBeTruthy();
   });
 
-  it('works the hint out from the map\'s feet per square', () => {
+  it('works the hint out from the map\'s own scale and unit', () => {
     // 12 squares is 60 ft only at the usual 5 ft a square; a map at 10 ft
     // a square says so
-    render(<TokenVisionField value={12} onChange={() => {}} feetPerSquare={10} />);
+    render(<TokenVisionField value={12} onChange={() => {}} scale={{ perCell: 10, unit: 'ft' }} />);
     expect(screen.getByText(/12 = 120 ft/)).toBeTruthy();
+  });
+
+  it.each([[1.5, 'm', '18 m'], [2, 'm', '24 m'], [0.55, 'km', '6.6 km']] as const)('at %d %s a square says 12 is %s', (perCell, unit, words) => {
+    render(<TokenVisionField value={12} onChange={() => {}} scale={{ perCell, unit }} />);
+    expect(screen.getByText(`How far this token makes things out with no light. 0 = none, 12 = ${words} on this map. Lit things are seen at any distance.`)).toBeInTheDocument();
   });
 
   it('reports a whole number of squares, clamped to the token bounds', () => {
     const onChange = vi.fn();
-    render(<TokenVisionField value={0} onChange={onChange} feetPerSquare={5} />);
+    render(<TokenVisionField value={0} onChange={onChange} scale={{ perCell: 5, unit: 'ft' }} />);
     const input = screen.getByLabelText('Darkvision in grid squares');
     fireEvent.change(input, { target: { value: '6' } });
     fireEvent.change(input, { target: { value: '-3' } });
@@ -29,7 +34,7 @@ describe('TokenVisionField', () => {
 
   it('commits once, on blur or Enter, with the final value', () => {
     const onCommit = vi.fn();
-    render(<TokenVisionField value={0} onCommit={onCommit} feetPerSquare={5} />);
+    render(<TokenVisionField value={0} onCommit={onCommit} scale={{ perCell: 5, unit: 'ft' }} />);
     const input = screen.getByLabelText('Darkvision in grid squares');
     fireEvent.change(input, { target: { value: '1' } });
     fireEvent.change(input, { target: { value: '12' } });
@@ -43,7 +48,7 @@ describe('TokenVisionField', () => {
 
   it('does not commit a value that did not change, and reads a cleared field as none', () => {
     const onCommit = vi.fn();
-    render(<TokenVisionField value={5} onCommit={onCommit} feetPerSquare={5} />);
+    render(<TokenVisionField value={5} onCommit={onCommit} scale={{ perCell: 5, unit: 'ft' }} />);
     const input = screen.getByLabelText('Darkvision in grid squares') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '5' } });
     fireEvent.blur(input);

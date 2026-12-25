@@ -103,9 +103,13 @@ import { labelFontSize } from './map/drawingGeometry';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt, pressPutsBack } from './map/tokenHold';
 import { gridDistanceLabel } from '@/utils/geometry';
+import { distanceText, STARTING_SCALE } from '@/utils/distance';
+import { mapScale } from '@/utils/rules/mapGrid';
+import { areaSizes } from './map/aoeSize';
+import DistanceBox from './DistanceBox';
 import type { DoorViewer } from './map/doorAccess';
 import { announcedStanding, standingAt, standingThereNote, tokenStanding } from './map/standing';
-import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, mapCells, mapGrid, squareOf, tokenFogCell } from './map/coords';
+import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, mapCells, mapGrid, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
@@ -473,6 +477,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const drawLayerRef = useRef<(layer: MapLayer) => void>(() => {});
   const { markDirty } = useRenderLoop(drawLayerRef);
 
+  // How far a square is on the map on screen, and in which unit.
+  const scale = useMemo(() => (currentMap ? mapScale(currentMap) : STARTING_SCALE), [currentMap]);
+
   // The ruler and the AoE template (map/tools/useMeasureTools.ts).
   const {
     tool: measuring, track: trackMeasure,
@@ -480,10 +487,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     rulerOrigin, rulerEnd, rulerStartByTouch, rulerColor, setRulerColor,
     aoeConfig, setAoEConfig, aoeAnchor, setAoEAnchor, aoeAltHeldRef, aoeAimRef, aoeSnap, setAoESnap,
   } = useMeasureTools({
-    isGM, markDirty,
+    isGM, markDirty, gridType: currentMap?.gridType ?? 'square', scale,
     // Asked at a press, by when all three are known.
-    measuresFromToken: () => myToken !== null,
-    picksUpAt: (square) => getMovableTokenAtPosition(square.x, square.y) !== null,
+    measuresFromToken: () => effectiveRulerOrigin !== null,
+    picksUpAt: (at) => getMovableTokenAtPosition(at.x, at.y) !== null,
     holdsToken: () => draggedToken !== null,
   });
 
@@ -934,8 +941,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     return tokens.find((t) => controlsToken(t, user.id, userRole)) ?? null;
   }, [tokens, user, isGM, userRole]);
 
-  // Effective ruler origin: players use their token position, GM uses clicked point
-  const effectiveRulerOrigin = isGM ? rulerOrigin : (myToken ? myToken.position : null);
+  // Effective ruler origin: a player's is where their token stands, the GM's the point clicked
+  const myStart = useMemo(() => (myToken ? measuredFrom(currentMap?.gridType ?? 'square', myToken) : null), [myToken, currentMap?.gridType]);
+  const effectiveRulerOrigin = isGM ? rulerOrigin : myStart;
 
 
   /**
@@ -2196,16 +2204,17 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         }
 
         // 10. Measurement overlays
-        // A finger's or a pen's pinned end, else the pointer's square; with
-        // neither, a start a finger has just tapped is drawn alone, as a dot.
-        const rulerTarget = rulerEnd ?? hoverCoords ?? (rulerStartByTouch ? effectiveRulerOrigin : null);
+        // A finger's or a pen's pinned end, else the pointer's square, or
+        // its exact point where there is no grid; with neither, a start a
+        // finger has just tapped is drawn alone, as a dot.
+        const pointer = hoverCoords && hoverMapPxRef.current ? positionAt(mapGrid(currentMap), hoverMapPxRef.current) : null;
+        const rulerTarget = rulerEnd ?? pointer ?? (rulerStartByTouch ? effectiveRulerOrigin : null);
         if (showRuler && effectiveRulerOrigin && rulerTarget) {
           drawRuler(ctx, {
             origin: effectiveRulerOrigin,
             target: rulerTarget,
             color: rulerColor,
-            feetPerSquare: currentMap.feetPerSquare,
-            diagonalRule: currentMap.diagonalRule,
+            map: currentMap,
           }, viewport);
         }
         if (showAoE) {
@@ -2221,7 +2230,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             // edge of the map is legitimate.
             aimMapPx: aoeAimRef.current,
             hoverExact: aoeAltHeldRef.current || !aoeSnap,
-            feetPerSquare: currentMap.feetPerSquare ?? 5,
+            scale: mapScale(currentMap),
             coneRule: systemEntry(campaign?.gameSystem).coneRule,
           }, viewport);
         }
@@ -2944,6 +2953,28 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     pingAt(tap.x, tap.y);
   };
 
+  /** Where the pointer is, for the corner of the map: nothing for a place off the map. */
+  const showHoverPlace = (gridCoords: { x: number; y: number }) => {
+    // Only when the pointer reaches another square: a new object on every
+    // pixel of movement re-rendered the whole canvas.
+    const square = squareOf(gridCoords);
+    if (mapControls.isWithinBounds(square)) {
+      setHoverCoords((prev) => (prev && prev.x === square.x && prev.y === square.y ? prev : square));
+      setHoverStanding(currentMap && standingAt(currentMap, gridCoords));
+    } else {
+      setHoverCoords(null);
+    }
+  };
+
+  // A map saved with another unit, scale or size under a pointer that stays
+  // still: its place is read again, from the point on the map it is at.
+  const readHoverPlaceAgain = useEffectEvent(() => {
+    if (currentMap && hoverMapPxRef.current) showHoverPlace(positionAt(mapGrid(currentMap), hoverMapPxRef.current));
+  });
+  useLayoutEffect(() => {
+    readHoverPlaceAgain();
+  }, [currentMap]);
+
   /**
    * A pointer moved (pan + hover coordinates + token drag)
    */
@@ -2953,16 +2984,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
     trackMeasure(at);
 
-    // Update hover coordinates
-    // Only when the pointer reaches another square: a new object on every
-    // pixel of movement re-rendered the whole canvas.
-    const square = squareOf(at.gridCoords);
-    if (mapControls.isWithinBounds(square)) {
-      setHoverCoords((prev) => (prev && prev.x === square.x && prev.y === square.y ? prev : square));
-      setHoverStanding(currentMap && standingAt(currentMap, at.gridCoords));
-    } else {
-      setHoverCoords(null);
-    }
+    showHoverPlace(at.gridCoords);
 
     for (const tool of pointerTools) {
       if (tool.move?.(at)) return;
@@ -4086,6 +4108,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const putPaintAway = useEffectEvent(() => {
     if (paint.on) paint.close();
   });
+  const areas = areaSizes(scale);
   const otherToolUp = drawKind !== null || gmTool !== null || showRuler || showAoE || pingArmed || pictureKind === 'uploaded';
   useEffect(() => {
     if (otherToolUp) putPaintAway();
@@ -4324,7 +4347,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     },
   };
   // A player with no token of theirs on the map measures from nothing.
-  const rulerNeedsToken = showRuler && !isGM && !myToken;
+  const rulerNeedsToken = showRuler && !isGM && !effectiveRulerOrigin;
   // Whether the viewer looks at the spirit realm: a player, or the player
   // the GM previews.
   const viewerInSpiritRealm = previewing
@@ -5035,16 +5058,16 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
           {/* Size input */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-stone-gray">
-              {aoeConfig.shape === 'sphere' ? 'Radius' : 'Length'} (ft)
+            <label htmlFor="aoe-size" className="text-xs font-medium text-stone-gray">
+              {aoeConfig.shape === 'sphere' ? 'Radius' : 'Length'} ({scale.unit})
             </label>
-            <input
-              type="number"
-              min={5}
-              max={500}
-              step={5}
-              value={aoeConfig.sizeFt}
-              onChange={(e) => setAoEConfig((prev) => ({ ...prev, sizeFt: Math.max(5, parseInt(e.target.value) || 5) }))}
+            <DistanceBox
+              id="aoe-size"
+              min={areas.smallest}
+              max={areas.largest}
+              step={areas.smallest}
+              value={aoeConfig.size}
+              onChange={(size) => setAoEConfig((prev) => ({ ...prev, size }))}
               className="w-full input-cozy text-sm py-1"
             />
           </div>
@@ -5052,14 +5075,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           {/* Width input (line only) */}
           {aoeConfig.shape === 'line' && (
             <div className="space-y-1">
-              <label className="text-xs font-medium text-stone-gray">Width (ft)</label>
-              <input
-                type="number"
-                min={5}
-                max={100}
-                step={5}
-                value={aoeConfig.widthFt ?? 5}
-                onChange={(e) => setAoEConfig((prev) => ({ ...prev, widthFt: Math.max(5, parseInt(e.target.value) || 5) }))}
+              <label htmlFor="aoe-width" className="text-xs font-medium text-stone-gray">Width ({scale.unit})</label>
+              <DistanceBox
+                id="aoe-width"
+                min={areas.smallest}
+                max={areas.largest}
+                step={areas.smallest}
+                value={aoeConfig.width ?? areas.lineWidth}
+                onChange={(width) => setAoEConfig((prev) => ({ ...prev, width }))}
                 className="w-full input-cozy text-sm py-1"
               />
             </div>
@@ -5069,28 +5092,31 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           <div className="space-y-1">
             <p className="text-xs font-medium text-stone-gray">Presets</p>
             <div className="flex flex-wrap gap-1">
-              {[10, 15, 20, 30, 60].map((ft) => (
+              {areas.presets.map((size) => (
                 <button
-                  key={ft}
-                  onClick={() => setAoEConfig((prev) => ({ ...prev, sizeFt: ft }))}
+                  key={size}
+                  onClick={() => setAoEConfig((prev) => ({ ...prev, size }))}
                   className="touch-target text-xs px-1.5 py-0.5 rounded-sm bg-moss-green/10 hover:bg-moss-green/15 text-brand-ink border border-moss-green/20 transition-colors"
                 >
-                  {ft} ft
+                  {distanceText(size, scale.unit)}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Alt's free placement, for a finger or a pen. */}
-          <label className="flex items-center gap-2 cursor-pointer touch-target">
-            <input
-              type="checkbox"
-              checked={aoeSnap}
-              onChange={(e) => setAoESnap(e.target.checked)}
-              className="accent-moss-green"
-            />
-            <span className="text-xs font-medium text-stone-gray">Snap to grid</span>
-          </label>
+          {/* Alt's free placement, for a finger or a pen. With no grid every
+              shape is placed so. */}
+          {hasGrid && (
+            <label className="flex items-center gap-2 cursor-pointer touch-target">
+              <input
+                type="checkbox"
+                checked={aoeSnap}
+                onChange={(e) => setAoESnap(e.target.checked)}
+                className="accent-moss-green"
+              />
+              <span className="text-xs font-medium text-stone-gray">Snap to grid</span>
+            </label>
+          )}
 
           {/* Clear the anchor */}
           {aoeAnchor && (
@@ -5109,11 +5135,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               time you want them on your token. Alt, or Snap to grid off, is
               the escape hatch for an effect cast at a distance — a wall of
               fire, say. */}
-          {(aoeConfig.shape === 'cone' || aoeConfig.shape === 'line') && (
+          {(aoeConfig.shape === 'cone' || aoeConfig.shape === 'line') && (hasGrid || aoeAnchor) && (
             <p className="text-xs text-stone-gray/70">
               {/* A finger has no hover to aim with, nor an Alt key. */}
               {aoeAnchor
-                ? (coarsePointer ? 'Drag from its square to aim it' : 'Move the cursor to aim it around that square')
+                ? (coarsePointer
+                  ? (hasGrid ? 'Drag from its square to aim it' : 'Drag from that point to aim it')
+                  : `Move the cursor to aim it around that ${hasGrid ? 'square' : 'point'}`)
                 : !aoeSnap ? 'Placed freely, off the grid'
                   : coarsePointer ? 'Untick Snap to grid to place it freely, off the grid' : 'Alt+click to place it freely, off the grid'}
             </p>

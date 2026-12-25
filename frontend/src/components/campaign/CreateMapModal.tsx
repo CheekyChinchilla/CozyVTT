@@ -11,13 +11,12 @@ import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, CreateMapRequest } from '@/types';
 import { AssetType } from '@/types';
-import { diagonalRuleNote, newMapSettings } from '@/constants/game-systems';
+import { newMapSettings } from '@/constants/game-systems';
 import type { GridType } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
-import { withinMapLimits, feetPerSquareWithinLimits } from '@/utils/mapSize';
-import { diagonalStepCosts } from '@/utils/geometry';
+import { withinMapLimits } from '@/utils/mapSize';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { DRAWN_MAP_BACKGROUND, DRAWN_MAP_GRID_SIZE, drawnPictureSize, drawnSizeNote } from './map/paint/drawnMapSize';
@@ -27,7 +26,10 @@ import { DrawnPictureRefused, uploadDrawnPicture } from '@/services/drawnPicture
 import MapGridPreview from './MapGridPreview';
 import MapDimensionField from './MapDimensionField';
 import MapGridTypeField from './MapGridTypeField';
+import MapScaleField from './MapScaleField';
+import MapDiagonalRuleField from './MapDiagonalRuleField';
 import { mapFormWords } from './mapFormWords';
+import { STARTING_CHOICE } from './mapScaleChoice';
 
 interface CreateMapModalProps {
   isOpen: boolean;
@@ -41,10 +43,6 @@ interface CreateMapModalProps {
 
 /** What a browser that made no PNG of the blank picture is told. */
 const NO_PICTURE_MADE = "This browser could not make the map's picture. Choose fewer squares and try again.";
-
-/** The line under each diagonal rule: the game systems whose default it is. */
-const FLAT_RULE_NOTE = diagonalRuleNote('flat');
-const ALTERNATING_RULE_NOTE = diagonalRuleNote('alternating');
 
 const count = (n: number) => n.toLocaleString('en-US');
 
@@ -77,8 +75,7 @@ export default function CreateMapModal({
   const [width, setWidth] = useState(20);
   const [height, setHeight] = useState(20);
   const [gridSize, setGridSize] = useState(50);
-  const [feetPreset, setFeetPreset] = useState<'5' | '10' | 'custom'>('5');
-  const [feetCustom, setFeetCustom] = useState(5);
+  const [scale, setScale] = useState(STARTING_CHOICE);
   const [diagonalRule, setDiagonalRule] = useState<'flat' | 'alternating'>(startingDiagonalRule);
   const [gridType, setGridType] = useState<GridType>(startingGridType);
 
@@ -89,8 +86,7 @@ export default function CreateMapModal({
   const [detectedGrid, setDetectedGrid] = useState<GridDetectionResult | null>(null);
   const [isDetecting, setIsDetecting] = useState(false);
 
-  const feetPerSquare = feetPreset === 'custom' ? feetCustom : parseInt(feetPreset);
-  const words = mapFormWords(gridType, feetPerSquare);
+  const words = mapFormWords(gridType, scale);
 
   // Submit state
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -108,8 +104,7 @@ export default function CreateMapModal({
       setWidth(20);
       setHeight(20);
       setGridSize(50);
-      setFeetPreset('5');
-      setFeetCustom(5);
+      setScale(STARTING_CHOICE);
       setDiagonalRule(startingDiagonalRule);
       setGridType(startingGridType);
       setPreviewZoom(1);
@@ -192,7 +187,8 @@ export default function CreateMapModal({
         width,
         height,
         gridSize: drawnSize.pixelsPerSquare,
-        feetPerSquare,
+        distanceUnit: scale.unit,
+        distancePerCell: scale.perCell,
         diagonalRule,
         gridType,
         drawnBackground: background,
@@ -229,7 +225,8 @@ export default function CreateMapModal({
         width,
         height,
         gridSize,
-        feetPerSquare,
+        distanceUnit: scale.unit,
+        distancePerCell: scale.perCell,
         diagonalRule,
         gridType,
         ...(spiritAssetId ? { spiritLayerUrl: spiritAssetId } : {}),
@@ -457,89 +454,9 @@ export default function CreateMapModal({
 
                     <MapGridTypeField value={gridType} onChange={setGridType} />
 
-                    {/* Grid Scale */}
-                    <div>
-                      <label className="block text-xs font-medium text-stone-gray mb-2">Grid Scale</label>
-                      <div className="flex gap-2 flex-wrap">
-                        {(['5', '10'] as const).map((v) => (
-                          <button
-                            key={v}
-                            type="button"
-                            onClick={() => setFeetPreset(v)}
-                            className={`px-3 py-1.5 rounded-lg text-sm transition-colors border ${
-                              feetPreset === v
-                                ? 'bg-moss-green text-brand-text border-moss-green'
-                                : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60'
-                            }`}
-                          >
-                            {v} ft
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => setFeetPreset('custom')}
-                          className={`px-3 py-1.5 rounded-lg text-sm transition-colors border ${
-                            feetPreset === 'custom'
-                              ? 'bg-moss-green text-brand-text border-moss-green'
-                              : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60'
-                          }`}
-                        >
-                          Custom
-                        </button>
-                        {feetPreset === 'custom' && (
-                          <input
-                            type="number"
-                            value={feetCustom}
-                            onChange={(e) => setFeetCustom(feetPerSquareWithinLimits(e.target.value))}
-                            min={MAP_LIMITS.minFeetPerSquare}
-                            max={MAP_LIMITS.maxFeetPerSquare}
-                            className="input-cozy w-20"
-                            placeholder="ft"
-                          />
-                        )}
-                      </div>
-                      <p className="text-xs text-stone-gray/50 mt-1">{words.scaleHint}</p>
-                    </div>
+                    <MapScaleField value={scale} onChange={setScale} hint={words.scaleHint} />
 
-                    {/* Diagonal Movement */}
-                    <div>
-                      <label className="block text-xs font-medium text-stone-gray mb-2">Diagonal Movement</label>
-                      <div className="space-y-2">
-                        <label className="flex items-start gap-3 cursor-pointer group">
-                          <input
-                            type="radio"
-                            name="diagonalRule-create"
-                            value="flat"
-                            checked={diagonalRule === 'flat'}
-                            onChange={() => setDiagonalRule('flat')}
-                            className="mt-0.5 accent-moss-green"
-                          />
-                          <div>
-                            <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
-                              Flat - every square costs the same
-                            </span>
-                            {FLAT_RULE_NOTE && <p className="text-xs text-stone-gray/50">{FLAT_RULE_NOTE}</p>}
-                          </div>
-                        </label>
-                        <label className="flex items-start gap-3 cursor-pointer group">
-                          <input
-                            type="radio"
-                            name="diagonalRule-create"
-                            value="alternating"
-                            checked={diagonalRule === 'alternating'}
-                            onChange={() => setDiagonalRule('alternating')}
-                            className="mt-0.5 accent-moss-green"
-                          />
-                          <div>
-                            {/* At the Grid Scale chosen: 10/20/10/20 ft on 10 ft squares. */}
-                            <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
-                              Alternating - {diagonalStepCosts(feetPerSquare, 'alternating').join('/')} ft diagonals
-                            </span>
-                            {ALTERNATING_RULE_NOTE && <p className="text-xs text-stone-gray/50">{ALTERNATING_RULE_NOTE}</p>}
-                          </div>
-                        </label>
-                      </div>
-                    </div>
+                    {gridType === 'square' && <MapDiagonalRuleField value={diagonalRule} onChange={setDiagonalRule} scale={scale} />}
                   </div>
                 </div>
 

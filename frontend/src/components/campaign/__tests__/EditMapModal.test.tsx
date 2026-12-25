@@ -51,6 +51,9 @@ const listed = {
   width: 20,
   height: 15,
   gridSize: 50,
+  gridType: 'square',
+  distanceUnit: 'ft',
+  distancePerCell: null,
   feetPerSquare: 5,
   diagonalRule: 'flat',
   lightingEnabled: true,
@@ -134,7 +137,7 @@ describe('Edit Map and the spirit layer', () => {
     fireEvent.click(screen.getByText('Save Changes'));
 
     await waitFor(() => expect(updateMap).toHaveBeenCalled());
-    expect(sent()).toEqual({ fogEnabled: false, feetPerSquare: 10 });
+    expect(sent()).toEqual({ fogEnabled: false, distancePerCell: 10 });
   });
 });
 

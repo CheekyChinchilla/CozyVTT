@@ -11,48 +11,59 @@
 // end, except on a token they may move, which the token tool picks up.
 // While a token is held, every press is the token's, which a tap puts down:
 // a finger's or a pen's hold outlasts a trip to the toolbar.
+//
+// A press gives the ruler a square, or the exact point on a map with no
+// grid, as the pointer's own position is (coords.ts positionAt).
 // ============================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AoEAnchor, AoEConfig } from '../layers';
-import { squareOf } from '../coords';
+import { standsAnywhere } from '../coords';
+import { TAP_SLOP_PX } from '../gestures';
+import { areaSizes, areaOnScale } from '../aoeSize';
+import type { GridType, MapScale } from '@/utils/rules/mapGrid';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapTool, PointerAt } from './types';
 
-type Square = { x: number; y: number };
+/** A square of the map, or an exact point on one with no grid. */
+type Place = { x: number; y: number };
 
 interface UseMeasureToolsArgs {
   isGM: boolean;
+  /** The map's kind of grid. */
+  gridType: GridType;
+  /** The map's scale, which a spell area's size is in. */
+  scale: MapScale;
   markDirty: (...layers: MapLayer[]) => void;
   /** A player has a token on the map for their ruler to start from; asked at a press. */
   measuresFromToken?: () => boolean;
   /** A token the viewer may move stands at this position, so a tap there picks it up; asked at a press. */
-  picksUpAt?: (at: Square) => boolean;
+  picksUpAt?: (at: Place) => boolean;
   /** A token is held, so a press puts it down; asked at a press. */
   holdsToken?: () => boolean;
 }
 
-const sameSquare = (a: Square, b: Square) => a.x === b.x && a.y === b.y;
+const sameSquare = (a: Place, b: Place) => a.x === b.x && a.y === b.y;
 
-export function useMeasureTools({ isGM, markDirty, measuresFromToken = () => false, picksUpAt = () => false, holdsToken = () => false }: UseMeasureToolsArgs) {
+export function useMeasureTools({ isGM, gridType, scale, markDirty, measuresFromToken = () => false, picksUpAt = () => false, holdsToken = () => false }: UseMeasureToolsArgs) {
   const [measureTool, setMeasureTool] = useState<'ruler' | 'aoe' | null>(null);
   const showRuler = measureTool === 'ruler';
   const showAoE = measureTool === 'aoe';
 
   // Ruler tool
-  const [rulerOrigin, setRulerOrigin] = useState<{ x: number; y: number } | null>(null);
+  const [rulerOrigin, setRulerOrigin] = useState<Place | null>(null);
   // Where a finger or a pen ended the ruler; a mouse's end is the hover.
-  const [rulerEnd, setRulerEnd] = useState<Square | null>(null);
+  const [rulerEnd, setRulerEnd] = useState<Place | null>(null);
   // A finger or a pen set the GM's start and no end yet: with no hover to
   // measure to, the start is shown alone, so the first tap is seen.
   const [rulerStartByTouch, setRulerStartByTouch] = useState(false);
   // The press a finger or a pen gave the ruler, until it lifts: a drag's
-  // lift, or a pen's on another square, ends the ruler there.
-  const rulerPressRef = useRef<{ from: Square; via: PointerAt['via'] } | null>(null);
+  // lift, or a pen's away from where it landed, ends the ruler there.
+  const rulerPressRef = useRef<{ from: PointerAt; via: PointerAt['via'] } | null>(null);
   const [rulerColor, setRulerColor] = useState<'amber' | 'purple' | 'black'>('amber');
 
   // AoE tool
-  const [aoeConfig, setAoEConfig] = useState<AoEConfig>({ shape: 'sphere', sizeFt: 20 });
+  const [aoeConfig, setAoEConfig] = useState<AoEConfig>(() => ({ shape: 'sphere', size: areaSizes(scale).start }));
   // Held in map pixels, not grid coords, so an Alt-placed anchor can sit
   // part-way into a square. Once set it is a fixed pivot — aiming a cone or
   // line must never move it.
@@ -69,6 +80,23 @@ export function useMeasureTools({ isGM, markDirty, measuresFromToken = () => fal
   // aiming towards it would otherwise swing the template back to pointing right
   // the moment the cursor crossed onto the panel.
   const aoeAimRef = useRef<{ x: number; y: number } | null>(null);
+
+  // A start and an end are squares on one kind of map and points on the
+  // other, so a map of the other kind takes neither.
+  const [ruledOn, setRuledOn] = useState(gridType);
+  if (ruledOn !== gridType) {
+    setRuledOn(gridType);
+    setRulerOrigin(null);
+    setRulerEnd(null);
+    setRulerStartByTouch(false);
+  }
+
+  // A spell area's size is a number in one map's unit (areaOnScale).
+  const [sizedFor, setSizedFor] = useState(scale);
+  if (sizedFor.unit !== scale.unit || sizedFor.perCell !== scale.perCell) {
+    setSizedFor(scale);
+    setAoEConfig((area) => areaOnScale(area, sizedFor, scale));
+  }
 
   // Ruler and AoE are mutually exclusive — turning either on closes the other
   // and drops its placement, so two templates can never share the map.
@@ -149,19 +177,19 @@ export function useMeasureTools({ isGM, markDirty, measuresFromToken = () => fal
     // only fires when the cursor crosses into a new *square*, which would
     // make the sweep step round in jumps — the very thing this tool is meant to
     // have stopped doing. The overlay layer alone is cheap to redraw.
-    if (showAoE) markDirty('overlay');
+    // So does the end of a ruler on a map with no grid.
+    if (showAoE || (showRuler && standsAnywhere(gridType))) markDirty('overlay');
   };
 
   const tool: MapTool = {
-    down({ e, via, mapPx, gridCoords }: PointerAt) {
+    down(at: PointerAt) {
+      const { e, via, mapPx, gridCoords } = at;
       if (showRuler && !holdsToken()) {
-        // The ruler measures between whole squares, on every kind of map.
-        const square = squareOf(gridCoords);
         const pins = e.kind !== 'mouse';
         if (isGM) {
           // A mouse's click sets the start, as it always has.
           if (!pins) {
-            setRulerOrigin(square);
+            setRulerOrigin(gridCoords);
             setRulerEnd(null);
             setRulerStartByTouch(false);
             return true;
@@ -169,19 +197,19 @@ export function useMeasureTools({ isGM, markDirty, measuresFromToken = () => fal
           // A finger's or a pen's: start, end, start again; a drag starts.
           const starts = via === 'drag' || !rulerOrigin || rulerEnd !== null;
           if (starts) {
-            setRulerOrigin(square);
+            setRulerOrigin(gridCoords);
             setRulerEnd(null);
           } else {
-            setRulerEnd(square);
+            setRulerEnd(gridCoords);
           }
           setRulerStartByTouch(starts);
-          rulerPressRef.current = { from: square, via };
+          rulerPressRef.current = { from: at, via };
           return true;
         }
         // A player's ruler starts at their token, so a press sets its end.
         if (pins && measuresFromToken() && !picksUpAt(gridCoords)) {
-          setRulerEnd(via === 'drag' ? null : square);
-          rulerPressRef.current = { from: square, via };
+          setRulerEnd(via === 'drag' ? null : gridCoords);
+          rulerPressRef.current = { from: at, via };
           return true;
         }
       }
@@ -198,10 +226,13 @@ export function useMeasureTools({ isGM, markDirty, measuresFromToken = () => fal
       const press = rulerPressRef.current;
       rulerPressRef.current = null;
       if (!press || !at || !showRuler) return;
-      // A drag, or a pen's press that moved off its square, ends where it lifted.
-      const lifted = squareOf(at.gridCoords);
-      if (press.via === 'drag' || (press.via === 'mouse' && !sameSquare(press.from, lifted))) {
-        setRulerEnd(lifted);
+      // A drag, or a pen's press that moved off its square, ends where it
+      // lifted. With no squares, a pen moved once it is past a tap's slop.
+      const moved = standsAnywhere(gridType)
+        ? Math.hypot(at.screenX - press.from.screenX, at.screenY - press.from.screenY) >= TAP_SLOP_PX
+        : !sameSquare(press.from.gridCoords, at.gridCoords);
+      if (press.via === 'drag' || (press.via === 'mouse' && moved)) {
+        setRulerEnd(at.gridCoords);
         setRulerStartByTouch(false);
       }
     },

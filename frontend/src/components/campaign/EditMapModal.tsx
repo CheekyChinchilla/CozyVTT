@@ -9,19 +9,20 @@ import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, UpdateMapRequest } from '@/types';
 import { AssetType } from '@/types';
-import { diagonalRuleNote } from '@/constants/game-systems';
-import type { GridType } from '@/utils/rules/mapGrid';
+import { mapScale, type DistanceUnit, type GridType } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
-import { withinMapLimits, feetPerSquareWithinLimits } from '@/utils/mapSize';
-import { diagonalStepCosts } from '@/utils/geometry';
+import { withinMapLimits } from '@/utils/mapSize';
 import { Button, Modal } from '@/components/ui';
 import { extractAssetId } from '@/utils/assetUrl';
 import MapGridPreview from './MapGridPreview';
 import MapDimensionField from './MapDimensionField';
 import MapGridTypeField from './MapGridTypeField';
+import MapScaleField from './MapScaleField';
+import MapDiagonalRuleField from './MapDiagonalRuleField';
 import { mapFormWords } from './mapFormWords';
+import { STARTING_CHOICE, scaleChoice } from './mapScaleChoice';
 
 interface EditMapModalProps {
   isOpen: boolean;
@@ -42,7 +43,8 @@ interface OpenedValues {
   width: number;
   height: number;
   gridSize: number;
-  feetPerSquare: number;
+  distanceUnit: DistanceUnit;
+  distancePerCell: number;
   diagonalRule: 'flat' | 'alternating';
   gridType: GridType;
   lightingEnabled: boolean;
@@ -51,19 +53,17 @@ interface OpenedValues {
   explorationEnabled: boolean;
 }
 
-/** The line under each diagonal rule: the game systems whose default it is. */
-const FLAT_RULE_NOTE = diagonalRuleNote('flat');
-const ALTERNATING_RULE_NOTE = diagonalRuleNote('alternating');
-
 /** The form's values for a map, with the same defaults the form fills in. */
 function openedValues(map: CampaignMap): OpenedValues {
+  const { perCell, unit } = mapScale(map);
   return {
     name: map.name.trim(),
     imageUrl: extractAssetId(map.imageUrl),
     width: map.width,
     height: map.height,
     gridSize: map.gridSize,
-    feetPerSquare: map.feetPerSquare ?? 5,
+    distanceUnit: unit,
+    distancePerCell: perCell,
     diagonalRule: (map.diagonalRule as 'flat' | 'alternating') ?? 'flat',
     gridType: map.gridType ?? 'square',
     lightingEnabled: map.lightingEnabled ?? false,
@@ -96,8 +96,7 @@ export default function EditMapModal({
   const [width, setWidth] = useState(20);
   const [height, setHeight] = useState(20);
   const [gridSize, setGridSize] = useState(50);
-  const [feetPreset, setFeetPreset] = useState<'5' | '10' | 'custom'>('5');
-  const [feetCustom, setFeetCustom] = useState(5);
+  const [scale, setScale] = useState(STARTING_CHOICE);
   const [diagonalRule, setDiagonalRule] = useState<'flat' | 'alternating'>('flat');
   const [gridType, setGridType] = useState<GridType>('square');
   const [lightingEnabled, setLightingEnabled] = useState(false);
@@ -114,8 +113,7 @@ export default function EditMapModal({
   const [detectedGrid, setDetectedGrid] = useState<GridDetectionResult | null>(null);
   const [isDetecting, setIsDetecting] = useState(false);
 
-  const feetPerSquare = feetPreset === 'custom' ? feetCustom : parseInt(feetPreset);
-  const words = mapFormWords(gridType, feetPerSquare);
+  const words = mapFormWords(gridType, scale);
 
   // What the form opened with, so a save sends only what the GM changed: a
   // field sent unchanged from a list entry that lacks it, or from an older
@@ -135,10 +133,7 @@ export default function EditMapModal({
       setGridSize(map.gridSize);
       setMapAssetId(extractAssetId(map.imageUrl));
       setSpiritAssetId(extractAssetId(map.spiritLayerUrl));
-      const fps = map.feetPerSquare ?? 5;
-      if (fps === 5) setFeetPreset('5');
-      else if (fps === 10) setFeetPreset('10');
-      else { setFeetPreset('custom'); setFeetCustom(fps); }
+      setScale(scaleChoice(mapScale(map)));
       setDiagonalRule((map.diagonalRule as 'flat' | 'alternating') ?? 'flat');
       setGridType(map.gridType ?? 'square');
       setLightingEnabled(map.lightingEnabled ?? false);
@@ -210,7 +205,8 @@ export default function EditMapModal({
         width,
         height,
         gridSize,
-        feetPerSquare,
+        distanceUnit: scale.unit,
+        distancePerCell: scale.perCell,
         diagonalRule,
         gridType,
         lightingEnabled,
@@ -219,6 +215,9 @@ export default function EditMapModal({
         explorationEnabled,
       };
       const data: UpdateMapRequest = changedFields(opened.current, current);
+      // The scale goes with a changed unit even where its number is the same,
+      // so a map is never left in one unit at a scale chosen in another.
+      if ('distanceUnit' in data) data.distancePerCell = scale.perCell;
       if (spiritTouched.current) data.spiritLayerUrl = spiritAssetId ?? null;
       const updatedMap = await mapService.updateMap(campaignId, map.id, data);
       onUpdated(updatedMap);
@@ -360,89 +359,9 @@ export default function EditMapModal({
                       </p>
                     )}
 
-                    {/* Grid Scale */}
-                    <div>
-                      <label className="block text-xs font-medium text-stone-gray mb-2">Grid Scale</label>
-                      <div className="flex gap-2 flex-wrap">
-                        {(['5', '10'] as const).map((v) => (
-                          <button
-                            key={v}
-                            type="button"
-                            onClick={() => setFeetPreset(v)}
-                            className={`px-3 py-1.5 rounded-lg text-sm transition-colors border ${
-                              feetPreset === v
-                                ? 'bg-moss-green text-brand-text border-moss-green'
-                                : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60'
-                            }`}
-                          >
-                            {v} ft
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => setFeetPreset('custom')}
-                          className={`px-3 py-1.5 rounded-lg text-sm transition-colors border ${
-                            feetPreset === 'custom'
-                              ? 'bg-moss-green text-brand-text border-moss-green'
-                              : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60'
-                          }`}
-                        >
-                          Custom
-                        </button>
-                        {feetPreset === 'custom' && (
-                          <input
-                            type="number"
-                            value={feetCustom}
-                            onChange={(e) => setFeetCustom(feetPerSquareWithinLimits(e.target.value))}
-                            min={MAP_LIMITS.minFeetPerSquare}
-                            max={MAP_LIMITS.maxFeetPerSquare}
-                            className="input-cozy w-20"
-                            placeholder="ft"
-                          />
-                        )}
-                      </div>
-                      <p className="text-xs text-stone-gray/50 mt-1">{words.scaleHint}</p>
-                    </div>
+                    <MapScaleField value={scale} onChange={setScale} saved={mapScale(map)} hint={words.scaleHint} />
 
-                    {/* Diagonal Movement */}
-                    <div>
-                      <label className="block text-xs font-medium text-stone-gray mb-2">Diagonal Movement</label>
-                      <div className="space-y-2">
-                        <label className="flex items-start gap-3 cursor-pointer group">
-                          <input
-                            type="radio"
-                            name="diagonalRule-edit"
-                            value="flat"
-                            checked={diagonalRule === 'flat'}
-                            onChange={() => setDiagonalRule('flat')}
-                            className="mt-0.5 accent-moss-green"
-                          />
-                          <div>
-                            <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
-                              Flat - every square costs the same
-                            </span>
-                            {FLAT_RULE_NOTE && <p className="text-xs text-stone-gray/50">{FLAT_RULE_NOTE}</p>}
-                          </div>
-                        </label>
-                        <label className="flex items-start gap-3 cursor-pointer group">
-                          <input
-                            type="radio"
-                            name="diagonalRule-edit"
-                            value="alternating"
-                            checked={diagonalRule === 'alternating'}
-                            onChange={() => setDiagonalRule('alternating')}
-                            className="mt-0.5 accent-moss-green"
-                          />
-                          <div>
-                            {/* At the Grid Scale chosen: 10/20/10/20 ft on 10 ft squares. */}
-                            <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
-                              Alternating - {diagonalStepCosts(feetPerSquare, 'alternating').join('/')} ft diagonals
-                            </span>
-                            {ALTERNATING_RULE_NOTE && <p className="text-xs text-stone-gray/50">{ALTERNATING_RULE_NOTE}</p>}
-                          </div>
-                        </label>
-                      </div>
-                    </div>
+                    {gridType === 'square' && <MapDiagonalRuleField value={diagonalRule} onChange={setDiagonalRule} scale={scale} />}
                   </div>
                 </div>
 

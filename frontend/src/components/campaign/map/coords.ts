@@ -231,12 +231,30 @@ export function cellCentrePx(grid: MapGrid, position: Position): Point {
   };
 }
 
+/**
+ * The point of the map a position stands for, the way back from
+ * `positionAt`: on a map of squares the middle of the square, and with no
+ * grid the point itself.
+ */
+export function positionPx(grid: MapGrid, position: Position): Point {
+  if (!standsAnywhere(grid.type)) return cellCentrePx(grid, position);
+  return { x: position.x * grid.cellPx, y: (grid.rows - position.y) * grid.cellPx };
+}
+
 /** The position of a token's middle, in cells as positions are counted; null for one with no place (placeOf). */
 export function middleOf(token: CentredToken): Position | null {
   const place = placeOf(token.position);
   if (!place) return null;
   const { width, height } = sizeInCells(token.size);
   return { x: place.x + width / 2, y: place.y + height / 2 };
+}
+
+/**
+ * Where a player's ruler starts: on the square their token stands on, or in
+ * the token's middle where there is no grid; null for one with no place.
+ */
+export function measuredFrom(type: GridType, token: CentredToken): Position | null {
+  return standsAnywhere(type) ? middleOf(token) : placeOf(token.position);
 }
 
 /** How far a position is from the map's left and top edges, in cells. */
