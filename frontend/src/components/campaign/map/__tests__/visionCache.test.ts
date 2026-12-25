@@ -10,7 +10,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { createVisionCache, computeVisionState, lightsThatShine } from '../vision';
+import { createVisionCache, computeVisionState } from '../vision';
+import { lightsThatShine } from '@/utils/storedGeometry';
 import type { Viewport } from '../layers/types';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
@@ -132,8 +133,15 @@ describe('a token or a light with no place on the map', () => {
     }
   });
 
-  it('a light shines only where it is on and somewhere', () => {
-    const odd = JSON.parse('[{"enabled":true},{"enabled":true,"x":"3","y":4},{"enabled":true,"x":3,"y":null}]');
+  it('a light shines only where it is on, somewhere and with a radius', () => {
+    const odd = JSON.parse('[{"enabled":true},{"enabled":true,"x":"left","y":4},{"enabled":"false","x":3,"y":4},{"enabled":true,"x":3,"y":4,"brightRadius":"wide","dimRadius":[2]}]');
     expect(lightsThatShine([...odd, { ...light, enabled: false }, light])).toEqual([light]);
+  });
+
+  it('a light held as text, or with a radius missing, shines as the server reads it', () => {
+    const held = JSON.parse('[{"enabled":true,"x":"30","y":null,"brightRadius":"1","dimRadius":"6"},{"enabled":true,"x":3,"y":4,"brightRadius":2},{"enabled":true,"x":3,"y":4}]');
+    expect(lightsThatShine(held)).toMatchObject([
+      { x: 30, y: 0, brightRadius: 1, dimRadius: 6 }, { brightRadius: 2, dimRadius: 2 }, { brightRadius: 0, dimRadius: 3 },
+    ]);
   });
 });

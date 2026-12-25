@@ -756,6 +756,10 @@ describe('sight on the map', () => {
   it('finds walls near a point with the same file in the browser and on the server', () => {
     expect(read('frontend/src/utils/spatialIndex.ts')).toBe(read('backend/src/utils/spatialIndex.ts'));
   });
+
+  it('reads where a stored wall or light is with the same file in the browser and on the server', () => {
+    expect(read('frontend/src/utils/storedGeometry.ts')).toBe(read('backend/src/utils/storedGeometry.ts'));
+  });
 });
 
 // A map drawn in CozyVTT is made no wider or taller than the server keeps,

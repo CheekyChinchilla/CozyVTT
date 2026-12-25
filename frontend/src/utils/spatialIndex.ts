@@ -17,28 +17,7 @@
  */
 
 import type { WallSegment } from '../types/walls';
-
-/** Where a wall runs, in map pixels. */
-type WallEnds = Pick<WallSegment, 'x1' | 'y1' | 'x2' | 'y2'>;
-
-/**
- * One end of a stored wall as a number, or NaN where it gives none. A stored
- * wall is whatever its map's list holds, and an end is read as the canvas
- * reads it to draw the wall: text that is a number is that number, and null
- * is 0. So a wall hides what is behind it wherever the GM sees it drawn.
- */
-export function wallEnd(stored: unknown): number {
-  return typeof stored === 'object' && stored !== null ? NaN : Number(stored);
-}
-
-/**
- * Where a wall is, its ends read as numbers (wallEnd), or null for one with
- * an end that gives none: it has no place, so it stands in nobody's way.
- */
-export function wallEnds(wall: WallEnds): WallEnds | null {
-  const ends = { x1: wallEnd(wall.x1), y1: wallEnd(wall.y1), x2: wallEnd(wall.x2), y2: wallEnd(wall.y2) };
-  return Number.isFinite(ends.x1) && Number.isFinite(ends.y1) && Number.isFinite(ends.x2) && Number.isFinite(ends.y2) ? ends : null;
-}
+import { wallEnds, type WallEnds } from './storedGeometry';
 
 /** The most cells the grid has along either side of the map. */
 const MAX_CELLS_PER_SIDE = 128;

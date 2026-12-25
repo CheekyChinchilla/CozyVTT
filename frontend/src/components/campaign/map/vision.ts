@@ -11,7 +11,7 @@ import type { LightSource, WallSegment } from '@/types/walls';
 import { computeVisibility, type VisibilityPolygon } from '@/utils/raycasting';
 import { gridSquaresToPx } from './coords';
 import { mapSizePx, type Viewport } from './layers/types';
-import { placeOf, tokenCentre } from '@/utils/tokenCentre';
+import { tokenCentre } from '@/utils/tokenCentre';
 
 /**
  * A visibility polygon plus its source center. The center is kept so
@@ -54,15 +54,6 @@ export interface VisionOptions {
 }
 
 const NO_REACH: VisibilityPolygon = { points: [] };
-
-/**
- * The lights that light anything: on, and with a place on the map. A stored
- * light whose position is no pair of numbers reaches nothing on the server
- * either, and a canvas throws when asked for a glow round no point.
- */
-export function lightsThatShine(lights: readonly LightSource[]): LightSource[] {
-  return lights.filter((l) => l.enabled && placeOf(l) !== null);
-}
 
 /**
  * Token center (canvas px) + sight radius (px) for a viewer token. The centre

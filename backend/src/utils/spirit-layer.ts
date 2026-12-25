@@ -8,6 +8,7 @@ import { ownReach, placeOf, tokenCentre } from './tokenCentre';
 import type { WallSegment, LightSource } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { readLights, readTokens, readWalls } from './prisma-json';
+import { lightsThatShine } from './storedGeometry';
 import logger from './logger';
 import type { Token } from '../websocket/shared';
 
@@ -429,12 +430,12 @@ function litsFor(
   // is needed.
   const wallsKey = enabledLights.length > 0 ? wallsFingerprint(wallSegs) : '';
   const lits: Lit[] = enabledLights.map((light) => {
-    const dimRadiusPx = (light.dimRadius ?? light.brightRadius ?? 3) * gridSize;
+    const dimRadiusPx = light.dimRadius * gridSize;
     return {
       cx: light.x,
       cy: light.y,
       reach: lightReach(light, dimRadiusPx, wallsKey, wallSegs, mapWidthPx, mapHeightPx),
-      brightPx: (light.brightRadius ?? 0) * gridSize,
+      brightPx: light.brightRadius * gridSize,
       dimPx: dimRadiusPx,
     };
   });
@@ -482,7 +483,7 @@ export function playerSightOnLitMap(
   globalIllumination: boolean
 ): PlayerSight {
   const wallSegs = readWalls(walls);
-  const enabledLights = readLights(lights).filter((l) => l.enabled);
+  const enabledLights = lightsThatShine(readLights(lights));
 
   // Find all tokens controlled by this player. Nobody's viewpoint matches
   // nothing, not the tokens that carry no controller at all.

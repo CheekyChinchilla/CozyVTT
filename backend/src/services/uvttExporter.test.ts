@@ -123,6 +123,14 @@ describe('buildUVTT with a stored wall or light that has no place', () => {
     expect(out.lights).toHaveLength(1);
   });
 
+  it('writes a light stored as text as the numbers it is read as', () => {
+    const { lights } = exportOf([], [JSON.parse('{"enabled":true,"x":"70","y":null,"brightRadius":"2","dimRadius":"5"}'), JSON.parse('{"enabled":true,"x":70,"y":70}')]);
+    expect(lights).toMatchObject([
+      { position: { x: 1, y: 0 }, range: 5, bright_range: 2 },
+      { position: { x: 1, y: 1 }, range: 3, bright_range: 0 },
+    ]);
+  });
+
   it('writes a wall whose ends are text or null where they are read as', () => {
     const odd = (entry: string) => JSON.parse(entry);
     const out = exportOf([odd('{"type":"wall","x1":"70","y1":null,"x2":"140","y2":"0"}'), odd('{"type":"door-closed","x1":70,"y1":"70","x2":"140","y2":70}')]);

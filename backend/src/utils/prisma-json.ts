@@ -22,7 +22,8 @@
  * change into a data migration — a self-hosted instance upgrading with years of
  * maps must keep loading them. A map's tokens, walls and lights are the
  * exception, and only so far as every reader needs: an entry that is none at
- * all is passed over (isToken, isWall, isLight).
+ * all is passed over (isToken, isWall, isLight), and a light's place and
+ * radii are read as the numbers they give (lightAsRead).
  *
  * What they buy is a single named place per shape. When a blob's structure is
  * eventually worth validating, there is one function to add it to rather than
@@ -31,6 +32,7 @@
 
 import { Prisma } from '@prisma/client';
 import type { LightSource, WallSegment } from '../types/walls';
+import { lightAsRead } from './storedGeometry';
 import type { Token } from '../websocket/shared';
 
 // ---------------------------------------------------------------------------
@@ -143,16 +145,17 @@ export const isLight = (entry: unknown): entry is LightSource => typeof entry ==
 
 /**
  * The walls or the lights on a map, in the order stored. Every reader of
- * either list goes through these, as through `readTokens` for the tokens. The
- * stored array itself is returned where there is nothing to pass over.
+ * either list goes through these, as through `readTokens` for the tokens. For
+ * the walls the stored array itself is returned where there is nothing to
+ * pass over.
  */
 export function readWalls(stored: unknown): WallSegment[] {
   const list = readJsonArray(stored);
   return list.every(isWall) ? list : list.filter(isWall);
 }
+/** The lights with their places and radii as numbers wherever what is stored gives one (lightAsRead). */
 export function readLights(stored: unknown): LightSource[] {
-  const list = readJsonArray(stored);
-  return list.every(isLight) ? list : list.filter(isLight);
+  return readJsonArray(stored).filter(isLight).map(lightAsRead);
 }
 
 /** Whether a stored wall or light list's entry is the one with this id. */

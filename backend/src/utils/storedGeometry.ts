@@ -1,0 +1,82 @@
+// ============================================
+// Where the walls and lights a map has stored are.
+//
+// DUPLICATED FILE: these two copies must stay byte-for-byte identical:
+//   backend/src/utils/storedGeometry.ts
+//   frontend/src/utils/storedGeometry.ts
+// backend/src/__tests__/keepInStep.test.ts fails while they differ.
+//
+// They are JSON lists that nothing checks as they are read, so a number may
+// be there as text, as null or not at all. Everything that asks where a wall
+// or a light is asks here, so what is drawn, what is sent and what hides or
+// lights a token are worked out from the same numbers.
+// ============================================
+
+import type { LightSource, WallSegment } from '../types/walls';
+
+/**
+ * A stored number, or NaN where what is stored gives none. It is read as a
+ * canvas reads what it is given to draw with: text that is a number is that
+ * number, and null is 0.
+ */
+export function storedNumber(stored: unknown): number {
+  return typeof stored === 'object' && stored !== null ? NaN : Number(stored);
+}
+
+/** Where a wall runs, in map pixels. */
+export type WallEnds = Pick<WallSegment, 'x1' | 'y1' | 'x2' | 'y2'>;
+
+/**
+ * Where a wall is, or null for one with an end that gives no number: it has
+ * no place, so it stands in nobody's way.
+ */
+export function wallEnds(wall: WallEnds): WallEnds | null {
+  const ends = { x1: storedNumber(wall.x1), y1: storedNumber(wall.y1), x2: storedNumber(wall.x2), y2: storedNumber(wall.y2) };
+  return Number.isFinite(ends.x1) && Number.isFinite(ends.y1) && Number.isFinite(ends.x2) && Number.isFinite(ends.y2) ? ends : null;
+}
+
+/** A coordinate as a number where it gives one, and otherwise as it is stored. */
+export function coordinateAsRead(stored: number): number {
+  const read = storedNumber(stored);
+  return Number.isFinite(read) ? read : stored;
+}
+
+/** How far a light reaches where neither of its radii is stored, in cells. */
+const DEFAULT_DIM_RADIUS = 3;
+
+/** A stored radius, never below 0: null where there is none, and 0 where what is stored gives no number. */
+function radiusAsRead(stored: unknown): number | null {
+  if (stored === undefined || stored === null) return null;
+  const read = storedNumber(stored);
+  return Number.isFinite(read) ? Math.max(0, read) : 0;
+}
+
+/**
+ * A light as everything reads it: its place and its radii as numbers. With no
+ * dim radius stored it reaches as far as its bright one, and with neither
+ * DEFAULT_DIM_RADIUS cells. A side of its place that gives no number stays as
+ * it is stored. The light itself where nothing differs.
+ */
+export function lightAsRead(light: LightSource): LightSource {
+  const bright = radiusAsRead(light.brightRadius);
+  const read = {
+    x: coordinateAsRead(light.x),
+    y: coordinateAsRead(light.y),
+    brightRadius: bright ?? 0,
+    dimRadius: radiusAsRead(light.dimRadius) ?? bright ?? DEFAULT_DIM_RADIUS,
+  };
+  return read.x === light.x && read.y === light.y && read.brightRadius === light.brightRadius && read.dimRadius === light.dimRadius
+    ? light
+    : { ...light, ...read };
+}
+
+/** Whether a light, as lightAsRead gives it, is anywhere. */
+export function lightHasPlace(light: LightSource): boolean {
+  return Number.isFinite(light.x) && Number.isFinite(light.y);
+}
+
+/** The lights that light anything, as lightAsRead gives them: on, somewhere and with a radius. */
+export function lightsThatShine(lights: readonly LightSource[]): LightSource[] {
+  return lights.map(lightAsRead).filter((light) =>
+    light.enabled === true && lightHasPlace(light) && (light.brightRadius > 0 || light.dimRadius > 0));
+}

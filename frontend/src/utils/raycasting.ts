@@ -10,7 +10,8 @@
  */
 
 import type { WallSegment } from '../types/walls';
-import { WallGrid, wallEnds } from './spatialIndex';
+import { WallGrid } from './spatialIndex';
+import { wallEnds } from './storedGeometry';
 
 export interface Point { x: number; y: number; }
 
@@ -219,6 +220,9 @@ export function computeVisibility(
   const blockingSegs: Seg[] = [];
 
   // 1. Bounding walls (map border)
+  // TODO(play): a light standing exactly on the map's edge lights nothing, as
+  // every ray from it meets the edge it stands on at once. It should light the
+  // part of the map its radius covers, as one half a pixel in does.
   blockingSegs.push(
     { ax: 0, ay: 0, bx: mapWidth, by: 0 },          // top
     { ax: mapWidth, ay: 0, bx: mapWidth, by: mapHeight }, // right

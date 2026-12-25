@@ -63,7 +63,8 @@ import {
   viewportOf,
   type Viewport,
 } from './map/layers';
-import { createVisionCache, lightsThatShine } from './map/vision';
+import { createVisionCache } from './map/vision';
+import { lightsThatShine } from '@/utils/storedGeometry';
 import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, isTokenVisibleTo, tokenCoversCell } from './map/tokenHitTest';
 import { cachedTokenImage } from './map/layers/drawTokens';
 import { revealedSetFromFogState } from './map/fogSelection';

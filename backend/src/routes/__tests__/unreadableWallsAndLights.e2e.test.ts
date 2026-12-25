@@ -170,6 +170,25 @@ describe('opening the map', () => {
     expect((await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).wallSegments).toEqual([{ ...WALL, x1: 500, x2: 500, y2: 1000 }]);
   });
 
+  // The hero makes nothing out unlit, so the cat is seen by the lamp or not at all.
+  it.each<[string, Record<string, unknown>, Record<string, unknown>, boolean]>([
+    ['text', { x: '100', y: '450', brightRadius: '1', dimRadius: '8' }, { x: 100, y: 450, brightRadius: 1, dimRadius: 8 }, true],
+    ['null for a side, which is the edge of the map, where a light reaches nothing', { x: null }, { x: 0 }, false],
+    ['text, and too far from the cat', { x: '100', y: '0', brightRadius: '1', dimRadius: '2' }, { x: 100, y: 0, brightRadius: 1, dimRadius: 2 }, false],
+    ['a side that gives no number', { x: 'left' }, { x: 'left' }, false],
+    ['no dim radius', { dimRadius: undefined }, { dimRadius: 4 }, true],
+    ['neither radius', { brightRadius: null, dimRadius: null }, { brightRadius: 0, dimRadius: 3 }, true],
+    ['radii that give no number', { brightRadius: 'wide', dimRadius: {} }, { brightRadius: 0, dimRadius: 0 }, false],
+    ['text for being on', { enabled: 'false' }, { enabled: 'false' }, false],
+  ])('a light stored with %s lights what it is read as, and is sent so', async (_what, held, read, lit) => {
+    await prisma.map.update({ where: { id: mapId }, data: { wallSegments: [], lights: toJson([{ ...LAMP, ...held }]) } });
+    const res = await agents.player.get(at());
+    expect(res.status).toBe(200);
+    expect(res.body.map.tokens.map((t: { id: string }) => t.id)).toEqual(lit ? expect.arrayContaining(['hero', 'cat']) : ['hero']);
+    expect(res.body.map.lights).toEqual(read.enabled === 'false' ? [] : [{ ...LAMP, ...read }]);
+    expect((await agents.gm.get(at('/lights'))).body.lights).toEqual([{ ...LAMP, ...read }]);
+  });
+
   it.each(['gm', 'player'] as const)('answers the lists alone to a %s', async (who) => {
     const [walls, lights] = [await agents[who].get(at('/walls')), await agents[who].get(at('/lights'))];
     expect([walls.status, lights.status]).toEqual([200, 200]);
@@ -220,6 +239,12 @@ describe('an edit over REST keeps what else the list holds', () => {
     const row = await prisma.map.findUniqueOrThrow({ where: { id: mapId } });
     expect(row.wallSegments).toEqual([{ ...wall, x2: 500, y2: 1000 }]);
     expect(row.lights).toEqual([light]);
+  });
+
+  it('scales a light stored as text with the map', async () => {
+    await prisma.map.update({ where: { id: mapId }, data: { lights: toJson([{ ...LAMP, x: '100', y: null }]) } });
+    expect((await agents.gm.put(at()).send({ gridSize: 100 })).status).toBe(200);
+    expect((await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).lights).toEqual([{ ...LAMP, x: 200, y: 0 }]);
   });
 
   it('counts the walls and the lights alone', async () => {

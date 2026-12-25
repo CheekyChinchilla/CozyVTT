@@ -16,7 +16,7 @@
 
 import type { WallSegment, LightSource } from '../types/walls';
 import logger from '../utils/logger';
-import { wallEnds } from '../utils/spatialIndex';
+import { lightAsRead, lightHasPlace, wallEnds } from '../utils/storedGeometry';
 
 // ── UVTT output types ─────────────────────────────────────────────────────────
 
@@ -163,7 +163,7 @@ export function buildUVTT(input: UVTTExportInput): Buffer {
     const ends = wallEnds(wall);
     return ends ? [{ ...wall, ...ends }] : [];
   });
-  const lights = input.lights.filter((l) => Number.isFinite(l.x) && Number.isFinite(l.y));
+  const lights = input.lights.map(lightAsRead).filter(lightHasPlace);
 
   // Calculate pixels_per_grid from actual image dimensions if available
   const ppg = imageWidthPx && mapWidth > 0

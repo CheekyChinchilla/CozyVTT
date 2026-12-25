@@ -24,7 +24,7 @@ import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NO
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
 import { withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import { placeOf } from '../utils/tokenCentre';
-import { wallEnd } from '../utils/spatialIndex';
+import { coordinateAsRead } from '../utils/storedGeometry';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
 import { buildUVTT } from '../services/uvttExporter';
@@ -249,10 +249,14 @@ function withReadLists(map: MapRow): Omit<MapRow, 'tokens' | 'wallSegments' | 'l
   return { ...map, tokens: readTokens(map.tokens), wallSegments: readWalls(map.wallSegments), lights: readLights(map.lights) };
 }
 
-/** One stored coordinate moved, to a whole pixel; one that is no number stays as it is stored. */
-const scaledTo = (at: number, k: number): number => (Number.isFinite(at) ? Math.round(at * k) : at);
-/** The same for one end of a wall, read as sight reads it (wallEnd), so a wall that hides something goes on hiding it. */
-const wallEndScaledTo = (at: number, k: number): number => (Number.isFinite(wallEnd(at)) ? Math.round(wallEnd(at) * k) : at);
+/**
+ * One stored coordinate moved, to a whole pixel, read as sight reads it
+ * (storedNumber); one that gives no number stays as it is stored.
+ */
+const scaledTo = (stored: number, k: number): number => {
+  const at = coordinateAsRead(stored);
+  return Number.isFinite(at) ? Math.round(at * k) : at;
+};
 
 /**
  * A map's stored walls, to be written back, with every end moved by `kx`
@@ -261,8 +265,8 @@ const wallEndScaledTo = (at: number, k: number): number => (Number.isFinite(wall
 function scaledWalls(stored: unknown, kx: number, ky: number): unknown[] {
   return readJsonArray(stored).map((w) => (isWall(w) ? {
     ...w,
-    x1: wallEndScaledTo(w.x1, kx), y1: wallEndScaledTo(w.y1, ky),
-    x2: wallEndScaledTo(w.x2, kx), y2: wallEndScaledTo(w.y2, ky),
+    x1: scaledTo(w.x1, kx), y1: scaledTo(w.y1, ky),
+    x2: scaledTo(w.x2, kx), y2: scaledTo(w.y2, ky),
   } : w));
 }
 
