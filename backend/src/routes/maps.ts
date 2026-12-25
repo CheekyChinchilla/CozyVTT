@@ -14,7 +14,7 @@ import {
   lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, MAP_SELECT_SENT_TO_EVERYONE,
   wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo,
 } from '../utils/spirit-layer';
-import { emitToMapReaders, emitToMapReadersAs, getSocketInstance } from '../websocket/utils';
+import { emitToMapReaders, emitToMapReadersAs, getSocketInstance, type MapReaderEvent } from '../websocket/utils';
 import { normalizeAssetUrl, extractAssetId } from '../utils/asset-urls';
 import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
@@ -205,7 +205,7 @@ async function tellMapReadersAs(
   campaignId: string,
   mapId: string,
   what: string,
-  sendFor: (role: string | undefined) => { event: string; data: unknown } | null
+  sendFor: (role: string | undefined) => MapReaderEvent | MapReaderEvent[] | null
 ): Promise<void> {
   try {
     await emitToMapReadersAs(getSocketInstance(), campaignId, mapId, what, sendFor);
@@ -214,11 +214,6 @@ async function tellMapReadersAs(
   }
 }
 
-/**
- * Send the map to the table again when it is the one on screen, after a
- * change to what players are sent. The change is saved by then, so a failure
- * here is logged, never answered as the change having failed.
- */
 /** A map's walls with every end moved by `kx` across and `ky` down, to whole pixels. */
 function scaledWalls(stored: unknown, kx: number, ky: number): WallSegment[] {
   const walls = (Array.isArray(stored) ? stored : []) as WallSegment[];
@@ -235,12 +230,19 @@ function scaledLights(stored: unknown, kx: number, ky: number): LightSource[] {
   return lights.map((l) => ({ ...l, x: Math.round(l.x * kx), y: Math.round(l.y * ky) }));
 }
 
-async function resendIfCurrent(campaignId: string, map: Parameters<typeof broadcastMapData>[2]): Promise<void> {
+/**
+ * Send the map to the table again when it is the one on screen, after a
+ * change to what players are sent. The change is saved by then, so a failure
+ * here is logged, never answered as the change having failed.
+ * Answers whether the map was sent.
+ */
+async function resendIfCurrent(campaignId: string, map: Parameters<typeof broadcastMapData>[2]): Promise<boolean> {
   try {
     const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-    if (campaign?.currentMapId === map.id) await broadcastMapData(getSocketInstance(), campaignId, map);
+    return campaign?.currentMapId === map.id && await broadcastMapData(getSocketInstance(), campaignId, map);
   } catch (err) {
     logger.warn('Map not re-sent to the table; the change stands', { err, mapId: map.id });
+    return false;
   }
 }
 
@@ -1226,7 +1228,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // and a form sending back the old grid size left them doubled. `before`
     // is that row, for what this edit changed; existingMap stays the check
     // of what was sent.
-    const { updatedMap, before, moved } = await withMapsLocked([id], async (tx) => {
+    const { updatedMap, before, moved, tokensMoved } = await withMapsLocked([id], async (tx) => {
       const current = await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ });
       const size = (field: 'width' | 'height' | 'gridSize') =>
         typeof updateData[field] === 'number' ? (updateData[field] as number) : current[field];
@@ -1244,14 +1246,17 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       const becomesSquare = next.gridType === 'square' && current.gridType !== 'square';
       const smaller = next.width < current.width || next.height < current.height;
       const data: Prisma.MapUpdateInput = { ...updateData };
+      let tokensMoved: Token[] = [];
       if (becomesSquare || smaller) {
-        const { tokens } = await tx.map.findUniqueOrThrow({ where: { id }, select: { tokens: true } });
-        data.tokens = toJson(tokensOnMap(readTokens(tokens), next));
+        const stored = await tx.map.findUniqueOrThrow({ where: { id }, select: { tokens: true } });
+        const placed = tokensOnMap(readTokens(stored.tokens), next);
+        data.tokens = toJson(placed.tokens);
+        tokensMoved = placed.moved;
       }
       const kx = (size('width') * size('gridSize')) / (current.width * current.gridSize);
       const ky = (size('height') * size('gridSize')) / (current.height * current.gridSize);
       if (kx === 1 && ky === 1) {
-        return { updatedMap: await tx.map.update({ where: { id }, data }), before: current, moved: null };
+        return { updatedMap: await tx.map.update({ where: { id }, data }), before: current, moved: null, tokensMoved };
       }
       const walls = scaledWalls(current.wallSegments, kx, ky);
       const lights = scaledLights(current.lights, kx, ky);
@@ -1263,6 +1268,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         updatedMap: updated,
         before: current,
         moved: { wallsBefore: current.wallSegments, walls, lightsBefore: current.lights, lights, drawingsScaled },
+        tokensMoved,
       };
     });
 
@@ -1303,8 +1309,14 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // changes what it draws or which tokens a player is sent.
     if (MAP_FIELDS_THAT_RESEND_THE_MAP.some((key) => updatedMap[key] !== before[key])) {
       // Only for the map the table is on. A map being edited in the library is
-      // nobody's canvas, and map.changed would put every client onto it.
-      await resendIfCurrent(campaignId, updatedMap);
+      // nobody's canvas, and map.changed would put every client onto it. The
+      // GM may have it open in another tab, though, whose tokens would stand
+      // where they were: their pages are told where each one moved to.
+      if (!(await resendIfCurrent(campaignId, updatedMap)) && tokensMoved.length > 0) {
+        await tellMapReadersAs(campaignId, id, 'token.moved', (role) => (role === 'GM'
+          ? tokensMoved.map(({ id: tokenId, position: { x, y } }) => ({ event: 'token.moved', data: { tokenId, mapId: id, x, y, movedBy: null } }))
+          : null));
+      }
     }
 
     return res.status(200).json({ map: updatedMap });

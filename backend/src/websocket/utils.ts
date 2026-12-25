@@ -175,18 +175,21 @@ export async function emitToMapReaders(
   }
 }
 
+/** An event, with its data, one reader of a map is sent. */
+export interface MapReaderEvent { event: string; data: unknown }
+
 /**
  * emitToMapReaders, with the event and its data decided per reader from
  * their role: what a player may be sent of a map's walls and lights differs
  * from what the GM is. `sendFor` returns null for a reader who is told
- * nothing.
+ * nothing, and a list for one who is told several things at once.
  */
 export async function emitToMapReadersAs(
   io: Server,
   campaignId: string,
   mapId: string,
   what: string,
-  sendFor: (role: string | undefined) => { event: string; data: unknown } | null
+  sendFor: (role: string | undefined) => MapReaderEvent | MapReaderEvent[] | null
 ): Promise<void> {
   try {
     const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
@@ -194,11 +197,11 @@ export async function emitToMapReadersAs(
     for (const s of await campaignSockets(io, campaignId)) {
       const role = (s as unknown as AuthenticatedFields).role;
       if (!canReadMap(role, mapId, currentMapId)) continue;
-      const send = sendFor(role);
-      if (!send) continue;
-      // A whole list of the map's walls, lights or drawings: the newest is all a reader needs.
-      if (WHOLE_LIST_EVENTS.has(send.event)) emitNewestState(s, send.event, send.data, mapId);
-      else s.emit(send.event, send.data);
+      for (const send of [sendFor(role) ?? []].flat()) {
+        // A whole list of the map's walls, lights or drawings: the newest is all a reader needs.
+        if (WHOLE_LIST_EVENTS.has(send.event)) emitNewestState(s, send.event, send.data, mapId);
+        else s.emit(send.event, send.data);
+      }
     }
   } catch (error) {
     logger.warn(`${what} not broadcast; the change stands`, { err: error, mapId });

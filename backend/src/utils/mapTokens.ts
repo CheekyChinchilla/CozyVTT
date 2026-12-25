@@ -164,12 +164,21 @@ function hasPosition(entry: unknown): entry is { position: Point; size?: StoredS
 
 /**
  * A map's stored token list with every token where `map` takes it
- * (tokenOnMap). An entry that is no token, or whose position cannot be read,
- * stays as it is stored and in its place: an edit of the map is no reason to
- * lose what the list holds, or to be refused over it.
+ * (tokenOnMap), in the order stored, and those of them that moved. An entry
+ * that is no token, or whose position cannot be read, stays as it is stored
+ * and in its place: an edit of the map is no reason to lose what the list
+ * holds, or to be refused over it.
  */
-export function tokensOnMap<T>(stored: T[], map: PositionedMap): T[] {
-  return stored.map((entry) => (hasPosition(entry) ? tokenOnMap(entry, map) : entry));
+export function tokensOnMap<T>(stored: T[], map: PositionedMap): { tokens: T[]; moved: T[] } {
+  const moved: T[] = [];
+  const tokens = stored.map((entry) => {
+    if (!hasPosition(entry)) return entry;
+    const placed = tokenOnMap(entry, map);
+    if (placed.position.x === entry.position.x && placed.position.y === entry.position.y) return entry;
+    moved.push(placed);
+    return placed;
+  });
+  return { tokens, moved };
 }
 
 /**

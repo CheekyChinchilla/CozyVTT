@@ -561,14 +561,15 @@ export interface HandlerContext {
  * Global Illumination change, and a light, wall or door change on a lit map,
  * so a player is never left holding a token the server would no longer send
  * them, or missing one it now would. `players` leaves out the GM, who is
- * sent everything whatever the light.
+ * sent everything whatever the light. Answers whether the map was sent: only
+ * the table's is.
  */
 export async function broadcastMapData(
   io: Server,
   campaignId: string,
   map: MapRow,
   audience: 'everyone' | 'players' = 'everyone'
-): Promise<void> {
+): Promise<boolean> {
   const members = await campaignSockets(io, campaignId);
   const visibility = await getSpiritVisibilityBatch(
     campaignId,
@@ -579,7 +580,7 @@ export async function broadcastMapData(
   // each caller: a resend that passed its caller's check can still be under
   // way when the GM switches maps, and would put the table back.
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-  if (campaign?.currentMapId !== map.id) return;
+  if (campaign?.currentMapId !== map.id) return false;
   for (const s of stillInCampaign(members, campaignId)) {
     const member = s as unknown as AuthenticatedSocket;
     if (audience === 'players' && member.role === 'GM') continue;
@@ -587,6 +588,7 @@ export async function broadcastMapData(
     const mapData = filterMapData(map, member.role || 'PLAYER', spiritVisible, member.userId);
     s.emit('map.changed', { mapId: map.id, mapData, spiritVisible });
   }
+  return true;
 }
 
 /**

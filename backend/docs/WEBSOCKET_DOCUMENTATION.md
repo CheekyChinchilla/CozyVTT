@@ -891,6 +891,7 @@ An `initiative.request_state` while nothing is in the order is answered from mem
 
 **Once the table leaves a map, players stop being sent its events.** Who is sent a map's events is decided as each is sent, from the campaign's current map at that moment. An event already past that check when the switch commits, such as a drag frame being worked out, can still go out within a few milliseconds of it; it carries nothing of the map the players were not just shown.
 
+- An edit of a map over REST can move its tokens: one made smaller, or one with no grid made one of squares. On the campaign's current map the one `map.changed` carries where they stand. On any other map each of the GM's sockets is sent `token.moved` for every token that moved, with `movedBy` null as for a put-back, and no `dragging`; players are sent nothing.
 - `map.changed` only ever carries the campaign's current map. A resend of a map the table has left since it was asked for is sent to nobody, the GM included, so it can never put a page back on that map.
 - A drag's `token.moved` frames stop reaching players at a switch: its audience is otherwise kept for up to a second, and a frame for a map that is no longer current goes to the GM's sockets only. When the carrier lets go afterwards (a disconnect, or a move into another campaign), players are sent no `token.moved` or `token:disappeared` for it either.
 - `map.deleted` (`mapId`) goes to the GM's sockets when the GM deletes a map, which is never the current one (`DELETE /api/campaigns/:campaignId/maps/:id`), so a page preparing that map can go back to the table's.
@@ -1469,7 +1470,7 @@ _Sent to: map readers are every member while the map is the one the campaign is 
 | `spirit_layer.toggled` | The campaign | `spirit.ts` |
 | `spirit_layer.token.toggled` | Members the handler picks | `spirit.ts` |
 | `token.move.start` | Members the handler picks | `tokens.ts` |
-| `token.moved` | Map readers sent the token; members the handler picks | `tokens.ts` |
+| `token.moved` | Map readers sent the token; map readers, as their role sees it; members the handler picks | `maps.ts`, `tokens.ts` |
 | `token:appeared` | Members the handler picks | `tokens.ts` |
 | `token:disappeared` | Members the handler picks | `tokens.ts` |
 | `user.joined` | The campaign but the sender | `events.ts` |

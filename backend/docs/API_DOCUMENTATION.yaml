@@ -8861,9 +8861,16 @@ paths:
         `m` is 5 m to a cell until its scale is changed too.
 
         Changing `gridType` from `none` to `square` moves every token on the
-        map to the nearest whole square inside the map, in the same write,
-        and every screen is told once (`map.changed`, below). Changing it
-        from `square` to `none` moves nothing.
+        map to the nearest whole square inside the map, in the same write.
+        Changing it from `square` to `none` moves nothing.
+
+        Tokens moved by an edit, by that change or by a smaller `width` or
+        `height` (below), are in the reply's `map`. For the map the campaign
+        is showing, every member is told by the one `map.changed` below, and
+        no `token.moved` is sent. For any other map, each of the GM's
+        connections is sent a `token.moved` for every token that moved, with
+        `movedBy` null, and nobody else is told. The map's new size, type and
+        scale are not announced there; the reply alone has them.
 
         `distancePerCell` and `feetPerSquare` are one scale in two fields.
         `distancePerCell` is a number from 0.1 to 1,000 (`Distance per cell
@@ -8911,8 +8918,7 @@ paths:
         factor on that axis, rounded to whole pixels, under the map's lock.
         Light radii are in squares and do not change, nor do token positions,
         except on a map made smaller: a token whose footprint would be past
-        the new edge is moved inside it in the same write, and the
-        `map.changed` below carries where it stands.
+        the new edge is moved inside it in the same write.
         Every member who may read the map is then sent `walls:replaced` and
         `lights:replaced`, as for a bulk replace and with no `opId`, so open
         pages draw them where they now are.

@@ -221,6 +221,58 @@ describe('a map made smaller', () => {
   });
 });
 
+// A map the GM prepares is on no player's screen, and map.changed is the
+// table's map alone, but another tab of the GM's may have it open.
+describe('an edit of a map the table is not on that moves its tokens', () => {
+  type Moved = { tokenId: string; mapId: string; x: number; y: number; movedBy: string | null };
+  /** Every event the server sends a socket until `stop` is called, by name. */
+  function everythingSentTo(socket: ClientSocket): { stop: () => [string, unknown][] } {
+    const sent: [string, unknown][] = [];
+    const keep = (event: string, data: unknown) => { sent.push([event, data]); };
+    socket.onAny(keep);
+    return { stop: () => { socket.offAny(keep); return sent; } };
+  }
+  const movedIn = (sent: [string, unknown][]) => sent.filter(([event]) => event === 'token.moved').map(([, data]) => data as Moved);
+
+  it.each([
+    ['made one of squares', 'none', { gridType: 'square' }, { low: { x: 3, y: 4 }, high: { x: 4, y: 7 }, edge: { x: 8, y: 8 }, hidden: { x: 1, y: 0 } }],
+    ['made smaller', 'none', { width: 9, height: 7 }, { high: { x: 3.5, y: 6 }, edge: { x: 7, y: 5 }, whole: { x: 2, y: 6 } }],
+  ])('tells the GM\'s pages where each token it moved now stands, and players nothing: %s', async (_what, gridType, body, at) => {
+    const mapId = await newMap({ gridType }, LOOSE());
+    const tableMap = await newMap({}, []);
+    expect(tableMap).not.toBe(mapId);
+    const inboxes = [gm, player].map(everythingSentTo);
+    const done = waitForEvent(gm, 'token.moved');
+    expect((await edit(mapId, body)).status).toBe(200);
+    await done;
+    await pause(300);
+    const [toGm, toPlayer] = inboxes.map((inbox) => inbox.stop());
+    expect(movedIn(toGm)).toEqual(Object.entries(at).map(([tokenId, position]) => ({ tokenId, mapId, ...position, movedBy: null })));
+    expect(toGm.map(([event]) => event)).not.toContain('map.changed');
+    expect(toPlayer).toEqual([]);
+    expect(spots((await stored(mapId)).tokens)).toMatchObject(at);
+  });
+
+  it('sends no token.moved for the map the table is on, which is sent whole', async () => {
+    const mapId = await newMap({ gridType: 'none' }, LOOSE());
+    const inbox = everythingSentTo(gm);
+    const arrived = waitForEvent(gm, 'map.changed');
+    await edit(mapId, { gridType: 'square' });
+    await arrived;
+    await pause(300);
+    expect(inbox.stop().map(([event]) => event)).toEqual(['map.changed']);
+  });
+
+  it('sends nothing for an edit that moves no token', async () => {
+    const mapId = await newMap({ gridType: 'none' }, [token('whole', { x: 2, y: 3 })]);
+    await newMap({}, []);
+    const inbox = everythingSentTo(gm);
+    expect((await edit(mapId, { gridType: 'square', width: 9 })).status).toBe(200);
+    await pause(300);
+    expect(movedIn(inbox.stop())).toEqual([]);
+  });
+});
+
 // Nothing the routes or an import store, but a list edited by hand may hold it.
 describe.each([
   ['made one of squares', 'none', { gridType: 'square' }, { x: 3, y: 4 }],
