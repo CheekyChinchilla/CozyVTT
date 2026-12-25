@@ -10,7 +10,7 @@
 
 import { prisma } from '../../__tests__/helpers/db';
 import { toJson } from '../../utils/prisma-json';
-import { COLS, foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+import { CELL, COLS, foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
 
 jest.setTimeout(30000);
 
@@ -215,9 +215,12 @@ describe('the map’s own settings', () => {
     expectNothingOf(table.members(), OGRE, AMBUSHER, GHOST);
   });
 
-  it('a new size covers the map again and takes the tokens away', async () => {
-    await table.set({ tokens: tokens(), revealed: box(3, 3) });
-    expect((await table.rest.gm.put(mapPath()).send({ width: COLS + 1 })).status).toBe(200);
+  it.each([
+    ['a new size', { width: COLS + 1 }],
+    ['a picture moved by squares', { imageCellSize: CELL * 2 }],
+  ])('%s covers the map again and takes the tokens away', async (_what, change) => {
+    await table.set({ tokens: tokens(), revealed: box(3, 3), imageCellSize: CELL });
+    expect((await table.rest.gm.put(mapPath()).send(change)).status).toBe(200);
     await table.settled();
     for (const member of table.members()) {
       expect(names(member).slice(0, 2)).toEqual(['fog:cells', 'map.changed']);
