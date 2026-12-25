@@ -45,9 +45,9 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A map can have no grid.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Set **Grid** to **None** in **Create Map** or **Edit Map**, and tokens go exactly where they are put, by mouse, finger or arrow key. Every map you have keeps its squares. See [Maps with no grid](docs/GM_GUIDE.md#maps-with-no-grid).
 
-- **A grid can be lined up with the squares printed on a map's picture.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Tick **Line the grid up** in **Create Map** or **Edit Map**, or click **Apply** on a detected grid, which in **Edit Map** now leaves **Grid Size** alone. What is on the map follows the picture, and fog of war and explored areas start again when it moves by a square or more. See [Lining the grid up with your picture](docs/GM_GUIDE.md#lining-the-grid-up-with-your-picture).
+- **A grid can be lined up with the squares printed on a map's picture.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Tick **Line the grid up** in **Create Map** or **Edit Map**, or click **Apply** on a detected grid. What is on the map follows the picture, and fog of war and explored areas start again when it moves by a square or more. See [Lining the grid up with your picture](docs/GM_GUIDE.md#lining-the-grid-up-with-your-picture).
 
-- **A map can be in feet, metres, miles or kilometres.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Choose its **Distance Unit** and **Grid Scale** in **Create Map** or **Edit Map**; **Custom** takes a decimal scale from 0.1 to 1,000, typed with a point or a comma. The ruler, carried tokens and spell areas read in that unit, and every map you have stays in feet. See [A map's unit and scale](docs/GM_GUIDE.md#a-maps-unit-and-scale).
+- **A map can be in feet, metres, miles or kilometres.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Choose its **Distance Unit** and **Grid Scale**, now with decimals too, in **Create Map** or **Edit Map**. The ruler, carried tokens and spell areas read in that unit, and every map you have stays in feet. See [A map's unit and scale](docs/GM_GUIDE.md#a-maps-unit-and-scale).
 
 - **On a map with no grid, distances are a straight line, and spell areas go exactly where you click.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) The **Ruler** and the distance shown while you carry a token read "17 ft", with no count of squares. A player's ruler starts at the middle of their token. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
 
@@ -123,7 +123,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The Spirit Layer panel follows a spirit token that moves.** It went on naming the square the token stood on before. The words beside its two switches also no longer touch the buttons.
 
-- **A new width or height covers the map again on every screen at once.** A page already on the map kept the squares that were revealed and explored before, so players could see parts you had not revealed until they reloaded it. **Edit Map** now says that both start again and asks first, and putting the old size back does not bring them back. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+- **A new width or height covers the map again on every screen at once.** A page already on the map kept the squares that were revealed and explored before, so players could see parts you had not revealed until they reloaded it. **Edit Map** now says that both start again, and asks first. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
