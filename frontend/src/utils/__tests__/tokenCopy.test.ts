@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { tokenCopyRequest, clampTokenPosition, copyController, tokenControllerStanding } from '../tokenCopy';
+import { tokenCopyRequest, copyController, tokenControllerStanding } from '../tokenCopy';
 import type { Token } from '@/types';
 import { CampaignRole, TokenLayer, TokenType, TokenDisposition } from '@/types';
 
@@ -59,23 +59,6 @@ describe('tokenCopyRequest', () => {
 
   it('never carries the id, so the copy is its own token', () => {
     expect((tokenCopyRequest(full, { x: 0, y: 0 }) as unknown as Record<string, unknown>).id).toBeUndefined();
-  });
-});
-
-describe('clampTokenPosition', () => {
-  const map = { width: 10, height: 8 };
-
-  it('keeps the whole footprint on the map, not just its corner', () => {
-    // A 2x3 token on a 10x8 map can start at x=8 and y=5 at the furthest.
-    expect(clampTokenPosition({ x: 20, y: 20 }, { width: 2, height: 3 }, map)).toEqual({ x: 8, y: 5 });
-  });
-
-  it('leaves a position that already fits alone', () => {
-    expect(clampTokenPosition({ x: 3, y: 4 }, { width: 1, height: 1 }, map)).toEqual({ x: 3, y: 4 });
-  });
-
-  it('never goes negative, however small the map', () => {
-    expect(clampTokenPosition({ x: 5, y: 5 }, { width: 4, height: 4 }, { width: 2, height: 2 })).toEqual({ x: 0, y: 0 });
   });
 });
 

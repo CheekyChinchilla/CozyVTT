@@ -17,8 +17,12 @@ import {
   gridXToFogCol,
   fogCellIndex,
   mapPxToFogCell,
+  carriedPosition,
+  keptOnMap,
+  stepFrom,
 } from '../coords';
 import type { FogState } from '@/types/walls';
+import { clampTokenPosition } from '@/utils/tokenCentre';
 
 /** 20 cols × 15 rows at 50px, a common map's shape. */
 const fog: FogState = {
@@ -122,5 +126,24 @@ describe('mapPxToFogCell', () => {
 
   it('accepts the last pixel inside the map', () => {
     expect(mapPxToFogCell(999, 749, fog)).toEqual({ col: 19, row: 14, index: 299 });
+  });
+});
+
+// The server counts a part of a cell as the whole of it (footprintOf), and
+// refuses a fraction on a map of squares.
+describe('where a token whose stored size is a part of a cell may stand', () => {
+  const cells = { type: 'square' as const, cols: 10, rows: 8 };
+
+  it.each([
+    [0.5, { x: 9, y: 7 }],
+    [1.5, { x: 8, y: 6 }],
+    [2.25, { x: 7, y: 5 }],
+  ])('is as far in as the whole cells it covers: %s cells', (side, furthest) => {
+    const size = { width: side, height: side };
+    expect(keptOnMap(cells, { x: 20, y: 20 }, size)).toEqual(furthest);
+    expect(clampTokenPosition({ x: 20, y: 20 }, size, { width: 10, height: 8 })).toEqual(furthest);
+    expect(stepFrom(cells, furthest, 'ArrowRight', 1, size)).toEqual(furthest);
+    expect(stepFrom(cells, furthest, 'ArrowUp', 5, size)).toEqual(furthest);
+    expect(carriedPosition(cells, { x: 30.4, y: 30.4 }, { x: 0.2, y: 0.2 }, size)).toEqual(furthest);
   });
 });

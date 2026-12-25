@@ -1,12 +1,13 @@
 // ============================================
-// How large a token is, where it stands, and where its centre is in map
-// pixels
+// How large a token is, where it stands and may stand, and where its centre
+// is in map pixels
 //
 // The point a token sees from, and the point at which others see it. The
 // server decides which tokens to send a player from it; the client draws
-// sight from it and picks what a preview shows. It is the same file, byte for
-// byte, in backend/src/utils and frontend/src/utils; a backend test fails if
-// the two copies drift.
+// sight from it and picks what a preview shows. Where a token fits on a map
+// is here for both as well. It is the same file, byte for byte, in
+// backend/src/utils and frontend/src/utils; a backend test fails if the two
+// copies drift.
 //
 // Token grid coordinates count y from the bottom row, and a token covers
 // `height` rows upward from its position. Map pixels count y from the top,
@@ -33,6 +34,35 @@ export interface CentredToken {
 export function sizeInCells(size: StoredSize): { width: number; height: number } {
   const cells = (side: unknown): number => (typeof side === 'number' && Number.isFinite(side) && side > 0 ? side : 1);
   return { width: cells(size?.width), height: cells(size?.height) };
+}
+
+/**
+ * The cells a token covers along each side, by the size stored for it
+ * (sizeInCells), a part of a cell counted as the whole of it. Everything that
+ * asks what a token covers to place it asks this, so no stored size can give
+ * a position that is no number, or leave part of a token off the map.
+ */
+export function footprintOf(size: StoredSize): { width: number; height: number } {
+  const { width, height } = sizeInCells(size);
+  return { width: Math.ceil(width), height: Math.ceil(height) };
+}
+
+/**
+ * A position that keeps the token's whole footprint (footprintOf) on a map:
+ * pulled back from the far edge by its size, never below zero. A token larger
+ * than the map starts at its corner. The page offers a move by it and the
+ * server stores one by it, so what is offered is what is stored.
+ */
+export function clampTokenPosition(
+  position: { x: number; y: number },
+  size: StoredSize,
+  map: { width: number; height: number }
+): { x: number; y: number } {
+  const covers = footprintOf(size);
+  return {
+    x: Math.max(0, Math.min(position.x, map.width - covers.width)),
+    y: Math.max(0, Math.min(position.y, map.height - covers.height)),
+  };
 }
 
 /**

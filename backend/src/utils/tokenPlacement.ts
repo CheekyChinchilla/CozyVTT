@@ -6,8 +6,7 @@
  * cannot take the same square or the same number.
  */
 
-import { clampTokenPosition, footprintOf } from './mapTokens';
-import { placeOf } from './tokenCentre';
+import { clampTokenPosition, footprintOf, placeOf } from './tokenCentre';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };

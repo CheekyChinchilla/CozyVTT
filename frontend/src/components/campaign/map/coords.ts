@@ -25,6 +25,7 @@
 
 import type { CampaignMap, Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
+import { clampTokenPosition } from '@/utils/tokenCentre';
 import type { Point } from './mapGeometry';
 
 /** The kinds of grid a map may have. A new kind is added here. */
@@ -221,13 +222,11 @@ export function snapPx(grid: Pick<MapGrid, 'type' | 'cellPx'>, at: Point, to: Sn
 
 /**
  * A position moved so that a token of `size` there is whole on the map; one
- * larger than the map goes to the bottom left. The server clamps a drop so.
+ * larger than the map goes to the bottom left. The server stores a drop by
+ * the same function.
  */
 export function keptOnMap(cells: GridCells, position: Position, size: Size = ONE_CELL): Position {
-  return {
-    x: Math.max(0, Math.min(position.x, cells.cols - size.width)),
-    y: Math.max(0, Math.min(position.y, cells.rows - size.height)),
-  };
+  return clampTokenPosition(position, size, { width: cells.cols, height: cells.rows });
 }
 
 /**

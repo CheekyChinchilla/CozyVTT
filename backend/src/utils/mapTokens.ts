@@ -17,7 +17,7 @@ import { prisma } from '../config/database';
 import type { Token } from '../websocket/shared';
 import { changeTokens } from './prisma-json';
 import { roundPosition } from './rules/mapGrid';
-import { placeOf, sizeInCells, type StoredPosition, type StoredSize } from './tokenCentre';
+import { clampTokenPosition, placeOf, type StoredPosition, type StoredSize } from './tokenCentre';
 import { createTurnQueue } from './turnQueue';
 
 /**
@@ -79,18 +79,6 @@ export async function withMapsLocked<T>(
 }
 
 interface Point { x: number; y: number }
-interface Footprint { width: number; height: number }
-
-/**
- * The cells a token covers along each side, by the size stored for it
- * (sizeInCells), a part of a cell counted as the whole of it. Everything that
- * asks what a token covers to place it asks this, so no stored size can give
- * a position that is no number, or leave part of a token off the map.
- */
-export function footprintOf(size: StoredSize): Footprint {
-  const { width, height } = sizeInCells(size);
-  return { width: Math.ceil(width), height: Math.ceil(height) };
-}
 
 /** What decides the positions a map takes: how it is laid out, as its row says, and its size in cells. */
 export interface PositionedMap {
@@ -143,7 +131,7 @@ export function positionOnMap(
   };
   const at = { x: taken('x', map.width), y: taken('y', map.height) };
   return {
-    position: clampTokenPosition(at, footprintOf(size), map),
+    position: clampTokenPosition(at, size, map),
     // A side that is not a position at all is named before one off the map.
     problem: problems.find(({ reason }) => reason !== 'outside') ?? problems[0] ?? null,
   };
@@ -170,21 +158,4 @@ export function tokensOnMap(stored: unknown, map: PositionedMap): { tokens: unkn
     return placed;
   });
   return { tokens, moved };
-}
-
-/**
- * A position that keeps the token's whole footprint on the map it arrives
- * on: pulled back from the far edge by its size, never below zero. A token
- * larger than the map starts at its corner. The same rule the client
- * applies when it offers a move.
- */
-export function clampTokenPosition(
-  position: Point,
-  size: Footprint,
-  map: { width: number; height: number }
-): Point {
-  return {
-    x: Math.max(0, Math.min(position.x, map.width - size.width)),
-    y: Math.max(0, Math.min(position.y, map.height - size.height)),
-  };
 }

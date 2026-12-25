@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ownReach, placeOf, sizeInCells, tokenCentre, type StoredPosition } from '../tokenCentre';
+import { clampTokenPosition, footprintOf, ownReach, placeOf, sizeInCells, tokenCentre, type StoredPosition } from '../tokenCentre';
 
 // What a map's stored list may hold where a size belongs: nothing has checked
 // it since it was written.
@@ -60,5 +60,28 @@ describe('a stored position', () => {
 
   it('is a place where both sides are numbers, a part of a cell and one off the map included', () => {
     expect(placeOf({ x: 2.5, y: -1 })).toEqual({ x: 2.5, y: -1 });
+  });
+});
+
+describe('clampTokenPosition', () => {
+  const map = { width: 10, height: 8 };
+
+  it('keeps the whole footprint on the map, not just its corner', () => {
+    // A 2x3 token on a 10x8 map can start at x=8 and y=5 at the furthest.
+    expect(clampTokenPosition({ x: 20, y: 20 }, { width: 2, height: 3 }, map)).toEqual({ x: 8, y: 5 });
+  });
+
+  it('leaves a position that already fits alone', () => {
+    expect(clampTokenPosition({ x: 3, y: 4 }, { width: 1, height: 1 }, map)).toEqual({ x: 3, y: 4 });
+  });
+
+  it('never goes negative, however small the map', () => {
+    expect(clampTokenPosition({ x: 5, y: 5 }, { width: 4, height: 4 }, { width: 2, height: 2 })).toEqual({ x: 0, y: 0 });
+  });
+
+  it('counts a part of a cell as the whole of it, and a side that is no size as one', () => {
+    expect(footprintOf({ width: 0.5, height: 2.25 })).toEqual({ width: 1, height: 3 });
+    expect(clampTokenPosition({ x: 20, y: 20 }, { width: 0.5, height: 2.25 }, map)).toEqual({ x: 9, y: 5 });
+    expect(clampTokenPosition({ x: 20, y: 20 }, { width: '3', height: null }, map)).toEqual({ x: 9, y: 7 });
   });
 });

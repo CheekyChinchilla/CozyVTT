@@ -1,4 +1,4 @@
-import { CampaignRole, type CampaignMembership, type CreateTokenRequest, type Position, type Size, type Token } from '@/types';
+import { CampaignRole, type CampaignMembership, type CreateTokenRequest, type Position, type Token } from '@/types';
 import { extractAssetId } from './assetUrl';
 
 /**
@@ -62,23 +62,4 @@ export function tokenControllerStanding(
   const member = memberships?.find((m) => m.userId === controlledBy);
   if (member?.role === CampaignRole.PLAYER) return { kind: 'player', name: member.user?.displayName ?? controlledBy };
   return { kind: 'not a player', name: member?.user?.displayName ?? null };
-}
-
-/**
- * A position that keeps the token's whole footprint on the map.
- *
- * The three move sites clamped differently: one to `width - 1`, which lets a
- * token wider than a square hang off the edge, and two to
- * `width - size.width`. Neither stopped a negative, which a token larger than
- * the destination map produces.
- */
-export function clampTokenPosition(
-  position: Position,
-  size: Size,
-  map: { width: number; height: number }
-): Position {
-  return {
-    x: Math.max(0, Math.min(position.x, map.width - size.width)),
-    y: Math.max(0, Math.min(position.y, map.height - size.height)),
-  };
 }
