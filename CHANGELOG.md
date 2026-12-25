@@ -107,7 +107,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A map with a damaged drawing on it can be resized again.** **Edit Map** could not save a new size, and near the drawing limit nobody could draw. What can be read of the drawing is now shown and moves with the map.
 
-- **Making a map much larger keeps its walls and lights within reach.** One standing far past the map's edge could be moved millions of pixels away, and an archive of the campaign then left it behind. It now stays within 500 squares of the map.
+- **Making a map much larger keeps its walls and lights within reach.** One reaching far past the map's edge could be moved millions of pixels away, and importing an archive of the campaign then left it out. A wall now ends 500 squares from the map, along the same line, and a light stops there.
 
 - **Importing a campaign keeps the fog of a map whose Grid Size was changed.** Such a map came in with every square hidden.
 

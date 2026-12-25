@@ -119,9 +119,8 @@ describe('resizing a map', () => {
     expect(lights).toEqual([{ ...LAMP, x: 300 }]);
   });
 
-  // The box a wall sent by a GM must lie in, and a resize keeps drawings in:
-  // 500 squares past the edges. A point there on a small map used to be taken
-  // as far past the resized one as the picture grew.
+  // A wall or a light 500 squares past the edges of a small map used to be
+  // taken as far past the resized one as the picture grew.
   it('keeps a wall and a light within 500 squares of the edges of a map made larger', async () => {
     const far = { ...WALL, id: 'far', x1: 11000, y1: -10000, x2: 30, y2: 10 };
     const map = await prisma.map.create({
@@ -134,8 +133,9 @@ describe('resizing a map', () => {
     expect((await edit(map.id, { width: 20, height: 10 })).status).toBe(200);
     const { walls, lights } = await stored(map.id);
     expect(walls).toEqual([
-      { ...far, x1: 10400, y1: -10000, x2: 600, y2: 100 },
-      { ...WALL, id: 'text', x1: 10400, y1: 50, x2: -10000, y2: 'a' },
+      { ...far, x1: 10400, y1: -4371, x2: 600, y2: 100 },
+      // Nowhere, with an end that gives no number, and still two numbers.
+      { ...WALL, id: 'text', x1: Number.MAX_SAFE_INTEGER, y1: 50, x2: -Number.MAX_SAFE_INTEGER, y2: 'a' },
     ]);
     expect(lights).toEqual([{ ...LAMP, x: -10000, y: 10200 }]);
   });
@@ -150,6 +150,24 @@ describe('resizing a map', () => {
     });
     expect((await edit(map.id, { name: 'Cupboard', width: 1, gridSize: 20 })).status).toBe(200);
     expect(await stored(map.id)).toEqual({ walls: [{ ...WALL, x1: 90000 }], lights: [{ ...LAMP, y: -90000 }] });
+  });
+
+  // Brought in side by side, that end would be at 30000, 5000, and the wall
+  // would cross the map along another line than the one it is drawn on.
+  it('shortens a wall that reaches too far out along its own line', async () => {
+    const wall = { ...WALL, x1: 100, y1: 100, x2: 20000, y2: 5000 };
+    const map = await prisma.map.create({
+      data: {
+        campaignId, name: 'Closet', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
+        width: 10, height: 10, gridSize: 50, tokens: [], annotations: [], wallSegments: toJson([wall]),
+      },
+    });
+    expect((await edit(map.id, { width: 100 })).status).toBe(200);
+    const { walls } = await stored(map.id);
+    expect(walls).toEqual([{ ...wall, x1: 1000, x2: 30000, y2: 814 }]);
+    // Where the wall leaves the map, at its right edge: 1000, 100 to 200000, 5000 by scale alone.
+    const [{ x1, y1, x2, y2 }] = walls;
+    expect(y1 + ((5000 - x1) * (y2 - y1)) / (x2 - x1)).toBeCloseTo(100 + (4000 * 4900) / 199000, 0);
   });
 
   // Maps from before the limit of 500 squares can be wider than any made now:

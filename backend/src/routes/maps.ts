@@ -24,8 +24,7 @@ import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NO
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
 import { withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import { placeOf } from '../utils/tokenCentre';
-import { coordinateAsRead } from '../utils/storedGeometry';
-import { cellsKept, moves, needsPictureSize, pictureMove, tokenWithPicture, type PictureMove, type PictureSize } from '../utils/picturePlacement';
+import { cellsKept, lightMoved, moves, needsPictureSize, pictureMove, tokenWithPicture, wallMoved, type PictureMove, type PictureSize } from '../utils/picturePlacement';
 import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
 import type { WallSegment, FogState, LightSource, SkippedWall, WallsAdded } from '../types/walls';
 import { parseUVTT } from '../services/uvttParser';
@@ -61,7 +60,7 @@ import {
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, broadcastFogState, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
-import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, geometryRegion, type Region, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
+import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, geometryRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
  * The largest UVTT file accepted. The picture travels as base64 text, about
@@ -254,35 +253,6 @@ function withReadLists(map: MapRow): Omit<MapRow, 'tokens' | 'wallSegments' | 'l
   return {
     ...scaleInStep(map), tokens: readTokens(map.tokens), wallSegments: readWalls(map.wallSegments), lights: readLights(map.lights), fogData: readFog(map.fogData),
   };
-}
-
-/**
- * One stored coordinate moved, to a whole pixel from `min` to `max`, read as
- * sight reads it (storedNumber). One on a side nothing moves along, or that
- * gives no number, stays as it is stored.
- */
-const movedTo = (stored: number, { by, plus }: PictureMove['x'], min: number, max: number): number => {
-  const at = coordinateAsRead(stored);
-  if ((by === 1 && plus === 0) || !Number.isFinite(at)) return stored;
-  return Math.min(Math.max(Math.round(at * by + plus), min), max);
-};
-
-/**
- * A map's stored walls, to be written back, with every end moved and kept
- * inside `region` (aroundMap). An entry that is no wall stays as it is
- * stored.
- */
-function movedWalls(stored: unknown, move: PictureMove, region: Region): unknown[] {
-  const across = (x: number) => movedTo(x, move.x, region.minX, region.maxX);
-  const down = (y: number) => movedTo(y, move.y, region.minY, region.maxY);
-  return readJsonArray(stored).map((w) => (isWall(w) ? { ...w, x1: across(w.x1), y1: down(w.y1), x2: across(w.x2), y2: down(w.y2) } : w));
-}
-
-/** A map's lights moved the same way; their radii are in squares and stay. */
-function movedLights(stored: unknown, move: PictureMove, region: Region): unknown[] {
-  return readJsonArray(stored).map((l) => (isLight(l) ? {
-    ...l, x: movedTo(l.x, move.x, region.minX, region.maxX), y: movedTo(l.y, move.y, region.minY, region.maxY),
-  } : l));
 }
 
 /**
@@ -1468,9 +1438,11 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       if (!moves(inPixels)) {
         return { updatedMap: await tx.map.update({ where: { id }, data }), before: current, moved: null, tokensMoved };
       }
+      // To be written back, so an entry that is no wall or light stays as it
+      // is stored.
       const around = aroundMap(next);
-      const walls = movedWalls(current.wallSegments, inPixels, around);
-      const lights = movedLights(current.lights, inPixels, around);
+      const walls = readJsonArray(current.wallSegments).map((w) => (isWall(w) ? wallMoved(w, inPixels, around) : w));
+      const lights = readJsonArray(current.lights).map((l) => (isLight(l) ? lightMoved(l, inPixels, around) : l));
       const updated = await tx.map.update({ where: { id }, data: { ...data, wallSegments: toJson(walls), lights: toJson(lights) } });
       // The drawings in one statement, kept to the region the map's new
       // size lets them reach (validators/maps.ts).

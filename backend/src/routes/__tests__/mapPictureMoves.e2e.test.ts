@@ -369,14 +369,14 @@ describe('what a map holds that cannot be read, when its picture moves', () => {
     expect(map.drawings[0].points).toEqual([[45, 2], ['a', 100], 7, null]);
   });
 
-  it('or stands far outside is kept within 500 squares of the map, and a token inside it', async () => {
+  it('or stands far outside is kept within 500 squares of the map, a wall that comes no nearer aside, and a token inside it', async () => {
     const mapId = await newMap({ ...at(), imageCellSize: 2000 }, {
       tokens: [token('far', 1e308, -1e308), token('huge', -1e308, 1e308, { size: { width: 1e308, height: 1e308 } }), token('ash', 19, 0)],
-      wallSegments: [wall('w', 35000, -35000, '1e308', '-1e308')], lights: [light('l', -1e308, 1e308)], points: [[35000, -35000], ['1e308', 5]],
+      wallSegments: [wall('w', 35000, -35000, 0, 0), wall('gone', 35000, -35000, '1e308', '-1e308')], lights: [light('l', -1e308, 1e308)], points: [[35000, -35000], ['1e308', 5]],
     });
     expect((await edit(mapId, { imageCellSize: 4 })).status).toBe(200);
     expect(await standing(mapId)).toEqual({
-      walls: [[36400, -35000, 36400, -35000]], lights: [[-35000, 35700]], points: [[36400, -35000], [36400, 2500]],
+      walls: [[35000, -35000, 0, 0], [17500000, -17500000, Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER]], lights: [[-35000, 35700]], points: [[36400, -35000], [36400, 2500]],
       tokens: { far: [19, 0], huge: [0, 0], ash: [19, 0] },
     });
   });

@@ -8980,14 +8980,17 @@ paths:
         that axis. When the map is lined up before or after the edit, each is
         moved to where the same point of the picture now is, and a change of
         `width` or `height` alone moves none of them. An x or a y that moves
-        is rounded to a whole pixel and kept within 500 squares of the edited
-        map's edges; where nothing moves across, or nothing down, that side
-        stays as it is stored. Light radii are in squares and do not change.
-        A request that changes
-        `imageUrl` on a map lined up before or after it leaves walls, lights,
-        drawings and tokens on their cells, counted from the map's top left
-        corner, and so does one that stretches a picture whose size cannot be
-        read.
+        is rounded to a whole pixel; where nothing moves across, or nothing
+        down, that side stays as it is stored. A wall that would then reach
+        more than 500 squares past the edited map's edges is shortened along
+        its own line to end there, so it crosses the map where the picture
+        has it, and a light further out is brought to that line. A wall no
+        part of which is within the 500 squares goes where the picture takes
+        it. Light radii are in squares and do not change. A request that
+        changes `imageUrl` on a map lined up before or after it leaves walls,
+        lights, drawings and tokens on their cells, counted from the map's
+        top left corner, and so does one that stretches a picture whose size
+        cannot be read.
 
         While the picture is stretched before and after, a token keeps its
         position, except on a map made smaller: a token whose footprint would

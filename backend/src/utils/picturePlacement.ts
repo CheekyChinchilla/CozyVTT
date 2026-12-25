@@ -10,8 +10,10 @@
  * Every point here counts from the map's top left corner, down the page.
  */
 
-import type { PicturePlacement } from '../validators/maps';
+import type { LightSource, WallSegment } from '../types/walls';
+import type { PicturePlacement, Region } from '../validators/maps';
 import type { Token } from '../websocket/shared';
+import { coordinateAsRead, wallEnds, type WallEnds } from './storedGeometry';
 import { placeOf, sizeInCells } from './tokenCentre';
 
 /** What decides where a map's picture is drawn. A `gridSize` of 1 gives every length in cells. */
@@ -72,9 +74,83 @@ export function pictureMove(before: PicturedMap, after: PicturedMap, picture: Pi
   return { x: along('x'), y: along('y') };
 }
 
+/** Whether nothing moves along a side. */
+const isStill = ({ by, plus }: SideMove): boolean => by === 1 && plus === 0;
+
 /** Whether a move moves anything. */
 export function moves({ x, y }: PictureMove): boolean {
-  return [x, y].some(({ by, plus }) => by !== 1 || plus !== 0);
+  return !isStill(x) || !isStill(y);
+}
+
+/** The furthest out a coordinate is moved where no box holds it: as far as whole pixels are exact. */
+const FURTHEST = Number.MAX_SAFE_INTEGER;
+
+/**
+ * One stored coordinate moved, to a whole pixel from `min` to `max`, read as
+ * sight reads it (storedNumber). One on a side nothing moves along, or that
+ * gives no number, stays as it is stored.
+ */
+function coordinateMoved(stored: number, side: SideMove, min = -FURTHEST, max = FURTHEST): number {
+  const at = coordinateAsRead(stored);
+  if (isStill(side) || !Number.isFinite(at)) return stored;
+  return Math.min(Math.max(Math.round(at * side.by + side.plus), min), max);
+}
+
+/** A stored light where `move` takes it, kept inside `region`. Its radii are in cells and stay. */
+export function lightMoved(light: LightSource, { x, y }: PictureMove, region: Region): LightSource {
+  return { ...light, x: coordinateMoved(light.x, x, region.minX, region.maxX), y: coordinateMoved(light.y, y, region.minY, region.maxY) };
+}
+
+/**
+ * The part of a wall that `move` leaves inside `region`, as how far along the
+ * wall it starts and ends, 0 to 1; null where no part is. A side nothing
+ * moves along has no bound.
+ */
+function partInside(ends: WallEnds, move: PictureMove, region: Region): [number, number] | null {
+  let [from, to] = [0, 1];
+  const sides: [SideMove, number, number, number, number][] = [
+    [move.x, ends.x1, ends.x2, region.minX, region.maxX],
+    [move.y, ends.y1, ends.y2, region.minY, region.maxY],
+  ];
+  for (const [side, first, second, min, max] of sides) {
+    if (isStill(side)) continue;
+    const start = first * side.by + side.plus;
+    const length = (second - first) * side.by;
+    if (length === 0) {
+      if (start < min || start > max) return null;
+      continue;
+    }
+    const [enters, leaves] = length > 0 ? [min, max] : [max, min];
+    from = Math.max(from, (enters - start) / length);
+    to = Math.min(to, (leaves - start) / length);
+  }
+  return from < to ? [from, to] : null;
+}
+
+/**
+ * A stored wall where `move` takes it. One that reaches out of `region` is
+ * shortened along its own line to end there: brought in side by side, its
+ * end would leave that line, and the wall would cross the map somewhere
+ * else. One no part of which is inside it is nowhere near the map, and goes
+ * where the move takes it.
+ */
+export function wallMoved(wall: WallSegment, move: PictureMove, region: Region): WallSegment {
+  const moved = {
+    ...wall,
+    x1: coordinateMoved(wall.x1, move.x), y1: coordinateMoved(wall.y1, move.y),
+    x2: coordinateMoved(wall.x2, move.x), y2: coordinateMoved(wall.y2, move.y),
+  };
+  const ends = wallEnds(wall);
+  const inside = ends && partInside(ends, move, region);
+  if (!inside) return moved;
+  const at = (along: number) => ({
+    x: Math.round((ends.x1 + (ends.x2 - ends.x1) * along) * move.x.by + move.x.plus),
+    y: Math.round((ends.y1 + (ends.y2 - ends.y1) * along) * move.y.by + move.y.plus),
+  });
+  const [from, to] = inside;
+  if (from > 0) ({ x: moved.x1, y: moved.y1 } = at(from));
+  if (to < 1) ({ x: moved.x2, y: moved.y2 } = at(to));
+  return moved;
 }
 
 /**

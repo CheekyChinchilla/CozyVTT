@@ -7,7 +7,8 @@
  * where there is no cell size. `drawnAt` below writes it out on its own.
  */
 
-import { cellsKept, moves, needsPictureSize, pictureMove, pictureStart, type PicturedMap } from '../picturePlacement';
+import { cellsKept, lightMoved, moves, needsPictureSize, pictureMove, pictureStart, wallMoved, type PictureMove, type PicturedMap } from '../picturePlacement';
+import type { WallSegment } from '../../types/walls';
 
 const map = (width: number, height: number, gridSize: number, imageCellSize: number | null = null, imageOffsetX = 0, imageOffsetY = 0): PicturedMap =>
   ({ width, height, gridSize, imageCellSize, imageOffsetX, imageOffsetY });
@@ -71,5 +72,92 @@ describe('an edit that draws the picture elsewhere', () => {
     expect([needsPictureSize(stretched, stretched), needsPictureSize(lined, lined)]).toEqual([false, false]);
     expect(pictureMove(stretched, lined, null)).toEqual(cellsKept(stretched, lined));
     expect(cellsKept(stretched, lined)).toEqual({ x: { by: 1.4, plus: 0 }, y: { by: 1.4, plus: 0 } });
+  });
+});
+
+// The box is 100 pixels past each edge of a map of 1000 by 500.
+describe('a wall an edit moves', () => {
+  const box = { minX: -100, minY: -100, maxX: 1100, maxY: 600 };
+  const twice: PictureMove = { x: { by: 2, plus: 0 }, y: { by: 2, plus: 0 } };
+  const across: PictureMove = { x: { by: 10, plus: 0 }, y: { by: 1, plus: 0 } };
+  type Ends = [number, number, number, number];
+  const wall = ([x1, y1, x2, y2]: Ends): WallSegment => ({ id: 'w', type: 'wall', x1, y1, x2, y2 });
+  const moved = (ends: Ends, move: PictureMove): Ends => {
+    const { x1, y1, x2, y2 } = wallMoved(wall(ends), move, box);
+    return [x1, y1, x2, y2];
+  };
+
+  it.each<[string, Ends, PictureMove, Ends]>([
+    ['goes with the picture, to whole pixels', [10.2, 20, 100, 200.3], twice, [20, 40, 200, 401]],
+    ['with an end past the box is shortened along its line', [0, 0, 1000, 500], twice, [0, 0, 1100, 550]],
+    ['is shortened at its first end the same', [1000, 500, 0, 0], twice, [1100, 550, 0, 0]],
+    ['with both ends past it is shortened at both', [-500, 125, 1000, 125], twice, [-100, 250, 1100, 250]],
+    ['is shortened where it leaves the box, the nearer side first', [0, 0, 500, 1000], twice, [0, 0, 300, 600]],
+    ['no part of which is in the box goes where the picture takes it', [-500, 50, 250, -750], twice, [-1000, 100, 500, -1500]],
+    ['has no bound on a side that nothing moves along', [10, 9000, 20, 100.5], across, [100, 9000, 200, 100.5]],
+    ['is shortened off that side too, where the other takes it out', [10, 0, 210, 200], across, [100, 0, 1100, 100]],
+    ['along an edge of the box stays on it', [-50, 0, -50, 100], twice, [-100, 0, -100, 200]],
+  ])('%s', (_what, ends, move, to) => {
+    expect(moved(ends, move)).toEqual(to);
+  });
+
+  it('that gives no number for an end moves by the others, and keeps that one as it is stored', () => {
+    const stored = { ...wall([0, 0, 0, 0]), x1: '900' as unknown, y1: 'a' as unknown, x2: null as unknown, y2: 30 } as WallSegment;
+    expect(wallMoved(stored, twice, box)).toEqual({ ...stored, x1: 1800, x2: 0, y2: 60 });
+  });
+
+  it('is never moved to a number that cannot be stored', () => {
+    for (const end of moved([1e308, 1e308, 1.1e308, -1e308], twice)) expect(Number.isSafeInteger(end)).toBe(true);
+  });
+
+  // The wall as it would be with no box, and as it is with one, are the same
+  // line across the map, to the pixel each end is rounded to.
+  it('crosses the map along the same line, however far out its ends are', () => {
+    let seed = 7;
+    const random = (from: number, to: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return from + (seed / 2147483647) * (to - from);
+    };
+    const nowhere = { minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity };
+    const onMap = ([x, y]: number[]) => x >= 0 && x <= 1000 && y >= 0 && y <= 500;
+    const along = (w: WallSegment, t: number) => [w.x1 + (w.x2 - w.x1) * t, w.y1 + (w.y2 - w.y1) * t];
+    const distance = ([x, y]: number[], w: WallSegment) => {
+      const [dx, dy] = [w.x2 - w.x1, w.y2 - w.y1];
+      const t = Math.min(Math.max(((x - w.x1) * dx + (y - w.y1) * dy) / (dx * dx + dy * dy || 1), 0), 1);
+      return Math.hypot(x - w.x1 - dx * t, y - w.y1 - dy * t);
+    };
+    let shortened = 0;
+    for (let i = 0; i < 2000; i++) {
+      const move: PictureMove = {
+        x: { by: random(0.2, 12), plus: random(-300, 300) },
+        y: i % 4 === 0 ? { by: 1, plus: 0 } : { by: random(0.2, 12), plus: random(-300, 300) },
+      };
+      const reach = 10 ** random(2, 5);
+      const from = wall([random(-reach, reach), random(-reach, reach), random(-reach, reach), random(-reach, reach)]);
+      const [free, held] = [wallMoved(from, move, nowhere), wallMoved(from, move, box)];
+      if (free.x1 !== held.x1 || free.x2 !== held.x2 || free.y1 !== held.y1 || free.y2 !== held.y2) shortened++;
+      for (const [one, other] of [[free, held], [held, free]]) {
+        for (let step = 0; step <= 400; step++) {
+          const point = along(one, step / 400);
+          if (onMap(point)) expect(distance(point, other)).toBeLessThan(1.5);
+        }
+      }
+    }
+    expect(shortened).toBeGreaterThan(200);
+  });
+});
+
+describe('a light an edit moves', () => {
+  const box = { minX: -100, minY: -100, maxX: 1100, maxY: 600 };
+  const light = (x: number, y: number) => ({ id: 'l', x, y, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true });
+
+  it('goes with the picture and keeps its radii, and one past the box stops at its edge', () => {
+    const twice: PictureMove = { x: { by: 2, plus: 1 }, y: { by: 2, plus: 0 } };
+    expect(lightMoved(light(10.3, 20), twice, box)).toEqual(light(22, 40));
+    expect(lightMoved(light(-900, 900), twice, box)).toEqual(light(-100, 600));
+  });
+
+  it('stays where it is on a side that nothing moves along', () => {
+    expect(lightMoved(light(9000.5, 20), { x: { by: 1, plus: 0 }, y: { by: 2, plus: 0 } }, box)).toEqual(light(9000.5, 40));
   });
 });
