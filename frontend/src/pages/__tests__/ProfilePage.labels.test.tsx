@@ -43,3 +43,14 @@ it('ties the two labels of Delete Account to their boxes', async () => {
   await userEvent.click(screen.getByText('Type to confirm'));
   expect(screen.getByRole('textbox', { name: 'Type DELETE to confirm' })).toHaveFocus();
 });
+
+// A label over a value that is only shown names no box.
+it('has no label without a box, whether the profile is shown or being edited', async () => {
+  open();
+  const withoutABox = () => [...document.querySelectorAll('label')].filter((label) => !label.control).map((label) => label.textContent);
+  expect(withoutABox()).toEqual([]);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+  expect(withoutABox()).toEqual([]);
+});

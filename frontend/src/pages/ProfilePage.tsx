@@ -3,7 +3,7 @@
 // Protected route - requires authentication
 // ============================================
 
-import { useState, useRef, useCallback, useEffect, useId } from 'react';
+import { useState, useRef, useCallback, useEffect, useId, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -337,6 +337,14 @@ function SaveBar({
 // ============================================
 // Main Page
 // ============================================
+
+/** The caption over a profile field: a label while there is a box for it to name, plain text while the value is only shown. */
+function FieldCaption({ boxId, children }: { boxId?: string; children: ReactNode }) {
+  const className = 'block text-xs font-medium text-stone-gray mb-1';
+  return boxId
+    ? <label htmlFor={boxId} className={className}>{children}</label>
+    : <span className={className}>{children}</span>;
+}
 
 export default function ProfilePage() {
   const { user, logout, refreshUser, changePassword } = useAuth();
@@ -794,7 +802,7 @@ export default function ProfilePage() {
             <div className="flex-1 space-y-4">
               {/* Display name */}
               <div>
-                <label htmlFor="profile-display-name" className="block text-xs font-medium text-stone-gray mb-1">Display Name</label>
+                <FieldCaption boxId={editingProfile ? 'profile-display-name' : undefined}>Display Name</FieldCaption>
                 {editingProfile ? (
                   <>
                     <input
@@ -815,7 +823,7 @@ export default function ProfilePage() {
 
               {/* Email */}
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Email</label>
+                <FieldCaption>Email</FieldCaption>
                 <p className="text-brand-ink break-all">{user?.email}</p>
                 {user && (
                   <ChangeEmailForm
@@ -830,7 +838,7 @@ export default function ProfilePage() {
 
               {/* Role (read-only) */}
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Platform Role</label>
+                <FieldCaption>Platform Role</FieldCaption>
                 <span className="inline-block px-2 py-0.5 rounded-sm text-xs font-medium bg-moss-green/10 text-brand-ink border border-moss-green/20">
                   {user?.platformRole}
                 </span>
@@ -838,9 +846,9 @@ export default function ProfilePage() {
 
               {/* Bio */}
               <div>
-                <label htmlFor={`${fieldId}-bio`} className="block text-xs font-medium text-stone-gray mb-1">
+                <FieldCaption boxId={editingProfile ? `${fieldId}-bio` : undefined}>
                   Bio <span className="font-normal text-warm-gray">(optional)</span>
-                </label>
+                </FieldCaption>
                 {editingProfile ? (
                   <>
                     <textarea
