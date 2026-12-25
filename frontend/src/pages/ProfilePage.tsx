@@ -316,13 +316,20 @@ function SaveBar({
 }) {
   return (
     <div className="flex items-center gap-3 pt-4 border-t border-moss-green/10 mt-4">
-      {error && <p className="text-xs text-danger-ink flex-1">{error}</p>}
-      {success && (
-        <p className="text-xs text-brand-ink flex items-center gap-1 flex-1">
-          <CheckCircle className="w-3.5 h-3.5" /> {success}
-        </p>
-      )}
-      {!error && !success && <span className="flex-1" />}
+      {error && <p role="alert" className="text-xs text-danger-ink flex-1">{error}</p>}
+      {/* It stays in the page, so that a screen reader reads what comes into it.
+          With nothing to say it holds the buttons to the right. */}
+      <p
+        aria-live="polite"
+        aria-atomic="true"
+        className={success ? 'text-xs text-brand-ink flex items-center gap-1 flex-1' : error ? 'empty:no-room' : 'flex-1'}
+      >
+        {success ? (
+          <>
+            <CheckCircle className="w-3.5 h-3.5" /> {success}
+          </>
+        ) : null}
+      </p>
       <Button type="button" onClick={onCancel} disabled={saving} variant="secondary" className="text-sm py-1.5 px-3">
         Cancel
       </Button>
@@ -790,12 +797,14 @@ export default function ProfilePage() {
                   Remove Avatar
                 </button>
               )}
-              {avatarError && <p className="mt-1 text-xs text-danger-ink max-w-20">{avatarError}</p>}
-              {avatarSuccess && (
-                <p className="mt-1 text-xs text-brand-ink flex items-center gap-1">
-                  <CheckCircle className="w-3 h-3" /> {avatarSuccess}
-                </p>
-              )}
+              {avatarError && <p role="alert" className="mt-1 text-xs text-danger-ink max-w-20">{avatarError}</p>}
+              <p aria-live="polite" aria-atomic="true" className={avatarSuccess ? 'mt-1 text-xs text-brand-ink flex items-center gap-1' : 'empty:no-room'}>
+                {avatarSuccess ? (
+                  <>
+                    <CheckCircle className="w-3 h-3" /> {avatarSuccess}
+                  </>
+                ) : null}
+              </p>
             </div>
 
             {/* Fields */}
@@ -907,13 +916,19 @@ export default function ProfilePage() {
             <h3 className="text-sm font-semibold text-brand-ink mb-4">Change Password</h3>
             <form onSubmit={handleChangePassword} className="space-y-3 max-w-sm">
               {pwError && (
-                <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}</div>
+                <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}</div>
               )}
-              {pwSuccess && (
-                <div className="p-3 rounded-lg bg-success/10 border border-success/30 text-sm text-success-ink flex items-center gap-2">
-                  <CheckCircle className="w-4 h-4" /> {pwSuccess}
-                </div>
-              )}
+              <div
+                aria-live="polite"
+                aria-atomic="true"
+                className={pwSuccess ? 'p-3 rounded-lg bg-success/10 border border-success/30 text-sm text-success-ink flex items-center gap-2' : 'empty:no-room'}
+              >
+                {pwSuccess ? (
+                  <>
+                    <CheckCircle className="w-4 h-4" /> {pwSuccess}
+                  </>
+                ) : null}
+              </div>
 
               <div>
                 <label htmlFor={`${fieldId}-current-password`} className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
@@ -971,9 +986,11 @@ export default function ProfilePage() {
                   className={`input-cozy w-full ${pwConfirm && pwNew !== pwConfirm ? 'border-danger/60' : ''}`}
                   placeholder="Repeat new password"
                   autoComplete="new-password"
+                  aria-invalid={!!pwConfirm && pwNew !== pwConfirm}
+                  aria-describedby={pwConfirm && pwNew !== pwConfirm ? `${fieldId}-confirm-error` : undefined}
                 />
                 {pwConfirm && pwNew !== pwConfirm && (
-                  <p className="text-xs text-danger-ink mt-0.5">Passwords do not match</p>
+                  <p id={`${fieldId}-confirm-error`} className="text-xs text-danger-ink mt-0.5">Passwords do not match</p>
                 )}
               </div>
 
@@ -1000,16 +1017,18 @@ export default function ProfilePage() {
             </div>
             <div className="flex items-center gap-2">
               {prefsSaving && <Loader2 className="w-3.5 h-3.5 animate-spin text-warm-gray" />}
-              {prefsSaved && !prefsSaving && (
-                <p className="text-xs text-brand-ink flex items-center gap-1">
-                  <CheckCircle className="w-3.5 h-3.5" /> Saved
-                </p>
-              )}
+              <p aria-live="polite" aria-atomic="true" className={prefsSaved && !prefsSaving ? 'text-xs text-brand-ink flex items-center gap-1' : 'empty:no-room'}>
+                {prefsSaved && !prefsSaving ? (
+                  <>
+                    <CheckCircle className="w-3.5 h-3.5" /> Saved
+                  </>
+                ) : null}
+              </p>
             </div>
           </div>
 
           {prefsError && (
-            <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
+            <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
               {prefsError}
             </div>
           )}
@@ -1104,7 +1123,7 @@ export default function ProfilePage() {
                 </div>
 
                 {deleteError && (
-                  <p className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-2">{deleteError}</p>
+                  <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-2">{deleteError}</p>
                 )}
 
                 <div>

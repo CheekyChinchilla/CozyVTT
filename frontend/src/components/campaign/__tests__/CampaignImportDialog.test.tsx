@@ -64,7 +64,7 @@ describe('CampaignImportDialog', () => {
 
     chooseArchive();
 
-    expect(await screen.findByText('The archive is larger than 500 MB, the most a campaign archive may be.')).toBeTruthy();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The archive is larger than 500 MB, the most a campaign archive may be.');
   });
 
   it('says the same when the import itself is refused with 413', async () => {

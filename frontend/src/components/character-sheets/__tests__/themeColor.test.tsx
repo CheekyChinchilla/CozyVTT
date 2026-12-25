@@ -19,6 +19,7 @@ import type { Character, CharacterData } from '../../../types';
 import { COLOR_PRESETS as FIVE_E_PRESETS } from '../fifth-edition/colorPresets';
 import { COLOR_PRESETS as FANTASY_D20_PRESETS } from '../fantasy-d20/colorPresets';
 import { COLOR_PRESETS as HORROR_D100_PRESETS } from '../horror-d100/colorPresets';
+import { expectFolds } from '@/test/foldingHeading';
 
 vi.mock('@/hooks/queries', () => ({
   useServerConfigQuery: () => ({ data: undefined }),
@@ -90,7 +91,9 @@ describe.each(EDITORS)('$system custom colour', (entry) => {
     fireEvent.change(hexBox(), { target: { value: '#12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await screen.findByText(/#rgb or #rrggbb/)).toBeTruthy();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/#rgb or #rrggbb/);
+    expect(hexBox()).toHaveAttribute('aria-invalid', 'true');
+    expect(hexBox()).toHaveAccessibleDescription(/#rgb or #rrggbb/);
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -151,5 +154,25 @@ describe.each(EDITORS)('$system colour stored under a name its list does not hav
     const { container } = render(<Editor character={character({ themeColor: UNLISTED })} onSave={vi.fn()} onCancel={vi.fn()} onDirtyChange={onDirtyChange} />);
     expect(onDirtyChange).not.toHaveBeenCalledWith(true);
     expect(container.textContent).not.toContain(UNLISTED);
+  });
+});
+
+describe.each(EDITORS)('$system theme colour button', ({ Editor, character }) => {
+  it('says whether the colours are open', async () => {
+    render(<Editor character={character()} onSave={vi.fn()} onCancel={vi.fn()} />);
+    await expectFolds(() => screen.getByTitle('Change theme color'), hexBox, false);
+  });
+});
+
+describe.each(EDITORS)('$system theme colour presets', (entry) => {
+  it('say which colour is picked, and none once a colour is typed', () => {
+    const [first, second] = PRESETS[entry.system];
+    open(entry, { themeColor: second.name });
+    const preset = (name: string) => screen.getByRole('button', { name });
+    expect(preset(second.name)).toHaveAttribute('aria-pressed', 'true');
+    expect(preset(first.name)).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.change(hexBox(), { target: { value: '#336699' } });
+    expect(preset(second.name)).toHaveAttribute('aria-pressed', 'false');
   });
 });

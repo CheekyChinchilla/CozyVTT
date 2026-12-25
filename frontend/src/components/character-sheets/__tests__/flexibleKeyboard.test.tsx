@@ -9,8 +9,11 @@
  */
 import { it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { Character } from '@/types';
 import { FlexibleCharacterSheetEdit } from '../flexible/FlexibleCharacterSheetEdit';
+import { FlexibleCharacterSheetView } from '../flexible/FlexibleCharacterSheetView';
+import { expectFolds } from '@/test/foldingHeading';
 
 vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }) }));
 
@@ -38,4 +41,31 @@ it('names a list entry\'s tick after its entry, and says whether it is ticked', 
   render(<FlexibleCharacterSheetEdit character={character} onSave={vi.fn()} onCancel={vi.fn()} />);
   expect(screen.getByRole('button', { name: 'Rope done' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: 'Entry 2 done' })).toHaveAttribute('aria-pressed', 'false');
+});
+
+it('names each section\'s button after it, and says whether the section is open', async () => {
+  render(<FlexibleCharacterSheetView character={character} />);
+  await expectFolds(/^(Expand|Collapse) Kit section$/, () => screen.getByText('Rope'), true);
+  // The other sections keep their own names and stay as they were.
+  expect(screen.getByRole('button', { name: 'Collapse Stats section' })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('button', { name: 'Collapse Gear section' })).toHaveAttribute('aria-expanded', 'true');
+});
+
+it('says whether the sections to add are open', async () => {
+  render(<FlexibleCharacterSheetEdit character={character} onSave={vi.fn()} onCancel={vi.fn()} />);
+  await expectFolds(/Add Section$/, () => screen.getByText('Common Templates'), false);
+});
+
+it('closes the sections to add on a second press of Add Section, and on a press elsewhere', async () => {
+  render(<FlexibleCharacterSheetEdit character={character} onSave={vi.fn()} onCancel={vi.fn()} />);
+  const button = screen.getByRole('button', { name: /Add Section$/ });
+  await userEvent.click(button);
+  expect(screen.getByText('Common Templates')).toBeInTheDocument();
+
+  await userEvent.click(button);
+  expect(screen.queryByText('Common Templates')).not.toBeInTheDocument();
+
+  await userEvent.click(button);
+  await userEvent.click(document.body);
+  expect(screen.queryByText('Common Templates')).not.toBeInTheDocument();
 });

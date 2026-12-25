@@ -154,3 +154,12 @@ describe('the Atmosphere panel as a dialog', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('AtmospherePanel audio list that does not load', () => {
+  it('has the failure read out', async () => {
+    listAssets.mockRejectedValue(new Error('offline'));
+    render(<AtmospherePanel isOpen onClose={vi.fn()} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load audio assets');
+  });
+});

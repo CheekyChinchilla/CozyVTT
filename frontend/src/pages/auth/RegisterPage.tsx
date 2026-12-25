@@ -338,9 +338,11 @@ export default function RegisterPage() {
               }`}
               placeholder="Re-enter your password"
               disabled={loading}
+              aria-invalid={!!fieldErrors.confirmPassword}
+              aria-describedby={fieldErrors.confirmPassword ? 'reg-confirm-error' : undefined}
             />
             {fieldErrors.confirmPassword && (
-              <p className="mt-1 text-xs text-danger-ink">
+              <p id="reg-confirm-error" role="alert" className="mt-1 text-xs text-danger-ink">
                 {fieldErrors.confirmPassword}
               </p>
             )}

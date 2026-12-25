@@ -83,7 +83,7 @@ it('puts the style back when the server refuses it', async () => {
   const shadow = screen.getByRole('button', { name: /Shadow/ });
   await userEvent.click(shadow);
 
-  expect(await screen.findByText('Invalid spirit layer style')).toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Invalid spirit layer style');
   await waitFor(() => expect(screen.getByRole('button', { name: /Wispy/ })).toHaveAttribute('aria-pressed', 'true'));
   expect(shadow).toHaveAttribute('aria-pressed', 'false');
   expect(emitSpiritLayerStyleChange).not.toHaveBeenCalled();

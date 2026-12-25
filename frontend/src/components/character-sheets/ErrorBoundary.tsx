@@ -51,7 +51,7 @@ export class CharacterSheetErrorBoundary extends Component<Props, State> {
 
       return (
         <div className="glass-panel p-6">
-          <div className="flex flex-col items-center justify-center py-8 space-y-4">
+          <div role="alert" className="flex flex-col items-center justify-center py-8 space-y-4">
             <div className="p-4 rounded-full bg-danger/15">
               <AlertCircle className="w-8 h-8 text-danger-ink" />
             </div>

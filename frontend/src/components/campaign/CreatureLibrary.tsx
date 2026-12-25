@@ -636,24 +636,30 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             </button>
           )}
         </div>
-        {seedResult && (
-          <div className="text-[10px] text-success-ink bg-success/10 rounded-sm px-2 py-1">
-            {seedResult}
-          </div>
-        )}
+        {/* It stays in the page, so that a screen reader reads what comes into it. */}
+        <div role="status" className="empty:no-room">
+          {seedResult && (
+            <div className="text-[10px] text-success-ink bg-success/10 rounded-sm px-2 py-1">
+              {seedResult}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ── Error ── */}
       {[error, seedError].filter(Boolean).map((message) => (
-        <div key={message} className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
+        <div key={message} role="alert" className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
           {message}
         </div>
       ))}
-      {placeNotice && (
-        <div role="status" className="mx-4 mt-2 text-xs text-warning-ink bg-warning/10 border border-warning/30 rounded-cozy px-3 py-2">
-          {placeNotice}
-        </div>
-      )}
+      {/* It stays in the page, so that a screen reader reads what comes into it. */}
+      <div role="status" className="empty:no-room">
+        {placeNotice && (
+          <div className="mx-4 mt-2 text-xs text-warning-ink bg-warning/10 border border-warning/30 rounded-cozy px-3 py-2">
+            {placeNotice}
+          </div>
+        )}
+      </div>
 
       <div ref={listRef} style={listStyle} className="flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
       {/* ── Favorites Section ── */}
@@ -1399,7 +1405,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       </div>
 
       {formError && (
-        <div className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
+        <div role="alert" className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
       )}
 
       {/* Name */}
@@ -1432,7 +1438,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
 
       {editing.kind === 'package' && (
         <>
-          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} redrawn={redrawn} onDismiss={() => setReloadedLines(null)} />}
+          <StatBlockReloaded lines={reloadedLines} redrawn={redrawn} onDismiss={() => setReloadedLines(null)} />
           <PackageStatBlockEditor key={reloads} statBlock={packageBlock ?? blankStatBlock(campaignSystem)} onChange={setPackageBlock} entry={editing.entry} />
         </>
       )}

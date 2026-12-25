@@ -90,7 +90,7 @@ describe('the Creature Library', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Create Custom/ }));
     await userEvent.type(screen.getByPlaceholderText('e.g. Hobgoblin'), 'Hobgoblin');
     await userEvent.click(screen.getByRole('button', { name: 'Create Creature' }));
-    expect(await screen.findByText(TOO_LARGE)).toBeTruthy();
+    expect(await screen.findByRole('alert')).toHaveTextContent(TOO_LARGE);
   });
 
   it('says why a change was refused', async () => {
@@ -160,7 +160,7 @@ describe('the Token Templates', () => {
     await userEvent.click(await screen.findByRole('button', { name: /New Template/ }));
     await userEvent.type(screen.getByPlaceholderText('e.g. Treasure Chest'), 'Chest');
     await userEvent.click(screen.getByRole('button', { name: 'Create Template' }));
-    expect(await screen.findByText(TOO_LARGE)).toBeTruthy();
+    expect(await screen.findByRole('alert')).toHaveTextContent(TOO_LARGE);
   });
 
   it('says why a change was refused', async () => {
@@ -177,7 +177,7 @@ describe('the Token Templates', () => {
     await openGoblin();
     await userEvent.click(screen.getByRole('button', { name: 'Delete Goblin' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete token template' })).getByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText('Token template belongs to another campaign')).toBeTruthy();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Token template belongs to another campaign');
   });
 
   it('says why a picture was refused', async () => {

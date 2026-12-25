@@ -254,7 +254,7 @@ export default function NewCharacterModal({
     <Modal open={isOpen} onClose={handleClose} title="Create New Character" icon={User} size="lg" closeDisabled={loading}>
       {/* Error Alert */}
       {error && (
-                <div className="mb-4 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 max-h-60 overflow-y-auto">
+                <div role="alert" className="mb-4 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 max-h-60 overflow-y-auto">
                   <p className="text-sm text-danger-ink font-medium whitespace-pre-wrap font-mono">
                     {error}
                   </p>
@@ -360,12 +360,15 @@ export default function NewCharacterModal({
                   </p>
                 </div>
 
-                {gameSystem && sheetsLoading && (
-                  <p className="text-sm text-ink-muted flex items-center gap-2" role="status">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Loading starting sheets...
-                  </p>
-                )}
+                {/* It stays in the page, so that a screen reader reads what comes into it. */}
+                <p role="status" className={gameSystem && sheetsLoading ? 'text-sm text-ink-muted flex items-center gap-2' : 'empty:no-room'}>
+                  {gameSystem && sheetsLoading && (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Loading starting sheets...
+                    </>
+                  )}
+                </p>
 
                 {gameSystem && systemUnavailable && (
                   <div role="alert" className="rounded-lg p-4 bg-danger/10 border border-danger/30 space-y-2">

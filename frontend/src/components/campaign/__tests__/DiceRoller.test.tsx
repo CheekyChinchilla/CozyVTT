@@ -68,7 +68,7 @@ describe('DiceRoller for a spectator', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Roll$/ }));
 
     expect(rollDice).not.toHaveBeenCalled();
-    expect(await screen.findByText(/Spectators watch the dice/)).toBeTruthy();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Spectators watch the dice/);
   });
 });
 

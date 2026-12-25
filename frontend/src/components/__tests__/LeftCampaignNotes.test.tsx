@@ -190,6 +190,16 @@ describe('notes from campaigns you have left', () => {
     );
   });
 
+  it('says it is fetching the notes in a place that is on the page already', async () => {
+    api.getLeftCampaignNotes.mockReturnValue(new Promise(() => {}));
+    const dialog = await openDialog();
+    await within(dialog).findByText('lied');
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = within(dialog).getAllByRole('status');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Download' }));
+    expect(places.filter((at) => at.textContent === 'Fetching your notes for the download')).toHaveLength(1);
+  });
+
   it("shows the server's reason when it refuses the download, and downloads when asked again", async () => {
     api.getLeftCampaignNotes.mockRejectedValueOnce(rateLimited);
     const dialog = await openDialog();

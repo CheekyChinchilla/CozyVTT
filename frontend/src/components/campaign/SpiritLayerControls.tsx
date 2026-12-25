@@ -267,7 +267,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
       <div className="flex-1 overflow-y-auto p-5 space-y-6">
         {/* Error */}
         {errorMsg && (
-          <div className="px-4 py-3 bg-danger/10 border border-danger/20 text-danger-ink text-sm rounded-cozy">
+          <div role="alert" className="px-4 py-3 bg-danger/10 border border-danger/20 text-danger-ink text-sm rounded-cozy">
             {errorMsg}
           </div>
         )}

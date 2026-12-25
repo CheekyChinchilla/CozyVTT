@@ -187,7 +187,7 @@ export default function ApiKeysSection({ canMake = true }: ApiKeysSectionProps) 
         </div>
       ) : loadError ? (
         <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink flex items-center justify-between gap-3">
-          <span>{loadError}</span>
+          <span role="alert">{loadError}</span>
           <Button variant="secondary" onClick={() => void load()} className="text-xs py-1 px-2.5">
             Try again
           </Button>

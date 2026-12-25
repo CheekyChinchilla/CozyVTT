@@ -79,3 +79,12 @@ describe('CustomRollFooter', () => {
     expect(onRoll).toHaveBeenCalledWith('1d20+5', 'Custom Roll');
   });
 });
+
+describe('a roll with nothing typed', () => {
+  it('has the reason read out', () => {
+    render(<CustomRollFooter onRoll={vi.fn()} />);
+    fireEvent.keyDown(screen.getByPlaceholderText('e.g. 2d6+3'), { key: 'Enter' });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a dice expression');
+  });
+});

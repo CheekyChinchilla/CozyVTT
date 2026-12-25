@@ -161,6 +161,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   // opening and saving a sheet leaves it alone.
   const [unlistedColor, setUnlistedColor] = useState<string | null>(null);
   const [showColorPicker, setShowColorPicker] = useState(false);
+  const colorPickerId = useId();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { data: serverConfig } = useServerConfigQuery();
 
@@ -412,13 +413,15 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           onClick={() => setShowColorPicker(!showColorPicker)}
           className={`absolute top-4 right-4 p-2 ${ink.button} rounded-lg transition-colors`}
           title="Change theme color"
+          aria-expanded={showColorPicker}
+          aria-controls={colorPickerId}
         >
           <Palette className="w-5 h-5" />
         </button>
 
         {/* Color Picker Dropdown */}
         {showColorPicker && (
-          <div className="absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
+          <div id={colorPickerId} className="absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
             <h4 className="font-semibold mb-3">Theme Color</h4>
 
             {/* Preset Colors */}
@@ -427,6 +430,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 <button
                   key={color.name}
                   onClick={() => handlePresetColorSelect(color)}
+                  aria-pressed={!isCustomColor && themeColor.name === color.name}
                   className={`px-2 py-2 rounded-lg text-sm font-medium transition-all ${
                     !isCustomColor && themeColor.name === color.name
                       ? 'ring-2 ring-brand bg-ink/10'
@@ -467,10 +471,12 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                     }}
                     placeholder="#14532d"
                     aria-label="Custom colour hex code"
+                    aria-invalid={!!errors.themeColor}
+                    aria-describedby={errors.themeColor ? `${colorPickerId}-error` : undefined}
                     className="w-full px-3 py-2 border border-ink/20 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
                   />
                   <div className="text-xs text-ink-muted mt-1">Enter hex code (e.g., #14532d)</div>
-                  {errors.themeColor && <div className="text-xs text-danger-ink mt-1">{errors.themeColor}</div>}
+                  {errors.themeColor && <div id={`${colorPickerId}-error`} role="alert" className="text-xs text-danger-ink mt-1">{errors.themeColor}</div>}
                 </div>
               </div>
 

@@ -285,7 +285,7 @@ export default function CharactersPage() {
 
             {/* Error Message */}
             {error && (
-              <div className="mb-6 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
+              <div role="alert" className="mb-6 bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
                 <p className="text-sm text-danger-ink font-medium">{error}</p>
               </div>
             )}

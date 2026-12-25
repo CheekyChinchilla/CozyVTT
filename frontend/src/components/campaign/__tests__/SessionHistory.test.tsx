@@ -130,6 +130,8 @@ describe('SessionHistory', () => {
     });
     fireEvent.click(screen.getByLabelText('Save notes'));
 
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save those notes.');
+
     // Still in the editor, with what was typed, rather than silently reverted.
     await waitFor(() =>
       expect(screen.getByLabelText('Notes for session 1')).toHaveValue('worth keeping')

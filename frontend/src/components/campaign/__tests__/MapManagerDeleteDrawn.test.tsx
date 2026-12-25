@@ -145,8 +145,13 @@ describe('deleting a drawn map', () => {
     assetDeleteStatus = 409;
     const dialog = await askToDeleteCrypt();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Also delete its picture from the Asset Library' }));
+    // On the page before it says anything, which a screen reader needs to read it.
+    // The question is over the library, so its places are read as hidden.
+    const places = screen.getAllByRole('status', { hidden: true });
     await confirm(dialog);
-    expect(await screen.findByText('Crypt is deleted. Its picture is used elsewhere, so it stays in the Asset Library.')).toBeInTheDocument();
+    const said = 'Crypt is deleted. Its picture is used elsewhere, so it stays in the Asset Library.';
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    expect(places.filter((at) => at.textContent === said)).toHaveLength(1);
   });
 
   it('says as a caution that the picture could not be deleted', async () => {

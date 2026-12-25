@@ -356,7 +356,7 @@ export default function CampaignImportDialog({
         {step === 'error' && (
           <div className="text-center py-6 space-y-4">
             <AlertCircle className="w-12 h-12 text-danger-ink mx-auto" />
-            <div>
+            <div role="alert">
               <p className="text-lg font-bold text-danger-ink mb-1">Import Failed</p>
               <p className="text-sm text-stone-gray">{errorMessage}</p>
             </div>

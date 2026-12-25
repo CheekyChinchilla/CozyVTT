@@ -357,3 +357,10 @@ it('keeps what a reader scrolled up brought back while people chat, until they a
   arrive(range('Live', 404, 804));
   expect(shown()).toEqual(range('Live', 5, 804));
 }, 30_000);
+
+it('has a chat that does not load read out', async () => {
+  getMessages.mockRejectedValue(new Error('The chat is unreachable'));
+  render(<ChatPanel />);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The chat is unreachable');
+});

@@ -111,9 +111,12 @@ it('reads the creature again when an update replaced that definition, and lists 
   refetchGameSystems.mockImplementation(async () => { updatedVersionListed(); });
   await openForEditing(creature(eelBlock, EXAMPLE_ID));
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Grit' }), { target: { value: '70' } });
+  // On the page before it says anything, which a screen reader needs to read it.
+  const places = screen.getAllByRole('status');
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
   expect(await screen.findByText(STAT_BLOCK_RELOADED)).toBeTruthy();
+  expect(places.filter((at) => at.textContent?.startsWith(STAT_BLOCK_RELOADED))).toHaveLength(1);
   expect(screen.getByRole('list', { name: 'Your unsaved changes' }).textContent).toBe('Grit: 70');
   expect(api.getCreature).toHaveBeenCalledWith('campaign-1', 'c1');
   expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
@@ -204,9 +207,12 @@ it('placed from a list read before an update, reads the list and the game system
     .mockResolvedValue({ creatures: [creature(asUpdated, EXAMPLE_ID)], total: 1 });
   render(<CreatureLibrary isOpen onClose={() => {}} />);
   await userEvent.click(await screen.findByText('Harbour Eel'));
+  // On the page before it says anything, which a screen reader needs to read it.
+  const places = screen.getAllByRole('status');
   await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
 
   expect(await screen.findByText(LIST_REFRESHED)).toBeTruthy();
+  expect(places.filter((at) => at.textContent === LIST_REFRESHED)).toHaveLength(1);
   expect(api.addToken.mock.calls[0][2]).toMatchObject({ systemChecksum: EXAMPLE_CHECKSUM });
   expect(api.listCreatures).toHaveBeenCalledTimes(2);
   expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);

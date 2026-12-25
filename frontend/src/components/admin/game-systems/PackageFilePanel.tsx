@@ -315,8 +315,9 @@ export function PackageFilePanel({ mode, onChanged, onOpenBackups }: PackageFile
 
       {refusal && <RefusalNotice refusal={refusal} />}
 
-      {/* Always on the page, so a screen reader hears a preview start, a preview finish and an answer arrive. */}
-      <div role="status" className="space-y-3 empty:hidden">
+      {/* Always on the page, so a screen reader hears a preview start, a preview finish and an answer arrive:
+          out of sight while empty, since a hidden one is not listened at. */}
+      <div role="status" className="space-y-3 empty:no-room">
         {busy === 'preview' && <p className="sr-only">Reading the file.</p>}
         {previewed && !busy && <p className="sr-only">{previewed.preview.ok ? 'The preview is ready.' : 'The file cannot be read as a game system package.'}</p>}
         {result && (

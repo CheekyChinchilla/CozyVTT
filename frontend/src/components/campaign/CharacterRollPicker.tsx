@@ -243,6 +243,7 @@ export default function CharacterRollPicker({
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<RollMode>('normal');
   const [modeOpen, setModeOpen] = useState(false);
+  const modeMenuId = useId();
   // The character as a change made here was saved.
   const [saved, setSaved] = useState<Character | null>(null);
   // The character as the table last told of it while the picker is open.
@@ -431,6 +432,9 @@ export default function CharacterRollPicker({
           <div className="relative">
             <button
               onClick={() => setModeOpen((o) => !o)}
+              aria-label={`Roll mode: ${modeLabels[mode]}`}
+              aria-expanded={modeOpen}
+              aria-controls={modeMenuId}
               className={`w-full flex items-center justify-between px-2 py-1.5 rounded-sm border border-moss-green/30 bg-paper/60 text-sm text-ink-secondary hover:bg-paper/80 transition-colors${compact ? ' min-h-11' : ''}`}
             >
               <span className={mode !== 'normal' ? 'text-warning-ink font-medium' : ''}>
@@ -439,11 +443,12 @@ export default function CharacterRollPicker({
               <ChevronDown className="w-3.5 h-3.5 text-warm-gray" />
             </button>
             {modeOpen && (
-              <div className="absolute left-0 right-0 mt-1 bg-paper border border-ink-muted/20 rounded-lg shadow-lg z-10">
+              <div id={modeMenuId} className="absolute left-0 right-0 mt-1 bg-paper border border-ink-muted/20 rounded-lg shadow-lg z-10">
                 {ROLL_MODES.map((m) => (
                   <button
                     key={m}
                     onClick={() => { setMode(m); setModeOpen(false); }}
+                    aria-pressed={mode === m}
                     className={`w-full text-left px-3 py-2 text-sm hover:bg-moss-green/10 transition-colors first:rounded-t-lg last:rounded-b-lg${compact ? ' min-h-11' : ''} ${
                       mode === m ? 'font-semibold text-brand-ink' : 'text-stone-gray'
                     }`}
@@ -476,7 +481,7 @@ export default function CharacterRollPicker({
         )}
 
         {error && (
-          <div className="px-3 py-4 text-sm text-danger-ink text-center">{error}</div>
+          <div role="alert" className="px-3 py-4 text-sm text-danger-ink text-center">{error}</div>
         )}
 
         {/* Initiative — offered only while this token is in the initiative
