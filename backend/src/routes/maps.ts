@@ -310,17 +310,18 @@ function temporaryHitPointsRefused(hp: { temp: number } | null | undefined, stat
 
 /**
  * Tell the GM's connections about the tokens of a map the table is not on,
- * from its tokens as they stand (tellMapReadersAsItStands). The map is the
- * GM's alone, so no other role is told, and nobody is when the table has
- * come to it since: the map it was sent then carries them.
+ * from its tokens as they stand (tellMapReadersAsItStands): what `news` makes
+ * of them, which is any of `events`. The map is the GM's alone, so no other
+ * role is told, and nobody is when the table has come to it since: the map it
+ * was sent then carries them.
  */
-async function tellGmFromTokens(campaignId: string, mapId: string, what: string, news: (tokens: Token[]) => MapReaderEvent[]): Promise<void> {
+async function tellGmFromTokens(campaignId: string, mapId: string, events: string[], news: (tokens: Token[]) => MapReaderEvent[]): Promise<void> {
   await tellMapReadersAsItStands(
-    campaignId, mapId, what,
+    campaignId, mapId, events.join(', '),
     (tx) => tx.map.findUnique({ where: { id: mapId, campaignId }, select: { tokens: true, campaign: { select: { currentMapId: true } } } }),
     (map) => {
-      const events = news(readTokens(map.tokens));
-      return (role, onTable) => (role === 'GM' && !onTable ? events : null);
+      const sent = news(readTokens(map.tokens));
+      return (role, onTable) => (role === 'GM' && !onTable ? sent : null);
     }
   );
 }
@@ -331,11 +332,12 @@ async function tellGmFromTokens(campaignId: string, mapId: string, what: string,
  * `token:disappeared` for one no longer there.
  */
 async function tellGmOfTokens(campaignId: string, mapId: string, tokenIds: ReadonlySet<string>): Promise<void> {
-  await tellGmFromTokens(campaignId, mapId, 'token:appeared', (tokens) =>
-    tokens.filter((token) => tokenIds.has(token.id)).map((token) => ({ event: 'token:appeared', data: { token, mapId } })));
-  await tellGmFromTokens(campaignId, mapId, 'token:disappeared', (tokens) => {
-    const standing = new Set(tokens.map((token) => token.id));
-    return [...tokenIds].filter((id) => !standing.has(id)).map((tokenId) => ({ event: 'token:disappeared', data: { tokenId, mapId } }));
+  await tellGmFromTokens(campaignId, mapId, ['token:appeared', 'token:disappeared'], (tokens) => {
+    const standing = new Map(tokens.map((token) => [token.id, token]));
+    return [...tokenIds].map((tokenId) => {
+      const token = standing.get(tokenId);
+      return token ? { event: 'token:appeared', data: { token, mapId } } : { event: 'token:disappeared', data: { tokenId, mapId } };
+    });
   });
 }
 
@@ -1432,7 +1434,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       // where they were: their pages are told where each one moved to.
       if (!(await resendIfCurrent(campaignId, updatedMap)) && tokensMoved.length > 0) {
         const movedIds = new Set(tokensMoved.map((token) => token.id));
-        await tellGmFromTokens(campaignId, id, 'token.moved', (tokens) => tokens
+        await tellGmFromTokens(campaignId, id, ['token.moved'], (tokens) => tokens
           .filter((token) => movedIds.has(token.id))
           .map(({ id: tokenId, position: { x, y } }) => ({ event: 'token.moved', data: { tokenId, mapId: id, x, y, movedBy: null } })));
       }

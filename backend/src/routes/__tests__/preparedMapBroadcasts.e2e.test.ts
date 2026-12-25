@@ -18,6 +18,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUs
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { applyRoleToLiveSockets } from '../../websocket/utils';
+import * as mapTokens from '../../utils/mapTokens';
 
 jest.setTimeout(30000);
 
@@ -265,6 +266,22 @@ describe('a change made over REST to a map the table is not on', () => {
       ['token:appeared', { token: tokenOf('ash'), mapId: otherId }],
     ]));
     expect(toPlayer).toEqual([]);
+  });
+
+  it('reads each map once, under its lock, to say which tokens stand there and which have gone', async () => {
+    await holds(preparedId, tokenOf('ash'), tokenOf('birch'));
+    const locked = jest.spyOn(mapTokens, 'withMapsLocked');
+    try {
+      const { toGm } = await sentWhile(async () => {
+        ok(await rest.post(`${maps(preparedId)}/tokens/move`).send({ tokenIds: ['ash', 'birch'], targetMapId: otherId }));
+      });
+      expect(toGm).toHaveLength(4);
+      // The move's own lock on both, then one for each map's announcement.
+      expect(locked.mock.calls.map(([ids]) => ids.length)).toEqual([2, 1, 1]);
+      expect(new Set(locked.mock.calls.slice(1).map(([ids]) => ids[0]))).toEqual(new Set([preparedId, otherId]));
+    } finally {
+      locked.mockRestore();
+    }
   });
 
   describe('with other GMs about', () => {

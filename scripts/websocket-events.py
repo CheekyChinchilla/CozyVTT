@@ -66,6 +66,8 @@ CALLS = (
     (r"\bemitMoveToVisibleSockets\(", r"emitMoveToVisibleSockets\(\s*" + NAME),
     (r"\b(?:emitToMapReaders|tellMapReaders)(?:AsItStands|As)?\(", r"(?:emitToMapReaders|tellMapReaders)(?:AsItStands|As)?\(\s*[^'\"()]*" + NAME),
     (r"\btellGmFromTokens\(", r"tellGmFromTokens\(\s*[^'\"()]*" + NAME),
+    # The second event of its list, where a call names two.
+    (r"\btellGmFromTokens\([^\]()]*'\s*,\s*'", r"tellGmFromTokens\(\s*[^'\"()]*'[^'\"\n]+'\s*,\s*" + NAME),
     # A whole state, sent to one socket so that only the newest waits for it
     # (websocket/outgoingQueue.ts): the socket first, then the event.
     (r"\bemitNewestState\(", r"emitNewestState\(\s*[^,()]+,\s*" + NAME),
