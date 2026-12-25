@@ -1106,7 +1106,7 @@ An offset above 0 on a map with no `imageCellSize` answers `400` with `An image 
 
 An update that lines up a stretched map reads the size of its picture from the stored file. Where it cannot, it answers `400` with `The map's picture could not be read, so its grid cannot be lined up with it.` One that changes `imageUrl` as well reads no picture, and is not refused for it.
 
-When an update moves the picture under the grid, walls, lights and drawings move with it, and each token goes to where it stood on the picture: the nearest whole square on a `square` map, that exact place on any other. Fog and explored areas stay on their cells while `width` and `height` stay and no corner of the picture moves by a whole cell, across or down. Where either side changes, or a corner moves that far, the map's fog is fully covered again and what every player explored of it is forgotten.
+When an update moves the picture under the grid, walls, lights and drawings move with it, and each token goes to where it stood on the picture: the nearest whole square on a `square` map, that exact place on any other. Fog and explored areas stay on their cells while `width` and `height` stay and no corner of the picture moves by a whole cell, across or down. Where either side changes, or a corner moves that far, the map's fog is fully covered again and what every player explored of it is forgotten. An update that changes `imageUrl` keeps both while `width` and `height` stay, wherever the new picture lies.
 
 An update that changes `imageUrl` on a map lined up before or after it leaves walls, lights, drawings and tokens on their cells. To swap a picture for a copy of it at another size and keep them on the same spot:
 
