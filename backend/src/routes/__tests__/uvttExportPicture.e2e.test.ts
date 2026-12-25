@@ -21,6 +21,7 @@ import request from 'supertest';
 import sharp from 'sharp';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import type { PicturePlacement } from '../../validators/maps';
+import { LINED_UP_TOO_LARGE_WARNING } from '../../services/uvttParser';
 import { readLights, readWalls } from '../../utils/prisma-json';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 
@@ -175,17 +176,24 @@ describe('a picture lined up with the grid', () => {
     expect(warnings).toEqual([]);
   });
 
-  // The picture is written whole, and an import makes a map the size of the
-  // picture, 1 to 500 squares a side: the guide says which pictures come back.
+  // The picture is written whole, and a map holds 500 squares a side. Up to
+  // there it comes back lined up; the file's own size, rounded, still fits
+  // up to half a square more, with the picture stretched. The guide says so.
   it.each([
-    ['500 cells across, comes back', 5000, 201, 500],
-    ['more, is refused by the import', 5010, 400, null],
-  ])('of %s', async (_what, across, status, width) => {
+    ['500 squares', 5000, 'lined up'],
+    ['500.4 squares', 5004, 'stretched'],
+    ['500.6 squares', 5006, 'refused'],
+    ['501 squares', 5010, 'refused'],
+  ])('%s across: how the file comes back', async (_what, across, outcome) => {
     const map = await mapOf(await plain(across, 100).png().toBuffer(), 'png', { width: 400, height: 10, imageCellSize: 10 });
     const res = await gm.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).attach('file', await fileOf(map.id), 'long.uvtt');
-    expect(res.status).toBe(status);
-    const body = res.body as { message?: string; map?: { width: number } };
-    if (width === null) expect(body.message).toBe("This file's map is 501 by 10 squares. A map can be from 1 to 500 squares on each side.");
-    else expect(body.map?.width).toBe(width);
+    const body = res.body as { message?: string; map?: { width: number; imageCellSize: number | null }; warnings?: string[] };
+    if (outcome === 'refused') {
+      expect([res.status, body.message]).toEqual([400, "This file's map is 501 by 10 squares. A map can be from 1 to 500 squares on each side."]);
+      return;
+    }
+    expect(res.status).toBe(201);
+    expect(body.map).toMatchObject({ width: 500, imageCellSize: outcome === 'lined up' ? 10 : null });
+    expect(body.warnings).toEqual(outcome === 'lined up' ? [] : [LINED_UP_TOO_LARGE_WARNING]);
   });
 });

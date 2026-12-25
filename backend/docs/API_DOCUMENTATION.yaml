@@ -15905,9 +15905,10 @@ paths:
         the map's grid, a fraction of a cell across and down. The walls,
         doors and lights stay in the map's own squares. Any other map is
         written with `map_origin` at 0, 0 and its size in whole squares.
-        CozyVTT's own import makes a map that holds the whole picture, so it
-        refuses the file of a picture that is 501 or more of its cells on a
-        side.
+        CozyVTT's own import makes a map that holds the whole picture. Where
+        that would take more than 500 cells on a side it stretches the
+        picture instead, across `map_size` rounded, and so it refuses the
+        file of a picture that is 500.5 or more of its cells on a side.
 
 
         Answers 422 when the picture cannot be put in the file: the map has
