@@ -60,6 +60,56 @@ describe('DistanceBox', () => {
     expect(box().value).toBe('7.5');
   });
 
+  // Half a decimal is no number to some browsers, which then report an empty
+  // box and bad input: "1," in Firefox in English, "2." in Chromium in
+  // German. It was read as an empty box, and what the box held before came
+  // back. jsdom reports an empty box and no bad input, so the test says it.
+  describe('while the browser cannot read what is typed', () => {
+    const report = (value: string, badInput: boolean) => {
+      Object.defineProperty(box(), 'validity', { value: { badInput }, configurable: true });
+      fireEvent.change(box(), { target: { value } });
+    };
+
+    it.each(['blur', 'Enter'])('keeps the last number it could, for a save and when it is left (%s)', (how) => {
+      render(<Box start={5} />);
+      report('2', false);
+      report('', true);
+      expect(held).toBe(2);
+      if (how === 'blur') fireEvent.blur(box());
+      else fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(box().value).toBe('2');
+      expect(held).toBe(2);
+    });
+
+    it('goes on to the decimal once it is whole', () => {
+      render(<Box start={5} />);
+      report('1', false);
+      report('', true);
+      report('1.5', false);
+      expect(held).toBe(1.5);
+      fireEvent.blur(box());
+      expect(box().value).toBe('1.5');
+    });
+
+    // ",5" typed into an emptied box, read as half in German and not at all in English.
+    it('keeps what the box held before when nothing typed was a number', () => {
+      render(<Box start={5} />);
+      report('', false);
+      report('', true);
+      expect(held).toBe(5);
+      fireEvent.blur(box());
+      expect(box().value).toBe('5');
+      expect(held).toBe(5);
+    });
+
+    it('reads ".5", as Chromium reports ",5" in German', () => {
+      render(<Box start={5} />);
+      report('', true);
+      report('.5', false);
+      expect(held).toBe(0.5);
+    });
+  });
+
   it('shows a value set from outside it', () => {
     render(<Box start={5} />);
     type('0');
