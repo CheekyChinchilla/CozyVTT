@@ -11,11 +11,12 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { AxiosError } from 'axios';
 import type { AxiosAdapter, AxiosInstance, AxiosResponse } from 'axios';
 import MapManager from '../MapManager';
 import { api } from '@/services/api';
+import type { CampaignMap } from '@/types';
 
 vi.mock('framer-motion', () => {
   const MotionDiv = (props: Record<string, unknown>) => {
@@ -44,6 +45,12 @@ vi.mock('@/contexts/CampaignContext', () => ({
     upsertCampaignMap: () => {},
     removeCampaignMap: () => {},
   }),
+}));
+// Edit Map has its own tests; here it saves the map as it is.
+vi.mock('../EditMapModal', () => ({
+  default: ({ map, onUpdated }: { map: CampaignMap; onUpdated: (saved: CampaignMap) => void }) => (
+    <button type="button" onClick={() => onUpdated(map)}>Save map</button>
+  ),
 }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: null }) }));
 
@@ -146,6 +153,73 @@ describe('importing a Universal VTT file in the Map Library', () => {
     fireEvent.change(input, { target: { files: [new File(['{}'], 'hall.uvtt')] } });
     await act(() => vi.advanceTimersByTimeAsync(100));
     expect(screen.getByText('Imported "Cave" with 12 wall segments')).toBeInTheDocument();
-    expect(screen.queryByText(why)).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  describe('the note on why the picture is stretched', () => {
+    const WHY = 'The square size this file gives does not fit its picture, so the picture is stretched across the map. You can line the grid up in Edit Map.';
+    const imported = (id: string, name: string, warnings: string[]) => {
+      const map = { id, name, width: 20, height: 20, gridSize: 70, imageUrl: null };
+      reply = { afterMs: 100, status: 201, data: { map, wallCount: 0, portalCount: 0, totalSegments: 0, lightCount: 0, warnings } };
+    };
+    const status = () => screen.getByRole('status');
+    const press = (name: string, inside: HTMLElement = document.body) => act(async () => {
+      fireEvent.click(within(inside).getByRole('button', { name }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    beforeEach(() => imported('map-9', 'Cave', [WHY]));
+
+    it('names the map, and is marked as a caution', async () => {
+      await importAndWait(100);
+      expect(status()).toHaveTextContent(`Cave: ${WHY}`);
+      expect(status().querySelector('.text-warning-ink')).toHaveTextContent(WHY);
+      expect(status().querySelector('.text-brand-ink')).toBeNull();
+    });
+
+    it('comes into a place that is there before it, so a screen reader reads it', async () => {
+      render(<MapManager isOpen onClose={() => {}} />);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it('goes when it is dismissed', async () => {
+      await importAndWait(100);
+      await press('Dismiss', status());
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it('goes when the Library closes', async () => {
+      const { rerender } = render(<MapManager isOpen onClose={() => {}} />);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      const input = screen.getByRole('dialog', { name: 'Map Library' }).querySelector('input[type="file"]');
+      if (!input) throw new Error('The Map Library has no file input');
+      fireEvent.change(input, { target: { files: [new File(['{}'], 'cave.uvtt')] } });
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(status()).toHaveTextContent(WHY);
+      rerender(<MapManager isOpen={false} onClose={() => {}} />);
+      rerender(<MapManager isOpen onClose={() => {}} />);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it('goes when the map is saved in Edit Map', async () => {
+      await importAndWait(100);
+      await press('Edit map');
+      await press('Save map');
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it('goes with the map when it is deleted, and stays when the question is cancelled', async () => {
+      await importAndWait(100);
+      await press('Delete map');
+      await press('Cancel', screen.getByRole('dialog', { name: 'Delete Map' }));
+      expect(status()).toHaveTextContent(WHY);
+      reply = { afterMs: 0, status: 200, data: {} };
+      await press('Delete map');
+      await press('Delete', screen.getByRole('dialog', { name: 'Delete Map' }));
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(status()).toBeEmptyDOMElement();
+    });
   });
 });

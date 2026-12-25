@@ -17,6 +17,7 @@ import {
   Upload,
   Download,
   Eye,
+  X,
 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useTableSwitch } from '@/hooks/useTableSwitch';
@@ -224,6 +225,43 @@ const newestFirst = (maps: readonly CampaignMap[]): CampaignMap[] =>
   [...maps].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
 // ============================================
+// Notice
+// ============================================
+
+interface LibraryNotice {
+  text: string;
+  /** Something to look at, shown as a caution. */
+  caution: boolean;
+  /** The map it is about, while it is only true of that map as it was. */
+  mapId?: string;
+}
+
+/** What an action left to say. The place for it stays in the page, so that a screen reader reads what comes into it. */
+function Notice({ notice, onDismiss }: { notice: LibraryNotice | null; onDismiss: () => void }) {
+  const Icon = notice?.caution ? AlertTriangle : CheckCircle;
+  return (
+    <div role="status">
+      {notice && (
+        <div className={`mb-4 p-3 border rounded-lg text-sm flex items-start gap-2 ${
+          notice.caution ? 'bg-warning/10 border-warning/30 text-warning-ink' : 'bg-moss-green/10 border-moss-green/30 text-brand-ink'
+        }`}>
+          <Icon className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="flex-1 min-w-0 wrap-anywhere">{notice.text}</p>
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Dismiss"
+            className="touch-target inline-flex items-center justify-center shrink-0 p-1 -m-1 rounded-sm hover:bg-stone-gray/10 transition-colors"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================
 // MapManager (main component)
 // ============================================
 
@@ -267,7 +305,15 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
    */
   const [deletePicture, setDeletePicture] = useState<boolean | null>(null);
   /** What a delete left to say, a picture kept because it is in use, or an import: why its picture is stretched. */
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<LibraryNotice | null>(null);
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    // One that comes while the Library is closed waits for it to open.
+    if (!isOpen) setNotice(null);
+  }
+  // Gone with its map, wherever that was deleted.
+  const shownNotice = notice?.mapId && !maps.some((m) => m.id === notice.mapId) ? null : notice;
   /** The map the question about its picture was asked for: a late answer about another map is dropped. */
   const askedAboutRef = useRef<string | null>(null);
 
@@ -344,6 +390,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
 
   const handleUpdated = (updated: CampaignMap) => {
     setMaps((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+    setNotice((now) => (now?.mapId === updated.id ? null : now));
     upsertCampaignMap(updated);
     // The table's map or the one being prepared, whichever this is, shown at
     // once. The server tells the GM's other pages: map.changed for the
@@ -364,7 +411,8 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
   const handleDeleteClick = (map: CampaignMap) => {
     setMapToDelete(map);
     setDeletePicture(null);
-    setNotice(null);
+    // What an import said of a map still holds if the question is cancelled.
+    setNotice((now) => (now?.mapId ? now : null));
     askedAboutRef.current = map.id;
     // Only a picture Paint made is offered; the box starts unticked. The
     // answer counts only while the question is still about this map.
@@ -401,8 +449,8 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
       await api.deleteAsset(pictureId);
     } catch (err: unknown) {
       setNotice(apiErrorCode(err) === 'ASSET_IN_USE'
-        ? `${map.name} is deleted. Its picture is used elsewhere, so it stays in the Asset Library.`
-        : `${map.name} is deleted. Its picture could not be deleted; delete it in the Asset Library.`);
+        ? { text: `${map.name} is deleted. Its picture is used elsewhere, so it stays in the Asset Library.`, caution: false }
+        : { text: `${map.name} is deleted. Its picture could not be deleted; delete it in the Asset Library.`, caution: true });
     }
   };
 
@@ -426,7 +474,9 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
       if (result.portalCount > 0) parts.push(count(result.portalCount, 'door'));
       if (result.lightCount > 0) parts.push(count(result.lightCount, 'light'));
       setImportSuccess(`Imported "${result.map.name}" with ${parts.join(', ')}`);
-      if (result.warnings.length > 0) setNotice(result.warnings.join(' '));
+      if (result.warnings.length > 0) {
+        setNotice({ text: `${result.map.name}: ${result.warnings.join(' ')}`, caution: true, mapId: result.map.id });
+      }
       // Auto-clear success message after 5 seconds
       setTimeout(() => setImportSuccess(null), 5000);
     } catch (err: unknown) {
@@ -548,12 +598,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
             </div>
           )}
 
-          {notice && (
-            <div role="status" className="mb-4 p-3 bg-moss-green/10 border border-moss-green/30 rounded-lg text-brand-ink text-sm flex items-start gap-2">
-              <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              {notice}
-            </div>
-          )}
+          <Notice notice={shownNotice} onDismiss={() => setNotice(null)} />
 
           {importSuccess && (
             <div className="mb-4 p-3 bg-moss-green/10 border border-moss-green/30 rounded-lg text-brand-ink text-sm flex items-start gap-2">
