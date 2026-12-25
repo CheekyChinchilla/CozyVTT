@@ -228,7 +228,7 @@ describe('the two scale fields on an update', () => {
     const mapId = await newMap(at);
     const res = await put(mapId, { feetPerSquare });
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({ error: 'Validation Error', message: 'Feet per square must be a whole number from 1 to 100' });
+    expect(res.body).toEqual({ error: 'Validation Error', message: 'Scale per square must be a whole number from 1 to 100' });
     expect(await stored(mapId)).toMatchObject(at);
   });
 });

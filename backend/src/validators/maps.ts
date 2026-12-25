@@ -36,8 +36,8 @@ export const GridSizeSchema = z
   .min(MAP_LIMITS.minGridSize, GRID_SIZE_MESSAGE)
   .max(MAP_LIMITS.maxGridSize, GRID_SIZE_MESSAGE);
 
-const FEET_MESSAGE = between('Feet per square', MAP_LIMITS.minFeetPerSquare, MAP_LIMITS.maxFeetPerSquare, '');
-/** Feet per grid square. */
+const FEET_MESSAGE = between('Scale per square', MAP_LIMITS.minFeetPerSquare, MAP_LIMITS.maxFeetPerSquare, '');
+/** A map's scale as a whole number, in the map's unit; the field's name is from when every map was in feet. */
 export const FeetPerSquareSchema = z
   .number(FEET_MESSAGE)
   .int(FEET_MESSAGE)

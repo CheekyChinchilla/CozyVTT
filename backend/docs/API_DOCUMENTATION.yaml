@@ -12177,9 +12177,10 @@ paths:
         or `annotations` that is not a list (`Map "<name>": left out its
         drawings, which could not be read.`, or `its annotations`). Fog whose grid does not match its
         map is dropped, as the server would rebuild it anyway. A map is
-        left out whole when its width, height, grid size or feet per square
+        left out whole when its width, height, grid size or whole-number scale
         are outside the map limits (1 to 500 squares, grid size 10 to 500,
-        1 to 100 feet), when its file is missing from the archive or holds
+        a scale of 1 to 100, refused as `Scale per square must be a whole
+        number from 1 to 100`), when its file is missing from the archive or holds
         no map object, or when it nests too deeply (above), and is then
         listed in `skipped` with the reason.
         Creatures, templates and assets that cannot be imported are listed
