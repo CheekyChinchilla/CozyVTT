@@ -89,6 +89,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Darkness on a lit map no longer has a thin line round it.** Where a player could see nothing, the map showed through as a faint line just inside its edges.
 
+- **The Token Roster tells tokens without a picture apart.** Each was the same plain grey circle. It now shows the token's first letter in the colour the map gives it. See [Token Roster](docs/GM_GUIDE.md#token-roster).
+
 - **The Spirit Layer panel follows a spirit token that moves.** It went on naming the square the token stood on before.
 
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
