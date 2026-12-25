@@ -200,6 +200,9 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const [favoriteCreatures, setFavoriteCreatures] = useState<CreatureTemplate[]>([]);
   const [showFavorites, setShowFavorites] = useState(true);
+  // What Filters and Favorites open, named for a screen reader.
+  const filtersId = useId();
+  const favoritesId = useId();
   const [isLoadingFavorites, setIsLoadingFavorites] = useState(false);
 
   // ── SRD seed state ──
@@ -538,7 +541,10 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
         {/* Filter toggle */}
         <button
+          type="button"
           onClick={() => setShowFilters(!showFilters)}
+          aria-expanded={showFilters}
+          aria-controls={filtersId}
           className="touch-target flex items-center gap-1 text-xs text-brand-ink hover:text-brand-ink/80 transition-colors"
         >
           {showFilters ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
@@ -547,7 +553,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
         {/* Filter controls */}
         {showFilters && (
-          <div className="space-y-2">
+          <div id={filtersId} className="space-y-2">
             <div className="flex gap-2">
               <select
                 aria-label="Source filter"
@@ -642,7 +648,10 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       {favoriteCreatures.length > 0 && (
         <div className="border-b border-moss-green/20">
           <button
+            type="button"
             onClick={() => setShowFavorites(!showFavorites)}
+            aria-expanded={showFavorites}
+            aria-controls={favoritesId}
             className="touch-target w-full flex items-center justify-between px-4 py-2 hover:bg-moss-green/5 transition-colors"
           >
             <div className="flex items-center gap-2">
@@ -659,7 +668,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             )}
           </button>
           {showFavorites && (
-            <div className="divide-y divide-moss-green/10 bg-warning/2">
+            <div id={favoritesId} className="divide-y divide-moss-green/10 bg-warning/2">
               {isLoadingFavorites ? (
                 <div className="flex items-center gap-2 text-stone-gray text-xs py-3 px-4">
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -875,6 +884,7 @@ function CreatureRow({
   onEdit,
 }: CreatureRowProps) {
   const statBlock = creature.statBlock as NpcStatBlock;
+  const detailsId = useId();
 
   return (
     <div>
@@ -886,6 +896,7 @@ function CreatureRow({
           type="button"
           onClick={onToggle}
           aria-expanded={isExpanded}
+          aria-controls={detailsId}
           className="w-full text-left px-4 py-2.5 flex items-center gap-3"
         >
           {/* Creature avatar — image if available, colored initial otherwise */}
@@ -951,7 +962,7 @@ function CreatureRow({
 
       {/* Expanded details */}
       {isExpanded && (
-        <div className="px-4 pb-3 space-y-2">
+        <div id={detailsId} className="px-4 pb-3 space-y-2">
           {/* Action buttons */}
           <div className="flex gap-2">
             <button
@@ -1645,6 +1656,8 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
         <button
           type="button"
           onClick={() => setShowAdvanced(!showAdvanced)}
+          aria-expanded={showAdvanced}
+          aria-controls={`${fieldId}-advanced`}
           className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-brand-ink/80 font-medium"
         >
           {showAdvanced ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
@@ -1652,7 +1665,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
         </button>
 
         {showAdvanced && (
-          <div className="mt-2 space-y-3">
+          <div id={`${fieldId}-advanced`} className="mt-2 space-y-3">
             {/* Text fields — damage/conditions/senses/languages */}
             <div className="grid grid-cols-2 gap-2">
               <div>

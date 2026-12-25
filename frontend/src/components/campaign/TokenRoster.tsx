@@ -6,7 +6,7 @@
 // ============================================
 
 import { hpTier, tokenPlaceholder } from '@/utils/tokenColours';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useId } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -271,19 +271,23 @@ interface TokenGroupProps {
 
 function TokenGroup({ label, tokens, campaignId, mapId, onEditToken, defaultOpen = true }: TokenGroupProps) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
+  const listId = useId();
   if (tokens.length === 0) return null;
 
   return (
     <div>
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
+        aria-controls={listId}
         className="w-full flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold text-stone-gray/70 uppercase tracking-wider hover:text-stone-gray transition-colors"
       >
         {isOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
         {label} ({tokens.length})
       </button>
       {isOpen && (
-        <div>
+        <div id={listId}>
           {tokens.map((t) => (
             <TokenRow
               key={t.id}
@@ -309,6 +313,7 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
   // coordinates, so it stays static while tokens are dragged around the map.
   const tokens = useTokenListIgnoringMovement();
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const listId = useId();
 
   if (!viewedMap || !campaign) return null;
 
@@ -322,7 +327,10 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
     <div className="glass-panel overflow-hidden">
       {/* Header */}
       <button
+        type="button"
         onClick={() => setIsCollapsed(!isCollapsed)}
+        aria-expanded={!isCollapsed}
+        aria-controls={listId}
         className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-moss-green/5 transition-colors"
       >
         <div className="flex items-center gap-2">
@@ -338,7 +346,7 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
 
       {/* Token list */}
       {!isCollapsed && (
-        <div className="border-t border-moss-green/10 py-1 space-y-0.5">
+        <div id={listId} className="border-t border-moss-green/10 py-1 space-y-0.5">
           <TokenGroup
             label="Players"
             tokens={players}

@@ -451,6 +451,7 @@ function TemplateRow({
   onCopyToCampaign,
 }: TemplateRowProps) {
   const { campaign } = useCampaign();
+  const detailsId = useId();
   const typeColors: Record<string, string> = {
     object: 'bg-warning/10 text-warning-ink',
     npc: 'bg-danger/10 text-danger-ink',
@@ -460,7 +461,10 @@ function TemplateRow({
   return (
     <div>
       <button
+        type="button"
         onClick={onToggle}
+        aria-expanded={isExpanded}
+        aria-controls={detailsId}
         className="w-full text-left px-4 py-2.5 flex items-center gap-3 hover:bg-moss-green/5 transition-colors"
       >
         {/* Avatar */}
@@ -496,7 +500,7 @@ function TemplateRow({
       </button>
 
       {isExpanded && (
-        <div className="px-4 pb-3 space-y-2">
+        <div id={detailsId} className="px-4 pb-3 space-y-2">
           <div className="flex flex-wrap gap-2">
             <button
               onClick={onPlace}
@@ -927,6 +931,8 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
               if (!statBlock) setStatBlock(blankStatBlock(campaign?.gameSystem));
               setShowStatBlock((prev) => !prev);
             }}
+            aria-expanded={showStatBlock}
+            aria-controls={`${fieldId}-stat-block`}
             className="flex items-center gap-1 w-full text-left py-1 text-[10px] font-semibold text-brand-ink uppercase tracking-wide hover:text-brand-ink/80 transition-colors"
           >
             {showStatBlock ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
@@ -936,7 +942,7 @@ function TemplateForm({ campaignId, editingTemplate, asStep, headingRef, onCreat
           {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} />}
           {showStatBlock && statBlock && (
             // Named, since a package's stat block has a Notes box and the template has one too.
-            <div role="group" aria-label="Stat Block" className="pl-1 pt-1">
+            <div id={`${fieldId}-stat-block`} role="group" aria-label="Stat Block" className="pl-1 pt-1">
               <StatBlockEditor
                 key={reloads}
                 statBlock={statBlock}

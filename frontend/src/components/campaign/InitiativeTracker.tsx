@@ -563,6 +563,7 @@ export default function InitiativeTracker() {
   const refocusAfterMove = useRef<{ tokenId: string; from: MoveControl } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const reorderHintId = useId();
+  const bodyId = useId();
 
   const isGM = userRole === 'GM';
   // The table's map, where a combatant is unless its entry says otherwise,
@@ -858,7 +859,10 @@ export default function InitiativeTracker() {
           )
         ) : (
         <button
+          type="button"
           onClick={() => setCollapsed((c) => !c)}
+          aria-expanded={!collapsed}
+          aria-controls={bodyId}
           className="w-full flex items-center justify-between px-4 py-3 bg-parchment/40 hover:bg-parchment/60 transition-colors"
         >
           <div className="flex items-center gap-2">
@@ -875,7 +879,7 @@ export default function InitiativeTracker() {
         )}
 
         {(compact || !collapsed) && (
-          <div className="p-3 space-y-3">
+          <div id={bodyId} className="p-3 space-y-3">
             {/* Active turn banner */}
             {combatState.active && currentCombatant && (
               <div className="flex items-center gap-2 px-3 py-2 bg-warm-amber/10 border border-warm-amber/30 rounded-lg">
