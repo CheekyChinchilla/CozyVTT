@@ -81,3 +81,14 @@ it('says the tag chips are the tags on this page', () => {
   expect(screen.getByText('Tags on this page:')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'underground' })).toBeInTheDocument();
 });
+
+// A picked tag showed by its colour alone.
+it('says which tag chips are picked', async () => {
+  renderPage();
+  const chip = screen.getByRole('button', { name: 'underground' });
+  expect(chip).toHaveAttribute('aria-pressed', 'false');
+
+  await userEvent.click(chip);
+
+  expect(chip).toHaveAttribute('aria-pressed', 'true');
+});

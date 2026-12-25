@@ -45,6 +45,7 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
   const { user } = useAuth();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const campaignListId = useId();
+  const moveHeadingId = useId();
 
   // Local asset state so scope changes reflect immediately
   const [currentAsset, setCurrentAsset] = useState<Asset>(asset);
@@ -313,16 +314,17 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
           {/* Move to… */}
           {canMove && availableMoveScopes.length > 0 && (
             <div>
-              <h3 className="text-lg font-semibold text-brand-ink mb-3 flex items-center gap-2">
+              <h3 id={moveHeadingId} className="text-lg font-semibold text-brand-ink mb-3 flex items-center gap-2">
                 <ArrowRightLeft className="w-5 h-5" />
                 Move to…
               </h3>
               <div className="p-4 bg-parchment/50 border border-moss-green/20 rounded-lg space-y-4">
                 {/* Scope selector buttons */}
-                <div className="flex flex-wrap gap-2">
+                <div role="group" aria-labelledby={moveHeadingId} className="flex flex-wrap gap-2">
                   {availableMoveScopes.map((scope) => (
                     <button
                       key={scope}
+                      aria-pressed={moveScope === scope}
                       onClick={() => {
                         setMoveScope(scope);
                         setMoveCampaignId('');

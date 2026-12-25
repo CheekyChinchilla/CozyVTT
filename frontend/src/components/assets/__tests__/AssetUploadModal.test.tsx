@@ -397,3 +397,52 @@ describe('choosing a file from the keyboard', () => {
     expect(button).toHaveAccessibleDescription('hero.png');
   });
 });
+
+// The picked type and scope showed by their colour alone, and the button
+// that takes a tag off had only an icon.
+describe('what the upload dialog says about its choices and tags', () => {
+  beforeEach(() => { campaigns = [campaign('home', 'GM')]; });
+
+  it('says which type and which scope are picked', async () => {
+    render(<AssetUploadModal isOpen onClose={() => undefined} onSuccess={() => undefined} />);
+    fireEvent.click(await screen.findByText('Campaign'));
+
+    const pressed = (group: string) =>
+      within(screen.getByRole('group', { name: group }))
+        .getAllByRole('button')
+        .map((button) => [button.textContent, button.getAttribute('aria-pressed')]);
+    expect(pressed('Asset Type')).toEqual([['Map', 'true'], ['Token', 'false'], ['Audio', 'false'], ['Avatar', 'false']]);
+    expect(pressed('Scope')).toEqual([['Personal', 'false'], ['Campaign', 'true']]);
+
+    fireEvent.click(screen.getByText('Token'));
+    fireEvent.click(screen.getByText('Personal'));
+
+    expect(pressed('Asset Type')).toEqual([['Map', 'false'], ['Token', 'true'], ['Audio', 'false'], ['Avatar', 'false']]);
+    expect(pressed('Scope')).toEqual([['Personal', 'true'], ['Campaign', 'false']]);
+  });
+
+  it('says whether Global is picked, where it is offered', () => {
+    manager = true;
+    try {
+      open();
+      const global = screen.getByRole('button', { name: 'Global' });
+      expect(global).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(global);
+      expect(global).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      manager = false;
+    }
+  });
+
+  it('names each button that removes a tag for its tag', () => {
+    open();
+    const box = screen.getByRole('textbox', { name: 'Tags (Optional)' });
+    fireEvent.change(box, { target: { value: 'cave, night' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove tag cave' }));
+
+    expect(screen.queryByRole('button', { name: 'Remove tag cave' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove tag night' })).toBeInTheDocument();
+  });
+});

@@ -364,7 +364,6 @@ export default function AssetUploadModal({
                 <span id={`${fieldId}-type`} className="block text-sm font-medium text-brand-ink mb-2">
                   Asset Type
                 </span>
-                {/* TODO(ui): the picked type, and below the picked scope, show by colour alone; add aria-pressed as under Save to. */}
                 <div role="group" aria-labelledby={`${fieldId}-type`} className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
                     { type: AssetType.MAP, icon: MapPin, label: 'Map' },
@@ -375,6 +374,7 @@ export default function AssetUploadModal({
                     <button
                       key={type}
                       onClick={() => setAssetType(type)}
+                      aria-pressed={assetType === type}
                       disabled={uploading}
                       className={`p-4 rounded-lg border-2 transition-all ${
                         assetType === type
@@ -429,6 +429,7 @@ export default function AssetUploadModal({
                   {/* Personal — always visible */}
                   <button
                     onClick={() => setAssetScope(AssetScope.USER)}
+                    aria-pressed={assetScope === AssetScope.USER}
                     disabled={uploading}
                     className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 ${
                       assetScope === AssetScope.USER
@@ -444,6 +445,7 @@ export default function AssetUploadModal({
                   {hasCampaignAccess && (
                     <button
                       onClick={() => setAssetScope(AssetScope.CAMPAIGN)}
+                      aria-pressed={assetScope === AssetScope.CAMPAIGN}
                       disabled={uploading}
                       className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 ${
                         assetScope === AssetScope.CAMPAIGN
@@ -460,6 +462,7 @@ export default function AssetUploadModal({
                   {canUploadGlobal && (
                     <button
                       onClick={() => setAssetScope(AssetScope.GLOBAL)}
+                      aria-pressed={assetScope === AssetScope.GLOBAL}
                       disabled={uploading}
                       className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 ${
                         assetScope === AssetScope.GLOBAL
@@ -644,13 +647,13 @@ export default function AssetUploadModal({
                     >
                       <TagIcon className="w-3 h-3" />
                       {tag}
-                      {/* TODO(ui): this button has no name; name it for the tag it removes. */}
                       <button
                         onClick={() => handleRemoveTag(tag)}
+                        aria-label={`Remove tag ${tag}`}
                         disabled={uploading}
                         className="ml-1 hover:text-danger-ink transition-colors disabled:opacity-50"
                       >
-                        <X className="w-3 h-3" />
+                        <X className="w-3 h-3" aria-hidden="true" />
                       </button>
                     </span>
                   ))}

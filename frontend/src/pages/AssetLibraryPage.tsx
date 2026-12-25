@@ -307,6 +307,7 @@ export default function AssetLibraryPage() {
                   <button
                     key={tag}
                     onClick={() => toggleTag(tag)}
+                    aria-pressed={selectedTags.includes(tag)}
                     className={`px-2 py-0.5 rounded-full text-xs font-medium border transition-colors ${
                       selectedTags.includes(tag)
                         ? 'bg-moss-green text-brand-text border-moss-green'

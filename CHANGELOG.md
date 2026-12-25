@@ -81,7 +81,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
-- **A screen reader says which choice is picked in the Token Manager and the creature form.** The **Token Type**, **Disposition** and **Place on Layer** buttons showed it by colour alone.
+- **A screen reader says which choice is picked in the Token Manager, the creature form and the asset screens.** **Token Type**, **Disposition**, **Place on Layer**, an asset's type, where to save or move it and the tag filters showed it by colour alone. A tag's remove button now has a name.
 
 - **A file to upload can be chosen with the keyboard.** The box for dropping a file into **Upload Asset** took no focus or key press. Tab now reaches it, and Enter or Space opens the file picker.
 
