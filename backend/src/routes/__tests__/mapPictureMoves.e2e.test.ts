@@ -31,7 +31,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
-import { readTokens, toJson } from '../../utils/prisma-json';
+import { isLight, isWall, readJsonArray, readTokens, toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(30000);
 
@@ -121,14 +121,12 @@ async function newMap(over: Record<string, unknown>, holds: { wallSegments?: unk
 }
 const edit = (mapId: string, body: Record<string, unknown>) => agent.put(`/api/campaigns/${campaignId}/maps/${mapId}`).send(body);
 
-/** What stands on a map, and where: the ends of its walls, its lights, its one drawing and its tokens. */
+/** What stands on a map, and where, as it is stored: the ends of its walls, its lights, its one drawing and its tokens. */
 async function standing(mapId: string) {
   const map = await prisma.map.findUniqueOrThrow({ where: { id: mapId }, include: { drawings: true } });
-  const walls = map.wallSegments as unknown as Array<ReturnType<typeof wall>>;
-  const lights = map.lights as unknown as Array<ReturnType<typeof light>>;
   return {
-    walls: walls.map((w) => [w.x1, w.y1, w.x2, w.y2]),
-    lights: lights.map((l) => [l.x, l.y]),
+    walls: readJsonArray(map.wallSegments).filter(isWall).map((w) => [w.x1, w.y1, w.x2, w.y2]),
+    lights: readJsonArray(map.lights).filter(isLight).map((l) => [l.x, l.y]),
     points: map.drawings[0].points,
     tokens: spots(readTokens(map.tokens)),
   };
