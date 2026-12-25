@@ -13,7 +13,7 @@ import { it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useGameStore } from '@/stores/gameStore';
-import { TokenLayer, type Token } from '@/types';
+import { TokenLayer, TokenType, type Token } from '@/types';
 
 vi.mock('framer-motion', () => {
   const MotionDiv = (props: Record<string, unknown>) => {
@@ -62,10 +62,11 @@ beforeEach(() => {
   shown.map = { ...shown.map, gridType: 'square' };
 });
 
-const shade = (x: number, y: number) => ({
-  id: 'shade', name: 'Shade', imageUrl: '', position: { x, y }, size: { width: 1, height: 1 },
+const shade = (x: number, y: number): Token => ({
+  id: 'shade', name: 'Shade', characterId: null, imageUrl: '', position: { x, y }, size: { width: 1, height: 1 },
   layer: TokenLayer.SPIRIT, visible: false, controlledBy: null, rotation: 0, conditions: [], metadata: {},
-} as unknown as Token);
+  type: TokenType.NPC, disposition: null, hp: null, showHpBar: false, notes: '', initiative: null, obscured: false,
+});
 
 it('asks the server to open the veil and leaves the page as it is until the server says so', async () => {
   render(<SpiritLayerControls isOpen onClose={() => {}} />);
