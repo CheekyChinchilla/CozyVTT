@@ -129,7 +129,7 @@ import { playerColor } from '@/utils/playerColor';
 import { CHARACTER_TOKEN_SIZE, characterTokenRequest, readCharacterTokenDrag } from '@/utils/characterTokenDrag';
 import { controlsToken } from '@/utils/tokenOwnership';
 import { ROTATION_STEP, turned } from '@/utils/tokenRotation';
-import { createTokenTurns } from './map/tokenTurns';
+import { createTokenChanges } from './map/tokenChanges';
 import { publishViewCentre, forgetViewCentre } from './map/viewCentre';
 import { tokenMenuHasItems, tokenMenuItems, type TokenMenuActions, type TokenMenuView } from './map/tokenMenuItems';
 import { doorMenuItems } from './map/doorMenuItems';
@@ -1327,12 +1327,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const turnRefusedRef = useRef<(err: unknown) => void>(() => undefined);
   turnRefusedRef.current = (err) => showToast(apiErrorMessage(err) || 'Could not turn the token', 'error');
   /**
-   * A token's turns, sent one at a time (map/tokenTurns.ts), told each facing
-   * the server sends by the map.changed listener below.
+   * A token's turns, sent one at a time (map/tokenChanges.ts), told each
+   * facing the server sends by the map.changed listener below.
    */
-  const [tokenTurns] = useState(() => createTokenTurns({
-    send: ({ campaignId, mapId, tokenId }, rotation) => api.updateToken(campaignId, mapId, tokenId, { rotation }),
-    show: ({ mapId, tokenId }, rotation) => useGameStore.getState().patchToken(tokenId, { rotation }, mapId),
+  const [tokenTurns] = useState(() => createTokenChanges<Pick<Token, 'rotation'>>({
+    send: ({ campaignId, mapId, tokenId }, turn) => api.updateToken(campaignId, mapId, tokenId, turn),
+    show: ({ mapId, tokenId }, turn) => useGameStore.getState().patchToken(tokenId, turn, mapId),
     refused: (err) => turnRefusedRef.current(err),
   }));
 
@@ -1358,7 +1358,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const handleMapChanged = ({ mapData, spiritVisible: sv }: { mapId: string; mapData: CampaignMap; spiritVisible?: boolean }) => {
       // Each facing as the server stores it, another member's turn included,
       // for a refused turn of this page's to put back.
-      for (const t of mapData.tokens ?? []) tokenTurns.heard({ mapId: mapData.id, tokenId: t.id }, t.rotation);
+      for (const t of mapData.tokens ?? []) tokenTurns.heard({ mapId: mapData.id, tokenId: t.id }, { rotation: t.rotation });
       // The table's map, which this page shows with its tokens unless the
       // GM is preparing another here; then only the table's map follows.
       if (!receiveTableMap(mapData)) return;
@@ -1608,7 +1608,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           store.revealToken(data.token);
           return;
         }
-        const turning = tokenTurns.heard({ mapId: data.mapId, tokenId: data.token.id }, data.token.rotation);
+        const turning = tokenTurns.heard({ mapId: data.mapId, tokenId: data.token.id }, { rotation: data.token.rotation });
         const shown = store.tokens[data.token.id];
         store.addToken(turning && shown ? { ...data.token, rotation: shown.rotation } : data.token);
       });
@@ -3483,7 +3483,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     if (!campaign?.id || !currentMap?.id) return;
     const token = useGameStore.getState().tokens[tokenId];
     if (!token) return;
-    tokenTurns.turn({ campaignId: campaign.id, mapId: currentMap.id, tokenId }, turned(token.rotation, step), token.rotation);
+    tokenTurns.change({ campaignId: campaign.id, mapId: currentMap.id, tokenId }, { rotation: turned(token.rotation, step) }, { rotation: token.rotation });
   };
 
   // ============================================
