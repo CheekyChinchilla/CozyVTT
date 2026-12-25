@@ -28,15 +28,16 @@ export function registerAtmosphereHandlers(io: Server, socket: AuthenticatedSock
         ? data.effect
         : null;
 
-      await setCampaignAtmosphereEffect(socket.campaignId, effect);
+      const { campaignId, userId } = socket;
+      await setCampaignAtmosphereEffect(campaignId, effect);
 
-      io.to(socket.campaignId).emit('atmosphere.effect.updated', {
+      io.to(campaignId).emit('atmosphere.effect.updated', {
         effect,
-        setBy: socket.userId,
+        setBy: userId,
         timestamp: new Date().toISOString(),
       });
 
-      logger.info('atmosphere.effect.set', { effect: effect ?? 'none', userId: socket.userId, campaignId: socket.campaignId });
+      logger.info('atmosphere.effect.set', { effect: effect ?? 'none', userId, campaignId });
     } catch (error) {
       logger.error('atmosphere.effect.set failed', { err: error });
       socket.emit('error', { message: 'Failed to set atmosphere effect' });

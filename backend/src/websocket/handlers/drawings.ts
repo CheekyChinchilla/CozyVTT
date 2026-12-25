@@ -18,7 +18,7 @@ import type { MapDrawing, Prisma } from '@prisma/client';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import logger from '../../utils/logger';
-import { NOT_THEIR_MAP, withMapLockedFor } from '../mapAccess';
+import { NOT_THEIR_MAP, roleIn, withMapLockedFor, type MapMember } from '../mapAccess';
 import { ackFrom, refuseRequest } from '../ack';
 import { echoedOpId } from '../opId';
 import { campaignSockets } from '../utils';
@@ -346,16 +346,15 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
   const previewDecisions = new Map<string, {
     campaignId: string; mapId: string; role: string | undefined; switches: number; at: number; deciding: Promise<PreviewDecision>;
   }>();
-  function previewDecision(previewId: string, mapId: string, campaignId: string): Promise<PreviewDecision> {
+  function previewDecision(previewId: string, mapId: string, { campaignId, role }: MapMember): Promise<PreviewDecision> {
     const now = Date.now();
     const switches = currentMapChanges.get(campaignId) ?? 0;
     const cached = previewDecisions.get(previewId);
     if (
-      cached && cached.campaignId === campaignId && cached.mapId === mapId && cached.role === socket.role
+      cached && cached.campaignId === campaignId && cached.mapId === mapId && cached.role === role
       && cached.switches === switches && now - cached.at < PREVIEW_DECISION_MS
     ) return cached.deciding;
     for (const [id, entry] of previewDecisions) if (now - entry.at >= PREVIEW_DECISION_MS) previewDecisions.delete(id);
-    const role = socket.role;
     const deciding = (async (): Promise<PreviewDecision> => {
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: LOCKED_MAP });
       if (!map || map.campaignId !== campaignId) return { allowed: false, currentMapId: null };
@@ -375,18 +374,19 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
    */
   socket.on('drawing:preview', async (data: unknown) => {
     try {
-      const campaignId = socket.campaignId;
+      const { campaignId, userId, role } = socket;
       if (!campaignId) return;
       if (!drawingPreviewLimiter.check(limiterKey(socket), DRAWING_PREVIEWS_PER_SECOND, 1000)) return;
       const parsed = DrawingPreviewEventSchema.safeParse(data);
       if (!parsed.success) return;
       const { mapId, preview } = parsed.data;
 
-      const { allowed, currentMapId } = await previewDecision(preview.previewId, mapId, campaignId);
+      const { allowed, currentMapId } = await previewDecision(preview.previewId, mapId, { campaignId, userId, role });
       if (preview.end) previewDecisions.delete(preview.previewId);
-      if (!allowed) return;
+      // One frame of many: dropped where its sender's role or campaign changed meanwhile, as the next is judged afresh.
+      if (!allowed || roleIn(socket, campaignId) !== role) return;
 
-      const shown = { ...preview, audience: socket.role === 'GM' && !preview.laser ? preview.audience : 'ALL' as const };
+      const shown = { ...preview, audience: role === 'GM' && !preview.laser ? preview.audience : 'ALL' as const };
       const frame = { mapId, userId: socket.userId, preview: shown } satisfies DrawingPreviewedBroadcast;
       for (const s of await campaignSockets(io, campaignId)) {
         if (s.id === socket.id) continue;
@@ -415,10 +415,14 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       const parsed = DrawingsRequestEventSchema.safeParse(data);
       if (!parsed.success) return;
       const { mapId } = parsed.data;
-      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, select: { campaignId: true, campaign: { select: { currentMapId: true } } } });
-      if (!map || map.campaignId !== socket.campaignId || !canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
+      const { campaignId } = socket;
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { campaignId: true, campaign: { select: { currentMapId: true } } } });
+      const mayRead = (role: string | undefined) => role !== undefined && canReadMap(role, mapId, map?.campaign.currentMapId);
+      if (!map || map.campaignId !== campaignId || !mayRead(roleIn(socket, campaignId))) return;
       const drawings = await drawingsFor(mapId, 'GM');
-      emitNewestState(socket, 'drawings:state', { mapId, drawings: drawings.filter((d) => drawingSentTo(socket.role, d)) } satisfies DrawingsStateBroadcast, mapId);
+      const role = roleIn(socket, campaignId);
+      if (!mayRead(role)) return;
+      emitNewestState(socket, 'drawings:state', { mapId, drawings: drawings.filter((d) => drawingSentTo(role, d)) } satisfies DrawingsStateBroadcast, mapId);
     } catch (error) {
       logger.error('drawings:request failed', { err: error });
     }

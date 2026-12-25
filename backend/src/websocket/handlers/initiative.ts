@@ -17,7 +17,7 @@ import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../
 import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
-import { roleNow, type MapMember } from '../mapAccess';
+import { NOT_IN_CAMPAIGN, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
 import { filterTokensByRole, getSpiritVisibilityBatch, tokensSentTo, type MapTokenSight } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
@@ -279,14 +279,19 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const { tokenId, mapId } = data;
       if (!tokenId || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
 
-      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId } });
-      if (!map || map.campaignId !== socket.campaignId) { socket.emit('error', { message: 'Map not found' }); return; }
+      const { campaignId, userId, role } = socket;
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId } });
+      if (!map || map.campaignId !== campaignId) { socket.emit('error', { message: 'Map not found' }); return; }
 
       const tokens = readTokens(map.tokens);
       const token = tokens.find((t) => t.id === tokenId);
       if (!token) { socket.emit('error', { message: 'Token not found' }); return; }
 
-      const state = getCombatState(socket.campaignId);
+      // Asked again of a member whose role or campaign changed meanwhile.
+      const roleByNow = await roleSince(socket, { campaignId, userId, role });
+      if (roleByNow !== 'GM') { socket.emit('error', { message: refusalFor(roleByNow, MODIFY_GM_ONLY) }); return; }
+
+      const state = getCombatState(campaignId);
 
       // Idempotent — don't add duplicates
       if (state.combatants.some((c) => c.tokenId === tokenId)) {
@@ -317,9 +322,9 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       };
 
       state.combatants = sortCombatants([...state.combatants, entry]);
-      setCombatState(socket.campaignId, state);
-      await broadcastInitiativeState(socket.campaignId);
-      logger.debug('initiative.add', { name: token.name, campaignId: socket.campaignId });
+      setCombatState(campaignId, state);
+      await broadcastInitiativeState(campaignId);
+      logger.debug('initiative.add', { name: token.name, campaignId });
     } catch (error) {
       logger.error('initiative.add failed', { err: error });
       socket.emit('error', { message: 'Failed to add to initiative' });
@@ -368,23 +373,23 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (value !== null && typeof value !== 'number') { socket.emit('error', { message: 'value must be a number or null' }); return; }
 
       // Persist to DB token record
-      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId } });
-      if (!map || map.campaignId !== socket.campaignId) { socket.emit('error', { message: 'Map not found' }); return; }
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId } });
+      if (!map || map.campaignId !== campaignId) { socket.emit('error', { message: 'Map not found' }); return; }
 
       const stored = await setTokenInitiative(mapId, tokenId, value, { campaignId, userId, role });
-      if (typeof stored === 'object') { socket.emit('error', { message: MODIFY_GM_ONLY }); return; }
+      if (typeof stored === 'object') { socket.emit('error', { message: refusalFor(stored.nowA, MODIFY_GM_ONLY) }); return; }
 
       // Update in-memory combat state
-      const state = getCombatState(socket.campaignId);
+      const state = getCombatState(campaignId);
       const combatantIndex = state.combatants.findIndex((c) => c.tokenId === tokenId);
       if (combatantIndex !== -1) {
         state.combatants[combatantIndex].initiative = value;
         state.combatants = sortCombatants(state.combatants);
-        setCombatState(socket.campaignId, state);
+        setCombatState(campaignId, state);
       }
 
-      await broadcastInitiativeState(socket.campaignId);
-      logger.debug('initiative.set', { tokenId, value, campaignId: socket.campaignId });
+      await broadcastInitiativeState(campaignId);
+      logger.debug('initiative.set', { tokenId, value, campaignId });
     } catch (error) {
       logger.error('initiative.set failed', { err: error });
       socket.emit('error', { message: 'Failed to set initiative value' });
@@ -416,9 +421,10 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
 
       // Asked again as what they are by then, where the sender may do less
       // once the roll is to be stored: a GM who gave up the seat meanwhile.
+      const { campaignId, userId } = socket;
       let role = socket.role;
       for (;;) {
-        const changed = await rollAs(role, data);
+        const changed = await rollAs({ campaignId, userId, role }, data);
         if (!changed) return;
         role = changed.nowA;
       }
@@ -428,9 +434,10 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     }
   });
 
-  /** initiative.roll, by the rules for `role`. Answers the sender's role where they may do less by the time the roll is stored, and has then done nothing. */
-  async function rollAs(role: string | undefined, data: { tokenId: string; mapId: string; expression?: unknown }): Promise<{ nowA: string | undefined } | void> {
-    if (!socket.campaignId) { socket.emit('error', { message: 'Not authenticated to a campaign' }); return; }
+  /** initiative.roll in the campaign it was sent in, by the rules for `role`. Answers the sender's role where they may do less by the time the roll is stored, and has then done nothing. */
+  async function rollAs(member: MapMember, data: { tokenId: string; mapId: string; expression?: unknown }): Promise<{ nowA: string | undefined } | void> {
+    const { campaignId, userId, role } = member;
+    if (role === undefined) { socket.emit('error', { message: NOT_IN_CAMPAIGN }); return; }
     // A spectator may not roll, as with dice.roll, and is told so before
     // anything is read.
     if (!canRollDice(role)) {
@@ -457,8 +464,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
 
     // Fetch token name from DB for logging, with the campaign's current map:
     // a prepared map is the GM's until they switch to it (canReadMap).
-    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, include: { campaign: { select: { currentMapId: true } } } });
-    if (!map || map.campaignId !== socket.campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) {
+    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: { currentMapId: true } } } });
+    if (!map || map.campaignId !== campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) {
       socket.emit('error', { message: 'Map not found' });
       return;
     }
@@ -468,7 +475,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     if (tokenIndex === -1) { socket.emit('error', { message: 'Token not found' }); return; }
 
     const token = tokens[tokenIndex];
-    const state = getCombatState(socket.campaignId);
+    const state = getCombatState(campaignId);
     const existingIndex = state.combatants.findIndex((c) => c.tokenId === tokenId);
 
     // Authorize. `controlledBy` is the same ownership field that decides who
@@ -477,7 +484,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     if (role !== 'GM') {
       // The same predicate that decides who may move the token: a spectator
       // never, even one `controlledBy` still names from before a demotion.
-      if (!canControlToken(role, token.controlledBy, socket.userId)) {
+      if (!canControlToken(role, token.controlledBy, userId)) {
         socket.emit('error', {
           message: role === 'SPECTATOR'
             ? 'Spectators cannot roll initiative'
@@ -501,11 +508,11 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       }
       // Once each time the token joins the order, recorded now so a second
       // roll sent at the same moment is refused too.
-      if (playerHasRolled(socket.campaignId, tokenId)) {
+      if (playerHasRolled(campaignId, tokenId)) {
         socket.emit('error', { message: 'You have rolled initiative for this fight already. Ask your GM to change it.' });
         return;
       }
-      markPlayerRolled(socket.campaignId, tokenId);
+      markPlayerRolled(campaignId, tokenId);
     }
 
     // Work out what initiative actually means for this combatant.
@@ -523,14 +530,14 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       // campaign they create, so a token bound to someone else's character
       // must not read that sheet.
       const character = await prisma.character.findFirst({
-        where: { id: token.characterId, campaignId: socket.campaignId },
+        where: { id: token.characterId, campaignId },
         select: { gameSystem: true, data: true },
       });
       if (character) resolution = characterInitiative(character.gameSystem, character.data);
     }
     if (!resolution && token.statBlock) {
       const campaign = await prisma.campaign.findUnique({
-        where: { id: socket.campaignId },
+        where: { id: campaignId },
         select: { gameSystem: true },
       });
       // Read as statBlockEntry decides: the system its label names, where
@@ -566,7 +573,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         // A derived expression that will not parse is a bug on our side, not
         // the caller's — fall back rather than failing the player's roll.
         logger.warn('initiative.roll derived an unparseable expression', {
-          usedExpression, campaignId: socket.campaignId,
+          usedExpression, campaignId,
         });
         usedExpression = DEFAULT_INITIATIVE_EXPRESSION;
       }
@@ -578,9 +585,9 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     // copy fetched before the character lookups above is stale by now. A
     // token deleted meanwhile is not rolled for at all: the GM's roll used
     // to add it to the order anyway.
-    const written = await setTokenInitiative(mapId, tokenId, rolledValue, { campaignId: socket.campaignId, userId: socket.userId, role });
+    const written = await setTokenInitiative(mapId, tokenId, rolledValue, member);
     if (written !== true) {
-      if (role !== 'GM') markPlayerRolled(socket.campaignId, tokenId, false);
+      if (role !== 'GM') markPlayerRolled(campaignId, tokenId, false);
       if (written !== false) return written;
       socket.emit('error', { message: 'Token not found' });
       return;
@@ -595,12 +602,12 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     // The order as it is now, not the copy read before the awaits above:
     // a concurrent roll re-sorts it, a remove shortens it, and the GM may
     // have ended the fight, which writing the old copy back would undo.
-    const current = getCombatState(socket.campaignId);
+    const current = getCombatState(campaignId);
     const combatantIndex = current.combatants.findIndex((c) => c.tokenId === tokenId);
     if (combatantIndex !== -1) {
       current.combatants[combatantIndex].initiative = rolledValue;
       current.combatants = sortCombatants(current.combatants);
-      setCombatState(socket.campaignId, current);
+      setCombatState(campaignId, current);
     } else if (role === 'GM' && existingIndex === -1) {
       // The GM's roll adds a token that was not in the order when the roll
       // began. One that was, and is gone now, was removed meanwhile (or
@@ -617,7 +624,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         characterId: token.characterId ?? null,
       });
       current.combatants = sortCombatants(current.combatants);
-      setCombatState(socket.campaignId, current);
+      setCombatState(campaignId, current);
     } else {
       // The token left the order, or the fight ended, while it was rolled
       // for: the number just stored is cleared again, as leaving does.
@@ -629,12 +636,11 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     // simply their Dexterity, a package's may be a field's number, and a
     // dice-log entry claiming otherwise would be a lie. The value still reaches everyone through the initiative
     // broadcast below.
-    const campaignId = socket.campaignId;
     const roll = rollResult;
     // The roll is stored and ordered by now: a failure to write its dice
     // log entry is logged, and the new order below still goes out.
     if (roll) await bestEffort('initiative.roll dice log', async () => {
-      const user = await prisma.user.findUnique({ where: { id: socket.userId }, select: { displayName: true } });
+      const user = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
       // The server names the token; a name the client sends is not used.
       // An obscured token is stored and sent under the placeholder, except
       // to the player who rolled for it, who knows it.
@@ -645,7 +651,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const stored = await prisma.diceRoll.create({
         data: {
           campaignId,
-          userId: socket.userId!,
+          userId: userId!,
           expression: usedExpression,
           result: rolledValue,
           breakdown: toJson(roll),
@@ -656,7 +662,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       });
       const rollData = {
         id: stored.id,
-        userId: socket.userId,
+        userId,
         userName: user?.displayName ?? 'GM',
         characterName: publicName,
         expression: usedExpression,
@@ -669,10 +675,10 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const named = { ...rollData, characterName: token.name, purpose: `${token.name} Initiative` };
       const recipients = await recipientsSentToken(io, campaignId, token, mapId);
       for (const r of recipients) {
-        const isRoller = r.userId === socket.userId;
+        const isRoller = r.userId === userId;
         if (secret && !isRoller && r.role !== 'GM') continue;
         if (secret && !isRoller) {
-          r.emit('dice.rolled.secret', { ...rollData, originalRoller: socket.userId, isAuditView: true });
+          r.emit('dice.rolled.secret', { ...rollData, originalRoller: userId, isAuditView: true });
         } else {
           r.emit('dice.rolled', isRoller ? named : rollData);
         }
@@ -681,7 +687,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
 
     await broadcastInitiativeState(campaignId);
     logger.debug('initiative.roll', {
-      rolled: !!rollResult, result: rolledValue, name: token.name, campaignId: socket.campaignId,
+      rolled: !!rollResult, result: rolledValue, name: token.name, campaignId,
     });
   }
 
@@ -732,9 +738,10 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       state.active = true;
       state.round = 1;
       state.currentTokenId = state.combatants[0].tokenId;
-      setCombatState(socket.campaignId, state);
-      await broadcastInitiativeState(socket.campaignId);
-      logger.info('initiative.start', { campaignId: socket.campaignId, first: state.combatants[0].name });
+      const { campaignId } = socket;
+      setCombatState(campaignId, state);
+      await broadcastInitiativeState(campaignId);
+      logger.info('initiative.start', { campaignId, first: state.combatants[0].name });
     } catch (error) {
       logger.error('initiative.start failed', { err: error });
       socket.emit('error', { message: 'Failed to start combat' });
@@ -764,9 +771,10 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         state.currentTokenId = state.combatants[nextIndex].tokenId;
       }
 
-      setCombatState(socket.campaignId, state);
-      await broadcastInitiativeState(socket.campaignId);
-      logger.debug('initiative.next', { round: state.round, current: state.currentTokenId, campaignId: socket.campaignId });
+      const { campaignId } = socket;
+      setCombatState(campaignId, state);
+      await broadcastInitiativeState(campaignId);
+      logger.debug('initiative.next', { round: state.round, current: state.currentTokenId, campaignId });
     } catch (error) {
       logger.error('initiative.next failed', { err: error });
       socket.emit('error', { message: 'Failed to advance initiative' });
@@ -783,11 +791,12 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (!withinCeiling(socket, 'initiative.end')) return;
       if (socket.role !== 'GM') { socket.emit('error', { message: 'Only the GM can end combat' }); return; }
 
-      const { combatants } = getCombatState(socket.campaignId);
-      clearCombatState(socket.campaignId);
-      await broadcastInitiativeState(socket.campaignId);
+      const { campaignId } = socket;
+      const { combatants } = getCombatState(campaignId);
+      clearCombatState(campaignId);
+      await broadcastInitiativeState(campaignId);
       await clearStoredInitiative(combatants);
-      logger.info('initiative.end', { campaignId: socket.campaignId });
+      logger.info('initiative.end', { campaignId });
     } catch (error) {
       logger.error('initiative.end failed', { err: error });
       socket.emit('error', { message: 'Failed to end combat' });

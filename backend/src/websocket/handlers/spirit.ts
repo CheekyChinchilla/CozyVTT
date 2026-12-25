@@ -43,23 +43,24 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         return;
       }
 
+      const { campaignId, userId } = socket;
+
       // Update campaign in database
       await prisma.campaign.update({
-        where: { id: socket.campaignId },
+        where: { id: campaignId },
         data: { spiritLayerEnabled: visible },
       });
 
       // Broadcast to all campaign members (including sender for confirmation)
-      io.to(socket.campaignId).emit('spirit_layer.toggled', {
+      io.to(campaignId).emit('spirit_layer.toggled', {
         visible,
-        toggledBy: socket.userId,
+        toggledBy: userId,
         timestamp: new Date().toISOString(),
       });
 
       // Also broadcast updated filtered map data so clients update their spirit layer rendering.
       // The change is saved by now: a failure to tell the table is logged,
       // and the chat notice below still goes out.
-      const campaignId = socket.campaignId;
       await bestEffort('spirit_layer.toggle re-send', async () => {
         const campaignForMap = await prisma.campaign.findUnique({
           where: { id: campaignId },
@@ -75,14 +76,14 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
 
       // Send system message
       await sendSystemMessage(
-        socket.campaignId,
+        campaignId,
         visible
           ? 'The spirit layer has been revealed...'
           : 'The spirit layer has been hidden.',
-        { userId: socket.userId, action: 'spirit_layer.toggle', visible }
+        { userId, action: 'spirit_layer.toggle', visible }
       );
 
-      logger.info('spirit_layer.toggle', { visible, userId: socket.userId, campaignId: socket.campaignId });
+      logger.info('spirit_layer.toggle', { visible, userId, campaignId });
     } catch (error) {
       logger.error('spirit_layer.toggle failed', { err: error });
       socket.emit('error', { message: 'Failed to toggle spirit layer' });

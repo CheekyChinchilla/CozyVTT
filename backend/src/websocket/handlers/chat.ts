@@ -11,6 +11,7 @@ import { foreignKeyConstraint } from '../../utils/errors';
 import { chatMessageLimiter, withinCeiling } from '../shared';
 import { campaignSockets } from '../utils';
 import { ackFrom, refuseRequest } from '../ack';
+import { NOT_IN_CAMPAIGN, roleSince } from '../mapAccess';
 import { ChatMessageSchema, CHAT_CONTENT_REFUSAL, WHISPER_RECIPIENT_REFUSAL, WHISPER_SELF_REFUSAL } from '../../validators/chat';
 import { whisperRecipient } from '../../services/permissions';
 
@@ -65,18 +66,18 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
    * services/permissions.ts), sent to the sender's and the recipient's
    * sockets in this campaign and to no one else, the GM included.
    * Answered through the acknowledgement when one is passed (see ../ack.ts).
-   * SECURITY: Uses server-authenticated socket.campaignId and socket.role only.
+   * SECURITY: Uses server-authenticated socket.campaignId and socket.role only, as they are when the message arrives (roleSince).
    */
   socket.on('chat.message', async (data: unknown, ackArg?: unknown) => {
     const ack = ackFrom(ackArg);
     const refuse = (message: string) => refuseRequest(socket, ack, message);
     let rememberedKey: string | null = null;
     try {
-      if (!socket.campaignId) {
-        refuse('Not authenticated to a campaign');
+      const { campaignId, userId, role: sentAs } = socket;
+      if (!campaignId) {
+        refuse(NOT_IN_CAMPAIGN);
         return;
       }
-      const campaignId = socket.campaignId;
 
       if (!withinCeiling(socket, 'chat.message', ack)) return;
 
@@ -123,7 +124,12 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
       // payload: a player's message is always PLAYER. The GM's is GM unless
       // they ask to speak as a player (out of character). A whisper is a
       // WHISPER whoever sends it.
-      const type: 'PLAYER' | 'GM' | 'WHISPER' = whisperTo ? 'WHISPER' : socket.role === 'GM' ? (askedType ?? 'GM') : 'PLAYER';
+      const role = await roleSince(socket, { campaignId, userId, role: sentAs });
+      if (role === undefined) {
+        refuse(NOT_IN_CAMPAIGN);
+        return;
+      }
+      const type: 'PLAYER' | 'GM' | 'WHISPER' = whisperTo ? 'WHISPER' : role === 'GM' ? (askedType ?? 'GM') : 'PLAYER';
 
       // Rate limiting: respect campaign's chatCooldown settings
       const campaignSettings = await prisma.campaign.findUnique({

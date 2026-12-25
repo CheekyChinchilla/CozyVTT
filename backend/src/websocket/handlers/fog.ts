@@ -12,7 +12,7 @@ import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, app
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { sendMapToGm } from '../mapNews';
-import { withMapLockedFor } from '../mapAccess';
+import { roleIn, withMapLockedFor } from '../mapAccess';
 
 /** What anyone but the GM is answered. */
 const GM_ONLY = 'Only GMs can modify fog of war';
@@ -77,7 +77,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         // of the edit, so it is sent both as they are: the fog first, as an
         // edit does, then the map.
         const fits = fogOperationFits(op, seen.data, map);
-        if (!fits && socket.campaignId === campaignId && socket.role === 'GM') sendFogTo(socket, mapId, fog);
+        if (!fits && roleIn(socket, campaignId) === 'GM') sendFogTo(socket, mapId, fog);
         if (!isOfMapAsItIs(seen.data, map)) await sendMapToGm(tx, socket, campaignId, mapId);
         if (!fits) return { stale: true };
         applyWsFogOperation(fog, op);
@@ -109,14 +109,16 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       const { mapId } = data;
       if (!mapId) return;
 
+      const { campaignId } = socket;
       const map = await prisma.map.findUnique({
-        where: { id: mapId, campaignId: socket.campaignId },
+        where: { id: mapId, campaignId },
         select: { campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true, campaign: { select: { currentMapId: true } } },
       });
-      if (!map || map.campaignId !== socket.campaignId) return;
+      const role = roleIn(socket, campaignId);
+      if (!map || map.campaignId !== campaignId || role === undefined) return;
       // A prepared map is the GM's alone; a player is answered only about
       // the map the campaign is showing.
-      if (!canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
+      if (!canReadMap(role, mapId, map.campaign.currentMapId)) return;
       // Fog off: nothing to send. A client that receives no reply draws no fog.
       if (!map.fogEnabled) return;
 

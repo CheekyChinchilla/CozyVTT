@@ -8,7 +8,7 @@ import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import { MAP_TURN_LIMITS, within, withMapsLocked, type MapChange } from '../utils/mapTokens';
 import { createTurnQueue } from '../utils/turnQueue';
-import type { AuthenticatedFields } from './auth';
+import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
 
 /** Who names a map: the campaign, the user and the role their connection has. */
 export type MapMember = { campaignId: string } & Pick<AuthenticatedFields, 'userId' | 'role'>;
@@ -40,6 +40,31 @@ export async function roleNow(tx: Prisma.TransactionClient, { campaignId, userId
   const membership = await tx.campaignMembership.findUnique({ where: { userId_campaignId: { userId, campaignId } }, select: { role: true } });
   if (!membership) return undefined;
   return ROLES_BY_REACH.indexOf(membership.role) < ROLES_BY_REACH.indexOf(role) ? membership.role : role;
+}
+
+/** What an event is answered on a connection that is in no campaign, and what one is whose sender has left it, or been taken out, while it waited. */
+export const NOT_IN_CAMPAIGN = 'Not authenticated to a campaign';
+
+/** The refusal of a sender whose role is `role` by now: `refusal`, or that they are not in the campaign any more. */
+export const refusalFor = (role: string | undefined, refusal: string): string => (role === undefined ? NOT_IN_CAMPAIGN : refusal);
+
+/**
+ * The role a connection has in a campaign now, undefined once it has left it
+ * or joined another. A handler asks this where it answers the connection after
+ * a wait: what `socket.role` says by then may be of another campaign
+ * (askedBeforeTheWait.test.ts).
+ */
+export function roleIn(socket: Pick<AuthenticatedFields, 'campaignId' | 'role'>, campaignId: string): string | undefined {
+  return socket.campaignId === campaignId ? socket.role : undefined;
+}
+
+/**
+ * The role an event sent as `sent` is judged by after a wait, where nothing
+ * is locked: roleNow, asked of the database only where the connection says
+ * something has changed.
+ */
+export async function roleSince(socket: AuthenticatedSocket, sent: MapMember): Promise<string | undefined> {
+  return roleIn(socket, sent.campaignId) === sent.role ? sent.role : roleNow(prisma, sent);
 }
 
 /**

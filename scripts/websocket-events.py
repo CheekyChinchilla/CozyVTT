@@ -339,8 +339,8 @@ def collect():
                 'controls': 'canControlToken(' in body,
                 'players': 'canRollDice(' in body,
                 'doors': 'canToggleDoor(' in body,
-                'owner': 'character.userId !== socket.userId' in body,
-                'spectator': "socket.role === 'SPECTATOR'" in body,
+                # handlers/characters.ts: the owner or the GM, and no spectator.
+                'owner': 'changeRefusal(' in body,
                 'paused': 'canMoveTokensNow(' in body,
                 # Drawing on a map (utils/drawingRules.ts): adding or
                 # previewing a drawing, and erasing one.
@@ -499,7 +499,7 @@ def who_may_send(info):
     if info['erase']:
         return "GM, or the drawing's player"
     if info['owner']:
-        return "GM, or the character's owner, never a spectator" if info['spectator'] else "GM, or the character's owner"
+        return "GM, or the character's owner, never a spectator"
     if info['players']:
         return 'GM and players'
     return 'Any member'

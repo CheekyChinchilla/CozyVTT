@@ -26,6 +26,7 @@ import { explorationRevealLimiter, limiterKey, stateRequestAllowed, withinCeilin
 import { emitNewestState } from '../outgoingQueue';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
+import { roleIn, roleSince } from '../mapAccess';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
 
 const MAP_SELECT = {
@@ -249,20 +250,21 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         return;
       }
       const { mapId, cells, userId: named, ...seen } = parsed.data;
-      const isGM = socket.role === 'GM';
+      const { campaignId, userId: senderId, role } = socket;
+      const isGM = role === 'GM';
       // The page reports as the GM only for the player Player Preview shows,
       // so a report of the GM's own memory comes from no page; each would
       // write, and send back, the whole map's memory. Dropped without an
       // answer, before anything is read.
-      if (isGM && (named === undefined || named === socket.userId)) return;
+      if (isGM && (named === undefined || named === senderId)) return;
 
       // A prepared map is the GM's until they switch to it, for writes as
       // for reads (canReadMap). A report is sent by the page on its own and
       // can cross a map switch, or memory being turned off, in flight, so
       // one that no longer applies is dropped without an error: the page
       // shows socket errors in the dice panel.
-      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, select: MAP_SELECT });
-      if (!map || map.campaignId !== socket.campaignId || !canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: MAP_SELECT });
+      if (!map || map.campaignId !== campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) return;
       if (!map.explorationEnabled) return;
       // A map stored before the size limits can be too large to remember.
       // exploration:request says so; this one is sent by the page as vision
@@ -272,14 +274,14 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
       // not heard of an edit yet, or slept through it, names other places.
       if (!isOfMapAsItIs(seen, map)) return;
 
-      let userId = socket.userId;
-      if (named !== undefined && named !== socket.userId) {
+      let userId = senderId;
+      if (named !== undefined && named !== senderId) {
         if (!isGM) {
           socket.emit('error', { message: 'You can only record your own explored memory' });
           return;
         }
         const member = await prisma.campaignMembership.findUnique({
-          where: { userId_campaignId: { userId: named, campaignId: socket.campaignId } },
+          where: { userId_campaignId: { userId: named, campaignId } },
           select: { userId: true },
         });
         if (!member) {
@@ -293,7 +295,10 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         if (map.campaign.currentMapId !== mapId) return;
         userId = named;
       }
-      queueReveal(io, socket.campaignId, mapId, userId, cells, map);
+      // Asked again of a member whose role or campaign changed meanwhile.
+      const roleByNow = await roleSince(socket, { campaignId, userId: senderId, role });
+      if (roleByNow === undefined || (isGM && roleByNow !== 'GM')) return;
+      queueReveal(io, campaignId, mapId, userId, cells, map);
     } catch (error) {
       logger.error('exploration:reveal failed', { err: error });
     }
@@ -316,17 +321,23 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
       const mapId = typeof data?.mapId === 'string' ? data.mapId : null;
       if (!mapId) return;
 
-      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, select: MAP_SELECT });
-      if (!map || map.campaignId !== socket.campaignId) return;
+      const { campaignId } = socket;
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: MAP_SELECT });
+      if (!map || map.campaignId !== campaignId) return;
       // A prepared map is the GM's alone; a player is answered only about
-      // the map the campaign is showing.
-      if (!canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
-      if (!map.explorationEnabled) return;
+      // the map the campaign is showing, and only a GM about someone else.
+      // Asked before the read and again before the answer.
+      const mayHave = (): boolean => {
+        const role = roleIn(socket, campaignId);
+        return role !== undefined && canReadMap(role, mapId, map.campaign.currentMapId) && (role === 'GM' || userId === socket.userId);
+      };
+      if (!mayHave() || !map.explorationEnabled) return;
 
       await sendAsRead([exploredOf(mapId)], () => prisma.mapExploration.findUnique({
         where: { mapId_userId: { mapId, userId } },
         select: { explored: true },
       }), (row) => {
+        if (!mayHave()) return;
         const explored: FogState = loadFogState(map, row?.explored);
         emitNewestState(socket, 'exploration:state', { mapId, userId, cells: revealedCellIndices(explored) }, `${mapId}:${userId}`);
       });
@@ -355,12 +366,12 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         socket.emit('error', { message: 'mapId required' });
         return;
       }
-      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, select: { campaignId: true } });
-      if (!map || map.campaignId !== socket.campaignId) {
+      const { campaignId } = socket;
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { campaignId: true } });
+      if (!map || map.campaignId !== campaignId) {
         socket.emit('error', { message: 'Map not found' });
         return;
       }
-      const { campaignId } = socket;
       await deleteExploredNow(mapId);
       // In the map's turn, after any telling that read them before this.
       await tellNews(io, campaignId, mapId, { explored: true });
