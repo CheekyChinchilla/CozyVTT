@@ -648,7 +648,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     if (!currentMap || !viewerRevealed) return cells;
     for (const t of tokens) {
       if (!viewerOwn(t)) continue;
-      cells.add(tokenFogCell(mapCells(currentMap), t.position, t.size));
+      const cell = tokenFogCell(mapCells(currentMap), t.position, t.size);
+      if (cell !== null) cells.add(cell);
     }
     return cells;
   }, [currentMap, viewerRevealed, tokens, viewerOwn]);

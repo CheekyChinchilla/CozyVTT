@@ -78,9 +78,10 @@ export interface TokenVisibility {
  * Written out here because the draw loop and the hover panel both need it and
  * used to disagree. Drawing skipped fogged tokens; hit testing did not, so the
  * lower-left panel happily named a creature standing in unrevealed dark that
- * the player could not see and had been given no other hint about. Fog is a
- * *rendering* filter — the token really is in the client's data, unlike a
- * GM-hidden one, which the server never sends at all.
+ * the player could not see and had been given no other hint about. On a map
+ * without dynamic lighting the server leaves a token under fog out by the
+ * same square (centreCell), so for a player this is the second layer; on a
+ * lit map the server goes by sight, and the fog over it is hidden here.
  *
  * Deliberately excludes the dragged-token skip: that is a drawing concern (it
  * is drawn as a ghost instead), and a dragged token must stay hit-testable.
@@ -96,7 +97,7 @@ export function isTokenVisibleTo(token: Token, view: TokenVisibility): boolean {
 
   if (view.revealedCells && !view.isOwnToken(token)) {
     const cell = tokenFogCell({ cols: view.mapWidth, rows: view.mapHeight }, token.position, token.size);
-    if (!view.revealedCells.has(cell)) return false;
+    if (cell === null || !view.revealedCells.has(cell)) return false;
   }
 
   return true;

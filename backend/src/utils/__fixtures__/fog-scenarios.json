@@ -1,0 +1,89 @@
+{
+  "_comment": "Shared fog scenarios. Tokens are in cells (x from the left, y from the bottom row); revealed cells are numbered as fog numbers them, from the top left, row by row. The map is 10 cells by 8. Both packages run every scenario: the backend checks which tokens the viewer is sent on a map without dynamic lighting, the frontend which of the same tokens its page would draw. Keep both copies identical.",
+  "map": { "width": 10, "height": 8, "gridSize": 50 },
+  "viewer": "p1",
+  "scenarios": [
+    {
+      "name": "nothing revealed: only the token you control",
+      "revealed": [],
+      "tokens": [
+        { "id": "me", "x": 2, "y": 2, "controlledBy": "p1" },
+        { "id": "theirs", "x": 3, "y": 2, "controlledBy": "p2" },
+        { "id": "npc", "x": 4, "y": 2 }
+      ],
+      "expectVisible": ["me"]
+    },
+    {
+      "name": "a revealed square shows the token on it and not its neighbours",
+      "revealed": [54],
+      "tokens": [
+        { "id": "on it", "x": 4, "y": 2 },
+        { "id": "beside it", "x": 5, "y": 2 },
+        { "id": "above it", "x": 4, "y": 3 },
+        { "id": "in its mirror row", "x": 4, "y": 5 }
+      ],
+      "expectVisible": ["on it"]
+    },
+    {
+      "name": "a large token is judged by its middle square alone",
+      "revealed": [54],
+      "tokens": [
+        { "id": "middle here", "x": 3, "y": 1, "size": { "width": 3, "height": 3 } },
+        { "id": "corner here", "x": 4, "y": 2, "size": { "width": 3, "height": 3 } }
+      ],
+      "expectVisible": ["middle here"]
+    },
+    {
+      "name": "a token of two squares is judged by the left and lower of its middle four",
+      "revealed": [54],
+      "tokens": [
+        { "id": "left and lower", "x": 4, "y": 2, "size": { "width": 2, "height": 2 } },
+        { "id": "right", "x": 3, "y": 2, "size": { "width": 2, "height": 2 } },
+        { "id": "upper", "x": 4, "y": 1, "size": { "width": 2, "height": 2 } }
+      ],
+      "expectVisible": ["left and lower"]
+    },
+    {
+      "name": "a token between squares is judged by the square its centre is in",
+      "revealed": [54],
+      "tokens": [
+        { "id": "just inside from the left", "x": 3.501, "y": 2 },
+        { "id": "on the line from the left", "x": 3.5, "y": 2 },
+        { "id": "on the far line", "x": 4.5, "y": 2.5 },
+        { "id": "just past the far line", "x": 4.501, "y": 2 },
+        { "id": "a small one in a corner", "x": 4.6, "y": 2.6, "size": { "width": 0.5, "height": 0.5 } },
+        { "id": "above, by its centre", "x": 4, "y": 2.501 }
+      ],
+      "expectVisible": ["just inside from the left", "on the far line", "a small one in a corner"]
+    },
+    {
+      "name": "a token whose centre is past the edge is judged by the nearest square",
+      "revealed": [9, 19],
+      "tokens": [
+        { "id": "past the right edge", "x": 9, "y": 5, "size": { "width": 4, "height": 3 } },
+        { "id": "past the top", "x": 9, "y": 7, "size": { "width": 1, "height": 4 } },
+        { "id": "past the right edge, lower", "x": 9, "y": 3, "size": { "width": 4, "height": 3 } }
+      ],
+      "expectVisible": ["past the right edge", "past the top"]
+    },
+    {
+      "name": "a token with a size that is none is one square",
+      "revealed": [54],
+      "tokens": [
+        { "id": "no width", "x": 4, "y": 2, "size": { "width": 0, "height": 1 } },
+        { "id": "beside, no height", "x": 3, "y": 2, "size": { "width": 1, "height": -2 } }
+      ],
+      "expectVisible": ["no width"]
+    },
+    {
+      "name": "everything revealed shows everything",
+      "revealed": "all",
+      "tokens": [
+        { "id": "one", "x": 0, "y": 0 },
+        { "id": "two", "x": 9, "y": 7 },
+        { "id": "three", "x": 8, "y": 6, "size": { "width": 4, "height": 4 } }
+      ],
+      "expectVisible": ["one", "two", "three"]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { ownReach, placeOf, sizeInCells, tokenCentre, type StoredPosition } from '../tokenCentre';
+import { centreCell, ownReach, placeOf, sizeInCells, tokenCentre, type StoredPosition } from '../tokenCentre';
 
 // What a map's stored list may hold where a size belongs: nothing has checked
 // it since it was written.
@@ -55,6 +55,7 @@ describe('a stored position', () => {
   it.each(NO_PLACE)('is no place where it is %s', (_name, position) => {
     expect(placeOf(position as StoredPosition)).toBeNull();
     expect(tokenCentre({ position: position as StoredPosition, size: { width: 1, height: 1 } }, 100, 20)).toBeNull();
+    expect(centreCell({ position: position as StoredPosition, size: { width: 1, height: 1 } }, { width: 20, height: 20 })).toBeNull();
   });
 
   it('is a place where both sides are numbers, a part of a cell and one off the map included', () => {

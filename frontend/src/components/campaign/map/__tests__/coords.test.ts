@@ -13,10 +13,9 @@ import {
   flipGridY,
   gridYToTopPx,
   gridYToCentrePx,
-  gridYToFogRow,
-  gridXToFogCol,
   fogCellIndex,
   mapPxToFogCell,
+  tokenFogCell,
   carriedPosition,
   keptOnMap,
   stepFrom,
@@ -78,23 +77,29 @@ describe('gridYToCentrePx', () => {
 });
 
 describe('fog cell lookup', () => {
-  it('gridYToFogRow agrees with mapPxToFogCell for the same token', () => {
+  const MAP = { cols: fog.fogCols, rows: fog.fogRows };
+
+  it('tokenFogCell agrees with mapPxToFogCell for the same token', () => {
     // Both routes must land on the same fog cell: one goes via grid coords
-    // (the token visibility guard in drawTokens), the other via map pixels
-    // (the fog selection tool). If they ever disagree, a token can be drawn
-    // in a cell the player has not revealed.
+    // (which tokens a player is shown), the other via map pixels (the fog
+    // selection tool). If they ever disagree, a token can be drawn in a cell
+    // the player has not revealed.
     for (const gridY of [0, 1, 7, 13, 14]) {
-      const row = gridYToFogRow(gridY, 1, MAP_HEIGHT);
       const centrePx = gridYToCentrePx(gridY, 1, MAP_HEIGHT, GRID);
-      expect(mapPxToFogCell(25, centrePx, fog)?.row).toBe(row);
+      expect(tokenFogCell(MAP, { x: 0, y: gridY }, { width: 1, height: 1 })).toBe(mapPxToFogCell(25, centrePx, fog)?.index);
     }
   });
 
-  it('gridXToFogCol needs no flip', () => {
-    expect(gridXToFogCol(0, 1)).toBe(0);
-    expect(gridXToFogCol(19, 1)).toBe(19);
+  it('counts a column from the left, as a position does', () => {
+    const column = (x: number, width: number) => (tokenFogCell(MAP, { x, y: 14 }, { width, height: 1 }) ?? NaN) % MAP.cols;
+    expect(column(0, 1)).toBe(0);
+    expect(column(19, 1)).toBe(19);
     // A 2-wide token at col 4 covers 4 and 5; its centre resolves to 4.
-    expect(gridXToFogCol(4, 2)).toBe(4);
+    expect(column(4, 2)).toBe(4);
+  });
+
+  it('gives a token with no place on the map no cell', () => {
+    expect(tokenFogCell(MAP, { x: NaN, y: 3 }, { width: 1, height: 1 })).toBeNull();
   });
 
   it('fogCellIndex is row-major', () => {

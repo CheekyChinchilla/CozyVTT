@@ -89,7 +89,9 @@ export function drawTokensOverFog(
     if (!isTokenVisibleTo(token, view)) continue;
     const at = tokenDrawnAt(token, state.tokens);
     if (!at) continue;
-    const fog = fogOn(tokenFogCell(grid, at, token.size));
+    const centre = tokenFogCell(grid, at, token.size);
+    if (centre === null) continue;
+    const fog = fogOn(centre);
     if (!cellsUnder(grid, at, token.size).some((cell) => fogOn(cell.index) > fog)) continue;
     ids.add(token.id);
     let picture: Picture | undefined = pictures[pictures.length - 1];
