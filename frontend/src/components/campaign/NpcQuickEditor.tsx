@@ -38,7 +38,7 @@ import { creatureTemporaryHpShown } from '@/utils/temporaryHp';
 import { creatureHitPointWords } from '@/game-systems/hitPointWords';
 import api from '@/services/api';
 import { useGameStore } from '@/stores/gameStore';
-import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset, GameSystemChangedBroadcast } from '@/types';
+import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset, GameSystemChangedBroadcast, Size } from '@/types';
 import { queryClient } from '@/lib/queryClient';
 import { refetchGameSystems } from '@/hooks/queries';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
@@ -53,6 +53,7 @@ import TokenVisionField from './TokenVisionField';
 import { STARTING_SCALE } from '@/utils/distance';
 import { mapScale } from '@/utils/rules/mapGrid';
 import TokenRotationField from './TokenRotationField';
+import TokenSizeField from './TokenSizeField';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import HpAmountBox from './HpAmountBox';
 import { assetNameFrom } from '@/utils/assetName';
@@ -180,6 +181,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const [disposition, showOwnDisposition, dropOwnDisposition] = useOwnChange<TokenDisposition | null>(current.disposition ?? null);
   const [conditions, showOwnConditions, dropOwnConditions] = useOwnChange<string[]>(current.conditions ?? []);
   const [controlledBy, showOwnController, dropOwnController] = useOwnChange<string | null>(current.controlledBy ?? null);
+  const [size, showOwnSize, dropOwnSize] = useOwnChange<Size>(current.size);
   const controller = tokenControllerStanding(controlledBy, campaign?.memberships);
 
   // Typed text is the GM's from the first key until it is saved, and stays
@@ -210,6 +212,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const offeredConditions = conditionsOffered(campaign?.gameSystem);
   const offeredEffects = effectsOffered(campaign?.gameSystem);
   const effectsHeadingId = useId();
+  const sizeHeadingId = useId();
+  const sizeHintId = useId();
   const conditionsFullId = useId();
   const conditionCarriedId = useId();
   // Hidden and obscured are shown from the table alone, never ahead of it: a
@@ -565,6 +569,15 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     dropOwnDisposition(shown);
   }, [saveUpdate, showOwnDisposition, dropOwnDisposition]);
 
+  // ── Size ──
+  // Sent alone: the server brings the token inside the map at its new size,
+  // and the token it answers with says where.
+  const setTokenSize = useCallback(async (chosen: Size) => {
+    const shown = showOwnSize(chosen);
+    await saveUpdate({ size: chosen });
+    dropOwnSize(shown);
+  }, [saveUpdate, showOwnSize, dropOwnSize]);
+
   // ── Conditions ──
   const saveConditions = useCallback(async (newConditions: string[]) => {
     const shown = showOwnConditions(newConditions);
@@ -676,6 +689,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     dropOwnDisposition();
     dropOwnConditions();
     dropOwnController();
+    dropOwnSize();
     setStatBlockDraft(null);
     setEditingStatBlock(false);
     setShowCreateStatBlock(false);
@@ -683,7 +697,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     setDuplicateWarning(null);
     setShowDuplicateNamePrompt(false);
     setDuplicateName('');
-  }, [token.id, dropOwnHp, dropOwnHpBar, dropOwnDisposition, dropOwnConditions, dropOwnController]);
+  }, [token.id, dropOwnHp, dropOwnHpBar, dropOwnDisposition, dropOwnConditions, dropOwnController, dropOwnSize]);
 
   return (
     <>
@@ -1163,6 +1177,24 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             />
           </section>
         )}
+
+        {/* ── Size ── */}
+        <section>
+          <h3 id={sizeHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
+            Size <span className="font-normal normal-case opacity-60">(grid cells)</span>
+          </h3>
+          {/* Keyed, so a size of one token's own is not offered to the next. */}
+          <TokenSizeField
+            key={token.id}
+            value={size}
+            onChange={(chosen) => { void setTokenSize(chosen); }}
+            labelledBy={sizeHeadingId}
+            describedBy={sizeHintId}
+          />
+          <p id={sizeHintId} className="text-[10px] text-stone-gray/60 mt-1">
+            The token grows up and to the right from its bottom left corner, and is kept inside the map.
+          </p>
+        </section>
 
         {/* ── Facing ── */}
         <section>

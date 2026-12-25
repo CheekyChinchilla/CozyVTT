@@ -4,7 +4,7 @@
 // ============================================
 
 import { DISPOSITION_PICKED } from '@/utils/tokenColours';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import {
   Swords,
   Loader2,
@@ -28,6 +28,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import AssetGrid from '@/components/assets/AssetGrid';
+import TokenSizeField from './TokenSizeField';
 import TokenVisionField from './TokenVisionField';
 import { STARTING_SCALE } from '@/utils/distance';
 import { mapScale } from '@/utils/rules/mapGrid';
@@ -38,16 +39,6 @@ import { assetNameFrom } from '@/utils/assetName';
 import { autoPlacement } from './map/viewCentre';
 import { creatureHitPointWords, tokenHitPointWords } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
-
-// ============================================
-// Constants
-// ============================================
-
-const SIZE_OPTIONS = [
-  { label: 'Small/Med', sublabel: '1×1', value: { width: 1, height: 1 } },
-  { label: 'Large',     sublabel: '2×2', value: { width: 2, height: 2 } },
-  { label: 'Huge',      sublabel: '3×3', value: { width: 3, height: 3 } },
-];
 
 // ============================================
 // Props
@@ -84,6 +75,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
   // ── Add-token form state ──
   const [tokenName, setTokenName] = useState('');
   const [tokenSize, setTokenSize] = useState({ width: 1, height: 1 });
+  const sizeLabelId = useId();
   const [tokenLayer, setTokenLayer] = useState<TokenLayer>(TokenLayer.TOKEN);
   const [assignTo, setAssignTo] = useState<string>('none');
   // The character a Player token stands for; empty for none.
@@ -682,28 +674,10 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
           {/* Size */}
           <div className="mb-3">
-            <label className="text-xs text-stone-gray font-medium block mb-1">
+            <span id={sizeLabelId} className="text-xs text-stone-gray font-medium block mb-1">
               Size (grid cells)
-            </label>
-            <div className="flex gap-2">
-              {SIZE_OPTIONS.map((opt) => {
-                const isSelected = tokenSize.width === opt.value.width;
-                return (
-                  <button
-                    key={opt.label}
-                    onClick={() => setTokenSize(opt.value)}
-                    className={`flex-1 py-1.5 text-center text-xs rounded-cozy border transition-all ${
-                      isSelected
-                        ? 'border-moss-green bg-moss-green/10 text-brand-ink font-semibold'
-                        : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
-                    }`}
-                  >
-                    <span className="block">{opt.label}</span>
-                    <span className="block text-[10px] opacity-60">{opt.sublabel}</span>
-                  </button>
-                );
-              })}
-            </div>
+            </span>
+            <TokenSizeField value={tokenSize} onChange={setTokenSize} labelledBy={sizeLabelId} />
           </div>
 
           {/* Layer (not shown for Object — always placed on material plane) */}
