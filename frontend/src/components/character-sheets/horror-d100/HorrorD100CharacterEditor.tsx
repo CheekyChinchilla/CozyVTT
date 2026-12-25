@@ -72,6 +72,7 @@ import { parsePossessions, formatPossessions } from './possessions';
 import { HORROR_D100_VALUE_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX } from '@/constants/sheetLimits';
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
+import PortraitPicker from '../PortraitPicker';
 import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { COLOR_PRESETS } from './colorPresets';
@@ -518,7 +519,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             it. */}
         {allowTokenPicture && (
         <div className="shrink-0 relative w-24">
-          <label htmlFor="token-upload" className="cursor-pointer group">
+          <PortraitPicker inputId="token-upload" onChange={handleTokenImageChange} disabled={isSaving} labelClassName="cursor-pointer group">
             {tokenImagePreview ? (
               <img
                 src={tokenImagePreview}
@@ -530,14 +531,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 <Upload className="w-8 h-8 text-white/60" />
               </div>
             )}
-          </label>
-          <input
-            id="token-upload"
-            type="file"
-            accept="image/*"
-            onChange={handleTokenImageChange}
-            className="hidden"
-          />
+          </PortraitPicker>
           <PortraitNotes error={errors.tokenImage} personal={!character.campaignId} errorClassName={ink.soft} noteClassName={ink.soft} />
         </div>
         )}

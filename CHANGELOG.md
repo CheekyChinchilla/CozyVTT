@@ -83,7 +83,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A screen reader says which choice is picked in the Token Manager, the creature form and the asset screens.** **Token Type**, **Disposition**, **Place on Layer**, an asset's type, where to save or move it and the tag filters showed it by colour alone. A tag's remove button now has a name.
 
-- **A file to upload can be chosen with the keyboard.** The box for dropping a file into **Upload Asset** took no focus or key press. Tab now reaches it, and Enter or Space opens the file picker.
+- **A file to upload, and a character's portrait, can be chosen with the keyboard.** The drop box in **Upload Asset** and the portrait in a sheet editor took no focus or key press. Tab now reaches them, and Enter or Space opens the file picker.
 
 - **A screen reader names the boxes of the token template form, the creature form and Add Token.** The same goes for the asset, vibe period, **End Session**, two-factor and **Profile** forms, and a stat block in **Edit Token**. Boxes there had no name or were read by their example, and a click on a label now goes to its box.
 

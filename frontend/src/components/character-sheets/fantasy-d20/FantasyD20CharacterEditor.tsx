@@ -41,6 +41,7 @@ import NumberField from '../../ui/NumberField';
 import ListField, { parseCommaList, formatCommaList } from '../../ui/ListField';
 import ListLimitNote, { listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
+import PortraitPicker from '../PortraitPicker';
 import { fantasyD20InitiativeBonus } from '@/utils/rules/initiative';
 import {
   fantasyD20ArmorClass,
@@ -1065,8 +1066,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
             {/* As wide as the portrait, so its caption wraps under it. */}
             {allowTokenPicture && (
             <div className="shrink-0 relative group w-24 sm:w-40">
-              <input type="file" id="token-upload" accept="image/*" onChange={handleTokenImageChange} className="hidden" />
-              <label htmlFor="token-upload" className="cursor-pointer block relative">
+              <PortraitPicker inputId="token-upload" onChange={handleTokenImageChange} disabled={isSaving} labelClassName="cursor-pointer block relative">
                 {tokenImagePreview ? (
                   <img src={tokenImagePreview} alt={formData.characterName || 'Character'} className="w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 border-white/20 object-cover" />
                 ) : (
@@ -1077,7 +1077,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
                 <div className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                   <Upload className="w-8 h-8 sm:w-12 sm:h-12 text-white" />
                 </div>
-              </label>
+              </PortraitPicker>
               <PortraitNotes error={errors.tokenImage} personal={!character.campaignId} errorClassName={headerHintColor} noteClassName={headerHintColor} />
             </div>
             )}
