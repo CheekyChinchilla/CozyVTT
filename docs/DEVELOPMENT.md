@@ -802,7 +802,7 @@ Some of those deserve a note:
   lists in `backend/src/utils/spirit-layer.ts` that decide who is sent it, or
   the frontend's `CampaignMap` or the API document's `Map` schema differ from
   what a member is sent,
-  when `tokenCentre.ts` differs between them, when a `SESSION_SECRET=`
+  when `tokenCentre.ts` or `storedGeometry.ts` differs between them, when a `SESSION_SECRET=`
   example in an example file or a guide would start a production server,
   when the themes and fonts the server accepts differ from those the app
   offers, when the `DATABASE_URL` block differs between
