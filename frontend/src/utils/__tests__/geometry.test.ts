@@ -11,10 +11,8 @@ import {
   type MeasuredMap,
   gridDistanceLabel,
   douglasPeucker,
-  snapPointsToEdges,
   diagonalStepCosts,
   type Point,
-  type EdgeSnapRegion,
 } from '../geometry';
 
 describe('calcGridDistance', () => {
@@ -171,45 +169,6 @@ describe('douglasPeucker', () => {
     expect(result.length).toBeGreaterThanOrEqual(3);
     expect(result).toContainEqual({ x: 50, y: 0 });
     expect(result).toContainEqual({ x: 50, y: 50 });
-  });
-});
-
-describe('snapPointsToEdges', () => {
-  const region: EdgeSnapRegion = { minX: 1, minY: 1, maxX: 98, maxY: 98 };
-
-  it('returns inputs of length < 2 unchanged', () => {
-    const gray = () => 128;
-    expect(snapPointsToEdges([{ x: 5, y: 5 }], gray, region, 4)).toEqual([{ x: 5, y: 5 }]);
-  });
-
-  it('does not move points on a uniform image (no gradient above threshold)', () => {
-    const gray = () => 128; // perfectly flat luminance
-    const pts: Point[] = [{ x: 20, y: 20 }, { x: 40, y: 40 }];
-    expect(snapPointsToEdges(pts, gray, region, 5)).toEqual(pts);
-  });
-
-  it('snaps points onto a strong vertical luminance edge', () => {
-    // Dark (0) for x < 30, bright (255) for x >= 30 → strongest horizontal
-    // gradient at the boundary column.
-    const gray = (x: number) => (x < 30 ? 0 : 255);
-    const pts: Point[] = [
-      { x: 27, y: 20 }, // 3px left of the edge
-      { x: 33, y: 60 }, // 3px right of the edge
-    ];
-    const result = snapPointsToEdges(pts, gray, region, 5);
-    // Both points should land on/adjacent to the boundary (x ≈ 29-30)
-    for (const pt of result) {
-      expect(Math.abs(pt.x - 30)).toBeLessThanOrEqual(1);
-    }
-    // y should stay near the original rows (edge is vertical)
-    expect(Math.abs(result[0]!.y - 20)).toBeLessThanOrEqual(1);
-    expect(Math.abs(result[1]!.y - 60)).toBeLessThanOrEqual(1);
-  });
-
-  it('leaves points alone when the edge is outside the search radius', () => {
-    const gray = (x: number) => (x < 30 ? 0 : 255);
-    const pts: Point[] = [{ x: 50, y: 50 }, { x: 60, y: 60 }]; // 20+px from the edge
-    expect(snapPointsToEdges(pts, gray, region, 4)).toEqual(pts);
   });
 });
 

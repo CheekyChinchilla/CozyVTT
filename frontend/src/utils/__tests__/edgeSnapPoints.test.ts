@@ -82,7 +82,18 @@ const map = { w: 1400, h: 700 };
 describe('the wall brush on the lines of the picture', () => {
   it('finds a line on a picture of the map\'s own size', () => {
     picture = edgeAt(1400, 700, 350);
-    expectAcross(snap([{ x: 340, y: 100 }, { x: 358, y: 600 }], { x: 0, y: 0, ...map }, map, 20), 350);
+    const snapped = snap([{ x: 340, y: 100 }, { x: 358, y: 600 }], { x: 0, y: 0, ...map }, map, 20);
+    expectAcross(snapped, 350);
+    // The line runs down the picture, so each end stays as far down as it was drawn.
+    expect(snapped.map(({ y }) => y)).toEqual([100, 600]);
+  });
+
+  it('leaves a press that made no stroke, and a stroke on one even colour', () => {
+    picture = edgeAt(1400, 700, 350);
+    expect(snap([{ x: 340, y: 100 }], { x: 0, y: 0, ...map }, map, 20)).toEqual([{ x: 340, y: 100 }]);
+    picture = { width: 1400, height: 700, bright: () => 128 };
+    const stroke = [{ x: 340, y: 100 }, { x: 358, y: 600 }];
+    expect(snap(stroke, { x: 0, y: 0, ...map }, map, 20)).toEqual(stroke);
   });
 
   it.each([[2800, 1400, 700], [700, 350, 175], [1408, 704, 352]])('finds it where the map shows it, on a picture %i by %i', (width, height, line) => {

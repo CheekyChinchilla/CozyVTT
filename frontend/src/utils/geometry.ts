@@ -107,7 +107,7 @@ export function douglasPeucker(points: Point[], epsilon: number): Point[] {
 }
 
 /** Inclusive pixel bounds within which `gray` samples (±1px) are valid. */
-export interface EdgeSnapRegion {
+interface EdgeSnapRegion {
   minX: number;
   minY: number;
   maxX: number;
@@ -115,23 +115,11 @@ export interface EdgeSnapRegion {
 }
 
 /**
- * Snap each point toward the nearest strong image edge using Sobel-style
- * gradient magnitude within a local search window. Pure core — the caller
- * supplies a `gray(x, y)` luminance sampler and the valid sampling region.
- * Points move only when a gradient scoring above the threshold (30) is found;
- * the score slightly favors edges closer to the original point.
+ * Moves a point to the nearest strong edge within `r` pixels, by a
+ * Sobel-style gradient of the brightness `gray` gives. It moves only for a
+ * gradient that scores above 30; the score slightly favours an edge closer
+ * to where the point was.
  */
-export function snapPointsToEdges(
-  points: Point[],
-  gray: (x: number, y: number) => number,
-  region: EdgeSnapRegion,
-  searchRadius: number
-): Point[] {
-  if (points.length < 2) return points;
-  const r = Math.ceil(searchRadius);
-  return points.map((point) => snapPointToEdge(point, gray, region, r));
-}
-
 function snapPointToEdge(point: Point, gray: (x: number, y: number) => number, region: EdgeSnapRegion, r: number): Point {
   const cx = Math.round(point.x);
   const cy = Math.round(point.y);
@@ -164,8 +152,8 @@ function snapPointToEdge(point: Point, gray: (x: number, y: number) => number, r
  * Moves points of the map onto the lines of its picture, as the map shows
  * it: `area` is the rectangle of the map the picture covers (pictureArea).
  * Around each point the picture is drawn at the map's own size into one
- * small canvas, and searched there as {@link snapPointsToEdges} does. The edge
- * of the picture itself is no line of it.
+ * small canvas, and searched there. The edge of the picture itself is no line
+ * of it.
  */
 export function edgeSnapPoints(
   points: Point[],
