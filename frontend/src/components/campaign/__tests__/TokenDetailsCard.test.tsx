@@ -31,6 +31,17 @@ describe('TokenDetailsCard', () => {
     expect(screen.queryByText('HP')).toBeNull();
   });
 
+  it("names the token's square beside its name, or how far it stands from the edges on a line of its own under it", () => {
+    const { rerender } = render(<TokenDetailsCard token={wolf} square={wolf.position} hp={null} mayMove />);
+    const name = () => screen.getByText('Dire Wolf');
+    expect(name().parentElement).toHaveTextContent('Dire Wolf(4, 19)');
+
+    rerender(<TokenDetailsCard token={wolf} square={wolf.position} standing="20 ft across, 76 ft down" hp={null} mayMove />);
+    expect(name().parentElement).toHaveTextContent(/^Dire Wolf$/);
+    expect(screen.getByText('20 ft across, 76 ft down')).toBeInTheDocument();
+    expect(screen.queryByText('(4, 19)')).toBeNull();
+  });
+
   it('closes on its close button', () => {
     const onClose = vi.fn();
     render(<TokenDetailsCard token={wolf} square={wolf.position} hp={null} mayMove onClose={onClose} />);

@@ -97,6 +97,7 @@ const viewport3x3: Viewport = {
   gridSize: 50,
   mapWidth: 3,
   mapHeight: 3,
+  gridType: 'square',
 };
 
 function makeToken(id: string, overrides: Partial<Token> = {}): Token {
@@ -897,7 +898,7 @@ describe('drawDynamicLighting', () => {
     current: { width: w, height: h, getContext: () => ctx } as unknown as HTMLCanvasElement,
   });
 
-  const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 3, mapHeight: 3 };
+  const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 3, mapHeight: 3, gridType: 'square' };
   const W = 150, H = 150;
   const light = { id: 'l1', x: 75, y: 75, brightRadius: 1, dimRadius: 2, color: '#ffaa00', enabled: true };
 
@@ -1137,7 +1138,7 @@ describe('drawDynamicLighting', () => {
 
     /** Draws a map of cols by rows squares into holders that start empty. */
     function drawLarge(cols: number, rows: number, withMemory = true) {
-      const view: Viewport = { zoom: 0.2, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: cols, mapHeight: rows };
+      const view: Viewport = { zoom: 0.2, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: cols, mapHeight: rows, gridType: 'square' };
       const made = new Map<HTMLCanvasElement, ReturnType<typeof makeOpRecorder>>();
       const create = document.createElement.bind(document);
       vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
@@ -1631,7 +1632,7 @@ describe('drawFogSelection', () => {
 
 describe('drawLightIcons', () => {
   const torch: LightSource = { id: 'l1', x: 100, y: 100, brightRadius: 4, dimRadius: 8, color: '#ffcc66', enabled: true };
-  const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 10, mapHeight: 10 };
+  const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 10, mapHeight: 10, gridType: 'square' };
 
   it('draws a marker for each light in the GM view', () => {
     const ctx = makeMockCtx();

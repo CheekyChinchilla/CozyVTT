@@ -11,10 +11,14 @@
  * A file with a reason to do its own is in ALLOWED with how many it has, so
  * one more there fails too. A cell's size passed to a function under another
  * name is not followed.
+ *
+ * Nor is a grid's kind written by hand, there or in coords.ts: it is the
+ * map's own `gridType`, or a map with no grid would be treated as squares.
  */
 
 import { describe, it, expect } from 'vitest';
 import ts from 'typescript';
+import { GRID_TYPES } from '@/utils/rules/mapGrid';
 
 const ALLOWED: Record<string, { count: number; why: string }> = {
   'map/fogSelection.ts': { count: 10, why: 'the fog is a raster with a cell size of its own' },
@@ -22,7 +26,7 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
   'map/layers/drawOverlays.ts': { count: 2, why: "the fog box's square is a cell of the fog's raster" },
 };
 
-const SOURCES = Object.entries(
+const MAP_CODE = Object.entries(
   import.meta.glob(
     [
       '/src/components/campaign/map/**/*.ts',
@@ -33,8 +37,9 @@ const SOURCES = Object.entries(
     { query: '?raw', import: 'default', eager: true }
   ) as Record<string, string>
 )
-  .filter(([file]) => !file.includes('/__tests__/') && !file.endsWith('/map/coords.ts'))
+  .filter(([file]) => !file.includes('/__tests__/'))
   .map(([file, text]) => [file.replace(/^\/src\/(components\/campaign\/)?/, ''), text] as const);
+const SOURCES = MAP_CODE.filter(([file]) => file !== 'map/coords.ts');
 
 const CELL_SIZE = new Set(['gridSize', 'cellPx']);
 const MAP_ROWS = new Set(['mapHeight', 'rows', 'height']);
@@ -89,6 +94,42 @@ function gridArithmetic(file: string, text: string): string[] {
   scan(source);
   return found;
 }
+
+const GRID_KINDS: ReadonlySet<string> = new Set(GRID_TYPES);
+
+/** Each grid whose kind is written in the file as a word (`type: 'square'`), with its line. */
+function kindsByHand(file: string, text: string): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const found: string[] = [];
+  const scan = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node) && ['type', 'gridType'].includes(node.name.getText(source))
+      && ts.isStringLiteral(node.initializer) && GRID_KINDS.has(node.initializer.text)) {
+      found.push(`${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: ${node.getText(source)}`);
+    }
+    ts.forEachChild(node, scan);
+  };
+  scan(source);
+  return found;
+}
+
+describe("a grid's kind", () => {
+  it('is looked for in the module itself too', () => {
+    expect(MAP_CODE.map(([file]) => file)).toContain('map/coords.ts');
+  });
+
+  it.each(MAP_CODE)('is not written by hand in %s', (file, text) => {
+    expect(kindsByHand(file, text)).toEqual([]);
+  });
+
+  it.each([
+    ["const grid = { type: 'square', cellPx: 50 };", 1],
+    ["const view = { ...at, gridType: 'none' };", 1],
+    ['const grid = { type: map.gridType, cellPx: map.gridSize };', 0],
+    ["const token = { type: 'npc' };", 0],
+  ])('is found in %s: %i', (code, count) => {
+    expect(kindsByHand('made.ts', code)).toHaveLength(count);
+  });
+});
 
 describe('grid arithmetic outside coords.ts', () => {
   it('is looked for in the files that would hold it', () => {

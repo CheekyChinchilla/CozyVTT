@@ -23,6 +23,7 @@ const viewport: Viewport = {
   gridSize: 50,
   mapWidth: 10,
   mapHeight: 10,
+  gridType: 'square',
 };
 
 function token(id: string, x: number, y: number): Token {

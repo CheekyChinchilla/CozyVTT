@@ -61,6 +61,8 @@ export interface DrawControlsProps {
   onKindChange: (kind: DrawToolKind) => void;
   settings: DrawSettings;
   onSettingsChange: (patch: Partial<DrawSettings>) => void;
+  /** The map has a grid to snap to; where it has none, Snap to grid is not offered. */
+  canSnap: boolean;
   /** The GM's panel offers Only I can see this and Clear drawings; a player's, Clear mine. */
   isGM: boolean;
   /**
@@ -139,7 +141,7 @@ const toolButton = (on: boolean) =>
   }`;
 
 export default function DrawControls({
-  kind, onKindChange, settings, onSettingsChange, isGM, onlyErase = false, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
+  kind, onKindChange, settings, onSettingsChange, canSnap, isGM, onlyErase = false, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
 }: DrawControlsProps) {
   const [asking, setAsking] = useState<ClearAsking>(null);
   const custom = !isNamedColour(settings.color);
@@ -263,7 +265,7 @@ export default function DrawControls({
         </>
       )}
 
-      {SHAPES.has(kind) && (
+      {(FILLABLE.has(kind) || (canSnap && SHAPES.has(kind))) && (
         <div className="flex flex-col gap-1">
           {FILLABLE.has(kind) && (
             <label className="touch-target flex items-center gap-2 text-[11px] cursor-pointer select-none">
@@ -271,10 +273,12 @@ export default function DrawControls({
               Fill shapes
             </label>
           )}
-          <label className="touch-target flex items-center gap-2 text-[11px] cursor-pointer select-none">
-            <input type="checkbox" checked={settings.snap} onChange={(e) => onSettingsChange({ snap: e.target.checked })} className="accent-amber-400" />
-            Snap to grid
-          </label>
+          {canSnap && (
+            <label className="touch-target flex items-center gap-2 text-[11px] cursor-pointer select-none">
+              <input type="checkbox" checked={settings.snap} onChange={(e) => onSettingsChange({ snap: e.target.checked })} className="accent-amber-400" />
+              Snap to grid
+            </label>
+          )}
         </div>
       )}
 

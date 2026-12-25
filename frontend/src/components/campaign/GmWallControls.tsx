@@ -26,6 +26,8 @@ export interface GmWallControlsProps {
   onCollapse?: () => void;
   wallType: WallType;
   onWallTypeChange: (type: WallType) => void;
+  /** The map has a grid to snap to; where it has none, Snap to grid is not offered. */
+  canSnapToGrid: boolean;
   snapToGrid: boolean;
   onSnapToGridChange: (snap: boolean) => void;
   snapToEndpoint: boolean;
@@ -86,6 +88,7 @@ export default function GmWallControls({
   onWallModeChange,
   wallType,
   onWallTypeChange,
+  canSnapToGrid,
   snapToGrid,
   onSnapToGridChange,
   snapToEndpoint,
@@ -237,7 +240,7 @@ export default function GmWallControls({
                   ? 'bg-teal-600/30 text-teal-400 border-teal-500/50'
                   : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
               }`}
-              title="Brush mode - paint over walls to trace them. Use snap-to-grid for straight walls."
+              title={`Brush mode - paint over walls to trace them.${canSnapToGrid ? ' Use snap-to-grid for straight walls.' : ''}`}
               aria-label="Brush wall mode"
             >
               🖌 Brush
@@ -442,20 +445,22 @@ export default function GmWallControls({
             </div>
           </div>
 
-          {/* Snap to grid */}
-          <label className="flex items-center gap-2 px-1 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={snapToGrid}
-              onChange={(e) => {
-                onSnapToGridChange(e.target.checked);
-                if (e.target.checked) onSnapToEndpointChange(false);
-              }}
-              className="accent-warm-amber"
-              aria-label="Snap wall points to grid"
-            />
-            <span className="text-xs text-stone-300">Snap to grid</span>
-          </label>
+          {/* Snap to grid, on a map that has one */}
+          {canSnapToGrid && (
+            <label className="flex items-center gap-2 px-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={snapToGrid}
+                onChange={(e) => {
+                  onSnapToGridChange(e.target.checked);
+                  if (e.target.checked) onSnapToEndpointChange(false);
+                }}
+                className="accent-warm-amber"
+                aria-label="Snap wall points to grid"
+              />
+              <span className="text-xs text-stone-300">Snap to grid</span>
+            </label>
+          )}
 
           {/* Snap to nearest endpoint — only available when grid snap is off */}
           <label className={`flex items-center gap-2 px-1 ${snapToGrid ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}>

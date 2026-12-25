@@ -1,7 +1,7 @@
 // ============================================
 // A token's details, in the card at the bottom-left of the map (on the
 // compact layout, docked across the map's foot): a large view
-// of its picture, its name and square, the hit points this viewer may see,
+// of its picture, its name and where it stands, the hit points this viewer may see,
 // its conditions in full, its initiative while it is in the turn order, and
 // whether the viewer may move it.
 //
@@ -22,8 +22,14 @@ import { placeholderColor } from './map/layers/drawTokens';
 
 interface TokenDetailsCardProps {
   token: Token;
-  /** The square named beside the token's name. */
+  /** The square named beside the token's name, on a map of squares. */
   square: Position;
+  /**
+   * On a map with no grid, how far the token stands from the map's edges
+   * (map/standing.ts), on a line of its own under the name in the square's
+   * place.
+   */
+  standing?: string | null;
   /**
    * The hit points this viewer may see, as `visibleTokenHp` decides: a
    * character's from its sheet, a creature's own only for the GM or once its
@@ -72,7 +78,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export default function TokenDetailsCard({ token, square, hp, hpLabel = HIT_POINT_WORDS.short, imageSrc, mayMove, onClose, docked = false, above }: TokenDetailsCardProps) {
+export default function TokenDetailsCard({ token, square, standing, hp, hpLabel = HIT_POINT_WORDS.short, imageSrc, mayMove, onClose, docked = false, above }: TokenDetailsCardProps) {
   // `undefined` means "not in the turn order": the row is left out rather
   // than shown blank. `null` means it is, but nothing has rolled.
   const initiative = useTokenInitiative(token.id);
@@ -109,10 +115,13 @@ export default function TokenDetailsCard({ token, square, hp, hpLabel = HIT_POIN
               <span className="text-sm font-semibold text-brand-ink truncate">
                 {tokenDisplayName(token)}
               </span>
-              <span className="text-xs text-stone-gray font-mono shrink-0">
-                ({square.x}, {square.y})
-              </span>
+              {!standing && (
+                <span className="text-xs text-stone-gray font-mono shrink-0">
+                  ({square.x}, {square.y})
+                </span>
+              )}
             </div>
+            {standing && <div className="text-xs text-stone-gray font-mono mb-1.5">{standing}</div>}
 
             <div className="space-y-1">
               {hp && (

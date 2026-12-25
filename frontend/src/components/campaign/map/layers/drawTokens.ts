@@ -219,6 +219,24 @@ export function placeholderColor(token: Token): string {
   return hueColour(TOKEN_HUES[tokenKind(effectiveTypeForColor, token.disposition)]);
 }
 
+/** Where a token the page does not hold is drawn this frame: carried by someone else, on its way, or where it stands. */
+function drawnPlace(token: Token, state: Pick<TokenDrawState, 'heldAt' | 'animatingTokens' | 'now'>): { x: number; y: number } {
+  const animation = state.animatingTokens.get(token.id);
+  if (!animation) return state.heldAt[token.id] ?? token.position;
+  const progress = Math.min((state.now - animation.startTime) / animation.duration, 1);
+  const eased = 1 - Math.pow(1 - progress, 3);
+  return {
+    x: animation.fromX + (animation.toX - animation.fromX) * eased,
+    y: animation.fromY + (animation.toY - animation.fromY) * eased,
+  };
+}
+
+/** Where `drawTokens` draws a token this frame, the held one included; null when it draws it nowhere. */
+export function tokenDrawnAt(token: Token, state: TokenDrawState): { x: number; y: number } | null {
+  if (state.draggedToken?.id === token.id && !heldOnOwnSquare(token, state.heldDrawnAt)) return state.heldDrawnAt;
+  return drawnPlace(token, state);
+}
+
 export function drawTokens(
   ctx: CanvasRenderingContext2D,
   state: TokenDrawState,
@@ -255,23 +273,11 @@ export function drawTokens(
     if (state.draggedToken?.id === token.id && !heldHere) continue;
     if (heldHere) heldDrawn = true;
 
-    // Check if token is animating
-    const animation = state.animatingTokens.get(token.id);
-    const at = state.heldAt[token.id] ?? token.position;
-    let posX = at.x;
-    let posY = at.y;
-
-    if (animation) {
-      const elapsed = state.now - animation.startTime;
-      const progress = Math.min(elapsed / animation.duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      posX = animation.fromX + (animation.toX - animation.fromX) * eased;
-      posY = animation.fromY + (animation.toY - animation.fromY) * eased;
-    }
+    const at = drawnPlace(token, state);
 
     // Grid coordinates → world coordinates. position is the bottom-left grid
     // cell; the token extends upward in grid-Y. See map/coords.ts.
-    const { x: tokenX, y: tokenY, w: tokenWidth, h: tokenHeight } = tokenRectPx(grid, { x: posX, y: posY }, token.size);
+    const { x: tokenX, y: tokenY, w: tokenWidth, h: tokenHeight } = tokenRectPx(grid, at, token.size);
 
     const displayMode = token.displayMode || 'pog';
     const centerX = tokenX + tokenWidth / 2;

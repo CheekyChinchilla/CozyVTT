@@ -2,8 +2,8 @@
 // MapGridPreview
 // Renders the selected map image with a grid overlay so the GM
 // can verify their Width/Height/GridSize settings line up with
-// any existing grid baked into the image. Create Map and Edit Map
-// both draw it.
+// any existing grid baked into the image. A map with no grid shows
+// its picture alone. Create Map and Edit Map both draw it.
 //
 // It draws in a 280 by 280 space of CSS pixels, held at the ratio
 // the map's own canvases use (effectiveDpr), so the picture and the
@@ -11,6 +11,7 @@
 // ============================================
 
 import { useEffect, useRef } from 'react';
+import type { GridType } from '@/utils/rules/mapGrid';
 import { effectiveDpr } from './map/layerCanvas';
 
 const PREVIEW_PX = 280;
@@ -20,12 +21,14 @@ export default function MapGridPreview({
   width,
   height,
   gridSize,
+  gridType,
   zoom,
 }: {
   imageUrl: string | null;
   width: number;
   height: number;
   gridSize: number;
+  gridType: GridType;
   zoom: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -48,8 +51,8 @@ export default function MapGridPreview({
       ctx.font = '13px Georgia, serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('Select a map image', PREVIEW_PX / 2, PREVIEW_PX / 2 - 10);
-      ctx.fillText('to preview the grid', PREVIEW_PX / 2, PREVIEW_PX / 2 + 10);
+      const lines = gridType === 'none' ? ['Select a map image'] : ['Select a map image', 'to preview the grid'];
+      lines.forEach((line, i) => ctx.fillText(line, PREVIEW_PX / 2, PREVIEW_PX / 2 + 20 * i - 10 * (lines.length - 1)));
       return;
     }
 
@@ -83,6 +86,8 @@ export default function MapGridPreview({
       // Map image
       cx.drawImage(img, offsetX, offsetY, drawW, drawH);
 
+      if (gridType === 'none') return;
+
       // Grid overlay, clipped to the map bounds so lines don't bleed outside
       const cellSize = gridSize * scale;
       cx.save();
@@ -109,7 +114,7 @@ export default function MapGridPreview({
       cx.restore();
     };
     img.src = imageUrl;
-  }, [imageUrl, width, height, gridSize, zoom, dpr]);
+  }, [imageUrl, width, height, gridSize, gridType, zoom, dpr]);
 
   return (
     <canvas
@@ -118,7 +123,7 @@ export default function MapGridPreview({
       height={Math.floor(PREVIEW_PX * dpr)}
       className="w-full rounded-sm border border-moss-green/30 bg-parchment/50"
       style={{ aspectRatio: '1 / 1' }}
-      aria-label="Grid alignment preview"
+      aria-label={gridType === 'none' ? 'Map preview' : 'Grid alignment preview'}
     />
   );
 }

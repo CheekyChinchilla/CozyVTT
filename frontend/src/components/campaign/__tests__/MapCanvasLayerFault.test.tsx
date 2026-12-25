@@ -11,7 +11,7 @@
  * The stand-ins are those of MapCanvasResolution.test.tsx.
  */
 
-import { it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
 import { render, act } from '@testing-library/react';
 import type { CampaignMap, Token } from '@/types';
 import { recordDrawing, nextFrame, pictures, type Call } from '@/test/recordingCanvas';
@@ -89,6 +89,7 @@ vi.mock('@/contexts/WebSocketContext', async () => {
   const record = (event: string) => (payload: unknown) => { h.sent.push([event, payload]); };
   const client = new Proxy({
     getSocket: () => h.raw,
+    onMapPinged: (fn: (data: never) => void) => { h.raw.on('map.pinged', fn); },
     emitTokenMoveStart: record('token.move.start'),
     emitTokenMove: record('token.move'),
     emitTokenMoveEnd: record('token.move.end'),
@@ -303,4 +304,71 @@ it('draws a player\'s fog over the whole map, in a fresh state, when a step befo
   expect(fog.filter((c) => c.method === 'rect')).toHaveLength(400);
   expect(fog.some((c) => c.method === 'clip')).toBe(false);
   expect(fog.some((c) => c.method === 'fill')).toBe(true);
+});
+
+// A token is seen by the square its centre is in. The fog of the squares
+// beside it, drawn over the tokens, cut it where it reached into them; it is
+// drawn once more over that fog, and no token the player is not shown is.
+describe('a token that reaches into a player\'s fog', () => {
+  /** The fog square at a column, and a row counted from the bottom. */
+  const cell = (x: number, y: number) => (19 - y) * 20 + x;
+  const fire = (event: string, payload: unknown) => act(() => {
+    h.handlers.get(event)?.forEach((fn) => (fn as (data: unknown) => void)(payload));
+  });
+  /** The letters of the tokens put over the fog of an overlay's last frame, or null when none was drawn. */
+  function overFog(calls: Call[]): unknown[] | null {
+    const fog = calls.findIndex((c) => c.method === 'fill');
+    expect(fog).toBeGreaterThan(-1);
+    const copied = calls.slice(fog).find((c) => c.method === 'drawImage' && drawing.recorded.get(c.args[0] as HTMLCanvasElement)?.some((d) => d.method === 'fillText'));
+    return copied ? drawing.take(copied.args[0] as HTMLCanvasElement).filter((c) => c.method === 'fillText').map((c) => c.args[0]) : null;
+  }
+
+  async function open(extra: Partial<CampaignMap> = {}, tokens: Token[] = []) {
+    h.set({ userRole: 'PLAYER', currentMap: mapWith({ fogEnabled: true, gridType: 'none', ...extra }) });
+    render(<MapCanvas />);
+    pictures.find((p) => p.src === '/api/assets/maps/x')!.load();
+    act(() => { useGameStore.getState().setTokens(tokens); });
+    fire('fog:cells', { mapId: 'map-a', revealedCells: [cell(5, 13)] });
+    await nextFrame();
+  }
+
+  it('is drawn over the fog when its centre is on a revealed square, and only then', async () => {
+    await open({}, [token('tok-goblin', 'Goblin', 5.4, 13), token('tok-ogre', 'Ogre', 5.6, 13)]);
+    // The ogre's centre is at 6.1, in a hidden square.
+    expect(overFog(drawing.take(layers()[2]))).toEqual(['G']);
+
+    // A move alone draws the overlay again, for the token now in the open.
+    act(() => { useGameStore.getState().setTokens([token('tok-goblin', 'Goblin', 5.6, 13), token('tok-ogre', 'Ogre', 5.3, 13)]); });
+    await nextFrame();
+    expect(overFog(drawing.take(layers()[2]))).toEqual(['O']);
+  });
+
+  it('goes under the fog as someone else carries it in', async () => {
+    await open({}, [token('tok-goblin', 'Goblin', 5.4, 13)]);
+    drawing.take(layers()[2]);
+    act(() => { useGameStore.getState().receiveTokenMove('tok-goblin', { x: 8, y: 13 }, true); });
+    await nextFrame();
+    expect(overFog(drawing.take(layers()[2]))).toBeNull();
+  });
+
+  it('stays in the dark on a lit map to a player with no token to see by', async () => {
+    await open({ lightingEnabled: true }, [token('tok-goblin', 'Goblin', 5.4, 13)]);
+    expect(overFog(drawing.take(layers()[2]))).toBeNull();
+  });
+
+  it('leaves the fog whole and the pings drawn when it cannot be drawn', async () => {
+    await open({}, [token('tok-goblin', 'Goblin', 5.4, 13)]);
+    vi.mocked(drawTokens).mockImplementation(() => { throw new TypeError('label.startsWith is not a function'); });
+    drawing.take(layers()[2]);
+fire('map.pinged', { mapId: 'map-a', x: 100, y: 100, userId: 'them' });
+    act(() => { useGameStore.getState().setTokens([token('tok-goblin', 'Goblin', 5.3, 13)]); });
+    await nextFrame();
+    const calls = drawing.take(layers()[2]);
+    const fog = calls.findIndex((c) => c.method === 'fill');
+    expect(fog).toBeGreaterThan(-1);
+    expect(calls.slice(fog).some((c) => c.method === 'arc' && c.args[0] === 100)).toBe(true);
+    expect(count(calls, 'restore')).toBe(count(calls, 'save'));
+    // The token layer said so; the overlay does not say it again.
+    expect(logged).toHaveBeenCalledTimes(1);
+  });
 });

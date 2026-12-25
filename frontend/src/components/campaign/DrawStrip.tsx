@@ -39,7 +39,7 @@ import {
 } from './DrawControls';
 
 export default function DrawStrip({
-  kind, onKindChange, settings, onSettingsChange, isGM, onlyErase = false, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
+  kind, onKindChange, settings, onSettingsChange, canSnap, isGM, onlyErase = false, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
 }: DrawControlsProps) {
   const [asking, setAsking] = useState<ClearAsking>(null);
   const [clearChoicesOpen, setClearChoicesOpen] = useState(false);
@@ -212,7 +212,7 @@ export default function DrawStrip({
         </>
       )}
 
-      {(SHAPES.has(kind) || (isGM && kind !== 'eraser')) && (
+      {(FILLABLE.has(kind) || (canSnap && SHAPES.has(kind)) || (isGM && kind !== 'eraser')) && (
         <div className="flex flex-wrap items-center gap-2 pr-2">
           {FILLABLE.has(kind) && (
             <label className={CHIP}>
@@ -220,7 +220,7 @@ export default function DrawStrip({
               Fill shapes
             </label>
           )}
-          {SHAPES.has(kind) && (
+          {canSnap && SHAPES.has(kind) && (
             <label className={CHIP}>
               <input type="checkbox" checked={settings.snap} onChange={(e) => onSettingsChange({ snap: e.target.checked })} className="accent-brand" />
               Snap to grid

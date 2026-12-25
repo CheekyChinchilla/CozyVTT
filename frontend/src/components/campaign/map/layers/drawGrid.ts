@@ -3,7 +3,7 @@
 // Pure: no React, no component closures.
 // ============================================
 
-import { gridSquaresToPx } from '../coords';
+import { gridSquaresToPx, hasGridLines } from '../coords';
 import { mapSizePx, type Viewport } from './types';
 
 export interface GridDrawState {
@@ -15,6 +15,7 @@ export function drawGrid(
   state: GridDrawState,
   viewport: Viewport
 ): void {
+  if (!hasGridLines(viewport.gridType)) return;
   const { w: mapWidthPx, h: mapHeightPx } = mapSizePx(viewport);
 
   ctx.strokeStyle = state.gridColor === 'black' ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.6)';

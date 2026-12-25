@@ -115,11 +115,13 @@ The left sidebar's **Campaign Roster** shows all players currently in your campa
 
 **Hit points and the character menu.** A character with hit points on its sheet shows a bar on its roster card. You get **−5**, **−** (one down), **+** (one up) and **+5** buttons on every character; a player has them on their own character only. The minus buttons are damage: in 5E and Fantasy d20 they take temporary hit points first, as the rules do, and only what is left comes off the character's hit points, which stop at 0. A Horror d100 character's hit points go below 0 when the damage is more than is left, since its rules keep track of the number. A character of a game system your administrator installed has the hit points its game system names, whatever it calls them: the minus buttons take its temporary points first where it has them, and stop at 0 unless the game system lets its hit points go below 0. The plus buttons heal, up to the maximum, and never add temporary hit points. Under the buttons, a small box takes a whole number of hit points, such as 23, and **Damage** and **Heal** apply it the same way the buttons do: **Damage** takes it off as the minus buttons would, **Heal** adds it as the plus buttons would. The box empties once the change is sent, and the server refuses a number past 100,000. Click a character to read its sheet, or right-click it (on a touch screen, press and hold it) for **View Character Sheet**, **Roll...**, **Temporary HP...** (see [Granting Temporary Hit Points](#granting-temporary-hit-points)), **Edit Character Sheet**, **Add to Map** and **Remove from Campaign**. Remove from Campaign takes the character out of the campaign and leaves it with its owner; you can do it to any player's character, and the player can bring it back with **Assign to Campaign** on their Characters page.
 
-**Stacking tokens is a GM privilege.** Players are stopped from finishing a move on a square someone else is standing in — the rules say you cannot end your move in another creature's space, and the map now enforces it. You are exempt: place a rider on a mount, pile up a swarm or arrange scenery however you need to. A creature at zero hit points does not block anyone; it is drawn faded and can be stood on. Players only know a creature is down if they can see its hit points, so for them this applies to characters, their own tokens and creatures whose **Show HP bar** is on; a creature whose bar you keep off still looks standing to them, and still blocks its square, until you remove it. And if you do stack a token on top of a player's, they can still click the square and get their own token back.
+**Stacking tokens is a GM privilege.** Players are stopped from finishing a move on a square someone else is standing in, since the rules say you cannot end your move in another creature's space. You are exempt: place a rider on a mount, pile up a swarm or arrange scenery however you need to. A creature at zero hit points does not block anyone; it is drawn faded and can be stood on. Players only know a creature is down if they can see its hit points, so for them this applies to characters, their own tokens and creatures whose **Show HP bar** is on; a creature whose bar you keep off still looks standing to them, and still blocks its square, until you remove it. And if you do stack a token on top of a player's, they can still click the square and get their own token back.
+
+On a [map with no grid](#maps-with-no-grid) the same rule goes by the tokens themselves: a player's move is refused where their token would overlap another creature's. An overlap of up to a tenth of a square is let through, so tokens can stand shoulder to shoulder. You are exempt there too, and a creature at zero hit points blocks nobody.
 
 **Who's actually here.** A small dot on each person's icon shows whether they're connected right now — green for in session, grey for not. It updates as people arrive and leave, so you can tell at a glance whether the quiet player is thinking or has dropped off. Someone with the campaign open in two tabs stays green until they close the last one.
 
-This replaced the "X has joined the campaign" messages that used to appear in chat. Those fired on every page load and every momentary disconnect, so a player with a patchy connection could bury the conversation without saying a word. If your campaign still has a backlog of them, the **eraser button** at the top of the chat panel clears them for everyone — it only removes those notices, and leaves the rest of the conversation alone. Nothing was deleted automatically when you upgraded.
+Someone coming or going puts nothing in the chat. If your campaign's chat still holds messages that someone has joined or left, the **eraser button** at the top of the chat panel clears them for everyone. It removes only those, and leaves the rest of the conversation alone.
 
 ### Handing the game to someone else
 
@@ -193,7 +195,7 @@ Once your map is in the asset library:
 
 1. Inside your campaign, click **Map Library** (the map icon) in the header
 2. The Map Library panel opens
-3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
+3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
 4. The map is now available to switch to at any time
 
 With the campaign open in more than one tab or device, a map you create, import, rename or delete in one of them shows in the Map Library of the others at once. Your players are told nothing of it, unless it is the map they are on.
@@ -224,6 +226,31 @@ A map holds up to **1,000 tokens**. Adding one more, or moving tokens onto a map
 A map made before version 1.5.1 may be larger than this. It still opens, and Edit Map still saves changes that leave its size alone, but fog of war and explored areas cannot be turned on for a map with more than 250,000 squares (500 by 500). Turning either on there says so, and a map that already had fog on shows none. To use fog on it, make it 500 squares or fewer on each side in Edit Map.
 
 *Screenshot pending — Map Library panel with multiple maps.*
+
+### Maps with no grid
+
+A map does not need squares. Set **Grid** to **None** in **Create Map** or **Edit Map**, and tokens on that map go exactly where they are put. It suits a picture with no squares printed on it, such as a painted battlefield or a map of a whole region. Each map has its own setting, so one campaign can hold both kinds.
+
+| What | On a map with no grid |
+|---|---|
+| Grid lines | None are drawn, and **Toggle Grid** and **Grid Color** are not offered |
+| A grid found in the picture | The **Grid detected** suggestion is offered only while **Grid** is on **Square**. Choose **Square** again and it is back |
+| Moving a token | It goes down exactly where you let it go, with a mouse or a finger |
+| The arrow keys | One press moves a token as far as one square of the map's scale, 5 ft at the usual setting, and five times that with **Shift**. It stops at the edge of the map |
+| Placing a token | A character dragged from the roster lands under the pointer, and a duplicate lands beside its original. Every other new token goes on the nearest free square of the map's scale, near the middle of what you are looking at |
+| Where a player may stop | Tokens can stand side by side, but a player's token cannot end its move over another creature's (see [The Campaign Roster](#the-campaign-roster)) |
+| Where a token stands | Its card says how far it is from the left and top edges of the map, such as "20 ft across, 76 ft down" |
+| Fog of war | You still paint it in squares of the map's scale. A token is under fog when the square its centre is in is under fog |
+| **Walls** and **Draw** | Points go exactly where you click, and **Snap to grid** is not offered. **Mapmaker** still has it, and still paints rooms and stamps on squares |
+
+**The map keeps its scale.** The squares are not drawn, but the map is still sized by them: a token's size, its darkvision, lights, fog and the arrow keys all count in squares. **Grid Scale** says how many feet one is. The other boxes in the form are named after it: at 5 ft, **Grid Size** becomes **Pixels per 5 ft**, and the map's sides are in **squares of 5 ft**. The [size limits](#adding-maps-to-your-campaign) are the same.
+
+**Changing a map later.** Open **Edit Map** (the **pencil** in the Map Library) and choose the other setting under **Grid**.
+
+- **From None to Square**, every token moves to the nearest whole square when you save. Two tokens that stood close together may land on the same square, so look over the map afterwards. The form tells you this before you save.
+- **From Square to None**, nothing moves.
+
+The map's walls, lights, drawings and fog stay as they are both ways. A token you bring from a map with no grid to one with squares goes to the nearest whole square there.
 
 ### Drawing a map
 
@@ -425,6 +452,8 @@ Tokens aren't automatically placed on the map. Where they come from depends on w
 
 Everything except a character dragged from the roster lands near the middle of what you are looking at, as the map is panned and zoomed on your screen: on the nearest square that no other token on its layer covers, whatever its size, so tokens added one after another do not pile up. When the map has a token of the same name already, the new one is numbered, "Goblin 2", "Goblin 3", and so on; the creature or template it came from keeps its own name. If you add several at once from two screens, each still gets a square and a number of its own. Move it where it belongs the way you move any token: **click** it to pick it up, move the pointer to the square, and **click** that square to put it down. Letting go of the mouse button does not put a token down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. While you hold one, the bottom left of the map shows how far it has come from its square, such as "Carried 15 ft (3 sq)", measured as the ruler measures (the player guide's [Moving Your Token](PLAYER_GUIDE.md#moving-your-token) has it in full); in Player Preview it shows only for a token the preview draws. You can move any token at any time, a paused or ended session included. On a touch screen, put your finger on a token and slide it to the square, or tap it and then tap the square, as the player guide's [On a touch screen](PLAYER_GUIDE.md#on-a-touch-screen) describes; with a wall, fog or light tool or **Draw** up, your finger goes to the tool instead.
 
+**On a map with no grid**, click exactly where the token should go, and it is put down there. The part of the token you picked it up by stays under the pointer. A character you drag from the roster lands centred under the pointer, and a duplicate lands beside its original. Tokens placed with **Place on Map** or **Add to Map** still go on the nearest free square of the map's scale, so they do not pile up. The arrow keys move a token as far as one square, or five with **Shift**. See [Maps with no grid](#maps-with-no-grid).
+
 Clicking a token also selects it, with a dashed light-blue ring, and right-clicking a token selects the one whose menu opens. A click on empty ground clears the selection; dragging the map leaves it alone. While a wall, fog or light tool, **Draw**, the ruler or the area template is up, or **Ping** is pressed, a click goes to that tool, so the selection stays as it was. Switching maps starts with nothing selected.
 
 **From the keyboard.** Once you have clicked the map, the arrow keys move the selected token a square, or five with **Shift**, with the view following it, and **[** and **]** turn it 45 degrees. **,** and **.** (or **<** and **>**) step through every token the map shows you, hidden ones included: in the turn order during a fight, the rest row by row from the top, and the view pans to keep the selection in sight, two squares in from the edge. **Enter** opens the token's menu at the token, panning it into view first and keeping the menu inside the map. **Esc** lets go of one thing a press: the menu, the armed **Ping**, a held token, your tool, then the selection. While the wall **Select** tool holds walls, the arrow keys move the walls instead (see [Selecting and Moving Walls](#selecting-and-moving-walls)). The keys go to the map only while it has the keyboard: a click anywhere else, such as on the chat or a panel, gives them to that, a window open over the map takes them, and **Shift+Tab** takes the keyboard back to the page. A selected token your screen no longer draws, such as one in a preview that the previewed player cannot see, stays selected and the keys leave it alone.
@@ -450,7 +479,15 @@ Choose the display mode in the Token Manager's **Add Token** section when you pl
 Right-click any token on the map and choose **Edit Token**, or click the pencil beside it in the Token Roster, to open the quick editor. It opens for player, NPC and object tokens; the HP, stat block and disposition sections are shown for NPCs. From here you can:
 
 - Update HP (current, max, and temporary). The minus buttons are damage and take temporary hit points first, and only what is left comes off the creature's hit points, as on a character's roster card; the plus buttons heal and never add temporary hit points. A box under the buttons takes a whole number, such as 23, and **Damage** and **Heal** apply it as the buttons would. The **Temp HP** box follows the game system the creature's stat block was made for, as its rolls do (see [Rolling for NPC Tokens](#rolling-for-npc-tokens)): there is none on a Horror d100 creature, which has no temporary hit points, in any campaign, while a 5E creature from **Import 5E SRD** keeps it in a Horror d100 campaign. There is none on a creature of a game system your administrator installed, whose creatures keep no temporary hit points, and none on a stat block that names no game system in a campaign whose game system's hit points have no temporary points. A creature that already has some shows the box, so you can take them off. A token template of such a creature, and a token placed from one or imported in a campaign archive, holds none
+- Start keeping hit points on a creature that has none, with **Enable HP tracking**, and choose whether players see its bar, with **Show HP bar to players**
 - Rename the token
+- Add a stat block to a creature that has none, or remove the one it has
+- Set a creature's disposition: **Friendly**, **Neutral** or **Hostile**
+- Type its **Initiative**
+- Set its **Darkvision**, in grid squares (not for objects; see [Darkvision](#darkvision))
+- Write **GM Notes**, which are never shown to players
+- Choose who it is **Controlled By**: a player, who can then move it, or nobody but you
+- **Remove** it from the map
 - View and edit the stat block (for NPC tokens with creature template data). An edit is saved a moment after you stop typing, or straight away when you click out of the stat block, switch it back to **View** or close the editor. **View** shows it as the game system it was made for shows one (see [Rolling for NPC Tokens](#rolling-for-npc-tokens)): a creature from **Import 5E SRD** shows its 5E stat block in any campaign, and one that names no game system is shown plainly in a campaign with none or of a game system your administrator installed. A creature of a game system your administrator installed shows what that game system describes: its sections, with a dice button on each roll, one for each where a table's row has several (the roll goes to the dice log as from **Roll...**), and a number for one roll drawn with its **−** and **+** buttons, which changes the next roll and is never saved (see [Rolling for NPC Tokens](#rolling-for-npc-tokens)), its hit points under the game system's name for them, the lists it uses under its titles, and the notes; no AC, speed or ability scores. One made for a game system that is not available here says so, with **Try again** when the game system could not be loaded, and shows its lists and notes; it shows the creature once the table has loaded that game system, if it can
 - **Change the token image** — click the token avatar in the editor's header to open the image picker
 - **Save the image back to the creature template** — so future placements of that creature reuse the same image
@@ -886,6 +923,7 @@ An archive exported by an older version of CozyVTT imports into a newer one, wit
 - **Creatures and token templates past 2,000:** an archive carries up to 2,000 of each. Any after the first 2,000 are left out and listed under **Left out** as one line. Exporting a campaign with more than 2,000 custom creatures or token templates says so instead of saving an archive.
 - **Shortened:** a map name over 200 characters, a token name over 200 characters, an asset's name over 200 characters or description over 1,000, token notes over 5,000 characters, and text or lists in a stat block longer than the creature editor allows (an action's description over 5,000 characters, say, or more than 50 actions). Older versions of CozyVTT stored some of these at any length, and an imported creature that kept them could not be placed on a map or saved.
 - **Game system:** a campaign or creature whose game system this server does not know, from a hand-edited archive for example, is imported with none. A campaign on a game system your administrator installed is described under [Campaigns on an installed game system](#campaigns-on-an-installed-game-system).
+- **A map's grid, unit and scale:** a grid or a unit of distance this server does not know, or a decimal scale outside 0.1 to 1,000, as a hand-edited archive can hold, does not keep the map out. It arrives with squares, in feet, or at the whole number its scale is stored with, and **Changed to fit** says which.
 - **Creatures of a game system your administrator installed:** a creature, token template or token whose stat block is that game system's keeps its numbers when the same game system is installed on this server and they fit it. When some fit, it keeps those and the game system, and only the rest are written into its **Notes** as below; when none fit, it keeps the game system with every number in its **Notes**, so it still opens in that game system's boxes. When the game system is not installed here, or the campaign is imported on another game system, its stat block arrives with no game system, its numbers are written into its **Notes** (under the names the archive's copy of the game system gives them, and as the archive stored them when it carries no copy), and what the notes' 5,000 characters cannot hold into further traits named **Values (part 2)** and on, and **Changed to fit** says so. A stat block names such a game system only in a campaign on it, and so does a creature in the library, which is otherwise imported with none, also listed.
 - **Moved:** a token that hangs off the edge of its map is put inside it, and on a map with a square grid a token between squares is put on the nearest whole one.
 - **Left out on its own:** a token that CozyVTT cannot store (one with no position, for example), and any tokens past the first 1,000 on a map. The rest of the map is imported. A stat block that cannot be stored even when shortened is left off its token or template, which are kept; a creature, which needs one, is left out.
@@ -1086,7 +1124,7 @@ Draw is for marking up any map with a picture, and the whole table sees it live;
 - **Colour**: one of the eight in the panel, or **Another colour** for any other.
 - **Width**: from 1 to 64, in the map's own pixels, so a stroke grows and shrinks with the zoom like the map does.
 - **Fill shapes**: fills a rectangle, an ellipse or a polygon with its colour, which the map shows through.
-- **Snap to grid**: puts the ends of lines and arrows, and the corners of shapes and polygons, on the nearest corner or middle of a square.
+- **Snap to grid**: puts the ends of lines and arrows, and the corners of shapes and polygons, on the nearest corner or middle of a square. It is not offered on a map with no grid.
 - **Only I can see this**: the drawing is yours alone. On your screen it is dashed and faded, so you can tell it from what the table sees; it never reaches a player's browser, and it is left out of **Preview Player View**. The box is not offered with the laser pointer, which goes to everyone.
 
 While the drawing tools are up a click draws: it picks up no token and opens no door. The right mouse button moves the map, and with a finger two fingers move and pinch it. One finger draws; for the eraser, the text label and the polygon a tap acts and a slide moves the map. A second finger, or **Esc**, drops a stroke you are drawing from every screen; the laser pointer's trail fades as it would.
@@ -1400,6 +1438,7 @@ Some details worth knowing:
 - **Cancel a drag** with **Esc**, or by right-dragging (which pans the map instead). On a touch screen, put a second finger down: the box is dropped and the two fingers zoom the map. None of these reveals anything.
 - **Dragging off the edge is fine** — the box clamps to the map.
 - Only the GM sees the fog controls and the selection box. Players just see areas appear.
+- **On a map with no grid** you still reveal and hide whole squares, of the map's scale. The square under your cursor is outlined as on any map.
 
 ### Revealing or Hiding Everything
 
@@ -1408,6 +1447,8 @@ The panel's **Reveal all** and **Hide all** buttons apply to the entire map. Bot
 ### Fog and Tokens
 
 A token standing in an unrevealed area is hidden from players entirely, even if the token itself is set to visible. That is what makes fog useful for staging: you can place a room full of monsters in advance and your players will not see them until you reveal the square they are standing in.
+
+On a map with no grid a token can stand across several squares. The one its centre is in decides: reveal that square and the whole token shows.
 
 **Entirely** means the details panel too. Pointing at an unrevealed square tells a player nothing — no name, no picture, no hit points, no conditions. A player's own token is the one exception, and is always shown to them wherever it stands.
 
@@ -1463,7 +1504,7 @@ Wall types are selected from the **Draw type** buttons in the Walls panel:
 | Locked (a locked door) | Red | Yes | Players cannot open it until you unlock it |
 | Window | Blue | No | Transparent to light |
 
-**Colour, snapping and clearing.** The **Wall color** swatches, and the colour box beside them, set the colour walls are drawn in on your screen. **Snap to grid** pulls new points onto the grid, and **Snap to endpoint** pulls them onto the nearest existing wall end; the second is available only while the first is off. **Clear all** deletes every wall on the map, after a second click on **Confirm clear all?**.
+**Colour, snapping and clearing.** The **Wall color** swatches, and the colour box beside them, set the colour walls are drawn in on your screen. **Snap to grid** pulls new points onto the grid, and **Snap to endpoint** pulls them onto the nearest existing wall end; the second is available only while the first is off. On a map with no grid **Snap to grid** is not offered, and **Snap to endpoint** is always available. **Clear all** deletes every wall on the map, after a second click on **Confirm clear all?**.
 
 **Locking and unlocking a door.** Right-click a door on the map, with no wall, fog or light tool in use, for its menu: **Open Door** or **Close Door**, and for you **Lock Door** or **Unlock Door**. **Change type** in the Walls panel's **Select** mode does the same for every wall selected. Players get the same menu for the doors they are offered, without the lock. A locked door reaches their browser as an ordinary closed door, so it looks like any other until they try to open it and are told it is locked.
 

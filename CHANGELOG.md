@@ -39,6 +39,10 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 **If you gave a map no grid, another unit or a decimal scale and then go back,** 1.9.0 shows it as a map of squares, in feet, with its scale as the nearest whole number from 1 to 100. A token standing between squares stays there until someone drags it, which puts it on a whole square; the arrow keys may not move it before that. Upgrading again brings back the map's grid, unit and scale.
 
+### Added
+
+- **A map can have no grid.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Set **Grid** to **None** in **Create Map** or **Edit Map**, and tokens go exactly where they are put, by mouse, finger or arrow key. Every map you have keeps its squares. See [Maps with no grid](docs/GM_GUIDE.md#maps-with-no-grid).
+
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
@@ -52,6 +56,10 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **The library that animates panels, menus and cards moved to a new major version.** Opening and closing them, and dragging rows into a new order, should look and feel as before.
 
 ### Fixed
+
+- **Fog no longer cuts a creature that is partly in the open.** A player sees all of a large creature once the square its centre is in is revealed, and the map around it stays covered. See [Fog and Tokens](docs/GM_GUIDE.md#fog-and-tokens).
+
+- **A token moved again straight away keeps up with you.** A second arrow key or drop within a moment of the first could leave the token drawn on its earlier square, before it jumped to the new one. See [Moving Your Token](docs/PLAYER_GUIDE.md#moving-your-token).
 
 - **The map can no longer be narrowed to a sliver on a computer.** It now keeps at least 30% of the width. Double-clicking a divider, which could hide the party panel or squeeze the map, now puts a column back to its usual width.
 

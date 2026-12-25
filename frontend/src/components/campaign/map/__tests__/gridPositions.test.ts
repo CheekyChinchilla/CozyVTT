@@ -37,10 +37,10 @@ function token(position: Position, size: Size, extra: Partial<Token> = {}): Toke
 }
 
 /** 20 squares by 15, 50 pixels each: 1000 by 750 pixels. */
-const MAP = { gridSize: 50, mapWidth: 20, mapHeight: 15 };
+const MAP = { gridSize: 50, mapWidth: 20, mapHeight: 15, gridType: 'square' as const };
 const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, ...MAP };
 /** An odd square, whose middle is half a pixel. */
-const odd: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 57, mapWidth: 10, mapHeight: 8 };
+const odd: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 57, mapWidth: 10, mapHeight: 8, gridType: 'square' };
 
 describe('the square under a pointer', () => {
   const at = (x: number, y: number) => renderHook(() => useMapControls(MAP)).result.current.screenToGrid({ x, y });
@@ -82,7 +82,7 @@ describe('the square under a pointer', () => {
 });
 
 describe('the square a carried token lands on', () => {
-  const map = { width: 10, height: 8 };
+  const map = { width: 10, height: 8, gridType: 'square' as const };
   const none = { x: 0, y: 0 };
 
   it.each([
@@ -122,7 +122,7 @@ describe('the square a carried token lands on', () => {
 });
 
 describe("an arrow key's step", () => {
-  const map = { width: 10, height: 8 };
+  const map = { width: 10, height: 8, gridType: 'square' as const };
   const last = (size: number) => ({ x: 10 - size, y: 8 - size });
 
   it.each([1, 2, 3])('stops a token of size %i at each edge', (size) => {

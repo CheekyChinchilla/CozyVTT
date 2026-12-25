@@ -726,6 +726,21 @@ describe('each kind of drawing', () => {
     expect(added()[0].drawing.points).toEqual([[125, 125], [250, 200]]);
   });
 
+  it('draws a shape exactly where it is dragged on a map with no grid, where Snap to grid was left on and is not offered', () => {
+    render(<MapCanvas />);
+    draw('Line');
+    const snap = () => within(screen.getByRole('region', { name: 'Drawing tools' })).queryByRole('checkbox', { name: 'Snap to grid' });
+    fireEvent.click(snap() as HTMLElement);
+
+    act(() => { h.set({ currentMap: mapWith({ gridType: 'none' }) }); });
+    expect(snap()).toBeNull();
+    stroke(px(125, 102), px(240, 190));
+    expect(added()[0].drawing.points).toEqual([[125, 102], [240, 190]]);
+
+    act(() => { h.set({ currentMap: mapWith() }); });
+    expect(snap()).toBeChecked();
+  });
+
   it('draws nothing for a shape of no size, and ends its preview', () => {
     render(<MapCanvas />);
     draw('Line');

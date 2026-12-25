@@ -32,7 +32,7 @@ describe('the keyboard shortcuts window', () => {
 
     const shown = rows().map(([, does]) => does);
     expect(shown).toEqual(MAP_SHORTCUTS.filter((s) => s.who !== 'gm').map((s) => s.does));
-    expect(shown).toContain('Move the selected token one square');
+    expect(shown).toContain('Move the selected token one square, or as far on a map with no grid');
     expect(screen.queryByText('Undo the last wall change')).not.toBeInTheDocument();
   });
 
@@ -40,7 +40,7 @@ describe('the keyboard shortcuts window', () => {
     render(<ShortcutsPanel open onClose={() => undefined} role="SPECTATOR" />);
 
     expect(rows().map(([, does]) => does)).toEqual(MAP_SHORTCUTS.filter((s) => s.who === 'everyone').map((s) => s.does));
-    expect(screen.queryByText('Move the selected token one square')).not.toBeInTheDocument();
+    expect(screen.queryByText('Move the selected token one square, or as far on a map with no grid')).not.toBeInTheDocument();
   });
 
   it('names each key as a key', () => {

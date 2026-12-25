@@ -39,6 +39,8 @@ import {
   drawGrid,
   drawFog,
   drawTokens,
+  drawTokensOverFog,
+  type TokenDrawState,
   drawDynamicLighting,
   drawLightIcons,
   drawWalls,
@@ -99,10 +101,11 @@ import { useWallLightRequest } from './map/useWallLightRequest';
 import { useMapDrawings } from './map/useMapDrawings';
 import { labelFontSize } from './map/drawingGeometry';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
-import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt } from './map/tokenHold';
+import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt, pressPutsBack } from './map/tokenHold';
 import { gridDistanceLabel } from '@/utils/geometry';
 import type { DoorViewer } from './map/doorAccess';
-import { gridExtentPx, gridSquaresToPx, keptOnMap, mapCells, mapGrid, tokenFogCell } from './map/coords';
+import { announcedStanding, standingAt, standingThereNote, tokenStanding } from './map/standing';
+import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, mapCells, mapGrid, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
@@ -113,11 +116,13 @@ import { isHexColor, isSafeVibeFilter, parseSpiritStyle } from '@/utils/styleAll
 import { isSeen, type Viewer, type Lit, type InsideFn } from '@/utils/visibilityRule';
 import { isPointVisible } from '@/utils/raycasting';
 
+/** No token is drawn over a player's fog. */
+const NONE_OVER_FOG: ReadonlySet<string> = new Set<string>();
 /** A player's revealed set before the server has answered: nothing revealed. */
 const EMPTY_REVEALED: ReadonlySet<number> & Set<number> = new Set<number>();
 import { useTokenAnimation, useFogRevealAnimation, useCanvasTicker, pulsePhaseAt } from './map/useMapAnimations';
 import { playerColor } from '@/utils/playerColor';
-import { characterTokenRequest, readCharacterTokenDrag } from '@/utils/characterTokenDrag';
+import { CHARACTER_TOKEN_SIZE, characterTokenRequest, readCharacterTokenDrag } from '@/utils/characterTokenDrag';
 import { controlsToken } from '@/utils/tokenOwnership';
 import { ROTATION_STEP, turned } from '@/utils/tokenRotation';
 import { createTokenTurns } from './map/tokenTurns';
@@ -301,6 +306,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const [showGrid, setShowGrid] = useState(true);
   const [gridColor, setGridColor] = useState<'black' | 'white'>('black');
   const [hoverCoords, setHoverCoords] = useState<{ x: number; y: number } | null>(null);
+  // On a map with no grid, where the pointer is in words (map/standing.ts).
+  // Kept as the words, so a move that does not change them draws nothing.
+  const [hoverStanding, setHoverStanding] = useState<string | null>(null);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   // The screen's pixel ratio, as the browser reports it. It changes with the
   // browser's zoom and when the window moves to a screen of another density.
@@ -338,7 +346,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const [draggedToken, setDraggedToken] = useState<Token | null>(null);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number } | null>(null);
   /**
-   * The square under the pointer carrying the held token, while one does: a
+   * The position under the pointer carrying the held token, while one does (a
+   * whole square, or the exact point on a map with no grid): a
    * mouse or a hovering pen over the map, or a finger dragging it. Null for
    * a token a finger tapped up and lifted from, which is drawn on its own
    * square (map/tokenHold.ts).
@@ -629,8 +638,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const memoryMaskOffscreenRef = useRef<HTMLCanvasElement | null>(null);
   const memoryOffscreenRef = useRef<HTMLCanvasElement | null>(null);
 
+  // The tokens drawn over a player's fog: the canvas they are put together on,
+  // allocated on first use, and which they were in the overlay's last frame.
+  const tokensOverFogOffscreenRef = useRef<HTMLCanvasElement | null>(null);
+  const tokensOverFogRef = useRef<ReadonlySet<string>>(NONE_OVER_FOG);
+
   // Raw map-pixel position from last mousemove — ghost line uses this when snap is off.
-  // screenToGrid() quantises to integer grid coords, so hoverCoords can't be used for free-draw.
+  // hoverCoords holds whole squares, so it can't be used for free-draw.
   const hoverMapPxRef = useRef<{ x: number; y: number } | null>(null);
 
   // Ref to detect changes across renders without adding to dep arrays (for spirit transition)
@@ -644,10 +658,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
   // Animation state for smooth token movement (rAF tween loop in the hook).
   // A tween moves tokens → repaint the tokens layer, plus the overlay when
-  // dynamic lighting is on (the viewer's vision follows the moving token).
+  // dynamic lighting is on (the viewer's vision follows the moving token) or
+  // a player's fog is (a token is drawn over it where it reaches into it).
   const { animatingTokens, setAnimatingTokens } = useTokenAnimation(() => {
     markDirty('tokens');
-    if (currentMap?.lightingEnabled) markDirty('overlay');
+    if (currentMap?.lightingEnabled || viewerRevealed) markDirty('overlay');
   });
 
   // Turn-highlight pulse. Runs only while a combatant is actually acting, and
@@ -655,7 +670,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // just held at mid-breath.
   useCanvasTicker(
     currentTurnTokenId !== null && !prefersReducedMotion,
-    () => markDirty('tokens')
+    () => {
+      markDirty('tokens');
+      if (currentTurnTokenId !== null && tokensOverFogRef.current.has(currentTurnTokenId)) markDirty('overlay');
+    }
   );
 
   // Live map pings. Transient and map-local, so they stay component state
@@ -671,6 +689,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     gridSize: currentMap?.gridSize || 50,
     mapWidth: currentMap?.width || 20,
     mapHeight: currentMap?.height || 20,
+    gridType: currentMap?.gridType ?? 'square',
     minZoom: 0.1, // Allow large maps to fully fit
     maxZoom: 3,
   });
@@ -719,8 +738,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     () => mapDrawings.drawings.filter((d) => drawingSentTo(isGM && !previewing ? 'GM' : 'PLAYER', d)),
     [mapDrawings.drawings, isGM, previewing],
   );
+  // On a map with no grid there are no lines to show, hide or colour, and
+  // none to snap to: Snap to grid is not offered there, and is off.
+  const hasGrid = !currentMap || hasGridLines(currentMap.gridType);
+  const drawingWith = useMemo(() => (hasGrid ? drawSettings : { ...drawSettings, snap: false }), [hasGrid, drawSettings]);
   const drawTool = useDrawTool({
-    kind: drawKind, setKind: setDrawKind, settings: drawSettings, mapId: currentMap?.id, gridSize: currentMap?.gridSize ?? 50,
+    kind: drawKind, setKind: setDrawKind, settings: drawingWith, mapId: currentMap?.id, gridSize: currentMap?.gridSize ?? 50,
     role: userRole, userId: user?.id, drawnDrawings: drawingsShown, mapControls, markDirty, drawings: mapDrawings,
     hoverAt: () => hoverMapPxRef.current, hint: (message) => showToast(message, 'info'),
   });
@@ -1172,7 +1195,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const viewedMapId = currentMap?.id;
   useEffect(() => {
     if (!viewedMapId || canvasSize.width === 0 || canvasSize.height === 0) return undefined;
-    publishViewCentre(viewedMapId, screenToGrid({ x: canvasSize.width / 2, y: canvasSize.height / 2 }));
+    publishViewCentre(viewedMapId, squareOf(screenToGrid({ x: canvasSize.width / 2, y: canvasSize.height / 2 })));
     return () => forgetViewCentre(viewedMapId);
   }, [viewedMapId, canvasSize.width, canvasSize.height, screenToGrid]);
 
@@ -1235,19 +1258,22 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       // carries it.
       const from = store.heldAt[event.tokenId] ?? token.position;
 
-      // Start animation from current position to new position
-      setAnimatingTokens((prev) => {
-        const newMap = new Map(prev);
-        newMap.set(event.tokenId, {
-          fromX: from.x,
-          fromY: from.y,
-          toX: event.x,
-          toY: event.y,
-          startTime: Date.now(),
-          duration: 200,
+      // Glide to the new position. Told where it is drawn already, as by the
+      // echo of this page's own move, it stays, and one gliding there goes on.
+      if (from.x !== event.x || from.y !== event.y) {
+        setAnimatingTokens((prev) => {
+          const newMap = new Map(prev);
+          newMap.set(event.tokenId, {
+            fromX: from.x,
+            fromY: from.y,
+            toX: event.x,
+            toY: event.y,
+            startTime: Date.now(),
+            duration: 200,
+          });
+          return newMap;
         });
-        return newMap;
-      });
+      }
 
       // Store writes are synchronous — subsequent handlers in the same
       // macro-task (e.g. token:appeared for NPCs) see the correct state. A
@@ -1957,6 +1983,53 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   }, [currentMap, terrainSource, paint.on, mapControls.panOffset, mapControls.zoom, dpr, userRole, campaign?.spiritLayerEnabled, playerSpiritVisible, gmViewBothPlanes, showGrid, gridColor, effectiveFogState, previewing, previewedPlane, spiritLayerImage, spiritLayerOpacity, isGM, revealOpacityRef, canvasSize.width, canvasSize.height, mapDrawings.drawings, drawingCache]);
 
   /**
+   * What the tokens are drawn from this frame: on their own layer, and over a
+   * player's fog on the overlay, which must show no token the first does not.
+   */
+  const tokenDrawState = useCallback((map: CampaignMap, viewport: Viewport): TokenDrawState => {
+    // In Player Preview only the tokens that player would have are drawn:
+    // their own, and what the visibility rule says they see. Hidden and
+    // off-plane tokens, which the server never sends a player, are dropped.
+    let drawn = tokens;
+    if (previewing) {
+      const rule = (map.lightingEnabled ?? false) ? ruleFor(tokens.filter(viewerOwn), viewport) : null;
+      drawn = previewTokens(tokens, viewerOwn, previewControls, rule?.canSee ?? null, viewport, previewedPlane);
+    }
+    const held = previewing ? (drawn.find((t) => t.id === draggedToken?.id) ?? null) : draggedToken;
+    return {
+      tokens: drawn,
+      tokenImages,
+      animatingTokens,
+      heldAt,
+      now: Date.now(),
+      // In a preview the ghost is the token as the viewer is sent it, or
+      // nothing when the viewer would not have it at all.
+      draggedToken: held,
+      heldDrawnAt: held
+        ? heldDrawnAt(
+          tokens.find((t) => t.id === held.id) ?? held,
+          carrierSquare && dragOffset ? { square: carrierSquare, offset: dragOffset } : null,
+          map,
+        )
+        : null,
+      hoverTokenId: hoverToken?.id ?? null,
+      revealedCells: viewerRevealed,
+      isGM: isGM && !previewing,
+      gmShowSpiritTokens,
+      gmViewBothPlanes,
+      spiritAccentColor: getSpiritAccentColor(campaign?.spiritLayerStyle),
+      characterHpCache,
+      isOwnToken: viewerOwn,
+      currentTurnTokenId,
+      // Held at mid-breath under reduced motion, where no pulse loop runs.
+      pulsePhase: prefersReducedMotion ? 0.5 : pulsePhaseAt(Date.now()),
+      peekTokenId,
+      selectedTokenId,
+      conditionSystem,
+    };
+  }, [campaign?.spiritLayerStyle, conditionSystem, tokens, tokenImages, animatingTokens, heldAt, draggedToken, dragOffset, carrierSquare, hoverToken, viewerRevealed, viewerOwn, previewing, previewedPlane, ruleFor, gmShowSpiritTokens, gmViewBothPlanes, characterHpCache, currentTurnTokenId, prefersReducedMotion, peekTokenId, selectedTokenId, isGM, previewControls]);
+
+  /**
    * Draw the TOKENS layer (middle canvas): every token + the drag ghost.
    * The hot path — repaints each frame of a token drag. No raycasting here.
    */
@@ -1973,52 +2046,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     drawSaved(ctx, () => {
       applyViewport(ctx, viewport, dpr);
 
-      const renderIsGM = isGM && !previewing;
-
-      // In Player Preview only the tokens that player would have are drawn:
-      // their own, and what the visibility rule says they see. Hidden and
-      // off-plane tokens, which the server never sends a player, are dropped.
-      let drawn = tokens;
-      if (previewing) {
-        const rule = (currentMap.lightingEnabled ?? false) ? ruleFor(tokens.filter(viewerOwn), viewport) : null;
-        drawn = previewTokens(tokens, viewerOwn, previewControls, rule?.canSee ?? null, viewport, previewedPlane);
-      }
-
       // 5. Tokens (+ drag ghost)
-      const held = previewing ? (drawn.find((t) => t.id === draggedToken?.id) ?? null) : draggedToken;
-      drawTokens(ctx, {
-        tokens: drawn,
-        tokenImages,
-        animatingTokens,
-        heldAt,
-        now: Date.now(),
-        // In a preview the ghost is the token as the viewer is sent it, or
-        // nothing when the viewer would not have it at all.
-        draggedToken: held,
-        heldDrawnAt: held
-          ? heldDrawnAt(
-            tokens.find((t) => t.id === held.id) ?? held,
-            carrierSquare && dragOffset ? { square: carrierSquare, offset: dragOffset } : null,
-            currentMap,
-          )
-          : null,
-        hoverTokenId: hoverToken?.id ?? null,
-        revealedCells: viewerRevealed,
-        isGM: renderIsGM,
-        gmShowSpiritTokens,
-        gmViewBothPlanes,
-        spiritAccentColor: getSpiritAccentColor(campaign?.spiritLayerStyle),
-        characterHpCache,
-        isOwnToken: viewerOwn,
-        currentTurnTokenId,
-        // Held at mid-breath under reduced motion, where no pulse loop runs.
-        pulsePhase: prefersReducedMotion ? 0.5 : pulsePhaseAt(Date.now()),
-        peekTokenId,
-        selectedTokenId,
-        conditionSystem,
-      }, viewport);
+      drawTokens(ctx, tokenDrawState(currentMap, viewport), viewport);
     });
-  }, [currentMap, mapShown, mapControls.panOffset, mapControls.zoom, dpr, campaign?.spiritLayerStyle, conditionSystem, tokens, tokenImages, animatingTokens, heldAt, draggedToken, dragOffset, carrierSquare, hoverToken, viewerRevealed, viewerOwn, previewing, previewedPlane, ruleFor, gmShowSpiritTokens, gmViewBothPlanes, characterHpCache, currentTurnTokenId, prefersReducedMotion, peekTokenId, selectedTokenId, isGM, previewControls]);
+  }, [currentMap, mapShown, mapControls.panOffset, mapControls.zoom, dpr, tokenDrawState]);
 
   /**
    * Draw the OVERLAY layer (top canvas): dynamic-lighting darkness, GM light
@@ -2226,7 +2257,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         // Manual fog for a player covers everything drawn so far on this layer
         // and the layers beneath: artwork, tokens, walls, doors and light glows.
         // Nothing under an unrevealed cell shows, except the cells the player's
-        // own tokens stand on. Pings stay above it: a ping is a deliberate
+        // own tokens stand on; a token whose centre is on clear ground is then
+        // drawn over it (12b). Pings stay above it: a ping is a deliberate
         // signal from someone at the table, not a discovery.
         if (!renderIsGM) {
           // After a step that threw, the overlay holds the fog alone, drawn
@@ -2243,6 +2275,31 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             exemptCells: ownTokenCells,
             revealOpacity: revealOpacityRef.current,
           }, viewport);
+        }
+      }
+
+      // 12b. The tokens a player is shown, in full: the part of each that the
+      //      fog beside its square has just covered, over that fog.
+      tokensOverFogRef.current = NONE_OVER_FOG;
+      if (!renderIsGM && viewerRevealed) {
+        const lit = currentMap.lightingEnabled ?? false;
+        // With no token to see by, a lit map is dark all over.
+        const sees = !lit || tokens.some(viewerOwn);
+        try {
+          if (sees) {
+            tokensOverFogRef.current = drawTokensOverFog(ctx, {
+              tokens: tokenDrawState(currentMap, viewport),
+              exemptCells: ownTokenCells,
+              revealOpacity: revealOpacityRef.current,
+              coverage: lit ? lightCoverageOffscreenRef.current : null,
+              scratch: tokensOverFogOffscreenRef,
+              dpr,
+            }, viewport);
+          }
+        } catch {
+          // The token layer is drawn from the same state, so it has failed on
+          // the same token and the render loop has logged it. The fog is whole;
+          // the drawings and the pings are still to come.
         }
       }
 
@@ -2282,7 +2339,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         drawPings(ctx, { pings, now: Date.now(), reducedMotion: prefersReducedMotion }, viewport);
       }
     });
-  }, [currentMap, mapShown, mapControls.zoom, mapControls.panOffset, dpr, campaign?.gameSystem, tokens, lightSources, selectedLightId, lightMode, wallSegments, wallColor, hoveredWallId, selectedWallIds, hoveredDoorId, wallMode, selectedEndpoint, wallInProgress, wallType, brushSize, splitHoverPoint, polygonPoints, showRuler, rulerColor, effectiveRulerOrigin, rulerEnd, rulerStartByTouch, showAoE, aoeConfig, aoeAnchor, aoeSnap, hoverCoords, fogMode, isGM, fogState, viewerRevealed, viewerOwn, previewing, ruleFor, ownTokenCells, explorationEnabled, exploringAs, exploredCells, exploredRaster, socket, fogDragCurrent, wallMarquee, pings, prefersReducedMotion, POLYGON_CLOSE_RADIUS, WALL_ERASE_RADIUS, addExplored, aoeAimRef, aoeAltHeldRef, findWallAtPoint, fogDragAnchorRef, revealOpacityRef, snapPoint, wallBrushPointsRef, wallDragEndpointRef, wallErasedIdsRef, mapDrawings.previews, mapDrawings.drawings, drawingCache, canvasSize.width, canvasSize.height, drawTool, paintStrokes]);
+  }, [currentMap, mapShown, mapControls.zoom, mapControls.panOffset, dpr, campaign?.gameSystem, tokens, lightSources, selectedLightId, lightMode, wallSegments, wallColor, hoveredWallId, selectedWallIds, hoveredDoorId, wallMode, selectedEndpoint, wallInProgress, wallType, brushSize, splitHoverPoint, polygonPoints, showRuler, rulerColor, effectiveRulerOrigin, rulerEnd, rulerStartByTouch, showAoE, aoeConfig, aoeAnchor, aoeSnap, hoverCoords, fogMode, isGM, fogState, viewerRevealed, viewerOwn, previewing, ruleFor, ownTokenCells, tokenDrawState, explorationEnabled, exploringAs, exploredCells, exploredRaster, socket, fogDragCurrent, wallMarquee, pings, prefersReducedMotion, POLYGON_CLOSE_RADIUS, WALL_ERASE_RADIUS, addExplored, aoeAimRef, aoeAltHeldRef, findWallAtPoint, fogDragAnchorRef, revealOpacityRef, snapPoint, wallBrushPointsRef, wallDragEndpointRef, wallErasedIdsRef, mapDrawings.previews, mapDrawings.drawings, drawingCache, canvasSize.width, canvasSize.height, drawTool, paintStrokes]);
 
   // ── Layer draw dispatch + dirty-flag scheduling ──────────
   // A single rAF coalesces every repaint request; only the dirty layers
@@ -2313,11 +2370,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   }, [markDirty, campaign?.spiritLayerEnabled, campaign?.spiritLayerStyle, playerSpiritVisible, gmViewBothPlanes]);
 
   // Token visuals — the hot path. Under dynamic lighting a token move also
-  // shifts the viewer's vision, so repaint the overlay (darkness) too.
+  // shifts the viewer's vision, so repaint the overlay (darkness) too; and
+  // the overlay has the tokens that reach into a player's fog.
   useEffect(() => {
     markDirty('tokens');
-    if (currentMap?.lightingEnabled) markDirty('overlay');
-  }, [markDirty, tokens, tokenImages, animatingTokens, hoverToken, characterHpCache, conditionSystem, gmShowSpiritTokens, currentMap?.lightingEnabled, currentTurnTokenId, peekTokenId, selectedTokenId, previewing, previewViewer]);
+    if (currentMap?.lightingEnabled || viewerRevealed) markDirty('overlay');
+  }, [markDirty, tokens, tokenImages, animatingTokens, heldAt, hoverToken, characterHpCache, conditionSystem, gmShowSpiritTokens, currentMap?.lightingEnabled, viewerRevealed, currentTurnTokenId, peekTokenId, selectedTokenId, previewing, previewViewer]);
 
   // Publish this map's own token hover so the initiative tracker can tint the
   // matching row — the other half of the cross-highlight.
@@ -2332,6 +2390,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     markDirty('tokens');
     if (wallMode || showRuler || showAoE || fogMode) markDirty('overlay');
   }, [markDirty, hoverCoords, draggedToken, dragOffset, carrierSquare, wallMode, showRuler, showAoE, fogMode]);
+
+  // The held token too is drawn over a player's fog, as it is carried.
+  useEffect(() => {
+    if (viewerRevealed) markDirty('overlay');
+  }, [markDirty, viewerRevealed, draggedToken, dragOffset, carrierSquare]);
 
   // Overlay content — walls, lights, GM tools, measurement, pings, fog cursor.
   useEffect(() => {
@@ -2510,31 +2573,18 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
    */
   const putDown = (token: Token, square: Position, { start = false }: { start?: boolean } = {}): boolean => {
     if (!currentMap) return false;
-    // Two creatures do not share a square. The rules are blunt about it
-    // (SRD 5.1, "Moving Around Other Creatures"): "Whether a creature is a
-    // friend or an enemy, you can't willingly end your move in its space."
-    // A token at zero hit points is treated as no longer holding its space,
-    // so a body can be stood on — that part is a house rule, not something
-    // the rules spell out.
-    //
-    // The GM is exempt. Stacking tokens on purpose — a rider on a mount, a
-    // swarm, scenery being arranged — is ordinary GM work, and refusing it
-    // would be an obstacle rather than a rule.
-    //
-    // Checked here on the client and nowhere else, deliberately: see
-    // `blockingTokensAt`, which explains why enforcing this server-side would
-    // turn a refused move into a way to find hidden creatures.
-    if (userRole !== 'GM') {
-      const blockedBy = blockingTokensAt(tokens, token, square, characterHpCache);
-      if (blockedBy.length > 0) {
-        // A creature under the player's fog still holds its square, but the
-        // note names only one this screen draws, so it gives none away.
-        const seen = blockedBy.find((t) => drawnIds.has(t.id));
-        showToast(`${seen ? tokenDisplayName(seen) : 'Someone'} is already standing there.`, 'info');
-        if (draggedToken?.id === token.id) cancelHold();
-        markDirty('tokens');
-        return false;
-      }
+    // Two creatures do not stand in one space, unless the GM puts them there
+    // (`blockingTokensAt`, which also says why this is checked on the client
+    // and nowhere else).
+    const blockedBy = blockingTokensAt(tokens, token, square, characterHpCache, { isGM, gridType: currentMap.gridType });
+    if (blockedBy.length > 0) {
+      // A creature under the player's fog still holds its square, but the
+      // note names only one this screen draws, so it gives none away.
+      const seen = blockedBy.find((t) => drawnIds.has(t.id));
+      showToast(standingThereNote(seen ? tokenDisplayName(seen) : null, currentMap.gridType), 'info');
+      if (draggedToken?.id === token.id) cancelHold();
+      markDirty('tokens');
+      return false;
     }
 
     // Emit token.move.end event
@@ -2555,7 +2605,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       console.warn('⚠️ Cannot emit token.move.end - socket not connected');
     }
 
-    // Update local token position; the token put down stays selected
+    // Update local token position; the token put down stays selected. It is
+    // drawn there at once, also where it was gliding after someone else's move.
+    setAnimatingTokens((prev) => {
+      if (!prev.has(token.id)) return prev;
+      const left = new Map(prev);
+      left.delete(token.id);
+      return left;
+    });
     useGameStore.getState().applyTokenMove(token.id, square);
     useGameStore.getState().selectToken(token.id);
 
@@ -2578,8 +2635,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       if (!currentMap) return false;
         // If we're already holding a token, place it on this click
         if (draggedToken && dragOffset && heldIdRef.current === draggedToken.id) {
+          const own = useGameStore.getState().tokens[draggedToken.id] ?? draggedToken;
           if (via === 'drag') {
-            const own = useGameStore.getState().tokens[draggedToken.id] ?? draggedToken;
             if (tokenCoversCell(own, gridCoords.x, gridCoords.y)) {
               // Taken again by whichever of its squares the finger landed on.
               const offset = { x: gridCoords.x - own.position.x, y: gridCoords.y - own.position.y };
@@ -2590,6 +2647,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               groundPressRef.current = { x: e.clientX, y: e.clientY, panned: false, clears: false };
               mapControls.startDrag(e);
             }
+            return true;
+          }
+          if (pressPutsBack(own, { at: gridCoords, byMouse: e.kind === 'mouse', carried: carrierSquare !== null }, currentMap)) {
+            cancelHold();
             return true;
           }
           putDown(draggedToken, carriedSquare({ square: gridCoords, offset: dragOffset }, draggedToken.size, currentMap));
@@ -2895,9 +2956,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     // Update hover coordinates
     // Only when the pointer reaches another square: a new object on every
     // pixel of movement re-rendered the whole canvas.
-    const { gridCoords } = at;
-    if (mapControls.isWithinBounds(gridCoords)) {
-      setHoverCoords((prev) => (prev && prev.x === gridCoords.x && prev.y === gridCoords.y ? prev : gridCoords));
+    const square = squareOf(at.gridCoords);
+    if (mapControls.isWithinBounds(square)) {
+      setHoverCoords((prev) => (prev && prev.x === square.x && prev.y === square.y ? prev : square));
+      setHoverStanding(currentMap && standingAt(currentMap, at.gridCoords));
     } else {
       setHoverCoords(null);
     }
@@ -3301,7 +3363,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const screenY = e.clientY - rect.top;
     const gridCoords = mapControls.screenToGrid({ x: screenX, y: screenY });
 
-    const position = keptOnMap(mapCells(currentMap), gridCoords);
+    const position = droppedPosition(mapCells(currentMap), gridCoords, CHARACTER_TOKEN_SIZE);
 
     // Place on spirit layer if GM is in single-plane spirit view; otherwise material
     const targetLayer = (!gmViewBothPlanes && (campaign?.spiritLayerEnabled ?? false))
@@ -3924,7 +3986,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // (Token tween + fog reveal rAF loops live in ./map/useMapAnimations)
 
   // What a screen reader hears of the selection: the token and its square,
-  // said again as it moves. Nothing for a token the screen does not draw.
+  // or on a map with no grid how far it is from the edges, said again as it
+  // moves. Nothing for a token the screen does not draw.
   const selectedToken = selectedShown();
   // The selected token's details, after a finger's or a pen's press, where
   // no hover card shows: the token as the screen draws it (in a preview, as
@@ -3934,7 +3997,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     ? drawnTokens.find((t) => t.id === selectedToken.id) ?? null
     : null;
   const selectionAnnouncement = selectedToken
-    ? `Selected ${tokenDisplayName(selectedToken)}, square ${selectedToken.position.x}, ${selectedToken.position.y}`
+    ? `Selected ${tokenDisplayName(selectedToken)}, ${(currentMap && announcedStanding(currentMap, selectedToken)) ?? `square ${selectedToken.position.x}, ${selectedToken.position.y}`}`
     : '';
 
   // The toolbar buttons that say what they show now: the tooltip and the
@@ -4009,7 +4072,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     if (compact) setToolsShown(false);
     // The lighting's map-sized canvases are drawn for a preview alone, and
     // made again when one is next on: their memory goes to the picture.
-    for (const ref of [lightingOffscreenRef, lightCoverageOffscreenRef, lightOnlyOffscreenRef, memoryMaskOffscreenRef, memoryOffscreenRef]) {
+    for (const ref of [lightingOffscreenRef, lightCoverageOffscreenRef, lightOnlyOffscreenRef, memoryMaskOffscreenRef, memoryOffscreenRef, tokensOverFogOffscreenRef]) {
       if (ref.current) releaseCanvas(ref.current);
       ref.current = null;
     }
@@ -4098,6 +4161,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const mapControlRows = mapControlItems({
     isGM,
     hasMap: !!currentMap,
+    hasGrid,
     showGrid,
     gridColor,
     showRuler,
@@ -4243,6 +4307,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     onKindChange: setDrawKind,
     settings: drawSettings,
     onSettingsChange: (patch) => setDrawSettings((prev) => ({ ...prev, ...patch })),
+    canSnap: hasGrid,
     isGM,
     onlyErase: eraseOnly,
     polygonCorners: drawTool.polygonCorners,
@@ -4275,12 +4340,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     ? NO_TOKEN_TO_SEE_THROUGH[viewerInSpiritRealm ? 'spirit' : 'material']
     : null;
 
-  // The square under the pointer, shown where the details card goes while
-  // no card shows.
-  const hoverCoordsShown = hoverCoords !== null && !hoverToken && !selectionDetails;
-  const hoverCoordsText = hoverCoords && (
+  // The square under the pointer, or on a map with no grid how far it is
+  // from the edges, shown where the details card goes while no card shows.
+  const hoverPlace = hoverCoords && (hasGrid ? `(${hoverCoords.x}, ${hoverCoords.y})` : hoverStanding);
+  const hoverCoordsShown = hoverPlace !== null && !hoverToken && !selectionDetails;
+  const hoverCoordsText = hoverPlace && (
     <span className="text-xs text-stone-gray font-mono font-semibold">
-      ({hoverCoords.x}, {hoverCoords.y})
+      {hoverPlace}
     </span>
   );
   // While a token is held, how far it has come from its square to where it
@@ -4323,6 +4389,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         <TokenDetailsCard
           token={hoverToken}
           square={hoverCoords}
+          standing={currentMap && tokenStanding(currentMap, drawnTokens.find((t) => t.id === hoverToken.id) ?? hoverToken)}
           hp={visibleTokenHp(hoverToken, characterHpCache, isGM && !previewing)}
           hpLabel={tokenHitPointWords(hoverToken, campaign?.gameSystem).short}
           imageSrc={cachedTokenImage(hoverToken, tokenImages)?.src}
@@ -4339,6 +4406,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         <TokenDetailsCard
           token={selectionDetails}
           square={selectionDetails.position}
+          standing={currentMap && tokenStanding(currentMap, selectionDetails)}
           hp={visibleTokenHp(selectionDetails, characterHpCache, isGM && !previewing)}
           hpLabel={tokenHitPointWords(selectionDetails, campaign?.gameSystem).short}
           imageSrc={cachedTokenImage(selectionDetails, tokenImages)?.src}
@@ -4552,18 +4620,20 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               <Maximize2 className="w-4 h-4" />
             </Button>
 
-            {/* Toggle Grid */}
-            <Button
-              onClick={mapControlActions.toggleGrid}
-              variant="secondary" iconOnly className={showGrid ? 'bg-moss-green/20' : undefined}
-              title="Toggle Grid"
-              aria-label="Toggle Grid"
-            >
-              <Grid3x3 className="w-4 h-4" />
-            </Button>
+            {/* Toggle Grid, on a map that has one */}
+            {hasGrid && (
+              <Button
+                onClick={mapControlActions.toggleGrid}
+                variant="secondary" iconOnly className={showGrid ? 'bg-moss-green/20' : undefined}
+                title="Toggle Grid"
+                aria-label="Toggle Grid"
+              >
+                <Grid3x3 className="w-4 h-4" />
+              </Button>
+            )}
 
             {/* Grid Color Toggle (only show if grid is enabled) */}
-            {showGrid && (
+            {hasGrid && showGrid && (
               <Button
                 onClick={mapControlActions.nextGridColor}
                 variant="secondary" iconOnly

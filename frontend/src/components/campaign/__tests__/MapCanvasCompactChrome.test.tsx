@@ -281,7 +281,7 @@ describe('Map controls', () => {
       fit: noop, toggleGrid: noop, nextGridColor: noop, toggleRuler: noop, nextRulerColor: noop, toggleAoE: noop, toggleSpiritTokens: noop, toggleTools: noop, togglePaint: noop,
     };
     const view: MapControlsView = {
-      isGM: true, hasMap: true, showGrid: true, gridColor: 'black', showRuler: false, rulerColor: 'amber', showAoE: false,
+      isGM: true, hasMap: true, hasGrid: true, showGrid: true, gridColor: 'black', showRuler: false, rulerColor: 'amber', showAoE: false,
       spiritTokensShown: true, toolsShown: false, paint: null,
     };
     const titleFor = (extra: Partial<MapControlsView>) => mapControlsTitle(mapControlItems({ ...view, ...extra }, run));
@@ -294,6 +294,11 @@ describe('Map controls', () => {
     const second = render(<MapCanvas />);
     expect(mapControlsButton()).toHaveAttribute('title', titleFor({ hasMap: false }));
     second.unmount();
+
+    h.set({ currentMap: { ...mapWith(), gridType: 'none' } });
+    const third = render(<MapCanvas />);
+    expect(mapControlsButton()).toHaveAttribute('title', titleFor({ hasGrid: false }));
+    third.unmount();
 
     h.set({ userRole: 'PLAYER', currentMap: mapWith() });
     render(<MapCanvas />);

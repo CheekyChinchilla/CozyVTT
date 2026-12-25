@@ -9,7 +9,7 @@ describe('releaseHeldToken', () => {
 });
 
 describe('where a held token is drawn', () => {
-  const map = { width: 10, height: 8 };
+  const map = { width: 10, height: 8, gridType: 'square' as const };
   const one = { position: { x: 3, y: 4 }, size: { width: 1, height: 1 } };
   const big = { position: { x: 3, y: 4 }, size: { width: 2, height: 2 } };
 
@@ -43,7 +43,7 @@ describe('where a held token is drawn', () => {
 // The readout in the map's lower left while a token is held: from the square
 // it was picked up from to the square it would be put down on.
 describe('how far a held token has come', () => {
-  const map = { width: 10, height: 8, feetPerSquare: 5, diagonalRule: 'flat' as const };
+  const map = { width: 10, height: 8, feetPerSquare: 5, diagonalRule: 'flat' as const, gridType: 'square' as const };
   const one = { position: { x: 3, y: 4 }, size: { width: 1, height: 1 } };
   const big = { position: { x: 3, y: 4 }, size: { width: 2, height: 2 } };
 

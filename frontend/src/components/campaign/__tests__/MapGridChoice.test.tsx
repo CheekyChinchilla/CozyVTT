@@ -1,0 +1,232 @@
+/**
+ * The Grid choice in Create Map and Edit Map: a map of squares, or one with
+ * no grid.
+ *
+ * With None chosen the map is still sized by squares nobody sees, so the
+ * boxes are named after the map's scale, and what the forms say about lining
+ * a grid up with the picture goes. Setting a map saved with no grid to
+ * squares moves its tokens, which Edit Map says before the save.
+ */
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { Asset, CampaignMap } from '@/types';
+import type { GridType } from '@/utils/rules/mapGrid';
+import { recordDrawing, pictures } from '@/test/recordingCanvas';
+
+const h = vi.hoisted(() => ({
+  createMap: vi.fn(),
+  updateMap: vi.fn(),
+  detectMapGrid: vi.fn(),
+}));
+
+vi.mock('@/services/api', () => {
+  const client = {
+    getAssetUrl: (id: string) => `/api/assets/maps/${id}`,
+    getAssetThumbnailUrl: (id: string) => `/api/assets/maps/${id}/thumbnail`,
+    getServerConfig: vi.fn().mockResolvedValue({ uploadLimits: { MAP: 50 * 1024 * 1024 } }),
+  };
+  return { api: client, default: client };
+});
+vi.mock('@/services/map.service', () => ({ default: { createMap: h.createMap, updateMap: h.updateMap } }));
+vi.mock('@/services/drawnPicture', () => ({
+  DrawnPictureRefused: class extends Error {},
+  uploadDrawnPicture: vi.fn().mockResolvedValue({ id: 'drawn-1' }),
+}));
+vi.mock('@/utils/detectMapGrid', () => ({ detectMapGrid: h.detectMapGrid }));
+vi.mock('@/components/assets/AssetPicker', () => ({
+  default: ({ label, onSelect }: { label: string; onSelect: (a: Asset | null) => void }) => (
+    <button type="button" onClick={() => onSelect({ id: 'picked-asset' } as Asset)}>{`Pick ${label}`}</button>
+  ),
+}));
+
+import CreateMapModal from '../CreateMapModal';
+import EditMapModal from '../EditMapModal';
+
+const drawing = recordDrawing();
+
+const MOVES = 'Saving moves every token on this map to the nearest whole square. Two tokens that are close together may land on the same square.';
+const ON_SQUARES = 'Tokens stand on whole squares.';
+const ANYWHERE = 'No grid is drawn, and tokens go exactly where they are put.';
+const ZOOM_IN = /Zoom in to verify the grid aligns/;
+
+const saved = (gridType: GridType): CampaignMap => ({
+  id: 'map-1', name: 'The Shore', imageUrl: '/api/assets/maps/map-asset', width: 20, height: 15, gridSize: 50,
+  feetPerSquare: 5, diagonalRule: 'flat', gridType, lightingEnabled: false, fogEnabled: true,
+  globalIllumination: true, explorationEnabled: true, tokens: [],
+} as unknown as CampaignMap);
+
+function openCreate() {
+  render(<CreateMapModal isOpen campaignId="campaign-1" gameSystem={null} onClose={vi.fn()} onCreated={vi.fn()} />);
+}
+function openEdit(gridType: GridType) {
+  render(<EditMapModal isOpen map={saved(gridType)} campaignId="campaign-1" onClose={vi.fn()} onUpdated={vi.fn()} />);
+}
+
+const FORMS: [string, () => void][] = [['Create Map', openCreate], ['Edit Map', () => openEdit('square')]];
+
+const grid = (name: 'Square' | 'None') => screen.getByRole<HTMLInputElement>('radio', { name });
+const pickPicture = async () => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pick Map Image' })); });
+};
+const press = async (name: string) => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+};
+
+beforeEach(() => {
+  h.createMap.mockReset().mockResolvedValue(saved('none'));
+  h.updateMap.mockReset().mockResolvedValue(saved('none'));
+  h.detectMapGrid.mockReset().mockResolvedValue(null);
+});
+
+describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
+  it('is the first of the Grid Settings, on Square, and says what each choice means', () => {
+    open();
+    const choice = screen.getByRole('radiogroup', { name: 'Grid' });
+    const settings = screen.getByRole('heading', { name: 'Grid Settings' });
+    expect(settings.nextElementSibling).toContainElement(choice);
+    expect(grid('Square').checked).toBe(true);
+    expect(screen.getByText(ON_SQUARES)).toBeInTheDocument();
+    expect(screen.queryByText(ANYWHERE)).toBeNull();
+
+    fireEvent.click(grid('None'));
+    expect(grid('None').checked).toBe(true);
+    expect(screen.getByText(ANYWHERE)).toBeInTheDocument();
+    expect(screen.queryByText(ON_SQUARES)).toBeNull();
+  });
+
+  it('names the size boxes after the scale with None chosen, whatever the scale is', () => {
+    open();
+    fireEvent.click(grid('None'));
+    for (const name of ['Width (squares of 5 ft)', 'Height (squares of 5 ft)', 'Pixels per 5 ft']) {
+      expect(screen.getByRole('spinbutton', { name })).toBeInTheDocument();
+    }
+    expect(screen.getByText("How many feet one square of the map's scale is.")).toBeInTheDocument();
+    expect(screen.queryByText('How many feet each grid square represents.')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '10 ft' }));
+    for (const name of ['Width (squares of 10 ft)', 'Height (squares of 10 ft)', 'Pixels per 10 ft']) {
+      expect(screen.getByRole('spinbutton', { name })).toBeInTheDocument();
+    }
+
+    fireEvent.click(grid('Square'));
+    for (const name of ['Width (grid squares)', 'Height (grid squares)', 'Grid Size (px/square)']) {
+      expect(screen.getByRole('spinbutton', { name })).toBeInTheDocument();
+    }
+    expect(screen.getByText('How many feet each grid square represents.')).toBeInTheDocument();
+  });
+
+  it('shows the picture with no lines over it with None chosen, and says nothing of lining a grid up', () => {
+    open();
+    expect(screen.getByText('Grid Preview')).toBeInTheDocument();
+    expect(screen.getByText(ZOOM_IN)).toBeInTheDocument();
+
+    fireEvent.click(grid('None'));
+    expect(screen.getByText('Map Preview')).toBeInTheDocument();
+    expect(screen.getByLabelText('Map preview')).toBeInTheDocument();
+    expect(screen.queryByText('Grid Preview')).toBeNull();
+    expect(screen.queryByLabelText('Grid alignment preview')).toBeNull();
+    expect(screen.queryByText(ZOOM_IN)).toBeNull();
+  });
+
+  it('offers a grid found in the picture on Square alone, and again when Square is chosen back', async () => {
+    h.detectMapGrid.mockResolvedValue({ width: 24, height: 18, gridSize: 70, confidence: 0.9 });
+    open();
+    await pickPicture();
+    expect(await screen.findByText('Grid detected')).toBeInTheDocument();
+    fireEvent.click(grid('None'));
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    fireEvent.click(grid('Square'));
+    expect(screen.getByText('Grid detected')).toBeInTheDocument();
+  });
+
+  it('draws the preview\'s lines on Square alone', async () => {
+    open();
+    await pickPicture();
+    const drawn = (label: string) => {
+      pictures[pictures.length - 1].load();
+      return drawing.take(screen.getByLabelText<HTMLCanvasElement>(label));
+    };
+    expect(drawn('Grid alignment preview').filter((c) => c.method === 'lineTo').length).toBeGreaterThan(0);
+    fireEvent.click(grid('None'));
+    const calls = drawn('Map preview');
+    expect(calls.some((c) => c.method === 'drawImage')).toBe(true);
+    expect(calls.filter((c) => c.method === 'lineTo')).toEqual([]);
+  });
+});
+
+describe('Create Map', () => {
+  it('does not say that no grid was found where none is wanted', async () => {
+    openCreate();
+    await pickPicture();
+    expect(await screen.findByText(/No grid detected automatically/)).toBeInTheDocument();
+    fireEvent.click(grid('None'));
+    expect(screen.queryByText(/No grid detected automatically/)).toBeNull();
+  });
+
+  it.each([['Square', 'square'], ['None', 'none']] as const)('makes a map from a picture with the grid chosen: %s', async (name, gridType) => {
+    openCreate();
+    await pickPicture();
+    fireEvent.change(screen.getByRole('textbox', { name: /^Map Name/ }), { target: { value: 'The Shore' } });
+    fireEvent.click(grid(name));
+    await press('Create Map');
+    expect(h.createMap).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ gridType }));
+  });
+
+  it('makes a drawn map with the grid chosen', async () => {
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+      configurable: true, writable: true, value(done: BlobCallback) { done(new Blob(['png'], { type: 'image/png' })); },
+    });
+    openCreate();
+    await press('Draw a map');
+    fireEvent.change(screen.getByRole('textbox', { name: /^Map Name/ }), { target: { value: 'The Shore' } });
+    fireEvent.click(grid('None'));
+    expect(screen.getByRole('spinbutton', { name: 'Detail (pixels per square)' })).toBeInTheDocument();
+    await press('Create Map');
+    await waitFor(() => expect(h.createMap).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ gridType: 'none' })));
+  });
+
+  it('goes back to Square when it is opened again', () => {
+    const props = { campaignId: 'campaign-1', gameSystem: null, onClose: vi.fn(), onCreated: vi.fn() };
+    const { rerender } = render(<CreateMapModal isOpen {...props} />);
+    fireEvent.click(grid('None'));
+    rerender(<CreateMapModal isOpen={false} {...props} />);
+    rerender(<CreateMapModal isOpen {...props} />);
+    expect(grid('Square').checked).toBe(true);
+  });
+});
+
+describe('Edit Map', () => {
+  it('opens on the grid the map is saved with, and says tokens will move only once Square is chosen', () => {
+    openEdit('none');
+    expect(grid('None').checked).toBe(true);
+    expect(screen.queryByText(MOVES)).toBeNull();
+    fireEvent.click(grid('Square'));
+    expect(screen.getByText(MOVES)).toBeInTheDocument();
+    fireEvent.click(grid('None'));
+    expect(screen.queryByText(MOVES)).toBeNull();
+  });
+
+  it('has nothing to say of tokens on a map saved as squares, whichever is chosen', () => {
+    openEdit('square');
+    expect(screen.queryByText(MOVES)).toBeNull();
+    fireEvent.click(grid('None'));
+    expect(screen.queryByText(MOVES)).toBeNull();
+    fireEvent.click(grid('Square'));
+    expect(screen.queryByText(MOVES)).toBeNull();
+  });
+
+  it('sends the grid when it was changed, and only then', async () => {
+    openEdit('none');
+    fireEvent.click(grid('Square'));
+    await press('Save Changes');
+    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-1', { gridType: 'square' });
+  });
+
+  it('leaves the grid out of a save that changes something else', async () => {
+    openEdit('none');
+    fireEvent.click(screen.getByRole('button', { name: '10 ft' }));
+    await press('Save Changes');
+    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-1', { feetPerSquare: 10 });
+  });
+});

@@ -210,3 +210,21 @@ describe("the GM's start before its end", () => {
     expect(tools().rulerStartByTouch).toBe(false);
   });
 });
+
+// The pointer gives an exact point on a map with no grid; the ruler runs from
+// the middle of one square to the middle of another.
+it('measures between whole squares, wherever in them the presses are', () => {
+  const { tools, drag } = setup('GM');
+
+  drag({ x: 1.7, y: 1.2 }, { x: 4.05, y: 6.9 });
+
+  expect(ends(tools())).toEqual({ origin: { x: 1, y: 1 }, end: { x: 4, y: 6 } });
+});
+
+it('asks for a token to pick up at the exact point pressed', () => {
+  const { tools, press } = setup('PLAYER', { movableAt: { x: 2.5, y: 3.25 } });
+
+  expect(press({ x: 2.5, y: 3.25 }, 'tap')).toBe(false);
+  expect(press({ x: 2.4, y: 3.25 }, 'tap')).toBe(true);
+  expect(tools().rulerEnd).toEqual({ x: 2, y: 3 });
+});

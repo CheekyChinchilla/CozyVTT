@@ -108,3 +108,13 @@ it('opens no Create Map of its own accord otherwise', async () => {
   await screen.findByText('Cave');
   expect(screen.queryByRole('dialog', { name: 'Create Map' })).toBeNull();
 });
+
+it("says each map's size by its kind of grid: in grid squares, or in squares of the scale where it has none", async () => {
+  const shore = { ...cave, id: 'map-2', name: 'Shore', width: 30, height: 20, gridType: 'none', feetPerSquare: 10, distancePerCell: null, distanceUnit: 'ft' };
+  client.defaults.adapter = (config) =>
+    Promise.resolve({ data: { maps: [{ ...cave, gridType: 'square' }, shore] }, status: 200, statusText: '', headers: {}, config } as AxiosResponse);
+  render(<MapManager isOpen onClose={vi.fn()} />);
+  await screen.findByText('Shore');
+  expect(screen.getByText('10×10 grid · 50px/sq')).toBeInTheDocument();
+  expect(screen.getByText('30×20 squares of 10 ft · 50px per 10 ft')).toBeInTheDocument();
+});

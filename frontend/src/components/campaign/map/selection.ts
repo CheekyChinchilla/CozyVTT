@@ -8,7 +8,7 @@
 // ============================================
 
 import type { CombatState, Position, Token } from '@/types';
-import { mapCells, stepFrom, type ArrowKey } from './coords';
+import { mapCells, stepFrom, type ArrowKey, type CellsOfMap } from './coords';
 
 /** Forward (`.`) or back (`,`) through the list. */
 export type StepDirection = 1 | -1;
@@ -76,7 +76,7 @@ export function squareFromArrow(
   size: { width: number; height: number },
   key: ArrowKey,
   squares: number,
-  map: { width: number; height: number }
+  map: CellsOfMap
 ): Position {
   return stepFrom(mapCells(map), position, key, squares, size);
 }
