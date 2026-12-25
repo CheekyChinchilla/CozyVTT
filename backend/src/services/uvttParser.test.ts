@@ -387,8 +387,8 @@ describe('lining the grid up with the picture', () => {
     if (perGrid !== null) resolution.push(`"pixels_per_grid":${perGrid}`);
     if (origin !== null) resolution.push(`"map_origin":${origin}`);
     const file = `{"resolution":{${resolution.join(',')}},"line_of_sight":[${wall ?? ''}],"image":"${PNG_BASE64}"}`;
-    const { mapWidth, mapHeight, placement, stretchedBecause, wallSegments } = mapFromUVTT(readUVTT(Buffer.from(file)), 70, picture);
-    return { size: [mapWidth, mapHeight], placement, stretchedBecause, wallSegments };
+    const { mapWidth, mapHeight, placement, stretchedBecause, wallSegments, outOfBounds } = mapFromUVTT(readUVTT(Buffer.from(file)), 70, picture);
+    return { size: [mapWidth, mapHeight], placement, stretchedBecause, wallSegments, outOfBounds };
   }
   const linedUp = (imageCellSize: number, size = [20, 10], imageOffsetX = 0, imageOffsetY = 0) =>
     ({ size, placement: { imageCellSize, imageOffsetX, imageOffsetY }, stretchedBecause: null });
@@ -451,6 +451,16 @@ describe('lining the grid up with the picture', () => {
     ['at null', 'null', linedUp(70.4), [420, 210, 560, 210]],
   ])('keeps walls on the picture where its corner stands %s', (_what, origin, map, [x1, y1, x2, y2]) => {
     expect(made({ origin, wall: WALL })).toMatchObject({ ...map, wallSegments: [{ x1, y1, x2, y2 }] });
+  });
+
+  // The offset is kept to hundredths, and a last strip of under a pixel gets
+  // no square: neither may put a wall on the picture's edge outside the map.
+  it.each([
+    ['right', { origin: '{"x":30.34,"y":0}', size: '{"x":20.66,"y":10}', wall: '[{"x":51,"y":0},{"x":51,"y":10}]' }, { width: 1454, height: 704 }, [1470, 0, 1470, 700]],
+    ['bottom', { size: '{"x":20,"y":12.0028}', wall: '[{"x":0,"y":12.0028},{"x":20,"y":12.0028}]' }, { width: 1408, height: 845 }, [0, 840, 1400, 840]],
+    ['left', { origin: '{"x":4.99999,"y":0}', wall: '[{"x":4.99999,"y":0},{"x":4.99999,"y":10}]' }, PICTURE, [-0, 0, -0, 700]],
+  ])('counts a wall along the picture\'s %s edge as inside it', (_edge, stated, picture, [x1, y1, x2, y2]) => {
+    expect(made(stated, picture)).toMatchObject({ stretchedBecause: null, outOfBounds: { walls: 0 }, wallSegments: [{ x1, y1, x2, y2 }] });
   });
 
   it.each(['{"x":1e999,"y":0}', '{"x":0,"y":-1e999}'])('stretches the picture where its corner is at %s', (origin) => {

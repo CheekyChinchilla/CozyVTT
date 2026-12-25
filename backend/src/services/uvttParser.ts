@@ -198,6 +198,8 @@ interface MapLaidOut {
   width: number;
   height: number;
   corner: UVTTPoint;
+  /** How far past the map's edge, in squares, a point still counts as on the picture. */
+  margin: number;
   placement: PicturePlacement;
   stretchedBecause: string | null;
 }
@@ -251,8 +253,10 @@ function linedUp({ map_size: size, pixels_per_grid }: UVTTResolution, origin: UV
   if (Math.max(width, height) > MAP_LIMITS.maxSide) return LINED_UP_TOO_LARGE_WARNING;
   // With a grid size of 1, lengths are in squares.
   const inSquares = { ...placement, width, height, gridSize: 1 };
-  const corner = { x: origin.x - pictureStart(inSquares, 'x'), y: origin.y - pictureStart(inSquares, 'y') };
-  return { width, height, corner, placement, stretchedBecause: null };
+  // On a line of the file's grid, which the offset, kept to hundredths, misses by a hair.
+  const corner = { x: Math.round(origin.x - pictureStart(inSquares, 'x')), y: Math.round(origin.y - pictureStart(inSquares, 'y')) };
+  // Less than a pixel of the picture has no square of its own (squaresToHold).
+  return { width, height, corner, margin: 1 / cell, placement, stretchedBecause: null };
 }
 
 /** The map a file makes: lined up with its picture where it can be, and otherwise the file's own whole number of squares with the picture stretched across them. */
@@ -269,14 +273,15 @@ function layOut(resolution: UVTTResolution, picture: PictureSize | null): MapLai
     width: Math.round(resolution.map_size.x),
     height: Math.round(resolution.map_size.y),
     corner: origin,
+    margin: 0,
     placement: STRETCHED_PICTURE,
     stretchedBecause: lined,
   };
 }
 
-/** Whether a point in grid units falls outside the map. */
-function isOutside(p: { x: number; y: number }, mapWidth: number, mapHeight: number): boolean {
-  return p.x < 0 || p.y < 0 || p.x > mapWidth || p.y > mapHeight;
+/** Whether a point in grid units falls outside the map and its margin. */
+function isOutside(p: UVTTPoint, { width, height, margin }: MapLaidOut): boolean {
+  return p.x < -margin || p.y < -margin || p.x > width + margin || p.y > height + margin;
 }
 
 /**
@@ -546,7 +551,8 @@ export function readUVTT(fileBuffer: Buffer, options: UVTTParseOptions = {}): UV
  */
 export function mapFromUVTT(contents: UVTTContents, gridSizePx: number, picture: PictureSize | null): UVTTParseResult {
   const { data, includeObjectWalls, objectWallCount } = contents;
-  const { width: mapWidth, height: mapHeight, corner, placement, stretchedBecause } = layOut(data.resolution, picture);
+  const map = layOut(data.resolution, picture);
+  const { width: mapWidth, height: mapHeight, corner, placement, stretchedBecause } = map;
 
   // The format has been 0.2 or 0.3 in the wild and the fields we read have not
   // moved between them. A version we have never seen is worth a line in the log
@@ -594,7 +600,7 @@ export function mapFromUVTT(contents: UVTTContents, gridSizePx: number, picture:
         type: 'wall',
       });
       wallCount++;
-      if (isOutside(a, mapWidth, mapHeight) && isOutside(b, mapWidth, mapHeight)) {
+      if (isOutside(a, map) && isOutside(b, map)) {
         outOfBounds.walls++;
       }
     }
@@ -623,7 +629,7 @@ export function mapFromUVTT(contents: UVTTContents, gridSizePx: number, picture:
         type: portal.closed === false ? 'door-open' : 'door-closed',
       });
       portalCount++;
-      if (isOutside(a, mapWidth, mapHeight) && isOutside(b, mapWidth, mapHeight)) {
+      if (isOutside(a, map) && isOutside(b, map)) {
         outOfBounds.doors++;
       }
     }
@@ -659,7 +665,7 @@ export function mapFromUVTT(contents: UVTTContents, gridSizePx: number, picture:
         enabled: light.enabled !== false,
       });
       lightCount++;
-      if (isOutside(position, mapWidth, mapHeight)) {
+      if (isOutside(position, map)) {
         outOfBounds.lights++;
       }
     }
