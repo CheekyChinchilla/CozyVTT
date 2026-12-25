@@ -42,6 +42,12 @@ const ONE_CELL = { width: 1, height: 1 };
 
 /** How far a token's rings, bar and badges reach past its edge, in screen pixels. */
 const DECORATION_REACH_PX = 56;
+/**
+ * The most squares looked at about a token, each way. Far out, where a square
+ * is under 7 screen pixels, its decorations reach over more, and every square
+ * is a rectangle to clip to: past this they stay under the fog.
+ */
+const MAX_REACH_CELLS = 8;
 
 /** Draws them, and gives their ids. Throws, with the overlay as it was, when the browser gives no canvas to draw them on. */
 export function drawTokensOverFog(
@@ -56,7 +62,7 @@ export function drawTokensOverFog(
   const grid = viewportGrid(viewport);
   const isHidden = (cell: number) => !revealedCells.has(cell) && !state.exemptCells.has(cell);
   const view = { ...state.tokens, mapWidth: viewport.mapWidth, mapHeight: viewport.mapHeight };
-  const reach = Math.max(1, pxToGridSquares(DECORATION_REACH_PX / viewport.zoom, viewport.gridSize));
+  const reach = Math.min(MAX_REACH_CELLS, Math.max(1, pxToGridSquares(DECORATION_REACH_PX / viewport.zoom, viewport.gridSize)));
 
   const shown: Token[] = [];
   /** The hidden cells about them, by index, at their positions. */

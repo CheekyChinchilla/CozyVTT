@@ -180,4 +180,23 @@ describe('a token drawn over the fog', () => {
     }, viewport)).toThrow('no canvas');
     expect(drawing.take(canvas)).toEqual([]);
   });
+
+  // The rings and badges are a size on the screen, so far out they reach over
+  // many squares: 56 of a 10 pixel grid at a tenth, 12,769 squares a token.
+  it('looks at no more than 8 squares about a token, however far out the view is', () => {
+    const far: Viewport = { ...viewport, zoom: 0.1, gridSize: 10, mapWidth: 200, mapHeight: 200 };
+    // From 100.4 to 101.4 across, on squares 100 and 101 of 200, the first revealed.
+    const drawn = over({ tokens: [token('wolf', 100.4, 100)], revealedCells: new Set([99 * 200 + 100]) }, {}, far);
+    expect(drawn.ids).toEqual(['wolf']);
+    const kept = args(drawn.scratch.slice(0, drawn.scratch.findIndex((c) => c.method === 'clip')), 'rect');
+    // Squares 92 to 109 across and 92 to 108 up, less the revealed one.
+    expect(kept).toHaveLength(18 * 17 - 1);
+  });
+
+  it('looks as far as they reach at the usual sizes', () => {
+    // 56 pixels on squares of 50 at a zoom of 1: a square and an eighth.
+    const drawn = over({ tokens: [token('wolf', 2, 2, { size: { width: 2, height: 1 } })], revealedCells: new Set([cell(2, 2)]) });
+    const kept = args(drawn.scratch.slice(0, drawn.scratch.findIndex((c) => c.method === 'clip')), 'rect');
+    expect(kept).toContainEqual([-1, 49, 52, 52]);
+  });
 });
