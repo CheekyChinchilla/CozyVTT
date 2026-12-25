@@ -174,4 +174,18 @@ describe('a picture lined up with the grid', () => {
     const [light] = readLights(back.lights);
     near(stretched(light.x, light.y), onPicture(1025, 575));
   });
+
+  // The picture is written whole, and an import makes a map the size of the
+  // picture, 1 to 500 squares a side: the guide says which pictures come back.
+  it.each([
+    ['500 cells across, comes back', 5000, 201, 500],
+    ['more, is refused by the import', 5010, 400, null],
+  ])('of %s', async (_what, across, status, width) => {
+    const map = await mapOf(await plain(across, 100).png().toBuffer(), 'png', { width: 400, height: 10, imageCellSize: 10 });
+    const res = await gm.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).attach('file', await fileOf(map.id), 'long.uvtt');
+    expect(res.status).toBe(status);
+    const body = res.body as { message?: string; map?: { width: number } };
+    if (width === null) expect(body.message).toBe("This file's map is 501 by 10 squares. A map can be from 1 to 500 squares on each side.");
+    else expect(body.map?.width).toBe(width);
+  });
 });
