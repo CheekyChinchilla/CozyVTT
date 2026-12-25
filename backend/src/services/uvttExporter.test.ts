@@ -122,4 +122,11 @@ describe('buildUVTT with a stored wall or light that has no place', () => {
     expect(out.portals).toEqual([]);
     expect(out.lights).toHaveLength(1);
   });
+
+  it('writes a wall whose ends are text or null where they are read as', () => {
+    const odd = (entry: string) => JSON.parse(entry);
+    const out = exportOf([odd('{"type":"wall","x1":"70","y1":null,"x2":"140","y2":"0"}'), odd('{"type":"door-closed","x1":70,"y1":"70","x2":"140","y2":70}')]);
+    expect(out.line_of_sight).toEqual([[{ x: 1, y: 0 }, { x: 2, y: 0 }]]);
+    expect(out.portals[0].bounds).toEqual([{ x: 1, y: 1 }, { x: 2, y: 1 }]);
+  });
 });

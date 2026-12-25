@@ -199,7 +199,7 @@ describe('sight through the ray grid gives the polygon testing every wall gives'
 
 /** A wall as its stored list may hold it, with ends nothing has checked. */
 const storedWall = (ends: object): WallSegment => ({ ...JSON.parse(JSON.stringify(ends)), id: 'odd', type: 'wall' });
-const NO_PLACE = [{ x1: 'a', y1: null }, { x1: 0, y1: 0, x2: 10 }, { x1: 0, y1: 0, x2: 10, y2: '10' }, {}].map(storedWall);
+const NO_PLACE = [{ x1: 'a', y1: null }, { x1: 0, y1: 0, x2: 10 }, { x1: 0, y1: 0, x2: 10, y2: 'ten' }, { x1: 0, y1: 0, x2: 10, y2: { valueOf: 1, toString: 1 } }, {}].map(storedWall);
 
 // One end that is no number, in the angles sight is cast along, sorts
 // nowhere and leaves the outline open on the viewer's left.
@@ -211,6 +211,23 @@ describe('a wall with no place, and a viewer with none', () => {
       const without = computeVisibility(view, walls, 1400, 1400, radius);
       expect(computeVisibility(view, [...walls, ...NO_PLACE], 1400, 1400, radius)).toEqual(without);
       expect(computeVisibility(view, [...NO_PLACE, ...walls], 1400, 1400, radius)).toEqual(without);
+    }
+  });
+
+  // The page's canvas draws such a wall where its ends say, and it hides what is behind it there.
+  it.each([['a few walls', 20], ['walls enough for the grid', 400]])('gives a wall whose ends are text or null the place they are read as, among %s', (_name, count) => {
+    // Short, along the left edge, so none of them hides it.
+    const others = Array.from({ length: count }, (_, i): WallSegment => ({ id: `w${i}`, type: 'wall', x1: 20, y1: i * 3, x2: 30, y2: i * 3 }));
+    const view = { x: 700, y: 700 };
+    for (const [ends, read] of [
+      [{ x1: '300', y1: '250', x2: '1200', y2: '600' }, { x1: 300, y1: 250, x2: 1200, y2: 600 }],
+      [{ x1: 1000, y1: '90', x2: '1000', y2: 1300 }, { x1: 1000, y1: 90, x2: 1000, y2: 1300 }],
+      [{ x1: null, y1: 500, x2: 1400, y2: 500 }, { x1: 0, y1: 500, x2: 1400, y2: 500 }],
+    ]) {
+      for (const radius of [0, 650]) {
+        expect(computeVisibility(view, [...others, storedWall(ends)], 1400, 1400, radius))
+          .toEqual(computeVisibility(view, [...others, storedWall(read)], 1400, 1400, radius));
+      }
     }
   });
 

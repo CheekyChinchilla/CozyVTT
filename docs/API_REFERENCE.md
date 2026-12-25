@@ -1098,7 +1098,7 @@ A stored token whose `position` has a side that is not a finite number has no pl
 
 An entry of the stored wall or light list that is no object (null, text, a number, a list) is no wall and no light: it is left out of every answer and event, is not counted in a `total` or towards a limit, and stays stored as it is through every change of a single wall or light and of the map. A whole list sent (`PUT .../walls`, `PUT .../lights`, `walls:replace`, `lights:replace`) takes the place of everything stored.
 
-A stored wall whose `x1`, `y1`, `x2` and `y2` are not all numbers has no place: it blocks no sight, and a stored light whose `x` and `y` are not both numbers lights nothing. Both are sent as they are stored, and left out of a Universal VTT export.
+A stored wall's `x1`, `y1`, `x2` and `y2` are read as numbers where they give one, for sight, a Universal VTT export and a change of the map's `gridSize`: text such as `"400"` is 400, and null is 0. A wall with an end that gives none (other text, an object, or the field missing) has no place: it blocks no sight. A stored light whose `x` and `y` are not both numbers lights nothing. Both are sent as they are stored, and left out of a Universal VTT export.
 
 Changing `gridType` from `none` to `square` moves every token on the map to the nearest whole square inside the map, in the same write. Changing it from `square` to `none` moves nothing. A smaller `width` or `height` moves every token past the new edge inside it, in the same write.
 

@@ -10,7 +10,7 @@
  */
 
 import type { WallSegment } from '../types/walls';
-import { WallGrid, wallHasPlace } from './spatialIndex';
+import { WallGrid, wallEnds } from './spatialIndex';
 
 export interface Point { x: number; y: number; }
 
@@ -193,7 +193,7 @@ function castRayThroughGrid(
  *
  * A viewer or a light whose position is no pair of numbers is nowhere, and
  * sees or reaches nothing: a polygon of no points. A wall with no place
- * (wallHasPlace) is passed over before any angle is taken from it. An angle
+ * (wallEnds) is passed over before any angle is taken from it. An angle
  * that is no number sorts nowhere and leaves the outline open, which showed
  * what stands behind the walls that do have a place.
  *
@@ -233,9 +233,8 @@ export function computeVisibility(
     ? new WallGrid(walls, 256, mapWidth, mapHeight).query(ox, oy, maxDist)
     : walls;
   for (const w of candidateWalls) {
-    if ((w.type === 'wall' || w.type === 'door-closed' || w.type === 'door-locked') && wallHasPlace(w)) {
-      blockingSegs.push({ ax: w.x1, ay: w.y1, bx: w.x2, by: w.y2 });
-    }
+    const ends = w.type === 'wall' || w.type === 'door-closed' || w.type === 'door-locked' ? wallEnds(w) : null;
+    if (ends) blockingSegs.push({ ax: ends.x1, ay: ends.y1, bx: ends.x2, by: ends.y2 });
   }
 
   // 3. Collect candidate angles from all segment endpoints

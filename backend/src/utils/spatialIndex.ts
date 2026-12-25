@@ -18,13 +18,26 @@
 
 import type { WallSegment } from '../types/walls';
 
+/** Where a wall runs, in map pixels. */
+type WallEnds = Pick<WallSegment, 'x1' | 'y1' | 'x2' | 'y2'>;
+
 /**
- * Whether a wall is anywhere: all four of its ends are numbers. A stored wall
- * is whatever its map's list holds, and one without them has no place, so it
- * stands in nobody's way.
+ * One end of a stored wall as a number, or NaN where it gives none. A stored
+ * wall is whatever its map's list holds, and an end is read as the canvas
+ * reads it to draw the wall: text that is a number is that number, and null
+ * is 0. So a wall hides what is behind it wherever the GM sees it drawn.
  */
-export function wallHasPlace(wall: Pick<WallSegment, 'x1' | 'y1' | 'x2' | 'y2'>): boolean {
-  return Number.isFinite(wall.x1) && Number.isFinite(wall.y1) && Number.isFinite(wall.x2) && Number.isFinite(wall.y2);
+export function wallEnd(stored: unknown): number {
+  return typeof stored === 'object' && stored !== null ? NaN : Number(stored);
+}
+
+/**
+ * Where a wall is, its ends read as numbers (wallEnd), or null for one with
+ * an end that gives none: it has no place, so it stands in nobody's way.
+ */
+export function wallEnds(wall: WallEnds): WallEnds | null {
+  const ends = { x1: wallEnd(wall.x1), y1: wallEnd(wall.y1), x2: wallEnd(wall.x2), y2: wallEnd(wall.y2) };
+  return Number.isFinite(ends.x1) && Number.isFinite(ends.y1) && Number.isFinite(ends.x2) && Number.isFinite(ends.y2) ? ends : null;
 }
 
 /** The most cells the grid has along either side of the map. */
@@ -43,7 +56,8 @@ export class WallGrid {
     this.cols = Math.max(1, Math.ceil(width / this.cellSize));
     this.rows = Math.max(1, Math.ceil(height / this.cellSize));
     for (const wall of walls) {
-      if (wallHasPlace(wall)) this.insert(wall);
+      const ends = wallEnds(wall);
+      if (ends) this.insert(wall, ends);
     }
   }
 
@@ -57,13 +71,13 @@ export class WallGrid {
     return Math.min(this.rows - 1, Math.max(0, Math.floor(y / this.cellSize)));
   }
 
-  private insert(wall: WallSegment): void {
+  private insert(wall: WallSegment, ends: WallEnds): void {
     // Left to right, so each column is visited once.
-    const leftFirst = wall.x1 <= wall.x2;
-    const ax = leftFirst ? wall.x1 : wall.x2;
-    const ay = leftFirst ? wall.y1 : wall.y2;
-    const bx = leftFirst ? wall.x2 : wall.x1;
-    const by = leftFirst ? wall.y2 : wall.y1;
+    const leftFirst = ends.x1 <= ends.x2;
+    const ax = leftFirst ? ends.x1 : ends.x2;
+    const ay = leftFirst ? ends.y1 : ends.y2;
+    const bx = leftFirst ? ends.x2 : ends.x1;
+    const by = leftFirst ? ends.y2 : ends.y1;
     const firstCol = this.col(ax);
     const lastCol = this.col(bx);
     const slope = bx > ax ? (by - ay) / (bx - ax) : 0;

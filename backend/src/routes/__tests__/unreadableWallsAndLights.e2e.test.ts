@@ -154,6 +154,22 @@ describe('opening the map', () => {
     expect(res.body.map.tokens.map((t: { id: string }) => t.id)).toEqual(['hero', 'cat']);
   });
 
+  it.each([
+    ['text for ends', { ...WALL, x1: '250', y1: '0', x2: '250', y2: '500' }],
+    ['null for an end that is 0', { ...WALL, y1: null }],
+  ])('a wall with %s hides what is behind it, on a map made larger too', async (_what, wall) => {
+    await prisma.map.update({ where: { id: mapId }, data: { wallSegments: toJson([wall]) } });
+    const seen = async () => {
+      const res = await agents.player.get(at());
+      expect(res.status).toBe(200);
+      return res.body.map.tokens.map((t: { id: string }) => t.id);
+    };
+    expect(await seen()).toEqual(['hero', 'cat']);
+    expect((await agents.gm.put(at()).send({ gridSize: 100 })).status).toBe(200);
+    expect(await seen()).toEqual(['hero', 'cat']);
+    expect((await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).wallSegments).toEqual([{ ...WALL, x1: 500, x2: 500, y2: 1000 }]);
+  });
+
   it.each(['gm', 'player'] as const)('answers the lists alone to a %s', async (who) => {
     const [walls, lights] = [await agents[who].get(at('/walls')), await agents[who].get(at('/lights'))];
     expect([walls.status, lights.status]).toEqual([200, 200]);
