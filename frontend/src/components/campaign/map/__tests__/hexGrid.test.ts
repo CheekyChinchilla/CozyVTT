@@ -6,13 +6,13 @@
 
 import { describe, it, expect } from 'vitest';
 import { MAP_LIMITS } from '@/constants/mapLimits';
-import type { Size } from '@/types';
+import type { Position, Size } from '@/types';
 import { clampTokenPosition, tokenCentre } from '@/utils/tokenCentre';
 import type { ArrowKey } from '../coords';
 import type { Point } from '../mapGeometry';
 import {
-  hexAt, hexCentre, hexCorners, hexesBetween, hexesOfMap, hexesWithin, hexNeighbours, hexOfToken, hexRepeatPx, hexStep, isHexOnMap,
-  nearestHexCentre, nearestHexCorner, nearestStand, standAfterSteps, standPosition, standsOnCorner, standWithin,
+  hexAt, hexCentre, hexCorners, hexesBetween, hexesOfMap, hexesUnder, hexesWithin, hexExitPoint, hexName, hexNeighbours, hexOfToken, hexRepeatPx,
+  hexStep, hexSteps, isHexOnMap, nearestHexCentre, nearestHexCorner, nearestStand, standAfterSteps, standPosition, standsOnCorner, standWithin,
   type Hex, type HexGrid, type HexLayout, type HexMap,
 } from '../hexGrid';
 
@@ -438,6 +438,208 @@ describe('a place as it is stored', () => {
   it('is on no hex for a token with no place', () => {
     expect(hexOfToken(mapOf('hex-rows', 6, 6), { position: { x: 1, y: NaN }, size: square(1) })).toBeNull();
     expect(hexOfToken(mapOf('hex-rows', 6, 6), { position: null })).toBeNull();
+  });
+});
+
+/** A token of `size` put down at a point of the map, as it is stored. */
+const putAt = (map: HexMap, at: Point, size: Size) => ({ position: standPosition(map, standWithin(map, at, size), size), size });
+
+describe('the hexes a token covers', () => {
+  const middle = { x: 1000, y: 1000 };
+
+  it.each(LAYOUTS)('are 1, 3, 7, 12, 19 and 30 for one to six hexes wide, wherever it stands (%s)', (type) => {
+    const map = mapOf(type, 20, 20);
+    // Both kinds of corner, and lines of both kinds.
+    const spots = [middle, { x: 1050, y: 1087 }, { x: 1087, y: 1050 }, { x: 1000, y: 1058 }, { x: 1058, y: 1000 }];
+    for (const [i, count] of [1, 3, 7, 12, 19, 30].entries()) {
+      for (const at of spots) expect(hexesUnder(map, putAt(map, at, square(i + 1)))).toHaveLength(count);
+    }
+  });
+
+  it.each<[HexLayout, number, Hex[]]>([
+    ['hex-rows', 1, [{ col: 3, row: 2 }]],
+    ['hex-rows', 2, [{ col: 2, row: 1 }, { col: 3, row: 1 }, { col: 3, row: 2 }]],
+    ['hex-rows', 3, [{ col: 3, row: 2 }, ...hexNeighbours('hex-rows', { col: 3, row: 2 })]],
+    ['hex-columns', 1, [{ col: 2, row: 3 }]],
+    ['hex-columns', 2, [{ col: 1, row: 2 }, { col: 1, row: 3 }, { col: 2, row: 3 }]],
+    ['hex-columns', 3, [{ col: 2, row: 3 }, ...hexNeighbours('hex-columns', { col: 2, row: 3 })]],
+  ])('%s, %i wide', (type, side, covered) => {
+    const map = mapOf(type, 8, 8);
+    const own = type === 'hex-rows' ? { col: 3, row: 2 } : { col: 2, row: 3 };
+    const at = side === 2 ? hexCorners(map, own)[0] : hexCentre(map, own);
+    expect(sorted(hexesUnder(map, putAt(map, at, square(side))))).toEqual(sorted(covered));
+  });
+
+  // First and last are the corners of a hex on the line through it from row to row, or from column to column.
+  it.each<[HexLayout, number, number, 'first' | 'last' | 'middle', number]>([
+    ['hex-rows', 2, 1, 'first', 3], ['hex-rows', 2, 1, 'last', 2],
+    ['hex-rows', 1, 2, 'first', 1], ['hex-rows', 1, 2, 'last', 2],
+    ['hex-columns', 1, 2, 'first', 2], ['hex-columns', 1, 2, 'last', 2],
+    ['hex-columns', 2, 1, 'first', 2], ['hex-columns', 2, 1, 'last', 2],
+    ['hex-rows', 3, 1, 'middle', 3], ['hex-rows', 1, 3, 'middle', 1], ['hex-rows', 3, 2, 'middle', 7], ['hex-rows', 2, 3, 'middle', 5],
+    ['hex-columns', 1, 3, 'middle', 3], ['hex-columns', 3, 1, 'middle', 1], ['hex-columns', 2, 3, 'middle', 7], ['hex-columns', 3, 2, 'middle', 5],
+  ])('go by both sides of one that is not square: %s, %i by %i on its %s, %i', (type, width, height, part, count) => {
+    const map = mapOf(type, 12, 12);
+    const own = { col: 5, row: 5 };
+    const at = part === 'middle' ? hexCentre(map, own) : hexCorners(map, own)[part === 'first' ? 0 : 3];
+    expect(hexesUnder(map, putAt(map, at, { width, height }))).toHaveLength(count);
+  });
+
+  it.each(LAYOUTS)('are on the map, and one of them is the hex it is counted from, for every size there is (%s)', (type) => {
+    const random = seeded(31);
+    const map = mapOf(type, 14, 14, 70.4);
+    const wrong: string[] = [];
+    for (let i = 0; i < 300; i++) {
+      const size = { width: 1 + Math.floor(random() * 10), height: 1 + Math.floor(random() * 10) };
+      const token = putAt(map, { x: random() * 14 * 70.4, y: random() * 14 * 70.4 }, size);
+      const covered = hexesUnder(map, token);
+      const counted = hexOfToken(map, token);
+      if (!covered.some((h) => h.col === counted?.col && h.row === counted.row)) wrong.push(`${size.width}x${size.height}: not its own`);
+      if (new Set(sorted(covered)).size !== covered.length) wrong.push(`${size.width}x${size.height}: one twice`);
+      if (!covered.every((h) => isHexOnMap(map, h))) wrong.push(`${size.width}x${size.height}: off the map`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(LAYOUTS)('leave every hex about it to another token (%s)', (type) => {
+    const map = mapOf(type, 20, 20);
+    for (const [side, beside] of [[1, 6], [2, 9], [3, 12]]) {
+      const covered = hexesUnder(map, putAt(map, middle, square(side)));
+      const own = new Set(sorted(covered));
+      const about = new Map(covered.flatMap((h) => hexNeighbours(type, h)).map((h) => [pair(h).join(), h]));
+      const free = [...about.values()].filter((h) => !own.has(pair(h).join()));
+      expect(free).toHaveLength(beside);
+      const shared = free.flatMap((h) => hexesUnder(map, putAt(map, hexCentre(map, h), square(1)))).filter((h) => own.has(pair(h).join()));
+      expect(shared).toEqual([]);
+    }
+  });
+
+  it.each<[HexLayout, Position, Hex]>([
+    ['hex-rows', { x: 5, y: 4 }, { col: 4, row: 1 }],
+    ['hex-columns', { x: 1, y: 0 }, { col: 1, row: 4 }],
+  ])('are those of the hex it would go to, for one beside a half hex at the edge (%s)', (type, position, on) => {
+    const map = mapOf(type, 6, 6);
+    const token = { position, size: square(1) };
+    expect(hexesUnder(map, token)).toEqual([on]);
+    expect(hexOfToken(map, token)).toEqual(on);
+  });
+
+  it('are none for a token with no place', () => {
+    expect(hexesUnder(mapOf('hex-rows', 6, 6), { position: { x: NaN, y: 1 }, size: square(3) })).toEqual([]);
+  });
+});
+
+describe("a hex's name", () => {
+  it.each<[HexLayout, Pair, ReturnType<typeof hexName>]>([
+    ['hex-rows', [0, 0], { of: 'row', line: 1, hex: 1 }],
+    ['hex-rows', [3, 4], { of: 'row', line: 5, hex: 4 }],
+    ['hex-rows', [-1, 1], { of: 'row', line: 2, hex: 0 }],
+    ['hex-columns', [0, 0], { of: 'column', line: 1, hex: 1 }],
+    ['hex-columns', [4, 3], { of: 'column', line: 5, hex: 4 }],
+    ['hex-columns', [1, -1], { of: 'column', line: 2, hex: 0 }],
+  ])('%s %j', (type, at, name) => {
+    expect(hexName(type, hex(at))).toEqual(name);
+  });
+});
+
+describe('the hexes a move comes to', () => {
+  const cells = (type: HexLayout): HexGrid => ({ type, cellPx: 1 });
+
+  it.each(LAYOUTS)('are the count between the two hexes, for a token on one, as it is stored (%s)', (type) => {
+    const random = seeded(53);
+    const map = mapOf(type, 500, 500, 1);
+    const wrong: string[] = [];
+    for (let i = 0; i < 500; i++) {
+      const size = square(i % 2 === 0 ? 1 : 3);
+      const [a, b] = [0, 1].map(() => putAt(map, { x: random() * 500, y: random() * 500 }, size));
+      const [from, to] = [hexOfToken(map, a), hexOfToken(map, b)];
+      const steps = hexSteps(type, a.position, b.position);
+      if (!from || !to || steps !== hexesBetween(type, from, to)) wrong.push(`${i}: ${steps}`);
+      if (steps !== hexSteps(type, b.position, a.position)) wrong.push(`${i}: one way and back`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(LAYOUTS)('are the same both ways and with y counted from the other end, between any two points (%s)', (type) => {
+    const random = seeded(67);
+    const some = (): Point => ({ x: random() * 40, y: random() * 40 });
+    const wrong: number[] = [];
+    for (let i = 0; i < 1000; i++) {
+      const [a, b] = [some(), some()];
+      const steps = hexSteps(type, a, b);
+      if (steps !== hexSteps(type, b, a) || steps !== hexSteps(type, { x: a.x, y: -a.y }, { x: b.x, y: -b.y })) wrong.push(i);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  // How far a token two wide goes, in cells, how many corners are that far, and what is shown.
+  it.each(LAYOUTS)('are never 0 for a token two wide that moved, and 1 to the next corner whichever way it is (%s)', (type) => {
+    const from = nearestHexCorner(cells(type), { x: 20, y: 20 });
+    const about = new Map(hexesWithin(cells(type), { x: from.x - 4, y: from.y - 4, w: 8, h: 8 })
+      .flatMap((h) => hexCorners(cells(type), h)).map((p) => [rounded(p).join(), p]));
+    const shown = new Map<string, number[]>();
+    for (const to of about.values()) {
+      const far = apart(from, to).toFixed(3);
+      if (Number(far) < 2.05) shown.set(far, [...(shown.get(far) ?? []), hexSteps(type, from, to)]);
+    }
+    expect(Object.fromEntries(shown)).toEqual({
+      '0.000': [0], '0.577': Array(3).fill(1), '1.000': Array(6).fill(1), '1.155': Array(3).fill(1),
+      '1.528': Array(6).fill(2), '1.732': Array(6).fill(2), '2.000': Array(6).fill(2),
+    });
+  });
+
+  it.each(LAYOUTS)('are one for each press of an arrow, at every size (%s)', (type) => {
+    const map = mapOf(type, 14, 14, 1);
+    for (const side of [1, 2, 3, 4]) {
+      const from = putAt(map, { x: 7, y: 7 }, square(side)).position;
+      for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] as const) {
+        const to = [1, 2, 3].map((n) => standPosition(map, standAfterSteps(map, { x: 7, y: 7 }, key, n, square(side)), square(side)));
+        expect(to.map((at) => hexSteps(type, from, at))).toEqual([1, 2, 3]);
+      }
+    }
+  });
+});
+
+describe('where an aim leaves a hex', () => {
+  const degrees = (n: number) => (n * Math.PI) / 180;
+
+  it.each<[HexGrid, number, Pair]>([
+    [ROWS, 0, [100, 57.735]],
+    [ROWS, 30, [100, 86.603]],
+    [ROWS, 60, [75, 101.036]],
+    [ROWS, 90, [50, 115.47]],
+    [ROWS, 180, [0, 57.735]],
+    [ROWS, -90, [50, 0]],
+    [COLUMNS, 0, [115.47, 50]],
+    [COLUMNS, 30, [101.036, 75]],
+    [COLUMNS, 60, [86.603, 100]],
+    [COLUMNS, 90, [57.735, 100]],
+    [COLUMNS, 180, [0, 50]],
+    [COLUMNS, -90, [57.735, 0]],
+  ])('%o at %i degrees', (grid, angle, at) => {
+    expect(rounded(hexExitPoint(grid, hexCentre(grid, { col: 0, row: 0 }), degrees(angle)))).toEqual(at);
+  });
+
+  it.each(LAYOUTS)('is on the outline at every angle, on the side it is aimed at, with no jump (%s)', (type) => {
+    const grid = { type, cellPx: 70.4 };
+    const own = { col: 3, row: 3 };
+    const centre = hexCentre(grid, own);
+    const corners = hexCorners(grid, own);
+    const wrong: number[] = [];
+    let before = hexExitPoint(grid, centre, degrees(-0.5));
+    for (let angle = 0; angle < 360; angle += 0.5) {
+      const at = hexExitPoint(grid, centre, degrees(angle));
+      // On a side of the outline, the way to one end and to the other come to its length.
+      const onOutline = corners.some((c, i) => Math.abs(apart(c, at) + apart(at, corners[(i + 1) % 6]) - apart(c, corners[(i + 1) % 6])) < 1e-9);
+      const aimed = Math.cos(degrees(angle)) * (at.x - centre.x) + Math.sin(degrees(angle)) * (at.y - centre.y);
+      if (!onOutline || Math.abs(aimed - apart(at, centre)) > 1e-9 || apart(at, before) > 0.012 * grid.cellPx) wrong.push(angle);
+      before = at;
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it.each([NaN, Infinity])('is the middle for an angle that is no number, as in a square: %s', (angle) => {
+    expect(hexExitPoint(ROWS, { x: 50, y: 60 }, angle)).toEqual({ x: 50, y: 60 });
   });
 });
 
