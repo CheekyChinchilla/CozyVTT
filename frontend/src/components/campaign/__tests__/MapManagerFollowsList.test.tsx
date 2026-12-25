@@ -50,6 +50,9 @@ vi.mock('../CreateMapModal', () => ({
     ? <button type="button" onClick={() => onCreated(h.created as CampaignMap)}>Made</button>
     : null),
 }));
+vi.mock('../EditMapModal', () => ({
+  default: ({ map }: { map: CampaignMap }) => <p>{`Editing ${map.name}`}</p>,
+}));
 
 import MapManager from '../MapManager';
 
@@ -92,6 +95,16 @@ describe('an open Map Library', () => {
     await follow([crypt, village]);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Made' })); });
     expect(names()).toEqual(['Crypt', 'Village']);
+  });
+
+  it('hands Edit Map the map as it now is, and as it last was once it is deleted elsewhere', async () => {
+    const { follow } = await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit map' }));
+    expect(screen.getByText('Editing Village')).toBeInTheDocument();
+    await follow([{ ...village, name: 'Village at night' }, crypt]);
+    expect(screen.getByText('Editing Village at night')).toBeInTheDocument();
+    await follow([crypt]);
+    expect(screen.getByText('Editing Village at night')).toBeInTheDocument();
   });
 
   it('reads its maps again when the list changed while they were read', async () => {

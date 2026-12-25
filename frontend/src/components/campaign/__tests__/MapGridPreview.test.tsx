@@ -10,7 +10,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import MapGridPreview from '../MapGridPreview';
-import { recordDrawing, pictures } from '@/test/recordingCanvas';
+import type { MapPicture } from '../useMapPicture';
+import { recordDrawing } from '@/test/recordingCanvas';
+import type { PicturePlacement } from '../map/picturePlacement';
+import type { PreviewPart } from '../MapGridPreview';
 import createSource from '../CreateMapModal.tsx?raw';
 import editSource from '../EditMapModal.tsx?raw';
 
@@ -22,14 +25,15 @@ function atRatio(ratio: number) {
 
 afterEach(() => atRatio(1));
 
+const picture: MapPicture = { state: 'ready', image: document.createElement('img'), width: 1000, height: 1000 };
+
 describe('the grid preview', () => {
   it('holds 280 CSS pixels times the screen\'s ratio and draws through that scale', () => {
     atRatio(3);
-    render(<MapGridPreview imageUrl="/map.png" width={10} height={10} gridSize={100} gridType="square" zoom={1} />);
+    render(<MapGridPreview picture={picture} width={10} height={10} gridType="square" placement={null} zoom={1} />);
     const canvas = screen.getByLabelText('Grid alignment preview') as HTMLCanvasElement;
     expect(canvas.width).toBe(840);
     expect(canvas.height).toBe(840);
-    pictures[0].load();
     const calls = drawing.take(canvas);
     const scaled = calls.filter((c) => c.method === 'setTransform').slice(-1)[0];
     expect(scaled?.args).toEqual([3, 0, 0, 3, 0, 0]);
@@ -38,7 +42,7 @@ describe('the grid preview', () => {
   });
 
   it('holds 280 pixels on a screen of ratio 1', () => {
-    render(<MapGridPreview imageUrl={null} width={10} height={10} gridSize={100} gridType="square" zoom={1} />);
+    render(<MapGridPreview picture={{ state: 'none' }} width={10} height={10} gridType="square" placement={null} zoom={1} />);
     const canvas = screen.getByLabelText('Grid alignment preview') as HTMLCanvasElement;
     expect(canvas.width).toBe(280);
     expect(drawing.take(canvas).some((c) => c.method === 'fillText' && c.args[0] === 'Select a map image')).toBe(true);
@@ -46,8 +50,79 @@ describe('the grid preview', () => {
 
   it('is one component both map dialogs draw', () => {
     for (const source of [createSource, editSource]) {
-      expect(source).toContain("import MapGridPreview from './MapGridPreview';");
+      expect(source).toContain("import MapPreviewPanel from './MapPreviewPanel';");
       expect(source).not.toMatch(/function MapPreviewCanvas|<canvas/);
     }
+  });
+});
+
+/** The picture's draw, and the first and last of the grid's upright lines. */
+function drawn(at: { width: number; height: number; placement: PicturePlacement; zoom?: number; part?: PreviewPart; pixels?: [number, number] }) {
+  const [w, h] = at.pixels ?? [1464, 845];
+  const image = document.createElement('img');
+  Object.defineProperty(image, 'naturalWidth', { value: w });
+  Object.defineProperty(image, 'naturalHeight', { value: h });
+  const { unmount } = render(
+    <MapGridPreview picture={{ state: 'ready', image, width: w, height: h }} width={at.width} height={at.height} gridType="square"
+      placement={at.placement} zoom={at.zoom ?? 1} part={at.part} />,
+  );
+  const calls = drawing.take(screen.getByLabelText<HTMLCanvasElement>('Grid alignment preview'));
+  unmount();
+  const numbers = (args: unknown[]) => args.filter((a): a is number => typeof a === 'number');
+  const pictureDrawn = calls.filter((c) => c.method === 'drawImage').map((c) => numbers(c.args));
+  const upright = calls.filter((c) => c.method === 'moveTo').map((c) => numbers(c.args)[0]).slice(0, at.width + 1);
+  return { pictureDrawn, upright, lines: calls.filter((c) => c.method === 'lineTo').length };
+}
+
+describe('the preview of a lined-up picture', () => {
+  const placement = { cellSize: 70.4, offsetX: 26, offsetY: 0 };
+
+  it('has the first whole square of the picture on a line of the grid', () => {
+    const { pictureDrawn, upright } = drawn({ width: 22, height: 12, placement });
+    const cell = 280 / 22;
+    const [x, y, w, h] = pictureDrawn[0].slice(-4);
+    // 26 pixels into the picture is the grid's second line.
+    expect(x + (26 / 70.4) * cell).toBeCloseTo(upright[1], 6);
+    expect(w).toBeCloseTo((1464 / 70.4) * cell, 6);
+    // It keeps its shape, but for the fifth of a pixel past the map's edge.
+    expect(h).toBeCloseTo(12 * cell, 6);
+    expect(y).toBeCloseTo((280 - 12 * cell) / 2, 6);
+  });
+
+  it('is cut at the edge of a map too small for it, as the map itself cuts it', () => {
+    const { pictureDrawn } = drawn({ width: 10, height: 10, placement: { cellSize: 70.4, offsetX: 0, offsetY: 0 } });
+    const [sx, sy, sw, sh, ...to] = pictureDrawn[0];
+    expect([sx, sy]).toEqual([0, 0]);
+    expect(sw).toBeCloseTo(704, 6);
+    expect(sh).toBeCloseTo(704, 6);
+    expect(to).toEqual([0, 0, 280, 280]);
+  });
+
+  it.each([
+    [{ x: 'left', y: 'top' }, 0, 0],
+    [{ x: 'right', y: 'top' }, 280 - 2800, 0],
+    [{ x: 'left', y: 'bottom' }, 0, 280 - 1400],
+    [{ x: 'right', y: 'bottom' }, 280 - 2800, 280 - 1400],
+    [{ x: 'middle', y: 'middle' }, (280 - 2800) / 2, (280 - 1400) / 2],
+  ] as [PreviewPart, number, number][])('goes to the part asked for: %o', (part, left, top) => {
+    // 20 by 10 squares at 10 times the size that fits: 2800 by 1400 pixels.
+    const { pictureDrawn, upright } = drawn({ width: 20, height: 10, placement: { cellSize: 70, offsetX: 0, offsetY: 0 }, zoom: 10, part, pixels: [1400, 700] });
+    expect(upright[0]).toBeCloseTo(left, 6);
+    // Only what the preview shows is drawn, from its own place in the picture.
+    const [sx, sy, sw, sh, ...to] = pictureDrawn[0];
+    expect(to).toEqual([0, 0, 280, 280]);
+    expect(sx).toBeCloseTo(-left / 2, 6);
+    expect(sy).toBeCloseTo(-top / 2, 6);
+    expect([sw, sh]).toEqual([140, 140]);
+  });
+
+  it('stays in the middle of the preview where it is smaller than it, whichever part is asked for', () => {
+    const { upright } = drawn({ width: 10, height: 20, placement: { cellSize: 70, offsetX: 0, offsetY: 0 }, part: { x: 'left', y: 'top' }, pixels: [700, 1400] });
+    expect(upright[0]).toBeCloseTo(70, 6);
+  });
+
+  it('draws no more lines than the largest map has, for a square size on its way to being typed', () => {
+    const { lines } = drawn({ width: 4096, height: 4096, placement: { cellSize: 4, offsetX: 0, offsetY: 0 }, pixels: [16384, 16384] });
+    expect(lines).toBe(1002);
   });
 });

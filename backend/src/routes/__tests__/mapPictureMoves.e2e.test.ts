@@ -31,9 +31,17 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import * as exploration from '../../websocket/handlers/exploration';
 import { isLight, isWall, readJsonArray, readTokens, toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(30000);
+
+// The delete of explored areas, for a test to fail.
+jest.mock('../../websocket/handlers/exploration', () => {
+  const actual = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');
+  return { ...actual, deleteExplored: jest.fn(actual.deleteExplored) };
+});
+const deleteExplored = jest.mocked(exploration.deleteExplored);
 
 const UNREADABLE_MESSAGE = "The map's picture could not be read, so its grid cannot be lined up with it.";
 
@@ -147,6 +155,22 @@ async function queued(mapId: string, bodies: Record<string, unknown>[]): Promise
   });
   return Promise.all(answers);
 }
+
+type Sent = [string, unknown][];
+/** What each socket is sent while `act` runs, and for a while after. */
+async function sentWhile(act: () => Promise<unknown>): Promise<{ toGm: Sent; toPlayer: Sent }> {
+  const listening = [gm, player].map((socket) => {
+    const got: Sent = [];
+    const keep = (event: string, data: unknown) => { got.push([event, data]); };
+    socket.onAny(keep);
+    return { got, stop: () => socket.offAny(keep) };
+  });
+  await act();
+  await pause(400);
+  for (const { stop } of listening) stop();
+  return { toGm: listening[0].got, toPlayer: listening[1].got };
+}
+const named = (sent: Sent) => sent.map(([event]) => event).sort();
 
 const LINE_UP = { imageCellSize: 112, imageOffsetX: 26, imageOffsetY: 0, width: 36, height: 25 };
 
@@ -342,27 +366,28 @@ describe('an edit that changes the picture itself', () => {
     expect(await standing(mapId)).toMatchObject(tracedAt([1000, 1000], [0, 0]));
   });
 
-  // The file is read with the lock given back, so another save can come
-  // between: the edit then measures again.
+  // The file is read before the edit waits its turn, so a save ahead of it
+  // can change the picture: the edit then measures again.
   it('is seen by an edit that had already read the size of the old one', async () => {
     const mapId = await newMap({ width: 20, height: 10, gridSize: 70 });
     let answer: Promise<request.Response> | undefined;
-    let replaced: Promise<unknown> | undefined;
-    await withMapsLocked([mapId], async () => {
+    await withMapsLocked([mapId], async (tx) => {
       answer = edit(mapId, { imageCellSize: 70 }).then((res) => res);
       while (writersWaitingFor(mapId) < 1) await pause(10);
-      // Next in line behind the edit, which on its own turn only learns which picture to read.
-      replaced = withMapsLocked([mapId], async (tx) => {
-        // Back in line, the edit has read the size of the picture as it was.
-        while (writersWaitingFor(mapId) < 1) await pause(10);
-        expect((await tx.map.findUniqueOrThrow({ where: { id: mapId } })).imageCellSize).toBeNull();
-        await tx.map.update({ where: { id: mapId }, data: { imageUrl: small, baseLayerUrl: small } });
-      });
+      await tx.map.update({ where: { id: mapId }, data: { imageUrl: small, baseLayerUrl: small } });
     });
-    await replaced;
     expect((await answer)?.status).toBe(200);
     expect(await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).toMatchObject({ imageUrl: small, imageCellSize: 70 });
     expect(await standing(mapId)).toMatchObject(tracedAt([1000, 1000], [0, 0]));
+  });
+
+  // The map was lined up as the edit came, so it had read no picture.
+  it('is measured by an edit that finds it needs to only on its turn', async () => {
+    const mapId = await newMap({ width: 20, height: 10, gridSize: 70, imageUrl: small, baseLayerUrl: small, imageCellSize: 70 });
+    const answers = await queued(mapId, [{ imageCellSize: null }, { imageCellSize: 70 }]);
+    expect(answers.map((res) => res.status)).toEqual([200, 200]);
+    expect(await standing(mapId)).toMatchObject(tracedAt([1000, 1000], [0, 0]));
+    expect(await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).toMatchObject({ imageCellSize: 70 });
   });
 });
 
@@ -445,43 +470,244 @@ describe('what a map holds that cannot be read, when its picture moves', () => {
 });
 
 describe('fog and explored areas, when a picture moves', () => {
-  const fog = { fogCols: 20, fogRows: 10, cellPx: 70, revealed: Array.from({ length: 200 }, (_, i) => i === 21) };
-  const lined = () => ({ width: 20, height: 10, gridSize: 70, imageUrl: small, baseLayerUrl: small, imageCellSize: 70, fogEnabled: true, fogData: fog });
-  const revealedOn = async (mapId: string) => {
-    const state = waitForEvent<{ fogState: { revealed: boolean[] } }>(gm, 'fog:updated');
-    gm.emit('fog:request_state', { mapId });
-    return (await state).fogState.revealed.flatMap((shown, i) => (shown ? [i] : []));
-  };
+  const grid = (cells: number[]) => ({ fogCols: 20, fogRows: 10, cellPx: 70, revealed: Array.from({ length: 200 }, (_, i) => cells.includes(i)) });
+  /** A map its picture fits exactly, 20 squares by 10, with square 21 revealed. */
+  const fogged = (over: Record<string, unknown> = {}) => ({
+    width: 20, height: 10, gridSize: 70, imageUrl: small, baseLayerUrl: small, imageCellSize: 70, fogEnabled: true, fogData: grid([21]), ...over,
+  });
+  const lit = (over: Record<string, unknown> = {}) => fogged({ fogEnabled: false, lightingEnabled: true, explorationEnabled: true, ...over });
+  /** Its far edge by nearly four squares, and by a hundredth less than one. */
+  const FAR = { imageCellSize: 60, imageOffsetX: 26 };
+  const NEAR = { imageCellSize: 66.67 };
 
-  it('stay on their squares while the map keeps its size', async () => {
-    const mapId = await newMap(lined());
-    expect((await edit(mapId, { imageCellSize: 60, imageOffsetX: 26 })).status).toBe(200);
-    expect(await revealedOn(mapId)).toEqual([21]);
+  /** A map with what the player and the GM's other player have explored of it, which the table is on or is not. */
+  async function explored(over: Record<string, unknown>, onTable = true): Promise<string> {
+    const mapId = await newMap(over);
+    await prisma.mapExploration.createMany({ data: [playerId, strangerId].map((userId) => ({ mapId, userId, explored: grid([5, 21]) })) });
+    await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: onTable ? mapId : null } });
+    return mapId;
+  }
+  const save = (mapId: string, body: Record<string, unknown>) => sentWhile(async () => { expect((await edit(mapId, body)).status).toBe(200); });
+  const kept = async (mapId: string) => {
+    const [map, rows] = await Promise.all([prisma.map.findUniqueOrThrow({ where: { id: mapId } }), prisma.mapExploration.count({ where: { mapId } })]);
+    return { fog: map.fogData, explored: rows };
+  };
+  const AS_IT_WAS = { fog: grid([21]), explored: 2 };
+  const FORGOTTEN = { fog: null, explored: 0 };
+  /** What a socket is answered when it asks what is revealed and explored: as cells, whichever form it is sent. */
+  const revealedTo = async (socket: ClientSocket, mapId: string) => {
+    const [event, cells] = socket === gm
+      ? ['fog:updated', (sent: { fogState: { revealed: boolean[] } }) => sent.fogState.revealed.flatMap((shown, i) => (shown ? [i] : []))] as const
+      : ['fog:cells', (sent: { revealedCells: number[] }) => sent.revealedCells] as const;
+    const state = waitForEvent<{ fogState: { revealed: boolean[] } } & { revealedCells: number[] }>(socket, event);
+    socket.emit('fog:request_state', { mapId });
+    return cells(await state);
+  };
+  const exploredBy = async (socket: ClientSocket, mapId: string, userId: string) => {
+    const state = waitForEvent<{ cells: number[] }>(socket, 'exploration:state');
+    socket.emit('exploration:request', { mapId, userId });
+    return (await state).cells;
+  };
+  const about = (sent: Sent, event: string) => sent.flatMap(([name, data]) => (name === event ? [data] : []));
+
+  it('are covered again and forgotten once it moves by a square, and a player is sent the covered fog before the map', async () => {
+    const mapId = await explored(fogged());
+    expect([await revealedTo(player, mapId), await revealedTo(gm, mapId)]).toEqual([[21], [21]]);
+    const { toGm, toPlayer } = await save(mapId, FAR);
+    expect(about(toPlayer, 'fog:cells')).toEqual([{ mapId, revealedCells: [], fogCols: 20, fogRows: 10, cellPx: 70 }]);
+    expect(about(toGm, 'fog:updated')).toEqual([{ mapId, fogState: grid([]) }]);
+    // Drawn with the squares it had, the picture where it now is would show
+    // what the GM has not revealed.
+    expect(toPlayer[0][0]).toBe('fog:cells');
+    expect(toGm[0][0]).toBe('fog:updated');
+    expect([await revealedTo(player, mapId), await revealedTo(gm, mapId)]).toEqual([[], []]);
+    expect(await kept(mapId)).toEqual(FORGOTTEN);
   });
 
-  it('start again when its size changes', async () => {
-    const mapId = await newMap(lined());
-    expect((await edit(mapId, { imageCellSize: 60, width: 24 })).status).toBe(200);
-    expect(await revealedOn(mapId)).toEqual([]);
+  it('and on a lit map each page forgets what it held once it has the map', async () => {
+    const mapId = await explored(lit());
+    expect(await exploredBy(player, mapId, playerId)).toEqual([5, 21]);
+    const { toGm, toPlayer } = await save(mapId, FAR);
+    for (const sent of [toGm, toPlayer]) {
+      expect(about(sent, 'exploration:state')).toEqual([{ mapId, userId: null, cells: [] }]);
+      expect(sent.findIndex(([event]) => event === 'exploration:state')).toBeGreaterThan(sent.findIndex(([event]) => event === 'map.changed'));
+    }
+    expect(await exploredBy(player, mapId, playerId)).toEqual([]);
+    expect(await exploredBy(gm, mapId, strangerId)).toEqual([]);
+    expect(await kept(mapId)).toEqual(FORGOTTEN);
+  });
+
+  // The second report within a second waits to be written with the next.
+  it('and what a page had reported and nobody had written yet is not written after', async () => {
+    const mapId = await explored(lit());
+    const written = waitForEvent(player, 'exploration:state');
+    player.emit('exploration:reveal', { mapId, cells: [40] });
+    await written;
+    player.emit('exploration:reveal', { mapId, cells: [41] });
+    await pause(100);
+    const { toPlayer } = await sentWhile(async () => {
+      expect((await edit(mapId, FAR)).status).toBe(200);
+      await pause(1200);
+    });
+    expect(about(toPlayer, 'exploration:state')).toEqual([{ mapId, userId: null, cells: [] }]);
+    expect(await kept(mapId)).toEqual(FORGOTTEN);
+  });
+
+  // A page goes on seeing the map as it had it until the new one arrives,
+  // and reports that as it goes.
+  it('and what a page reports of the map as it was, while the edit is told, is forgotten too', async () => {
+    const mapId = await explored(lit());
+    const settings = waitForEvent(player, 'walls:replaced').then(() => { player.emit('exploration:reveal', { mapId, cells: [40] }); });
+    await save(mapId, FAR);
+    await settings;
+    expect(await exploredBy(player, mapId, playerId)).toEqual([]);
+  });
+
+  // A page that slept through the change joins again, asks what it has
+  // explored and is answered nothing, while it still holds the map as it
+  // was: all it sees then is news, in squares of a map that is gone.
+  it('and a page that joins again with the map as it was has nothing of it remembered', async () => {
+    const mapId = await explored(lit());
+    const asItWas = { width: 20, height: 10, imageCellSize: 70, imageOffsetX: 0, imageOffsetY: 0 };
+    await save(mapId, FAR);
+    const back = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+    try {
+      expect(await exploredBy(back, mapId, playerId)).toEqual([]);
+      const told: Sent = [];
+      back.onAny((event: string, data: unknown) => { told.push([event, data]); });
+      for (const drawn of [asItWas, { ...asItWas, ...FAR, width: 24 }, { ...asItWas, ...FAR, height: 9 }, { ...asItWas, ...FAR, imageOffsetX: 0 }, { ...asItWas, ...FAR, imageOffsetY: 1 }, { ...asItWas, ...FAR, imageCellSize: null }]) {
+        back.emit('exploration:reveal', { mapId, cells: [40], ...drawn });
+      }
+      await pause(400);
+      expect(told).toEqual([]);
+      expect(await kept(mapId)).toEqual(FORGOTTEN);
+
+      const written = waitForEvent<{ cells: number[] }>(back, 'exploration:state');
+      back.emit('exploration:reveal', { mapId, cells: [41], ...asItWas, ...FAR });
+      expect((await written).cells).toEqual([41]);
+    } finally {
+      back.disconnect();
+    }
+  });
+
+  describe('where the map is saved and they cannot be deleted once more', () => {
+    /** Fails every delete that comes once the save is there to be read, and none that is part of it. */
+    async function saveWithNoDeleteAfter(mapId: string) {
+      const { deleteExplored: works } = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');
+      deleteExplored.mockImplementation(async (tx, id) => {
+        const { imageCellSize } = await prisma.map.findUniqueOrThrow({ where: { id }, select: { imageCellSize: true } });
+        if (imageCellSize === FAR.imageCellSize) throw new Error('The database has gone away');
+        await works(tx, id);
+      });
+      try {
+        return await save(mapId, FAR);
+      } finally {
+        deleteExplored.mockImplementation(works);
+      }
+    }
+
+    it('each page is told all the same', async () => {
+      const { toGm, toPlayer } = await saveWithNoDeleteAfter(await explored(lit()));
+      for (const sent of [toGm, toPlayer]) expect(about(sent, 'exploration:state')).toHaveLength(1);
+    });
+
+    it('they have gone all the same, in the write that saved the map', async () => {
+      const mapId = await explored(lit());
+      await saveWithNoDeleteAfter(mapId);
+      expect(await kept(mapId)).toEqual(FORGOTTEN);
+    });
+  });
+
+  it('are as they were, and nobody is told, where they cannot be deleted and the map is not saved', async () => {
+    const mapId = await explored(lit());
+    deleteExplored.mockRejectedValueOnce(new Error('The database has gone away'));
+    const { toGm, toPlayer } = await sentWhile(async () => { expect((await edit(mapId, FAR)).status).toBe(500); });
+    expect([...toGm, ...toPlayer]).toEqual([]);
+    expect(await kept(mapId)).toEqual(AS_IT_WAS);
+    expect((await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).imageCellSize).toBe(70);
+  });
+
+  it('are as they were while it moves by less', async () => {
+    for (const map of [fogged(), lit()]) {
+      const mapId = await explored(map);
+      for (const body of [NEAR, { imageOffsetX: 26, imageOffsetY: 60 }, { gridSize: 140 }]) {
+        const { toGm, toPlayer } = await save(mapId, body);
+        for (const event of ['fog:cells', 'fog:updated', 'exploration:state']) expect([...about(toGm, event), ...about(toPlayer, event)]).toEqual([]);
+      }
+      expect(await kept(mapId)).toEqual(AS_IT_WAS);
+    }
+  });
+
+  it('are as they were when the picture is another one', async () => {
+    const mapId = await explored(fogged());
+    const { toPlayer } = await save(mapId, { ...FAR, imageUrl: wide });
+    expect(about(toPlayer, 'fog:cells')).toEqual([]);
+    expect(await kept(mapId)).toEqual(AS_IT_WAS);
+    expect(await revealedTo(player, mapId)).toEqual([21]);
+  });
+
+  it('are the GM\'s to be told of on a map being prepared', async () => {
+    const mapId = await explored(fogged({ lightingEnabled: true }), false);
+    const { toGm, toPlayer } = await save(mapId, FAR);
+    expect(about(toGm, 'fog:updated')).toEqual([{ mapId, fogState: grid([]) }]);
+    expect(about(toGm, 'exploration:state')).toEqual([{ mapId, userId: null, cells: [] }]);
+    expect(toPlayer).toEqual([]);
+    expect(await kept(mapId)).toEqual(FORGOTTEN);
+  });
+
+  it('are forgotten on a map with no fog or light on, and nobody is told of fog it does not show', async () => {
+    const mapId = await explored(fogged({ fogEnabled: false, explorationEnabled: false }));
+    const { toGm, toPlayer } = await save(mapId, FAR);
+    expect([...about(toGm, 'fog:updated'), ...about(toPlayer, 'fog:cells')]).toEqual([]);
+    expect(await kept(mapId)).toEqual(FORGOTTEN);
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>, unknown]>([
+    ['stretched, lined up where it already was', { imageCellSize: null }, { imageCellSize: 70 }, AS_IT_WAS],
+    ['stretched, lined up elsewhere', { imageCellSize: null }, { imageCellSize: 100 }, FORGOTTEN],
+    ['stretched again', { imageCellSize: 100 }, { imageCellSize: null }, FORGOTTEN],
+    ['on a map with no grid, by a square of its scale', { gridType: 'none' }, FAR, FORGOTTEN],
+    ['on a map with no grid, by less', { gridType: 'none' }, NEAR, AS_IT_WAS],
+  ])('follow the same rule: %s', async (_what, over, body, state) => {
+    const mapId = await explored(fogged(over));
+    await save(mapId, body);
+    expect(await kept(mapId)).toEqual(state);
+  });
+
+  it('are forgotten where the picture\'s size cannot be read and nobody can say how far it moved', async () => {
+    const lost = await picture(null);
+    for (const imageCellSize of [60, null]) {
+      const mapId = await explored(fogged({ imageUrl: lost, baseLayerUrl: lost }));
+      await save(mapId, { imageCellSize });
+      expect(await kept(mapId)).toEqual(FORGOTTEN);
+    }
+    const mapId = await explored(fogged({ imageUrl: lost, baseLayerUrl: lost }));
+    await save(mapId, { imageOffsetX: 26 });
+    expect(await kept(mapId)).toEqual(AS_IT_WAS);
+  });
+
+  // A page draws the squares it holds by their numbers, row by row, so over
+  // another number of columns they are other squares.
+  it.each<[string, Record<string, unknown>, () => Record<string, unknown>]>([
+    ['stretched', { imageCellSize: null }, () => ({ width: 24 })],
+    ['lined up, and moved with it', {}, () => ({ imageCellSize: 60, width: 24 })],
+    ['given another picture', {}, () => ({ imageUrl: wide, width: 24 })],
+  ])('start again when the map has another number of squares, and each page is told: %s', async (_what, over, body) => {
+    const mapId = await explored(fogged({ lightingEnabled: true, ...over }));
+    const { toGm, toPlayer } = await save(mapId, body());
+    expect(toPlayer[0]).toEqual(['fog:cells', { mapId, revealedCells: [], fogCols: 24, fogRows: 10, cellPx: 70 }]);
+    expect(about(toGm, 'fog:updated')).toEqual([{ mapId, fogState: { ...grid([]), fogCols: 24, revealed: Array(240).fill(false) } }]);
+    for (const sent of [toGm, toPlayer]) {
+      expect(about(sent, 'exploration:state')).toEqual([{ mapId, userId: null, cells: [] }]);
+      expect(sent.findIndex(([event]) => event === 'exploration:state')).toBeGreaterThan(sent.findIndex(([event]) => event === 'map.changed'));
+    }
+    // And the number it had before brings nothing back.
+    await save(mapId, { width: 20 });
+    expect([await revealedTo(player, mapId), await exploredBy(player, mapId, playerId)]).toEqual([[], []]);
   });
 });
 
 describe('who is told', () => {
-  type Sent = [string, unknown][];
-  /** What each socket is sent while `act` runs, and for a while after. */
-  async function sentWhile(act: () => Promise<unknown>): Promise<{ toGm: Sent; toPlayer: Sent }> {
-    const listening = [gm, player].map((socket) => {
-      const got: Sent = [];
-      const keep = (event: string, data: unknown) => { got.push([event, data]); };
-      socket.onAny(keep);
-      return { got, stop: () => socket.offAny(keep) };
-    });
-    await act();
-    await pause(400);
-    for (const { stop } of listening) stop();
-    return { toGm: listening[0].got, toPlayer: listening[1].got };
-  }
-  const named = (sent: Sent) => sent.map(([event]) => event).sort();
   const at = () => ({ width: 20, height: 10, gridSize: 70, imageUrl: small, baseLayerUrl: small, imageCellSize: 70 });
   const move = { imageOffsetX: 26, imageOffsetY: 60 };
 

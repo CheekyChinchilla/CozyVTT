@@ -7,8 +7,8 @@
  * everything" needs to know why the map went dark for the table.
  */
 
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ts from 'typescript';
 import GmLightControls from '../GmLightControls';
@@ -70,6 +70,36 @@ describe('GmLightControls', () => {
 
 // The colour box refused every value but a complete colour, so each key
 // typed into it was undone at once and nothing could be typed there.
+describe("a selected light's sliders", () => {
+  const LIGHT = { id: 'light-1', x: 100, y: 100, brightRadius: 4, dimRadius: 8, color: '#ffcc66', enabled: true };
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('follow what is set on another screen, once a drag of theirs is saved', () => {
+    vi.useFakeTimers();
+    const changed = vi.fn();
+    const panel = (light: typeof LIGHT) => (
+      <GmLightControls lightMode="light-select" onLightModeChange={vi.fn()} lightCount={1} onClearAll={vi.fn()} selectedLight={light} onSelectedLightChange={changed} />
+    );
+    const { rerender } = render(panel(LIGHT));
+    fireEvent.click(screen.getByText(/^Lights/));
+    const bright = screen.getByRole('slider', { name: 'Bright radius in squares' });
+    const dim = screen.getByRole('slider', { name: 'Dim radius in squares' });
+
+    fireEvent.change(dim, { target: { value: '20' } });
+    expect(dim).toHaveValue('20');
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(changed).toHaveBeenLastCalledWith({ ...LIGHT, dimRadius: 20 });
+    rerender(panel({ ...LIGHT, dimRadius: 20 }));
+    expect(dim).toHaveValue('20');
+
+    rerender(panel({ ...LIGHT, dimRadius: 6 }));
+    expect(dim).toHaveValue('6');
+    fireEvent.change(bright, { target: { value: '5' } });
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(changed).toHaveBeenLastCalledWith({ ...LIGHT, brightRadius: 5, dimRadius: 6 });
+  });
+});
+
 describe('the light colour box', () => {
   function renderColour() {
     const onDefaultsChange = vi.fn();

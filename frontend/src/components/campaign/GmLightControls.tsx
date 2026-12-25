@@ -127,7 +127,12 @@ export default function GmLightControls({
   // Debounced version of onSelectedLightChange for slider drags — prevents
   // raycasting on every input tick (fixes the freezing issue).
   const debouncedSelectedChange = useDebouncedCallback(
-    (light: LightSource) => onSelectedLightChange?.(light),
+    (light: LightSource) => {
+      // Handed on, it is the light's own value: the sliders follow the light again.
+      setLocalBright(null);
+      setLocalDim(null);
+      onSelectedLightChange?.(light);
+    },
     80
   );
 
@@ -322,6 +327,7 @@ export default function GmLightControls({
                   min={0}
                   max={50}
                   step={0.5}
+                  aria-label="Bright radius in squares"
                   value={displayBright}
                   onChange={(e) => {
                     const v = Number(e.target.value);
@@ -349,6 +355,7 @@ export default function GmLightControls({
                   min={0.5}
                   max={50}
                   step={0.5}
+                  aria-label="Dim radius in squares"
                   value={displayDim}
                   onChange={(e) => {
                     const v = Number(e.target.value);

@@ -11,11 +11,12 @@ import type { WallSegment, WallType } from '@/types/walls';
 import type { WallToolMode, GmWallControlsProps } from '@/components/campaign/GmWallControls';
 import { douglasPeucker, edgeSnapPoints } from '@/utils/geometry';
 import { randomId } from '@/utils/uuid';
-import { TOO_MANY_WALLS_MESSAGE } from '@/constants/mapLimits';
+import { MAP_LIMITS, TOO_MANY_WALLS_MESSAGE } from '@/constants/mapLimits';
 import { carryChange } from '@/hooks/useWallHistory';
 import { rectFromDrag, segmentsInRect } from '../mapSelection';
 import { useWallSelection } from '../useWallSelection';
-import { hasGridLines, mapGrid, snapPx } from '../coords';
+import { gridExtentPx, hasGridLines, mapGrid, snapPx } from '../coords';
+import { pictureArea, sizeOfPicture, type PicturePlacement } from '../picturePlacement';
 import { distToSegment, translateWallSegments, gridSquaresToPx } from '../mapGeometry';
 import type { OwnEdits } from '../ownEdits';
 import { answeredWithin, pastWallCap, refusalIn, WallSendLog, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
@@ -47,6 +48,8 @@ interface UseWallToolArgs {
   rightPanActiveRef: RefObject<boolean>;
   /** The map picture, which the brush snaps to edges in when grid snap is off. */
   mapImage: HTMLImageElement | null;
+  /** How that picture lies under the grid. */
+  picturePlacement: PicturePlacement;
   markDirty: (...layers: MapLayer[]) => void;
   /** Tell the GM why a wall was not drawn, or was taken back. */
   refuse: (message: string) => void;
@@ -88,7 +91,7 @@ function withEndpointsAt(
 export function useWallTool({
   isGM, currentMap, wallMode, setWallMode, wallSegments,
   pushWallHistory, replaceWallHistory, carryWallHistory, undoWalls, redoWalls, wallHistoryIndex, stepWallHistoryBack, canUndoWalls, canRedoWalls,
-  socket, ownEdits, mapControls, rightPanActiveRef, mapImage, markDirty, refuse,
+  socket, ownEdits, mapControls, rightPanActiveRef, mapImage, picturePlacement, markDirty, refuse,
 }: UseWallToolArgs) {
   // Wall tool state (GM only)
   const [wallType, setWallType] = useState<WallType>('wall');
@@ -843,7 +846,10 @@ export function useWallTool({
           const epsilon = gridPx * 0.4;
           let simplified = douglasPeucker(rawPoints, epsilon);
           if (!snapToGrid && mapImage && simplified.length >= 2) {
-            simplified = edgeSnapPoints(simplified, mapImage, gridPx * 0.6);
+            const area = pictureArea(currentMap, picturePlacement, sizeOfPicture(mapImage));
+            // No further than on the largest grid a map may have, which bounds what is read.
+            const reach = Math.min(gridPx, MAP_LIMITS.maxGridSize) * 0.6;
+            simplified = edgeSnapPoints(simplified, { image: mapImage, area }, gridExtentPx(mapGrid(currentMap)), reach);
           }
           if (simplified.length >= 2) {
             const newSegs: WallSegment[] = [];
