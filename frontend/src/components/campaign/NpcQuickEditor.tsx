@@ -1139,6 +1139,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
           <section>
             <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">Sight</h3>
             <TokenVisionField
+              key={token.id}
               value={sightRadiusInCells(shown.sightRadius)}
               onCommit={(squares) => quickChange({ sightRadius: squares })}
               scale={viewedMap ? mapScale(viewedMap) : STARTING_SCALE}
@@ -1151,7 +1152,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
           <h3 id={sizeHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
             Size <span className="font-normal normal-case opacity-60">(grid cells)</span>
           </h3>
-          {/* Keyed, so a size of one token's own is not offered to the next. */}
+          {/* Keyed, so a size of one token's own is not offered to the next, as the boxes that keep what is typed are. */}
           <TokenSizeField
             key={token.id}
             value={shown.size}
@@ -1169,6 +1170,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         <section>
           <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">Facing</h3>
           <TokenRotationField
+            key={token.id}
             value={shown.rotation}
             onCommit={(degrees) => quickChange({ rotation: degrees })}
           />

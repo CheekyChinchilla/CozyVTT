@@ -81,6 +81,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Quick presses in Edit Token are saved in the order you made them.** Two a moment apart, such as damage taken off twice or one **Disposition** and then another, could reach the server the other way round, and the first was then the one kept.
 
+- **A Darkvision or Facing you are typing in Edit Token stays as you type it.** It was replaced when the same number was changed on another screen before you left the box.
+
 - **The map can no longer be narrowed to a sliver on a computer.** It now keeps at least 30% of the width. Double-clicking a divider, which could hide the party panel or squeeze the map, now puts a column back to its usual width.
 
 - **The Map Library's Close button is on the screen on a phone.** It was past the right edge, and part of **Create Map** too on the narrowest phones. **Import UVTT** and **Create Map** now have a row of their own under the title.

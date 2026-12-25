@@ -5,7 +5,7 @@
  * exact value. It saves on blur or Enter, so typing "135" is one save.
  */
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { facing } from '@/utils/tokenRotation';
 
 interface TokenRotationFieldProps {
@@ -19,9 +19,12 @@ export default function TokenRotationField({ value, onCommit }: TokenRotationFie
   const shown = facing(value);
   const boxId = useId();
   const [draft, setDraft] = useState(String(shown));
-  useEffect(() => { setDraft(String(shown)); }, [shown]);
+  // What is being typed stays when the token is changed on another screen.
+  const typing = useRef(false);
+  useEffect(() => { if (!typing.current) setDraft(String(shown)); }, [shown]);
 
   const commit = () => {
+    typing.current = false;
     const typed = Number(draft);
     if (draft.trim() === '' || !Number.isFinite(typed)) { setDraft(String(shown)); return; }
     const degrees = facing(typed);
@@ -39,7 +42,7 @@ export default function TokenRotationField({ value, onCommit }: TokenRotationFie
         type="number"
         step={15}
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => { typing.current = true; setDraft(e.target.value); }}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
         aria-label="Facing in degrees clockwise"

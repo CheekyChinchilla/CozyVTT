@@ -61,6 +61,26 @@ describe('TokenVisionField', () => {
     expect(input.value).toBe('0');
   });
 
+  it.each([
+    ['Darkvision in grid squares', (value: number, onCommit: (n: number) => void) => <TokenVisionField value={value} onCommit={onCommit} scale={{ perCell: 5, unit: 'ft' }} />],
+    ['Facing in degrees clockwise', (value: number, onCommit: (n: number) => void) => <TokenRotationField value={value} onCommit={onCommit} />],
+  ])('%s keeps what is being typed when the token is changed on another screen, and follows it otherwise', (name, field) => {
+    const onCommit = vi.fn();
+    const { rerender } = render(field(45, onCommit));
+    const input = screen.getByLabelText(name);
+    rerender(field(90, onCommit));
+    expect(input).toHaveValue(90);
+    fireEvent.change(input, { target: { value: '1' } });
+    rerender(field(60, onCommit));
+    expect(input).toHaveValue(1);
+    fireEvent.change(input, { target: { value: '12' } });
+    fireEvent.blur(input);
+    expect(onCommit.mock.calls).toEqual([[12]]);
+    rerender(field(12, onCommit));
+    rerender(field(30, onCommit));
+    expect(input).toHaveValue(30);
+  });
+
   it('goes to its box when its label is clicked, as the facing beside it in Edit Token does', async () => {
     render(<TokenVisionField value={5} onCommit={() => {}} scale={{ perCell: 5, unit: 'ft' }} />);
     await userEvent.click(screen.getByText('Darkvision'));

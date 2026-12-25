@@ -9,7 +9,7 @@
  * the final value, so typing "12" is one save, not one per digit.
  */
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { distanceText } from '@/utils/distance';
 import type { MapScale } from '@/utils/rules/mapGrid';
 
@@ -35,9 +35,12 @@ function squaresFrom(raw: string): number | null {
 export default function TokenVisionField({ value, scale, onChange, onCommit, disabled }: TokenVisionFieldProps) {
   const boxId = useId();
   const [draft, setDraft] = useState(String(value));
-  useEffect(() => { setDraft(String(value)); }, [value]);
+  // What is being typed stays when the token is changed on another screen.
+  const typing = useRef(false);
+  useEffect(() => { if (!typing.current) setDraft(String(value)); }, [value]);
 
   const commit = () => {
+    typing.current = false;
     const squares = squaresFrom(draft);
     if (squares === null) { setDraft(String(value)); return; }
     setDraft(String(squares));
@@ -58,6 +61,7 @@ export default function TokenVisionField({ value, scale, onChange, onCommit, dis
         value={draft}
         disabled={disabled}
         onChange={(e) => {
+          typing.current = true;
           setDraft(e.target.value);
           const squares = squaresFrom(e.target.value);
           if (squares !== null) onChange?.(squares);
