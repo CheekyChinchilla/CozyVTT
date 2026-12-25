@@ -254,6 +254,7 @@ describe('parseUVTT', () => {
   describe('files it refuses', () => {
     it.each([
       ['not JSON at all', Buffer.from('this is not json')],
+      ['null, which is JSON', Buffer.from('null')],
       ['no resolution', Buffer.from(JSON.stringify({ image: PNG_BASE64 }))],
       ['no image', Buffer.from(JSON.stringify({ resolution: { map_size: { x: 1, y: 1 } }, line_of_sight: [] }))],
     ])('%s', (_label, buffer) => {

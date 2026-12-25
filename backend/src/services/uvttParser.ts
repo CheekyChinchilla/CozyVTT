@@ -348,16 +348,16 @@ export function parseUVTT(
   }
 
   // Parse the JSON. What it holds is checked field by field below.
-  let data: UVTTFile;
+  let data: UVTTFile | null;
   try {
     const parsed: unknown = parseJsonExactly(json.toString('utf-8'));
-    data = parsed as UVTTFile;
+    data = parsed as UVTTFile | null;
   } catch {
     throw new Error('Invalid UVTT file: not valid JSON');
   }
 
   // Validate required fields
-  if (!data.resolution) {
+  if (!data?.resolution) {
     throw new Error('Invalid UVTT file: missing "resolution" field');
   }
   if (!data.resolution.map_size || typeof data.resolution.map_size.x !== 'number') {
