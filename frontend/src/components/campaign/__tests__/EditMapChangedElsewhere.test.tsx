@@ -125,17 +125,66 @@ describe('a map changed elsewhere while Edit Map is open', () => {
   });
 
   it('shows in a field the GM put back as it was', async () => {
-    const elsewhere = await open();
+    const elsewhere = await open({ spiritLayerUrl: '/api/assets/maps/ghosts' });
     type(box(GRID_SIZE), '100');
     type(box(GRID_SIZE), '70');
     await click(screen.getByRole('button', { name: '10 ft' }));
     await click(screen.getByRole('button', { name: '5 ft' }));
     await click(fog());
     await click(fog());
-    await elsewhere({ gridSize: 90, feetPerSquare: 10, fogEnabled: false });
+    await pick('mist', 'Spirit Layer Image');
+    await pick('ghosts', 'Spirit Layer Image');
+    await elsewhere({ gridSize: 90, feetPerSquare: 10, fogEnabled: false, spiritLayerUrl: '/api/assets/maps/shades' });
+    expect(picker('Spirit Layer Image')).toHaveTextContent('shades');
     expect(box(GRID_SIZE)).toHaveValue(90);
     expect(screen.getByRole('button', { name: '10 ft' })).toHaveAttribute('aria-pressed', 'true');
     expect(fog()).not.toBeChecked();
+  });
+
+  it('shows in a field once it was saved elsewhere as typed here, and is not sent back over a later change', async () => {
+    const elsewhere = await open();
+    type(mapName(), 'The Harbour');
+    type(box(WIDTH), '30');
+    type(box(GRID_SIZE), '100');
+    await click(screen.getByRole('button', { name: '10 ft' }));
+    await click(screen.getByRole('checkbox', { name: 'Enable dynamic lighting' }));
+    await pick('mist', 'Spirit Layer Image');
+    await elsewhere({ name: 'The Harbour', width: 30, gridSize: 100, feetPerSquare: 10, lightingEnabled: true, spiritLayerUrl: '/api/assets/maps/mist' });
+    await elsewhere({ name: 'The Quay', width: 25, gridSize: 90, feetPerSquare: 15, lightingEnabled: false, spiritLayerUrl: '/api/assets/maps/ghosts' });
+    expect(mapName()).toHaveValue('The Quay');
+    expect([box(WIDTH), box(GRID_SIZE)].map((at) => at.value)).toEqual(['25', '90']);
+    expect(screen.getByRole('button', { name: '10 ft' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('checkbox', { name: 'Enable dynamic lighting' })).not.toBeChecked();
+    expect(picker('Spirit Layer Image')).toHaveTextContent('ghosts');
+    expect(told()).toEqual([]);
+    await click(fog());
+    await save();
+    expect(sent()).toEqual({ fogEnabled: false });
+  });
+
+  it('shows in a field saved elsewhere as typed here, beside others that are still the GM\'s own', async () => {
+    const elsewhere = await open();
+    type(box(WIDTH), '30');
+    type(box(HEIGHT), '14');
+    await elsewhere({ width: 30 });
+    await elsewhere({ width: 25 });
+    expect([box(WIDTH).value, box(HEIGHT).value]).toEqual(['25', '14']);
+    expect(told()).toEqual([LIES_OTHERWISE]);
+  });
+
+  it('shows the picture and the scale it has now, once both were saved elsewhere as chosen here', async () => {
+    const elsewhere = await open();
+    await pick('other');
+    await load('other', [3000, 3000]);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Distance Unit' }), { target: { value: 'm' } });
+    await elsewhere({ imageUrl: '/api/assets/maps/other', distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 });
+    await elsewhere({ imageUrl: '/api/assets/maps/third', distanceUnit: 'km', distancePerCell: 3 });
+    expect(picker('Map Image')).toHaveTextContent('third');
+    expect(screen.getByRole('combobox', { name: 'Distance Unit' })).toHaveValue('km');
+    await load('third');
+    await click(fog());
+    await save();
+    expect(sent()).toEqual({ fogEnabled: false });
   });
 
   it('starts again from the map as it is when it is opened again', async () => {

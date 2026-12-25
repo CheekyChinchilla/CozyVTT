@@ -92,6 +92,15 @@ function savedValues(map: CampaignMap): MapValues {
 const sameIn = (key: keyof MapValues, a: Partial<MapValues>, b: Partial<MapValues>): boolean =>
   key === 'scale' ? a.scale?.perCell === b.scale?.perCell && a.scale?.unit === b.scale?.unit : a[key] === b[key];
 
+/** The edits the map is not saved with. One that says what the map is saved with is no change, and its field follows the map again. */
+const unsavedEdits = (edits: Edits, saved: MapValues): Edits => {
+  const left = { ...edits };
+  for (const key of Object.keys(edits) as (keyof Edits)[]) {
+    if (sameIn(key, edits, saved)) delete left[key];
+  }
+  return left;
+};
+
 /**
  * The fields whose value differs from what the map is saved with. The unit
  * and the scale go together when either is changed. One alone would be stored
@@ -130,14 +139,7 @@ export default function EditMapModal({ isOpen, ...form }: EditMapModalProps) {
 function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalProps, 'isOpen'>) {
   const saved = useMemo(() => savedValues(map), [map]);
   const [edits, setEdits] = useState<Edits>({});
-  /** Changes some fields. One put back to what the map is saved with is no change, and follows the map again. */
-  const edit = (changed: Edits) => setEdits((before) => {
-    const now: Edits = { ...before, ...changed };
-    for (const key of Object.keys(changed) as (keyof Edits)[]) {
-      if (sameIn(key, now, saved)) delete now[key];
-    }
-    return now;
-  });
+  const edit = (changed: Edits) => setEdits((before) => unsavedEdits({ ...before, ...changed }, saved));
   const {
     name, imageUrl: mapAssetId, width, height, gridSize, scale: chosenScale, diagonalRule, gridType,
     lightingEnabled, fogEnabled, globalIllumination, explorationEnabled,
@@ -155,7 +157,8 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
   // The spirit layer picture the GM picked, sent only once its picker was
   // used: a map listed without one may have it all the same.
   const [spiritPicked, setSpiritPicked] = useState<{ id: string | null } | null>(null);
-  const spiritAssetId = spiritPicked ? spiritPicked.id : extractAssetId(map.spiritLayerUrl);
+  const savedSpirit = extractAssetId(map.spiritLayerUrl);
+  const spiritAssetId = spiritPicked ? spiritPicked.id : savedSpirit;
 
   // The picture picked in this window, which says itself whether it was drawn in CozyVTT.
   const [picked, setPicked] = useState<Asset | null>(null);
@@ -191,16 +194,22 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
     || lineUp.differsFrom(placement)
     || (!liningUp && (['width', 'height'] as const).some((key) => edits[key] !== undefined && edits[key] !== from[key]));
 
-  // The map was given another picture, size or placement elsewhere. What the
-  // GM changed of them here stays and they are told; else the form follows.
-  const [followed, setFollowed] = useState({ saved, savedLie });
+  // The map was changed elsewhere. What was saved there as the GM has it here
+  // is theirs no longer: sent, it would undo a later change to the same field.
+  // Where the picture, the size or the placement is another, what the GM
+  // changed of them here stays and they are told; else the form follows.
+  const [followed, setFollowed] = useState({ map, saved, savedLie });
   const [elsewhere, setElsewhere] = useState<keyof typeof CHANGED_ELSEWHERE | null>(null);
-  if ((['imageUrl', ...LAID_TOGETHER] as const).some((key) => !Object.is(saved[key], followed.saved[key]))) {
-    setFollowed({ saved, savedLie });
-    setAsking(false);
-    if (!lieChanged(followed.saved, followed.savedLie.placement)) lineUp.reset(savedLie);
-    else if (lieChanged(saved, savedLie.placement)) {
-      setElsewhere(saved.imageUrl !== followed.saved.imageUrl && edits.imageUrl === undefined ? 'picture' : 'lie');
+  if (map !== followed.map) {
+    setFollowed({ map, saved, savedLie });
+    setEdits(unsavedEdits(edits, saved));
+    if (spiritPicked?.id && spiritPicked.id === savedSpirit) setSpiritPicked(null);
+    if ((['imageUrl', ...LAID_TOGETHER] as const).some((key) => !Object.is(saved[key], followed.saved[key]))) {
+      setAsking(false);
+      if (!lieChanged(followed.saved, followed.savedLie.placement)) lineUp.reset(savedLie);
+      else if (lieChanged(saved, savedLie.placement)) {
+        setElsewhere(saved.imageUrl !== followed.saved.imageUrl && edits.imageUrl === undefined ? 'picture' : 'lie');
+      }
     }
   }
   const told = elsewhere === 'picture' ? !newPicture : elsewhere === 'lie' && lieChanged(saved, savedLie.placement);
@@ -234,7 +243,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
   };
 
   const handleSpiritAssetSelect = (asset: Asset | null) => {
-    setSpiritPicked({ id: asset?.id ?? null });
+    setSpiritPicked(asset && asset.id === savedSpirit ? null : { id: asset?.id ?? null });
   };
 
   const canSubmit = !!mapAssetId && name.trim().length > 0 && !isSubmitting && laidOut;
