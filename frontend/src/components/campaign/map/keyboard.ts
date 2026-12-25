@@ -147,8 +147,8 @@ export interface MapShortcut {
  */
 export const MAP_SHORTCUTS: readonly MapShortcut[] = [
   { keys: [',', '.', '<', '>'], does: 'Select the previous or next token you can act on', who: 'actors' },
-  { keys: ['Arrow keys'], does: 'Move the selected token one square', who: 'actors' },
-  { keys: ['Shift + arrow keys'], does: 'Move the selected token five squares', who: 'actors' },
+  { keys: ['Arrow keys'], does: 'Move the selected token one square, or as far on a map with no grid', who: 'actors' },
+  { keys: ['Shift + arrow keys'], does: 'Move the selected token five squares, or as far on a map with no grid', who: 'actors' },
   { keys: ['[', ']'], does: 'Turn the selected token 45 degrees anticlockwise or clockwise', who: 'actors' },
   { keys: ['Enter'], does: "Open the selected token's menu", who: 'everyone' },
   { keys: ['Esc'], does: 'Let go of one thing: the menu, the armed Ping, a held token, the tool, then the selection', who: 'everyone' },

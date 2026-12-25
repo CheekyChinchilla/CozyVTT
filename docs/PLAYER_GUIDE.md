@@ -846,8 +846,8 @@ On the map, once you've clicked it. Press `?` on the map, or click **Keyboard sh
 | Action | Shortcut |
 |--------|---------|
 | Select the previous or next token you can act on | `,` `.` (or `<` `>`) |
-| Move the selected token one square | `Arrow keys` |
-| Move the selected token five squares | `Shift + arrow keys` |
+| Move the selected token one square, or as far on a map with no grid | `Arrow keys` |
+| Move the selected token five squares, or as far on a map with no grid | `Shift + arrow keys` |
 | Turn the selected token 45 degrees anticlockwise or clockwise | `[` `]` |
 | Open the selected token's menu | `Enter` |
 | Let go of one thing: the menu, the armed **Ping**, a held token, the tool, then the selection | `Esc` |
