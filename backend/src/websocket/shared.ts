@@ -674,8 +674,10 @@ export async function tellMap(io: Server, campaignId: string, mapId: string, new
   // The table has what the map is drawn from in map.changed, which is never
   // sent for another map: that one's columns are the GM's alone, as it is.
   if (all.settings) {
-    const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = map;
-    const flags = { mapId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled };
+    // With when it was changed: a page's own older answer is known by it, and
+    // a change of the fog or explored areas flag alone sends no map that would say so.
+    const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled, updatedAt } = map;
+    const flags = { mapId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled, updatedAt };
     tellMapReadersAs('map:settings:updated', (role) => {
       if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: preparedMapSettings(mapId, map) };
       return all.settings === 'flags' ? { event: 'map:settings:updated', data: flags } : null;

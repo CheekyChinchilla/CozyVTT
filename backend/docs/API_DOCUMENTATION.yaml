@@ -8948,8 +8948,8 @@ paths:
         A flag already on is left alone.
 
         A request carrying any of the four per-map flags broadcasts
-        `map:settings:updated` with all four, to every member for the map the
-        campaign is showing and to the GM's connections for any other. For any
+        `map:settings:updated` with all four and the map's `updatedAt`, to
+        every member for the map the campaign is showing and to the GM's connections for any other. For any
         other map the event also carries what the map is drawn from, listed
         next, as it now is, and is sent after a change to any of that too. When
         `lightingEnabled` or `globalIllumination` actually changes, since
@@ -10591,7 +10591,7 @@ paths:
         (`fogEnabled`). GM only.
 
         Every request broadcasts `map:settings:updated`, carrying all four
-        per-map flags, to every connected member for the map the campaign is
+        per-map flags and the map's `updatedAt`, to every connected member for the map the campaign is
         showing and to the GM's connections for any other, which are sent what
         that map is drawn from beside the flags (see
         `PUT /api/campaigns/{campaignId}/maps/{id}`). When the flag

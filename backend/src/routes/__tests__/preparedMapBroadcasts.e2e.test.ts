@@ -382,11 +382,11 @@ describe('a change made over REST to a map the table is not on', () => {
     expect([toGm, toPlayer]).toEqual([[], []]);
   });
 
-  it("sends the four flags and no more for the map the table is on, whose map.changed carries the rest", async () => {
+  it("sends the four flags, the time of the change and no more for the map the table is on, whose map.changed carries the rest", async () => {
     const { toGm, toPlayer } = await sentWhile(async () => { ok(await rest.put(maps(shownId)).send({ fogEnabled: true, name: 'Shown, renamed' })); });
     for (const sent of [toGm, toPlayer]) {
       const flags = sent.filter(([event]) => event === 'map:settings:updated').map(([, data]) => Object.keys(data as object).sort());
-      expect(flags).toEqual([['explorationEnabled', 'fogEnabled', 'globalIllumination', 'lightingEnabled', 'mapId']]);
+      expect(flags).toEqual([['explorationEnabled', 'fogEnabled', 'globalIllumination', 'lightingEnabled', 'mapId', 'updatedAt']]);
       expect(sent.map(([event]) => event)).toContain('map.changed');
     }
   });
