@@ -102,7 +102,7 @@ import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { releaseHeldToken, carriedSquare, carriedDistance, heldDrawnAt } from './map/tokenHold';
 import { gridDistanceLabel } from '@/utils/geometry';
 import type { DoorViewer } from './map/doorAccess';
-import { gridExtentPx, gridSquaresToPx, keptOnMap, mapCells, mapGrid, tokenFogCell } from './map/coords';
+import { gridExtentPx, gridSquaresToPx, keptOnMap, mapCells, mapGrid, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
@@ -338,7 +338,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const [draggedToken, setDraggedToken] = useState<Token | null>(null);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number } | null>(null);
   /**
-   * The square under the pointer carrying the held token, while one does: a
+   * The position under the pointer carrying the held token, while one does (a
+   * whole square, or the exact point on a map with no grid): a
    * mouse or a hovering pen over the map, or a finger dragging it. Null for
    * a token a finger tapped up and lifted from, which is drawn on its own
    * square (map/tokenHold.ts).
@@ -630,7 +631,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const memoryOffscreenRef = useRef<HTMLCanvasElement | null>(null);
 
   // Raw map-pixel position from last mousemove — ghost line uses this when snap is off.
-  // screenToGrid() quantises to integer grid coords, so hoverCoords can't be used for free-draw.
+  // hoverCoords holds whole squares, so it can't be used for free-draw.
   const hoverMapPxRef = useRef<{ x: number; y: number } | null>(null);
 
   // Ref to detect changes across renders without adding to dep arrays (for spirit transition)
@@ -1173,7 +1174,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const viewedMapId = currentMap?.id;
   useEffect(() => {
     if (!viewedMapId || canvasSize.width === 0 || canvasSize.height === 0) return undefined;
-    publishViewCentre(viewedMapId, screenToGrid({ x: canvasSize.width / 2, y: canvasSize.height / 2 }));
+    publishViewCentre(viewedMapId, squareOf(screenToGrid({ x: canvasSize.width / 2, y: canvasSize.height / 2 })));
     return () => forgetViewCentre(viewedMapId);
   }, [viewedMapId, canvasSize.width, canvasSize.height, screenToGrid]);
 
@@ -2883,9 +2884,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     // Update hover coordinates
     // Only when the pointer reaches another square: a new object on every
     // pixel of movement re-rendered the whole canvas.
-    const { gridCoords } = at;
-    if (mapControls.isWithinBounds(gridCoords)) {
-      setHoverCoords((prev) => (prev && prev.x === gridCoords.x && prev.y === gridCoords.y ? prev : gridCoords));
+    const square = squareOf(at.gridCoords);
+    if (mapControls.isWithinBounds(square)) {
+      setHoverCoords((prev) => (prev && prev.x === square.x && prev.y === square.y ? prev : square));
     } else {
       setHoverCoords(null);
     }
@@ -3289,7 +3290,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const screenY = e.clientY - rect.top;
     const gridCoords = mapControls.screenToGrid({ x: screenX, y: screenY });
 
-    const position = keptOnMap(mapCells(currentMap), gridCoords);
+    const position = keptOnMap(mapCells(currentMap), squareOf(gridCoords));
 
     // Place on spirit layer if GM is in single-plane spirit view; otherwise material
     const targetLayer = (!gmViewBothPlanes && (campaign?.spiritLayerEnabled ?? false))

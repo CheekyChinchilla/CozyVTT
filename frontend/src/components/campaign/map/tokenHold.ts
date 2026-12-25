@@ -1,6 +1,7 @@
 // ============================================
 // A held token: where it is drawn, the square a pointer carries it to, and
-// the move that puts it back.
+// the move that puts it back. On a map with no grid a "square" here is the
+// exact point, by the map's own kind of grid (map/coords.ts).
 //
 // Picking a token up and moving the cursor sends every other client a move
 // per frame, so they draw the token wherever the cursor went. Placing it
@@ -30,7 +31,8 @@ export function releaseHeldToken(token: Pick<Token, 'id' | 'position'>, mapId: s
 
 /**
  * A pointer carrying a held token: the grid square under it, and the square
- * of the token it took the token by, counted from the token's own square.
+ * of the token it took the token by, counted from the token's own square. On
+ * a map with no grid, the point under it and the part of the token it took.
  */
 export interface Carrier {
   square: Position;

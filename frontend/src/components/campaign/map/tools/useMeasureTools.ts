@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AoEAnchor, AoEConfig } from '../layers';
+import { squareOf } from '../coords';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapTool, PointerAt } from './types';
 
@@ -25,8 +26,8 @@ interface UseMeasureToolsArgs {
   markDirty: (...layers: MapLayer[]) => void;
   /** A player has a token on the map for their ruler to start from; asked at a press. */
   measuresFromToken?: () => boolean;
-  /** A token the viewer may move stands on this square, so a tap there picks it up; asked at a press. */
-  picksUpAt?: (square: Square) => boolean;
+  /** A token the viewer may move stands at this position, so a tap there picks it up; asked at a press. */
+  picksUpAt?: (at: Square) => boolean;
   /** A token is held, so a press puts it down; asked at a press. */
   holdsToken?: () => boolean;
 }
@@ -154,11 +155,13 @@ export function useMeasureTools({ isGM, markDirty, measuresFromToken = () => fal
   const tool: MapTool = {
     down({ e, via, mapPx, gridCoords }: PointerAt) {
       if (showRuler && !holdsToken()) {
+        // The ruler measures between whole squares, on every kind of map.
+        const square = squareOf(gridCoords);
         const pins = e.kind !== 'mouse';
         if (isGM) {
           // A mouse's click sets the start, as it always has.
           if (!pins) {
-            setRulerOrigin(gridCoords);
+            setRulerOrigin(square);
             setRulerEnd(null);
             setRulerStartByTouch(false);
             return true;
@@ -166,19 +169,19 @@ export function useMeasureTools({ isGM, markDirty, measuresFromToken = () => fal
           // A finger's or a pen's: start, end, start again; a drag starts.
           const starts = via === 'drag' || !rulerOrigin || rulerEnd !== null;
           if (starts) {
-            setRulerOrigin(gridCoords);
+            setRulerOrigin(square);
             setRulerEnd(null);
           } else {
-            setRulerEnd(gridCoords);
+            setRulerEnd(square);
           }
           setRulerStartByTouch(starts);
-          rulerPressRef.current = { from: gridCoords, via };
+          rulerPressRef.current = { from: square, via };
           return true;
         }
         // A player's ruler starts at their token, so a press sets its end.
         if (pins && measuresFromToken() && !picksUpAt(gridCoords)) {
-          setRulerEnd(via === 'drag' ? null : gridCoords);
-          rulerPressRef.current = { from: gridCoords, via };
+          setRulerEnd(via === 'drag' ? null : square);
+          rulerPressRef.current = { from: square, via };
           return true;
         }
       }
@@ -196,8 +199,9 @@ export function useMeasureTools({ isGM, markDirty, measuresFromToken = () => fal
       rulerPressRef.current = null;
       if (!press || !at || !showRuler) return;
       // A drag, or a pen's press that moved off its square, ends where it lifted.
-      if (press.via === 'drag' || (press.via === 'mouse' && !sameSquare(press.from, at.gridCoords))) {
-        setRulerEnd(at.gridCoords);
+      const lifted = squareOf(at.gridCoords);
+      if (press.via === 'drag' || (press.via === 'mouse' && !sameSquare(press.from, lifted))) {
+        setRulerEnd(lifted);
         setRulerStartByTouch(false);
       }
     },

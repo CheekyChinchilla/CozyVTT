@@ -49,6 +49,9 @@ export type ArrowKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 
 const ONE_CELL: Size = { width: 1, height: 1 };
 
+/** Whether a token may stand anywhere on this kind of map, and not on whole squares alone. */
+const standsAnywhere = (type: GridType): boolean => type === 'none';
+
 /** The fields of a stored map its grid is made from. */
 export type GridOfMap = Pick<CampaignMap, 'width' | 'height' | 'gridSize' | 'gridType'>;
 
@@ -163,14 +166,24 @@ export function gridExtentPx(grid: MapGrid): { w: number; h: number } {
 }
 
 /**
- * The position under a point of the map: the whole square it is in, whose
- * left and top edges belong to it. A point off the map gives a square off it.
+ * The position under a point of the map. On a map of squares, the whole
+ * square it is in, whose left and top edges belong to it; with no grid, the
+ * exact point. A point off the map gives a position off it.
  */
 export function positionAt(grid: MapGrid, at: Point): Position {
+  if (standsAnywhere(grid.type)) return { x: at.x / grid.cellPx, y: grid.rows - at.y / grid.cellPx };
   return {
     x: Math.floor(at.x / grid.cellPx),
     y: flipGridY(Math.floor(at.y / grid.cellPx), grid.rows),
   };
+}
+
+/**
+ * The whole square of the map's scale a position is in, for what is counted
+ * in squares on every map. A position on a map of squares is one already.
+ */
+export function squareOf(position: Position): Position {
+  return { x: Math.floor(position.x), y: Math.floor(position.y) };
 }
 
 /** The rectangle a token covers. */
@@ -237,24 +250,27 @@ export function snapPx(grid: Pick<MapGrid, 'cellPx'>, at: Point, to: SnapTo): Po
 
 /**
  * A position moved so that a token of `size` there is whole on the map; one
- * larger than the map goes to the bottom left. The server stores a drop by
- * the same function.
+ * larger than the map goes to the bottom left. With no grid it is kept to a
+ * thousandth of a square first. The server stores a drop by the same two
+ * functions in the same order (positionOnMap in its utils/mapTokens.ts), so
+ * what is sent is what is stored.
  */
 export function keptOnMap(cells: GridCells, position: Position, size: Size = ONE_CELL): Position {
-  return clampTokenPosition(position, size, { width: cells.cols, height: cells.rows });
+  const kept = standsAnywhere(cells.type) ? { x: roundPosition(position.x), y: roundPosition(position.y) } : position;
+  return clampTokenPosition(kept, size, { width: cells.cols, height: cells.rows });
 }
 
 /**
  * Where a carried token is put down: the pointer's position less `takenBy`,
  * the part of the token it was taken by counted from the token's own
- * position, on a whole square and whole on the map.
+ * position, whole on the map, and on a whole square where the map has them.
  */
 export function carriedPosition(cells: GridCells, at: Position, takenBy: Position, size: Size): Position {
-  const { x, y } = keptOnMap(cells, { x: at.x - takenBy.x, y: at.y - takenBy.y }, size);
-  return { x: Math.floor(x), y: Math.floor(y) };
+  const kept = keptOnMap(cells, { x: at.x - takenBy.x, y: at.y - takenBy.y }, size);
+  return standsAnywhere(cells.type) ? kept : squareOf(kept);
 }
 
-/** The position `steps` arrow presses away, the token kept whole on the map. Up is a larger y. */
+/** The position `steps` arrow presses away, each a square's worth, the token kept whole on the map. Up is a larger y. */
 export function stepFrom(cells: GridCells, from: Position, key: ArrowKey, steps: number, size: Size): Position {
   const dx = key === 'ArrowLeft' ? -steps : key === 'ArrowRight' ? steps : 0;
   const dy = key === 'ArrowDown' ? -steps : key === 'ArrowUp' ? steps : 0;
@@ -275,7 +291,7 @@ export function footprintsOverlap(
   a: { position: Position; size: Size },
   b: { position: Position; size: Size }
 ): boolean {
-  const allowed = type === 'none' ? SHOULDER_ROOM : 0;
+  const allowed = standsAnywhere(type) ? SHOULDER_ROOM : 0;
   const shares = (from: number, length: number, otherFrom: number, otherLength: number): boolean =>
     roundPosition(Math.min(from + length, otherFrom + otherLength) - Math.max(from, otherFrom)) > allowed;
   return shares(a.position.x, a.size.width, b.position.x, b.size.width)

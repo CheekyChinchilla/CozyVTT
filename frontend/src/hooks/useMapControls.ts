@@ -246,7 +246,8 @@ export function useMapControls(config: MapControlsConfig) {
   /**
    * Convert screen coordinates to grid coordinates
    * Screen coords = mouse position on canvas
-   * Grid coords = grid cell position (0,0 = bottom-left, the usual VTT convention)
+   * Grid coords = grid cell position (0,0 = bottom-left, the usual VTT convention),
+   * or the exact point where the map has no grid
    */
   const screenToGrid = useCallback(
     (screen: ScreenCoordinates): GridCoordinates => {

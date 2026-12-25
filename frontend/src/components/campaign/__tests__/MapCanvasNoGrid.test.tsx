@@ -1,0 +1,385 @@
+/**
+ * Moving tokens on a map with no grid: by the mouse, by a finger and by the
+ * arrow keys, a token goes exactly where it is put, and the table is sent
+ * that place while it is carried and when it is put down. The same moves on a
+ * map of squares are beside them, each on its whole square.
+ *
+ * The stand-ins are those of MapCanvasKeyboard.test.tsx: the role and the
+ * map live in a store the test changes, and the socket records what the page
+ * sends. Canvas drawing is switched off, so the view starts at 100% with no
+ * pan, and screen pixel (x, y) is map pixel (x, y).
+ */
+
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
+import { TokenLayer, TokenType, type CampaignMap, type Token } from '@/types';
+import { mouse, contact } from '@/test/pointer';
+
+const h = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  let version = 0;
+  const state = {
+    userRole: 'GM' as string,
+    currentMap: null as unknown,
+    status: 'ACTIVE' as string,
+    memberships: [] as Array<{ userId: string; role: string; user: { displayName: string } }>,
+    characters: [] as Array<{ id: string; userId: string; name: string }>,
+  };
+  const handlers = new Map<string, Set<(data: never) => void>>();
+  const sent: Array<[string, unknown]> = [];
+  const addToken = vi.fn();
+  const raw = {
+    on(event: string, fn: (data: never) => void) {
+      if (!handlers.has(event)) handlers.set(event, new Set());
+      handlers.get(event)!.add(fn);
+      return raw;
+    },
+    off(event: string, fn: (data: never) => void) {
+      handlers.get(event)?.delete(fn);
+      return raw;
+    },
+    emit(event: string, payload: unknown) {
+      sent.push([event, payload]);
+      return raw;
+    },
+  };
+  return {
+    state,
+    handlers,
+    sent,
+    raw,
+    addToken,
+    subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; },
+    snapshot: () => version,
+    set(patch: Partial<typeof state>) {
+      Object.assign(state, patch);
+      version += 1;
+      listeners.forEach((l) => l());
+    },
+  };
+});
+
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => undefined }) }));
+vi.mock('@/contexts/CampaignContext', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const mapActions = (await import('@/test/viewedMapContext')).mapActionsFor(() => h.state.currentMap, (map) => h.set({ currentMap: map }));
+  const setCurrentMap = (next: unknown) => {
+    h.set({ currentMap: typeof next === 'function' ? (next as (p: unknown) => unknown)(h.state.currentMap) : next });
+  };
+  const noop = () => undefined;
+  const campaign = {
+    id: 'campaign-1', name: 'Test', spiritLayerEnabled: false,
+    get characters() { return h.state.characters; },
+    get status() { return h.state.status; },
+    get memberships() { return h.state.memberships; },
+  };
+  return {
+    useCampaign: () => {
+      useSyncExternalStore(h.subscribe, h.snapshot);
+      return {
+        currentMap: h.state.currentMap,
+        viewedMap: h.state.currentMap,
+        setCurrentMap,
+        ...mapActions,
+        userRole: h.state.userRole,
+        campaign,
+        updateCampaignSpiritLayer: noop,
+        gmViewBothPlanes: false,
+        playerSpiritVisible: false,
+        setPlayerSpiritVisible: noop,
+        activeVibeEffect: null,
+        updateVibe: noop,
+        activeAtmosphereEffect: null,
+        characterHpCache: {},
+      };
+    },
+  };
+});
+
+vi.mock('@/contexts/WebSocketContext', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const record = (event: string) => (payload: unknown) => { h.sent.push([event, payload]); };
+  const client = new Proxy({
+    getSocket: () => h.raw,
+    emitTokenMoveStart: record('token.move.start'),
+    emitTokenMove: record('token.move'),
+    emitTokenMoveEnd: record('token.move.end'),
+    emitMapPing: record('map.ping'),
+    onMapChanged: (cb: (data: never) => void) => { h.raw.on('map.changed', cb); },
+    onTokenMoved: (cb: (data: never) => void) => { h.raw.on('token.moved', cb); },
+    onServerRefusal: (cb: (data: never) => void) => { h.raw.on('error', cb); },
+    off: (event: string, cb: (data: never) => void) => { h.raw.off(event, cb); },
+  } as Record<string, unknown>, {
+    get(target, prop: string) {
+      if (prop in target) return target[prop];
+      return () => () => undefined;
+    },
+  });
+  return {
+    useWebSocket: () => {
+      useSyncExternalStore(h.subscribe, h.snapshot);
+      return { socket: client, joinedEpoch: 1, status: 'connected', reconnectCount: 0 };
+    },
+  };
+});
+
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'me', displayName: 'Me' } }),
+}));
+
+vi.mock('@/services/map.service', () => ({
+  default: { updateMap: vi.fn(), getMaps: vi.fn().mockResolvedValue([]), getMap: vi.fn() },
+}));
+
+vi.mock('@/services/api', () => {
+  const client = new Proxy({}, {
+    get: (_target, prop: string) => (prop === 'addToken' ? h.addToken : vi.fn().mockResolvedValue({})),
+  });
+  return { api: client, default: client };
+});
+
+import MapCanvas from '../MapCanvas';
+import { useGameStore } from '@/stores/gameStore';
+
+type GridType = CampaignMap['gridType'];
+
+/** 20 squares each way, of `gridSize` pixels. */
+function mapWith(gridType: GridType, gridSize = 50): CampaignMap {
+  return {
+    id: 'map-a', campaignId: 'campaign-1', name: 'Mill', imageUrl: '/api/assets/maps/x', baseLayerUrl: '', spiritLayerUrl: null,
+    width: 20, height: 20, gridSize, gridType, distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5, diagonalRule: 'flat',
+    drawnBackground: null, tokens: [], annotations: [], wallSegments: [], lights: [],
+    fogEnabled: false, lightingEnabled: false, globalIllumination: true, explorationEnabled: false, createdAt: '', updatedAt: '',
+  };
+}
+
+function token(id: string, name: string, x: number, y: number, extra: Partial<Token> = {}): Token {
+  return {
+    id, name, imageUrl: '', characterId: null, position: { x, y }, size: { width: 1, height: 1 },
+    layer: TokenLayer.TOKEN, visible: true, type: TokenType.NPC, conditions: [], rotation: 0, controlledBy: null,
+    metadata: {}, disposition: null, hp: null, showHpBar: false, initiative: null, displayMode: 'full-art', ...extra,
+  };
+}
+const goblin = (x: number, y: number, extra: Partial<Token> = {}) => token('tok-goblin', 'Goblin', x, y, extra);
+const mine = (x: number, y: number) => token('tok-mine', 'Aldra', x, y, { type: TokenType.PLAYER, controlledBy: 'me' });
+
+/** The screen point at a position, in squares from the bottom left, on squares of 50 pixels. */
+const at = (x: number, y: number, cell = 50) => ({ clientX: x * cell, clientY: (20 - y) * cell });
+
+function surface(): HTMLCanvasElement {
+  const input = document.querySelector<HTMLCanvasElement>('canvas[class*="cursor-"]');
+  if (!input) throw new Error('no input canvas');
+  return input;
+}
+
+const sentOf = (event: string): unknown[] => h.sent.filter(([e]) => e === event).map(([, p]) => p);
+const show = (...tokens: Token[]) => act(() => { useGameStore.getState().setTokens(tokens, 'map-a'); });
+const positionOf = (id: string) => useGameStore.getState().tokens[id]?.position;
+const goblinAt = (x: number, y: number) => ({ tokenId: 'tok-goblin', mapId: 'map-a', x, y });
+
+function fire(event: string, payload: unknown) {
+  act(() => { h.handlers.get(event)?.forEach((fn) => (fn as (data: unknown) => void)(payload)); });
+}
+
+function click(point: { clientX: number; clientY: number }) {
+  mouse.down(surface(), point);
+  mouse.up(surface(), point);
+}
+
+/** How a token is carried from one point to another: what is sent on the way, and at the end. */
+const CARRIES = {
+  'the mouse': (from: ReturnType<typeof at>, to: ReturnType<typeof at>) => {
+    click(from);
+    mouse.move(surface(), to);
+    click(to);
+  },
+  'a finger': (from: ReturnType<typeof at>, to: ReturnType<typeof at>) => {
+    const finger = contact('touch', 5);
+    finger.down(surface(), from);
+    finger.move(surface(), to);
+    finger.up(surface(), to);
+    finger.leave(surface());
+  },
+};
+const BY = Object.entries(CARRIES);
+
+beforeAll(() => {
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', { value: () => null, configurable: true });
+  class RO { observe() {} unobserve() {} disconnect() {} }
+  Object.defineProperty(window, 'ResizeObserver', { value: RO, configurable: true });
+});
+
+beforeEach(() => {
+  h.sent.length = 0;
+  h.handlers.clear();
+  h.addToken.mockReset().mockResolvedValue({ token: token('tok-new', 'Aria', 0, 0) });
+  act(() => { useGameStore.getState().clearGameState(); });
+  h.set({ userRole: 'GM', status: 'ACTIVE', memberships: [], characters: [], currentMap: mapWith('none') });
+});
+
+describe.each(BY)('a token carried by %s', (_how, carry) => {
+  it('is put down exactly where it is let go, less the part it was taken by', () => {
+    render(<MapCanvas />);
+    show(goblin(3.5, 4.24));
+
+    // Taken a fifth of a square in from its left and three fifths up.
+    carry(at(3.7, 4.84), at(9.36, 12.5));
+
+    expect(sentOf('token.move.start')).toEqual([{ tokenId: 'tok-goblin', mapId: 'map-a' }]);
+    expect(sentOf('token.move.end')).toEqual([goblinAt(9.16, 11.9)]);
+    expect(positionOf('tok-goblin')).toEqual({ x: 9.16, y: 11.9 });
+  });
+
+  it('goes to a whole square on a map of squares', () => {
+    h.set({ currentMap: mapWith('square') });
+    render(<MapCanvas />);
+    show(goblin(3, 4));
+
+    carry(at(3.7, 4.84), at(9.36, 12.5));
+
+    expect(sentOf('token.move.end')).toEqual([goblinAt(9, 12)]);
+  });
+
+  // What the rest of the table is shown on the way is what it would be put
+  // down as: to a thousandth, or on a whole square, and whole on the map.
+  it.each([
+    ['none', { x: 6.123, y: 7.544 }],
+    ['square', { x: 6, y: 7 }],
+  ] as const)('is sent on the way as it would be put down, on a map of kind %s', (gridType, lands) => {
+    // A square of 57 pixels, so a pixel is no round part of one.
+    h.set({ currentMap: mapWith(gridType, 57) });
+    render(<MapCanvas />);
+    show(goblin(0, 0));
+
+    const from = { clientX: 5, clientY: 20 * 57 - 5 };
+    carry(from, { clientX: 354, clientY: 20 * 57 - 435 });
+
+    expect(sentOf('token.move')).toEqual([goblinAt(lands.x, lands.y)]);
+    expect(sentOf('token.move.end')).toEqual([goblinAt(lands.x, lands.y)]);
+  });
+
+  it.each(['none', 'square'] as const)('is sent whole on the map when it is carried past the edge, on a map of kind %s', (gridType) => {
+    h.set({ currentMap: mapWith(gridType) });
+    render(<MapCanvas />);
+    show(goblin(4, 4, { size: { width: 2, height: 2 } }));
+
+    carry(at(4.5, 4.5), at(19.9, -0.6));
+
+    expect(sentOf('token.move')).toEqual([goblinAt(18, 0)]);
+    expect(sentOf('token.move.end')).toEqual([goblinAt(18, 0)]);
+  });
+});
+
+describe('picking a token up', () => {
+  it('takes the one under the pointer, not one in the same square', () => {
+    render(<MapCanvas />);
+    show(goblin(3.5, 4.24));
+
+    click(at(3.4, 4.9));
+    expect(sentOf('token.move.start')).toEqual([]);
+
+    click(at(3.54, 4.9));
+    expect(sentOf('token.move.start')).toHaveLength(1);
+  });
+
+  it('and putting it down at the same point leaves it where it was, to the digit', () => {
+    render(<MapCanvas />);
+    show(goblin(3.337, 4.241));
+
+    click(at(3.7, 4.84));
+    click(at(3.7, 4.84));
+
+    expect(sentOf('token.move.end')).toEqual([goblinAt(3.337, 4.241)]);
+  });
+});
+
+describe('where another creature stands', () => {
+  it("stops a player's token over it, and puts it back", async () => {
+    h.set({ userRole: 'PLAYER' });
+    render(<MapCanvas />);
+    show(mine(2, 10), goblin(5.5, 10));
+
+    CARRIES['the mouse'](at(2.5, 10.5), at(5.3, 10.5));
+
+    expect(await screen.findByText('Goblin is already standing there.')).toBeInTheDocument();
+    expect(sentOf('token.move.end')).toEqual([]);
+    expect(sentOf('token.move').pop()).toEqual({ tokenId: 'tok-mine', mapId: 'map-a', x: 2, y: 10 });
+  });
+
+  it('lets it stand beside, in a square the creature is partly in', () => {
+    h.set({ userRole: 'PLAYER' });
+    render(<MapCanvas />);
+    show(mine(2, 10), goblin(5.5, 10));
+
+    CARRIES['the mouse'](at(2.5, 10.5), at(5.1, 10.5));
+
+    expect(sentOf('token.move.end')).toEqual([{ tokenId: 'tok-mine', mapId: 'map-a', x: 4.6, y: 10 }]);
+  });
+
+  it('stops nothing the GM moves', () => {
+    render(<MapCanvas />);
+    show(mine(2, 10), goblin(5.5, 10));
+
+    CARRIES['the mouse'](at(2.5, 10.5), at(5.5, 10.5));
+
+    expect(sentOf('token.move.end')).toEqual([{ tokenId: 'tok-mine', mapId: 'map-a', x: 5, y: 10 }]);
+  });
+});
+
+describe('an arrow key', () => {
+  const press = (key: string, extra: { shiftKey?: boolean } = {}) => {
+    const map = screen.getByRole('application', { name: 'Map' });
+    if (document.activeElement !== map) map.focus();
+    fireEvent.keyDown(map, { key, ...extra });
+  };
+  const select = (id: string) => act(() => { useGameStore.getState().selectToken(id); });
+
+  it("moves a token one square's worth from where it stands, five with Shift, and stops at the edge", () => {
+    render(<MapCanvas />);
+    show(goblin(3.337, 7.123));
+    select('tok-goblin');
+
+    press('ArrowRight');
+    press('ArrowUp');
+    press('ArrowUp', { shiftKey: true });
+    press('ArrowLeft', { shiftKey: true });
+
+    expect(sentOf('token.move.end')).toEqual([goblinAt(4.337, 7.123), goblinAt(4.337, 8.123), goblinAt(4.337, 13.123), goblinAt(0, 13.123)]);
+    expect(positionOf('tok-goblin')).toEqual({ x: 0, y: 13.123 });
+  });
+
+  // The server sends each back as it stored it. An earlier one must not pull
+  // the token back, and the last must end the wait.
+  it("is not pulled back by the server's echo of an earlier step", () => {
+    render(<MapCanvas />);
+    show(goblin(3.337, 7.123));
+    select('tok-goblin');
+    press('ArrowUp');
+    press('ArrowUp');
+
+    fire('token.moved', { ...goblinAt(3.337, 8.123), movedBy: 'me' });
+    expect(positionOf('tok-goblin')).toEqual({ x: 3.337, y: 9.123 });
+
+    // The last one ends the wait: a move after it is drawn as it is sent.
+    fire('token.moved', { ...goblinAt(3.337, 9.123), movedBy: 'me' });
+    fire('token.moved', { ...goblinAt(5.5, 2.25), movedBy: 'me' });
+    expect(positionOf('tok-goblin')).toEqual({ x: 5.5, y: 2.25 });
+  });
+});
+
+describe('what still goes by the squares of the map\'s scale', () => {
+  it('is the square under the pointer in the corner of the map', () => {
+    render(<MapCanvas />);
+    mouse.move(surface(), at(3.7, 12.2));
+    expect(screen.getByText('(3, 12)')).toBeInTheDocument();
+  });
+
+  it('is where a character dropped from the roster is put', async () => {
+    render(<MapCanvas />);
+    const drag = JSON.stringify({ type: 'character-token', characterId: 'char-1', name: 'Aria', imageUrl: '', userId: 'player-1' });
+    const event = new MouseEvent('drop', { bubbles: true, cancelable: true, ...at(3.7, 12.2) });
+    Object.defineProperty(event, 'dataTransfer', { value: { getData: () => drag } });
+    await act(async () => { fireEvent(surface(), event); });
+    expect(h.addToken.mock.calls.map(([, , request]) => (request as { position: unknown }).position)).toEqual([{ x: 3, y: 12 }]);
+  });
+});
