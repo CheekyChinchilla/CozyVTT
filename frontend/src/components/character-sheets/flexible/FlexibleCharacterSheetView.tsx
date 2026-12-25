@@ -2,7 +2,7 @@
  * Flexible Character Sheet View
  */
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Edit, User } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Character } from '../../../types';
@@ -29,6 +29,8 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
 }) => {
   const data = initializeFlexibleData(character.data);
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
+  // Each section's button names its body by an id made from this.
+  const bodyId = useId();
 
   const toggleSection = (sectionId: string) => {
     const newCollapsed = new Set(collapsedSections);
@@ -40,7 +42,7 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
     setCollapsedSections(newCollapsed);
   };
 
-  const renderSection = (section: FlexibleSection) => {
+  const renderSection = (section: FlexibleSection, index: number) => {
     const isCollapsed = collapsedSections.has(section.id);
 
     return (
@@ -49,10 +51,12 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
           title={section.title}
           isCollapsed={isCollapsed}
           onToggle={() => toggleSection(section.id)}
+          controls={`${bodyId}-${index}`}
         />
         <AnimatePresence>
           {!isCollapsed && (
             <motion.div
+              id={`${bodyId}-${index}`}
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
