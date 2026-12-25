@@ -27,6 +27,7 @@ import socketClient from '@/services/socket';
 import { apiErrorMessage, apiErrorStatus, errorSummary } from '@/utils/errors';
 import { withMemberRole } from '@/utils/campaignRoles';
 import { optionalSessionStorage } from '@/utils/optionalStorage';
+import { newerMap, newerMaps } from '@/utils/newerMap';
 
 // ============================================
 // Types
@@ -483,12 +484,27 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     }
   }, [navigate, applyCampaignEffects, setPrepared, putTableMap]);
 
+  // Every map listed or dropped, and every change that does not say when it
+  // was made, is counted, so a read of the list that one crossed is known to
+  // be older than it, and made again. A change that says when is known by
+  // that (newerMap): a busy table sends one with each change of its tokens.
+  const mapListSeq = useRef(0);
+
+  /** Read the campaign, and again where a map was listed or dropped meanwhile. */
+  const readCampaign = useCallback(async (campaignId: string) => {
+    for (;;) {
+      const seq = mapListSeq.current;
+      const fresh = await campaignService.getCampaign(campaignId);
+      if (seq === mapListSeq.current || shownCampaignId.current !== campaignId) return fresh;
+    }
+  }, []);
+
   /** The campaign as it is now, or null when a newer re-read has started or the page has moved on. */
   const rereadCampaign = useCallback(async (campaignId: string) => {
     const seq = ++rereadSeq.current;
-    const fresh = await campaignService.getCampaign(campaignId);
+    const fresh = await readCampaign(campaignId);
     return seq === rereadSeq.current && shownCampaignId.current === campaignId ? fresh : null;
-  }, []);
+  }, [readCampaign]);
 
   // Re-read the campaign in place. Going through loadCampaign set `loading`,
   // so the page swapped the live table for its spinner and back: a Campaign
@@ -500,7 +516,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     try {
       const fresh = await rereadCampaign(campaignId);
       if (!fresh) return;
-      setCampaign((prev) => (prev && prev.id === fresh.id ? fresh : prev));
+      setCampaign((prev) => (prev && prev.id === fresh.id ? { ...fresh, maps: fresh.maps && newerMaps(prev.maps, fresh.maps) } : prev));
       setActiveSession(fresh.activeSession ?? null);
     } catch (err) {
       console.error('[CampaignContext] Failed to refresh the campaign:', errorSummary(err));
@@ -577,7 +593,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     let mapId = tableMapId();
     let isGm = userRoleRef.current === 'GM';
     try {
-      const fresh = await campaignService.getCampaign(campaignId);
+      const fresh = await readCampaign(campaignId);
       if (!stillShown()) return;
       // A package removed meanwhile left the campaign on no game system; an
       // update or a removal rewrote its characters' sheets. They are taken
@@ -592,7 +608,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
               status: fresh.status,
               memberships: fresh.memberships,
               currentMapId: fresh.currentMapId,
-              maps: fresh.maps ?? prev.maps,
+              maps: fresh.maps ? newerMaps(prev.maps, fresh.maps) : prev.maps,
               currentVibe: fresh.currentVibe,
               vibeSettings: fresh.vibeSettings,
               spiritLayerEnabled: fresh.spiritLayerEnabled,
@@ -672,7 +688,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
         console.error('[CampaignContext] Failed to refresh the map being prepared after reconnect:', errorSummary(err));
       }
     }
-  }, [campaign?.id, campaign?.gameSystem, applyCampaignEffects, setPrepared, putTableMap, readMapAfterEdits]);
+  }, [campaign?.id, campaign?.gameSystem, applyCampaignEffects, setPrepared, putTableMap, readMapAfterEdits, readCampaign]);
 
   // Update currentVibe + activeVibeEffect when vibe.updated WS event arrives
   const updateVibe = useCallback((period: string, hue: string, filter: string) => {
@@ -773,26 +789,23 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     }
   }, [putTableMap]);
 
-  // Every change of campaign.maps but a read of it is counted, so a read
-  // that one crossed is known to be older than it, and made again.
-  const mapListSeq = useRef(0);
   /** campaign.maps as last drawn, for an event to look a map up in. */
   const mapListRef = useRef<readonly CampaignMap[]>([]);
   useEffect(() => { mapListRef.current = campaign?.maps ?? []; }, [campaign?.maps]);
   /** Changes one listed map, from its latest entry. */
   const patchListedMap = useCallback((mapId: string, changes: Partial<CampaignMap>) => {
-    mapListSeq.current += 1;
+    if (changes.updatedAt === undefined) mapListSeq.current += 1;
     setCampaign((prev) => (prev?.maps ? { ...prev, maps: prev.maps.map((m) => (m.id === mapId ? { ...m, ...changes } : m)) } : prev));
   }, []);
 
   // Keep campaign.maps in step with the Map Library (create, rename, import).
   const upsertCampaignMap = useCallback((map: CampaignMap) => {
-    mapListSeq.current += 1;
+    if (!mapListRef.current.some((m) => m.id === map.id)) mapListSeq.current += 1;
     setCampaign((prev) => {
       if (!prev) return prev;
       const maps = prev.maps ?? [];
       return maps.some((m) => m.id === map.id)
-        ? { ...prev, maps: maps.map((m) => (m.id === map.id ? map : m)) }
+        ? { ...prev, maps: maps.map((m) => (m.id === map.id ? newerMap(m, map) : m)) }
         : { ...prev, maps: [map, ...maps] };
     });
   }, []);
@@ -842,7 +855,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
 
   const updateMap = useCallback((mapId: string, map: CampaignMap | ((current: CampaignMap) => CampaignMap)) => {
     editSeq.current += 1;
-    const next = (current: CampaignMap) => (typeof map === 'function' ? map(current) : map);
+    const next = (current: CampaignMap) => (typeof map === 'function' ? map(current) : newerMap(current, map));
     putTableMap((current) => (current && current.id === mapId ? next(current) : current), false);
     const prepared = preparedRef.current;
     if (prepared && prepared.id === mapId) setPrepared(next(prepared));
@@ -867,15 +880,16 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
 
   // The table's map as every page is sent it (map.changed), for its entry in
   // campaign.maps: another page may have edited it. A map is sent again for
-  // each change of its tokens too, which the list holds nothing of.
+  // each change of its tokens too, which the list holds nothing of; the time
+  // of that change is kept, as an older answer is known by it (newerMap).
   const listTableMap = useCallback((map: CampaignMap) => {
     const {
-      tokens: _tokens, annotations: _annotations, wallSegments: _walls, lights: _lights, fogData: _fog, updatedAt: _updatedAt,
+      tokens: _tokens, annotations: _annotations, wallSegments: _walls, lights: _lights, fogData: _fog, updatedAt,
       ...listed
     } = map;
     const held = mapListRef.current.find((m) => m.id === map.id);
-    if (!held || (Object.keys(listed) as (keyof typeof listed)[]).every((key) => held[key] === listed[key])) return;
-    patchListedMap(map.id, listed);
+    if (!held || (Object.keys({ ...listed, updatedAt }) as (keyof typeof listed | 'updatedAt')[]).every((key) => held[key] === map[key])) return;
+    patchListedMap(map.id, { ...listed, updatedAt });
   }, [patchListedMap]);
 
   const receiveTableMap = useCallback((map: CampaignMap): boolean => {
@@ -1109,8 +1123,9 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
   // is drawn from; the table's is told with its four flags here, and the rest
   // in map.changed (listTableMap). A map this page has not heard of is a new
   // one: the list is read again, since the event is not the whole of what it
-  // holds. One read at a time, made again when the list changed meanwhile, so
-  // a script making many maps costs a read or two.
+  // holds. One read at a time, made again when a map was listed or dropped
+  // meanwhile, so a script making many maps costs a read or two. Of a map
+  // that was changed while it was read, the newer is kept.
   useEffect(() => {
     let reading: string | null = null;
     const readList = async (campaignId: string) => {
@@ -1124,7 +1139,10 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
           maps = await mapService.getMaps(campaignId);
           if (shownCampaignId.current !== campaignId) return;
         } while (seq !== mapListSeq.current);
-        setCampaign((prev) => (prev && prev.id === campaignId ? { ...prev, maps } : prev));
+        setCampaign((prev) => {
+          if (!prev || prev.id !== campaignId) return prev;
+          return { ...prev, maps: newerMaps(prev.maps, maps) };
+        });
       } catch (err) {
         console.error('[CampaignContext] Failed to read the list of maps:', errorSummary(err));
       } finally {

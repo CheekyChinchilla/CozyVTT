@@ -15,7 +15,7 @@
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
 import { toJson } from '../../utils/prisma-json';
-import * as spiritLayer from '../../utils/spirit-layer';
+import { whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 import {
   createWsTestServer,
   expectNoEvent,
@@ -224,18 +224,17 @@ describe('on an unlit map', () => {
     await stored(token(SHOWN, 7, null, true, undefined), lost({ x: null, y: 1 }));
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(playerCookie, campaignId);
-    const visibility = spiritLayer.getSpiritVisibilityBatch;
-    const telling = jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockImplementationOnce(async (...args) => {
+    const telling = whenPagesAreRead(async (read) => {
       await stored(token(SHOWN, 7, null, false, undefined), lost({ x: 5, y: 1 }));
-      return visibility(...args);
-    });
+      return read();
+    }, 1);
     try {
       const told = waitForEvent<{ mapData: { tokens: { id: string }[] } }>(player, 'map.changed');
       gm.emit('token.move.end', { tokenId: 'token-lost', mapId, x: 5, y: 1 });
       expect((await told).mapData.tokens.map((t) => t.id)).toEqual([OWN, 'token-lost']);
-      expect(telling).toHaveBeenCalled();
+      expect(telling.calls).toBe(1);
     } finally {
-      telling.mockRestore();
+      jest.restoreAllMocks();
     }
 
     gm.disconnect();

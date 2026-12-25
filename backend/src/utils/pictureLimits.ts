@@ -11,6 +11,7 @@
  */
 
 import { promises as fs } from 'fs';
+import type { PictureSize } from './picturePlacement';
 import { openPicture } from './sharpInput';
 import { PICTURE_SIZE_LIMITS } from '../validators/pictureSizeLimits';
 
@@ -70,7 +71,7 @@ async function gifScreen(input: Buffer | string): Promise<{ width: number; heigh
 }
 
 /** What the image library says a GIF measures, or its logical screen (gifScreen) where that is larger. */
-async function gifSize(input: Buffer | string, stated: { width: number; height: number }): Promise<{ width: number; height: number }> {
+async function gifSize(input: Buffer | string, stated: PictureSize): Promise<PictureSize> {
   const screen = await gifScreen(input);
   return { width: Math.max(stated.width, screen.width), height: Math.max(stated.height, screen.height) };
 }
@@ -188,20 +189,30 @@ function sideProblem(width: number, height: number, max: number, what: string): 
  * picture whose size cannot be read is refused, since it cannot be checked.
  */
 export async function pictureLimitProblem(input: Buffer | string, type: PictureAssetType): Promise<string | null> {
+  const measured = await measureNewPicture(input, type);
+  return 'problem' in measured ? measured.problem : null;
+}
+
+/**
+ * What pictureLimitProblem says of a picture, or, for one within the limits,
+ * the size pictureSize gives it, from one reading of its header.
+ */
+export async function measureNewPicture(input: Buffer | string, type: PictureAssetType): Promise<{ problem: string } | { size: PictureSize }> {
   const tooManyFrames = `An animated picture can have at most ${count(PICTURE_LIMITS.maxFrames)}.`;
   let width: number;
   let height: number;
   let frames: number;
+  let shown: PictureSize;
   try {
     const header = await readHeader(input);
     if (header?.format === 'png') {
       const problem = sideProblem(header.width, header.height, PICTURE_LIMITS.maxSide, 'A picture');
-      if (problem) return problem;
+      if (problem) return { problem };
     } else if (header?.format === 'webp') {
       const problem = header.canvas && sideProblem(header.canvas.width, header.canvas.height, WEBP_MAX_SIDE, 'A WebP picture');
-      if (problem) return problem;
+      if (problem) return { problem };
       if (header.frames > PICTURE_LIMITS.maxFrames) {
-        return `This animation has more than ${count(PICTURE_LIMITS.maxFrames)} frames. ${tooManyFrames}`;
+        return { problem: `This animation has more than ${count(PICTURE_LIMITS.maxFrames)} frames. ${tooManyFrames}` };
       }
     }
     // Without `animated`, the height is one frame's and `pages` counts them.
@@ -211,27 +222,28 @@ export async function pictureLimitProblem(input: Buffer | string, type: PictureA
     width = metadata.width ?? 0;
     height = metadata.height ?? 0;
     frames = metadata.pages ?? 1;
+    shown = metadata.autoOrient;
     if (metadata.format === 'gif') {
-      ({ width, height } = await gifSize(input, { width, height }));
+      ({ width, height } = shown = await gifSize(input, { width, height }));
     }
   } catch {
-    return UNREADABLE_PICTURE_MESSAGE;
+    return { problem: UNREADABLE_PICTURE_MESSAGE };
   }
-  if (!(width > 0 && height > 0 && frames > 0)) return UNREADABLE_PICTURE_MESSAGE;
+  if (!(width > 0 && height > 0 && frames > 0)) return { problem: UNREADABLE_PICTURE_MESSAGE };
 
   const tooLarge = sideProblem(width, height, PICTURE_LIMITS.maxSide, 'A picture');
-  if (tooLarge) return tooLarge;
-  if (frames === 1) return null;
+  if (tooLarge) return { problem: tooLarge };
+  if (frames === 1) return { size: shown };
 
   if (frames > PICTURE_LIMITS.maxFrames) {
-    return `This animation has ${count(frames)} frames. ${tooManyFrames}`;
+    return { problem: `This animation has ${count(frames)} frames. ${tooManyFrames}` };
   }
   const pixels = width * height * frames;
   const limit = PICTURE_LIMITS.maxAnimatedPixels[type];
   if (pixels > limit) {
-    return `This animation is ${millions(pixels)} pixels across its frames. ${ANIMATION_WORDS[type]} can be at most ${millions(limit)}.`;
+    return { problem: `This animation is ${millions(pixels)} pixels across its frames. ${ANIMATION_WORDS[type]} can be at most ${millions(limit)}.` };
   }
-  return null;
+  return { size: shown };
 }
 
 /**
@@ -245,7 +257,7 @@ export async function pictureLimitProblem(input: Buffer | string, type: PictureA
  * gives the canvas its own header states, since the image library takes time
  * that grows with the square of them (readHeader).
  */
-export async function pictureSize(input: Buffer | string): Promise<{ width: number; height: number }> {
+export async function pictureSize(input: Buffer | string): Promise<PictureSize> {
   const header = await readHeader(input);
   if (header?.format === 'webp' && header.canvas && header.frames > PICTURE_LIMITS.maxFrames) return header.canvas;
   // As in pictureLimitProblem, the library's own pixel limit is lifted for the header.

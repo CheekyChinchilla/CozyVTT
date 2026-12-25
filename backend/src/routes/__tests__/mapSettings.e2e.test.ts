@@ -116,13 +116,13 @@ describe('updating the flags', () => {
     const playerCookie = await server.loginAs(playerId);
     const client = await server.connectAndAuth(playerCookie, campaignId);
 
-    const seen = waitForEvent<{ mapId: string; lightingEnabled: boolean; fogEnabled: boolean; globalIllumination: boolean; explorationEnabled: boolean }>(client, 'map:settings:updated');
+    const seen = waitForEvent<{ mapId: string; lightingEnabled: boolean; fogEnabled: boolean; globalIllumination: boolean; explorationEnabled: boolean; updatedAt: string }>(client, 'map:settings:updated');
     const res = await agent.put(`/api/campaigns/${campaignId}/maps/${map.id}`).send({ fogEnabled: true, globalIllumination: true });
     expect(res.status).toBe(200);
     expect(res.body.map.fogEnabled).toBe(true);
     expect(res.body.map.globalIllumination).toBe(true);
 
-    expect(await seen).toEqual({ mapId: map.id, lightingEnabled: false, fogEnabled: true, globalIllumination: true, explorationEnabled: false });
+    expect(await seen).toEqual({ mapId: map.id, lightingEnabled: false, fogEnabled: true, globalIllumination: true, explorationEnabled: false, updatedAt: res.body.map.updatedAt });
     const stored = await prisma.map.findUniqueOrThrow({ where: { id: map.id }, select: { fogEnabled: true } });
     expect(stored.fogEnabled).toBe(true);
     client.disconnect();
@@ -161,10 +161,11 @@ describe('updating the flags', () => {
     const playerCookie = await server.loginAs(playerId);
     const client = await server.connectAndAuth(playerCookie, campaignId);
 
-    const seen = waitForEvent<{ mapId: string; lightingEnabled: boolean; fogEnabled: boolean; globalIllumination: boolean; explorationEnabled: boolean }>(client, 'map:settings:updated');
+    const seen = waitForEvent<{ mapId: string; lightingEnabled: boolean; fogEnabled: boolean; globalIllumination: boolean; explorationEnabled: boolean; updatedAt: string }>(client, 'map:settings:updated');
     const res = await agent.put(`/api/campaigns/${campaignId}/maps/${map.id}/lighting`).send({ enabled: true });
     expect(res.status).toBe(200);
-    expect(await seen).toEqual({ mapId: map.id, lightingEnabled: true, fogEnabled: false, globalIllumination: false, explorationEnabled: false });
+    const { updatedAt } = await prisma.map.findUniqueOrThrow({ where: { id: map.id }, select: { updatedAt: true } });
+    expect(await seen).toEqual({ mapId: map.id, lightingEnabled: true, fogEnabled: false, globalIllumination: false, explorationEnabled: false, updatedAt: updatedAt.toISOString() });
     client.disconnect();
   });
 });

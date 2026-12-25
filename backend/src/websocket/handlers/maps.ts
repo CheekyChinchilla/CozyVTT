@@ -33,7 +33,7 @@ export function registerMapHandlers(io: Server, socket: AuthenticatedSocket): vo
       }
 
       // Verify map belongs to this campaign
-      const map = await prisma.map.findUnique({ where: { id: mapId } });
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId: socket.campaignId }, select: { campaignId: true } });
       if (!map || map.campaignId !== socket.campaignId) {
         socket.emit('error', { message: 'Map not found' });
         return;
@@ -50,7 +50,7 @@ export function registerMapHandlers(io: Server, socket: AuthenticatedSocket): vo
 
       // Each member gets the map as they may see it; the payload says whether
       // the spirit overlay applies to that viewer.
-      await broadcastMapData(io, socket.campaignId, map);
+      await broadcastMapData(io, socket.campaignId, mapId);
       // The plane each player is on follows the current map, and with it
       // which combatants they are sent.
       if (getCombatState(socket.campaignId).combatants.length > 0) {

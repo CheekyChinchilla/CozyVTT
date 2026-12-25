@@ -416,7 +416,8 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
   // out by the schema; the map keeps what one without the field has.
   const unread = (field: 'gridType' | 'distanceUnit' | 'distancePerCell') =>
     map[field] === undefined && (raw as Record<string, unknown>)[field] !== undefined;
-  if (unread('gridType')) say('came in with a square grid, as its grid type is not one CozyVTT has here.');
+  const gridUnknown = unread('gridType');
+  if (gridUnknown) say('came in with a square grid, as its grid type is not one CozyVTT has here.');
   if (unread('distanceUnit')) say('came in measured in feet, as its unit of distance is not one CozyVTT has here.');
   if (unread('distancePerCell')) {
     say(`came in at the whole number of its scale, as its decimal scale is not from ${MAP_LIMITS.minDistancePerCell} to ${MAP_LIMITS.maxDistancePerCell}.`);
@@ -434,9 +435,11 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
   const { imageCellSize, imageOffsetX, imageOffsetY } = map;
   const placementSent = PicturePlacementSentSchema.safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
   let placement = STRETCHED_PICTURE;
+  let placementDropped = false;
   if (placementSent.success) placement = picturePlacementAfter(STRETCHED_PICTURE, placementSent.data);
   if (!placementSent.success || picturePlacementProblem(placement, gridType)) {
     placement = STRETCHED_PICTURE;
+    placementDropped = true;
     say('came in with its picture stretched across it, as the way its picture was lined up is not one CozyVTT can store.');
   }
 
@@ -448,13 +451,19 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
   // the first time it is used, so it is left behind without a word; fog that
   // cannot be read at all is worth mentioning. Its cells are the map's
   // squares whatever cell size is stored, as loadFogState has them: a change
-  // of Grid Size leaves the stored one as it was.
+  // of Grid Size leaves the stored one as it was. Squares revealed on another
+  // kind of grid, or over a picture that now lies another way, would show
+  // players what the GM hid.
   let fogData: Prisma.InputJsonValue | typeof Prisma.JsonNull = Prisma.JsonNull;
   if (map.fogData !== undefined && map.fogData !== null) {
     const held = readFog(map.fogData);
     const fog = ImportFogSchema.safeParse(held && { ...held, cellPx: map.gridSize });
     if (!fog.success) say('reset its fog, which could not be read; every square starts hidden.');
-    else if (fog.data.fogCols === map.width && fog.data.fogRows === map.height) fogData = fog.data;
+    else if (fog.data.fogCols === map.width && fog.data.fogRows === map.height) {
+      if (gridUnknown) say('reset its fog, as it was on another kind of grid; every square starts hidden.');
+      else if (placementDropped) say('reset its fog, as its picture lies another way under it; every square starts hidden.');
+      else fogData = fog.data;
+    }
   }
 
   const drawings = prepareDrawings([[map.drawings, 'drawings'], [map.annotations, 'annotations']], map, say);

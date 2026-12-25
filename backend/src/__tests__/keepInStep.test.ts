@@ -202,6 +202,8 @@
  * moves walls, lights and tokens with it (utils/picturePlacement.ts). Were
  * the two to disagree, lining a grid up would take the walls off the picture.
  * The page's module is compiled here and both are asked about the same maps.
+ * So is the page's rule for how many squares hold a picture (utils/mapSize.ts),
+ * which the Universal VTT import follows.
  *
  * The Universal VTT import's longest wait. An import waits for its turn and
  * then runs, each up to a limit (services/uvttImportQueue.ts), so the GM is
@@ -239,8 +241,8 @@ import { sheetTypeMismatches } from './helpers/sheetTypeParity';
 import ts from 'typescript';
 import { flexibleBasicTemplate } from '../utils/character-templates/flexible-templates';
 import { IMPORT_LIMITS } from '../validators/campaignImport';
-import { DistanceUnitSchema, GridTypeSchema, MAP_LIMITS, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, type PicturePlacement } from '../validators/maps';
-import { movedASquare, pictureMove, pictureStart } from '../utils/picturePlacement';
+import { DistanceUnitSchema, GridTypeSchema, MAP_LIMITS, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, toHundredths, type PicturePlacement } from '../validators/maps';
+import { movedASquare, pictureMove, pictureStart, squaresToHold } from '../utils/picturePlacement';
 import { DrawnMapSchema, WallSegmentSchema, LightSourceSchema } from '../validators/walls';
 import { CHAT_TYPES, ChatMessageSchema } from '../validators/chat';
 import { DRAWING_AUDIENCES, DRAWING_KINDS, DRAWING_LAYERS } from '../validators/drawingLimits';
@@ -2158,6 +2160,30 @@ describe('where a map\'s picture is drawn', () => {
     return { placementOf, pictureArea, drawnMapOf, movedASquare: moved };
   }
   const page = pageModule();
+
+  // The Universal VTT import makes a map of the squares its picture needs, and
+  // the map forms work the same number out in the page.
+  it('takes the same number of squares for the page and the server', () => {
+    const rel = 'frontend/src/utils/mapSize.ts';
+    const { outputText } = ts.transpileModule(read(rel), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const forms: { squaresToHold?: typeof squaresToHold } = {};
+    const given: Record<string, unknown> = { '@/constants/mapLimits': { MAP_LIMITS }, '@/utils/distance': { toHundredths } };
+    vm.runInNewContext(outputText, {
+      exports: forms,
+      require: (name: string) => {
+        if (!(name in given)) throw new Error(`${rel} now imports ${name}; give it to the module here`);
+        return given[name];
+      },
+    });
+    if (!forms.squaresToHold) throw new Error(`${rel} no longer has squaresToHold; update this test with the file`);
+    for (const pixels of [1, 5, 582, 844, 845, 846, 1408, 1464, 2700, 3874, 16384]) {
+      for (const cell of [4, 10.2, 33.33, 70, 70.4, 112, 2000]) {
+        for (const offset of [0, 0.01, 1, 3.99]) {
+          expect({ pixels, cell, offset, squares: squaresToHold(pixels, cell, offset) }).toEqual({ pixels, cell, offset, squares: forms.squaresToHold(pixels, cell, offset) });
+        }
+      }
+    }
+  });
 
   const placements: PicturePlacement[] = [
     STRETCHED_PICTURE,

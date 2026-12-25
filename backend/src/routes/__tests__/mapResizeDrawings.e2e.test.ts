@@ -22,7 +22,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
-import { resendDrawings } from '../../services/mapDrawings';
+import { resendDrawings } from '../../websocket/shared';
 import { DRAWING_LIMITS } from '../../validators/drawings';
 import { toJson } from '../../utils/prisma-json';
 

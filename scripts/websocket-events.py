@@ -63,11 +63,8 @@ CALLS = (
     (r"\bsocket\.on\(", r"socket\.on\(\s*" + NAME),
     (r"\.emit\(", r"\.emit\(\s*" + NAME),
     (r"\bbroadcastTo(?:Campaign|User)\(", r"broadcastTo(?:Campaign|User)\(\s*[^,]+,\s*" + NAME),
-    (r"\bemitMoveToVisibleSockets\(", r"emitMoveToVisibleSockets\(\s*" + NAME),
-    (r"\b(?:emitToMapReaders|tellMapReaders)(?:AsItStands|As)?\(", r"(?:emitToMapReaders|tellMapReaders)(?:AsItStands|As)?\(\s*[^'\"()]*" + NAME),
-    (r"\btellGmFromTokens\(", r"tellGmFromTokens\(\s*[^'\"()]*" + NAME),
-    # The second event of its list, where a call names two.
-    (r"\btellGmFromTokens\([^\]()]*'\s*,\s*'", r"tellGmFromTokens\(\s*[^'\"()]*'[^'\"\n]+'\s*,\s*" + NAME),
+    (r"\b(?:emitToMapReaders|tellMapReaders(?:As)?)\(", r"(?:emitToMapReaders|tellMapReaders(?:As)?)\(\s*[^'\"()]*" + NAME),
+    (r"\btellingChange\(", r"tellingChange\(\s*[^'\"()]*" + NAME),
     # A whole state, sent to one socket so that only the newest waits for it
     # (websocket/outgoingQueue.ts): the socket first, then the event.
     (r"\bemitNewestState\(", r"emitNewestState\(\s*[^,()]+,\s*" + NAME),
@@ -76,9 +73,8 @@ CALLS = (
 # The helpers whose call sites are read above. Inside them the event is a
 # parameter passed on, by design, so a call there that names no event is not
 # a declaration this table misses.
-FORWARDERS = ('broadcastToCampaign', 'broadcastToUser', 'emitMoveToVisibleSockets',
-              'emitToMapReaders', 'emitToMapReadersAs', 'sendToMapReaders', 'tellMapReaders', 'tellMapReadersAs',
-              'tellMapReadersAsItStands', 'tellGmFromTokens',
+FORWARDERS = ('broadcastToCampaign', 'broadcastToUser',
+              'emitToMapReaders', 'sendToReadersAmong', 'tellMapReaders', 'tellMapReadersAs', 'tellingChange',
               'emitNewestState')
 
 
@@ -366,13 +362,10 @@ def collect():
         # Direct emits, plus the helpers in websocket/utils.ts that wrap them —
         # `broadcastToCampaign(id, 'event', data)` reaches a client just as
         # surely as `socket.emit`, so it belongs in the same table.
-        # The token move handlers hand the event name to a helper that picks
-        # the recipients, so the name is that call's first argument. A map's
-        # live edits go through emitToMapReaders (or the map routes' wrapper,
-        # tellMapReaders), where the name is the first quoted argument; the
-        # per-role forms (emitToMapReadersAs, tellMapReadersAs, and
-        # tellMapReadersAsItStands and tellGmFromTokens, which read the map
-        # as they send) take the event they stand for in the same place.
+        # A map's live edits go through emitToMapReaders (or the map routes'
+        # wrapper, tellMapReaders), where the name is the first quoted
+        # argument; the per-role forms, tellingChange and tellMapReadersAs
+        # (websocket/shared.ts), take the event they stand for in the same place.
         # The handlers' own spans, and the connection callback's: `socket`
         # inside one is the client's own, and anywhere else whichever socket
         # a helper was handed.
@@ -395,13 +388,10 @@ def collect():
 HELPER_RECIPIENTS = {
     'broadcastToCampaign': 'the campaign',
     'broadcastToUser': "one user's sockets",
-    'emitMoveToVisibleSockets': 'map readers sent the token',
     'emitToMapReaders': 'map readers',
     'tellMapReaders': 'map readers',
-    'emitToMapReadersAs': 'map readers, as their role sees it',
     'tellMapReadersAs': 'map readers, as their role sees it',
-    'tellMapReadersAsItStands': 'map readers, as their role sees it',
-    'tellGmFromTokens': 'map readers, as their role sees it',
+    'tellingChange': 'map readers, as their role sees it',
 }
 MAP_READERS = ('_Sent to: map readers are every member while the map is the one the campaign '
                "is showing, and only the GM's sockets for any other map. Members the handler "

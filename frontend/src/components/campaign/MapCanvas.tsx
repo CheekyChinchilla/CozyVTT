@@ -747,7 +747,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
   // The fog boxes (map/tools/useFogTool.ts).
   const { tool: fogTool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag } = useFogTool({
-    isGM, mapId: currentMap?.id, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty,
+    isGM, map: currentMap, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty,
   });
 
   // The map's drawings and the strokes on their way (map/useMapDrawings.ts),
@@ -1518,7 +1518,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // Fog state is requested whenever the map changes or fog is switched on for
   // it (GMs get the full grid, players their revealed cells), once the socket
   // can be answered and again after a reconnect. Off: nothing to ask for.
-  useFogStateRequest(socket, currentMap?.id, fogEnabled, joinedEpoch);
+  // A GM's asks again when the map lies another way on its picture: a box
+  // drawn just before was not applied by the server, and shows here until the
+  // fog as it is arrives.
+  useFogStateRequest(socket, currentMap?.id, fogEnabled, joinedEpoch, isGM && currentMap ? JSON.stringify(drawnMapOf(currentMap)) : '');
 
   // Explored memory: the cells this viewer's vision has covered on this map,
   // as the server remembers them. Whose memory depends on whose eyes: a
@@ -4951,14 +4954,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             onRevealAll={() => {
               const socketInstance = socket?.getSocket();
               if (socketInstance && currentMap) {
-                socketInstance.emit('fog:operation', { mapId: currentMap.id, operation: { op: 'reveal_all' } });
+                socketInstance.emit('fog:operation', { mapId: currentMap.id, operation: { op: 'reveal_all' }, ...drawnMapOf(currentMap) });
               }
               setFogState((prev) => prev ? { ...prev, revealed: new Array(prev.revealed.length).fill(true) } : prev);
             }}
             onHideAll={() => {
               const socketInstance = socket?.getSocket();
               if (socketInstance && currentMap) {
-                socketInstance.emit('fog:operation', { mapId: currentMap.id, operation: { op: 'hide_all' } });
+                socketInstance.emit('fog:operation', { mapId: currentMap.id, operation: { op: 'hide_all' }, ...drawnMapOf(currentMap) });
               }
               setFogState((prev) => prev ? { ...prev, revealed: new Array(prev.revealed.length).fill(false) } : prev);
             }}

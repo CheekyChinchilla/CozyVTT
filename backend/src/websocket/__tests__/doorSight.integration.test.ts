@@ -201,7 +201,7 @@ describe('the sight check and the map\'s lock', () => {
     const underLock: string[] = [];
     let locked = false;
     const withLock = mapTokens.withMapsLocked;
-    const lock = jest.spyOn(mapTokens, 'withMapsLocked').mockImplementation((ids, fn) =>
+    const lock = jest.spyOn(mapTokens, 'withMapsLocked').mockImplementation((ids, fn, also) =>
       withLock(ids, async (tx) => {
         locked = true;
         try {
@@ -209,7 +209,7 @@ describe('the sight check and the map\'s lock', () => {
         } finally {
           locked = false;
         }
-      })
+      }, also)
     );
     const plane = spiritLayer.getSpiritVisibility;
     const visibility = jest.spyOn(spiritLayer, 'getSpiritVisibility').mockImplementation((campaign, user) => {

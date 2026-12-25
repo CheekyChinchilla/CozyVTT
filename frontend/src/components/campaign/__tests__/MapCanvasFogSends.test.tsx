@@ -214,6 +214,8 @@ describe("the GM's fog box on the largest map", () => {
     mouse.move(surface(), to, 1);
     mouse.up(surface(), to, 0);
   }
+  /** The map each operation says it is of. */
+  const LYING = { width: SIDE, height: SIDE, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 };
   const operations = () => sentOf('fog:operation') as Array<{ mapId: string; operation: FogOperation }>;
 
   it('sends a box of every row but the last in parts, each a message the server reads, together naming each square once', () => {
@@ -237,21 +239,21 @@ describe("the GM's fog box on the largest map", () => {
     shown('Fog reveal box');
     drag(onPage(5, 5), onPage(SIDE * GRID - 5, SIDE * GRID - 5));
 
-    expect(operations()).toEqual([{ mapId: MAP_ID, operation: { op: 'reveal_all' } }]);
+    expect(operations()).toEqual([{ mapId: MAP_ID, operation: { op: 'reveal_all' }, ...LYING }]);
   });
 
   it('sends hide_all for a hide box over the whole map, from corner to corner either way', () => {
     shown('Fog hide box');
     drag(onPage(SIDE * GRID - 5, SIDE * GRID - 5), onPage(-40, -40));
 
-    expect(operations()).toEqual([{ mapId: MAP_ID, operation: { op: 'hide_all' } }]);
+    expect(operations()).toEqual([{ mapId: MAP_ID, operation: { op: 'hide_all' }, ...LYING }]);
   });
 
   it('still sends a small box as one operation of its squares', () => {
     shown('Fog hide box');
     drag(onPage(5, 5), onPage(15, 5));
 
-    expect(operations()).toEqual([{ mapId: MAP_ID, operation: { op: 'hide', cells: [0, 1] } }]);
+    expect(operations()).toEqual([{ mapId: MAP_ID, operation: { op: 'hide', cells: [0, 1] }, ...LYING }]);
   });
 });
 

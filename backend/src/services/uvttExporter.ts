@@ -22,7 +22,7 @@ import type { WallSegment, LightSource } from '../types/walls';
 import logger from '../utils/logger';
 import { pictureStart, type PictureSize } from '../utils/picturePlacement';
 import { lightAsRead, lightHasPlace, wallEnds } from '../utils/storedGeometry';
-import type { PicturePlacement } from '../validators/maps';
+import { toHundredths, type PicturePlacement } from '../validators/maps';
 
 // ── UVTT output types ─────────────────────────────────────────────────────────
 
@@ -159,7 +159,9 @@ function mergeWallPolylines(segments: WallSegment[]): UVTTPoint[][] {
 /**
  * Where the picture is on the file's grid. One lined up with the grid is
  * given by its own cells, and unrounded, since its size in them is seldom
- * whole.
+ * whole. A stretched one's squares are seldom a whole number of its pixels
+ * either: to the nearest one, the grid of a 1,408 pixel picture of 20 squares
+ * would end 8 pixels short of its edge.
  */
 function resolutionOf({ mapWidth, mapHeight, gridSizePx, picture, placement }: UVTTExportInput): UVTTOutput['resolution'] {
   const cell = placement.imageCellSize;
@@ -175,7 +177,7 @@ function resolutionOf({ mapWidth, mapHeight, gridSizePx, picture, placement }: U
   return {
     map_origin: { x: 0, y: 0 },
     map_size: { x: mapWidth, y: mapHeight },
-    pixels_per_grid: mapWidth > 0 ? Math.round(picture.width / mapWidth) : gridSizePx,
+    pixels_per_grid: mapWidth > 0 ? toHundredths(picture.width / mapWidth) : gridSizePx,
   };
 }
 

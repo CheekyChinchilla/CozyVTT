@@ -9,12 +9,14 @@ import { prisma } from '../../config/database';
 import { sendSystemMessage } from '../utils';
 import logger from '../../utils/logger';
 import { isValidSpiritStyle } from '../../utils/styleAllowlists';
-import { Token, broadcastMapData, withinCeiling } from '../shared';
+import { Token, broadcastMapData, keepNews, tellMap, withinCeiling } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
-import { withMapsLocked } from '../../utils/mapTokens';
+import { withMapLockedFor, type Refused } from '../mapAccess';
 import { getState as getCombatState } from '../initiativeState';
 import { resendInitiativeState } from './initiative';
-import { bestEffort, campaignSockets } from '../utils';
+import { bestEffort } from '../utils';
+
+const TOGGLE_GM_ONLY = 'Only the GM can toggle token visibility';
 
 export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -64,8 +66,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
           select: { currentMapId: true },
         });
         if (!campaignForMap?.currentMapId) return;
-        const currentMap = await prisma.map.findUnique({ where: { id: campaignForMap.currentMapId } });
-        if (currentMap) await broadcastMapData(io, campaignId, currentMap);
+        await broadcastMapData(io, campaignId, campaignForMap.currentMapId);
         // Which plane a player sees decides which combatants they are sent
         if (getCombatState(campaignId).combatants.length > 0) {
           await resendInitiativeState(io, campaignId);
@@ -122,7 +123,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
 
       // GM only
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only the GM can toggle token visibility' });
+        socket.emit('error', { message: TOGGLE_GM_ONLY });
         return;
       }
 
@@ -133,53 +134,43 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         return;
       }
 
-      // Whose map it is, and nothing else: what the table is sent is the
-      // row the locked write below returns.
-      const map = await prisma.map.findUnique({
-        where: { id: mapId },
-        select: { campaignId: true },
-      });
-
-      if (!map || map.campaignId !== socket.campaignId) {
-        socket.emit('error', { message: 'Map not found' });
-        return;
-      }
-
       // Find and update the token, in the list as it is under the map's
       // lock, like every other write to a map's tokens: a move or an add
       // landing meanwhile used to be written away.
-      const updated = await withMapsLocked([mapId], async (tx) => {
+      const campaignId = socket.campaignId;
+      const updated = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Token | Refused> => {
         const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
         const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
-        if (!held) return null;
+        if (!held) return { refused: 'Token not found' };
         const token: Token = { ...held, visible };
-        return { token, row: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } }) };
+        await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } });
+        return token;
+      }, {
+        gmOnly: TOGGLE_GM_ONLY,
+        // The GM's own clients get the toggle with the token. Then everyone,
+        // the GM included, gets the map again as they may see it: a player is
+        // sent the token only if the map fetch would send it (visible, on
+        // their plane, in their sight on a lit map), and never with the GM's
+        // notes. Nobody is, when this is not the map the table is on.
+        telling: (token) => 'refused' in token ? null : {
+          tell: (turn) => tellMap(io, campaignId, mapId, turn, { map: 'everyone' }, (members) => {
+            const toggled = { mapId, tokenId, visible, token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
+            for (const s of members) {
+              if ((s as unknown as AuthenticatedSocket).role === 'GM') s.emit('spirit_layer.token.toggled', toggled);
+            }
+          }),
+          missed: () => keepNews(io, campaignId, mapId, { map: 'everyone', tokens: [tokenId] }),
+        },
       });
 
-      if (!updated) {
-        socket.emit('error', { message: 'Token not found' });
+      if ('refused' in updated) {
+        socket.emit('error', { message: updated.refused });
         return;
       }
 
-      // The GM's own clients get the toggle with the token. Then everyone,
-      // the GM included, gets the map again as they may see it: a player is
-      // sent the token only if the map fetch would send it (visible, on
-      // their plane, in their sight on a lit map), and never with the GM's
-      // notes. This used to hand every player the whole token.
-      const toggled = { mapId, tokenId, visible, token: updated.token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
-      const campaignId = socket.campaignId;
       // The token is saved by now: a failure to tell the table is logged,
       // not reported to the GM as a failed toggle.
       await bestEffort('spirit_layer.token.toggle re-send', async () => {
-        for (const s of await campaignSockets(io, campaignId)) {
-          if ((s as unknown as AuthenticatedSocket).role === 'GM') s.emit('spirit_layer.token.toggled', toggled);
-        }
-        // Only when this is the map the table is on: map.changed puts every
-        // client onto the map it carries.
-        const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-        if (campaign?.currentMapId === mapId) {
-          await broadcastMapData(io, campaignId, updated.row);
-        }
         // Any token: revealing or hiding a player's own spirit-plane token
         // moves them between planes, which changes what they are sent of the
         // whole order, not only an entry of that token.
