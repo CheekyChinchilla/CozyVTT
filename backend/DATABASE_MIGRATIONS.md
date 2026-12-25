@@ -433,6 +433,28 @@ about; the list is not exhaustive.
   holds the nearest whole number wherever a decimal scale is set. A scale
   changed there leaves `distancePerCell` as it was, and a later upgrade
   reads that again.
+
+  1.9.0 reads every map as one of squares, a map with no grid included,
+  whose tokens may stand on a fraction of a cell. It moves none of them on
+  its own: it sends, draws and works out sight from the position as stored,
+  and an update of a token that sends no `position` keeps the fraction. It
+  accepts only whole squares in a drop or an update, so until such a token
+  stands on one:
+  - Dragged on the map, it lands on a whole square, which is stored.
+  - Moved by an arrow key, it is sent whole steps from its fraction, which
+    1.9.0 refuses (`Invalid token move data`), and it goes back to where it
+    stood. It has to be dragged once first.
+  - Placing at the nearest free square does not count it, so a new token can
+    be put over it.
+  - Sent to another map, it keeps its fraction there, on a map of squares
+    too.
+
+  A later upgrade finds `gridType` as it was, so a map with no grid is one
+  again and takes the fractions its tokens still have. A token that 1.9.0
+  sent to a map of squares stays on its fraction there until it is dragged,
+  its size is changed, it is sent to another map of squares, or an edit makes
+  its map smaller. Each of these puts it on a whole square.
+
   `src/__tests__/mapGridTypeColumns.test.ts` checks the defaults and that the
   file only adds.
 

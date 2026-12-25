@@ -16990,11 +16990,11 @@ components:
             - x
             - y
           description: >
-            In cells from the map's bottom-left corner. On a `square` map `x`
-            and `y` are whole numbers. On a map of any other type they may
-            hold a fraction, kept to a thousandth of a cell (3.12345 is stored
-            as 3.123). On every map the whole footprint is kept inside the
-            map.
+            In cells from the map's bottom-left corner. On a `square` map the
+            server accepts and stores only whole numbers for `x` and `y`. On a
+            map of any other type they may hold a fraction, kept to a
+            thousandth of a cell (3.12345 is stored as 3.123). On every map
+            the whole footprint is kept inside the map.
           properties:
             x:
               type: number
@@ -17173,10 +17173,11 @@ components:
             - y
           description: >
             In cells from the map's bottom-left corner, within the map. On a
-            `square` map `x` and `y` are whole numbers. On a map of any other
-            type they may hold a fraction, kept to a thousandth of a cell
-            (3.12345 is stored as 3.123). Only x and y are stored, moved back
-            from the far edge until the token's footprint fits.
+            `square` map the server accepts and stores only whole numbers for
+            `x` and `y`. On a map of any other type they may hold a fraction,
+            kept to a thousandth of a cell (3.12345 is stored as 3.123). Only
+            x and y are stored, moved back from the far edge until the token's
+            footprint fits.
           properties:
             x:
               type: number
