@@ -98,6 +98,7 @@ function DisableForm({ onClose }: { onClose: () => void }) {
         />
       </div>
       <div>
+        {/* TODO(accounts): this label names no box; tie it to the input with an id. */}
         <label className="block text-xs font-medium text-stone-gray mb-1">
           Authentication Code
         </label>

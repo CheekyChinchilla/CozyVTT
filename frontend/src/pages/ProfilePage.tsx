@@ -835,6 +835,7 @@ export default function ProfilePage() {
 
               {/* Bio */}
               <div>
+                {/* TODO(accounts): Bio, and the three boxes of Change Password below, are not named by their labels; tie each with an id. */}
                 <label className="block text-xs font-medium text-stone-gray mb-1">
                   Bio <span className="font-normal text-warm-gray">(optional)</span>
                 </label>

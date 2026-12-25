@@ -343,6 +343,7 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
                 {/* Campaign picker */}
                 {moveScope === AssetScope.CAMPAIGN && (
                   <div>
+                    {/* TODO(ui): this label names no list; tie it to the select with an id. */}
                     <label className="block text-sm text-stone-gray/70 mb-1">
                       Select campaign
                     </label>

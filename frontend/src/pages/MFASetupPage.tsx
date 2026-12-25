@@ -266,6 +266,7 @@ export default function MFASetupPage() {
             {/* Verification Form */}
             <form onSubmit={handleVerify} className="space-y-4">
               <div>
+                {/* TODO(accounts): this label names no box; tie it to the input with an id. */}
                 <label className="block text-sm font-medium text-stone-gray mb-1.5">
                   Verification Code
                 </label>
