@@ -206,10 +206,13 @@ interface MapLaidOut {
 
 /**
  * How far a side of the picture may be, in its own pixels, from the size the
- * file's numbers come to. Files carry pictures a pixel over or under; one at
- * another resolution than the file says is much further out.
+ * file's numbers come to. Files carry pictures a pixel or two over or under;
+ * one at another resolution than the file says is much further out. That many
+ * pixels are a large part of a small square, and the grid would be off by as
+ * much at the picture's far edge, so it is never over a tenth of a square,
+ * which cannot be seen at the table.
  */
-const FITS_WITHIN_PIXELS = 2;
+const fitsWithin = (cell: number) => Math.min(2, cell / 10);
 
 export const NO_SQUARE_SIZE_WARNING =
   'This file does not give a square size CozyVTT can use, so its picture is stretched across the map. You can line the grid up in Edit Map.';
@@ -235,7 +238,7 @@ function linedUp({ mapSize: size, pixelsPerGrid, origin }: UVTTContents, picture
 
   const pixels = { x: toHundredths(size.x * cell), y: toHundredths(size.y * cell) };
   const fits = (side: 'x' | 'y', real: number) =>
-    Number.isFinite(size[side]) && size[side] > 0 && Math.abs(pixels[side] - real) <= FITS_WITHIN_PIXELS;
+    Number.isFinite(size[side]) && size[side] > 0 && Math.abs(pixels[side] - real) <= fitsWithin(cell);
   if (!fits('x', picture.width) || !fits('y', picture.height)) return SQUARE_SIZE_DOES_NOT_FIT_WARNING;
 
   /** From the picture's edge to its first whole square; a square of it that is cut by less than a hundredth of a pixel is whole. */

@@ -15596,8 +15596,9 @@ paths:
         The map's grid is lined up with the picture where the file's numbers
         fit it: `resolution.pixels_per_grid` is a number from 4 to 2,000, and,
         rounded to two decimal places and multiplied by each side of
-        `map_size`, it comes to within 2 pixels of the picture's real size,
-        read from the picture as it is shown. It is then the map's
+        `map_size`, it comes to within 2 pixels of the picture's real size
+        (a tenth of a square, for squares under 20 pixels), read from the
+        picture as it is shown. It is then the map's
         `imageCellSize`, and the map has as many squares as hold the whole
         picture, a last one of less than a pixel left out. The offsets are 0
         where `map_origin` is whole, and otherwise come from its fraction,

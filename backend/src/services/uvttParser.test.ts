@@ -418,6 +418,22 @@ describe('lining the grid up with the picture', () => {
     expect(made({}, picture)).toMatchObject(believed ? linedUp(70.4) : stretched(SQUARE_SIZE_DOES_NOT_FIT_WARNING));
   });
 
+  // Two pixels are half of a square of 4: the grid would be that far off at the picture's far edge.
+  it.each([
+    [4, 80, true],
+    [4, 81, false],
+    [4, 82, false],
+    [10, 201, true],
+    [10, 202, false],
+    [20, 402, true],
+    [20, 403, false],
+    [200, 4002, true],
+    [200, 4003, false],
+  ])('believes squares of %d px over a picture %d px wide only within a tenth of a square: %s', (cell, width, believed) => {
+    expect(made({ perGrid: String(cell) }, { width, height: 10 * cell }))
+      .toMatchObject(believed ? linedUp(cell) : stretched(SQUARE_SIZE_DOES_NOT_FIT_WARNING));
+  });
+
   // The size kept has two decimals, so over many squares it can leave the
   // picture although the size stated does not.
   it('compares the size it keeps', () => {
