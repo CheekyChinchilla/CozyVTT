@@ -648,7 +648,8 @@ while the server was still reading it are dropped without an answer, so no frame
 of a drag follows its drop's `token.moved`, a refused drop's included. Any
 `token.move.end` that names the token ends the drag, even one refused for its
 `mapId` or for being past its flood ceiling. Past the ceiling nothing else of it
-is read: the token stays where it is stored, and only the sender is answered. A
+is read: the token stays where it is stored, and is put back as after any
+[refused drop](#tokenmoveend). A
 `token.move.start` that was refused still opens the drag, and the frames are
 then judged by their own checks: a player who picked a token up while the
 session was paused is let through once it resumes. It opens none when it was
@@ -781,7 +782,7 @@ socket.on('token.moved', (data) => {
 - User must have permission
 - A drop whose footprint (the token's `size`) would hang off the far edge is moved back until it fits, as the client does before sending; the stored position and every `token.moved` carry the corrected `x` and `y`
 
-**A refused drop:** a drop refused for control, for the spirit layer, for a paused session, for a position off the map or for one the map does not take (a fraction on a `square` map, or a coordinate that is not a finite number) is answered with `error`, and then with a `token.moved` giving the token's stored `x` and `y`, with `movedBy` null since nobody moved it. No frame of the drag follows it. Who is told is the sender, whose screen has drawn the drop, and every connection the drag's frames reached, each judged by the token as it stands: its plane, whether it is hidden and, on a lit map, the connection's sight. A connection that may have the token there is sent the `token.moved`, with `token:appeared` first if a frame had carried the token out of its view. One that may not is sent `token:disappeared` if it still had the token, and the sender is sent nothing more than the `error`. A map the GM made smaller during a drag is how a drop the client checked ends up off the map; the position sent back is the one the map holds at that moment.
+**A refused drop:** a drop refused for control, for the spirit layer, for a paused session, for a position off the map or for one the map does not take (a fraction on a `square` map, or a coordinate that is not a finite number) is answered with `error`, and then with a `token.moved` giving the token's stored `x` and `y`, with `movedBy` null since nobody moved it. No frame of the drag follows it. Who is told is the sender, whose screen has drawn the drop, and every connection the drag's frames reached, each judged by the token as it stands: its plane, whether it is hidden and, on a lit map, the connection's sight. A connection that may have the token there is sent the `token.moved`, with `token:appeared` first if a frame had carried the token out of its view. One that may not is sent `token:disappeared` if it still had the token, and the sender is sent nothing more than the `error`. A map the GM made smaller during a drag is how a drop the client checked ends up off the map; the position sent back is the one the map holds at that moment. A drop past the event's flood ceiling is not read, and the token is put back in the same way if the drop ended a drag, once for each drag. One whose `mapId` is missing, empty or no text names no map: the sender is answered with `error` and no other screen is told, until the token is next moved or the sender's connection closes.
 
 **Database Update:**
 - Updates `Map.tokens` JSON array

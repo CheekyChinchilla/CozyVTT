@@ -35,6 +35,7 @@ jest.mock('../../utils/spirit-layer', () => {
 });
 
 import { prisma } from '../../config/database';
+import { readTokens } from '../../utils/prisma-json';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { SOCKET_CEILINGS } from '../shared';
 import { clearDeletedCampaignFromLiveSockets } from '../utils';
@@ -267,20 +268,37 @@ describe('a frame sent with the token put down', () => {
     for (const moves of await screens.settled()) expect(moves).toEqual([expect.objectContaining(STORED)]);
   });
 
-  it('is sent to nobody after a drop past the ceiling, which is not read', async () => {
-    await carry();
-    const { limit } = SOCKET_CEILINGS['token.move.end'].windows[0];
+  /** Spend this second's drops on a token that is not there, and drop the hero past them. */
+  const dropPastCeiling = async () => {
+    const { windows: [{ limit }], refusal } = SOCKET_CEILINGS['token.move.end'];
     const refused = new Promise<void>((resolve) => {
-      player.on('error', ({ message }: { message: string }) => { if (message === SOCKET_CEILINGS['token.move.end'].refusal) resolve(); });
+      player.on('error', ({ message }: { message: string }) => { if (message === refusal) resolve(); });
     });
     for (let i = 0; i < limit; i++) player.emit('token.move.end', { tokenId: 'nobody', mapId, x: 2, y: 2 });
     drop(3, 4);
     await refused;
+  };
+
+  it('is sent to nobody after a drop past the ceiling, which puts the token back once on every screen', async () => {
+    await carry();
     const screens = watching();
+    const mover: Moved[] = [];
+    player.on('token.moved', (moved: Moved) => { mover.push(moved); });
+    await dropPastCeiling();
+    // Neither its frames nor any more drops past the ceiling are heard of again.
     for (let x = 2; x < 6; x++) {
       frame(x, 8);
+      drop(x, 4);
       await pause(20);
     }
+    for (const moves of [...await screens.settled(), mover]) expect(moves).toEqual([expect.objectContaining(STORED)]);
+    expect(readTokens((await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).tokens)[0].position).toEqual({ x: 1, y: 1 });
+    await pause(1100);
+  });
+
+  it('a drop past the ceiling with nothing carried tells nobody anything', async () => {
+    const screens = watching();
+    await dropPastCeiling();
     expect(await screens.settled()).toEqual([[], []]);
     await pause(1100);
   });
