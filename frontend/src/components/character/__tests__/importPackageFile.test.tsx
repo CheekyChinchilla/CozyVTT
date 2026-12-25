@@ -82,6 +82,8 @@ describe('a package character file in the import window', () => {
     const onImport = vi.fn().mockResolvedValue({ grit: 40, retired: { motto: kept, luck: { ...kept, label: 'luck', value: 2.5 } } });
     const onClose = vi.fn();
     render(<ImportCharacterModal onClose={onClose} onImport={onImport} existingCharacterNames={[]} />);
+    // The window takes the focus a frame after it opens; a focus checked below must come after that.
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage(), data: { grit: 40, motto: 'Read the water first.' } });
     expect(await screen.findByText('Character Loaded Successfully')).toBeInTheDocument();
     screen.getByRole('button', { name: /^Import/ }).focus();
