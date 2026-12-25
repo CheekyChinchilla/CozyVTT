@@ -8,6 +8,7 @@
 
 import type { WallSegment } from '@/types/walls';
 import { doorBesideRevealed, type FogGrid } from '@/utils/doorFog';
+import { wallMiddle } from '@/utils/storedGeometry';
 import { distToSegment } from './mapGeometry';
 
 export interface DoorViewer {
@@ -28,13 +29,14 @@ function isDoor(segment: WallSegment): boolean {
  * Whether the map offers this viewer a door. The GM any door. A player only
  * a door they can see: on a lit map, where its middle is seen by the rule the
  * walls layer shows doors by; under manual fog, one beside a revealed square
- * (utils/doorFog.ts); otherwise every door. A spectator none, since
- * spectators change nothing at the table.
+ * (utils/doorFog.ts); otherwise every door that has a place on the map. A
+ * spectator none, since spectators change nothing at the table.
  */
 export function doorOffered(door: WallSegment, viewer: DoorViewer): boolean {
   if (viewer.role === 'GM') return true;
   if (viewer.role !== 'PLAYER') return false;
-  if (viewer.lightingEnabled && !viewer.canSee((door.x1 + door.x2) / 2, (door.y1 + door.y2) / 2)) return false;
+  const middle = wallMiddle(door);
+  if (!middle || (viewer.lightingEnabled && !viewer.canSee(middle.x, middle.y))) return false;
   return !viewer.fog || doorBesideRevealed(door, viewer.fog.grid, viewer.fog.isRevealed);
 }
 

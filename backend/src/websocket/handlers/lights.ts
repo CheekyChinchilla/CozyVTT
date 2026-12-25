@@ -16,7 +16,7 @@ import {
 } from '../../utils/spirit-layer';
 import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed, resendSightAfterChange } from '../shared';
 import { emitNewestState } from '../outgoingQueue';
-import { toJson } from '../../utils/prisma-json';
+import { readJsonArray, readLights, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { lightOutsideMap, LIGHT_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
 import { withMapsLocked } from '../../utils/mapTokens';
@@ -70,11 +70,11 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
         if (lightOutsideMap([added], map)) return { refused: LIGHT_OUTSIDE_MAP_MESSAGE };
 
-        const existing = (Array.isArray(map.lights) ? map.lights : []) as unknown as LightSource[];
+        const existing = readLights(map.lights);
         if (existing.length >= MAX_LIGHT_SOURCES) return { refused: TOO_MANY_LIGHTS_MESSAGE };
         if (existing.some((l) => l.id === added.id)) return { refused: DUPLICATE_LIGHT_ID_MESSAGE };
 
-        await tx.map.update({ where: { id: mapId }, data: { lights: toJson([...existing, added]) } });
+        await tx.map.update({ where: { id: mapId }, data: { lights: toJson([...readJsonArray(map.lights), added]) } });
         return { done: true };
       });
       if ('refused' in outcome) {
@@ -115,9 +115,8 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { campaignId: true, lights: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
 
-        const existing = (Array.isArray(map.lights) ? map.lights : []) as unknown as LightSource[];
-        const filtered = existing.filter((l) => l.id !== lightId);
-        await tx.map.update({ where: { id: mapId }, data: { lights: toJson(filtered) } });
+        const existing = readLights(map.lights);
+        await tx.map.update({ where: { id: mapId }, data: { lights: toJson(withoutStored(map.lights, lightId)) } });
         return { done: existing.find((l) => l.id === lightId) };
       });
       if ('refused' in outcome) {
@@ -164,17 +163,15 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, lights: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
 
-        const existing = (Array.isArray(map.lights) ? map.lights : []) as unknown as LightSource[];
+        const existing = readLights(map.lights);
         const idx = existing.findIndex((l) => l.id === updated.id);
         if (idx === -1) return { refused: 'Light source not found' };
         // Within the map's bounds; one stored outside them before they existed
         // may stay where it is.
         if (lightOutsideMap([updated], map, [existing[idx]])) return { refused: LIGHT_OUTSIDE_MAP_MESSAGE };
 
-        const before = existing[idx];
-        existing[idx] = updated;
-        await tx.map.update({ where: { id: mapId }, data: { lights: toJson(existing) } });
-        return { done: before };
+        await tx.map.update({ where: { id: mapId }, data: { lights: toJson(replaceStored(map.lights, updated)) } });
+        return { done: existing[idx] };
       });
       if ('refused' in outcome) {
         socket.emit('error', { message: outcome.refused });

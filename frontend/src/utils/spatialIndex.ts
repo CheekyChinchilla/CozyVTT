@@ -17,6 +17,7 @@
  */
 
 import type { WallSegment } from '../types/walls';
+import { wallEnds, type WallEnds } from './storedGeometry';
 
 /** The most cells the grid has along either side of the map. */
 const MAX_CELLS_PER_SIDE = 128;
@@ -34,7 +35,8 @@ export class WallGrid {
     this.cols = Math.max(1, Math.ceil(width / this.cellSize));
     this.rows = Math.max(1, Math.ceil(height / this.cellSize));
     for (const wall of walls) {
-      this.insert(wall);
+      const ends = wallEnds(wall);
+      if (ends) this.insert(wall, ends);
     }
   }
 
@@ -48,13 +50,13 @@ export class WallGrid {
     return Math.min(this.rows - 1, Math.max(0, Math.floor(y / this.cellSize)));
   }
 
-  private insert(wall: WallSegment): void {
+  private insert(wall: WallSegment, ends: WallEnds): void {
     // Left to right, so each column is visited once.
-    const leftFirst = wall.x1 <= wall.x2;
-    const ax = leftFirst ? wall.x1 : wall.x2;
-    const ay = leftFirst ? wall.y1 : wall.y2;
-    const bx = leftFirst ? wall.x2 : wall.x1;
-    const by = leftFirst ? wall.y2 : wall.y1;
+    const leftFirst = ends.x1 <= ends.x2;
+    const ax = leftFirst ? ends.x1 : ends.x2;
+    const ay = leftFirst ? ends.y1 : ends.y2;
+    const bx = leftFirst ? ends.x2 : ends.x1;
+    const by = leftFirst ? ends.y2 : ends.y1;
     const firstCol = this.col(ax);
     const lastCol = this.col(bx);
     const slope = bx > ax ? (by - ay) / (bx - ax) : 0;

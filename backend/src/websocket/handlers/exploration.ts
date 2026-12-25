@@ -99,7 +99,7 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
     // Cells already remembered, which is what the page reports most of the
     // time it moves about known ground, are not worth a lock or a write.
     const held = await prisma.mapExploration.findUnique({ where: { mapId_userId: { mapId, userId } }, select: { explored: true } });
-    const known = loadFogState(map, (held?.explored as FogState | null) ?? null);
+    const known = loadFogState(map, held?.explored);
     if (cells.every((cell) => cell >= known.revealed.length || known.revealed[cell])) return;
     // One writer per (map, user) at a time. Two tabs, or two reports in
     // flight, would each read the row and write back only their own cells;
@@ -110,7 +110,7 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
         where: { mapId_userId: { mapId, userId } },
         select: { explored: true },
       });
-      const explored: FogState = loadFogState(map, (row?.explored as FogState | null) ?? null);
+      const explored: FogState = loadFogState(map, row?.explored);
       const before = revealedCellIndices(explored).length;
       applyWsFogOperation(explored, { op: 'reveal', cells });
       const after = revealedCellIndices(explored);
@@ -248,7 +248,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         where: { mapId_userId: { mapId, userId } },
         select: { explored: true },
       });
-      const explored: FogState = loadFogState(map, (row?.explored as FogState | null) ?? null);
+      const explored: FogState = loadFogState(map, row?.explored);
       emitNewestState(socket, 'exploration:state', { mapId, userId, cells: revealedCellIndices(explored) }, `${mapId}:${userId}`);
     } catch (error) {
       if (error instanceof FogTooLargeError) {

@@ -20,6 +20,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import sharp from 'sharp';
+import { z } from 'zod';
 
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-import-fidelity-'));
 const UPLOAD_DIR = path.join(SCRATCH, 'uploads');
@@ -28,7 +29,8 @@ process.env.UPLOAD_DIR = UPLOAD_DIR;
 import { importCampaign } from '../campaignImporter';
 import { prepareCampaignExport } from '../campaignExporter';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers } from '../../__tests__/helpers/db';
-import { writeZip, type FixtureEntry } from '../../__tests__/helpers/zipFixtures';
+import { readZip, writeZip, type FixtureEntry } from '../../__tests__/helpers/zipFixtures';
+import { readJsonArray, readTokens, toJson } from '../../utils/prisma-json';
 
 const PNG = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
@@ -131,6 +133,35 @@ describe('a campaign exported and imported again', () => {
     expect(storedWalls.map(({ id: _id, ...w }) => w)).toEqual(walls.map(({ id: _id, ...w }) => w));
     const storedLights = map.lights as unknown as StoredLight[];
     expect(storedLights.map(({ id: _id, ...l }) => l)).toEqual(lights.map(({ id: _id, ...l }) => l));
+  }, 60_000);
+
+  it('keeps how each map is laid out, its unit and its scale', async () => {
+    const source = await createTestCampaign(userId, { name: 'Layouts' });
+    await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
+    const fields = [
+      { gridType: 'square', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 10 },
+      { gridType: 'none', distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 },
+      { gridType: 'square', distanceUnit: 'km', distancePerCell: 1000, feetPerSquare: 100 },
+      { gridType: 'none', distanceUnit: 'mi', distancePerCell: 0.1, feetPerSquare: 1 },
+    ];
+    // A token on a map with no grid stands where it was put down.
+    const spots = (gridType: string) => (gridType === 'none' ? [{ x: 3.5, y: 4.257 }, { x: 0, y: 0.001 }] : [{ x: 3, y: 4 }, { x: 7, y: 5 }]);
+    for (const [i, layout] of fields.entries()) {
+      const tokens = spots(layout.gridType).map((position) => ({ id: randomUUID(), ...token({ position, layer: 'token', visible: true, type: 'npc' }) }));
+      await prisma.map.create({
+        data: { campaignId: source.id, name: `Layout ${i}`, imageUrl: '', baseLayerUrl: '', width: 8, height: 6, gridSize: 50, tokens, annotations: [], ...layout },
+      });
+    }
+
+    const file = path.join(SCRATCH, 'layouts.cozyvtt');
+    const prepared = await prepareCampaignExport(source.id, { userId, isAdmin: false });
+    await prepared.writeTo(fs.createWriteStream(file));
+    const result = await importCampaign(file, userId);
+
+    expect(result).toMatchObject({ mapCount: 4, tokenCount: 8, warnings: [], skipped: [] });
+    const byName = (await importedMaps(result.campaignId)).sort((a, b) => a.name.localeCompare(b.name));
+    expect(byName.map(({ gridType, distanceUnit, distancePerCell, feetPerSquare }) => ({ gridType, distanceUnit, distancePerCell, feetPerSquare }))).toEqual(fields);
+    expect(byName.map((m) => readTokens(m.tokens).map((t) => t.position))).toEqual(fields.map((layout) => spots(layout.gridType)));
   }, 60_000);
 
   it('brings back every picture, creature and token template, each picture byte for byte', async () => {
@@ -253,6 +284,27 @@ describe('a token over the limits the token routes apply', () => {
     expect(result.warnings).toEqual([]);
   });
 
+  it('keeps a sight radius held as text, both ways, and none that gives no number', async () => {
+    const held = ['12', 6, null, 'far', -3];
+    const read = [12, 6, null, 0, 0];
+    const tokens = held.map((sightRadius, i) => ({ id: randomUUID(), ...token({ position: { x: i, y: 1 }, sightRadius, layer: 'token', visible: true }) }));
+    const source = await createTestCampaign(userId, { name: 'Sight held as text' });
+    await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
+    await prisma.map.create({
+      data: { campaignId: source.id, name: 'Tower', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson(tokens), annotations: [] },
+    });
+    const file = path.join(SCRATCH, 'sight-held-as-text.cozyvtt');
+    await (await prepareCampaignExport(source.id, { userId, isAdmin: false })).writeTo(fs.createWriteStream(file));
+    const written = (await readZip(file)).find((entry) => entry.path === 'maps/map-0.json');
+    expect(JSON.parse(written?.data.toString('utf8') ?? 'null').tokens.map((t: { sightRadius: unknown }) => t.sightRadius)).toEqual(read);
+
+    for (const from of [file, await archive([map({ tokens })])]) {
+      const result = await importCampaign(from, userId);
+      const [stored] = await importedMaps(result.campaignId);
+      expect(readTokens(stored.tokens).map((t) => t.sightRadius ?? null)).toEqual(read);
+    }
+  });
+
   it('is moved onto a whole square inside the map', async () => {
     const result = await importCampaign(
       await archive([map({ tokens: [token({ position: { x: 2.4, y: 3.6 } }), token({ position: { x: 40, y: -3 }, size: { width: 2, height: 2 } })] })]),
@@ -264,6 +316,26 @@ describe('a token over the limits the token routes apply', () => {
     expect(result.warnings).toEqual(['Map "Cellar": moved 2 tokens onto whole squares inside the map.']);
   });
 
+  it('is kept inside a map with no grid, at a thousandth of a cell', async () => {
+    const tokens = [
+      token({ position: { x: 2.4, y: 3.6 } }), token({ position: { x: 3.12345, y: 9 } }),
+      token({ position: { x: 40, y: -0.5 }, size: { width: 2, height: 2 } }), token({ position: { x: 1e300, y: 8.5 } }),
+    ];
+    const result = await importCampaign(await archive([map({ gridType: 'none', tokens })]), userId);
+
+    const [stored] = await importedMaps(result.campaignId);
+    expect(readTokens(stored.tokens).map((t) => t.position)).toEqual([{ x: 2.4, y: 3.6 }, { x: 3.123, y: 9 }, { x: 8, y: 0 }, { x: 9, y: 8.5 }]);
+    expect(result.warnings).toEqual(['Map "Cellar": moved 2 tokens inside the map.']);
+  });
+
+  it('is put on whole squares where the map comes in as one of squares, its grid type unknown', async () => {
+    const result = await importCampaign(await archive([map({ gridType: 'hexes', tokens: [token({ position: { x: 2.4, y: 3.6 } })] })]), userId);
+
+    const [stored] = await importedMaps(result.campaignId);
+    expect(readTokens(stored.tokens).map((t) => t.position)).toEqual([{ x: 2, y: 4 }]);
+    expect(result.warnings).toContain('Map "Cellar": moved 1 token onto whole squares inside the map.');
+  });
+
   it('is left out on its own, and listed, when it cannot be stored at all', async () => {
     const result = await importCampaign(await archive([map({ tokens: [token(), token({ name: 'Ghost', position: 'nowhere' })] })]), userId);
 
@@ -271,6 +343,46 @@ describe('a token over the limits the token routes apply', () => {
     expect(result.skipped).toEqual([
       { kind: 'token', name: '"Ghost" on "Cellar"', reason: expect.stringContaining('position') },
     ]);
+  });
+});
+
+describe('a map\'s grid type, unit and scale', () => {
+  const layoutOf = async (fields: Record<string, unknown>) => {
+    const result = await importCampaign(await archive([map({ feetPerSquare: 10, ...fields })]), userId);
+    expect(result).toMatchObject({ mapCount: 1, skipped: [] });
+    const [{ gridType, distanceUnit, distancePerCell, feetPerSquare }] = await importedMaps(result.campaignId);
+    return { stored: { gridType, distanceUnit, distancePerCell, feetPerSquare }, warnings: result.warnings };
+  };
+  const plain = { gridType: 'square', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 10 };
+
+  it('are square, feet and the whole number where the archive has none', async () => {
+    expect(await layoutOf({})).toEqual({ stored: plain, warnings: [] });
+    expect(await layoutOf({ distancePerCell: null })).toEqual({ stored: plain, warnings: [] });
+  });
+
+  it.each(['hexes', 7, null, ['none'], { type: 'none' }])('a grid type of %p comes in as square, and the import says so', async (gridType) => {
+    expect(await layoutOf({ gridType })).toEqual({
+      stored: plain,
+      warnings: ['Map "Cellar": came in with a square grid, as its grid type is not one CozyVTT has here.'],
+    });
+  });
+
+  it.each(['leagues', 7, null, '<b>m</b>'])('a unit of %p comes in as feet, and the import says so', async (distanceUnit) => {
+    expect(await layoutOf({ distanceUnit })).toEqual({
+      stored: plain,
+      warnings: ['Map "Cellar": came in measured in feet, as its unit of distance is not one CozyVTT has here.'],
+    });
+  });
+
+  it.each([0, -1, 0.05, 1000.5, 1e300, '1.5', true, [1.5]])('a scale of %p comes in as the whole number beside it, and the import says so', async (distancePerCell) => {
+    expect(await layoutOf({ distancePerCell })).toEqual({
+      stored: plain,
+      warnings: ['Map "Cellar": came in at the whole number of its scale, as its decimal scale is not from 0.1 to 1000.'],
+    });
+  });
+
+  it('keep the two scale fields in step, whatever the archive has beside a decimal one', async () => {
+    expect((await layoutOf({ distancePerCell: 2.499, feetPerSquare: 90 })).stored).toEqual({ ...plain, distancePerCell: 2.5, feetPerSquare: 3 });
   });
 });
 
@@ -338,6 +450,93 @@ describe('walls and lights', () => {
       'Map "Cellar": left out 1 wall or door more than 500 squares outside the map.',
       'Map "Cellar": left out 1 light the app cannot store.',
     ]);
+  });
+
+  // A wall left out of the copy would let its players see through there.
+  describe('stored as text or null', () => {
+    const color = '#ffcc66';
+    const held = {
+      wallSegments: [
+        { id: 'a', x1: '250', y1: null, x2: '250', y2: 500, type: 'wall' },
+        null,
+        { id: 'b', x1: 100, y1: 400, x2: '150.5', y2: '400', type: 'door-locked' },
+        { id: 'c', x1: 'left', y1: 0, x2: 100, y2: 0, type: 'wall' },
+      ],
+      lights: [
+        { id: 'd', x: '100', y: null, brightRadius: '1', dimRadius: '8', color, enabled: true },
+        'lamp',
+        { id: 'e', x: 100, y: 450, brightRadius: 4, color, enabled: true },
+        { id: 'f', x: {}, y: 450, brightRadius: 1, dimRadius: 2, color, enabled: true },
+        { id: 'g', x: 50, y: 50, brightRadius: 1, dimRadius: 2, color, enabled: 'false' },
+      ],
+    };
+    const read = {
+      wallSegments: [{ x1: 250, y1: 0, x2: 250, y2: 500, type: 'wall' }, { x1: 100, y1: 400, x2: 150.5, y2: 400, type: 'door-locked' }],
+      lights: [{ x: 100, y: 0, brightRadius: 1, dimRadius: 8, color, enabled: true }, { x: 100, y: 450, brightRadius: 4, dimRadius: 4, color, enabled: true },
+        { x: 50, y: 50, brightRadius: 1, dimRadius: 2, color, enabled: false }],
+    };
+    const warnings = (name: string) => [
+      `Map "${name}": left out 2 walls or doors the app cannot store.`,
+      `Map "${name}": left out 2 lights the app cannot store.`,
+    ];
+    const withoutIds = (list: unknown) => readJsonArray(list).map((entry) => {
+      const { id, ...rest } = z.looseObject({ id: z.string() }).parse(entry);
+      expect(id).toMatch(UUID);
+      return rest;
+    });
+
+    it('come in from an archive as the numbers they are read as', async () => {
+      const result = await importCampaign(await archive([map(held)]), userId);
+      const [stored] = await importedMaps(result.campaignId);
+      expect({ wallSegments: withoutIds(stored.wallSegments), lights: withoutIds(stored.lights) }).toEqual(read);
+      expect(result.warnings).toEqual(warnings('Cellar'));
+    });
+
+    it('fog comes back with its squares, its sizes held as text', async () => {
+      const revealed = Array.from({ length: 100 }, (_, cell): unknown => cell < 10 || (cell === 10 ? 'yes' : cell === 11 ? 1 : cell === 12 ? 'true' : false));
+      const fogData = { fogCols: 10, fogRows: 10, cellPx: 50, revealed: Array.from({ length: 100 }, (_, cell) => cell < 10 || cell === 11 || cell === 12) };
+      const source = await createTestCampaign(userId, { name: 'Fog held as text' });
+      await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
+      await prisma.map.create({
+        data: {
+          campaignId: source.id, name: 'Marsh', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: [], annotations: [],
+          fogData: toJson({ fogCols: '10', fogRows: '10', cellPx: '50', revealed }),
+        },
+      });
+      const file = path.join(SCRATCH, 'fog-held-as-text.cozyvtt');
+      await (await prepareCampaignExport(source.id, { userId, isAdmin: false })).writeTo(fs.createWriteStream(file));
+      const written = (await readZip(file)).find((entry) => entry.path === 'maps/map-0.json');
+      expect(JSON.parse(written?.data.toString('utf8') ?? 'null')).toMatchObject({ fogData });
+
+      for (const from of [file, await archive([map({ fogData: { fogCols: '10', fogRows: '10', cellPx: '50', revealed } })])]) {
+        const result = await importCampaign(from, userId);
+        expect((await importedMaps(result.campaignId))[0].fogData).toEqual(fogData);
+        expect(result.warnings).toEqual([]);
+      }
+    });
+
+    it('go into an archive as those numbers, with the entries that give none as they are stored', async () => {
+      const source = await createTestCampaign(userId, { name: 'Held as text' });
+      await prisma.campaignMembership.create({ data: { userId, campaignId: source.id, role: 'GM', characterIds: [] } });
+      await prisma.map.create({
+        data: {
+          campaignId: source.id, name: 'Vault', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: [], annotations: [],
+          wallSegments: toJson(held.wallSegments), lights: toJson(held.lights),
+        },
+      });
+      const file = path.join(SCRATCH, 'held-as-text.cozyvtt');
+      await (await prepareCampaignExport(source.id, { userId, isAdmin: false })).writeTo(fs.createWriteStream(file));
+
+      const written = (await readZip(file)).find((entry) => entry.path === 'maps/map-0.json');
+      expect(JSON.parse(written?.data.toString('utf8') ?? 'null')).toMatchObject({
+        wallSegments: [{ id: 'a', ...read.wallSegments[0] }, null, { id: 'b', ...read.wallSegments[1] }, held.wallSegments[3]],
+        lights: [{ id: 'd', ...read.lights[0] }, 'lamp', { id: 'e', ...read.lights[1] }, held.lights[3], { id: 'g', ...read.lights[2] }],
+      });
+      const result = await importCampaign(file, userId);
+      const [stored] = await importedMaps(result.campaignId);
+      expect({ wallSegments: withoutIds(stored.wallSegments), lights: withoutIds(stored.lights) }).toEqual(read);
+      expect(result.warnings).toEqual(warnings('Vault'));
+    });
   });
 });
 

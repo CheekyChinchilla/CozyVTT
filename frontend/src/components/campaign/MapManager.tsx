@@ -218,6 +218,10 @@ function MapCard({
   );
 }
 
+/** As the server lists a campaign's maps. */
+const newestFirst = (maps: readonly CampaignMap[]): CampaignMap[] =>
+  [...maps].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+
 // ============================================
 // MapManager (main component)
 // ============================================
@@ -278,13 +282,29 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
   } | null>(null);
   const [includeObjectWalls, setIncludeObjectWalls] = useState(false);
 
-  // Fetch maps when the panel opens
+  // The campaign's list follows what is done to its maps on the GM's other
+  // pages and by scripts (CampaignContext), and the open Library follows it.
+  const campaignMaps = campaign?.maps;
+  const campaignMapsRef = useRef(campaignMaps);
+  useEffect(() => {
+    if (campaignMapsRef.current === campaignMaps) return;
+    campaignMapsRef.current = campaignMaps;
+    if (campaignMaps) setMaps(newestFirst(campaignMaps));
+  }, [campaignMaps]);
+
+  // Fetch maps when the panel opens, again when the campaign's list changed
+  // meanwhile: the answer is older than the change.
   const fetchMaps = useCallback(async () => {
     if (!campaign?.id) return;
     setIsLoading(true);
     setError(null);
     try {
-      const fetched = await mapService.getMaps(campaign.id);
+      let followed: typeof campaignMapsRef.current;
+      let fetched: CampaignMap[];
+      do {
+        followed = campaignMapsRef.current;
+        fetched = await mapService.getMaps(campaign.id);
+      } while (followed !== campaignMapsRef.current);
       setMaps(fetched);
     } catch {
       setError('Failed to load maps.');
@@ -302,7 +322,8 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
   // ---- CRUD handlers ----
 
   const handleCreated = (map: CampaignMap, drawnPicture?: Asset) => {
-    setMaps((prev) => [map, ...prev]);
+    // The server may have told this page of it already.
+    setMaps((prev) => [map, ...prev.filter((m) => m.id !== map.id)]);
     upsertCampaignMap(map);
     // A drawn map opens on this screen with Paint on, the players staying
     // where they are; its picture is known to be drawn without asking.
@@ -320,9 +341,9 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
   const handleUpdated = (updated: CampaignMap) => {
     setMaps((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
     upsertCampaignMap(updated);
-    // The table's map or the one being prepared, whichever this is. A map
-    // being prepared is told of its edit by nothing else: the server sends
-    // map.changed for the table's map alone.
+    // The table's map or the one being prepared, whichever this is, shown at
+    // once. The server tells the GM's other pages: map.changed for the
+    // table's map, map:settings:updated for one being prepared.
     updateMap(updated.id, updated);
   };
 
@@ -393,7 +414,7 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
     setImportSuccess(null);
     try {
       const result = await mapService.importUVTT(campaign.id, file, undefined, undefined, opts);
-      setMaps((prev) => [result.map, ...prev]);
+      setMaps((prev) => [result.map, ...prev.filter((m) => m.id !== result.map.id)]);
       upsertCampaignMap(result.map);
       const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
       const parts = [count(result.totalSegments, 'wall segment')];

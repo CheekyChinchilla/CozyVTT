@@ -412,6 +412,53 @@ about; the list is not exhaustive.
   migrations with `schema.prisma`, and
   `src/__tests__/migrationsUndoneAsWhole.test.ts` checks the file's shape.
 
+- `20261224223123_add_map_grid_type_and_distance` - How a map is laid out, and the
+  unit and scale of its distances: `Map.gridType` (`square` or `none`),
+  `Map.distanceUnit` (`ft`, `m`, `mi` or `km`) and `Map.distancePerCell`, how
+  far one cell is in that unit. One `ALTER TABLE ... ADD COLUMN` for the
+  three. The first two are `TEXT NOT NULL` with a constant default, `square`
+  and `ft`, and the third is `DOUBLE PRECISION` with no default, so every
+  existing map is a square map measured in feet whose scale is
+  `feetPerSquare`, which is how it was drawn and measured before. Purely
+  additive: no existing row or column is changed, and PostgreSQL adds a
+  column with a constant default without writing the table again. The lists
+  of values and the limits of the scale are the validators'
+  (`validators/maps.ts`), as with the other text columns. The statement is in
+  one `DO` block, so a failure leaves none of the three behind, and the
+  recovery is the one under
+  [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data).
+  **Going back.** No reverse script is needed: the version before reads none
+  of the three, its `migrate deploy` reports nothing to apply, and a map it
+  makes takes the defaults. It reads the scale from `feetPerSquare`, which
+  holds the nearest whole number wherever a decimal scale is set, and shows
+  it in feet whatever `distanceUnit` holds. A scale changed there leaves
+  `distancePerCell` as it was, and a later upgrade reads that again.
+
+  1.9.0 reads every map as one of squares, a map with no grid included,
+  whose tokens may stand on a fraction of a cell. It moves none of them on
+  its own: it sends, draws and works out sight from the position as stored,
+  and an update of a token that sends no `position` keeps the fraction. It
+  accepts only whole squares in a drop or an update, so until such a token
+  stands on one:
+  - Dragged on the map, it lands on a whole square, which is stored.
+  - Moved by an arrow key, it is sent whole steps from its fraction, which
+    1.9.0 refuses (`Invalid token move data`), and it goes back to where it
+    stood. It has to be dragged once first, unless the step is cut short at
+    the map's edge, which is a whole number, and its other side is whole too.
+  - Placing at the nearest free square does not count it, so a new token can
+    be put over it.
+  - Sent to another map, it keeps its fraction there, on a map of squares
+    too.
+
+  A later upgrade finds `gridType` as it was, so a map with no grid is one
+  again and takes the fractions its tokens still have. A token that 1.9.0
+  sent to a map of squares stays on its fraction there until it is dragged,
+  its size is changed, it is sent to another map of squares, or an edit makes
+  its map smaller. Each of these puts it on a whole square.
+
+  `src/__tests__/mapGridTypeColumns.test.ts` checks the defaults and that the
+  file only adds.
+
 ## Data migrations (one-off scripts)
 
 Some changes move data around inside the JSON columns rather than altering the

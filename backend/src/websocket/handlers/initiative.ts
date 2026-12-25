@@ -15,7 +15,7 @@ import { prisma } from '../../config/database';
 import { rollDice, parseDiceExpression, DiceParserError } from '../../utils/dice-parser';
 import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../utils/rules/initiative';
 import logger from '../../utils/logger';
-import { readTokens, toJson } from '../../utils/prisma-json';
+import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { filterTokensByRole, getSpiritVisibilityBatch, tokensSentTo, type MapTokenSight } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
@@ -192,11 +192,9 @@ export async function resendInitiative(campaignId: string, options: { evenWhenEm
 async function setTokenInitiative(mapId: string, tokenId: string, value: number | null): Promise<boolean> {
   return withMapsLocked([mapId], async (tx) => {
     const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
-    const tokens = readTokens(fresh.tokens);
-    const index = tokens.findIndex((t) => t.id === tokenId);
-    if (index === -1) return false;
-    tokens[index] = { ...tokens[index], initiative: value };
-    await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } });
+    const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
+    if (!held) return false;
+    await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, { ...held, initiative: value })) } });
     return true;
   });
 }
@@ -216,9 +214,8 @@ async function clearStoredInitiative(combatants: readonly Pick<CombatantEntry, '
       await withMapsLocked([mapId], async (tx) => {
         const fresh = await tx.map.findUnique({ where: { id: mapId }, select: { tokens: true } });
         if (!fresh) return;
-        const tokens = readTokens(fresh.tokens);
-        if (!tokens.some((t) => ids.has(t.id) && t.initiative !== null && t.initiative !== undefined)) return;
-        const cleared = tokens.map((t) => (ids.has(t.id) ? { ...t, initiative: null } : t));
+        if (!readTokens(fresh.tokens).some((t) => ids.has(t.id) && t.initiative !== null && t.initiative !== undefined)) return;
+        const cleared = changeTokens(fresh.tokens, (t) => (ids.has(t.id) ? { ...t, initiative: null } : t));
         await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(cleared) } });
       });
     } catch (error) {

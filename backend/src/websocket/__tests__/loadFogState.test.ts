@@ -36,6 +36,22 @@ describe('loadFogState', () => {
     expect(loadFogState(map, null).revealed).toEqual(new Array(12).fill(false));
   });
 
+  // The column is JSON nothing checks as it is read. A square is open where
+  // it is stored as true, 1 or "true", and nothing else shows a player what
+  // is under it.
+  it('reads its columns, rows and cell size as a wall\'s ends are read, and a square as open where it is true, 1 or "true"', () => {
+    const revealed = [true, 'true', 1, {}, null, 'yes', 'false', 0, 2, [], '1', false];
+    expect(loadFogState(map, { fogCols: '4', fogRows: '3', cellPx: '50', revealed })).toEqual({
+      fogCols: 4, fogRows: 3, cellPx: 50, revealed: [true, true, true, ...new Array(9).fill(false)],
+    });
+    expect(loadFogState(map, { fogCols: 4, fogRows: 3, revealed }).cellPx).toBe(50);
+  });
+
+  it.each([['text', 'fog'], ['a number', 7], ['a list', [true]], ['true', true], ['columns that give no number', { fogCols: 'wide', fogRows: 3, cellPx: 50, revealed: new Array(12).fill(true) }], ['squares that are no list', { fogCols: 4, fogRows: 3, cellPx: 50, revealed: { length: 12 } }]])(
+    'starts fully hidden with %s stored', (_what, held) => {
+      expect(loadFogState(map, held)).toEqual({ fogCols: 4, fogRows: 3, cellPx: 50, revealed: new Array(12).fill(false) });
+    });
+
   it('starts fully hidden when the stored grid has the wrong number of cells', () => {
     expect(loadFogState(map, stored({ revealed: [true] })).revealed.some(Boolean)).toBe(false);
   });

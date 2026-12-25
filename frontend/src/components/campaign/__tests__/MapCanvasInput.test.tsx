@@ -16,7 +16,7 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { TokenType, type CampaignMap, type Token } from '@/types';
-import { mouse } from '@/test/pointer';
+import { contact, mouse } from '@/test/pointer';
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -24,6 +24,7 @@ const h = vi.hoisted(() => {
   const state = {
     userRole: 'GM' as string,
     currentMap: null as unknown,
+    joinedEpoch: 1,
   };
   const sent: Array<[string, unknown]> = [];
   const raw = {
@@ -94,7 +95,7 @@ vi.mock('@/contexts/WebSocketContext', async () => {
   return {
     useWebSocket: () => {
       useSyncExternalStore(h.subscribe, h.snapshot);
-      return { socket: client, joinedEpoch: 1, status: 'connected', reconnectCount: 0 };
+      return { socket: client, joinedEpoch: h.state.joinedEpoch, status: 'connected', reconnectCount: 0 };
     },
   };
 });
@@ -180,7 +181,7 @@ beforeAll(() => {
 beforeEach(() => {
   h.sent.length = 0;
   useGameStore.getState().setTokens([]);
-  h.set({ userRole: 'GM', currentMap: MAP });
+  h.set({ userRole: 'GM', currentMap: MAP, joinedEpoch: 1 });
 });
 
 describe('the square under the pointer', () => {
@@ -336,6 +337,81 @@ describe('moving a token: click to pick it up, click again to put it down', () =
     expect(await screen.findByText('Wolf is already standing there.')).toBeInTheDocument();
     expect(sentOf('token.move.end')).toEqual([]);
     expect(lastOf('token.move')).toEqual({ tokenId: 'tok-mine', mapId: 'map-a', x: 0, y: 19 });
+  });
+});
+
+describe('a token held as the connection joins the table again', () => {
+  // The server passes on the frames of a drag it was told of on the same
+  // connection, and a new connection has heard of none.
+  const PICK_UP = { tokenId: 'tok-goblin', mapId: 'map-a' };
+  const rejoin = (joinedEpoch: number) => act(() => { h.set({ joinedEpoch }); });
+  const drags = () => h.sent.filter(([event]) => event.startsWith('token.move')).map(([event]) => event);
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('is picked up again there before its next frame, by a mouse', () => {
+    render(<MapCanvas />);
+    show(goblin());
+    click(at(0, 19));
+    h.sent.length = 0;
+
+    rejoin(2);
+    mouse.move(surface(), at(3, 19));
+    click(at(3, 19));
+
+    expect(sentOf('token.move.start')).toEqual([PICK_UP]);
+    expect(drags()).toEqual(['token.move.start', 'token.move', 'token.move.end']);
+  });
+
+  it('is picked up again there before its next frame, by a finger dragging it', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const finger = contact('touch', 2);
+    render(<MapCanvas />);
+    show(goblin());
+    finger.down(surface(), at(0, 19));
+    finger.move(surface(), at(2, 19));
+    h.sent.length = 0;
+
+    rejoin(2);
+    // Past the 16 ms frames are held apart by.
+    vi.setSystemTime(Date.now() + 1000);
+    finger.move(surface(), at(3, 19));
+    finger.up(surface(), at(3, 19));
+
+    expect(sentOf('token.move.start')).toEqual([PICK_UP]);
+    expect(drags()).toEqual(['token.move.start', 'token.move', 'token.move.end']);
+  });
+
+  it('is picked up at the first join when it was taken before it', () => {
+    h.set({ joinedEpoch: 0 });
+    render(<MapCanvas />);
+    show(goblin());
+    click(at(0, 19));
+    h.sent.length = 0;
+
+    rejoin(1);
+
+    expect(h.sent.filter(([event]) => event.startsWith('token.move'))).toEqual([['token.move.start', PICK_UP]]);
+  });
+
+  it('is not picked up again once it was put down or put back, or when the map changes with the join', () => {
+    render(<MapCanvas />);
+    show(goblin());
+    click(at(0, 19));
+    click(at(3, 19));
+    h.sent.length = 0;
+    rejoin(2);
+    expect(drags()).toEqual([]);
+
+    click(at(3, 19));
+    mouse.leave(surface());
+    h.sent.length = 0;
+    rejoin(3);
+    expect(drags()).toEqual([]);
+
+    click(at(3, 19));
+    h.sent.length = 0;
+    act(() => { h.set({ joinedEpoch: 4, currentMap: { ...MAP, id: 'map-b' } }); });
+    expect(sentOf('token.move.start')).toEqual([]);
   });
 });
 

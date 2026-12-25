@@ -16,10 +16,11 @@ import {
 } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import campaignService from '@/services/campaign.service';
+import mapService from '@/services/map.service';
 import api from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGameStore } from '@/stores/gameStore';
-import type { Campaign, CampaignRole, CampaignStatus, CampaignMap, VibeSettings, CharacterHpUpdatedBroadcast, GmTransferredBroadcast, MemberRoleChangedBroadcast, VibeSettingsUpdatedBroadcast, CampaignSettingsUpdatedBroadcast, GameSystemChangedBroadcast } from '@/types';
+import type { Campaign, CampaignRole, CampaignStatus, CampaignMap, VibeSettings, CharacterHpUpdatedBroadcast, GmTransferredBroadcast, MemberRoleChangedBroadcast, VibeSettingsUpdatedBroadcast, CampaignSettingsUpdatedBroadcast, GameSystemChangedBroadcast, MapSettingsBroadcast } from '@/types';
 import { queryClient } from '@/lib/queryClient';
 import { refetchGameSystems } from '@/hooks/queries';
 import socketClient from '@/services/socket';
@@ -187,7 +188,9 @@ interface CampaignContextState {
   /**
    * Keep `campaign.maps` in step with the Map Library: insert a created or
    * imported map, or replace a renamed one by id. The Move to Map… submenu
-   * reads that list, so a map missing from it cannot be a move target.
+   * reads that list, so a map missing from it cannot be a move target. What
+   * is done on the GM's other pages, or by a script, reaches the list as the
+   * server tells of it, and an open Library follows the list.
    */
   upsertCampaignMap: (map: CampaignMap) => void;
   /** Drop a deleted map from `campaign.maps`, and stop preparing it if it is the one being prepared. */
@@ -589,6 +592,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
               status: fresh.status,
               memberships: fresh.memberships,
               currentMapId: fresh.currentMapId,
+              maps: fresh.maps ?? prev.maps,
               currentVibe: fresh.currentVibe,
               vibeSettings: fresh.vibeSettings,
               spiritLayerEnabled: fresh.spiritLayerEnabled,
@@ -769,8 +773,21 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     }
   }, [putTableMap]);
 
+  // Every change of campaign.maps but a read of it is counted, so a read
+  // that one crossed is known to be older than it, and made again.
+  const mapListSeq = useRef(0);
+  /** campaign.maps as last drawn, for an event to look a map up in. */
+  const mapListRef = useRef<readonly CampaignMap[]>([]);
+  useEffect(() => { mapListRef.current = campaign?.maps ?? []; }, [campaign?.maps]);
+  /** Changes one listed map, from its latest entry. */
+  const patchListedMap = useCallback((mapId: string, changes: Partial<CampaignMap>) => {
+    mapListSeq.current += 1;
+    setCampaign((prev) => (prev?.maps ? { ...prev, maps: prev.maps.map((m) => (m.id === mapId ? { ...m, ...changes } : m)) } : prev));
+  }, []);
+
   // Keep campaign.maps in step with the Map Library (create, rename, import).
   const upsertCampaignMap = useCallback((map: CampaignMap) => {
+    mapListSeq.current += 1;
     setCampaign((prev) => {
       if (!prev) return prev;
       const maps = prev.maps ?? [];
@@ -815,6 +832,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
 
   // Drop a deleted map from campaign.maps.
   const removeCampaignMap = useCallback((mapId: string) => {
+    mapListSeq.current += 1;
     setCampaign((prev) => {
       if (!prev?.maps) return prev;
       return { ...prev, maps: prev.maps.filter((m) => m.id !== mapId) };
@@ -847,7 +865,21 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     followTable(map);
   }, [followTable]);
 
+  // The table's map as every page is sent it (map.changed), for its entry in
+  // campaign.maps: another page may have edited it. A map is sent again for
+  // each change of its tokens too, which the list holds nothing of.
+  const listTableMap = useCallback((map: CampaignMap) => {
+    const {
+      tokens: _tokens, annotations: _annotations, wallSegments: _walls, lights: _lights, fogData: _fog, updatedAt: _updatedAt,
+      ...listed
+    } = map;
+    const held = mapListRef.current.find((m) => m.id === map.id);
+    if (!held || (Object.keys(listed) as (keyof typeof listed)[]).every((key) => held[key] === listed[key])) return;
+    patchListedMap(map.id, listed);
+  }, [patchListedMap]);
+
   const receiveTableMap = useCallback((map: CampaignMap): boolean => {
+    listTableMap(map);
     const prepared = preparedRef.current;
     const shown = tableMapRef.current;
     // Unsaved work on the map on screen keeps it there as a prepared map,
@@ -865,7 +897,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     }
     followTable(map);
     return true;
-  }, [setCurrentMap, setPrepared, followTable]);
+  }, [setCurrentMap, setPrepared, followTable, listTableMap]);
 
   const mayChangeViewedMap = useCallback(async (change: ViewedMapChange): Promise<boolean> => {
     for (const guard of [...guards.current]) {
@@ -1071,6 +1103,49 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
       socketClient.off('map.deleted', handleMapDeleted);
     };
   }, [removeCampaignMap]);
+
+  // A map made or edited from another of the GM's pages, or by a script. The
+  // GM's sockets are told of one the table is not on with its name and all it
+  // is drawn from; the table's is told with its four flags here, and the rest
+  // in map.changed (listTableMap). A map this page has not heard of is a new
+  // one: the list is read again, since the event is not the whole of what it
+  // holds. One read at a time, made again when the list changed meanwhile, so
+  // a script making many maps costs a read or two.
+  useEffect(() => {
+    let reading: string | null = null;
+    const readList = async (campaignId: string) => {
+      if (reading === campaignId) return;
+      reading = campaignId;
+      try {
+        let seq: number;
+        let maps: CampaignMap[];
+        do {
+          seq = mapListSeq.current;
+          maps = await mapService.getMaps(campaignId);
+          if (shownCampaignId.current !== campaignId) return;
+        } while (seq !== mapListSeq.current);
+        setCampaign((prev) => (prev && prev.id === campaignId ? { ...prev, maps } : prev));
+      } catch (err) {
+        console.error('[CampaignContext] Failed to read the list of maps:', errorSummary(err));
+      } finally {
+        if (reading === campaignId) reading = null;
+      }
+    };
+    const handleMapSettings = ({ mapId, ...settings }: MapSettingsBroadcast) => {
+      const campaignId = shownCampaignId.current;
+      if (!campaignId) return;
+      if (mapListRef.current.some((m) => m.id === mapId)) {
+        patchListedMap(mapId, settings);
+      } else if (settings.name !== undefined) {
+        mapListSeq.current += 1;
+        void readList(campaignId);
+      }
+    };
+    socketClient.on('map:settings:updated', handleMapSettings);
+    return () => {
+      socketClient.off('map:settings:updated', handleMapSettings);
+    };
+  }, [patchListedMap]);
 
   // A map being prepared is the GM's alone: once this user is not the GM
   // (the seat handed over, or their role changed) the page shows the

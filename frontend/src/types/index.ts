@@ -14,6 +14,7 @@ import type { CharacterHpInfo } from '@/utils/characterHp';
 import { GameSystem } from './gameSystem';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
 import type { RollResult } from '@/utils/dice-parser';
+import type { DistanceUnit, GridType } from '@/utils/rules/mapGrid';
 
 export { GameSystem };
 
@@ -1012,6 +1013,13 @@ export interface CampaignMap {
   width: number;
   height: number;
   gridSize: number;
+  /** How the map is laid out: a grid of squares, or no grid. */
+  gridType: GridType;
+  /** The unit its distances are shown in. mapScale (utils/rules/mapGrid.ts) reads it with the two scales below. */
+  distanceUnit: DistanceUnit;
+  /** How far one cell is, in that unit; null on a map whose scale is feetPerSquare. */
+  distancePerCell: number | null;
+  /** The scale as a whole number, in the map's unit whatever its name says. */
   feetPerSquare: number;
   diagonalRule: 'flat' | 'alternating';
   /** The colour a map drawn in CozyVTT was made in, as #rrggbb; null for one made from a picture. */
@@ -1396,6 +1404,11 @@ export interface CreateMapRequest {
   width: number;
   height: number;
   gridSize?: number;
+  gridType?: GridType;
+  distanceUnit?: DistanceUnit;
+  /** The map's scale. Sent, it is the scale, and the server writes feetPerSquare from it. */
+  distancePerCell?: number | null;
+  /** Sent without distancePerCell, it is the scale and clears that one. */
   feetPerSquare?: number;
   diagonalRule?: 'flat' | 'alternating';
   /** For a map drawn in CozyVTT: the colour it is made in, as #rrggbb. */
@@ -1408,6 +1421,11 @@ export interface UpdateMapRequest {
   width?: number;
   height?: number;
   gridSize?: number;
+  gridType?: GridType;
+  distanceUnit?: DistanceUnit;
+  /** The map's scale. Sent, it is the scale, and the server writes feetPerSquare from it. */
+  distancePerCell?: number | null;
+  /** Sent without distancePerCell, it is the scale and clears that one. */
   feetPerSquare?: number;
   diagonalRule?: 'flat' | 'alternating';
   imageUrl?: string;
@@ -1752,6 +1770,15 @@ export interface SpiritLayerTokenToggledBroadcast {
   toggledBy: string;
   timestamp: string;
 }
+
+/**
+ * `map:settings:updated`: a map's four flags. On a map the table is not on,
+ * the GM's pages are sent the columns the map is drawn from beside them, when
+ * it is made and after an edit.
+ */
+export type MapSettingsBroadcast = { mapId: string }
+  & Required<Pick<CampaignMap, 'lightingEnabled' | 'fogEnabled' | 'globalIllumination' | 'explorationEnabled'>>
+  & Partial<Omit<CampaignMap, 'id' | 'campaignId' | 'tokens'>>;
 
 // ============================================
 // Character HP Events

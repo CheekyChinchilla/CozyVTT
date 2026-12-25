@@ -12,9 +12,40 @@ Game systems and the game master's role are called by their current names throug
 
 ## [Unreleased]
 
+### Upgrading from 1.9.0
+
+**This release changes your database.** The change is made on its own the first time the new version starts, and nothing you have is changed or removed. A backup before any upgrade is still wise: see [Database Backups](docs/DEPLOYMENT.md#database-backups).
+
+```bash
+git pull origin main
+docker compose up -d --build
+```
+
+Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
+
+On the first start one database migration runs before CozyVTT answers anyone. It gives every map three new fields: the kind of grid it has, the unit its distances are in, and a scale that can be a decimal number. Every map you have stays a map of squares measured in feet, at the scale it has now, with its tokens where they stand. If any part of the migration fails, all of it is undone. To see how it went:
+
+```bash
+docker compose logs backend | grep -i migrat
+```
+
+You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
+
+There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs the migration.
+
+Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
+
+To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring: 1.9.0 does not read the new fields, and going back changes nothing that is stored. To upgrade again later, run `git checkout main` before `git pull origin main`.
+
+**If you gave a map no grid, another unit or a decimal scale and then go back,** 1.9.0 shows it as a map of squares, in feet, with its scale as the nearest whole number from 1 to 100. A token standing between squares stays there until someone drags it, which puts it on a whole square; the arrow keys may not move it before that. Upgrading again brings back the map's grid, unit and scale.
+
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
+
+- **Two of your tabs on one map you are preparing show the same thing.** An **Edit Map** save, and a token placed, changed or removed, shows in the other tab at once. You had to open the map again there before. See [Preparing a map while the table plays](docs/GM_GUIDE.md#preparing-a-map-while-the-table-plays).
+
+- **The Map Library keeps up with your other tabs.** A map you create, import, rename or delete in one tab shows at once in the others, in an open Map Library too. You had to open it again, or reload the page, there before. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
 - **The library behind the backend's security headers moved to a new major version.** The headers sent are the same.
 
@@ -23,6 +54,28 @@ Game systems and the game master's role are called by their current names throug
 ### Fixed
 
 - **The map can no longer be narrowed to a sliver on a computer.** It now keeps at least 30% of the width. Double-clicking a divider, which could hide the party panel or squeeze the map, now puts a column back to its usual width.
+
+- **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
+- **A token put down stays where it was put on everyone's screen.** After a quick move, other people at the table could go on seeing it where it had been carried, until it next moved.
+
+- **A map with a damaged entry among its tokens, walls or lights opens, and all three can be used.** Players could not open such a map, and nobody could add to, change or delete from the list the entry was in. CozyVTT now passes over the entry, which stays stored until an edit replaces all the map's walls or lights at once.
+
+- **A token whose stored position is damaged no longer sees from the wrong spot.** On a lit map its player could be shown what can be seen from a corner. Until the GM puts it down on the map, only the GM is sent it, and it cannot be duplicated.
+
+- **A damaged wall no longer shows players what stands behind the others.** With lighting on, one stored without readable ends could open a gap in every other wall for a player's token. CozyVTT now passes over it when it works out sight.
+
+- **A door or light stored in a damaged form works where it is drawn.** Players could not open such a door on a map with lighting or fog, and a light could show nothing on the map while players saw by it. Exporting and importing the campaign now keeps such doors, walls and lights.
+
+- **A map with a damaged drawing on it can be resized again.** **Edit Map** could not save a new size, and near the drawing limit nobody could draw. What can be read of the drawing is now shown and moves with the map.
+
+- **Importing a campaign keeps the fog of a map whose Grid Size was changed.** Such a map came in with every square hidden.
+
+- **Damaged fog no longer shows players a square the GM did not reveal.** A square stored as anything but revealed or hidden counted as revealed. It now counts as hidden, and so do explored areas stored that way.
+
+- **A token whose stored size is damaged counts as one square everywhere.** The map's tokens could fail to draw, or a player's token could see from the wrong spot.
+
+- **A token whose stored darkvision is damaged counts as having none.** Its player's map could stop drawing on a map with lighting.
 
 ### Security
 

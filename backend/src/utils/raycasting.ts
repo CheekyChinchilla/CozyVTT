@@ -11,6 +11,7 @@
 
 import type { WallSegment } from '../types/walls';
 import { WallGrid } from './spatialIndex';
+import { wallEnds } from './storedGeometry';
 
 export interface Point { x: number; y: number; }
 
@@ -191,6 +192,12 @@ function castRayThroughGrid(
 /**
  * Compute the visibility polygon from `viewerPos` given `walls`.
  *
+ * A viewer or a light whose position is no pair of numbers is nowhere, and
+ * sees or reaches nothing: a polygon of no points. A wall with no place
+ * (wallEnds) is passed over before any angle is taken from it. An angle
+ * that is no number sorts nowhere and leaves the outline open, which showed
+ * what stands behind the walls that do have a place.
+ *
  * @param viewerPos   Token center in map-space pixels
  * @param walls       All wall segments on the map
  * @param mapWidth    Map image width in pixels (bounding box)
@@ -206,12 +213,16 @@ export function computeVisibility(
   sightRadius = 0
 ): VisibilityPolygon {
   const { x: ox, y: oy } = viewerPos;
+  if (!Number.isFinite(ox) || !Number.isFinite(oy)) return { points: [] };
   const maxDist = sightRadius > 0 ? sightRadius : Math.hypot(mapWidth, mapHeight) * 1.1;
 
   // Build blocking segment list
   const blockingSegs: Seg[] = [];
 
   // 1. Bounding walls (map border)
+  // TODO(play): a light standing exactly on the map's edge lights nothing, as
+  // every ray from it meets the edge it stands on at once. It should light the
+  // part of the map its radius covers, as one half a pixel in does.
   blockingSegs.push(
     { ax: 0, ay: 0, bx: mapWidth, by: 0 },          // top
     { ax: mapWidth, ay: 0, bx: mapWidth, by: mapHeight }, // right
@@ -226,9 +237,8 @@ export function computeVisibility(
     ? new WallGrid(walls, 256, mapWidth, mapHeight).query(ox, oy, maxDist)
     : walls;
   for (const w of candidateWalls) {
-    if (w.type === 'wall' || w.type === 'door-closed' || w.type === 'door-locked') {
-      blockingSegs.push({ ax: w.x1, ay: w.y1, bx: w.x2, by: w.y2 });
-    }
+    const ends = w.type === 'wall' || w.type === 'door-closed' || w.type === 'door-locked' ? wallEnds(w) : null;
+    if (ends) blockingSegs.push({ ax: ends.x1, ay: ends.y1, bx: ends.x2, by: ends.y2 });
   }
 
   // 3. Collect candidate angles from all segment endpoints
@@ -259,12 +269,11 @@ export function computeVisibility(
 
   // 4. Cast a ray for each angle and collect intersection points. Through a
   // grid when many walls block (the four map edges aside), built once for all
-  // the rays, and only from a viewer on the map, inside the grid, among walls
-  // with real coordinates; otherwise every ray tests every segment.
+  // the rays, and only from a viewer on the map, inside the grid; otherwise
+  // every ray tests every segment.
   const grid = blockingSegs.length - 4 > RAY_GRID_FROM
     && Number.isFinite(mapWidth) && Number.isFinite(mapHeight) && mapWidth > 0 && mapHeight > 0
     && ox >= 0 && oy >= 0 && ox <= mapWidth && oy <= mapHeight
-    && blockingSegs.every((s) => Number.isFinite(s.ax) && Number.isFinite(s.ay) && Number.isFinite(s.bx) && Number.isFinite(s.by))
     ? buildRayGrid(blockingSegs, mapWidth, mapHeight)
     : null;
   const points: Array<{ angle: number; point: Point }> = [];

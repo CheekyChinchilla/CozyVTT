@@ -13,9 +13,12 @@ export const MAP_LIMITS = {
   /** Grid size: pixels per grid square. */
   minGridSize: 10,
   maxGridSize: 500,
-  /** Feet per grid square. */
+  /** A map's scale as a whole number, for one grid square. */
   minFeetPerSquare: 1,
   maxFeetPerSquare: 100,
+  /** A map's scale for one cell in its own unit, kept to two decimal places. */
+  minDistancePerCell: 0.1,
+  maxDistancePerCell: 1000,
   /** Tokens on one map. */
   maxTokens: 1000,
   /** Wall segments on one map, doors and windows included. */

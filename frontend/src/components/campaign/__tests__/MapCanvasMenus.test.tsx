@@ -154,6 +154,7 @@ vi.mock('@/services/api', () => {
 import MapCanvas from '../MapCanvas';
 import CampaignRoster from '../CampaignRoster';
 import { useGameStore } from '@/stores/gameStore';
+import { NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import { MAP_REFRESHED } from '../npc-stat-blocks/statBlockReload';
 
 function mapNamed(id: string, extra: Partial<CampaignMap> = {}): CampaignMap {
@@ -714,6 +715,15 @@ describe('what each item does', () => {
     expect(closed).toBe(true);
   });
 
+  it('Duplicate Token of a token with no place on the map adds nothing, and says to put it down first', async () => {
+    render(<MapCanvas />);
+    show(goblin({ position: JSON.parse('{"x":null,"y":10}') }));
+    fireEvent.contextMenu(surface(), at(0, 10));
+    await choose('Duplicate Token');
+    expect(await screen.findByText(NO_PLACE_TO_COPY)).toBeInTheDocument();
+    expect(h.api.addToken).not.toHaveBeenCalled();
+  });
+
   it('Duplicate Token of a package creature names the definition the page lists its package by', async () => {
     holdListedSystems([exampleRow()]);
     const statBlock = { gameSystem: EXAMPLE_ID, ac: 0, speed: '', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, values: { grit: 60 } };
@@ -737,6 +747,12 @@ describe('what each item does', () => {
     expect(h.api.saveTokenAsTemplate).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ name: 'Goblin', type: 'npc' }));
     expect(closed).toBe(true);
   });
+
+  it.each<[string, number | null]>([['"12"', 12], ['"far"', 0], ['-3', 0], ['12', 12], ['null', null]])(
+    'Save as Template saves a sight radius stored as %s as the number the server reads', async (held, saved) => {
+      await chooseOn(goblin({ sightRadius: JSON.parse(held) }), 'Save as Template');
+      expect(h.api.saveTokenAsTemplate).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ sightRadius: saved }));
+    });
 
   it.each([
     ['Hide from Players', {}, { visible: false }],

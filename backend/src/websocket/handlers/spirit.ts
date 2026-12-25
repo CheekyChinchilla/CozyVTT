@@ -10,7 +10,7 @@ import { sendSystemMessage } from '../utils';
 import logger from '../../utils/logger';
 import { isValidSpiritStyle } from '../../utils/styleAllowlists';
 import { Token, broadcastMapData, withinCeiling } from '../shared';
-import { readTokens, toJson } from '../../utils/prisma-json';
+import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { getState as getCombatState } from '../initiativeState';
 import { resendInitiativeState } from './initiative';
@@ -150,15 +150,13 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
       // landing meanwhile used to be written away.
       const updated = await withMapsLocked([mapId], async (tx) => {
         const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
-        const tokens = readTokens(fresh.tokens);
-        const index = tokens.findIndex((t) => t.id === tokenId);
-        if (index === -1) return null;
-        tokens[index] = { ...tokens[index], visible };
-        return { tokens, row: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } }) };
+        const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
+        if (!held) return null;
+        const token: Token = { ...held, visible };
+        return { token, row: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } }) };
       });
-      const token: Token | undefined = updated?.tokens.find((t) => t.id === tokenId);
 
-      if (!updated || !token) {
+      if (!updated) {
         socket.emit('error', { message: 'Token not found' });
         return;
       }
@@ -168,7 +166,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
       // sent the token only if the map fetch would send it (visible, on
       // their plane, in their sight on a lit map), and never with the GM's
       // notes. This used to hand every player the whole token.
-      const toggled = { mapId, tokenId, visible, token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
+      const toggled = { mapId, tokenId, visible, token: updated.token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
       const campaignId = socket.campaignId;
       // The token is saved by now: a failure to tell the table is logged,
       // not reported to the GM as a failed toggle.

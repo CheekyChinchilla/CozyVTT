@@ -58,6 +58,14 @@ describe('normalizeAssetUrl', () => {
 // A map picture's address with its version
 // ============================================
 
+describe('extractAssetId', () => {
+  it('reads no asset from a stored value that is not text', () => {
+    for (const value of [null, undefined, '', 7, true, { url: VALID_UUID }, [VALID_UUID]]) {
+      expect([value, extractAssetId(value)]).toEqual([value, null]);
+    }
+  });
+});
+
 describe('a map picture address with a version', () => {
   const address = `/api/assets/maps/${VALID_UUID}`;
 

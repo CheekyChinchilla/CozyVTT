@@ -2882,6 +2882,9 @@ paths:
                                 width: { type: integer }
                                 height: { type: integer }
                                 gridSize: { type: integer }
+                                gridType: { type: string, enum: [square, none] }
+                                distanceUnit: { type: string, enum: [ft, m, mi, km] }
+                                distancePerCell: { type: number, nullable: true }
                                 feetPerSquare: { type: integer }
                                 diagonalRule: { type: string, enum: [flat, alternating] }
                                 drawnBackground: { type: string, nullable: true }
@@ -8598,8 +8601,8 @@ paths:
       responses:
         '200':
           description: >-
-            List of maps. Each item is a summary of 16 fields, and for the GM
-            a 17th, `spiritLayerUrl`; not the full Map object: no tokens,
+            List of maps. Each item is a summary of 20 fields, and for the GM
+            a 21st, `spiritLayerUrl`; not the full Map object: no tokens,
             annotations, walls, lights or fog.
           content:
             application/json:
@@ -8619,6 +8622,9 @@ paths:
                         width: { type: integer }
                         height: { type: integer }
                         gridSize: { type: integer }
+                        gridType: { type: string, enum: [square, none] }
+                        distanceUnit: { type: string, enum: [ft, m, mi, km] }
+                        distancePerCell: { type: number, nullable: true }
                         feetPerSquare: { type: integer }
                         diagonalRule: { type: string, enum: [flat, alternating] }
                         drawnBackground: { type: string, nullable: true }
@@ -8671,11 +8677,25 @@ paths:
         `gridSize`, `feetPerSquare`, `diagonalRule` and `drawnBackground` are
         never rejected: a missing or out-of-range value is replaced with its
         default (50, 5, `flat`, null). `gridSize` is in range as a whole number from 10 to 500,
-        `feetPerSquare` as a whole number from 1 to 100. Only `name`,
-        `imageUrl`, `spiritLayerUrl`, `width` and `height` can make this route answer 400;
+        `feetPerSquare` as a whole number from 1 to 100. Any other field sent
+        with a value it cannot hold makes this route answer 400:
         `width` and `height` must be whole numbers from 1 to 500, and `name`
         at most 200 characters once trimmed (`A map name can be at most 200
         characters.`).
+
+
+        `gridType`, `distanceUnit` and `distancePerCell` may be left out, and
+        a value outside their list or limits is refused as on an update:
+        `Grid type must be square or none`, `Distance unit must be ft, m, mi
+        or km`, `Distance per cell must be a number from 0.1 to 1000`. A
+        `distancePerCell` that is sent is the map's scale; `feetPerSquare` is
+        then written from it and the one sent is ignored.
+
+
+        Once the map is stored, each of the GM's connections is sent
+        `map:settings:updated` with the new map's `mapId`, its four flags and
+        what it is drawn from, as after an edit of a map the campaign is not
+        showing. Nobody else is told.
       operationId: createMap
       security:
         - cookieAuth: []
@@ -8717,10 +8737,26 @@ paths:
                   type: integer
                   default: 50
                   description: Pixels per grid square. Falls back to 50 when omitted or not a whole number from 10 to 500.
+                gridType:
+                  type: string
+                  enum: [square, none]
+                  default: square
+                  description: How the map is laid out. Any other value answers 400.
+                distanceUnit:
+                  type: string
+                  enum: [ft, m, mi, km]
+                  default: ft
+                  description: The unit the map's distances are shown in. Any other value answers 400.
+                distancePerCell:
+                  type: number
+                  nullable: true
+                  minimum: 0.1
+                  maximum: 1000
+                  description: The map's scale, how far one cell is in the map's unit, kept to two decimal places (more are rounded). Null or omitted, the scale is `feetPerSquare`. Any other value answers 400.
                 feetPerSquare:
                   type: integer
                   default: 5
-                  description: Falls back to 5 when omitted or not an integer from 1 to 100.
+                  description: The map's scale as a whole number, where `distancePerCell` is not sent. Falls back to 5 when omitted or not an integer from 1 to 100.
                 diagonalRule:
                   type: string
                   enum: [flat, alternating]
@@ -8825,6 +8861,37 @@ paths:
         blank, and may be at most 200 characters, unless it is the name
         already stored, sent back unchanged.
 
+        `gridType` must be on its list (`Grid type must be square or none`),
+        and so must `distanceUnit` (`Distance unit must be ft, m, mi or km`).
+        Changing `distanceUnit` changes no number: a map at 5 that becomes
+        `m` is 5 m to a cell until its scale is changed too.
+
+        Changing `gridType` from `none` to `square` moves every token on the
+        map to the nearest whole square inside the map, in the same write.
+        Changing it from `square` to `none` moves nothing.
+
+        Tokens moved by an edit, by that change or by a smaller `width` or
+        `height` (below), are in the reply's `map`. For the map the campaign
+        is showing, every member is told by the one `map.changed` below, and
+        no `token.moved` is sent. For any other map, each of the GM's
+        connections is sent a `token.moved` for every token that moved, with
+        `movedBy` null, after the `map:settings:updated` below, and nobody
+        else is told.
+
+        `distancePerCell` and `feetPerSquare` are one scale in two fields.
+        `distancePerCell` is a number from 0.1 to 1,000 (`Distance per cell
+        must be a number from 0.1 to 1000`), rounded to two decimal places,
+        or null:
+
+        | The request sends | Stored |
+        |---|---|
+        | `distancePerCell: 1.5` | `distancePerCell` 1.5, `feetPerSquare` 2 |
+        | `distancePerCell: 0.4` | `distancePerCell` 0.4, `feetPerSquare` 1, its smallest |
+        | `feetPerSquare: 10` alone | `feetPerSquare` 10, `distancePerCell` null |
+        | both, `distancePerCell` a number | `distancePerCell` is the scale; `feetPerSquare` is written from it and the one sent is ignored |
+        | `distancePerCell: null` | `distancePerCell` null, `feetPerSquare` as it was, or as sent beside it |
+        | neither | nothing changes |
+
         Turning `fogEnabled` or `explorationEnabled` on from off answers 400,
         and changes nothing, when the map would have more than 250,000 grid
         squares (500 by 500): fog and explored areas are stored one cell per
@@ -8833,12 +8900,14 @@ paths:
 
         A request carrying any of the four per-map flags broadcasts
         `map:settings:updated` with all four, to every member for the map the
-        campaign is showing and to the GM's connections for any other. When
+        campaign is showing and to the GM's connections for any other. For any
+        other map the event also carries what the map is drawn from, listed
+        next, as it now is, and is sent after a change to any of that too. When
         `lightingEnabled` or `globalIllumination` actually changes, since
         those two decide which tokens a player is sent, or anything the map is
         drawn from (`name`, `imageUrl`, `baseLayerUrl`, `width`, `height`,
-        `gridSize`, `feetPerSquare`, `diagonalRule`, `spiritLayerUrl`), and
-        the map is the one the campaign is showing, every member is also sent
+        `gridSize`, `gridType`, `distanceUnit`, `distancePerCell`,
+        `feetPerSquare`, `diagonalRule`, `spiritLayerUrl`), and the map is the one the campaign is showing, every member is also sent
         the map as they can now see it (`map.changed`); editing another map in
         the library sends no `map.changed`.
 
@@ -8855,7 +8924,9 @@ paths:
         drawn across `width` × `gridSize` by `height` × `gridSize`, so a change
         to either side of that moves every wall end and light by the same
         factor on that axis, rounded to whole pixels, under the map's lock.
-        Light radii are in squares and do not change, nor do token positions.
+        Light radii are in squares and do not change, nor do token positions,
+        except on a map made smaller: a token whose footprint would be past
+        the new edge is moved inside it in the same write.
         Every member who may read the map is then sent `walls:replaced` and
         `lights:replaced`, as for a bulk replace and with no `opId`, so open
         pages draw them where they now are.
@@ -8923,10 +8994,23 @@ paths:
                   type: integer
                   minimum: 10
                   maximum: 500
+                gridType:
+                  type: string
+                  enum: [square, none]
+                distanceUnit:
+                  type: string
+                  enum: [ft, m, mi, km]
+                distancePerCell:
+                  type: number
+                  nullable: true
+                  minimum: 0.1
+                  maximum: 1000
+                  description: The map's scale, kept to two decimal places. Null clears it, and the scale is `feetPerSquare` again.
                 feetPerSquare:
                   type: integer
                   minimum: 1
                   maximum: 100
+                  description: Sent without `distancePerCell`, it is the map's scale and clears the decimal one. Ignored beside a `distancePerCell` that is a number.
                 diagonalRule:
                   type: string
                   enum: [flat, alternating]
@@ -9063,9 +9147,11 @@ paths:
         Add a new token to the map (GM only). When the map is the one the
         campaign is showing, every connected member is then sent
         `map.changed` with the map as they may see it, as `map.change` sends
-        it; a map the GM has not switched to sends nothing. The map goes up to
-        100 ms later, at most once in that time for each map, as it stands
-        then, so a burst of token changes is sent as one map. Every field is checked against
+        it. When it is any other map, players are told nothing, and each of the
+        GM's connections is sent `token:appeared` with the token as it is
+        stored. Either goes up to 100 ms later, at most once in that time for
+        each map, as it stands then, so a burst of token changes is sent as one
+        map, or as each changed token once. Every field is checked against
         the token schema and stored as parsed: a position keeps only `x` and
         `y`, `rotation` is 0 to 360, the flags are booleans and the ids are
         UUIDs. A `characterId` must name a character of this campaign, or the
@@ -9073,9 +9159,16 @@ paths:
         controlled by that character's owner, while the owner is a player of
         this campaign, unless `controlledBy` says otherwise. A character
         owned by the GM or a spectator gives its token no controller.
-        `name` and `position` are required. The position is whole grid
-        squares and must be on the map (`x` at least 0 and less than the
-        map's width, `y` likewise with its height; 400 otherwise). A token
+        `name` and `position` are required. The position is in cells from the
+        map's bottom-left corner and must be on the map (`x` at least 0 and
+        less than the map's width, `y` likewise with its height; 400
+        otherwise). On a map whose `gridType` is `square` both sides are
+        whole numbers, or the answer is 400 (`Invalid token position (x):
+        must be a whole number of squares`). On a map of any other type they
+        may hold a fraction, kept to a thousandth of a cell (3.12345 is
+        stored as 3.123). A side that is not a finite number answers 400 on
+        every map (`Invalid token position (x): must be a number`). The
+        map's type is read under its lock as the token is stored. A token
         whose footprint (`size`) would then hang off the far edge is moved
         back until it fits, and one larger than the map is put at its corner;
         the reply's `token.position` is where it was placed. The server
@@ -9170,7 +9263,10 @@ paths:
         Update a token. When the map is the one the campaign is showing, every
         connected member is then sent `map.changed` with the map as they may
         see it, a player's own change included, up to 100 ms later and at most
-        once in that time for each map (as for adding a token). The GM may update any token and any field. A player may
+        once in that time for each map (as for adding a token). When it is any
+        other map, the GM's connections alone are sent `token:appeared` with
+        the whole token as it is now stored, to take the place of the one they
+        hold. The GM may update any token and any field. A player may
         update only a token that names them in `controlledBy`, and only its
         `position`, `rotation` and `conditions`; every other field of the body
         below, `size` and `sightRadius` included, answers 403 for a player
@@ -9208,9 +9304,18 @@ paths:
         merged object must stay within 8 KB. `characterId` cannot be changed
         here.
 
-        A `position` is whole grid squares, on the map (400 otherwise), and
-        is moved back from the far edge until the token's footprint fits, at
-        the `size` sent in the same request or else the token's own.
+        A `position` is what the map takes, as on adding a token: whole
+        squares on a `square` map, and on a map of any other type a fraction
+        too, kept to a thousandth of a cell. Anything else, or a position off
+        the map, answers 400 and changes nothing. It is moved back from the
+        far edge until the token's footprint fits, at the `size` sent in the
+        same request or else the token's own. A `size` sent with no
+        `position` moves the token back from the far edge in the same way,
+        from where it stands, and the reply's `token` carries the position
+        stored. A token that still fits stays where it is, except one standing
+        on a fraction of a cell on a `square` map, which goes to the nearest
+        whole square. One with no place on the map (a stored side that is not
+        a finite number) keeps its position as stored.
 
         The reply is filtered for the caller exactly as `GET /api/campaigns/{campaignId}/maps/{id}`
         is: a player receives only the tokens, and only the fields of each,
@@ -9267,12 +9372,12 @@ paths:
                 position:
                   type: object
                   required: [x, y]
-                  description: Grid square, in whole squares, within the map (400 otherwise). Only x and y are stored.
+                  description: In cells from the map's bottom-left corner, within the map (400 otherwise). Whole numbers on a `square` map; on any other a fraction is kept to a thousandth of a cell. Only x and y are stored.
                   properties:
                     x:
-                      type: integer
+                      type: number
                     y:
-                      type: integer
+                      type: number
                 size:
                   type: object
                   required: [width, height]
@@ -9404,7 +9509,9 @@ paths:
       description: >-
         Remove a token from the map (GM only). When the map is the one the
         campaign is showing, every connected member is then sent
-        `map.changed` without it (up to 100 ms later, as for adding a token).
+        `map.changed` without it (up to 100 ms later, as for adding a token);
+        when it is any other, the GM's connections alone are sent
+        `token:disappeared`.
         If it is a combatant, it
         leaves the initiative order and the order is sent again to every
         connected member (`initiative.state`), even when that empties it.
@@ -9460,18 +9567,23 @@ paths:
       summary: Move tokens to another map
       description: |
         Move tokens from this map to another map of the campaign in one step
-        (GM only). Each token travels as it is stored, under its own id, with
-        its position clamped onto the target map, and a combatant keeps its
-        place in the initiative order. All named tokens move or none does: an
-        id that is not on this map answers 404 (`Token not found on this map:
+        (GM only). Each token travels as it is stored, under its own id, to
+        the position the target map takes: moved back from the far edge until
+        its footprint fits, and on a `square` map put on the nearest whole
+        square. One with no place on the map (a stored side of its position
+        that is not a finite number) keeps its position as stored. A
+        combatant keeps its place in the initiative order. All named tokens
+        move or none does: an id that is not on this map answers 404 (`Token not found on this map:
         <ids>`) and nothing changes, as does a `targetMapId` that is not a map
         of this campaign (`Target map not found in this campaign`).
         `targetMapId` naming the source map itself answers 400, and so does a
         move that would leave the target map with more than 1,000 tokens
         (`error: Limit Exceeded`), with nothing moved. Whichever of
         the two maps the campaign is showing is then sent again to every
-        member as `map.changed`, as each may see it; the other stays the GM's
-        until they switch. While anything is in the initiative order it is
+        member as `map.changed`, as each may see it. For a map it is not
+        showing, the GM's connections alone are sent `token:disappeared` for
+        each token that left it, or `token:appeared` for each that came to it,
+        up to 100 ms later. While anything is in the initiative order it is
         sent again too (`initiative.state`), since a spirit-layer token moving
         onto or off the current map can move its controller between planes.
       operationId: moveTokens
@@ -10329,7 +10441,9 @@ paths:
 
         Every request broadcasts `map:settings:updated`, carrying all four
         per-map flags, to every connected member for the map the campaign is
-        showing and to the GM's connections for any other. When the flag
+        showing and to the GM's connections for any other, which are sent what
+        that map is drawn from beside the flags (see
+        `PUT /api/campaigns/{campaignId}/maps/{id}`). When the flag
         actually changes on the map the campaign is showing, each member is
         also sent the map as they can now see it (`map.changed`), so nothing
         needs a reload; a map that is not being shown gets no `map.changed`.
@@ -12037,9 +12151,9 @@ paths:
         "<name>": its game system is no longer supported, so it was imported
         with none.`; for any other, that it is not one this server knows. A data file nested more than 32 levels deep leaves out its map,
         or its creatures or templates, and refuses the import when it is the
-        manifest, campaign settings or asset manifest. Tokens are moved to
-        whole squares with their
-        footprint on the map. Walls and lights get new ids. Each item the app
+        manifest, campaign settings or asset manifest. Tokens are moved until
+        their footprint is on the map, and on a `square` map to whole
+        squares. Walls and lights get new ids. Each item the app
         cannot store is left out on its own: a token is listed in `skipped`,
         and walls, doors and lights are counted in `warnings`, as are those
         more than 500 squares outside their map. A map keeps its first 1,000
@@ -15443,7 +15557,9 @@ paths:
         answers 400 before anything is asked or saved. Lighting is turned on only when the file
         brings lights of its own; fog of war, Global Illumination and
         exploration memory start off. Doors become `door-closed` or
-        `door-open` segments, as the file says.
+        `door-open` segments, as the file says. The new map is announced to
+        the GM's connections as `POST /api/campaigns/{campaignId}/maps`
+        announces one.
 
 
         A refused upload answers with its reason, as `POST /api/assets/upload`
@@ -16754,11 +16870,27 @@ components:
         gridSize:
           type: integer
           default: 50
-          description: Pixels per grid square, 10 to 500. A map stored before that limit may be outside it.
+          description: "Pixels per grid square, 10 to 500. A map stored before that limit may be outside it. On a map with no grid it is the size of one cell of the map's scale in pixels: sight, light and fog are still counted in cells of this size."
+        gridType:
+          type: string
+          enum: [square, none]
+          default: square
+          description: "How the map is laid out. `square`: a grid of squares, and a token stands on a whole square. `none`: no grid; a token stands anywhere, and its position may hold a fraction of a cell."
+        distanceUnit:
+          type: string
+          enum: [ft, m, mi, km]
+          default: ft
+          description: "The unit the map's distances are shown in: `ft`, `m`, `mi` or `km`. A label only: the server stores it and works nothing out from it."
+        distancePerCell:
+          type: number
+          nullable: true
+          minimum: 0.1
+          maximum: 1000
+          description: How far one cell is, in the map's unit, from 0.1 to 1,000 and kept to two decimal places. Null on a map whose scale is `feetPerSquare`. Where it is set it is the map's scale. Use this field from 1.10.0.
         feetPerSquare:
           type: integer
           default: 5
-          description: 1 to 100.
+          description: The map's scale as a whole number from 1 to 100, kept for programs written before 1.10.0. Where `distancePerCell` is set, this holds the nearest whole number to it inside 1 to 100. Despite its name it is in the map's unit.
         diagonalRule:
           type: string
           enum: [flat, alternating]
@@ -16778,7 +16910,12 @@ components:
             (`visible: false`) one, and on a map with lighting on only the tokens
             in their sight plus their own; a player with no token on a lit map,
             and any spectator there, gets none. Each token's fields are cut down
-            for them as the Token schema describes.
+            for them as the Token schema describes. A stored entry that is no
+            token (null, text, a number, a list, or an object with no `id` or
+            no `position`) is sent to nobody, the GM included, and stays
+            stored as it is. A token whose stored `position` has a side that is
+            not a finite number has no place on the map: the GM alone is sent
+            it, until it is put down.
         annotations:
           type: array
           items:
@@ -16805,12 +16942,19 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Wall'
-          description: Every wall of the map. For anyone but the GM, a `door-locked` door is sent as `door-closed`.
+          description: >
+            Every wall of the map. For anyone but the GM, a `door-locked` door
+            is sent as `door-closed`. A stored entry that is no object (null,
+            text, a number, a list) is no wall: it is sent to nobody, the GM
+            included, and stays stored as it is until a whole list replaces it.
         lights:
           type: array
           items:
             $ref: '#/components/schemas/LightSource'
-          description: Every light for the GM; for anyone else, only those with `enabled` true.
+          description: >
+            Every light for the GM; for anyone else, only those with `enabled`
+            true. A stored entry that is no object is no light, as for
+            `wallSegments`.
         fogData:
           allOf:
             - $ref: '#/components/schemas/FogState'
@@ -16883,6 +17027,12 @@ components:
           required:
             - x
             - y
+          description: >
+            In cells from the map's bottom-left corner. On a `square` map the
+            server accepts and stores only whole numbers for `x` and `y`. On a
+            map of any other type they may hold a fraction, kept to a
+            thousandth of a cell (3.12345 is stored as 3.123). On every map
+            the whole footprint is kept inside the map.
           properties:
             x:
               type: number
@@ -16890,6 +17040,10 @@ components:
               type: number
         size:
           type: object
+          description: >-
+            As stored. A side that is not a number above 0, which only an older
+            map can hold, counts as one cell wherever the token is seen from,
+            seen or placed.
           required:
             - width
             - height
@@ -17029,7 +17183,8 @@ components:
             (`Goblin 2`), within the 200 character limit; a name the map does
             not have is kept as sent. With no free square, the token goes at
             `position`. The reply's `token` holds the square and the name that
-            were chosen. Anything but a boolean is refused (400), and
+            were chosen. It is a whole square on every type of map; a token
+            standing across two squares covers both. Anything but a boolean is refused (400), and
             `position` must still be on the map. Omitted or `false`, the token
             stands where `position` puts it, under the name sent, as before.
         sightRadius:
@@ -17058,12 +17213,18 @@ components:
           required:
             - x
             - y
-          description: Grid square, within the map, in whole squares. Only x and y are stored, moved back from the far edge until the token's footprint fits.
+          description: >
+            In cells from the map's bottom-left corner, within the map. On a
+            `square` map the server accepts and stores only whole numbers for
+            `x` and `y`. On a map of any other type they may hold a fraction,
+            kept to a thousandth of a cell (3.12345 is stored as 3.123). Only
+            x and y are stored, moved back from the far edge until the token's
+            footprint fits.
           properties:
             x:
-              type: integer
+              type: number
             y:
-              type: integer
+              type: number
         size:
           type: object
           required: [width, height]

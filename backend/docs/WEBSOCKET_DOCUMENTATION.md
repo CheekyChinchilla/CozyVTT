@@ -599,7 +599,7 @@ subsystem; see the [Event Inventory](#event-inventory) for the full list.
 **Validation:**
 - `tokenId` and `mapId` must be non-empty strings (`error` "tokenId and mapId required" otherwise)
 
-**Broadcast:** `token.move.start` to the members the map fetch would send this token to (every GM; a player only if the token is visible and on a plane they can see), the sender excluded; on a lit map, only to those who can see the token where the drag begins. Who may be sent the drag at all, and on a lit map each player's line of sight, gets decided on this event or the first frame, and the drag's frames reuse it; it is decided again when the token is hidden, shown or moved to the other plane mid-drag, and at least once a second, so a player who changes plane or leaves the map the table is on stops receiving the frames within a second, and on a lit map a wall, door, light or token of theirs that changes counts within a second. Each frame's position is tested against the sight decided last. `movedBy` names the mover; while the token is obscured it is null for anyone but the GM and the mover, since its controller is part of what obscuring hides.
+**Broadcast:** `token.move.start` to the members the map fetch would send this token to (every GM; a player only if the token is visible and on a plane they can see), the sender excluded; on a lit map, only to those who can see the token where the drag begins. Who may be sent the drag at all, and on a lit map each player's line of sight, gets decided on this event or the first frame, and the drag's frames reuse it; it is decided again when the token is hidden, shown or moved to the other plane mid-drag, and at least once a second, so a player who changes plane or leaves the map the table is on stops receiving the frames within a second, and on a lit map a wall, door, light or token of theirs that changes counts within a second. A member whose role changes is sent no frame by their old role: the next one passes them by, and those after it go by the new role. Each frame's position is tested against the sight decided last. `movedBy` names the mover; while the token is obscured it is null for anyone but the GM and the mover, since its controller is part of what obscuring hides.
 **Broadcast Payload:**
 ```typescript
 {
@@ -635,14 +635,36 @@ socket.on('token.move.start', (data) => {
 {
   tokenId: string;
   mapId: string;
-  x: number;        // Grid column, in squares (the web client sends whole numbers)
-  y: number;        // Grid row, in squares (the web client sends whole numbers)
+  x: number;        // Column, in cells from the left edge (whole numbers from the web client on a square map)
+  y: number;        // Row, in cells from the bottom edge (whole numbers from the web client on a square map)
 }
 ```
 
+**Only inside a drag:** a frame is passed on only while its drag goes on, which
+is from the connection's `token.move.start` for that token to its next
+`token.move.end` for it, as the server receives them. A frame sent with no
+`token.move.start` before it, one sent after the drop, and one the drop overtook
+while the server was still reading it are dropped without an answer, so no frame
+of a drag follows its drop's `token.moved`, a refused drop's included. Any
+`token.move.end` that names the token ends the drag, even one refused for its
+`mapId` or for being past its flood ceiling. Past the ceiling nothing else of it
+is read: the token stays where it is stored, and is put back as after any
+[refused drop](#tokenmoveend). A
+`token.move.start` that was refused still opens the drag, and the frames are
+then judged by their own checks: a player who picked a token up while the
+session was paused is let through once it resumes. It opens none when it was
+past its flood ceiling, or named a map the sender may not read or a token that
+is not on that map. A drag also ends when one of its frames finds the token gone
+from the map, and when its connection closes or leaves the campaign, so after a
+reconnect send `token.move.start` again before more frames, once `authenticated`
+has arrived. The web client does so for a token held through the reconnect.
+
+**In order:** a drag's frames go out in the order they were sent. One the server
+is still reading when a later frame of the same drag goes out is dropped without
+an answer, so it never leaves other clients showing an earlier position.
+
 **Permission:** the same as `token.move.start`, and checked again here on every
-event. Nothing server-side ties a start event to the moves that follow it, so
-the check on the start cannot stand in for this one.
+event, since control can be taken away during a drag.
 - GM can move any token
 - Player can move tokens where `controlledBy === userId`
 - Spectator cannot move tokens
@@ -653,10 +675,10 @@ a second and one error per frame would be its own problem. `token.move.end`
 answers properly.
 
 **Validation:**
-- Coordinates must be numbers, counted in grid squares
+- Coordinates must be finite numbers, counted in grid squares. A fraction is passed on as it is sent, on a map of any type: the drop decides what is stored
 - X must be >= 0 and < map.width (the map's width in squares)
 - Y must be >= 0 and < map.height (the map's height in squares)
-- A position off the map is answered with `error` "Token position out of bounds" on every frame, and this check comes before the permission check, so a sender who may not move the token gets it too. Other invalid data (a missing id, a coordinate that is not a number, a map the sender may not read) is ignored without an answer
+- A position off the map is answered with `error` "Token position out of bounds" on every frame, and this check comes before the permission check, so a sender who may not move the token gets it too. Other invalid data (a frame outside a drag, a missing id, a coordinate that is not a finite number, a map the sender may not read) is ignored without an answer, and nobody is sent the frame
 
 **Broadcast:** `token.moved` to the members the map fetch would send this token to (every GM; a player only if the token is visible and on a plane they can see), the sender excluded. On a lit map each frame goes to the GM and to the players whose tokens can see the token at that frame's position, tested against the line of sight decided for the drag (see `token.move.start`). A player who had the token and cannot see the frame's position is sent `token:disappeared` instead, once, and no frames while it stays out of their sight. A player who does not have the token and can see the frame's position is sent `token:appeared` first, with the token at that position and only the fields they may have, then the frame; this is also how a cancelled drag's last frame gives the token back to a player who lost sight of it on the way. The drop (`token.move.end`) then decides as before.
 **Broadcast Payload:**
@@ -679,12 +701,13 @@ last frame of a drag is never lost.
 
 ```typescript
 // Server-side (utils/throttle.ts), one per connection
-const handleTokenMove = throttle(async (socket, data) => {
-  // Validate and broadcast
+const handleTokenMove = throttle(async (socket, data, drag) => {
+  // Validate, and broadcast while `drag` still goes on
 }, 16); // 16ms = ~60fps
 
 socket.on('token.move', (data) => {
-  handleTokenMove(socket, data);
+  const drag = carrying.get(data.tokenId); // set by token.move.start, cleared by token.move.end
+  if (drag) handleTokenMove(socket, data, drag);
 });
 ```
 
@@ -699,7 +722,8 @@ socket.on('token.move', (data) => {
 // whatever undoes the canvas's pan and zoom; gridSize is pixels per square.
 function toSquare(event) {
   const { px, py } = pointerToMapPixels(event);
-  return { x: Math.floor(px / currentMap.gridSize), y: Math.floor(py / currentMap.gridSize) };
+  // Pixels count down from the top, rows up from the bottom.
+  return { x: Math.floor(px / currentMap.gridSize), y: currentMap.height - 1 - Math.floor(py / currentMap.gridSize) };
 }
 
 // Send updates as the pointer moves, at most one every 16 ms. The server
@@ -740,8 +764,8 @@ socket.on('token.moved', (data) => {
 {
   tokenId: string;
   mapId: string;
-  x: number;        // Final grid column, a whole number of squares
-  y: number;        // Final grid row, a whole number of squares
+  x: number;        // Final column, in cells from the left edge: a whole number on a square map
+  y: number;        // Final row, in cells from the bottom edge: a whole number on a square map
 }
 ```
 
@@ -751,19 +775,20 @@ socket.on('token.moved', (data) => {
 - Player can only move assigned tokens
 
 **Validation:**
-- `tokenId` and `mapId` must be non-empty strings, and the coordinates whole numbers of grid squares (`error` "Invalid token move data" otherwise)
+- `tokenId` and `mapId` must be non-empty strings (`error` "Invalid token move data" otherwise)
+- On a map whose `gridType` is `square` the coordinates must be whole numbers. On a map of any other type they may hold a fraction, and are stored to a thousandth of a cell (3.12345 as 3.123). On every map they must be finite numbers. A drop that breaks this answers `error` "Invalid token move data", and the token is put back as below. The map's type is the one it has as the drop is stored
 - Position must be within map bounds
 - Token must exist
 - User must have permission
 - A drop whose footprint (the token's `size`) would hang off the far edge is moved back until it fits, as the client does before sending; the stored position and every `token.moved` carry the corrected `x` and `y`
 
-**A refused drop:** a drop refused for control, for the spirit layer, for a paused session or for a position off the map is answered with `error`, and then with a `token.moved` giving the token's stored `x` and `y`, with `movedBy` null since nobody moved it. Who is told is the sender, whose screen has drawn the drop, and every connection the drag's frames reached, each judged by the token as it stands: its plane, whether it is hidden and, on a lit map, the connection's sight. A connection that may have the token there is sent the `token.moved`, with `token:appeared` first if a frame had carried the token out of its view. One that may not is sent `token:disappeared` if it still had the token, and the sender is sent nothing more than the `error`. A map the GM made smaller during a drag is how a drop the client checked ends up off the map; the position sent back is the one the map holds at that moment.
+**A refused drop:** a drop refused for control, for the spirit layer, for a paused session, for a position off the map or for one the map does not take (a fraction on a `square` map, or a coordinate that is not a finite number) is answered with `error`, and then with a `token.moved` giving the token's stored `x` and `y`, with `movedBy` null since nobody moved it. No frame of the drag follows it. Who is told is the sender, whose screen has drawn the drop, and every connection the drag's frames reached, each judged by the token as it stands: its plane, whether it is hidden and, on a lit map, the connection's sight. A connection that may have the token there is sent the `token.moved`, with `token:appeared` first if a frame had carried the token out of its view. One that may not is sent `token:disappeared` if it still had the token, and the sender is sent nothing more than the `error`. A map the GM made smaller during a drag is how a drop the client checked ends up off the map; the position sent back is the one the map holds at that moment. A drop past the event's flood ceiling is not read, and the token is put back in the same way if the drop ended a drag, once for each drag. One whose `mapId` is missing, empty or no text names no map: the sender is answered with `error` and no other screen is told, until the token is next moved or the sender's connection closes.
 
 **Database Update:**
 - Updates `Map.tokens` JSON array
 - Persists final position
 
-**Broadcast:** `token.moved` to the members the map fetch would send this token to (every GM; a player only if the token is visible and on a plane they can see), the sender included. On a lit map the GM's sockets get `token.moved`, and each of those players is tested against their sight where the token stopped: one who sees it gets `token.moved` and then `token:appeared` (with the token as that player is sent it: never notes or a stat block, hit points only when its bar is on or the token is theirs, darkvision only for their own, and an obscured token as a shape with no identity), and one who does not gets `token:disappeared`. When the token is one of that player's own, whoever moved it, their sight has moved with it, so they are also sent `token:appeared` or `token:disappeared` for every other token they may have, their own tokens apart, as their new sight decides. A hidden token's final position reaches GMs only. `movedBy` is null for anyone but the GM and the mover while the token is obscured.
+**Broadcast:** `token.moved` to the members the map fetch would send this token to (every GM; a player only if the token is visible and on a plane they can see), the sender included. On a lit map the GM's sockets get `token.moved`, and each of those players is tested against their sight where the token stopped: one who sees it gets `token.moved` and then `token:appeared` (with the token as that player is sent it: never notes or a stat block, hit points only when its bar is on or the token is theirs, darkvision only for their own, and an obscured token as a shape with no identity), and one who does not gets `token:disappeared`. When the token is one of that player's own, whoever moved it, their sight has moved with it, so they are also sent `token:appeared` or `token:disappeared` for every other token they may have, their own tokens apart, as their new sight decides. A hidden token's final position reaches GMs only. `movedBy` is null for anyone but the GM and the mover while the token is obscured. A token whose stored position had a side that is no finite number was the GM's alone, so when the drop puts it down on the map the table is on, players are sent `map.changed` as well.
 **Broadcast Payload:**
 ```typescript
 {
@@ -875,6 +900,10 @@ An `initiative.request_state` while nothing is in the order is answered from mem
 
 **Once the table leaves a map, players stop being sent its events.** Who is sent a map's events is decided as each is sent, from the campaign's current map at that moment. An event already past that check when the switch commits, such as a drag frame being worked out, can still go out within a few milliseconds of it; it carries nothing of the map the players were not just shown.
 
+- An edit of a map over REST can move its tokens: one made smaller, or one with no grid made one of squares. On the campaign's current map the one `map.changed` carries where they stand. On any other map each of the GM's sockets is sent `token.moved` for every token that moved, with `movedBy` null as for a put-back, and no `dragging`; players are sent nothing.
+- An edit of a map the campaign is not showing (`PUT /api/campaigns/:campaignId/maps/:id`) sends each of the GM's sockets `map:settings:updated` when it carries a flag or changes what the map is drawn from. For such a map the event holds, beside `mapId` and the four flags, `name`, `imageUrl`, `baseLayerUrl`, `spiritLayerUrl`, `width`, `height`, `gridSize`, `gridType`, `distanceUnit`, `distancePerCell`, `feetPerSquare` and `diagonalRule` as they now are. For the map the campaign is showing it holds the flags alone, sent when the request carries one, and `map.changed` carries the rest.
+- A map made (`POST /api/campaigns/:campaignId/maps`, or `/maps/import-uvtt`) is announced to each of the GM's sockets by that same `map:settings:updated`, with all those columns, once it is stored. A `mapId` a client does not hold is a new map: the event has no `createdAt`, `drawnBackground` or tokens, so a client that lists maps reads the list again. Players and spectators are sent nothing.
+- A token added, changed or deleted over REST, or sent to another map, is announced by map. The current map is sent again to every member (`map.changed`). For any other map each of the GM's sockets is sent `token:appeared` (`token`, `mapId`) with the whole token as it is stored, new or changed, and `token:disappeared` (`tokenId`, `mapId`) for one deleted or sent away. A client that holds the token takes the one sent in its place. Both go up to 100 ms after the change, as the map stands then, so a burst is sent once for each token. Players are sent nothing, the token's controller included.
 - `map.changed` only ever carries the campaign's current map. A resend of a map the table has left since it was asked for is sent to nobody, the GM included, so it can never put a page back on that map.
 - A drag's `token.moved` frames stop reaching players at a switch: its audience is otherwise kept for up to a second, and a frame for a map that is no longer current goes to the GM's sockets only. When the carrier lets go afterwards (a disconnect, or a move into another campaign), players are sent no `token.moved` or `token:disappeared` for it either.
 - `map.deleted` (`mapId`) goes to the GM's sockets when the GM deletes a map, which is never the current one (`DELETE /api/campaigns/:campaignId/maps/:id`), so a page preparing that map can go back to the table's.
@@ -882,7 +911,7 @@ An `initiative.request_state` while nothing is in the order is answered from mem
 
 **Manual fog of war** is per map, switched by `Map.fogEnabled`. While it is on, `fog:request_state` answers a GM with `fog:updated` (the full grid) and everyone else with `fog:cells` (their revealed cell indices plus the grid dimensions). A `fog:cells` payload with an empty `revealedCells` means fog is on and nothing is revealed. While fog is off the handlers answer nothing and refuse `fog:operation`; a client that gets no reply draws no fog. A request from a socket that has not yet authenticated is dropped the same silent way, so a client sends `fog:request_state` only after `authenticated`, and again after a reconnect; the web client waits for that. Switching fog on for a map (`PUT /api/campaigns/:campaignId/maps/:id` with `fogEnabled: true`) pushes the map's fog to every member at once, `fog:updated` or `fog:cells` by role, so no client has to ask. The REST fog operation broadcasts through the same code as the socket one, so a reveal reaches the table the same way whichever path made it. A `reveal` or `hide` names at most 250,000 cells, the most grid squares any map has; `fog:operation` answers a longer one with `error` ("A fog operation can name at most 250,000 cells. Use reveal_all or hide_all for the whole map.") and stores nothing, and the REST route answers it with 400 and the same message. A message naming more than about 142,000 cells of six digits is past the longest message the server reads, so the web client sends a box over the whole map as `reveal_all` or `hide_all`, and any other box too long for one message as several `reveal` or `hide` operations, each one message. Fog is one cell per grid square, and a map with more than 250,000 squares (500 by 500, the largest a map can now be made) is too large for it; only a map stored before that limit can be. For such a map `fog:request_state` and `fog:operation` answer `error` with a message saying to make the map smaller, and nothing is sent or stored.
 
-**Dynamic lighting** decides which tokens a player is *sent*. The rule lives in `utils/visibilityRule.ts`, shared byte for byte with the client: walls first (nothing outside a controlled token's line of sight is sent, lit or not), then the map's `globalIllumination` flag, then darkvision, the token's own square and light. Sight is judged from the centre of each of the player's tokens, and a token is seen when its centre is; both centres come from `utils/tokenCentre.ts`, shared byte for byte with the client too. A player's own tokens are always in their sight. A player who is sent none of their own tokens on a lit map is sent no other token there, and neither is a spectator, who controls none. Token moves apply the same plane and hidden-token rules as the map fetch before line of sight, so a player never receives on a move what opening the map would not have given them. The frames of a drag (`token.moved` from `token.move`) go, on a lit map, to the GM's sockets and to the players whose tokens can see each frame's position, with `token:disappeared` to a player at the frame that takes the token out of their sight and `token:appeared` at the frame that brings it into it; `token.move.end` then decides, per player, who is sent where it stopped. Any per-map flag change is broadcast as one `map:settings:updated` event carrying every flag. A change to `lightingEnabled` or `globalIllumination` on the map the campaign is showing also re-sends `map.changed` to every member with the map as they can now see it, the same event a map switch or a spirit-realm crossing sends, since those two flags decide which tokens a player is sent. So does a light, wall or door change on a lit map the campaign is showing, over the socket or the REST routes, to players only (the GM is sent every token already): one `map.changed` per map, 150 ms after the last change of a burst. A change that sends players no event (see **A locked door and a light that is off are the GM's** below) sends them no `map.changed` either: it changes nothing they can see, and the map arriving would tell them that something had just changed. Revealing or hiding one token with `spirit_layer.token.toggle` works the same way: `spirit_layer.token.toggled`, which carries the token, goes to the GM's own sockets only, and when the token is on the map the campaign is showing, every member then receives `map.changed` with the map as they may see it.
+**Dynamic lighting** decides which tokens a player is *sent*. The rule lives in `utils/visibilityRule.ts`, shared byte for byte with the client: walls first (nothing outside a controlled token's line of sight is sent, lit or not), then the map's `globalIllumination` flag, then darkvision, the token's own square and light. Sight is judged from the centre of each of the player's tokens, and a token is seen when its centre is; both centres come from `utils/tokenCentre.ts`, shared byte for byte with the client too. A player's own tokens are always in their sight. A player who is sent none of their own tokens on a lit map is sent no other token there, and neither is a spectator, who controls none. Token moves apply the same plane and hidden-token rules as the map fetch before line of sight, so a player never receives on a move what opening the map would not have given them. The frames of a drag (`token.moved` from `token.move`) go, on a lit map, to the GM's sockets and to the players whose tokens can see each frame's position, with `token:disappeared` to a player at the frame that takes the token out of their sight and `token:appeared` at the frame that brings it into it; `token.move.end` then decides, per player, who is sent where it stopped. Any per-map flag change is broadcast as one `map:settings:updated` event carrying every flag, and for a map the campaign is not showing, which goes to the GM's sockets alone, what the map is drawn from. A change to `lightingEnabled` or `globalIllumination` on the map the campaign is showing also re-sends `map.changed` to every member with the map as they can now see it, the same event a map switch or a spirit-realm crossing sends, since those two flags decide which tokens a player is sent. So does a light, wall or door change on a lit map the campaign is showing, over the socket or the REST routes, to players only (the GM is sent every token already): one `map.changed` per map, 150 ms after the last change of a burst. A change that sends players no event (see **A locked door and a light that is off are the GM's** below) sends them no `map.changed` either: it changes nothing they can see, and the map arriving would tell them that something had just changed. Revealing or hiding one token with `spirit_layer.token.toggle` works the same way: `spirit_layer.token.toggled`, which carries the token, goes to the GM's own sockets only, and when the token is on the map the campaign is showing, every member then receives `map.changed` with the map as they may see it.
 
 **A character sheet in `character.updated` is sent as each member may read it.** The event goes to the character's campaign after a sheet save over REST and after `character.hitdice.spend`. A save that changes the picture of the character's tokens on another campaign's maps sends that campaign `character.updated` with only `characterId` and `tokensChanged: true`, and no sheet. A Horror d100 sheet's top-level `notes` (GM's Notes) is in the copy sent to the campaign's GM, always (an empty string when nothing is written), and left out of everyone else's, the character's owner included. Every part an installed game system package marks for the GM only is kept from everyone else the same way, and sent to the GM as stored. So is each value of a package sheet's `retired` record (values an update of the package gave no place, `Character.data` in `API_DOCUMENTATION.yaml`) that was in such a part: everyone else's copy of the record leaves it out. The hit point events change only the hit point block and keep the record as stored. A character of an installed game system the server cannot read at the moment (a package whose stored definition it could not load) is sent with its sheet to the GM alone and with `data: {}` to everyone else, and `character.hp.update`, `character.hp.temporary` and `character.hitdice.spend` for it are answered with an `error` event, "This game system is not available on this server right now.", and change nothing. The same rule applies to the REST reads; see `Character.data` in `API_DOCUMENTATION.yaml`.
 
@@ -890,7 +919,7 @@ An `initiative.request_state` while nothing is in the order is answered from mem
 
 **A locked door and a light that is off are the GM's.** Every member who may read a map is sent all of its walls, since a browser works out its own sight from them, but anyone other than the GM is sent a door of type `door-locked` as `door-closed`, and only the lights whose `enabled` is true. This holds on every path: `walls:replaced` and `lights:replaced` (the answers to `walls:request` and `lights:request`, and the bulk edits), `wall:added`, `wall:updated`, `light:added`, the map in `map.changed`, and the REST reads. A light the GM turns on reaches the others as `light:added`, one turned off as `light:removed`, and one added while off, changed while it stays off, or deleted while off reaches them not at all. Nor does a `wall:updated` that would leave their copy as it was, such as a closed door locked or unlocked, on the socket or the REST route. Nor do `walls:replaced` and `lights:replaced` from a bulk edit (`walls:replace`, `lights:replace`, or the REST `PUT` of either list) that leaves the list they are sent as it was, in the same order: closed doors locked or unlocked, or only lights that are off added, changed or removed. The GM is sent the event, with its `opId`, either way. On a lit map none of these is followed by `map.changed` for them. A player's `wall:update` refused because the door is locked or out of their sight, or because the segment is not a door, is answered with `error` and then a `wall:updated` carrying the segment as that player may see it and no `opId`, so a page that drew the door open puts it back.
 
-**A player opens or closes only a door they can see.** A player's `wall:update` is a door toggle and nothing else: the segment must be a door (`Players may only toggle doors`), on a lit map one of their tokens must see its middle, by the visibility rule nudged 2 px toward each token as the client's door filter does (`You cannot see that door`, asked before whether it is locked, so a door in the dark tells nothing), under manual fog a square revealed to them must lie beside its middle (`utils/doorFog.ts`, shared byte for byte with the client's door filter; the same `You cannot see that door`, also asked before the lock), and it must not be locked (`That door is locked`). The player's sight is worked out before the map's lock is taken, and the door is judged as it stands under the lock: one the GM moved out of that sight or locked in the meantime is refused. Each of those refusals answers `error`, then `wall:updated` with the door as that player may see it and no `opId`. A segment that is not on the map answers `Wall segment not found`, and a map the player may not read `Map not found`, with no `wall:updated`. A spectator's toggle answers `Spectators cannot open or close doors`. On a map with neither dynamic lighting nor manual fog a player may toggle any unlocked door.
+**A player opens or closes only a door they can see.** A player's `wall:update` is a door toggle and nothing else: the segment must be a door (`Players may only toggle doors`), on a lit map one of their tokens must see its middle, by the visibility rule nudged 2 px toward each token as the client's door filter does (`You cannot see that door`, asked before whether it is locked, so a door in the dark tells nothing), under manual fog a square revealed to them must lie beside its middle (`utils/doorFog.ts`, shared byte for byte with the client's door filter; the same `You cannot see that door`, also asked before the lock), it must have a place on the map (one stored with an end that gives no number is drawn nowhere, and answered the same way), and it must not be locked (`That door is locked`). The player's sight is worked out before the map's lock is taken, and the door is judged as it stands under the lock: one the GM moved out of that sight or locked in the meantime is refused. Each of those refusals answers `error`, then `wall:updated` with the door as that player may see it and no `opId`. A segment that is not on the map answers `Wall segment not found`, and a map the player may not read `Map not found`, with no `wall:updated`. A spectator's toggle answers `Spectators cannot open or close doors`. On a map with neither dynamic lighting nor manual fog a player may toggle any unlocked door.
 
 **An edit that changes nothing is not passed on.** `wall:remove` of an id the map does not have answers `error` with `Wall segment not found` and writes nothing, as the REST route answers 404. A `light:update` that sets a light to the values it already has is stored and echoed to the GM, and anyone else is sent nothing, nor the map again.
 
@@ -1291,9 +1320,11 @@ if (!canControlToken(socket.role, token.controlledBy, socket.userId)) {
 
 2. **Validate data:**
 ```typescript
-// token.move.end answers a bad drop with an error. A drag frame is dropped
-// without an answer, since it can arrive 60 times a second.
-if (!Number.isInteger(x) || !Number.isInteger(y)) {
+// token.move.end asks the map, as read under its lock, what position it takes
+// (utils/mapTokens.ts). A drop it does not take gets an error and is put back.
+// A drag frame is dropped without an answer, since it can arrive 60 times a second.
+const { position, problem } = positionOnMap(map, { x, y }, token.size);
+if (problem) {
   socket.emit('error', { message: 'Invalid token move data' });
   return;
 }
@@ -1439,7 +1470,7 @@ _Sent to: map readers are every member while the map is the one the campaign is 
 | `map.changed` | Members the handler picks | `shared.ts` |
 | `map.deleted` | Map readers | `maps.ts` |
 | `map.pinged` | Map readers | `pings.ts` |
-| `map:settings:updated` | Map readers | `maps.ts` |
+| `map:settings:updated` | Map readers, as their role sees it | `maps.ts` |
 | `pong` | The sender | `events.ts` |
 | `presence.state` | The campaign; the sender | `events.ts`, `utils.ts` |
 | `roster.updated` | The campaign | `characters.ts`, `invitations.ts`, `utils.ts` |
@@ -1451,9 +1482,9 @@ _Sent to: map readers are every member while the map is the one the campaign is 
 | `spirit_layer.toggled` | The campaign | `spirit.ts` |
 | `spirit_layer.token.toggled` | Members the handler picks | `spirit.ts` |
 | `token.move.start` | Members the handler picks | `tokens.ts` |
-| `token.moved` | Map readers sent the token; members the handler picks | `tokens.ts` |
-| `token:appeared` | Members the handler picks | `tokens.ts` |
-| `token:disappeared` | Members the handler picks | `tokens.ts` |
+| `token.moved` | Map readers sent the token; map readers, as their role sees it; members the handler picks | `maps.ts`, `tokens.ts` |
+| `token:appeared` | Map readers, as their role sees it; members the handler picks | `maps.ts`, `tokens.ts` |
+| `token:disappeared` | Map readers, as their role sees it; members the handler picks | `maps.ts`, `tokens.ts` |
 | `user.joined` | The campaign but the sender | `events.ts` |
 | `user.left` | The campaign but the sender | `events.ts` |
 | `vibe.settings.updated` | The campaign | `vibeSave.ts` |

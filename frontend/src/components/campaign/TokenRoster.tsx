@@ -25,7 +25,7 @@ import api from '@/services/api';
 import { setTokenFlag } from '@/utils/tokenFlags';
 import type { Token } from '@/types';
 import { TokenType } from '@/types';
-import { tokenCopyRequest, clampTokenPosition, copyController } from '@/utils/tokenCopy';
+import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import { apiErrorMessage } from '@/utils/errors';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import { tokenHitPointWords } from '@/game-systems/hitPointWords';
@@ -78,16 +78,16 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
 
   const handleDuplicate = useCallback(async () => {
     if (!viewedMap) return;
+    // The roster subscribes ignoring movement, so this row's `token` prop
+    // can hold a stale position — read the live one at action time.
+    const livePosition = useGameStore.getState().tokens[token.id]?.position ?? token.position;
+    const position = copyPosition({ position: livePosition, size: token.size }, viewedMap);
+    if (!position) {
+      showToast(NO_PLACE_TO_COPY, 'warning');
+      return;
+    }
     setIsDuplicating(true);
     try {
-      // The roster subscribes ignoring movement, so this row's `token` prop
-      // can hold a stale position — read the live one at action time.
-      const livePosition = useGameStore.getState().tokens[token.id]?.position ?? token.position;
-      const position = clampTokenPosition(
-        { x: livePosition.x + 1, y: livePosition.y + 1 },
-        token.size,
-        viewedMap
-      );
       const result = await api.addToken(campaignId, mapId, {
         ...tokenCopyRequest(token, position),
         ...placedDrawnOn(token),

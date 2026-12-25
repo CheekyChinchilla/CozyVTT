@@ -186,6 +186,23 @@ describe('a map\'s fog', () => {
     const [stored] = await prisma.map.findMany({ where: { campaignId: result.campaignId } });
     expect(stored.fogData).toEqual(fogData);
   });
+
+  // A change of Grid Size leaves the stored fog at the cell size it had, and
+  // the table goes on showing its squares at the new one (loadFogState).
+  it('is kept, at the map\'s cell size, after the map\'s Grid Size was changed', async () => {
+    const revealed = Array.from({ length: 100 }, (_, i) => i < 10);
+    const result = await importCampaign(await archive({ maps: [map({ fogData: { fogCols: 10, fogRows: 10, cellPx: 70, revealed } })] }), userId);
+
+    const [stored] = await prisma.map.findMany({ where: { campaignId: result.campaignId } });
+    expect(stored.fogData).toEqual({ fogCols: 10, fogRows: 10, cellPx: 50, revealed });
+  });
+
+  it('is left behind where its squares are not the map\'s', async () => {
+    const fogData = { fogCols: 20, fogRows: 5, cellPx: 50, revealed: new Array(100).fill(true) };
+    const result = await importCampaign(await archive({ maps: [map({ fogData })] }), userId);
+
+    expect((await prisma.map.findMany({ where: { campaignId: result.campaignId } }))[0].fogData).toBeNull();
+  });
 });
 
 describe('data nested deeper than an export ever writes', () => {

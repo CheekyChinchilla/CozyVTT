@@ -11,11 +11,15 @@
 import { Prisma } from '@prisma/client';
 
 import {
+  changeTokens,
   jsonOrNull,
   readJsonArray,
   readJsonObject,
   readTokens,
+  replaceToken,
   toJson,
+  tokenPictures,
+  withoutTokens,
 } from './prisma-json';
 
 describe('array columns', () => {
@@ -25,7 +29,7 @@ describe('array columns', () => {
   ] as const;
 
   it.each(readers)('%s returns the array as stored', (_name, read) => {
-    const stored = [{ id: 'a' }, { id: 'b' }];
+    const stored = [{ id: 'a', position: { x: 0, y: 0 } }, { id: 'b', position: { x: 1, y: 0 } }];
     expect(read(stored as never)).toEqual(stored);
   });
 
@@ -45,18 +49,44 @@ describe('array columns', () => {
     expect(read([] as never)).toEqual([]);
   });
 
-  // No validation on purpose: a row written by an older version may be missing
-  // fields the current type declares, and it still has to load.
+  // Nothing past an id and a position is asked for: a row written by an older
+  // version may be missing fields the current type declares, and it still has
+  // to load.
   it('does not reject rows that predate a field', () => {
-    const legacyToken = [{ id: 'old', name: 'Goblin' }]; // no displayMode, no statBlock
+    const legacyToken = [{ id: 'old', name: 'Goblin', position: { x: 2, y: 3 } }]; // no displayMode, no statBlock
     expect(readTokens(legacyToken as never)).toEqual(legacyToken);
   });
 
-  it('returns the same array instance rather than a copy', () => {
-    // Several call sites mutate the array in place and write it back, which
-    // only works if nothing is cloned here.
+  it('returns the stored array itself where nothing is asked of its entries', () => {
     const stored: unknown[] = [{ id: 'a' }];
-    expect(readTokens(stored as never)).toBe(stored);
+    expect(readJsonArray(stored)).toBe(stored);
+  });
+});
+
+// A map's list with entries that are no token between the ones that are.
+describe("a map's token list", () => {
+  const owl = { id: 'owl', position: { x: 1, y: 2 }, imageUrl: '/api/assets/tokens/owl', controlledBy: 'p1' };
+  const fox = { id: 'fox', position: { x: 3, y: 4 } };
+  const lost = { id: 'lost', imageUrl: '/api/assets/tokens/lost' };
+  const stored = [null, owl, 'owl', 7, [fox], lost, { position: { x: 0, y: 0 } }, fox];
+
+  it('is read as its tokens alone', () => {
+    expect(readTokens(stored)).toEqual([owl, fox]);
+  });
+
+  it('is written back with everything else in its place', () => {
+    expect(changeTokens(stored, (token) => ({ ...token, name: 'Seen' }))).toEqual(
+      [null, { ...owl, name: 'Seen' }, 'owl', 7, [fox], lost, { position: { x: 0, y: 0 } }, { ...fox, name: 'Seen' }]);
+    const [first] = readTokens([{ ...fox, name: 'Fox, asleep' }]);
+    expect(replaceToken(stored, first)).toEqual([...stored.slice(0, -1), first]);
+    expect(withoutTokens(stored, new Set(['owl', 'lost']))).toEqual([null, 'owl', 7, [fox], lost, { position: { x: 0, y: 0 } }, fox]);
+  });
+
+  it('names a picture by any entry that holds one', () => {
+    expect(tokenPictures(stored)).toEqual([
+      { imageUrl: '/api/assets/tokens/owl', controlledBy: 'p1' },
+      { imageUrl: '/api/assets/tokens/lost', controlledBy: undefined },
+    ]);
   });
 });
 
@@ -80,7 +110,7 @@ describe('toJson', () => {
   });
 
   it('does not clone, so a caller writing back what it read stores the same data', () => {
-    const tokens = readTokens([{ id: 'a' }] as never);
+    const tokens = readJsonArray([{ id: 'a' }]);
     expect(toJson(tokens)).toBe(tokens);
   });
 });

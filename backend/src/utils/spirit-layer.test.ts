@@ -299,6 +299,17 @@ describe('filterTokensByLighting', () => {
       expect(out.map((t) => t.id)).toEqual(['viewer']);
     });
 
+    // A token's fields are JSON nothing checks as they are read.
+    it.each<[string, string, string[]]>([
+      ['text', '"12"', ['viewer', 'next', 'near']], ['null', 'null', ['viewer']], ['text that is no number', '"far"', ['viewer']],
+      ['a number below 0', '-12', ['viewer']], ['a list of one', '[12]', ['viewer', 'next', 'near']], ['a list of two', '[12,12]', ['viewer']], ['an object', '{}', ['viewer']],
+    ])('reads a radius stored as %s as a light\'s is read', (_what, held, seen) => {
+      const viewer = { ...makeToken('viewer', 0, 5, 'user1'), sightRadius: JSON.parse(held) };
+      const others = [makeToken('next', 1, 5), makeToken('near', 10, 5), makeToken('far', 14, 5)];
+      const out = filterTokensByLighting([viewer, ...others], 'user1', NO_WALLS, W, H, GRID_SIZE, true);
+      expect(out.map((t) => t.id)).toEqual(seen);
+    });
+
     it('a lit token is seen beyond the sight radius', () => {
       const viewer = makeToken('viewer', 0, 5, 'user1', 2);
       const lit = makeToken('lit', 8, 5); // centre px (850, 1450) on a 20-high map
@@ -437,7 +448,14 @@ describe('filterTokensByRole', () => {
   });
 
   it('gives the GM the tokens exactly as stored', () => {
-    expect(filterTokensByRole(tokens, 'GM', false, 'dm')).toBe(tokens);
+    const sent = filterTokensByRole(tokens, 'GM', false, 'dm');
+    expect(sent).toHaveLength(tokens.length);
+    sent.forEach((token, i) => expect(token).toBe(tokens[i]));
+  });
+
+  it.each(['GM', 'PLAYER'])('passes over an entry that is no token for a %s', (role) => {
+    const [first, ...rest] = filterTokensByRole(tokens, role, false, 'user1');
+    expect(filterTokensByRole([null, first, 'text', 7, [], {}, { id: 'x' }, ...rest], role, false, 'user1')).toEqual([first, ...rest]);
   });
 
   describe('an obscured token', () => {
@@ -527,6 +545,9 @@ describe('filterMapData on a whole map', () => {
     gridSize: 50,
     feetPerSquare: 5,
     diagonalRule: 'alternating',
+    gridType: 'square',
+    distanceUnit: 'ft',
+    distancePerCell: null,
     drawnBackground: null,
     spiritLayerUrl: '/api/assets/maps/crypt-spirit',
     tokens: [fighter, goblin, assassin, ogre, ghost, wisp, wraith],

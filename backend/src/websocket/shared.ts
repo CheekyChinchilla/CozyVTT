@@ -12,6 +12,7 @@ import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
 import type { Map as MapRow } from '@prisma/client';
 import { getSpiritVisibilityBatch, filterMapData } from '../utils/spirit-layer';
+import { readFog } from '../utils/prisma-json';
 import { campaignSockets, stillInCampaign } from './utils';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
@@ -442,20 +443,20 @@ export function buildWsFogState(map: { width: number; height: number; gridSize: 
 }
 
 /**
- * Load fog state from DB. A grid of the map's columns and rows is kept, at the
+ * Load fog state from DB, as readFog reads it. A grid of the map's columns and rows is kept, at the
  * map's cell size: a grid-size change draws the same squares larger or
  * smaller, so what was revealed stays revealed. Anything else, a different
  * width or height or a grid that is not one cell per square (such as one
  * stored before fog cells were squares), is rebuilt fully hidden.
  * Throws FogTooLargeError for a map too large for fog, whatever is stored.
  */
-export function loadFogState(map: { width: number; height: number; gridSize: number }, stored: FogState | null): FogState {
+export function loadFogState(map: { width: number; height: number; gridSize: number }, held: unknown): FogState {
+  const stored = readFog(held);
   const expected = buildWsFogState(map);
   if (
     !stored
     || stored.fogCols !== expected.fogCols
     || stored.fogRows !== expected.fogRows
-    || !Array.isArray(stored.revealed)
     || stored.revealed.length !== expected.revealed.length
   ) {
     return expected; // Reset: stale/misaligned fog data
@@ -561,14 +562,15 @@ export interface HandlerContext {
  * Global Illumination change, and a light, wall or door change on a lit map,
  * so a player is never left holding a token the server would no longer send
  * them, or missing one it now would. `players` leaves out the GM, who is
- * sent everything whatever the light.
+ * sent everything whatever the light. Answers whether the map was sent: only
+ * the table's is.
  */
 export async function broadcastMapData(
   io: Server,
   campaignId: string,
   map: MapRow,
   audience: 'everyone' | 'players' = 'everyone'
-): Promise<void> {
+): Promise<boolean> {
   const members = await campaignSockets(io, campaignId);
   const visibility = await getSpiritVisibilityBatch(
     campaignId,
@@ -579,7 +581,7 @@ export async function broadcastMapData(
   // each caller: a resend that passed its caller's check can still be under
   // way when the GM switches maps, and would put the table back.
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-  if (campaign?.currentMapId !== map.id) return;
+  if (campaign?.currentMapId !== map.id) return false;
   for (const s of stillInCampaign(members, campaignId)) {
     const member = s as unknown as AuthenticatedSocket;
     if (audience === 'players' && member.role === 'GM') continue;
@@ -587,6 +589,7 @@ export async function broadcastMapData(
     const mapData = filterMapData(map, member.role || 'PLAYER', spiritVisible, member.userId);
     s.emit('map.changed', { mapId: map.id, mapData, spiritVisible });
   }
+  return true;
 }
 
 /**

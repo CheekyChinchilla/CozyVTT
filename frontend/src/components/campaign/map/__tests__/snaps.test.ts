@@ -81,7 +81,8 @@ describe('the nearer of a corner and a middle, for Draw and Paint', () => {
 describe("the wall tool's snap", () => {
   const map: CampaignMap = {
     id: 'map-a', campaignId: 'campaign-1', name: 'Mill', imageUrl: '', baseLayerUrl: '', spiritLayerUrl: null,
-    width: 20, height: 15, gridSize: 50, feetPerSquare: 5, diagonalRule: 'flat', drawnBackground: null,
+    width: 20, height: 15, gridSize: 50, gridType: 'square', distanceUnit: 'ft', distancePerCell: null,
+    feetPerSquare: 5, diagonalRule: 'flat', drawnBackground: null,
     tokens: [], annotations: [], createdAt: '', updatedAt: '',
   };
 

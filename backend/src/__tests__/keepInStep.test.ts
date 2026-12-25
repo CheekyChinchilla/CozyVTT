@@ -193,6 +193,9 @@
  * someone decides who may see it. The frontend's CampaignMap and the API
  * document's Map schema describe what the first two lists send, and the API
  * document's map list and campaign fetch what the first list selects.
+ * The grid types and units of distance those name are the lists in
+ * utils/rules/mapGrid.ts, and so are the ones a refusal names. The
+ * limits the document gives distancePerCell are those in MAP_LIMITS.
  *
  * The Universal VTT import's longest wait. An import waits for its turn and
  * then runs, each up to a limit (services/uvttImportQueue.ts), so the GM is
@@ -229,6 +232,7 @@ import { sheetTypeMismatches } from './helpers/sheetTypeParity';
 import ts from 'typescript';
 import { flexibleBasicTemplate } from '../utils/character-templates/flexible-templates';
 import { IMPORT_LIMITS } from '../validators/campaignImport';
+import { DistanceUnitSchema, GridTypeSchema, MAP_LIMITS } from '../validators/maps';
 import { WallSegmentSchema, LightSourceSchema } from '../validators/walls';
 import { CHAT_TYPES, ChatMessageSchema } from '../validators/chat';
 import { DRAWING_AUDIENCES, DRAWING_KINDS, DRAWING_LAYERS } from '../validators/drawingLimits';
@@ -240,6 +244,7 @@ import { UVTT_IMPORT_MAX_WAIT_MS, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/
 import { Prisma, type MapDrawing } from '@prisma/client';
 import { GameSystem, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
 import { BUILT_IN_SYSTEM_IDS } from '../utils/rules/systemRules';
+import { DISTANCE_UNITS, GRID_TYPES } from '../utils/rules/mapGrid';
 import { drawingForArchive } from '../services/mapDrawings';
 import { MAP_FIELDS_SENT_TO_EVERYONE, MAP_FIELDS_DECIDED_PER_RECIPIENT, MAP_FIELDS_NEVER_SENT } from '../utils/spirit-layer';
 import { PASSWORD_FIELDS } from '../middleware/nulCharacter';
@@ -750,6 +755,10 @@ describe('sight on the map', () => {
 
   it('finds walls near a point with the same file in the browser and on the server', () => {
     expect(read('frontend/src/utils/spatialIndex.ts')).toBe(read('backend/src/utils/spatialIndex.ts'));
+  });
+
+  it('reads where a stored wall or light is with the same file in the browser and on the server', () => {
+    expect(read('frontend/src/utils/storedGeometry.ts')).toBe(read('backend/src/utils/storedGeometry.ts'));
   });
 });
 
@@ -1788,6 +1797,34 @@ describe('the columns of a map and who is sent them', () => {
 
   it.each(['listMaps', 'getCampaignById'])('are the fields the API document gives each map %s sends, with the spirit layer', (operationId) => {
     expect(documentedMapItemFields(operationId)).toEqual([...MAP_FIELDS_SENT_TO_EVERYONE, 'spiritLayerUrl'].sort());
+  });
+
+  // The grid type and the unit are each one list (utils/rules/mapGrid.ts).
+  // The API document writes it out for the map, both request bodies and both
+  // lists of maps, and the refusal names every value.
+  it.each([
+    ['gridType', GRID_TYPES, 'GridType', GridTypeSchema],
+    ['distanceUnit', DISTANCE_UNITS, 'DistanceUnit', DistanceUnitSchema],
+  ] as const)('take the same values of %s in the code, the API document, the page and the refusal', (field, values, type, schema) => {
+    const enums = [...read('backend/docs/API_DOCUMENTATION.yaml').matchAll(new RegExp(`\\b${field}:(?: \\{ type: string,|\\n +type: string\\n +)\\s*enum: \\[([^\\]]*)\\]`, 'g'))];
+    expect(enums.map((m) => m[1].split(', '))).toEqual(Array.from({ length: 5 }, () => [...values]));
+
+    const page = [...read('frontend/src/types/index.ts').matchAll(new RegExp(`^  ${field}\\??: (.+);$`, 'gm'))].map((m) => m[1]);
+    expect(page).toEqual([type, type, type]);
+
+    const refusal = schema.safeParse('').error?.issues[0].message ?? '';
+    expect(refusal.replace(/^.* must be /, '').split(/, | or /)).toEqual([...values]);
+  });
+
+  // The limits of the decimal scale are validators/mapLimits.ts's. The API
+  // document writes them for the map and both request bodies.
+  it('hold distancePerCell to the same limits in the code and the API document', () => {
+    const documented = [...read('backend/docs/API_DOCUMENTATION.yaml').matchAll(/\n( +)distancePerCell:\n((?:\1 +.*\n)+)/g)].map(([, , schema]) => ({
+      minimum: Number(/^ +minimum: (.+)$/m.exec(schema)?.[1]),
+      maximum: Number(/^ +maximum: (.+)$/m.exec(schema)?.[1]),
+    }));
+    const limits = { minimum: MAP_LIMITS.minDistancePerCell, maximum: MAP_LIMITS.maxDistancePerCell };
+    expect(documented).toEqual([limits, limits, limits]);
   });
 });
 

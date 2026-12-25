@@ -14,6 +14,8 @@
 
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
+import { toJson } from '../../utils/prisma-json';
+import * as spiritLayer from '../../utils/spirit-layer';
 import {
   createWsTestServer,
   expectNoEvent,
@@ -206,8 +208,35 @@ describe('on an unlit map', () => {
     const player = await server.connectAndAuth(playerCookie, campaignId);
 
     const nothing = expectNoEvent(player, 'token.moved', 500);
+    gm.emit('token.move.start', { tokenId: HIDDEN, mapId });
     gm.emit('token.move', { tokenId: HIDDEN, mapId, x: 8, y: 5 });
     await nothing;
+
+    gm.disconnect();
+    player.disconnect();
+  });
+
+  // The map a drop of a token with no place sends to players goes out after
+  // the drop's other messages, and the GM may hide a token in between.
+  it('a token hidden while a drop is being told is not on the map the players are then sent', async () => {
+    const lost = (position: unknown) => ({ ...token('token-lost', 0, null, true, undefined), position });
+    const stored = (...others: unknown[]) => prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([token(OWN, 5, playerId, true, undefined), ...others]) } });
+    await stored(token(SHOWN, 7, null, true, undefined), lost({ x: null, y: 1 }));
+    const gm = await server.connectAndAuth(gmCookie, campaignId);
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    const visibility = spiritLayer.getSpiritVisibilityBatch;
+    const telling = jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockImplementationOnce(async (...args) => {
+      await stored(token(SHOWN, 7, null, false, undefined), lost({ x: 5, y: 1 }));
+      return visibility(...args);
+    });
+    try {
+      const told = waitForEvent<{ mapData: { tokens: { id: string }[] } }>(player, 'map.changed');
+      gm.emit('token.move.end', { tokenId: 'token-lost', mapId, x: 5, y: 1 });
+      expect((await told).mapData.tokens.map((t) => t.id)).toEqual([OWN, 'token-lost']);
+      expect(telling).toHaveBeenCalled();
+    } finally {
+      telling.mockRestore();
+    }
 
     gm.disconnect();
     player.disconnect();
@@ -269,6 +298,7 @@ describe('spirit-plane and hidden tokens on the move', () => {
 
     const silence = expectNoEvent(player, received, 500);
     const noAppear = expectNoEvent(player, 'token:appeared', 500);
+    if (sent === 'token.move') gm.emit('token.move.start', { tokenId: WRAITH, mapId });
     gm.emit(sent, { tokenId: WRAITH, mapId, ...coords });
     await Promise.all([silence, noAppear]);
 

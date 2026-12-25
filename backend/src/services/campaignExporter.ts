@@ -25,7 +25,8 @@ import logger from '../utils/logger';
 import { writeZipTo, type ZipEntrySource } from '../utils/zipWriter';
 import { storedFilePath } from '../utils/storedPath';
 import { getCampaignArchiveSizeLimit, megabytes } from '../utils/campaignArchiveSize';
-import { readTokens, readJsonObject } from '../utils/prisma-json';
+import { lightEntriesAsRead, readFog, readJsonObject, readTokens, wallEntriesAsRead } from '../utils/prisma-json';
+import { sightRadiusInCells } from '../utils/storedGeometry';
 import { extractAssetId } from '../utils/asset-urls';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
 import { canReadAsset } from './permissions';
@@ -168,7 +169,7 @@ export async function prepareCampaignExport(
    * Register an asset for inclusion. Returns the UUID reference key. With
    * `onlyType`, an asset of any other type is left out.
    */
-  async function registerAsset(url: string | null | undefined, onlyType?: 'AUDIO'): Promise<string | null> {
+  async function registerAsset(url: unknown, onlyType?: 'AUDIO'): Promise<string | null> {
     const id = extractAssetId(url);
     if (!id) return null;
     if (!assetMap.has(id)) {
@@ -202,10 +203,11 @@ export async function prepareCampaignExport(
     // Register token image assets
     const tokens = includeTokens ? readTokens(map.tokens) : [];
     for (const token of tokens) {
-      if (token.imageUrl) {
-        const tokenAssetRef = await registerAsset(token.imageUrl);
-        if (tokenAssetRef) token.imageUrl = tokenAssetRef;
-      }
+      const tokenAssetRef = await registerAsset(token.imageUrl);
+      if (tokenAssetRef) token.imageUrl = tokenAssetRef;
+      // A stored picture that is not text is no picture: an archive has none.
+      else if (typeof token.imageUrl !== 'string') token.imageUrl = '';
+      if (token.sightRadius !== undefined && token.sightRadius !== null) token.sightRadius = sightRadiusInCells(token.sightRadius);
       // Strip server-specific fields
       delete token.characterId;
       delete token.controlledBy;
@@ -219,6 +221,9 @@ export async function prepareCampaignExport(
       width: map.width,
       height: map.height,
       gridSize: map.gridSize,
+      gridType: map.gridType,
+      distanceUnit: map.distanceUnit,
+      distancePerCell: map.distancePerCell,
       feetPerSquare: map.feetPerSquare,
       diagonalRule: map.diagonalRule,
       drawnBackground: map.drawnBackground,
@@ -231,13 +236,13 @@ export async function prepareCampaignExport(
       // The map's drawings, in drawing order and without their authors, each
       // with the share of the markup layer it counts to.
       drawings: (await prisma.mapDrawing.findMany({ where: { mapId: map.id }, orderBy: [...DRAWING_ORDER] })).map((row) => drawingForArchive(row, gmId)),
-      wallSegments: map.wallSegments || [],
-      fogData: map.fogData || null,
+      wallSegments: wallEntriesAsRead(map.wallSegments),
+      fogData: readFog(map.fogData),
       lightingEnabled: map.lightingEnabled,
       fogEnabled: map.fogEnabled,
       globalIllumination: map.globalIllumination,
       explorationEnabled: map.explorationEnabled,
-      lights: map.lights || [],
+      lights: lightEntriesAsRead(map.lights),
     });
   }
 

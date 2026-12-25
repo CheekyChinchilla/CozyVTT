@@ -13,6 +13,8 @@ import type { CampaignMap } from '@/types';
 
 // ── Service mocks (the provider pulls these in transitively) ─────────────────
 
+const h = vi.hoisted(() => ({ listMaps: vi.fn(), socketOn: vi.fn() }));
+
 vi.mock('@/services/campaign.service', () => ({
   default: {
     getCampaign: vi.fn().mockResolvedValue({
@@ -25,8 +27,8 @@ vi.mock('@/services/campaign.service', () => ({
 }));
 
 vi.mock('@/services/api', () => ({
-  default: { getMap: vi.fn(), pingSession: vi.fn() },
-  api: { getMap: vi.fn(), pingSession: vi.fn() },
+  default: { getMap: vi.fn(), listMaps: h.listMaps, pingSession: vi.fn() },
+  api: { getMap: vi.fn(), listMaps: h.listMaps, pingSession: vi.fn() },
 }));
 
 vi.mock('@/services/socket', () => ({
@@ -34,7 +36,7 @@ vi.mock('@/services/socket', () => ({
     onCharacterHpUpdated: vi.fn(),
     onGmTransferred: vi.fn(),
     onMemberRoleChanged: vi.fn(),
-    on: vi.fn(),
+    on: h.socketOn,
     off: vi.fn(),
     onRebuilt: vi.fn().mockReturnValue(() => {}),
     onCreated: vi.fn().mockReturnValue(() => {}),
@@ -52,12 +54,14 @@ vi.mock('@/services/auth.service', () => ({
 
 import { AuthProvider } from '../AuthContext';
 import { CampaignProvider, useCampaign } from '../CampaignContext';
+import campaignService from '@/services/campaign.service';
 
 const mapMeta = (id: string, name: string): CampaignMap => ({ id, name }) as unknown as CampaignMap;
 
 describe('campaign.maps follows the Map Library', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    h.listMaps.mockReset();
   });
 
   async function mount() {
@@ -129,5 +133,84 @@ describe('campaign.maps follows the Map Library', () => {
     await waitFor(() =>
       expect(get().campaign?.maps?.map((m) => m.id)).toEqual(['m3']),
     );
+  });
+
+  // A map made, edited or deleted on another of the GM's pages, or by a
+  // script, is told to this one by the server.
+  describe('as the server tells of a change made elsewhere', () => {
+    /** The server sends this page an event. */
+    const hear = (event: string, data: unknown) => {
+      const heard = h.socketOn.mock.calls.filter(([name]) => name === event).map(([, listener]) => listener as (d: unknown) => void);
+      expect(heard.length).toBeGreaterThan(0);
+      return act(async () => { heard[heard.length - 1](data); });
+    };
+    const flags = { lightingEnabled: false, fogEnabled: false, globalIllumination: false, explorationEnabled: false };
+    const listed = (get: () => ReturnType<typeof useCampaign>) => get().campaign?.maps?.map((m) => [m.id, m.name]);
+
+    it('renames a listed map', async () => {
+      const get = await mount();
+      await hear('map:settings:updated', { mapId: 'm1', name: 'Renamed', gridType: 'none', ...flags });
+      expect(listed(get)).toEqual([['m1', 'Renamed']]);
+      expect(get().campaign?.maps?.[0]).toMatchObject({ gridType: 'none', fogEnabled: false });
+      expect(h.listMaps).not.toHaveBeenCalled();
+    });
+
+    it('reads the list when it is told of a map it has not heard of', async () => {
+      const get = await mount();
+      h.listMaps.mockResolvedValue({ maps: [mapMeta('m2', 'Made elsewhere'), mapMeta('m1', 'First Map')] });
+      await hear('map:settings:updated', { mapId: 'm2', name: 'Made elsewhere', ...flags });
+      await waitFor(() => expect(listed(get)).toEqual([['m2', 'Made elsewhere'], ['m1', 'First Map']]));
+      expect(h.listMaps).toHaveBeenCalledWith('c1');
+    });
+
+    it('reads it again where something changed while it was read, once for all that came meanwhile', async () => {
+      const get = await mount();
+      let answer!: (list: { maps: CampaignMap[] }) => void;
+      h.listMaps
+        .mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }))
+        .mockResolvedValue({ maps: [mapMeta('m4', 'Four'), mapMeta('m2', 'Two')] });
+      await hear('map:settings:updated', { mapId: 'm2', name: 'Two', ...flags });
+      await hear('map:settings:updated', { mapId: 'm3', name: 'Three', ...flags });
+      await hear('map:settings:updated', { mapId: 'm4', name: 'Four', ...flags });
+      await hear('map.deleted', { mapId: 'm3' });
+      await hear('map.deleted', { mapId: 'm1' });
+      expect(h.listMaps).toHaveBeenCalledTimes(1);
+      await act(async () => { answer({ maps: [mapMeta('m2', 'Two'), mapMeta('m1', 'First Map')] }); });
+      await waitFor(() => expect(listed(get)).toEqual([['m4', 'Four'], ['m2', 'Two']]));
+      expect(h.listMaps).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads nothing for the four flags of a map it has not listed', async () => {
+      const get = await mount();
+      await hear('map:settings:updated', { mapId: 'm9', ...flags });
+      expect(h.listMaps).not.toHaveBeenCalled();
+      expect(listed(get)).toEqual([['m1', 'First Map']]);
+    });
+
+    it('drops a deleted map', async () => {
+      const get = await mount();
+      await hear('map.deleted', { mapId: 'm1' });
+      expect(listed(get)).toEqual([]);
+    });
+
+    it("follows an edit of the table's own map, and is left alone when only its tokens changed", async () => {
+      const get = await mount();
+      const table = { ...mapMeta('m1', 'First Map'), tokens: [], updatedAt: '2026-01-01T00:00:00.000Z' };
+      act(() => { get().receiveTableMap(table); });
+      const before = get().campaign?.maps;
+      act(() => { get().receiveTableMap({ ...table, tokens: [{ id: 't' }] as unknown as CampaignMap['tokens'], updatedAt: '2026-01-02T00:00:00.000Z' }); });
+      expect(get().campaign?.maps).toBe(before);
+      act(() => { get().receiveTableMap({ ...table, name: 'Village at night' }); });
+      expect(listed(get)).toEqual([['m1', 'Village at night']]);
+    });
+
+    it('is read afresh after a reconnect, for what was sent while the page was away', async () => {
+      const get = await mount();
+      vi.mocked(campaignService.getCampaign).mockResolvedValueOnce({
+        id: 'c1', name: 'Test', memberships: [], maps: [mapMeta('m2', 'Made meanwhile')],
+      } as unknown as Awaited<ReturnType<typeof campaignService.getCampaign>>);
+      await act(async () => { await get().catchUpAfterReconnect(); });
+      expect(listed(get)).toEqual([['m2', 'Made meanwhile']]);
+    });
   });
 });

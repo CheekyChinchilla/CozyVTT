@@ -14,6 +14,8 @@
 // it is there.
 // ============================================
 
+import { wallEnds, type WallEnds } from './storedGeometry';
+
 /** A map's fog grid: one cell per grid square, counted from the top left. */
 export interface FogGrid {
   fogCols: number;
@@ -25,19 +27,22 @@ export interface FogGrid {
 /**
  * Whether either square beside the door's middle is revealed. They are found
  * half a square out from the middle, one on each side of the door's line, so
- * a door along a grid line is judged by the two squares it joins.
+ * a door along a grid line is judged by the two squares it joins. One with no
+ * place (wallEnds) is beside nothing.
  */
 export function doorBesideRevealed(
-  door: { x1: number; y1: number; x2: number; y2: number },
+  door: WallEnds,
   grid: FogGrid,
   isRevealed: (cellIndex: number) => boolean
 ): boolean {
-  const mx = (door.x1 + door.x2) / 2;
-  const my = (door.y1 + door.y2) / 2;
-  const length = Math.hypot(door.x2 - door.x1, door.y2 - door.y1);
+  const ends = wallEnds(door);
+  if (!ends) return false;
+  const mx = (ends.x1 + ends.x2) / 2;
+  const my = (ends.y1 + ends.y2) / 2;
+  const length = Math.hypot(ends.x2 - ends.x1, ends.y2 - ends.y1);
   // The unit normal; a door with no length is judged by the square it is in.
-  const nx = length === 0 ? 0 : -(door.y2 - door.y1) / length;
-  const ny = length === 0 ? 0 : (door.x2 - door.x1) / length;
+  const nx = length === 0 ? 0 : -(ends.y2 - ends.y1) / length;
+  const ny = length === 0 ? 0 : (ends.x2 - ends.x1) / length;
   const half = grid.cellPx / 2;
   for (const side of [1, -1]) {
     const col = Math.floor((mx + side * nx * half) / grid.cellPx);

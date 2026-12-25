@@ -4,9 +4,11 @@ import type { Map as MapRow, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { computeVisibility, isPointVisible, type VisibilityPolygon } from './raycasting';
 import { isSeen, type Viewer, type Lit, type InsideFn } from './visibilityRule';
-import { tokenCentre } from './tokenCentre';
-import type { WallSegment, LightSource } from '../types/walls';
+import { ownReach, placeOf, tokenCentre } from './tokenCentre';
+import type { FogState, LightSource, WallSegment } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
+import { readFog, readLights, readTokens, readWalls } from './prisma-json';
+import { lightsThatShine, sightRadiusInCells } from './storedGeometry';
 import logger from './logger';
 import type { Token } from '../websocket/shared';
 
@@ -24,7 +26,7 @@ import type { Token } from '../websocket/shared';
 
 /** The tokens on a map's spirit plane that are shown, out of its stored tokens JSON. */
 function shownSpiritTokens(tokens: unknown): Token[] {
-  return ((Array.isArray(tokens) ? tokens : []) as Token[]).filter((t) => t.layer === 'spirit' && t.visible);
+  return readTokens(tokens).filter((t) => t.layer === 'spirit' && t.visible);
 }
 
 /**
@@ -214,6 +216,8 @@ export async function getSpiritVisibilityAcrossCampaigns(
  * - GM always sees all tokens on both layers
  * - Players/spectators only see spirit layer tokens when spirit visibility is enabled
  * - Hidden tokens (visible: false) are only visible to the GM
+ * - A token with no place on the map (placeOf) goes to the GM alone, who can
+ *   put it down; no page could draw it, and it stands in nobody's sight
  *
  * @param tokens - Raw token array from the map
  * @param userRole - The user's stored campaign role: `'GM'`, `'PLAYER'` or `'SPECTATOR'`
@@ -281,7 +285,7 @@ export function filterTokensByRole(
   spiritVisible: boolean,
   userId?: string
 ): Token[] {
-  const tokensArray = (Array.isArray(tokens) ? tokens : []) as Token[];
+  const tokensArray = readTokens(tokens);
 
   // GM sees everything (including notes)
   if (userRole === 'GM') {
@@ -300,7 +304,7 @@ export function filterTokensByRole(
       return false;
     }
 
-    return true;
+    return placeOf(token.position) !== null;
   });
 
   // Then only the fields this recipient may see of each; a spectator is
@@ -426,12 +430,12 @@ function litsFor(
   // is needed.
   const wallsKey = enabledLights.length > 0 ? wallsFingerprint(wallSegs) : '';
   const lits: Lit[] = enabledLights.map((light) => {
-    const dimRadiusPx = (light.dimRadius ?? light.brightRadius ?? 3) * gridSize;
+    const dimRadiusPx = light.dimRadius * gridSize;
     return {
       cx: light.x,
       cy: light.y,
       reach: lightReach(light, dimRadiusPx, wallsKey, wallSegs, mapWidthPx, mapHeightPx),
-      brightPx: (light.brightRadius ?? 0) * gridSize,
+      brightPx: light.brightRadius * gridSize,
       dimPx: dimRadiusPx,
     };
   });
@@ -447,7 +451,8 @@ function litsFor(
 export interface PlayerSight {
   /**
    * Whether a token is seen where it stands: always one the player controls,
-   * otherwise when the visibility rule says its centre is seen. A drag asks
+   * otherwise when the visibility rule says its centre is seen, and never one
+   * with no place on the map. A drag asks
    * it of the carried token at each frame's position.
    */
   seesToken(token: Pick<Token, 'position' | 'size' | 'controlledBy'>): boolean;
@@ -477,9 +482,8 @@ export function playerSightOnLitMap(
   lights: unknown,
   globalIllumination: boolean
 ): PlayerSight {
-  const wallSegs = (Array.isArray(walls) ? walls : []) as unknown as WallSegment[];
-  const lightSources = (Array.isArray(lights) ? lights : []) as unknown as LightSource[];
-  const enabledLights = lightSources.filter((l) => l.enabled);
+  const wallSegs = readWalls(walls);
+  const enabledLights = lightsThatShine(readLights(lights));
 
   // Find all tokens controlled by this player. Nobody's viewpoint matches
   // nothing, not the tokens that carry no controller at all.
@@ -506,22 +510,22 @@ export function playerSightOnLitMap(
    * than baked into the polygon, and the polygon answers only "is there a wall
    * in the way".
    */
-  const viewers: Viewer[] = myTokens.map((t) => {
+  const viewers: Viewer[] = myTokens.flatMap((t) => {
     // Token grid coords use Y=0 at bottom (VTT standard); wall pixel coords use
     // Y=0 at top. tokenCentre puts both in the same pixel space, at the point
-    // the client draws sight from.
-    const w = t.size?.width ?? 1;
-    const h = t.size?.height ?? 1;
-    const { x: cx, y: cy } = tokenCentre(t, gridSize, mapHeight);
-    return {
+    // the client draws sight from. A token with no place sees nothing.
+    const centre = tokenCentre(t, gridSize, mapHeight);
+    if (!centre) return [];
+    const { x: cx, y: cy } = centre;
+    return [{
       cx,
       cy,
       sight: computeVisibility({ x: cx, y: cy }, wallSegs, mapWidthPx, mapHeightPx, 0),
       // 0 means none: a token with no sight radius makes nothing out in the
       // dark and relies on light (or global illumination).
-      darkvisionPx: (t.sightRadius ?? 0) * gridSize,
-      selfPx: (Math.max(w, h) / 2) * gridSize,
-    };
+      darkvisionPx: sightRadiusInCells(t.sightRadius) * gridSize,
+      selfPx: ownReach(t.size) * gridSize,
+    }];
   });
 
   // What each light reaches, bounded by its own walls: the same for every
@@ -540,9 +544,11 @@ export function playerSightOnLitMap(
   // your behalf. Then Global Illumination, darkvision, the token's own square,
   // and light.
   return {
-    seesToken: (t) =>
-      t.controlledBy === playerUserId
-      || isSeen(tokenCentre(t, gridSize, mapHeight), viewers, lits, globalIllumination, inside),
+    seesToken: (t) => {
+      const centre = tokenCentre(t, gridSize, mapHeight);
+      return centre !== null
+        && (t.controlledBy === playerUserId || isSeen(centre, viewers, lits, globalIllumination, inside));
+    },
     seesPoint: (x, y) => viewers.some((v) => {
       const dx = v.cx - x;
       const dy = v.cy - y;
@@ -600,14 +606,9 @@ export function wallChangeSentTo(
   return { event: 'wall:updated', data: { mapId, segment: wallSentTo(role, after), ...extra } };
 }
 
-/** A stored JSON list (a map's walls or lights), or an empty one for anything else. */
-function storedList<T>(value: unknown): T[] {
-  return (Array.isArray(value) ? value : []) as unknown as T[];
-}
-
 /** A map's walls as a member is sent them (wallSentTo). */
 export function wallsSentTo(role: string | undefined, walls: unknown): WallSegment[] {
-  const list = storedList<WallSegment>(walls);
+  const list = readWalls(walls);
   return role === 'GM' ? list : list.map(playersWall);
 }
 
@@ -618,8 +619,8 @@ export function wallsSentTo(role: string | undefined, walls: unknown): WallSegme
  * Change type locks or unlocks closed doors.
  */
 export function wallListChangeReachesPlayers(before: unknown, after: unknown): boolean {
-  const was = storedList<WallSegment>(before).map(playersWall);
-  const now = storedList<WallSegment>(after).map(playersWall);
+  const was = readWalls(before).map(playersWall);
+  const now = readWalls(after).map(playersWall);
   return was.length !== now.length || was.some((wall, i) => !sameWall(wall, now[i]));
 }
 
@@ -647,7 +648,7 @@ export function wallsReplacedSentTo(
  * where it is.
  */
 export function lightsSentTo(role: string | undefined, lights: unknown): LightSource[] {
-  const list = storedList<LightSource>(lights);
+  const list = readLights(lights);
   return role === 'GM' ? list : list.filter(lightReachesPlayers);
 }
 
@@ -684,8 +685,8 @@ function sameLight(a: LightSource, b: LightSource): boolean {
  * are off.
  */
 export function lightListChangeReachesPlayers(before: unknown, after: unknown): boolean {
-  const was = storedList<LightSource>(before).filter(lightReachesPlayers);
-  const now = storedList<LightSource>(after).filter(lightReachesPlayers);
+  const was = readLights(before).filter(lightReachesPlayers);
+  const now = readLights(after).filter(lightReachesPlayers);
   return was.length !== now.length || was.some((light, i) => !sameLight(light, now[i]));
 }
 
@@ -757,8 +758,9 @@ export function lightRemovalSentTo(
  * Sent to everyone, as stored: what every member needs to draw the map.
  */
 export const MAP_FIELDS_SENT_TO_EVERYONE = [
-  'id', 'campaignId', 'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize', 'feetPerSquare', 'diagonalRule',
-  'drawnBackground', 'lightingEnabled', 'fogEnabled', 'globalIllumination', 'explorationEnabled', 'createdAt', 'updatedAt',
+  'id', 'campaignId', 'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize',
+  'gridType', 'distanceUnit', 'distancePerCell', 'feetPerSquare', 'diagonalRule', 'drawnBackground',
+  'lightingEnabled', 'fogEnabled', 'globalIllumination', 'explorationEnabled', 'createdAt', 'updatedAt',
 ] as const satisfies readonly (keyof MapRow)[];
 
 /** Decided for each recipient by filterMapData; MapFieldsDecided says what each may be. */
@@ -769,9 +771,10 @@ export const MAP_FIELDS_DECIDED_PER_RECIPIENT = [
 /**
  * Never sent to a member. This describes the map members are sent
  * (filterMapData, and the selects built from the first list). Four replies to
- * the GM alone return the stored row whole:
- * `POST /maps`, `POST /maps/import-uvtt`, `PUT /maps/:id` and
- * `POST /maps/:id/tokens`.
+ * the GM alone return the stored row whole: `POST /maps`,
+ * `POST /maps/import-uvtt`, `PUT /maps/:id` and `POST /maps/:id/tokens`, the
+ * last two with only the tokens, walls and lights its lists hold, and its fog
+ * as it is read (withReadLists in routes/maps.ts).
  */
 export const MAP_FIELDS_NEVER_SENT = [] as const satisfies readonly (keyof MapRow)[];
 
@@ -796,7 +799,7 @@ interface MapFieldsDecided {
   /** Every light for the GM; only those that are on for anyone else (lightsSentTo). */
   lights: LightSource[];
   /** The GM's alone; anyone else is sent the revealed cells by their own event. */
-  fogData: MapRow['fogData'];
+  fogData: FogState | null;
   /** Null for anyone who cannot see the spirit layer. */
   spiritLayerUrl: string | null;
   /** Empty for everyone: nothing reads them, and a campaign import stores whatever its archive held. */
@@ -877,7 +880,7 @@ export function filterMapData(
     // visibility rendering); the GM also gets those that are off
     lights: lightsSentTo(userRole, mapData.lights),
     // Fog data is GM-only (full state); players receive derived revealed-cells via WebSocket
-    fogData: userRole === 'GM' ? mapData.fogData : null,
+    fogData: userRole === 'GM' ? readFog(mapData.fogData) : null,
     annotations: [],
   };
   return { ...mapFieldsSentToEveryone(mapData), ...decided };

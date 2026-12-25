@@ -21,6 +21,7 @@ import {
   TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(20000);
 
@@ -87,6 +88,24 @@ it('a reveal over REST is broadcast: the GM gets the grid, a player gets reveale
   expect(forPlayer.fogCols).toBe(4);
 
   gm.disconnect();
+  player.disconnect();
+});
+
+it('shows a player the squares stored as open and no other, and keeps them through a change, with the sizes held as text', async () => {
+  const revealed = Object.assign(new Array<unknown>(16).fill(null), { 2: true, 3: 'false', 4: 1, 5: 'true', 6: 'yes', 8: 0 });
+  await prisma.map.update({ where: { id: mapId }, data: { fogData: toJson({ fogCols: '4', fogRows: '4', cellPx: '50', revealed }) } });
+  const player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+  const grid = { mapId, fogCols: 4, fogRows: 4, cellPx: 50 };
+
+  const asked = waitForEvent(player, 'fog:cells');
+  player.emit('fog:request_state', { mapId });
+  expect(await asked).toEqual({ ...grid, revealedCells: [2, 4, 5] });
+
+  const changed = waitForEvent(player, 'fog:cells');
+  expect((await operation({ op: 'reveal', cells: [7] })).status).toBe(200);
+  expect(await changed).toEqual({ ...grid, revealedCells: [2, 4, 5, 7] });
+  const stored = await prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { fogData: true } });
+  expect(stored.fogData).toEqual({ fogCols: 4, fogRows: 4, cellPx: 50, revealed: Array.from({ length: 16 }, (_, cell) => [2, 4, 5, 7].includes(cell)) });
   player.disconnect();
 });
 

@@ -42,6 +42,7 @@ import { readTokens, toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import * as statBlockInCampaign from '../../services/statBlockInCampaign';
 import { withMapsLocked } from '../../utils/mapTokens';
+import { backgroundWork } from '../../utils/backgroundWork';
 import { prisma as appPrisma } from '../../config/database';
 
 jest.setTimeout(60000);
@@ -675,10 +676,15 @@ describe('a stat block of a system CozyVTT ships, or of none', () => {
   it.each(CREATES.concat(UPDATES).filter(([name]) => name !== 'token create' && name !== 'token update'))('%s: is written with no transaction or lock of the package\'s, in a campaign on the package too', async (_name, write) => {
     for (const [system, block] of [['FIFTH_EDITION', fifth()], [ID, unlabelled()]] as const) {
       const campaignId = await campaignOn(system);
+      // The GM is told of a token saved on a map being prepared a moment
+      // later, under the map's lock: let the tests before this one be done.
+      await backgroundWork.finished();
       const transactions = jest.spyOn(appPrisma, '$transaction');
       const holds = jest.spyOn(statBlockInCampaign, 'holdToPackage');
       const written = await write(campaignId, { statBlock: { ...block, ac: 16 }, systemChecksum: 'nope' }, block);
       expect(written.status).toBeLessThan(300);
+      // Whatever the write itself left to be done counts as its own.
+      await backgroundWork.finished();
       expect({ transactions: transactions.mock.calls.length, holds: holds.mock.calls.length }).toEqual({ transactions: 0, holds: 0 });
       jest.restoreAllMocks();
     }

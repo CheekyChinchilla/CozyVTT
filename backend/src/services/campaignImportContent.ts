@@ -34,10 +34,12 @@ import {
   TokenTemplateImportSchema,
   type ImportToken,
 } from '../validators/campaignImport';
-import { MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, wallWithinMap, lightWithinMap } from '../validators/maps';
+import { MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, feetBesideDistance, wallWithinMap, lightWithinMap } from '../validators/maps';
 import { WallSegmentSchema, LightSourceSchema, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES } from '../validators/walls';
 import { NewDrawingSchema, drawingOutsideMap, markupLimitReached, archiveShare, DRAWING_LIMITS, MARKUP_SHARES, type MarkupShare } from '../validators/drawings';
-import { clampTokenPosition } from '../utils/mapTokens';
+import { positionOnMap, type PositionedMap } from '../utils/mapTokens';
+import { lightEntriesAsRead, readFog, wallEntriesAsRead } from '../utils/prisma-json';
+import { roundPosition } from '../utils/rules/mapGrid';
 import { cutText } from '../utils/cutText';
 import { RETIRED_GAME_SYSTEM } from '../legacy/retiredGameSystem';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
@@ -408,18 +410,33 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
   }
   const say = (what: string) => report.warn(`Map "${label(name, fallbackName)}": ${what}`);
 
-  const tokens = ctx.importTokens ? prepareTokens(map.tokens, map, name, ctx) : [];
+  // A grid type, unit or decimal scale the map routes would refuse was left
+  // out by the schema; the map keeps what one without the field has.
+  const unread = (field: 'gridType' | 'distanceUnit' | 'distancePerCell') =>
+    map[field] === undefined && (raw as Record<string, unknown>)[field] !== undefined;
+  if (unread('gridType')) say('came in with a square grid, as its grid type is not one CozyVTT has here.');
+  if (unread('distanceUnit')) say('came in measured in feet, as its unit of distance is not one CozyVTT has here.');
+  if (unread('distancePerCell')) {
+    say(`came in at the whole number of its scale, as its decimal scale is not from ${MAP_LIMITS.minDistancePerCell} to ${MAP_LIMITS.maxDistancePerCell}.`);
+  }
+  const gridType = map.gridType ?? 'square';
+  const distancePerCell = map.distancePerCell ?? null;
+
+  const tokens = ctx.importTokens ? prepareTokens(map.tokens, { gridType, width: map.width, height: map.height }, name, ctx) : [];
   const wallSegments = prepareWalls(map.wallSegments, map, say);
   const lights = prepareLights(map.lights, map, say);
 
-  // Fog whose grid is not the map's would be rebuilt fully hidden the first
-  // time it is used, so it is left behind without a word; fog that cannot be
-  // read at all is worth mentioning.
+  // Fog whose columns or rows are not the map's would be rebuilt fully hidden
+  // the first time it is used, so it is left behind without a word; fog that
+  // cannot be read at all is worth mentioning. Its cells are the map's
+  // squares whatever cell size is stored, as loadFogState has them: a change
+  // of Grid Size leaves the stored one as it was.
   let fogData: Prisma.InputJsonValue | typeof Prisma.JsonNull = Prisma.JsonNull;
   if (map.fogData !== undefined && map.fogData !== null) {
-    const fog = ImportFogSchema.safeParse(map.fogData);
+    const held = readFog(map.fogData);
+    const fog = ImportFogSchema.safeParse(held && { ...held, cellPx: map.gridSize });
     if (!fog.success) say('reset its fog, which could not be read; every square starts hidden.');
-    else if (fog.data.fogCols === map.width && fog.data.fogRows === map.height && fog.data.cellPx === map.gridSize) fogData = fog.data;
+    else if (fog.data.fogCols === map.width && fog.data.fogRows === map.height) fogData = fog.data;
   }
 
   const drawings = prepareDrawings([[map.drawings, 'drawings'], [map.annotations, 'annotations']], map, say);
@@ -448,7 +465,10 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
       width: map.width,
       height: map.height,
       gridSize: map.gridSize,
-      feetPerSquare: map.feetPerSquare,
+      gridType,
+      distanceUnit: map.distanceUnit ?? 'ft',
+      distancePerCell,
+      feetPerSquare: distancePerCell === null ? map.feetPerSquare : feetBesideDistance(distancePerCell),
       diagonalRule: map.diagonalRule ?? 'flat',
       drawnBackground: map.drawnBackground ?? null,
       tokens: tokens as unknown as Prisma.InputJsonValue,
@@ -486,7 +506,7 @@ function tokenNotes({ tokens, inTraits, cut }: WrittenTokens): string {
 /** A map's tokens, each held to what the token routes store. */
 function prepareTokens(
   raw: unknown,
-  map: { width: number; height: number },
+  map: PositionedMap,
   mapName: string,
   ctx: MapContext
 ): PlacedToken[] {
@@ -538,11 +558,10 @@ function prepareTokens(
     if (cutFields.has('statBlock')) tally.statBlocks++;
 
     const token = fitted.value;
-    // Whole squares, as the client places tokens, with the whole footprint
-    // on the map, as the token routes keep it.
-    const square = { x: Math.round(token.position.x), y: Math.round(token.position.y) };
-    const position = clampTokenPosition(square, token.size, map);
-    if (position.x !== token.position.x || position.y !== token.position.y) tally.moved++;
+    // The position the map takes, as the token routes ask it. One kept to a
+    // thousandth of a cell and no more has not moved.
+    const { position } = positionOnMap(map, token.position, token.size);
+    if (position.x !== roundPosition(token.position.x) || position.y !== roundPosition(token.position.y)) tally.moved++;
 
     // A token's picture can only be a token picture, as on the token routes.
     // One the archive names that came in as a map picture or a sound stays
@@ -583,7 +602,7 @@ function prepareTokens(
     const one = written.partly.tokens === 1;
     say(`kept the values of ${count(written.partly.tokens, 'token')} that ${one ? 'its' : 'their'} game system as installed here takes, and wrote the rest into ${tokenNotes(written.partly)}.`);
   }
-  if (tally.moved) say(`moved ${count(tally.moved, 'token')} onto whole squares inside the map.`);
+  if (tally.moved) say(`moved ${count(tally.moved, 'token')} ${map.gridType === 'square' ? 'onto whole squares inside the map' : 'inside the map'}.`);
   if (tally.pictures) {
     const one = tally.pictures === 1;
     say(`left out the ${one ? 'picture' : 'pictures'} of ${count(tally.pictures, 'token')}, which ${one ? 'was' : 'were'} not uploaded as ${one ? 'a token picture' : 'token pictures'}.`);
@@ -596,7 +615,8 @@ type MapGeometry = { width: number; height: number; gridSize: number };
 /**
  * A map's walls and doors, each as the wall routes store one, with a new
  * id: ids from an archive were never checked, and two walls sharing one
- * were each edited and deleted as the other.
+ * were each edited and deleted as the other. An end held as text or null is
+ * first read as the number it gives (wallAsRead), as a map's own walls are.
  */
 function prepareWalls(raw: unknown, map: MapGeometry, say: (what: string) => void): unknown[] {
   if (raw === undefined || raw === null) return [];
@@ -607,7 +627,7 @@ function prepareWalls(raw: unknown, map: MapGeometry, say: (what: string) => voi
   const walls: z.infer<typeof WallSegmentSchema>[] = [];
   let invalid = 0;
   let outside = 0;
-  for (const entry of raw) {
+  for (const entry of wallEntriesAsRead(raw)) {
     const parsed = WallSegmentSchema.safeParse({ ...(entry !== null && typeof entry === 'object' ? entry : {}), id: randomUUID() });
     if (!parsed.success) invalid++;
     else if (!wallWithinMap(parsed.data, map)) outside++;
@@ -695,7 +715,7 @@ function prepareDrawings(sources: Array<[unknown, string]>, map: MapGeometry, sa
   return drawings;
 }
 
-/** A map's lights, each as the light routes store one, with a new id. */
+/** A map's lights, each as the light routes store one, with a new id, and read first as a map's own are (lightAsRead). */
 function prepareLights(raw: unknown, map: MapGeometry, say: (what: string) => void): unknown[] {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) {
@@ -705,7 +725,7 @@ function prepareLights(raw: unknown, map: MapGeometry, say: (what: string) => vo
   const lights: z.infer<typeof LightSourceSchema>[] = [];
   let invalid = 0;
   let outside = 0;
-  for (const entry of raw) {
+  for (const entry of lightEntriesAsRead(raw)) {
     const parsed = LightSourceSchema.safeParse({ ...(entry !== null && typeof entry === 'object' ? entry : {}), id: randomUUID() });
     if (!parsed.success) invalid++;
     else if (!lightWithinMap(parsed.data, map)) outside++;

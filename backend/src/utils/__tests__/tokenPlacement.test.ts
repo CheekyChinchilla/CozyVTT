@@ -11,6 +11,10 @@ const one = { width: 1, height: 1 };
 const at = (x: number, y: number, size = one, layer = 'token') => ({ position: { x, y }, size, layer });
 
 describe('nearestFreePosition', () => {
+  it.each([[0, 1], [-2, 1], [0.5, 0.5]])('counts a token stored with the size %p by %p as standing on its square', (width, height) => {
+    expect(nearestFreePosition({ x: 5, y: 5 }, one, 'token', map, [at(5, 5, { width, height })])).not.toEqual({ x: 5, y: 5 });
+  });
+
   it('keeps the square asked for when it is free', () => {
     expect(nearestFreePosition({ x: 5, y: 5 }, one, 'token', map, [])).toEqual({ x: 5, y: 5 });
   });
@@ -54,6 +58,23 @@ describe('nearestFreePosition', () => {
   it('stays at the start when no square is free', () => {
     const full = Array.from({ length: 100 }, (_, i) => at(i % 10, Math.floor(i / 10)));
     expect(nearestFreePosition({ x: 3, y: 4 }, one, 'token', map, full)).toEqual({ x: 3, y: 4 });
+  });
+
+  // On a map with no grid the start, and the tokens there, may be fractions.
+  it('gives a whole square whatever fraction it starts from', () => {
+    expect(nearestFreePosition({ x: 3.4, y: 4.6 }, one, 'token', map, [])).toEqual({ x: 3, y: 5 });
+    expect(nearestFreePosition({ x: 8.9, y: 8.9 }, { width: 2, height: 2 }, 'token', map, [])).toEqual({ x: 8, y: 8 });
+    const full = Array.from({ length: 100 }, (_, i) => at(i % 10, Math.floor(i / 10)));
+    expect(nearestFreePosition({ x: 3.4, y: 4.6 }, one, 'token', map, full)).toEqual({ x: 3, y: 5 });
+  });
+
+  it('counts a token across two squares as standing on both', () => {
+    const across = [at(4.5, 5)];
+    for (const square of [{ x: 4, y: 5 }, { x: 5, y: 5 }]) {
+      const got = nearestFreePosition(square, one, 'token', map, across);
+      expect(got.y !== 5 || got.x + 1 <= 4.5 || got.x >= 5.5).toBe(true);
+    }
+    expect(nearestFreePosition({ x: 6, y: 5 }, one, 'token', map, across)).toEqual({ x: 6, y: 5 });
   });
 });
 

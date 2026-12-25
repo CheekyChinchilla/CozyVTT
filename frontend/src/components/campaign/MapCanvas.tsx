@@ -29,6 +29,7 @@ import type {
   VibeUpdatedBroadcast,
   Character,
   MapPingedBroadcast,
+  MapSettingsBroadcast,
 } from '@/types';
 import { TokenLayer } from '@/types';
 import type { WallSegment, FogState, LightSource } from '@/types/walls';
@@ -63,6 +64,7 @@ import {
   type Viewport,
 } from './map/layers';
 import { createVisionCache } from './map/vision';
+import { lightsThatShine, sightRadiusInCells } from '@/utils/storedGeometry';
 import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, isTokenVisibleTo, tokenCoversCell } from './map/tokenHitTest';
 import { cachedTokenImage } from './map/layers/drawTokens';
 import { revealedSetFromFogState } from './map/fogSelection';
@@ -104,7 +106,7 @@ import { gridExtentPx, gridSquaresToPx, keptOnMap, mapCells, mapGrid, tokenFogCe
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
-import { tokenCentre } from '@/utils/tokenCentre';
+import { ownReach, placeOf, tokenCentre } from '@/utils/tokenCentre';
 import { createOwnEdits } from './map/ownEdits';
 import mapService from '@/services/map.service';
 import { isHexColor, isSafeVibeFilter, parseSpiritStyle } from '@/utils/styleAllowlists';
@@ -123,7 +125,7 @@ import { publishViewCentre, forgetViewCentre } from './map/viewCentre';
 import { tokenMenuHasItems, tokenMenuItems, type TokenMenuActions, type TokenMenuView } from './map/tokenMenuItems';
 import { doorMenuItems } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
-import { tokenCopyRequest, clampTokenPosition, copyController } from '@/utils/tokenCopy';
+import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { useRenderLoop, type MapLayer } from './map/useRenderLoop';
 import { applyViewport, clearLayer, drawSaved, effectiveDpr, resetLayer, sizeBackingStore } from './map/layerCanvas';
@@ -850,9 +852,18 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     setFollowedTokenId(null);
     setPingArmed(false);
   }, [currentMap?.id]);
-  // And when the map leaves the page. The server lets go of a carry only when
-  // the connection drops, so a map taken away while it stays open would leave
-  // the token where it was last carried on every other screen.
+  // The server passes on a token's frames only inside a drag it was told of
+  // on the same connection, so a token held as the connection joins the
+  // table, for the first time or after a drop, is picked up again there.
+  // Below the map switch: a token that one puts back is not held any more.
+  useEffect(() => {
+    if (!joinedEpoch || !heldIdRef.current || !heldOnMapRef.current) return;
+    socket?.emitTokenMoveStart({ tokenId: heldIdRef.current, mapId: heldOnMapRef.current });
+  }, [socket, joinedEpoch]);
+  // A held token goes back when the map leaves the page too. The server lets
+  // go of a carry only when the connection drops, so a map taken away while
+  // it stays open would leave the token where it was last carried on every
+  // other screen.
   useEffect(() => () => putBackHeldToken(), []);
   // The token and door menus, and the Roll... pickers the token menu opens,
   // close when the map changes. Each holds the token or the door it was
@@ -1552,8 +1563,21 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     // visible). Store writes are synchronous, so if token:appeared fires for
     // multiple tokens in the same macro-task (server re-sync after player
     // move), each call builds on the previous result.
+    //
+    // The GM's page has every token of its map, so one sent to it was added
+    // or changed on the map being prepared, by another page or a script, and
+    // is taken whole. A turn this page is still sending stays as it is shown.
     const handleTokenAppeared = (data: { token: Token; mapId: string }) => {
-      useGameStore.getState().onMapTokens(data.mapId, () => useGameStore.getState().revealToken(data.token));
+      useGameStore.getState().onMapTokens(data.mapId, () => {
+        const store = useGameStore.getState();
+        if (userRoleRef.current !== 'GM') {
+          store.revealToken(data.token);
+          return;
+        }
+        const turning = tokenTurns.heard({ mapId: data.mapId, tokenId: data.token.id }, data.token.rotation);
+        const shown = store.tokens[data.token.id];
+        store.addToken(turning && shown ? { ...data.token, rotation: shown.rotation } : data.token);
+      });
     };
 
     // Dynamic lighting: token left this player's view
@@ -1566,18 +1590,15 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
     // Dynamic lighting toggle broadcast from GM
     // Every per-map flag arrives on one event, so a GM changing any of them
-    // in Edit Map or a control panel reaches every client at once.
-    // Only the flags change, on the map as it is now: spreading the map this
-    // listener captured put back a picture or grid size edited since.
-    const handleSettingsUpdated = (data: { mapId: string; lightingEnabled: boolean; fogEnabled: boolean; globalIllumination: boolean; explorationEnabled: boolean }) => {
+    // in Edit Map or a control panel reaches every client at once. For a map
+    // the GM is preparing it also carries what the map is drawn from (its
+    // name, picture, size, type and scale), which the table has from
+    // map.changed.
+    // Only what it carries changes, on the map as it is now: spreading the map
+    // this listener captured put back a picture or grid size edited since.
+    const handleSettingsUpdated = ({ mapId, ...settings }: MapSettingsBroadcast) => {
       // The table's map or the one being prepared, whichever it names.
-      updateMap(data.mapId, (latest) => ({
-        ...latest,
-        lightingEnabled: data.lightingEnabled,
-        fogEnabled: data.fogEnabled,
-        globalIllumination: data.globalIllumination,
-        explorationEnabled: data.explorationEnabled,
-      }));
+      updateMap(mapId, (latest) => ({ ...latest, ...settings }));
     };
 
     socketInstance.on('token:appeared', handleTokenAppeared);
@@ -1635,7 +1656,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       socketInstance.off('light:updated', handleLightUpdated);
       socketInstance.off('lights:replaced', handleLightsReplaced);
     };
-  }, [socket, currentMapId, joinedEpoch, ownEdits, updateMap, carryWallHistory, carryIntoDrags, revealOpacityRef]);
+  }, [socket, currentMapId, joinedEpoch, ownEdits, updateMap, carryWallHistory, carryIntoDrags, revealOpacityRef, tokenTurns]);
 
   // ============================================
   // Map pings — receive, name, and expire
@@ -1793,15 +1814,15 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
    * lighting layer and the door filter all ask this, so they cannot disagree.
    */
   const ruleFor = useCallback((myTokens: readonly Token[], viewport: Viewport) => {
-    const enabledLights = lightSources.filter((l) => l.enabled);
+    const enabledLights = lightsThatShine(lightSources);
     const globalIllumination = currentMap?.globalIllumination ?? true;
     const vision = visionCacheRef.current.compute(myTokens, enabledLights, wallSegments, viewport, { globalIllumination });
     const viewers: Viewer[] = myTokens.map((t, i) => ({
       cx: vision.tokenSight[i].cx,
       cy: vision.tokenSight[i].cy,
       sight: vision.tokenSight[i].poly,
-      darkvisionPx: gridSquaresToPx(t.sightRadius ?? 0, viewport.gridSize),
-      selfPx: gridSquaresToPx(Math.max(t.size.width, t.size.height) / 2, viewport.gridSize),
+      darkvisionPx: gridSquaresToPx(sightRadiusInCells(t.sightRadius), viewport.gridSize),
+      selfPx: gridSquaresToPx(ownReach(t.size), viewport.gridSize),
     }));
     const lits: Lit[] = enabledLights.map((l, i) => ({
       cx: l.x,
@@ -3409,6 +3430,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const keepInView = (token: Token, area: { width: number; height: number } = canvasSize): { dx: number; dy: number } => {
     if (!currentMap) return { dx: 0, dy: 0 };
     const centre = tokenCentre(token, currentMap.gridSize, currentMap.height);
+    if (!centre) return { dx: 0, dy: 0 };
     const onScreen = {
       x: centre.x * mapControls.zoom + mapControls.panOffset.x,
       y: centre.y * mapControls.zoom + mapControls.panOffset.y,
@@ -3452,7 +3474,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     if (!currentMap || !canMoveToken(token)) return;
     const held = draggedToken?.id === token.id;
     const sent = arrowSentRef.current.get(token.id) ?? [];
-    const from = sent[sent.length - 1] ?? token.position;
+    // One with no place on the map stands nowhere to be moved a square from.
+    const from = sent[sent.length - 1] ?? placeOf(token.position);
+    if (!from) return;
     const square = squareFromArrow(from, token.size, key, squares, currentMap);
     if (!held && square.x === from.x && square.y === from.y) return;
     if (!putDown(token, square, { start: !held })) return;
@@ -3490,8 +3514,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     focusMenuOnOpenRef.current = true;
     setDoorContextMenu(null);
     setTokenMenuSubmenu(null);
-    const x = rect.left + centre.x * mapControls.zoom + mapControls.panOffset.x + dx;
-    const y = rect.top + centre.y * mapControls.zoom + mapControls.panOffset.y + dy;
+    // One with no place on the map opens its menu in the middle of the view.
+    const x = rect.left + (centre ? centre.x * mapControls.zoom + mapControls.panOffset.x + dx : canvasSize.width / 2);
+    const y = rect.top + (centre ? centre.y * mapControls.zoom + mapControls.panOffset.y + dy : canvasSize.height / 2);
     rememberMenuPoint(x, y);
     setContextMenu({ token, x, y, fromKeyboard: true });
   };
@@ -3590,13 +3615,12 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     addToInitiative: (token, mapId) => socket?.emitInitiativeAdd({ tokenId: token.id, mapId }),
     duplicate: async (token) => {
       if (!campaign?.id || !currentMap?.id) return;
+      const position = copyPosition(token, currentMap);
+      if (!position) {
+        showToast(NO_PLACE_TO_COPY, 'warning');
+        return;
+      }
       try {
-        // Place the copy one cell along, clamped to the map
-        const position = clampTokenPosition(
-          { x: token.position.x + 1, y: token.position.y + 1 },
-          token.size,
-          currentMap
-        );
         const result = await api.addToken(campaign.id, currentMap.id, {
           ...tokenCopyRequest(token, position),
           ...placedDrawnOn(token),
@@ -3634,7 +3658,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           hp: token.hp || null,
           showHpBar: token.showHpBar,
           statBlock: token.statBlock || null,
-          sightRadius: token.sightRadius ?? null,
+          sightRadius: token.sightRadius == null ? null : sightRadiusInCells(token.sightRadius),
         });
         showToast(`Saved ${tokenDisplayName(token)} as a template`, 'success');
       } catch (err) {

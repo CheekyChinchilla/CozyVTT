@@ -84,18 +84,21 @@ export const TokenMetadataSchema = z.record(z.string(), z.unknown()).refine(
   { message: 'Token metadata is too large (8KB maximum)' }
 );
 
+/** What a position that is no finite number, or a fraction on a map of squares, answers after its side is named. */
+export const POSITION_NOT_A_NUMBER = 'must be a number';
+export const POSITION_NOT_WHOLE = 'must be a whole number of squares';
+
 /**
- * Where a token stands, in whole grid squares: the client only ever sends
- * whole ones, and other clients draw a fraction half a square from where it
- * counts. Rebuilt from x and y, so nothing that arrives beside them is
- * stored: a player may move their own token, and the stored position goes to
- * every member on each map fetch. Whether the square is on the map is the
- * route's check, since only it has the map; it also keeps the footprint on
- * the map with clampTokenPosition.
+ * Where a token is asked to stand, in cells from the map's bottom-left
+ * corner: two finite numbers. Rebuilt from x and y, so nothing that arrives
+ * beside them is stored: a player may move their own token, and the stored
+ * position goes to every member on each map fetch. Whether the map takes it
+ * is positionOnMap's question (utils/mapTokens.ts), asked under the map's
+ * lock, since whole squares, the edges and the footprint are the map's.
  */
 export const TokenPositionSchema = z.object({
-  x: z.number().int('must be a whole number of squares'),
-  y: z.number().int('must be a whole number of squares'),
+  x: z.number(POSITION_NOT_A_NUMBER),
+  y: z.number(POSITION_NOT_A_NUMBER),
 });
 
 /** Which way a token faces, in degrees. */

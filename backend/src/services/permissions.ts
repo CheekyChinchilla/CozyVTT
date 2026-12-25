@@ -1,7 +1,7 @@
 import { CampaignRole, PlatformRole, AssetType, AssetScope } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { readTokens } from '../utils/prisma-json';
+import { tokenPictures } from '../utils/prisma-json';
 import { getSpiritVisibility, getSpiritVisibilityAcrossCampaigns } from '../utils/spirit-layer';
 import { extractAssetId, isExactAssetAddress, isSameOriginPath } from '../utils/asset-urls';
 import { escapeLikePattern } from '../utils/likePattern';
@@ -699,7 +699,7 @@ async function assetUsedInUserCampaign(
     WHERE ("campaignId" = ANY(${gmCampaignIds}::text[]) OR id = ANY(${currentMapIds}::text[]))
       AND tokens::text LIKE ${`%${escapeLikePattern(assetId)}%`}`;
   return mentioning.some((map) =>
-    readTokens(map.tokens as Prisma.JsonValue).some((token) => names(token?.imageUrl))
+    tokenPictures(map.tokens).some((token) => names(token.imageUrl))
   );
 }
 
@@ -957,6 +957,6 @@ async function addressUsedInCampaign(address: string, campaignId: string): Promi
   });
   return maps.some((m) =>
     m.imageUrl === address || m.baseLayerUrl === address || m.spiritLayerUrl === address
-    || readTokens(m.tokens).some((t) => t.imageUrl === address)
+    || tokenPictures(m.tokens).some((t) => t.imageUrl === address)
   );
 }

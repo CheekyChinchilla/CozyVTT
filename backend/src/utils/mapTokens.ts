@@ -14,6 +14,10 @@
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
+import type { Token } from '../websocket/shared';
+import { changeTokens } from './prisma-json';
+import { roundPosition } from './rules/mapGrid';
+import { clampTokenPosition, placeOf, type StoredPosition, type StoredSize } from './tokenCentre';
 import { createTurnQueue } from './turnQueue';
 
 /**
@@ -74,19 +78,86 @@ export async function withMapsLocked<T>(
   }
 }
 
+interface Point { x: number; y: number }
+
+/** What decides the positions a map takes: how it is laid out, as its row says, and its size in cells. */
+export interface PositionedMap {
+  gridType: string;
+  width: number;
+  height: number;
+}
+
 /**
- * A position that keeps the token's whole footprint on the map it arrives
- * on: pulled back from the far edge by its size, never below zero. A token
- * larger than the map starts at its corner. The same rule the client
- * applies when it offers a move.
+ * Why a position is not one the map takes as sent. `number`: a side is not a
+ * finite number. `whole`: a fraction, on a map of squares. `outside`: the
+ * token's corner is off the map.
  */
-export function clampTokenPosition(
-  position: { x: number; y: number },
-  size: { width: number; height: number },
-  map: { width: number; height: number }
-): { x: number; y: number } {
-  return {
-    x: Math.max(0, Math.min(position.x, map.width - size.width)),
-    y: Math.max(0, Math.min(position.y, map.height - size.height)),
+export interface PositionProblem {
+  reason: 'number' | 'whole' | 'outside';
+  side: 'x' | 'y';
+}
+
+/**
+ * What position a map takes. Every write of a token's position asks this,
+ * under the map's lock, with the map's row as read there: a token added,
+ * moved or dropped, one sent from another map, and one an archive brings.
+ *
+ * `position` is always one the map can store: on a map of squares the
+ * nearest whole square, on any other to a thousandth of a cell, the whole
+ * footprint inside the map, and 0 for a side that is no number. `problem` is
+ * what was wrong with the position as sent, or null. A person's or a
+ * program's own placing is refused on a problem; a token that already stands
+ * somewhere goes to `position`.
+ *
+ * Whole squares are asked for only where the type is `square`, and every
+ * other type keeps a fraction.
+ */
+export function positionOnMap(
+  map: PositionedMap,
+  sent: StoredPosition,
+  size: StoredSize,
+): { position: Point; problem: PositionProblem | null } {
+  const square = map.gridType === 'square';
+  const problems: PositionProblem[] = [];
+  const taken = (side: 'x' | 'y', cells: number): number => {
+    const value = sent?.[side];
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      problems.push({ reason: 'number', side });
+      return 0;
+    }
+    if (square && !Number.isInteger(value)) problems.push({ reason: 'whole', side });
+    else if (value < 0 || value >= cells) problems.push({ reason: 'outside', side });
+    return square ? Math.round(value) : roundPosition(value);
   };
+  const at = { x: taken('x', map.width), y: taken('y', map.height) };
+  return {
+    position: clampTokenPosition(at, size, map),
+    // A side that is not a position at all is named before one off the map.
+    problem: problems.find(({ reason }) => reason !== 'outside') ?? problems[0] ?? null,
+  };
+}
+
+/**
+ * A token that already stands somewhere, at the position `map` takes for it
+ * (positionOnMap), and otherwise as stored. One with no place (placeOf) stays
+ * as it is stored altogether: neither an edit of its map nor a move to another
+ * is a reason to put it somewhere it never was.
+ */
+export function tokenOnMap(token: Token, map: PositionedMap): Token {
+  return placeOf(token.position) ? { ...token, position: positionOnMap(map, token.position, token.size).position } : token;
+}
+
+/**
+ * A map's stored token list, to be written back, with every token where `map`
+ * takes it (tokenOnMap), and those of them that moved.
+ */
+export function tokensOnMap(stored: unknown, map: PositionedMap): { tokens: unknown[]; moved: Token[] } {
+  const moved: Token[] = [];
+  const tokens = changeTokens(stored, (token) => {
+    const placed = tokenOnMap(token, map);
+    if (placed === token || (placed.position.x === token.position.x && placed.position.y === token.position.y)) return token;
+    moved.push(placed);
+    return placed;
+  });
+  return { tokens, moved };
 }

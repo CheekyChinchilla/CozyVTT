@@ -56,14 +56,16 @@ export function normalizeAssetUrl(url: string | null | undefined, assetType: 'ma
  * Accepts either form the app stores — a bare UUID or a full
  * `/api/assets/{type}/{uuid}` path — and returns null when the string is
  * neither. Needed wherever the server has to look the asset row up rather than
- * just serve the URL back, e.g. to check its scope.
+ * just serve the URL back, e.g. to check its scope. A token's picture is read
+ * from its map's JSON, which nothing checks as it is read, so anything but
+ * text names no asset either.
  *
  * @example
  * extractAssetId('/api/assets/tokens/bc5f19c0-158b-4330-a5cc-6133666a4fec')
  * // => 'bc5f19c0-158b-4330-a5cc-6133666a4fec'
  */
-export function extractAssetId(url: string | null | undefined): string | null {
-  if (!url) return null;
+export function extractAssetId(url: unknown): string | null {
+  if (typeof url !== 'string') return null;
 
   if (isUUID(url)) return url;
 
