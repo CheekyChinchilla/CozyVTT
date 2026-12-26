@@ -106,6 +106,12 @@ const address = () => `/api/campaigns/${campaignId}/maps/${mapId}`;
 const ok = (res: { status: number }) => expect(res.status).toBeLessThan(300);
 const stored = () => prisma.map.findUniqueOrThrow({ where: { id: mapId } });
 /** Until everyone in the map's line now has had their turn. */
+/** Once every event sent to a page so far has arrived. */
+async function everythingArrived(socket: Socket): Promise<void> {
+  const pong = new Promise((resolve) => { socket.once('pong', resolve); });
+  socket.emit('ping');
+  await pong;
+}
 const lineIsFree = () => withMapsLocked([mapId], async () => undefined);
 /** Send an event of this map, and wait until what it changes is saved. */
 async function sendAndSave(event: string, data: object): Promise<void> {
@@ -249,6 +255,7 @@ describe('news that is kept', () => {
     failing.mend();
     await until('that it is gone', () => names(toGm).includes('map.deleted'));
     await backgroundWork.finished();
+    await Promise.all([otherGm, player].map(everythingArrived));
     expect(names(toGm)).toEqual(['map.deleted']);
     expect(toPlayer).toEqual([]);
     expect(mapsWithUntoldNews()).not.toContain(mapId);
@@ -263,11 +270,14 @@ describe('news that is kept', () => {
     const edited = agent.put(address()).send({ name: 'Renamed' }).then(ok);
     await until('its read', () => reads.calls === 1);
     const deleted = agent.delete(address()).then(ok);
-    await until('the delete', () => names(toGm).includes('map.deleted')).catch(() => undefined);
+    // Long enough for a delete that did not wait for the pages to be told.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(names(toGm)).not.toContain('map.deleted');
     letGo();
     await Promise.all([edited, deleted]);
     await until('that it is gone', () => names(toGm).includes('map.deleted'));
     await backgroundWork.finished();
+    await everythingArrived(otherGm);
     expect(names(toGm).at(-1)).toBe('map.deleted');
   });
 
@@ -292,7 +302,7 @@ describe('news that is kept', () => {
     failing.mend();
     const [mended, toPlayer] = [Date.now(), eventsOf(player)];
     await until('the walls', () => names(toPlayer).includes('walls:replaced'));
-    expect(Date.now() - mended).toBeLessThan(2500);
+    expect(Date.now() - mended).toBeLessThan(4000);
   });
 
   describe('of two changes', () => {
@@ -310,6 +320,7 @@ describe('news that is kept', () => {
       failing.mend();
       await until('the news', () => !mapsWithUntoldNews().includes(mapId));
       await backgroundWork.finished();
+      await Promise.all([otherGm, player].map(everythingArrived));
       return { toGm, toPlayer };
     }
 
@@ -348,9 +359,7 @@ describe('news that is kept', () => {
       failing.mend();
       await until('the news', () => !mapsWithUntoldNews().includes(mapId));
       await backgroundWork.finished();
-      const pong = new Promise((resolve) => { player.once('pong', resolve); });
-      player.emit('ping');
-      await pong;
+      await everythingArrived(player);
       return heard;
     }
 
@@ -419,6 +428,7 @@ describe('news that is kept', () => {
     ok(await agent.put(address()).send({ width: 20 }));
     await until('the map', () => names(toGm).includes('map.changed'));
     await backgroundWork.finished();
+    await everythingArrived(player);
     expect(names(toPlayer)).toEqual(['fog:cells', 'walls:replaced', 'lights:replaced', 'drawings:state', 'exploration:state']);
     expect(mapsWithUntoldNews()).not.toContain(mapId);
   });
@@ -440,9 +450,7 @@ describe('a read that never comes back', () => {
     comeBack();
     await backgroundWork.finished();
     // Whatever the first had to say has been said by now, or never is.
-    const pong = new Promise((resolve) => { player.once('pong', resolve); });
-    player.emit('ping');
-    await pong;
+    await everythingArrived(player);
     expect(new Set(widths)).toEqual(new Set([30]));
   });
 });

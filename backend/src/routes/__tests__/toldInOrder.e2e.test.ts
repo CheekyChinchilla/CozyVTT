@@ -9,6 +9,7 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+import type { Prisma } from '@prisma/client';
 import type { Socket } from 'socket.io-client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
@@ -229,7 +230,19 @@ describe('an edit that starts the explored areas again', () => {
   });
 
   it('forgets nothing a player has reported where its turn ends before they are deleted', async () => {
-    jest.replaceProperty(MAP_TURN_LIMITS, 'tellMs', 700);
+    jest.replaceProperty(MAP_TURN_LIMITS, 'tellMs', 2000);
+    // The second deletion, the one of the telling: it lists whose memory it deletes once it has forgotten what is reported.
+    let deletions = 0;
+    const real = appPrisma.$transaction.bind(appPrisma) as (work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => Promise<unknown>;
+    jest.spyOn(appPrisma, '$transaction').mockImplementation(((work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => real((tx) => {
+      const explored = new Proxy(tx.mapExploration, {
+        get: (target, key) => {
+          if (key === 'findMany') deletions += 1;
+          return Reflect.get(target, key) as unknown;
+        },
+      });
+      return work(new Proxy(tx, { get: (target, key) => (key === 'mapExploration' ? explored : Reflect.get(target, key) as unknown) }));
+    }, options)) as never);
     const [locked, free] = [pending(), pending()];
     let writing: Promise<unknown> | undefined;
     const seen = { width: 20, height: 10, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 };
@@ -246,6 +259,7 @@ describe('an edit that starts the explored areas again', () => {
       return read();
     }, 1);
     await widen();
+    await until('the deletion of the telling', () => deletions === 2);
     // Until the turn of the edit is over.
     await withMapsLocked([mapId], async () => undefined);
     free.settle();
