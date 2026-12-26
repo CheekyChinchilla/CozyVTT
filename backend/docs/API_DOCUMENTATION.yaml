@@ -380,11 +380,15 @@ tags:
       File upload and asset management.
 
       Who may place a file at a scope is asked again once the upload has
-      arrived and the file is stored, for a typed document and a move to
-      another scope too. One who was allowed as the request came and is not
-      any more is answered 403, and nothing is stored. A save over a document
-      or a drawn picture asks its own rule again once the saves of the same
-      file ahead of it are done.
+      arrived and the file is stored, for a typed document too. One who was
+      allowed as the request came and is not any more is answered 403, and
+      nothing is stored.
+
+      A delete, a move to another scope and a save over a document or a drawn
+      picture wait for another change of the same file. The file, the
+      caller's roles and, where the rule asks for it, what uses the file are
+      read again once the wait is over, and the request is answered as if it
+      had come then. An administrator's role is read again with them.
   - name: Maps
     description: |
       Map management and token manipulation.
@@ -3139,7 +3143,11 @@ paths:
         every open connection in the campaign leaves it and receives
         `campaign.access.revoked` (`{ campaignId, reason: 'campaign-deleted',
         message: 'This campaign was deleted.' }`), and its combat state is
-        discarded. An admin naming a campaign that does not exist gets a 500.
+        discarded. The deletion may wait for another change of the campaign,
+        and who the caller is is asked again after that: one who is neither
+        its owner nor an admin by then gets 403 and nothing is deleted, and
+        one whose role changed but who still may delete it deletes none of
+        the assets in `deleteFiles`.
       operationId: deleteCampaign
       security:
         - cookieAuth: []
@@ -3179,6 +3187,14 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          description: >-
+            The campaign was deleted while the request waited, or an admin
+            named one that does not exist ("Campaign not found").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /api/campaigns/{campaignId}/deletion-files:
     get:
@@ -3575,8 +3591,8 @@ paths:
         GM from the campaign`, `Cannot remove the campaign owner
         from their own campaign`). The member's
         characters are taken out of the campaign in the same step (their
-        `campaignId` becomes null), and a character still naming a campaign
-        its owner has left is readable and editable by its owner alone. The
+        `campaignId` becomes null), so each is readable and editable by its
+        owner alone. Their tokens stay on the campaign's maps. The
         removed member's open connections leave the campaign and receive
         `campaign.access.revoked` (`{ campaignId, reason: 'removed', message:
         'You were removed from this campaign.' }`), a token one of them is
@@ -6252,7 +6268,7 @@ paths:
           stored: one taken out of the campaign by then is answered that 404,
           and one who is not its GM any more stores nothing that is the GM's
           alone. Where they have changed each of the five times it is about
-          to be stored, the answer is 409 with `code: CHARACTER_CHANGED`. The
+          to be stored, the answer is 409 with `code: MEMBERSHIP_CHANGED`. The
           character is added to the caller's membership as well
           as carrying the `campaignId` column, in one transaction, because the
           campaign roster and the token permission checks read the membership;
@@ -6390,7 +6406,27 @@ paths:
             `campaignId` (`Campaign not found`): one that exists and one that
             does not are answered alike. Nothing is created.
         '409':
-          $ref: '#/components/responses/GameSystemChanged'
+          description: >-
+            Conflict - Nothing was created. The game system package the
+            character is of was updated while it was being saved
+            (`code: GAME_SYSTEM_CHANGED`; the same request sent again is
+            checked against the package as it is now); or the caller's
+            membership or role in the campaign had changed each of the five
+            times it was about to be stored (`code: MEMBERSHIP_CHANGED`).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum: [GAME_SYSTEM_CHANGED, MEMBERSHIP_CHANGED]
+              example:
+                error: Conflict
+                code: MEMBERSHIP_CHANGED
+                message: Your place in this campaign changed while the character was being created, so nothing was created. Try again.
         '503':
           $ref: '#/components/responses/GameSystemNotAvailable'
 
@@ -7656,7 +7692,12 @@ paths:
         '409':
           description: >-
             Something still uses the asset, and the request did not carry
-            `force=true`. Nothing was deleted. Route on `code`, not the message.
+            `force=true` (`ASSET_IN_USE`, with `usage` and `omitted`). Or the
+            asset, or the caller's standing with it, changed each of the five
+            times it was about to be deleted, with or without `force`
+            (`ASSET_CHANGED`, "This file changed while your request waited, so
+            nothing was done. Load the library again, then try once more.").
+            Nothing was deleted. Route on `code`, not the message.
           content:
             application/json:
               schema:
@@ -7667,6 +7708,7 @@ paths:
                     example: Conflict
                   code:
                     type: string
+                    enum: [ASSET_IN_USE, ASSET_CHANGED]
                     example: ASSET_IN_USE
                   message:
                     type: string
@@ -7868,6 +7910,18 @@ paths:
               example:
                 error: Not Found
                 message: Asset not found
+        '409':
+          description: >-
+            The file, or the caller's standing with it, changed each of the
+            five times the move was about to be made. Nothing was moved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                code: ASSET_CHANGED
+                message: This file changed while your request waited, so nothing was done. Load the library again, then try once more.
         '500':
           $ref: '#/components/responses/ServerError'
 
@@ -7889,11 +7943,17 @@ paths:
         its bytes, within the picture limits. It must also be of the format
         of the picture it replaces (a drawn picture is a PNG). The new file
         is copied beside the old one and renamed over it, so a reader gets
-        one or the other whole; a refused or failed save leaves the old
-        picture and its thumbnail as they were, and nothing behind. The
+        one or the other whole; a refused save, or one that fails before the
+        new file is in place, leaves the old picture and its thumbnail as
+        they were, and nothing behind. Where the database fails after that,
+        the answer is 500 and the new picture stays, `fileSize` with it. The
         thumbnail is made again, `fileSize` and `mimeType` are updated, and
         the picture is then served with a new ETag (see
-        `GET /api/assets/maps/{id}`). Saves of one picture run one at a time.
+        `GET /api/assets/maps/{id}`). Saves of one picture run one at a time;
+        one whose file the disk has not written 45 seconds after its turn
+        came answers 500, and the next has its turn. The bundled proxy
+        answers 504 itself after 60 seconds, the wait for the turn included;
+        another proxy may give up sooner.
         The answer's `imageUrl` is the address to give the map with
         `PUT /api/campaigns/{campaignId}/maps/{id}`: the picture's address with
         `?v=<the time in ms>`, which changes on every save, so each open table
@@ -7983,6 +8043,18 @@ paths:
               example:
                 error: Not Found
                 message: Asset not found
+        '409':
+          description: >-
+            The file, or the caller's standing with it, changed each of the
+            five times this save was about to be written. Nothing was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                code: ASSET_CHANGED
+                message: This file changed while your request waited, so nothing was done. Load the library again, then try once more.
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -8154,8 +8226,13 @@ paths:
         answers 404, so the reply does not confirm a private id exists. A PDF answers
         400: it is a file, and is replaced by uploading a new one. The recorded
         size is updated. Not counted against the upload rate limit. The new
-        text replaces the old whole: a save that fails partway leaves the
-        previous text, and of two saves at once the later one wins. A document
+        text replaces the old whole: a save that fails before the new text is
+        in place leaves the previous text, and one the database fails to
+        store after that answers 500 with the new text kept. Of two saves at
+        once the later one wins; one whose file the disk has not written 45
+        seconds after its turn came answers 500, and the next has its turn.
+        The bundled proxy answers 504 itself after 60 seconds, the wait for
+        the turn included; another proxy may give up sooner. A document
         deleted while it is being saved answers 404, and nothing of it is kept.
       operationId: updateDocumentContent
       security:
@@ -8221,6 +8298,18 @@ paths:
               example:
                 error: Not Found
                 message: Document not found
+        '409':
+          description: >-
+            The file, or the caller's standing with it, changed each of the
+            five times this save was about to be written. Nothing was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                code: ASSET_CHANGED
+                message: This file changed while your request waited, so nothing was done. Load the library again, then try once more.
 
   /api/assets/documents/{id}:
     get:
@@ -18056,6 +18145,7 @@ components:
             Machine-readable code, sent only where a client has to act on it:
             PASSWORD_CHANGE_REQUIRED, MFA_ENROLMENT_REQUIRED, SIGN_IN_EXPIRED,
             CHARACTER_CHANGED, TEMPLATE_CHANGED, MAP_CHANGED, ASSET_IN_USE,
+            ASSET_CHANGED, MEMBERSHIP_CHANGED,
             UVTT_IMPORT_NEEDS_CONFIRMATION, CONFIRM_WITH_PROVIDER, MFA_PENDING,
             GAME_SYSTEM_CHANGED.
         validationErrors:

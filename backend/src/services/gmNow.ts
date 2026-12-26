@@ -11,6 +11,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from '../middleware/rbac';
+import { within } from '../utils/mapTokens';
 import { createTurnQueue } from '../utils/turnQueue';
 import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
 import { CAMPAIGN_DELETION_TIMEOUT_MS } from './campaignDeletion';
@@ -51,7 +52,20 @@ export async function holdToGm(tx: Prisma.TransactionClient, sender: MapMember):
  * is given longer than anything it may wait for is held: the deletion of a
  * campaign holds its rows the longest.
  */
-export const WAITING_TRANSACTION = { maxWait: 10_000, timeout: CAMPAIGN_DELETION_TIMEOUT_MS + 30_000 } as const;
+export const WAITING_TRANSACTION = { maxWait: 10_000, timeout: CAMPAIGN_DELETION_TIMEOUT_MS + 30_000 };
+
+/**
+ * How long a change of a campaign's row may keep the campaign's turn, so that
+ * a query that never comes back holds up one campaign for a while and not for
+ * all the time WAITING_TRANSACTION leaves for the wait.
+ *
+ * `workMs`: once it has the row; the wait for it is not counted. The change is
+ * a few statements, but one that deletes a map waits there for an update of a
+ * game system, which holds the maps it changes for up to 40 seconds
+ * (REPLACING_TRANSACTION). `endMs`: beyond what its transaction is given, for
+ * the transaction to be undone and say so.
+ */
+export const CAMPAIGN_TURN_LIMITS = { workMs: 60_000, endMs: 5_000 };
 
 /** Changes of the campaign's row waiting their turn in this process, by campaign (see utils/turnQueue.ts). */
 const campaignTurns = createTurnQueue();
@@ -67,17 +81,28 @@ export const campaignChangesWaitingFor = (campaignId: string): number => campaig
  * live table's events come here many a second, and each waiting inside its
  * transaction could take the whole pool from every other table. So `change`
  * makes no other change of the campaign's row this way; it would wait for its
- * own turn.
+ * own turn. One that takes longer than CAMPAIGN_TURN_LIMITS fails.
  */
 export async function changeCampaignAsGm<T>(sender: MapMember, change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   const release = await campaignTurns.turnFor(sender.campaignId);
+  const { maxWait, timeout } = WAITING_TRANSACTION;
+  const { workMs, endMs } = CAMPAIGN_TURN_LIMITS;
+  let hasRow!: () => void;
+  const rowHeld = new Promise<void>((resolve) => { hasRow = resolve; });
+  const making = prisma.$transaction(async (tx) => {
+    // The client gives up on a transaction that has run out of time, but the
+    // database goes on waiting for the row in it, on a connection nobody else can use.
+    await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${timeout}ms'`);
+    // The lock an update of the row takes: a new row that names the campaign does not wait for it.
+    await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${sender.campaignId} FOR NO KEY UPDATE`;
+    hasRow();
+    await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${workMs}ms'`);
+    // Failing in here, a change that takes too long is undone.
+    return within(workMs, 'Making a change of a campaign', holdToGm(tx, sender).then(() => change(tx)));
+  }, WAITING_TRANSACTION);
   try {
-    return await prisma.$transaction(async (tx) => {
-      // The lock an update of the row takes: a new row that names the campaign does not wait for it.
-      await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${sender.campaignId} FOR NO KEY UPDATE`;
-      await holdToGm(tx, sender);
-      return change(tx);
-    }, WAITING_TRANSACTION);
+    await within(maxWait + timeout + endMs, 'Waiting for a campaign', Promise.race([rowHeld, making]));
+    return await within(workMs + endMs, 'Changing a campaign', making);
   } finally {
     release();
   }

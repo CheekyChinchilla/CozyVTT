@@ -14,7 +14,7 @@ Game systems and the game master's role are called by their current names throug
 
 ### Upgrading from 1.9.0
 
-**This release changes your database.** The change is made on its own the first time the new version starts, and nothing you have is changed or removed. A backup before any upgrade is still wise: see [Database Backups](docs/DEPLOYMENT.md#database-backups).
+**This release changes your database.** The change is made on its own the first time the new version starts, and nothing you have is removed. A backup before any upgrade is still wise: see [Database Backups](docs/DEPLOYMENT.md#database-backups).
 
 ```bash
 git pull origin main
@@ -23,7 +23,7 @@ docker compose up -d --build
 
 Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
 
-On the first start two database migrations run before CozyVTT answers anyone. They give every map six new fields: the kind of grid it has, the unit its distances are in, a scale that can be a decimal number, and three that say how its picture lies under its grid. Every map you have stays a map of squares measured in feet, at the scale it has now, with its picture and its tokens where they are. If any part of a migration fails, all of that migration is undone. To see how it went:
+On the first start three database migrations run before CozyVTT answers anyone. Two give every map six new fields: the kind of grid it has, the unit its distances are in, a scale that can be a decimal number, and three that say how its picture lies under its grid. Every map you have stays a map of squares measured in feet, at the scale it has now, with its picture and its tokens where they are. The third takes a character out of any campaign its player is no longer a member of, as leaving a campaign does. The character stays with its player, and its tokens stay on your maps, where they now roll a plain d20 for initiative, or roll by their stat block where they have one. You can type the number in yourself, which a Horror d100 table will want to do: the character's sheet gave its DEX before. If any part of a migration fails, all of that migration is undone. To see how it went:
 
 ```bash
 docker compose logs backend | grep -i migrat
@@ -31,11 +31,11 @@ docker compose logs backend | grep -i migrat
 
 You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
 
-There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs both.
+There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all three.
 
 Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
-To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring: 1.9.0 does not read the new fields, and going back changes nothing that is stored. To upgrade again later, run `git checkout main` before `git pull origin main`.
+To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring: 1.9.0 does not read the new fields, and going back changes nothing that is stored. A character taken out of a campaign stays out of it there too, and its player can put it in again once they are a member. The parts of its sheet only a GM sees, such as **GM's Notes** on a Horror d100 sheet, are left behind then, as for any character that enters a campaign. To upgrade again later, run `git checkout main` before `git pull origin main`.
 
 **If you gave a map no grid, another unit or a decimal scale and then go back,** 1.9.0 shows it as a map of squares, in feet, with its scale as the nearest whole number from 1 to 100. A token standing between squares stays there until someone drags it, which puts it on a whole square; the arrow keys may not move it before that. Upgrading again brings back the map's grid and unit. Its scale comes back too, decimals included, unless you changed **Grid Scale** on 1.9.0. The one you chose there is then kept, in the map's own unit: 10 ft chosen for a map in metres becomes 10 m.
 
@@ -185,6 +185,12 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token whose stored darkvision is damaged counts as having none.** Its player's map could stop drawing on a map with lighting.
 
+- **A new campaign always has its GM.** If the server stopped in the moment between storing the two, a campaign was left that nobody could open, not even whoever made it.
+
+- **A character sheet that was saved no longer says it was not.** When the server's database stopped answering just after the save, the page showed an error, the table was not told, and saving again was refused because the character had changed.
+
+- **A save the server's disk never finishes no longer blocks the next one.** With the uploads folder on a network drive that had stopped answering, a document or drawn map being saved then could not be saved again until the backend was restarted. The stuck save is now given up, and the next one goes ahead.
+
 - **A chat message that cannot be stored no longer stops the server.** If the database was away for a moment, one message sent then was enough, and every table was disconnected until the backend had started again. The message is now answered as not sent, and can be sent again.
 
 ### Security
@@ -195,7 +201,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Nobody outside a campaign can hold up its table.** Someone running a campaign of their own on the same server could send changes naming your map, and yours waited behind them. They were always refused, and are now refused before they wait.
 
-- **A change is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM, was removed from the campaign or lost control of the token it changed went through all the same. It is now refused, and nothing is changed.
+- **A change is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM, was removed from the campaign or lost their right to the token, file or campaign it changed or deleted went through all the same. It is now refused, and nothing is changed.
 
 - **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.
 

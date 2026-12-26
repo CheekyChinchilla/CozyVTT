@@ -15,6 +15,7 @@ import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import type { Token } from '../websocket/shared';
 import { readJsonArray, readTokens } from '../utils/prisma-json';
+import { within } from '../utils/mapTokens';
 import { createTurnQueue } from '../utils/turnQueue';
 
 /**
@@ -89,6 +90,13 @@ export async function captureGameState(
 const sessionTurns = createTurnQueue();
 
 /**
+ * How long a step may wait for a connection, and run: what Prisma gives a
+ * transaction that asks for neither. `endMs`: beyond both, for it to be undone
+ * and say so, after which the turn goes to the next step whatever became of it.
+ */
+export const SESSION_STEP = { maxWait: 2_000, timeout: 5_000, endMs: 5_000 };
+
+/**
  * How many session steps in this process are waiting their turn for a
  * campaign, not counting the one under way. A test reads it to know a step
  * is waiting before it goes on.
@@ -116,12 +124,15 @@ export async function withSessionsHeld<T>(
   work: (tx: Prisma.TransactionClient, campaign: { status: CampaignStatus } | null) => Promise<T>,
 ): Promise<T> {
   const release = await sessionTurns.turnFor(campaignId);
+  const { maxWait, timeout, endMs } = SESSION_STEP;
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await within(maxWait + timeout + endMs, 'A step of the session', prisma.$transaction(async (tx) => {
+      // The database would go on waiting for the row after the client has given up on it, on a connection nobody else can use.
+      await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${timeout}ms'`);
       const [campaign] = await tx.$queryRaw<{ status: CampaignStatus }[]>`
         SELECT status FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
       return work(tx, campaign ?? null);
-    });
+    }, { maxWait, timeout }));
   } finally {
     release();
   }

@@ -19,6 +19,8 @@ import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { holdOwnerCreates } from '../../utils/ownerLimit';
 import { toJson } from '../../utils/prisma-json';
 import { prisma as appPrisma } from '../../config/database';
+import * as initiative from '../../websocket/handlers/initiative';
+import * as tables from '../../websocket/utils';
 
 jest.setTimeout(30_000);
 
@@ -220,6 +222,61 @@ describe('a new picture, which the tokens of the character are to show', () => {
   });
 });
 
+it('a new picture’s sheet is sent to no table its owner left while the initiative order was sent', async () => {
+  const character = await characterOf(owner);
+  await prisma.character.update({ where: { id: character.id }, data: { tokenImageUrl: '/api/assets/tokens/none' } });
+  const token = { id: randomUUID(), name: 'Maren', characterId: character.id, controlledBy: owner.id, imageUrl: '/api/assets/tokens/none', position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, layer: 'token', visible: true };
+  const { id: mapId } = await prisma.map.create({ data: { campaignId, name: 'Quay', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson([token]), annotations: [] } });
+  const told = jest.spyOn(tables, 'emitCharacterUpdated').mockResolvedValue(undefined);
+  const sent = jest.spyOn(initiative, 'resendInitiative').mockImplementation(async () => { await seat(owner, null); });
+  try {
+    expect((await owner.agent.put(`/api/characters/${character.id}`).send({ tokenImageUrl: null })).status).toBe(200);
+    expect(sent.mock.calls).toEqual([[campaignId]]);
+    expect(told).not.toHaveBeenCalled();
+  } finally {
+    jest.restoreAllMocks();
+    await prisma.map.delete({ where: { id: mapId } });
+  }
+});
+
+describe('a change of a character that is saved as the database stops answering', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  const taking = save(() => ({ tokenImageUrl: null, name: 'Renamed' }));
+  const pictured = async () => prisma.character.update({ where: { id: (await characterOf(owner)).id }, data: { tokenImageUrl: '/api/assets/tokens/none' } });
+
+  it.each<typeof CHANGES[number]>([...CHANGES.slice(0, 4), ['taking its picture away', taking, pictured]])('%s is answered as saved, and the table is told', async (...[, change, made]) => {
+    const character = await made();
+    const told = jest.spyOn(tables, 'emitCharacterUpdated').mockResolvedValue(undefined);
+    let saved = false;
+    const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+    jest.spyOn(appPrisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+      const result = await real(...args);
+      saved = true;
+      return result;
+    }) as never);
+    // Every read of a character or a membership after the change is made fails.
+    const reads: [object, string][] = [
+      [appPrisma.character, 'findUnique'], [appPrisma.character, 'findUniqueOrThrow'], [appPrisma.campaignMembership, 'findUnique'],
+    ];
+    for (const [model, name] of reads) {
+      const read = (Reflect.get(model, name) as (...args: unknown[]) => unknown).bind(model);
+      jest.spyOn(model as Record<string, () => unknown>, name).mockImplementation(((...args: unknown[]) => {
+        if (saved) return Promise.reject(new Error('Connection terminated unexpectedly'));
+        return read(...args);
+      }) as never);
+    }
+
+    const { status, body } = await change(owner.agent, character);
+    const tellings = told.mock.calls.map(([campaign]) => campaign);
+    jest.restoreAllMocks();
+    const { updatedAt } = await prisma.character.findUniqueOrThrow({ where: { id: character.id } });
+    expect({ status, updatedAt: (body as { character?: { updatedAt: string } }).character?.updatedAt }).toEqual({ status: 200, updatedAt: updatedAt.toISOString() });
+    expect(updatedAt).not.toEqual(character.updatedAt);
+    expect(tellings).toEqual([campaignId]);
+  });
+});
+
 describe('a character created in a campaign', () => {
   /** Create one as the GM of the campaign, whose creates are held, and make a change once it waits for its turn. */
   const createdWhen = async (meanwhile: () => Promise<unknown>) => {
@@ -249,5 +306,30 @@ describe('a character created in a campaign', () => {
   it('is as it was sent, where nothing changed while it waited', async () => {
     expect((await createdWhen(async () => undefined)).status).toBe(201);
     expect(await kept()).toEqual(['Owes the harbour master.']);
+  });
+
+  it('is not, once its maker’s place there has changed each time it was about to be made, and says so', async () => {
+    const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+    let tries = 0;
+    const spy = jest.spyOn(appPrisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+      tries += 1;
+      // The GM as it is judged, and a player as it is about to be made.
+      await seat(gm, 'PLAYER');
+      return real(...args).finally(() => seat(gm, 'GM'));
+    }) as never);
+    try {
+      const { status, body } = await gm.agent.post('/api/characters').send({ name: 'Maren', campaignId, data: horrorSheet('Owes the harbour master.') });
+      expect({ status, body: body as unknown }).toEqual({
+        status: 409,
+        body: {
+          error: 'Conflict', code: 'MEMBERSHIP_CHANGED',
+          message: 'Your place in this campaign changed while the character was being created, so nothing was created. Try again.',
+        },
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(tries).toBe(5);
+    expect(await kept()).toEqual([]);
   });
 });
