@@ -1,4 +1,5 @@
 import { Client } from 'pg';
+import * as background from '../../utils/backgroundWork';
 
 /** What `work` came to, and the text of every statement the database was sent meanwhile, in the order they were sent. */
 export async function statementsDuring<T>(work: () => PromiseLike<T>): Promise<{ result: T; statements: string[] }> {
@@ -13,5 +14,28 @@ export async function statementsDuring<T>(work: () => PromiseLike<T>): Promise<{
     return { result: await work(), statements };
   } finally {
     spy.mockRestore();
+  }
+}
+
+/**
+ * The statements the database is sent before `request` is answered: what the
+ * server starts without the answer waiting for it (utils/backgroundWork.ts)
+ * is put off until the answer has come, and is then started.
+ */
+export async function statementsBeforeAnswer<T>(request: () => PromiseLike<T>): Promise<{ result: T; statements: string[] }> {
+  const later: Array<() => void> = [];
+  const [now, after] = [background.inBackground, background.inBackgroundAfter];
+  const spies = [
+    jest.spyOn(background, 'inBackground').mockImplementation((...args) => { later.push(() => now(...args)); }),
+    jest.spyOn(background, 'inBackgroundAfter').mockImplementation((...args) => {
+      later.push(() => { after(...args); });
+      return { cancel: () => undefined };
+    }),
+  ];
+  try {
+    return await statementsDuring(request);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+    for (const work of later) work();
   }
 }

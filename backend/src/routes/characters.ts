@@ -22,21 +22,18 @@ import { CreateCharacterSchema, UpdateCharacterSchema } from '../validators/char
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { roleNow } from '../websocket/mapAccess';
 import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
-import { broadcastToCampaign, emitCharacterUpdated, emitTokenPicturesChanged, getSocketInstance, hasSocketInstance } from '../websocket/utils';
-import { tellingNews, type Token, type TokenNews } from '../websocket/shared';
-import { tokenNews } from '../websocket/fogTokens';
+import { broadcastToCampaign, emitCharacterUpdated } from '../websocket/utils';
+import { repaintTokensSoon } from '../services/characterPictures';
 import {
   characterForReader, clearGmNotes, hasGmNotes, isGmOf, sheetKeepingGmNotes, sheetUnavailable, sheetWithGmDefaults, sheetWithoutGmNotes,
 } from '../utils/gmNotes';
-import { resendInitiative } from '../websocket/handlers/initiative';
 import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { cutText } from '../utils/cutText';
-import { changeTokens, toJson, readJsonObject } from '../utils/prisma-json';
+import { toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
-import { withMapsLocked } from '../utils/mapTokens';
 import { systemsCompatible } from '../utils/gameSystemCompatibility';
 import { WAITING_TRANSACTION } from '../services/gmNow';
 import { holdOwnerCreates } from '../utils/ownerLimit';
@@ -940,132 +937,12 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     if (change === null) return characterChanged(res);
     const { saved: updatedCharacter, tableId } = change;
 
-    // A map token stores its own COPY of the character's image, taken when it
-    // was placed — there is no Token table, tokens live as JSON on the map. So
-    // changing the sheet's token image left every placed token showing the old
-    // picture until the GM removed and re-added it.
-    //
-    // This has to happen here rather than from the client: `imageUrl` is a
-    // GM-only field on PUT /maps/:id/tokens/:tokenId, so a player editing their
-    // own character would be refused.
-    //
-    // Only the image is synced. A token's NAME is deliberately left alone: the
-    // GM may have renamed it ("Aldra (charmed)", or A/B for duplicates) and
-    // silently overwriting that on the player's next save would be its own bug.
-    let tokensChanged = false;
-    let sheetCampaignId = tableId;
-    const campaignsWithChangedTokens = new Set<string>();
-    const newPicture = updateData.tokenImageUrl !== undefined && updateData.tokenImageUrl !== character.tokenImageUrl;
-    if (newPicture) {
-      try {
-        // Maps are found by the binding itself — a token carrying this
-        // `characterId` — rather than by the character's own `campaignId`.
-        //
-        // Scoping by campaignId silently missed most of the cases it needed to
-        // cover, because a character reaches a mismatched state easily:
-        // unassigning it nulls `campaignId` and leaves its tokens where they
-        // were, a character with tokens in two campaigns can only point at one
-        // of them, and a GM placing a player's character writes the token's
-        // `characterId` without touching the character. In every one of those
-        // the player saw their new picture on the sheet while the token kept the
-        // old one, and only removing and re-adding the token helped.
-        //
-        // `@>` is jsonb containment, so this is one indexable query rather than
-        // reading every map in the campaign.
-        // Only where the sender is a member, which is asked in the same
-        // query: tokens left in a campaign they are out of are not found, and
-        // change nothing about how the save goes.
-        const boundMaps = await prisma.$queryRaw<Array<{ id: string; campaignId: string; role: string }>>`
-          SELECT m.id, m."campaignId", cm.role::text AS role
-          FROM "Map" m
-          JOIN "CampaignMembership" cm ON cm."campaignId" = m."campaignId" AND cm."userId" = ${userId}
-          WHERE m.tokens @> ${JSON.stringify([{ characterId: updatedCharacter.id }])}::jsonb
-        `;
-
-        // Whose tokens this edit may repaint. The owner's: every campaign
-        // bound to the character that the owner plays in or runs. Spectators
-        // change nothing at the table, and the tokens left in a campaign the
-        // owner has gone out of are that table's. A GM editing
-        // a player's character: only the campaigns that GM runs. The tokens a
-        // character left in another campaign are that campaign's, and its GM
-        // did not choose the picture.
-        const editorRoles = new Map<string, string | undefined>(boundMaps.map((m) => [m.campaignId, m.role]));
-        const isOwner = character.userId === userId;
-        const mayRepaint = (role: string | undefined) => role === 'GM' || (isOwner && role === 'PLAYER');
-
-        for (const map of boundMaps) {
-          const role = editorRoles.get(map.campaignId);
-          if (!mayRepaint(role)) continue;
-          // Rewritten from the list as it is under the map's lock, like every
-          // other write to a map's tokens; the list the query above returned
-          // only says which maps to visit. Players who are sent one of these
-          // tokens are sent the map again, as for any other change of a token,
-          // and the GM is told below.
-          const repainted = await withMapsLocked([map.id], async (tx): Promise<TokenNews | null> => {
-            // Asked again of who they are by then: another change of the map may have been ahead of this one.
-            // What they are is kept for the campaign's other maps, which one taken out does not wait for.
-            const now = await roleNow(tx, { campaignId: map.campaignId, userId, role });
-            editorRoles.set(map.campaignId, now);
-            if (!mayRepaint(now)) return null;
-            const fresh = await tx.map.findUniqueOrThrow({
-              where: { id: map.id }, select: { tokens: true, fogEnabled: true, fogData: true, width: true, height: true },
-            });
-            const changed: Token[] = [];
-            const nextTokens = changeTokens(fresh.tokens, (token) => {
-              if (token.characterId !== updatedCharacter.id) return token;
-              changed.push(token);
-              return { ...token, imageUrl: updateData.tokenImageUrl ?? '' };
-            });
-            if (changed.length === 0) return null;
-            await tx.map.update({ where: { id: map.id }, data: { tokens: toJson(nextTokens) } });
-            return tokenNews(fresh, changed);
-          }, {
-            telling: (news) => (news && hasSocketInstance()
-              ? tellingNews(getSocketInstance(), map.campaignId, map.id, { map: { ...news, gm: false } }) : null),
-          });
-
-          if (repainted) {
-            tokensChanged = true;
-            campaignsWithChangedTokens.add(map.campaignId);
-          }
-        }
-      } catch (error) {
-        // The character update itself already succeeded and is what the user
-        // asked for; a failure to repaint tokens must not fail the request.
-        logger.error('Failed to sync token images after character update', { err: error });
-      }
-    }
-
-    // A combatant bound to this character shows the token's picture, which
-    // the sync above may just have changed.
-    for (const affectedCampaignId of campaignsWithChangedTokens) {
-      await resendInitiative(affectedCampaignId);
-    }
-
-    // The maps may have been waited for, and the order's tables read, and the
-    // owner have gone from the campaign meanwhile. Where that cannot be read,
-    // it is as at the save.
-    if (newPicture && tableId) {
-      const stillIn = await ownerStillIn(updatedCharacter.userId, tableId).catch((error: unknown) => {
-        logger.warn('Whether a saved character is still its table’s could not be read; the table is told as at the save', { err: error, characterId: id });
-        return true;
-      });
-      if (!stillIn) sheetCampaignId = null;
-    }
-
     // Broadcast character update to campaign if character is in a campaign,
     // and its owner is still a member there: a character a removal left
-    // naming the campaign is not that table's to read (asSaved, and again above).
-    if (sheetCampaignId) {
+    // naming the campaign is not that table's to read (asSaved).
+    if (tableId) {
       try {
-        await emitCharacterUpdated(sheetCampaignId, updatedCharacter, {
-          characterId: updatedCharacter.id,
-          userId,
-          // Lets the GM's map refetch only when a token actually changed,
-          // rather than on every sheet save — HP edits broadcast through here
-          // too. Players are never told (emitCharacterUpdated).
-          tokensChanged,
-        });
+        await emitCharacterUpdated(tableId, updatedCharacter, { characterId: updatedCharacter.id, userId });
 
         // Hit points additionally go out as `character.hp.updated`, the narrow
         // event the campaign screen's HP cache is built on — it feeds both the
@@ -1083,7 +960,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
         const previousHp = extractCharacterHp(rules, readJsonObject(character.data));
         const currentHp = extractCharacterHp(rules, readJsonObject(updatedCharacter.data));
         if (currentHp && !sameCharacterHp(previousHp, currentHp)) {
-          broadcastToCampaign(sheetCampaignId, 'character.hp.updated', {
+          broadcastToCampaign(tableId, 'character.hp.updated', {
             characterId: updatedCharacter.id,
             hp: currentHp,
           });
@@ -1094,23 +971,10 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
       }
     }
 
-    // The GM of a campaign whose map holds a token for this character still
-    // needs to repaint it, even when the character does not belong to that
-    // campaign — which is the ordinary case once `campaignId` is null, and the
-    // reason the token used to sit on the old picture until it was removed and
-    // re-added.
-    //
-    // The sheet itself is deliberately NOT sent here. Membership of the
-    // character's campaign is what entitles someone to read it, and these
-    // campaigns are by definition not that one; the GM gets the id and the fact
-    // that a token moved on, which is all a repaint needs.
-    try {
-      for (const affectedCampaignId of campaignsWithChangedTokens) {
-        if (affectedCampaignId === sheetCampaignId) continue;
-        await emitTokenPicturesChanged(affectedCampaignId, updatedCharacter.id);
-      }
-    } catch (error) {
-      logger.error('Failed to broadcast token repaint', { err: error });
+    // Its tokens take the new picture after the answer, whose time would
+    // otherwise tell the sender that there are some.
+    if (updateData.tokenImageUrl !== undefined && updateData.tokenImageUrl !== character.tokenImageUrl) {
+      repaintTokensSoon({ characterId: id, picture: updatedCharacter.tokenImageUrl, userId, isOwner: character.userId === userId });
     }
 
     return res.status(200).json({
@@ -1184,7 +1048,7 @@ router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req,
     const { saved: updated, tableId } = change;
     if (tableId) {
       try {
-        await emitCharacterUpdated(tableId, updated, { characterId: updated.id, userId, tokensChanged: false });
+        await emitCharacterUpdated(tableId, updated, { characterId: updated.id, userId });
       } catch (error) {
         logger.error('Failed to broadcast character update', { err: error });
       }

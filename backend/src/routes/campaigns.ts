@@ -1639,7 +1639,9 @@ router.delete('/:campaignId/messages/join-leave', campaignGM, async (req: Authen
  *
  * SECURITY: secret rolls are the reason this endpoint cannot be a plain
  * "last N rolls for this campaign". The live socket path sends a secret roll
- * only to the person who made it and to GMs; replaying history without the same
+ * to the person who made it and to GMs, and one the GM made from a token that
+ * some members were not sent to GMs and to the members who were, whose ids it
+ * is stored with (`readerIds`); replaying history without the same
  * restriction would hand every player the GM's hidden rolls the moment they
  * pressed refresh — a worse bug than the one being fixed. The visibility filter
  * is applied in the query below, server-side, and must stay there: filtering in

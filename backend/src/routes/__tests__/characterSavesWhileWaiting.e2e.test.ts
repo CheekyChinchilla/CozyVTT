@@ -15,11 +15,11 @@ import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { gmOnlySheet, withGmOnlyParts } from '../../__tests__/helpers/gmOnlyPackage';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { getCharacterTemplate } from '../../utils/character-templates';
+import { backgroundWork } from '../../utils/backgroundWork';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { holdOwnerCreates } from '../../utils/ownerLimit';
 import { toJson } from '../../utils/prisma-json';
 import { prisma as appPrisma } from '../../config/database';
-import * as initiative from '../../websocket/handlers/initiative';
 import * as tables from '../../websocket/utils';
 
 jest.setTimeout(30_000);
@@ -192,10 +192,8 @@ it('gives up on a character that is elsewhere each time it is asked, and says it
 describe('a new picture, which the tokens of the character are to show', () => {
   const [OLD, NEW] = [`/api/assets/tokens/${randomUUID()}`, `/api/assets/tokens/${randomUUID()}`];
 
-  it.each<[string, () => Promise<unknown>, string]>([
-    ['is left off the map by a GM who has handed the seat over', () => seat(gm, 'PLAYER'), OLD],
-    ['is put on the map by one who is the GM still', async () => undefined, NEW],
-  ])('%s by the time the map is theirs to change', async (_what, meanwhile, shown) => {
+  /** Save a new picture while the map its token is on is held, make a change once the token waits for it, and let it go: the token's picture when all is done. */
+  async function savedWhileMapHeld(by: Member, meanwhile: () => Promise<unknown>): Promise<string> {
     const character = await characterOf(owner);
     const token = { id: randomUUID(), name: 'Maren', characterId: character.id, imageUrl: OLD, position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, layer: 'token', visible: true };
     const { id: mapId } = await prisma.map.create({ data: { campaignId, name: 'Quay', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson([token]), annotations: [] } });
@@ -204,7 +202,7 @@ describe('a new picture, which the tokens of the character are to show', () => {
     let holding!: Promise<void>;
     await new Promise<void>((resolve) => { holding = withMapsLocked([mapId], () => { resolve(); return free; }); });
     try {
-      const saving = gm.agent.put(`/api/characters/${character.id}`).send({ tokenImageUrl: NEW }).then((res) => res);
+      const saving = by.agent.put(`/api/characters/${character.id}`).send({ tokenImageUrl: NEW }).then((res) => res);
       for (let tries = 0; writersWaitingFor(mapId) === 0; tries += 1) {
         if (tries > 300) throw new Error('the save never reached the line of the map');
         await new Promise((resolve) => { setTimeout(resolve, 10); });
@@ -212,31 +210,35 @@ describe('a new picture, which the tokens of the character are to show', () => {
       await meanwhile();
       letGo();
       expect((await saving).status).toBe(200);
+      await backgroundWork.finished();
       const { tokens } = await prisma.map.findUniqueOrThrow({ where: { id: mapId } });
-      expect((tokens as { imageUrl: string }[])[0].imageUrl).toBe(shown);
+      return (tokens as { imageUrl: string }[])[0].imageUrl;
     } finally {
       letGo();
       await holding;
       await prisma.map.delete({ where: { id: mapId } });
     }
-  });
-});
-
-it('a new picture’s sheet is sent to no table its owner left while the initiative order was sent', async () => {
-  const character = await characterOf(owner);
-  await prisma.character.update({ where: { id: character.id }, data: { tokenImageUrl: '/api/assets/tokens/none' } });
-  const token = { id: randomUUID(), name: 'Maren', characterId: character.id, controlledBy: owner.id, imageUrl: '/api/assets/tokens/none', position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, layer: 'token', visible: true };
-  const { id: mapId } = await prisma.map.create({ data: { campaignId, name: 'Quay', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson([token]), annotations: [] } });
-  const told = jest.spyOn(tables, 'emitCharacterUpdated').mockResolvedValue(undefined);
-  const sent = jest.spyOn(initiative, 'resendInitiative').mockImplementation(async () => { await seat(owner, null); });
-  try {
-    expect((await owner.agent.put(`/api/characters/${character.id}`).send({ tokenImageUrl: null })).status).toBe(200);
-    expect(sent.mock.calls).toEqual([[campaignId]]);
-    expect(told).not.toHaveBeenCalled();
-  } finally {
-    jest.restoreAllMocks();
-    await prisma.map.delete({ where: { id: mapId } });
   }
+
+  it.each<[string, () => Promise<unknown>, string]>([
+    ['is left off the map by a GM who has handed the seat over', () => seat(gm, 'PLAYER'), OLD],
+    ['is put on the map by one who is the GM still', async () => undefined, NEW],
+  ])('%s by the time the map is theirs to change', async (_what, meanwhile, shown) => {
+    expect(await savedWhileMapHeld(gm, meanwhile)).toBe(shown);
+  });
+
+  it('is left off, and nothing more of the character is sent, once its owner has left the table', async () => {
+    const tellings = (['emitCharacterUpdated', 'emitTokenPicturesChanged'] as const).map((name) => jest.spyOn(tables, name).mockResolvedValue(undefined));
+    try {
+      expect(await savedWhileMapHeld(owner, async () => {
+        await seat(owner, null);
+        for (const told of tellings) told.mockClear();
+      })).toBe(OLD);
+      for (const told of tellings) expect(told).not.toHaveBeenCalled();
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
 });
 
 describe('a change of a character that is saved as the database stops answering', () => {

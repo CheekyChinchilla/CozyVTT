@@ -14,7 +14,7 @@ import {
 import logger from '../../utils/logger';
 import { broadcastMapData, tellingOr, type TokenNews, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
-import { tellInMapTurn, withMapsLocked, positionOnMap, type MapTurn } from '../../utils/mapTokens';
+import { tellInMapTurn, within, withMapsLocked, positionOnMap, type MapTurn } from '../../utils/mapTokens';
 import { placeOf } from '../../utils/tokenCentre';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { bestEffort, campaignSockets, oncePerMember, stillInCampaign } from '../utils';
@@ -24,7 +24,7 @@ import { orderCrossedBy, tokenNews, tokensAsTold } from '../fogTokens';
 import { noteSightChange, noteTokensGiven, sightChangesOf, sightIsToTell, tokensGivenTo } from '../sightChanges';
 import { noteCarriedPicture } from '../../utils/carriedPictures';
 import { getState as getCombatState } from '../initiativeState';
-import { orderFollows, resendInitiativeState } from './initiative';
+import { orderFollows, resendInitiativeSoon } from './initiative';
 import { createTurnQueue } from '../../utils/turnQueue';
 
 /** A drop that is saved: the token as it was and as it is, and the map as it was stored, which decides which of its readers see it. */
@@ -99,6 +99,9 @@ const moveRefusal = (role: string | undefined): string =>
  * is worked out again no more often than this.
  */
 export const DRAG_DECISION_MS = 1000;
+
+/** How long working that out may take. Frames wait for it, and one that never came back would keep every later frame of the drag from everyone. */
+export const DRAG_LIMITS = { decideMs: 5_000 };
 
 /**
  * How often who may see a token being dragged is decided for one frame, where
@@ -196,7 +199,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     // change of the fog, which goes by where the token is stored, so either
     // may be true of a page then.
     const before = sameSight ? leftBy(cached) : Promise.resolve(null);
-    const deciding = decideDragAudience(campaignId, mapId, token.id, changes).then(async (audience) => {
+    const read = within(DRAG_LIMITS.decideMs, 'Deciding who sees a token being dragged', decideDragAudience(campaignId, mapId, token.id, changes));
+    const deciding = read.then(async (audience) => {
       const left = await before;
       if (left && left.changes === changes) {
         audience.holding = left.holding;
@@ -210,7 +214,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     });
     const decision: DragDecision = { seenAs: seenAs(token), at: now, mapId, changes, deciding, before, undecided: true, keptUntil: 0 };
     drags.set(token.id, decision);
-    // One that failed is not kept: the next frame decides again.
+    // One that failed, or took too long, is not kept: the next frame decides again.
     deciding.then(() => { decision.undecided = false; }, () => { decision.undecided = false; decision.at = 0; });
     return deciding;
   }
@@ -995,7 +999,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // is follows each player's sight, which their own tokens take with them.
       const changesOrder = orderCrossedBy(campaignId, dropped.stored, dropped.was, dropped.written)
         || (dropped.stored.lightingEnabled && getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, dropped.stored, [dropped.written]));
-      if (changesOrder) await resendInitiativeState(io, campaignId);
+      if (changesOrder) resendInitiativeSoon(campaignId);
 
       logger.debug('token.move.end', { tokenId, ...dropped.written.position, userId });
     } catch (error) {

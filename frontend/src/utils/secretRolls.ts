@@ -2,10 +2,13 @@
  * Who may see a dice roll in the roll list.
  *
  * **This is not the security boundary.** The server is, in two places that
- * already agree: the socket handler sends a secret roll only to the person who
- * made it and to the campaign's GMs, and `GET /campaigns/:id/dice-rolls`
- * filters history with `isGM ? {} : { OR: [{ secret: false }, { secret: true,
- * userId }] }`. Nothing else is ever sent over the wire.
+ * agree: what it sends as a roll is made, and the history it answers with
+ * (`GET /campaigns/:id/dice-rolls`). A secret roll goes to the person who made
+ * it and to the campaign's GM. One the GM makes from a token that some members
+ * are not sent is a secret one as well, and goes to the GM and to the members
+ * who are sent the token, theirs with `secret` false. It is stored with who
+ * they were (`readerIds`), and the history gives it to them and to whoever is
+ * the GM when it is read. Nobody else is sent either kind.
  *
  * This is the second line of defence, and the reason it exists is that a
  * display bug would be indistinguishable from a leak: if someone else's secret
@@ -25,7 +28,8 @@ export interface RollVisibility {
 /**
  * Whether the panel may display a roll at all.
  *
- * A public roll: everyone. A secret roll: the person who rolled it, and the GM,
+ * A public roll: everyone, and the GM's from a token some are not sent reaches
+ * those who are as one. A secret roll: the person who rolled it, and the GM,
  * who receives them deliberately for audit and dispute resolution.
  */
 export function mayDisplayRoll(
@@ -76,7 +80,8 @@ export function fromToken(tokenId: string, mapId: string | null | undefined): Ro
  * table is not on), and always where the roll says so itself. A roll of a
  * part of a game system package's sheet for the GM alone does, since its
  * name carries that part's numbers and the dice log goes to the whole
- * table. The server sends a secret roll to its roller and the GM only.
+ * table. The server sends a roll that asks to be secret to its roller and the
+ * GM only, from a token the players see too.
  */
 export function secretRoll(placeSecret: boolean, rollSecret: boolean | undefined): { secret?: true } {
   return placeSecret || rollSecret === true ? { secret: true } : {};

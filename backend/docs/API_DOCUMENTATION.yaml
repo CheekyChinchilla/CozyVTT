@@ -6539,17 +6539,20 @@ paths:
           empty string when it was cleared. When the caller is not the
           owner (the GM of the character's campaign), only tokens in
           campaigns the caller is GM of are changed. The answer does not say
-          whether any token was changed or left as it was. The token's name is not
-          touched. Each campaign whose tokens changed has its initiative
-          state resent. A failure here is logged and does not fail the save.
+          whether any token was changed or left as it was, and does not wait
+          for them: the tokens take the picture a moment later, after an
+          earlier picture of the same character. The token's name is not
+          touched. Each campaign whose tokens changed then has its initiative
+          state resent. A map that could not be changed is tried twice more,
+          and a failure is logged; the save stands.
         - If the character is in a campaign and its owner is still a member,
           the update broadcasts `character.updated` to that campaign with
-          `characterId`, `character`, `userId` and `tokensChanged` (whether
-          any token was given the new picture, for the GM; always `false` for
-          anyone else), and also `character.hp.updated` with `characterId`
-          and `hp` when the sheet's hit points changed. The GM of any other
-          campaign whose tokens were repainted gets `character.updated` with
-          only `characterId` and `tokensChanged: true`, without the sheet.
+          `characterId`, `character`, `userId` and `tokensChanged` (always
+          `false` here), and also `character.hp.updated` with `characterId`
+          and `hp` when the sheet's hit points changed. The GM of each
+          campaign whose tokens were repainted, this one or another, gets
+          `character.updated` once they are, with only `characterId` and
+          `tokensChanged: true`, without the sheet.
           Players and spectators who are sent one of the repainted tokens, on
           the map the table is on, get `map.changed` with the new picture;
           nobody else is told that a token changed.
@@ -9648,7 +9651,8 @@ paths:
         initiative order again to every connected member
         (`initiative.state`), each as they may see it, whenever anything is
         in the order, whether or not this token is a combatant. Any other
-        update sends the order again only if this token is in it.
+        update sends the order again only if this token is in it. The order
+        is sent once the update is answered, which does not wait for it.
       operationId: updateToken
       security:
         - cookieAuth: []
@@ -15730,7 +15734,9 @@ paths:
         of it as it was made, whose `secret` is false as it was then. Nobody
         else is given it: not a member who is shown the creature or joins
         later, nor the GM who made it once they no longer are one. A GM's
-        entry has `heardBySome` where there are such members.
+        entry has `heardBySome` where there are such members. One made while
+        the campaign had no player or spectator is public where one with no
+        token there would have been told of it, and otherwise the GM's alone.
 
 
         Rolls older than the last history clear are omitted; the rows

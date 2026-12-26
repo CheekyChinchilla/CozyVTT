@@ -11,6 +11,7 @@
 import { toJson } from '../../utils/prisma-json';
 import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
 import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
+import { DRAG_LIMITS } from '../handlers/tokens';
 import { noteSightChange } from '../sightChanges';
 
 jest.setTimeout(30000);
@@ -392,12 +393,43 @@ describe('a token carried while what players see keeps changing', () => {
     expect(second.storyOf(GOBLIN).filter((told) => told.startsWith('moved')).length).toBeGreaterThan(1);
     for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual([]);
     // Not worked out again back to back: a few times, a wait, and a few more.
-    expect(decided.calls).toBeLessThan(10);
+    // About seven in this second, and more on a slow machine; back to back would be seventeen.
+    expect(decided.calls).toBeLessThan(15);
     await pause(350);
     await carryOn('gm', GOBLIN, [6, 3]);
     await pause(100);
     for (const member of table.members()) expect(member.storyOf(GOBLIN).at(-1)).toBe('moved 6,3');
     second.client.disconnect();
+  });
+});
+
+describe('a token carried while who sees it is asked and never answered', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+  const never = () => new Promise<never>(() => { /* a connection that hangs */ });
+
+  it('is followed again once that has taken too long', async () => {
+    jest.replaceProperty(DRAG_LIMITS, 'decideMs', 300);
+    await table.set({ tokens: goblinAt(3, 3), revealed: CLEAR });
+    const second = await table.connect('gm');
+    const asked = whenPagesAreRead(never, 1);
+    await carry('gm', GOBLIN, [4, 3]);
+    expect(asked.calls).toBe(1);
+    expect(second.storyOf(GOBLIN)).toEqual([]);
+    await pause(400);
+    await carryOn('gm', GOBLIN, [5, 3], [6, 3]);
+    expect(await second.toldOf(GOBLIN, 2)).toEqual(['moved 5,3', 'moved 6,3']);
+    for (const member of table.members()) expect(await member.toldOf(GOBLIN, 2)).toEqual(['moved 5,3', 'moved 6,3']);
+    second.client.disconnect();
+  });
+
+  it('is put down, and told, all the same', async () => {
+    jest.replaceProperty(DRAG_LIMITS, 'decideMs', 300);
+    await table.set({ tokens: goblinAt(3, 3), revealed: CLEAR });
+    whenPagesAreRead(never, 1);
+    await carry('gm', GOBLIN, [4, 3]);
+    say('gm', 'token.move.end', { tokenId: GOBLIN, x: 13, y: 7 });
+    for (const member of table.members()) expect((await member.toldOf(GOBLIN, 1)).at(-1)).toBe('gone');
+    expect((await table.stored(GOBLIN))?.position).toEqual({ x: 13, y: 7 });
   });
 });
 

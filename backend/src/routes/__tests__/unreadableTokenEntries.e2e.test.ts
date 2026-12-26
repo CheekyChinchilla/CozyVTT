@@ -18,6 +18,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { readZip } from '../../__tests__/helpers/zipFixtures';
+import { backgroundWork } from '../../utils/backgroundWork';
 import { toJson } from '../../utils/prisma-json';
 import { captureGameState } from '../../services/sessionState';
 import { canReadAssetById, canReferenceAsset } from '../../services/permissions';
@@ -54,6 +55,7 @@ const listOf = (...tokens: unknown[]): unknown[] => [JUNK[0], ...tokens.flatMap(
 
 const at = (path = '', id = mapId) => `/api/campaigns/${campaignId}/maps/${id}${path}`;
 const storedList = async (id = mapId): Promise<unknown[]> => {
+  await backgroundWork.finished();
   const { tokens } = await prisma.map.findUniqueOrThrow({ where: { id }, select: { tokens: true } });
   if (!Array.isArray(tokens)) throw new Error('No list is stored');
   return tokens;

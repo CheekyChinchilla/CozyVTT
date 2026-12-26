@@ -38,13 +38,15 @@ import {
   type CombatantSource,
   type CombatState,
 } from '../initiativeState';
-import { bestEffort, campaignSockets, getSocketInstance, stillInCampaign } from '../utils';
+import { bestEffort, campaignSockets, getSocketInstance, hasSocketInstance, stillInCampaign } from '../utils';
+import { inBackground } from '../../utils/backgroundWork';
 import { stateRequestAllowed, withinCeiling } from '../shared';
 import { playersToldOfRoll, storedForTold } from '../tokenRolls';
 import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
 type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
+  id: string;
   emit(event: 'initiative.state', state: CombatState): unknown;
   emit(event: 'dice.rolled' | 'dice.rolled.secret', roll: Record<string, unknown>): unknown;
 };
@@ -161,13 +163,15 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
  * a database blip here used to tell the GM "Failed to add to initiative"
  * for an addition that had been made, and a retry was refused as a
  * duplicate. The next change, or a client's request on reconnect, catches
- * everyone up.
+ * everyone up. Returns whether it could be read.
  */
-export async function resendInitiativeState(io: Server, campaignId: string): Promise<void> {
+export async function resendInitiativeState(io: Server, campaignId: string): Promise<boolean> {
   try {
     await sendInitiativeState(io, campaignId);
+    return true;
   } catch (error) {
     logger.warn('initiative.state fan-out failed; the change stands', { err: error, campaignId });
+    return false;
   }
 }
 
@@ -178,15 +182,48 @@ export async function resendInitiativeState(io: Server, campaignId: string): Pro
  * the order, unless told otherwise (a deletion that emptied it still has to
  * be sent).
  */
-export async function resendInitiative(campaignId: string, options: { evenWhenEmpty?: boolean } = {}): Promise<void> {
-  if (!options.evenWhenEmpty && getCombatState(campaignId).combatants.length === 0) return;
-  let io: Server;
-  try {
-    io = getSocketInstance();
-  } catch {
+export async function resendInitiative(campaignId: string, options: { evenWhenEmpty?: boolean } = {}): Promise<boolean> {
+  if (!options.evenWhenEmpty && getCombatState(campaignId).combatants.length === 0) return true;
+  if (!hasSocketInstance()) return true;
+  return resendInitiativeState(getSocketInstance(), campaignId);
+}
+
+/** How often in a row an order nobody waits for is tried while it cannot be read, and how long after the last try. */
+const ORDER_TRIES = 3;
+const ORDER_RETRY_MS = 1000;
+
+/** The campaigns whose order is being sent again with nobody waiting for it; `again` where a change came since it was read. */
+const resending = new Map<string, { again: boolean }>();
+
+/**
+ * The same after a change a player may make, without their answer, or their
+ * next drop of the token, waiting for it. The order takes several reads and
+ * is read only while someone is in it, so how long they waited would tell
+ * them of a fight they are not shown. A campaign has one under way at a time,
+ * and one more after it for every change that came meanwhile.
+ */
+export function resendInitiativeSoon(campaignId: string): void {
+  const underWay = resending.get(campaignId);
+  if (underWay) {
+    underWay.again = true;
     return;
   }
-  await resendInitiativeState(io, campaignId);
+  const sending = { again: true };
+  resending.set(campaignId, sending);
+  inBackground('the initiative order sent again after a change', async () => {
+    try {
+      let failed = 0;
+      while (sending.again) {
+        sending.again = false;
+        failed = (await resendInitiative(campaignId)) ? 0 : failed + 1;
+        if (failed === 0 || failed === ORDER_TRIES) continue;
+        await new Promise((resolve) => { setTimeout(resolve, ORDER_RETRY_MS); });
+        sending.again = true;
+      }
+    } finally {
+      resending.delete(campaignId);
+    }
+  });
 }
 
 /** A player's roll that is counted and not stored yet: `takeBack` lets them roll again. */
@@ -701,10 +738,13 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const named = { ...kept, characterName: token.name, purpose: `${token.name} Initiative` };
       const recipients = (await campaignSockets(io, campaignId)).map((s) => s as unknown as Recipient);
       for (const r of stillInCampaign(recipients, campaignId)) {
-        // The roller is told of their own, wherever its token stands.
-        if (r.userId === userId) r.emit('dice.rolled', named);
+        // The roller is told of their own, wherever its token stands. A GM's
+        // secret one is only listed on their other pages, as dice.roll's is:
+        // this event opens the window that says it landed.
+        const own = r.userId === userId;
+        if (own && (r.id === socket.id || !secret || r.role !== 'GM')) r.emit('dice.rolled', named);
         else if (r.role === 'GM') {
-          if (secret) r.emit('dice.rolled.secret', { ...kept, originalRoller: userId, isAuditView: true });
+          if (secret) r.emit('dice.rolled.secret', { ...(own ? named : kept), originalRoller: userId, isAuditView: true });
           else r.emit('dice.rolled', rollData);
         } else if (r.userId && told.has(r.userId) && (byGm || !secret)) r.emit('dice.rolled', rollData);
       }
