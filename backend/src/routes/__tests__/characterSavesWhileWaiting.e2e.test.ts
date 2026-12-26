@@ -7,6 +7,7 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
@@ -14,7 +15,9 @@ import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { gmOnlySheet, withGmOnlyParts } from '../../__tests__/helpers/gmOnlyPackage';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { getCharacterTemplate } from '../../utils/character-templates';
+import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
+import { prisma as appPrisma } from '../../config/database';
 
 jest.setTimeout(30_000);
 
@@ -161,5 +164,57 @@ describe('an owner’s change of their own character', () => {
     const answer = await answerWhen(character, () => save(() => ({ data: horrorSheet('Written while waiting.') }))(owner.agent, character), () => seat(owner, 'GM'));
     expect(answer.status).toBe(200);
     expect((await stored(character)).data).toMatchObject({ notes: 'Owes the harbour master.' });
+  });
+});
+
+it('gives up on a character that is elsewhere each time it is asked, and says it changed', async () => {
+  const character = await characterOf(owner);
+  const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+  let tries = 0;
+  const spy = jest.spyOn(appPrisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+    tries += 1;
+    if (tries < 12) await prisma.character.update({ where: { id: character.id }, data: { campaignId: tries % 2 === 1 ? null : campaignId } });
+    return real(...args);
+  }) as never);
+  try {
+    const { status, body } = await owner.agent.put(`/api/characters/${character.id}`).send({ name: 'Renamed' });
+    expect({ status, code: (body as { code?: string }).code }).toEqual({ status: 409, code: 'CHARACTER_CHANGED' });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(tries).toBe(5);
+  expect((await stored(character)).name).toBe('Maren');
+});
+
+describe('a new picture, which the tokens of the character are to show', () => {
+  const [OLD, NEW] = [`/api/assets/tokens/${randomUUID()}`, `/api/assets/tokens/${randomUUID()}`];
+
+  it.each<[string, () => Promise<unknown>, string]>([
+    ['is left off the map by a GM who has handed the seat over', () => seat(gm, 'PLAYER'), OLD],
+    ['is put on the map by one who is the GM still', async () => undefined, NEW],
+  ])('%s by the time the map is theirs to change', async (_what, meanwhile, shown) => {
+    const character = await characterOf(owner);
+    const token = { id: randomUUID(), name: 'Maren', characterId: character.id, imageUrl: OLD, position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, layer: 'token', visible: true };
+    const { id: mapId } = await prisma.map.create({ data: { campaignId, name: 'Quay', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson([token]), annotations: [] } });
+    let letGo!: () => void;
+    const free = new Promise<void>((resolve) => { letGo = resolve; });
+    let holding!: Promise<void>;
+    await new Promise<void>((resolve) => { holding = withMapsLocked([mapId], () => { resolve(); return free; }); });
+    try {
+      const saving = gm.agent.put(`/api/characters/${character.id}`).send({ tokenImageUrl: NEW }).then((res) => res);
+      for (let tries = 0; writersWaitingFor(mapId) === 0; tries += 1) {
+        if (tries > 300) throw new Error('the save never reached the line of the map');
+        await new Promise((resolve) => { setTimeout(resolve, 10); });
+      }
+      await meanwhile();
+      letGo();
+      expect((await saving).status).toBe(200);
+      const { tokens } = await prisma.map.findUniqueOrThrow({ where: { id: mapId } });
+      expect((tokens as { imageUrl: string }[])[0].imageUrl).toBe(shown);
+    } finally {
+      letGo();
+      await holding;
+      await prisma.map.delete({ where: { id: mapId } });
+    }
   });
 });
