@@ -936,7 +936,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
       }, WAITING_TRANSACTION);
     }
     if (change === null) return characterChanged(res);
-    const { saved: updatedCharacter, tableId: sheetCampaignId } = change;
+    const { saved: updatedCharacter, tableId } = change;
 
     // A map token stores its own COPY of the character's image, taken when it
     // was placed — there is no Token table, tokens live as JSON on the map. So
@@ -951,6 +951,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     // GM may have renamed it ("Aldra (charmed)", or A/B for duplicates) and
     // silently overwriting that on the player's next save would be its own bug.
     let tokensChanged = false;
+    let sheetCampaignId = tableId;
     const campaignsWithChangedTokens = new Set<string>();
     if (
       updateData.tokenImageUrl !== undefined &&
@@ -1025,6 +1026,9 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
         // asked for; a failure to repaint tokens must not fail the request.
         logger.error('Failed to sync token images after character update', { err: error });
       }
+      // The maps may have been waited for, and the owner have gone from the
+      // campaign meanwhile. Where that cannot be read, it is as at the save.
+      if (tableId && !(await ownerStillIn(updatedCharacter.userId, tableId).catch(() => true))) sheetCampaignId = null;
     }
 
     // A combatant bound to this character shows the token's picture, which
@@ -1035,7 +1039,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
 
     // Broadcast character update to campaign if character is in a campaign,
     // and its owner is still a member there: a character a removal left
-    // naming the campaign is not that table's to read (asSaved).
+    // naming the campaign is not that table's to read (asSaved, and again above).
     if (sheetCampaignId) {
       try {
         await emitCharacterUpdated(sheetCampaignId, updatedCharacter, {

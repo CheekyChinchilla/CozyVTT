@@ -224,7 +224,10 @@ describe('a new picture, which the tokens of the character are to show', () => {
 describe('a change of a character that is saved as the database stops answering', () => {
   afterEach(() => { jest.restoreAllMocks(); });
 
-  it.each(CHANGES.slice(0, 4))('%s is answered as saved, and the table is told', async (...[, change, made]) => {
+  const taking = save(() => ({ tokenImageUrl: null, name: 'Renamed' }));
+  const pictured = async () => prisma.character.update({ where: { id: (await characterOf(owner)).id }, data: { tokenImageUrl: '/api/assets/tokens/none' } });
+
+  it.each<typeof CHANGES[number]>([...CHANGES.slice(0, 4), ['taking its picture away', taking, pictured]])('%s is answered as saved, and the table is told', async (...[, change, made]) => {
     const character = await made();
     const told = jest.spyOn(tables, 'emitCharacterUpdated').mockResolvedValue(undefined);
     let saved = false;
