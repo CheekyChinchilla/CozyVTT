@@ -855,7 +855,14 @@ model DiceRoll {
   outcome String?
 
   // Visibility
-  secret Boolean @default(false) // Secret rolls visible only to roller and GM
+  secret    Boolean  @default(false) // Secret rolls visible only to roller and GM
+  /// For a GM's roll for a creature that not every member was sent: the ids of
+  /// the other members who were told of it, which may be none. They and
+  /// whoever is the GM when the log is read may read it, and nobody else, and
+  /// `secret` is true on such a roll. Null on every other roll, which `secret`
+  /// alone decides. Prisma reads null and an empty list alike, as an empty
+  /// list, so a rule that tells them apart belongs in the query.
+  readerIds String[]
 
   // Metadata
   rolledAt DateTime @default(now())

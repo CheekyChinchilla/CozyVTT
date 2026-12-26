@@ -709,6 +709,7 @@ erDiagram
         int target
         string outcome
         bool secret
+        string[] readerIds
     }
 
     Session {
