@@ -88,14 +88,17 @@ function siteOf(type: HexLayout, hex: Hex, part: Site['part']): Site {
   return { hex, part, at: pointOf(type, place + (1 + offsetOf(line)) / 2, line * LINE_APART + PART_ACROSS[part]) };
 }
 
-/** The nearest of some sites, by the rule above where two or three are equally near. */
-function nearestSite(sites: readonly Site[], to: Point): Site {
+/** The nearest of some sites, and any as near as it. */
+function nearestSites(sites: readonly Site[], to: Point): Site[] {
   const far = sites.map(({ at }) => (at.x - to.x) ** 2 + (at.y - to.y) ** 2);
   const least = Math.min(...far) + NEARLY;
   // Asked this way round, a point that is no number leaves them all, and never none.
-  const tied = sites.filter((_, i) => !(far[i] > least));
-  return tied.reduce((best, { at }, i) => (at.y > best.at.y || (at.y === best.at.y && at.x > best.at.x) ? tied[i] : best));
+  return sites.filter((_, i) => !(far[i] > least));
 }
+
+/** The nearest of some sites, by the rule above where two or three are equally near. */
+const nearestSite = (sites: readonly Site[], to: Point): Site =>
+  nearestSites(sites, to).reduce((best, site) => (site.at.y > best.at.y || (site.at.y === best.at.y && site.at.x > best.at.x) ? site : best));
 
 /** The site of the hex a point in cells is in: one of the two nearest in each of the two lines about it. */
 function middleUnder(type: HexLayout, to: Point): Site {
@@ -343,8 +346,13 @@ function hasRoom(map: HexMap, { at }: Site, size: Size): boolean {
 /** How many lines, and places in a line, from the hex under a point on the map the nearest one with room can be. */
 const ROOM_REACH = 2;
 
-/** The nearest site with room for a token of `size` to a point in cells already kept on the map; null where the map has none. */
-function siteWithRoom(map: HexMap, to: Point, size: Size): Site | null {
+/**
+ * The nearest site with room for a token of `size` to a point in cells already
+ * kept on the map; null where the map has none. Of several as near it is the
+ * highest of those that leave the token on the hex `own` (hexOfToken), where
+ * that is given and one does.
+ */
+function siteWithRoom(map: HexMap, to: Point, size: Size, own: Hex | null = null): Site | null {
   const { line, place } = lineOf(map.type, middleUnder(map.type, to).hex);
   const parts = partsFor(size);
   const sites: Site[] = [];
@@ -356,7 +364,14 @@ function siteWithRoom(map: HexMap, to: Point, size: Size): Site | null {
       }
     }
   }
-  return sites.length > 0 ? nearestSite(sites, to) : null;
+  const isOnOwn = ({ at }: Site): boolean => {
+    const { col, row } = middleUnder(map.type, at).hex;
+    return own !== null && col === own.col && row === own.row;
+  };
+  if (sites.length === 0) return null;
+  const onOwn = nearestSites(sites, to).filter(isOnOwn);
+  if (onOwn.length === 0) return nearestSite(sites, to);
+  return onOwn.reduce((best, site) => (site.at.y < best.at.y || (site.at.y === best.at.y && site.at.x > best.at.x) ? site : best));
 }
 
 /** A point moved, by no more than it must be, so that a token of `size` centred there is whole on the map. In cells. */
@@ -369,11 +384,13 @@ function keptCentre(map: HexMap, at: Point, size: Size): Point {
  * The centre of a token of `size` put down at a point, whole on the map: the
  * nearest hex's centre, or corner, that leaves it so. A point too near an
  * edge, or past it, is first moved in by as much as it must be. Where no
- * hex leaves room, as on a map one cell high, it stands at that point.
+ * hex leaves room, as on a map one cell high, it stands at that point. Of
+ * several as near, one that has it counted from the hex `own` (hexOfToken) is
+ * taken where there is one: of a hex's six corners, its top one.
  */
-export function standWithin(map: HexMap, at: Point, size: Size): Point {
+export function standWithin(map: HexMap, at: Point, size: Size, own: Hex | null = null): Point {
   const kept = keptCentre(map, inCells(map, at), size);
-  return inPx(map, siteWithRoom(map, kept, size)?.at ?? kept);
+  return inPx(map, siteWithRoom(map, kept, size, own)?.at ?? kept);
 }
 
 /**

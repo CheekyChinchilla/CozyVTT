@@ -104,8 +104,8 @@ describe('on a map of hexes', () => {
     open(onHex);
     expect(sizes()).toHaveAccessibleDescription('The token stays where it stood as nearly as its new size allows, and is kept inside the map.');
     await userEvent.click(button('Large 2×2'));
-    // The corner below its hex: 2.021 cells down.
-    expect(sent()).toEqual([{ size: { width: 2, height: 2 }, position: { x: 4, y: 16.979 } }]);
+    // A top corner of its hex, 1.155 cells down: the topmost has no room under the map's edge.
+    expect(sent()).toEqual([{ size: { width: 2, height: 2 }, position: { x: 3.5, y: 17.845 } }]);
   });
 
   it('goes by where the change before it leaves the token, while that is still on its way', async () => {
@@ -120,6 +120,15 @@ describe('on a map of hexes', () => {
     const [large, huge] = sent();
     const middle = ({ position, size }: Partial<Token>) => ({ x: (position?.x ?? NaN) + (size?.width ?? NaN) / 2, y: (position?.y ?? NaN) + (size?.height ?? NaN) / 2 });
     expect(Math.hypot(middle(huge).x - middle(large).x, middle(huge).y - middle(large).y)).toBeCloseTo(1 / Math.sqrt(3), 2);
+  });
+
+  it('puts the token back on its hex when the size it had is chosen again', async () => {
+    const before = { ...onHex, position: { x: 4.5, y: 9.396 } };
+    open(before);
+    await userEvent.click(button('Large 2×2'));
+    await userEvent.click(button('Small/Med 1×1'));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ size: { width: 1, height: 1 }, position: before.position });
   });
 
   it('sends the size alone for a token with no place', async () => {

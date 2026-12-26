@@ -13,7 +13,7 @@ import {
   besidePosition, carriedPosition, droppedPosition, footprintsOverlap, freePosition, hasGridLines, isHex, keptOnMap, mapCells, mapGrid, measuredFrom, positionAt,
   positionPx, resizedPosition, standsAnywhere, stepFrom, takesFractions, type ArrowKey, type GridCells,
 } from '../coords';
-import { hexCentre, hexesOfMap, hexesUnder, hexNeighbours, standPosition, standWithin, type Hex, type HexMap } from '../hexGrid';
+import { hexCentre, hexesOfMap, hexesUnder, hexNeighbours, hexOfToken, standPosition, standWithin, type Hex, type HexMap } from '../hexGrid';
 import { standingThereNote } from '../standing';
 import { heldDrawnAt, pressPutsBack } from '../tokenHold';
 
@@ -231,6 +231,55 @@ describe('the place of a token whose size changes', () => {
     }
     expect(ways.size).toBe(1);
   });
+
+  /** The hex a token is said to be on after each of some changes of size. */
+  const hexesAfter = (type: HexLayout, hex: Hex, sizes: number[]): (Hex | null)[] => {
+    let token = { position: on(type, hex), size: sized(1) };
+    return sizes.map((n) => {
+      token = { position: resizedPosition(cellsOf(type), token, sized(n)) ?? token.position, size: sized(n) };
+      return hexOfToken(hexMapOf(type), token);
+    });
+  };
+
+  it.each(LAYOUTS)('leaves it on its hex, there and back, from every hex with room about it (%s)', (type) => {
+    const away: string[] = [];
+    let tried = 0;
+    for (const hex of hexesOfMap(hexMapOf(type))) {
+      const middle = hexCentre(hexMapOf(type), hex);
+      // Room for the largest of these sizes on every side.
+      if (middle.x < 3 || middle.x > 17 || middle.y < 3 || middle.y > 12) continue;
+      tried += 1;
+      for (const sizes of [[2, 1], [2, 3, 2, 1], [4, 1], [3, 4, 3, 1], [2, 1, 2, 1, 2, 1]]) {
+        const after = hexesAfter(type, hex, sizes);
+        if (after.some((now) => now?.col !== hex.col || now.row !== hex.row)) away.push(`${hex.col},${hex.row} by ${sizes.join()}: ${JSON.stringify(after)}`);
+      }
+    }
+    expect(tried).toBeGreaterThan(100);
+    expect(away).toEqual([]);
+  });
+
+  it.each<[HexLayout, Hex, Position]>([
+    // The top point of a hex in a row, and the top right corner of one in a column.
+    ['hex-rows', { col: 5, row: 2 }, { x: 4.5, y: 12.268 }],
+    ['hex-rows', { col: 5, row: 5 }, { x: 5, y: 9.67 }],
+    ['hex-columns', { col: 2, row: 5 }, { x: 1.598, y: 9 }],
+    ['hex-columns', { col: 5, row: 5 }, { x: 4.196, y: 8.5 }],
+  ])('is the top corner of its hex for a token that becomes two wide (%s, %o)', (type, hex, wide) => {
+    expect(resizedPosition(cellsOf(type), { position: on(type, hex), size: sized(1) }, sized(2))).toEqual(wide);
+  });
+
+  // The top point of the second row has no room under the map's edge, and the corner to its left has.
+  it('is the next corner that keeps its hex where the top one has no room, so it still goes back', () => {
+    expect(resizedPosition(cellsOf('hex-rows'), { position: on('hex-rows', { col: 6, row: 1 }), size: sized(1) }, sized(2))).toEqual({ x: 5.5, y: 12.845 });
+    expect(hexesAfter('hex-rows', { col: 6, row: 1 }, [2, 1, 2, 1])).toEqual(Array.from({ length: 4 }, () => ({ col: 6, row: 1 })));
+  });
+
+  it.each<[HexLayout, Hex]>([['hex-rows', { col: 6, row: 0 }], ['hex-columns', { col: 6, row: 0 }], ['hex-rows', { col: 0, row: 6 }]])(
+    'is a corner as near where the map has no room for that one (%s, %o)', (type, hex) => {
+      const wide = resizedPosition(cellsOf(type), { position: on(type, hex), size: sized(1) }, sized(2));
+      expect(wide).toEqual(wide && keptOnMap(cellsOf(type), wide, sized(2)));
+      expect(wide && droppedPosition(cellsOf(type), { x: wide.x + 1, y: wide.y + 1 }, sized(2))).toEqual(wide);
+    });
 
   it.each(['square', 'none'] as const)("is the server's to say on a map of kind %s", (type) => {
     expect(resizedPosition({ type, cols: 20, rows: 15 }, { position: { x: 3, y: 3 }, size: sized(1) }, sized(2))).toBeNull();

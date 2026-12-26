@@ -29,7 +29,7 @@ import type { FogState } from '@/types/walls';
 import { gridTypeOf, HEX_GRID_TYPES, roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
 import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { ArrowKey, PxRect } from './gridUnits';
-import { hexesUnder, hexesWithRoom, hexSidePx, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type HexMap } from './hexGrid';
+import { hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type HexMap } from './hexGrid';
 import type { Point } from './mapGeometry';
 
 export { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
@@ -374,8 +374,9 @@ export function freePosition(cells: GridCells, at: Position, size: Size, others:
 /**
  * Where a token goes when it is given another size, for the page to send with
  * it: on hexes, the place nearest to where it stands that the new size can
- * stand; of several as near, as six corners are to a hex's middle, always the
- * same one. Null on any other map, where its bottom left corner stays and the
+ * stand; of several as near, as six corners are to a hex's middle, one that
+ * leaves it on the hex it is said to be on (hexOfToken), so that the old size
+ * chosen again puts it back. Null on any other map, where its bottom left corner stays and the
  * server needs no telling, and for a token with no place (placeOf).
  */
 export function resizedPosition(cells: GridCells, token: CentredToken, size: Size): Position | null {
@@ -385,7 +386,7 @@ export function resizedPosition(cells: GridCells, token: CentredToken, size: Siz
   const old = sizeInCells(token.size);
   // From the hex itself: its place as stored is rounded, which would pick between places as near.
   const stands = standWithin(hexes, middleIn(hexes, place, old), old);
-  return standPosition(hexes, standWithin(hexes, stands, size), size);
+  return standPosition(hexes, standWithin(hexes, stands, size, hexOfToken(hexes, token)), size);
 }
 
 /**
