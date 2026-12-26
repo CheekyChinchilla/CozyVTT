@@ -433,7 +433,7 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
   // size without its offset would put the grid up to a cell off the picture,
   // so one value they would refuse leaves out all three.
   const { imageCellSize, imageOffsetX, imageOffsetY } = map;
-  const placementSent = PicturePlacementSentSchema.safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
+  const placementSent = PicturePlacementSentSchema(gridType).safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
   let placement = STRETCHED_PICTURE;
   let placementDropped = false;
   if (placementSent.success) placement = picturePlacementAfter(STRETCHED_PICTURE, placementSent.data);

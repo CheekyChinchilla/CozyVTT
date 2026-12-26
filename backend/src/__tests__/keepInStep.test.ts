@@ -261,7 +261,8 @@ import { UVTT_IMPORT_MAX_WAIT_MS, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/
 import { Prisma, type MapDrawing } from '@prisma/client';
 import { GameSystem, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
 import { BUILT_IN_SYSTEM_IDS } from '../utils/rules/systemRules';
-import { DISTANCE_UNITS, GRID_TYPES } from '../utils/rules/mapGrid';
+import * as mapGrid from '../utils/rules/mapGrid';
+import { DISTANCE_UNITS, GRID_REPEAT, GRID_TYPES, HEX_GRID_TYPES, type GridType } from '../utils/rules/mapGrid';
 import { drawingForArchive } from '../services/mapDrawings';
 import { MAP_FIELDS_SENT_TO_EVERYONE, MAP_FIELDS_FOR_THE_GM, MAP_FIELDS_DECIDED_PER_RECIPIENT, MAP_FIELDS_NEVER_SENT } from '../utils/spirit-layer';
 import { PASSWORD_FIELDS } from '../middleware/nulCharacter';
@@ -2159,22 +2160,23 @@ describe('what a finished restore says of the session', () => {
 
 describe('where a map\'s picture is drawn', () => {
   interface Area { x: number; y: number; w: number; h: number }
-  interface Lying { width: number; height: number; placement: unknown }
+  interface Lying { width: number; height: number; gridType: GridType; placement: unknown }
   interface PageModule {
     placementOf(map: Record<string, unknown>): unknown;
     drawnMapOf(map: Record<string, unknown>): Record<string, unknown>;
     movedASquare(before: Lying, after: Lying, picture: { width: number; height: number } | null): boolean;
-    pictureArea(map: { width: number; height: number; gridSize: number }, placement: unknown, picture: { width: number; height: number }): Area;
+    pictureArea(map: { width: number; height: number; gridSize: number; gridType: GridType }, placement: unknown, picture: { width: number; height: number }): Area;
   }
 
-  /** The page's module, compiled and run with the server's copy of the limits, which is identical. */
+  /** The page's module, compiled and run with the server's copies of the limits and of the kinds of grid, which are identical. */
   function pageModule(): PageModule {
     const rel = 'frontend/src/components/campaign/map/picturePlacement.ts';
     const { outputText } = ts.transpileModule(read(rel), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
     const page: Partial<PageModule> = {};
+    const given: Record<string, unknown> = { '@/constants/mapLimits': { MAP_LIMITS }, '@/utils/rules/mapGrid': mapGrid };
     const load = (name: string) => {
-      if (name !== '@/constants/mapLimits') throw new Error(`${rel} now imports ${name}; give it to the module here`);
-      return { MAP_LIMITS };
+      if (!(name in given)) throw new Error(`${rel} now imports ${name}; give it to the module here`);
+      return given[name];
     };
     vm.runInNewContext(outputText, { exports: page, require: load });
     const { placementOf, pictureArea, drawnMapOf, movedASquare: moved } = page;
@@ -2183,12 +2185,12 @@ describe('where a map\'s picture is drawn', () => {
   }
   const page = pageModule();
 
-  // The Universal VTT import makes a map of the squares its picture needs, and
-  // the map forms work the same number out in the page.
+  // The Universal VTT import makes a map of squares, as many as its picture
+  // needs, and the map forms work the same number out in the page.
   it('takes the same number of squares for the page and the server', () => {
     const rel = 'frontend/src/utils/mapSize.ts';
     const { outputText } = ts.transpileModule(read(rel), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-    const forms: { squaresToHold?: typeof squaresToHold } = {};
+    const forms: { squaresToHold?: (pixels: number, cell: number, offset: number, repeat: number) => number } = {};
     const given: Record<string, unknown> = { '@/constants/mapLimits': { MAP_LIMITS }, '@/utils/distance': { toHundredths } };
     vm.runInNewContext(outputText, {
       exports: forms,
@@ -2201,7 +2203,7 @@ describe('where a map\'s picture is drawn', () => {
     for (const pixels of [1, 5, 582, 844, 845, 846, 1408, 1464, 2700, 3874, 16384]) {
       for (const cell of [4, 10.2, 33.33, 70, 70.4, 112, 2000]) {
         for (const offset of [0, 0.01, 1, 3.99]) {
-          expect({ pixels, cell, offset, squares: squaresToHold(pixels, cell, offset) }).toEqual({ pixels, cell, offset, squares: forms.squaresToHold(pixels, cell, offset) });
+          expect({ pixels, cell, offset, squares: squaresToHold(pixels, cell, offset) }).toEqual({ pixels, cell, offset, squares: forms.squaresToHold(pixels, cell, offset, mapGrid.GRID_REPEAT.square.x) });
         }
       }
     }
@@ -2216,11 +2218,41 @@ describe('where a map\'s picture is drawn', () => {
         imageOffsetY: Math.round((imageCellSize - offset) * 100) / 100 % imageCellSize,
       }))),
   ];
+  /** Further into the picture than a cell, on one side. */
+  const pastACell: PicturePlacement[] = [4, 70, 70.4, 2000].flatMap((imageCellSize) => [1.5, 1.73].flatMap((cells) => {
+    const offset = Math.round(imageCellSize * cells * 100) / 100;
+    return [{ imageCellSize, imageOffsetX: offset, imageOffsetY: 1 }, { imageCellSize, imageOffsetX: 1, imageOffsetY: offset }];
+  }));
 
-  const onEachGrid = GRID_TYPES.flatMap((gridType) => placements.filter((placement) => picturePlacementProblem(placement, gridType) === null).map((placement) => ({ gridType, ...placement })));
+  const onEachGrid = GRID_TYPES.flatMap((gridType) => [...placements, ...pastACell].filter((placement) => picturePlacementProblem(placement, gridType) === null).map((placement) => ({ gridType, ...placement })));
 
   it('is compared on every kind of grid', () => {
     expect([...new Set(onEachGrid.filter(({ imageCellSize }) => imageCellSize !== null).map(({ gridType }) => gridType))]).toEqual([...GRID_TYPES]);
+  });
+
+  // Hexes repeat every √3 cells from line to line, and every cell along one.
+  it.each(HEX_GRID_TYPES)('may start further than a cell into it on the longer side of a %s map alone', (gridType) => {
+    const [long, short] = GRID_REPEAT[gridType].x > 1 ? ['imageOffsetX', 'imageOffsetY'] as const : ['imageOffsetY', 'imageOffsetX'] as const;
+    const taken = pastACell.filter((placement) => picturePlacementProblem(placement, gridType) === null);
+    expect(taken).toHaveLength(pastACell.length / 2);
+    for (const placement of pastACell) {
+      expect({ placement, taken: taken.includes(placement) }).toEqual({ placement, taken: placement[long] > placement[short] });
+    }
+  });
+
+  // A page tells the server which map it saw, placement and all. One it could
+  // not say would have every report of explored ground refused.
+  it('is said in a report as far in as any map has it, and no further', () => {
+    const cell = MAP_LIMITS.maxImageCellSize;
+    const longest = Math.max(...GRID_TYPES.flatMap((gridType) => (['imageOffsetX', 'imageOffsetY'] as const).map((side) => {
+      const taken = (hundredths: number) => picturePlacementProblem({ ...STRETCHED_PICTURE, imageCellSize: cell, [side]: hundredths / 100 }, gridType) === null;
+      let hundredths = 0;
+      for (let step = 2 ** 20; step >= 1; step /= 2) if (taken(hundredths + step)) hundredths += step;
+      return hundredths / 100;
+    })));
+    expect(longest).toBe(3464.1);
+    const says = (imageOffsetX: number) => DrawnMapSchema.safeParse({ width: 1, height: 1, ...STRETCHED_PICTURE, imageCellSize: cell, imageOffsetX }).success;
+    expect([says(longest), says(longest + 0.01)]).toEqual([true, false]);
   });
 
   it.each(onEachGrid)('is the same place for the page and the server: %o', (placement) => {
@@ -2231,7 +2263,7 @@ describe('where a map\'s picture is drawn', () => {
         expect(area.x).toBe(pictureStart(map, 'x'));
         expect(area.y).toBe(pictureStart(map, 'y'));
         // The server's move from a map whose pixels are the picture's own.
-        const own = { ...picture, gridSize: 1, ...STRETCHED_PICTURE };
+        const own = { ...picture, gridSize: 1, gridType: placement.gridType, ...STRETCHED_PICTURE };
         const { x, y } = pictureMove(own, map, picture);
         const far = [x.plus + x.by * picture.width, y.plus + y.by * picture.height];
         expect(Math.abs(area.x + area.w - far[0])).toBeLessThan(1e-6);
@@ -2242,7 +2274,7 @@ describe('where a map\'s picture is drawn', () => {
 
   // A name only one of them knows would have every report taken, or dropped.
   it('is told of in a report of explored ground by the names the server compares', () => {
-    const row = { width: 22, height: 12, gridSize: 70, ...STRETCHED_PICTURE, imageCellSize: 70.4 };
+    const row = { width: 22, height: 12, gridSize: 70, gridType: 'hex-rows', ...STRETCHED_PICTURE, imageCellSize: 70.4 };
     expect(page.drawnMapOf(row)).toEqual({ width: 22, height: 12, imageCellSize: 70.4, imageOffsetX: 0, imageOffsetY: 0 });
     expect(Object.keys(page.drawnMapOf(row)).sort()).toEqual(Object.keys(DrawnMapSchema.shape).sort());
   });
@@ -2251,10 +2283,11 @@ describe('where a map\'s picture is drawn', () => {
   // before it saves.
   it('has moved by a square or more for the page wherever it has for the server', () => {
     const answers = { yes: 0, no: 0 };
-    const agree = (sides: [number, number], from: PicturePlacement, to: PicturePlacement, picture: { width: number; height: number } | null) => {
+    type Placed = PicturePlacement & { gridType?: GridType };
+    const agree = (sides: [number, number], from: Placed, to: Placed, picture: { width: number; height: number } | null) => {
       const [width, height] = sides;
-      const server = movedASquare({ width, height, gridSize: 70, ...from }, { width, height, gridSize: 35, ...to }, picture);
-      const lying = (placement: PicturePlacement) => ({ width, height, placement: page.placementOf({ ...placement }) });
+      const server = movedASquare({ width, height, gridSize: 70, gridType: 'square', ...from }, { width, height, gridSize: 35, gridType: 'square', ...to }, picture);
+      const lying = ({ gridType = 'square', ...placement }: Placed) => ({ width, height, gridType, placement: page.placementOf({ ...placement, gridType }) });
       expect({ sides, from, to, picture, moved: page.movedASquare(lying(from), lying(to), picture) }).toEqual({ sides, from, to, picture, moved: server });
       answers[server ? 'yes' : 'no'] += 1;
     };
@@ -2262,6 +2295,11 @@ describe('where a map\'s picture is drawn', () => {
       for (const picture of [{ width: 1464, height: 845 }, { width: 3874, height: 2700 }, { width: 5, height: 5 }, null]) {
         for (const from of placements) for (const to of placements) agree(sides, from, to, picture);
       }
+    }
+    // From each kind of grid to each.
+    const few = onEachGrid.filter(({ imageCellSize }) => imageCellSize === null || imageCellSize === 70 || imageCellSize === 70.4);
+    for (const picture of [{ width: 1464, height: 845 }, null]) {
+      for (const from of few) for (const to of few) agree([22, 12], from, to, picture);
     }
     expect(Math.min(answers.yes, answers.no)).toBeGreaterThan(1000);
     // One square exactly, as it comes out: a hair less, and even.
@@ -2275,13 +2313,13 @@ describe('where a map\'s picture is drawn', () => {
   it('is at the picture\'s own shape for each placement the server takes, and stretched for each it refuses', () => {
     const { minImageCellSize: least, maxImageCellSize: most } = MAP_LIMITS;
     for (const imageCellSize of [null, 0, -70, least - 0.01, least, 70.4, most, most + 0.01, Infinity, '70']) {
-      for (const [imageOffsetX, imageOffsetY] of [[0, 0], [26, 0], [0, 3.99], [-0.01, 0], [0, 70.4], [70.39, 70.39], [NaN, 0], ['1', 0]]) {
-        const sent = { imageCellSize, imageOffsetX, imageOffsetY };
-        const parsed = PicturePlacementSentSchema.safeParse(sent);
-        const kept = parsed.success ? picturePlacementAfter(STRETCHED_PICTURE, parsed.data) : STRETCHED_PICTURE;
+      for (const [imageOffsetX, imageOffsetY] of [[0, 0], [26, 0], [0, 3.99], [-0.01, 0], [0, 70.4], [70.39, 70.39], [0, 121.93], [121.93, 70.39], [121.94, 0], [0, 122], [NaN, 0], ['1', 0]]) {
         for (const gridType of GRID_TYPES) {
+          const sent = { imageCellSize, imageOffsetX, imageOffsetY, gridType };
+          const parsed = PicturePlacementSentSchema(gridType).safeParse(sent);
+          const kept = parsed.success ? picturePlacementAfter(STRETCHED_PICTURE, parsed.data) : STRETCHED_PICTURE;
           const taken = kept.imageCellSize !== null && picturePlacementProblem(kept, gridType) === null;
-          expect({ gridType, sent, linedUp: page.placementOf(sent) !== null }).toEqual({ gridType, sent, linedUp: taken });
+          expect({ sent, linedUp: page.placementOf(sent) !== null }).toEqual({ sent, linedUp: taken });
         }
       }
     }

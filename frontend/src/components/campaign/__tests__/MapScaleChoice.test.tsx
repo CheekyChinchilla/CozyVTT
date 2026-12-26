@@ -95,6 +95,18 @@ describe.each(FORMS)('the unit and the scale in %s', (_form, open) => {
     expect(customBox().value).toBe('1000');
   });
 
+  // A check box and a radio button are pressed through their label.
+  it("has a finger's room on a touch screen for each button, each choice and the unit", () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    const form = within(screen.getByRole('dialog'));
+    const choices = [...form.getAllByRole('radio'), ...form.queryAllByRole('checkbox')].map((choice) => choice.closest('label'));
+    const buttons = form.getAllByRole('button').filter((button) => !button.textContent?.startsWith('Pick '));
+    expect(buttons.map((button) => button.textContent)).toEqual(expect.arrayContaining(['5 ft', '10 ft', 'Custom']));
+    const small = [...buttons, ...choices, unitList(), customBox()].filter((control) => !control?.classList.contains('touch-target'));
+    expect(small.map((control) => control?.textContent)).toEqual([]);
+  });
+
   it('names the boxes of a map with no grid after its scale and unit', () => {
     open();
     fireEvent.click(screen.getByRole('radio', { name: 'None' }));

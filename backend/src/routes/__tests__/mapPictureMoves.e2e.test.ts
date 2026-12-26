@@ -265,6 +265,24 @@ describe('a picture lined up before and after', () => {
     });
   });
 
+  // The picture starts a repeat of the grid less its offset in, and hexes
+  // repeat every √3 cells on one side: 0.732 of a cell further, 51 pixels.
+  it.each([
+    ['square', 'hex-rows', { imageOffsetY: 26 }, [1000, 1051], [0, 51], { ash: [3, 6.268], elm: [0, 0] }],
+    ['none', 'hex-columns', { imageOffsetX: 26 }, [1051, 1000], [51, 0], { ash: [3.732, 7], elm: [0.732, 0] }],
+    ['hex-rows', 'none', { imageOffsetY: 26 }, [1000, 949], [0, -51], { ash: [3, 7.732], elm: [0, 0.732] }],
+    ['hex-rows', 'square', { imageOffsetY: 26 }, [1000, 949], [0, -51], { ash: [3, 8], elm: [0, 1] }],
+    ['hex-rows', 'hex-columns', { imageOffsetX: 26, imageOffsetY: 26 }, [1051, 949], [51, -51], { ash: [3.732, 7.732], elm: [0.732, 0.732] }],
+    ['square', 'hex-rows', { imageOffsetX: 26 }, [1000, 1000], [0, 0], { ash: [3, 7], elm: [0, 0] }],
+  ] as [string, string, Record<string, number>, [number, number], [number, number], Record<string, number[]>][])(
+    'takes everything with it when a %s map becomes a %s one and nothing else is sent, with %j', async (from, to, offsets, far, near, tokens) => {
+      const mapId = await newMap({ ...at(), gridType: from, ...offsets, fogEnabled: true, fogData: { fogCols: 20, fogRows: 10, cellPx: 70, revealed: Array.from({ length: 200 }, (_, cell) => cell === 0) } }, { tokens: TOKENS });
+      expect((await edit(mapId, { gridType: to })).status).toBe(200);
+      expect(await standing(mapId)).toEqual({ ...tracedAt(far, near), tokens });
+      // Under a square, so what is revealed stays.
+      expect((await prisma.map.findUniqueOrThrow({ where: { id: mapId } })).fogData).toMatchObject({ fogCols: 20 });
+    });
+
   it('keeps tokens in place on the picture when the height changes, and moves no wall', async () => {
     const mapId = await newMap(at(), { tokens: TOKENS });
     expect((await edit(mapId, { height: 12 })).status).toBe(200);

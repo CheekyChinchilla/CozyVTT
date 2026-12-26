@@ -3,6 +3,7 @@
  *
  * The page draws the picture by the same rule: from 0 where an offset is 0
  * and otherwise from `(imageCellSize - offset) * gridSize / imageCellSize`,
+ * with the √3 cells hexes repeat in for the one on that side of a hex map,
  * at `gridSize / imageCellSize` of its own size, or stretched across the map
  * where there is no cell size. `drawnAt` below writes it out on its own.
  */
@@ -10,16 +11,19 @@
 import { cellsKept, lightMoved, movedASquare, moves, needsPictureSize, pictureMove, pictureStart, wallMoved, type PictureMove, type PicturedMap } from '../picturePlacement';
 import type { WallSegment } from '../../types/walls';
 
-const map = (width: number, height: number, gridSize: number, imageCellSize: number | null = null, imageOffsetX = 0, imageOffsetY = 0): PicturedMap =>
-  ({ width, height, gridSize, imageCellSize, imageOffsetX, imageOffsetY });
+const map = (width: number, height: number, gridSize: number, imageCellSize: number | null = null, imageOffsetX = 0, imageOffsetY = 0, gridType = 'square'): PicturedMap =>
+  ({ gridType, width, height, gridSize, imageCellSize, imageOffsetX, imageOffsetY });
 
 /** Where the point `px`, `py` of a picture is drawn on a map, in map pixels. */
 function drawnAt(m: PicturedMap, picture: { width: number; height: number }, [px, py]: [number, number]): [number, number] {
   const { imageCellSize: cell } = m;
   if (cell === null) return [(px / picture.width) * m.width * m.gridSize, (py / picture.height) * m.height * m.gridSize];
   const scale = m.gridSize / cell;
-  const start = (offset: number) => (offset > 0 ? (cell - offset) * scale : 0);
-  return [start(m.imageOffsetX) + px * scale, start(m.imageOffsetY) + py * scale];
+  const start = (offset: number, repeat: number) => (offset > 0 ? (repeat * cell - offset) * scale : 0);
+  return [
+    start(m.imageOffsetX, m.gridType === 'hex-columns' ? Math.sqrt(3) : 1) + px * scale,
+    start(m.imageOffsetY, m.gridType === 'hex-rows' ? Math.sqrt(3) : 1) + py * scale,
+  ];
 }
 
 describe('where a lined-up picture starts', () => {
@@ -30,6 +34,11 @@ describe('where a lined-up picture starts', () => {
     ['a cell of a fraction of a pixel', map(22, 13, 70, 70.4, 26), 44.1477, 0],
     ['from its top too', map(20, 10, 70, 70, 26, 60), 44, 10],
     ['stretched', map(20, 10, 70), 0, 0],
+    ['part of a hex first, its rows repeating every √3 cells down', map(20, 10, 70, 70, 26, 60, 'hex-rows'), 44, 61.2436],
+    ['more than a cell into the picture', map(20, 10, 70, 70, 105, 26, 'hex-columns'), 16.2436, 44],
+    ['hexes from its corner', map(20, 10, 70, 70, 0, 0, 'hex-rows'), 0, 0],
+    ['no grid', map(20, 10, 70, 70, 26, 60, 'none'), 44, 10],
+    ['a kind this version does not know, as squares', map(20, 10, 70, 70, 26, 60, 'triangles'), 44, 10],
   ])('%s', (_what, m, x, y) => {
     expect(pictureStart(m, 'x')).toBeCloseTo(x, 4);
     expect(pictureStart(m, 'y')).toBeCloseTo(y, 4);
@@ -43,6 +52,8 @@ describe('an edit that draws the picture elsewhere', () => {
     ['stretched over another size', map(31, 9, 64)],
     ['lined up', map(22, 13, 70, 70.4, 26)],
     ['lined up at another size', map(40, 40, 35, 33.33, 5.5, 33.32)],
+    ['lined up with rows of hexes', map(22, 13, 70, 70.4, 26, 100, 'hex-rows')],
+    ['lined up with columns of hexes', map(24, 13, 70, 70.4, 121, 26, 'hex-columns')],
   ];
   const pairs = placements.flatMap(([from, before]) => placements.map(([to, after]) => [from, to, before, after] as const));
 
@@ -167,6 +178,18 @@ describe('whether an edit moves the picture by a square or more', () => {
   ])('%s', (_what, before, after, moved) => {
     expect(movedASquare(before, after, picture)).toBe(moved);
     expect(movedASquare(after, before, picture)).toBe(moved);
+  });
+
+  // Hexes repeat every √3 cells on one side, so there an offset may move the picture by more than a square.
+  it.each<[string, PicturedMap, PicturedMap, boolean]>([
+    ['the first offset there is, on the side hexes repeat in √3 cells', square({ gridType: 'hex-rows' }), square({ gridType: 'hex-rows', imageOffsetY: 0.01 }), true],
+    ['the same on the other side', square({ gridType: 'hex-rows' }), square({ gridType: 'hex-rows', imageOffsetX: 0.01 }), false],
+    ['an offset a cell and more longer', square({ gridType: 'hex-columns', imageOffsetX: 10 }), square({ gridType: 'hex-columns', imageOffsetX: 80 }), true],
+    ['one a little less than a cell longer', square({ gridType: 'hex-columns', imageOffsetX: 10 }), square({ gridType: 'hex-columns', imageOffsetX: 79.99 }), false],
+    ['another kind of grid alone', square({ imageOffsetX: 26, imageOffsetY: 26 }), square({ gridType: 'hex-rows', imageOffsetX: 26, imageOffsetY: 26 }), false],
+  ])('on hexes, %s', (_what, before, after, moved) => {
+    expect(movedASquare(before, after, null)).toBe(moved);
+    expect(movedASquare(after, before, null)).toBe(moved);
   });
 
   // 582 / 17.46 is one more than 582 / 18, and comes out a hair less.

@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { feetBesideDistance } from '@/utils/rules/mapGrid';
+import { feetBesideDistance, HEX_GRID_TYPES } from '@/utils/rules/mapGrid';
 import {
   calcGridDistance,
   gridMeasure,
@@ -105,6 +105,10 @@ describe('gridMeasure on a map with no grid', () => {
 
   it('is nothing where it would read 0', () => {
     expect(gridMeasure({ x: 1, y: 1 }, { x: 1.09, y: 1 }, none(5, 'ft')).distance).toBe(0);
+  });
+
+  it.each(HEX_GRID_TYPES)('is the same between two points of a hex map, whose positions hold fractions too (%s)', (gridType) => {
+    expect(gridDistanceLabel(gridMeasure({ x: 3, y: 10.459 }, { x: 5.5, y: 11.325 }, { ...none(5, 'ft'), gridType }))).toBe('13 ft');
   });
 });
 

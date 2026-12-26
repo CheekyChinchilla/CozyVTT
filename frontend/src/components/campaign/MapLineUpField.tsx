@@ -1,7 +1,7 @@
 // ============================================
 // MapLineUpField
 // "Line the grid up" in Create Map and Edit Map: the tick box, and once it
-// is ticked the size of a square in the picture and where the first one
+// is ticked the size of a square, or a hex, in the picture and where the first one
 // starts, each in a box with a button on either side. On a map with no grid
 // it is "Set the picture's scale", with the size alone. What is held, and
 // what it comes to, is useLineUp's; every word is mapFormWords'.
@@ -14,7 +14,7 @@ import type { GridType, MapScale } from '@/utils/rules/mapGrid';
 import BoldNames from './BoldNames';
 import DistanceBox from './DistanceBox';
 import { hasGridLines } from './map/coords';
-import { OFFSETS_HINT, READING_PICTURE, lineUpWords, pictureSquaresLine, tooManySquares } from './mapFormWords';
+import { READING_PICTURE, lineUpWords, pictureSquaresLine, tooManySquares } from './mapFormWords';
 import type { LineUp } from './useLineUp';
 import type { MapPicture } from './useMapPicture';
 
@@ -75,7 +75,7 @@ export default function MapLineUpField({ lineUp, picture, map, gridType, scale, 
   return (
     <div className="space-y-3">
       <div>
-        <label className="flex items-start gap-3 cursor-pointer">
+        <label className="touch-target flex items-start gap-3 cursor-pointer">
           <input
             type="checkbox"
             checked={on}
@@ -130,7 +130,7 @@ export default function MapLineUpField({ lineUp, picture, map, gridType, scale, 
                   />
                 ))}
               </div>
-              <p id={`${id}-offsets`} className={hint}>{OFFSETS_HINT}</p>
+              <p id={`${id}-offsets`} className={hint}>{words.offsetsHint}</p>
             </div>
           )}
         </div>

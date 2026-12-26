@@ -15,19 +15,19 @@ import { MAP_LIMITS } from '@/constants/mapLimits';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button, Modal } from '@/components/ui';
 import { extractAssetId } from '@/utils/assetUrl';
-import { hasGridLines } from './map/coords';
+import type { GridDetectionResult } from '@/utils/detectMapGrid';
 import { isDrawnPicture, usePictureIsDrawn } from './map/paint/mapPicture';
-import { movedASquare, placementFields, placementOf, type PicturePlacement } from './map/picturePlacement';
+import { movedASquare, movedByGridType, placementFields, placementOf } from './map/picturePlacement';
 import MapPreviewPanel from './MapPreviewPanel';
 import MapLineUpField from './MapLineUpField';
 import { useGridDetection } from './useGridDetection';
-import { useLineUp } from './useLineUp';
+import { useLineUp, type SavedLie } from './useLineUp';
 import { useMapPicture } from './useMapPicture';
 import MapDimensionField from './MapDimensionField';
 import MapGridTypeField from './MapGridTypeField';
 import MapScaleField from './MapScaleField';
 import MapDiagonalRuleField from './MapDiagonalRuleField';
-import { CHANGED_ELSEWHERE, GRID_SIZE_HINT, mapFormWords, mapSizeNotice, mapSizeQuestion, newPictureNotice, pictureMovesNotice, pictureMovesQuestion, sameSquares } from './mapFormWords';
+import { CHANGED_ELSEWHERE, gridSizeHint, hexLinesLine, mapFormWords, mapSizeNotice, mapSizeQuestion, newPictureNotice, pictureMovesNotice, pictureMovesQuestion, sameSquares, tokensOnNewGrid } from './mapFormWords';
 import { scaleChoice, type ScaleChoice } from './mapScaleChoice';
 
 interface EditMapModalProps {
@@ -180,49 +180,54 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
   const savedDrawn = usePictureIsDrawn(map.imageUrl, campaignId);
   const newPicture = mapAssetId !== null && mapAssetId !== saved.imageUrl;
   const drawn = newPicture ? isDrawnPicture(picked, campaignId) : savedDrawn;
-  const savedLie = useMemo(() => ({
-    placement: placementOf(map), pictureId: saved.imageUrl, mapSize: { width: saved.width, height: saved.height },
+  const savedLie: SavedLie = useMemo(() => ({
+    placement: placementOf(map), gridType: saved.gridType, pictureId: saved.imageUrl, mapSize: { width: saved.width, height: saved.height },
   }), [map, saved]);
-  const lineUp = useLineUp({ picture, pictureId: mapAssetId, squaresAcross: width, drawn: drawn === true, saved: savedLie });
+  const lineUp = useLineUp({ picture, pictureId: mapAssetId, squaresAcross: width, gridType, drawn: drawn === true, saved: savedLie });
   const offersLineUp = mapAssetId !== null && (drawn === null ? lineUp.on : !drawn);
   const liningUp = offersLineUp && lineUp.on;
-  const detection = useGridDetection(picture, offersLineUp && (newPicture || ticked));
+  const detection = useGridDetection(picture, offersLineUp && (newPicture || ticked), offersLineUp && gridType === 'square' ? lineUp.placement : null);
 
   /** The GM changed the picture, or how it lies, from what a map saved like this has. */
-  const lieChanged = (from: MapValues, placement: PicturePlacement) =>
+  const lieChanged = (from: MapValues, lie: SavedLie) =>
     (edits.imageUrl !== undefined && edits.imageUrl !== from.imageUrl)
-    || lineUp.differsFrom(placement)
+    || lineUp.differsFrom(lie)
     || (!liningUp && (['width', 'height'] as const).some((key) => edits[key] !== undefined && edits[key] !== from[key]));
 
   // The map was changed elsewhere. What was saved there as the GM has it here
   // is theirs no longer: sent, it would undo a later change to the same field.
-  // Where the picture, the size or the placement is another, what the GM
-  // changed of them here stays and they are told; else the form follows.
+  // Where the picture, the size or the placement is another, or the kind of
+  // grid a picture is lined up with, what the GM changed of them here stays
+  // and they are told; else the form follows.
   const [followed, setFollowed] = useState({ map, saved, savedLie });
   const [elsewhere, setElsewhere] = useState<keyof typeof CHANGED_ELSEWHERE | null>(null);
   if (map !== followed.map) {
     setFollowed({ map, saved, savedLie });
     setEdits(unsavedEdits(edits, saved));
     if (spiritPicked?.id && spiritPicked.id === savedSpirit) setSpiritPicked(null);
-    if ((['imageUrl', ...LAID_TOGETHER] as const).some((key) => !Object.is(saved[key], followed.saved[key]))) {
+    const regridded = savedLie.placement !== null && saved.gridType !== followed.saved.gridType;
+    if (regridded || (['imageUrl', ...LAID_TOGETHER] as const).some((key) => !Object.is(saved[key], followed.saved[key]))) {
       setAsking(false);
-      if (!lieChanged(followed.saved, followed.savedLie.placement)) lineUp.reset(savedLie);
-      else if (lieChanged(saved, savedLie.placement)) {
+      if (!lieChanged(followed.saved, followed.savedLie)) lineUp.reset(savedLie);
+      else if (lieChanged(saved, savedLie)) {
         setElsewhere(saved.imageUrl !== followed.saved.imageUrl && edits.imageUrl === undefined ? 'picture' : 'lie');
       }
     }
   }
-  const told = elsewhere === 'picture' ? !newPicture : elsewhere === 'lie' && lieChanged(saved, savedLie.placement);
+  const told = elsewhere === 'picture' ? !newPicture : elsewhere === 'lie' && lieChanged(saved, savedLie);
 
   // The size of the map, which a lined-up picture says. A map whose picture
   // is left as it was saved keeps the size it was saved with.
   const laid = placementFields(lineUp.placement);
-  const moved = PLACEMENT.some((key) => laid[key] !== saved[key]);
+  // The same numbers may put it elsewhere under another kind of grid.
+  const moved = PLACEMENT.some((key) => laid[key] !== saved[key]) || movedByGridType(lineUp.placement, saved.gridType, gridType);
   const asSaved = lineUp.placement !== null && !newPicture && !moved;
   const size = !liningUp ? { width, height }
     : asSaved ? { width: saved.width, height: saved.height }
       : lineUp.squares ?? { width, height };
   const tooLarge = lineUp.tooLarge && !asSaved;
+  const gridHint = gridSizeHint(gridType);
+  const hexes = hexLinesLine(gridType, size);
   const laidOut = !liningUp || asSaved || (lineUp.squares !== null && !tooLarge && !lineUp.reading);
 
   const handleMapAssetSelect = (asset: Asset | null) => {
@@ -232,13 +237,12 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
   };
 
   const handleTick = () => {
-    const found = hasGridLines(gridType) && !detection.settled ? detection.grid : null;
-    lineUp.tick(found?.cellSize ?? null);
+    lineUp.tick(gridType === 'square' && !detection.settled ? detection.grid : null);
     setTicked(true);
   };
 
-  const applyDetectedGrid = (cellSize: number) => {
-    lineUp.apply(cellSize);
+  const applyDetectedGrid = (found: GridDetectionResult) => {
+    lineUp.apply(found);
     detection.settle();
   };
 
@@ -255,7 +259,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
   const wasLinedUp = saved.imageCellSize !== null;
   const from = { width: saved.width, height: saved.height };
   const bySquare = movedASquare(
-    { ...from, placement: savedLie.placement }, { ...size, placement: lineUp.placement }, picture.state === 'ready' ? picture : null,
+    { ...from, gridType: saved.gridType, placement: savedLie.placement }, { ...size, gridType, placement: lineUp.placement }, picture.state === 'ready' ? picture : null,
   );
   const moves = { gridType, scale, from, to: size, bySquare };
   const movesContent = moved && !newPicture;
@@ -297,9 +301,10 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
       };
       const data: UpdateMapRequest = changedFields({ ...saved, name: saved.name.trim() }, current);
       // The map's size and how its picture lies under its grid go together,
-      // as the unit and the scale do and for the same reason; and with a new picture on a map lined up before or now,
+      // as the unit and the scale do and for the same reason; and with a new
+      // picture, or another kind of grid, on a map lined up before or now,
       // which the server then changes in one go.
-      if (LAID_TOGETHER.some((key) => key in data) || ('imageUrl' in data && (wasLinedUp || laid.imageCellSize !== null))) {
+      if (LAID_TOGETHER.some((key) => key in data) || (('imageUrl' in data || 'gridType' in data) && (wasLinedUp || laid.imageCellSize !== null))) {
         Object.assign(data, size, laid);
       }
       if (spiritPicked) data.spiritLayerUrl = spiritPicked.id;
@@ -436,7 +441,8 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                         max={MAP_LIMITS.maxGridSize}
                       />
                     </div>
-                    {liningUp && hasGridLines(gridType) && <p className="text-xs text-stone-gray/50 mt-1">{GRID_SIZE_HINT}</p>}
+                    {liningUp && gridHint && <p className="text-xs text-stone-gray/50 mt-1">{gridHint}</p>}
+                    {laidOut && hexes && <p className="text-xs text-stone-gray mt-2">{hexes}</p>}
                     {laidOut && (
                       <p className="text-xs text-stone-gray/50 mt-2">
                         Canvas will be {size.width * gridSize}×{size.height * gridSize}px
@@ -454,10 +460,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                     <div>
                       <MapGridTypeField value={gridType} onChange={(chosen) => edit({ gridType: chosen })} />
                       {/* The server moves the tokens as the map is saved. */}
-                      <Notice>
-                        {gridType === 'square' && saved.gridType !== 'square'
-                          && 'Saving moves every token on this map to the nearest whole square. Two tokens that are close together may land on the same square.'}
-                      </Notice>
+                      <Notice>{tokensOnNewGrid(saved.gridType, gridType, movesContent)}</Notice>
                     </div>
 
                     <MapScaleField value={scale} onChange={changeScale} saved={saved.scale} hint={words.scaleHint} />
@@ -488,7 +491,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                   <div>
                     {/* Dynamic Lighting */}
                     <div className="py-2">
-                      <label className="flex items-center gap-3 cursor-pointer group">
+                      <label className="touch-target flex items-center gap-3 cursor-pointer group">
                         <input
                           type="checkbox"
                           checked={lightingEnabled}
@@ -506,7 +509,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                     </div>
                     {/* Global Illumination */}
                     <div className="py-2">
-                      <label className={`flex items-center gap-3 group ${lightingEnabled ? 'cursor-pointer' : 'opacity-50'}`}>
+                      <label className={`touch-target flex items-center gap-3 group ${lightingEnabled ? 'cursor-pointer' : 'opacity-50'}`}>
                         <input
                           type="checkbox"
                           checked={globalIllumination}
@@ -525,7 +528,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                     </div>
                     {/* Explored memory */}
                     <div className="py-2">
-                      <label className={`flex items-center gap-3 group ${lightingEnabled ? 'cursor-pointer' : 'opacity-50'}`}>
+                      <label className={`touch-target flex items-center gap-3 group ${lightingEnabled ? 'cursor-pointer' : 'opacity-50'}`}>
                         <input
                           type="checkbox"
                           checked={explorationEnabled}
@@ -546,7 +549,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                   <div>
                     {/* Fog of War */}
                     <div className="py-2">
-                      <label className="flex items-center gap-3 cursor-pointer group">
+                      <label className="touch-target flex items-center gap-3 cursor-pointer group">
                         <input
                           type="checkbox"
                           checked={fogEnabled}

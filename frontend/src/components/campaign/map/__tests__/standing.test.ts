@@ -1,7 +1,7 @@
 /**
- * Where a token, or the pointer, is on a map with no grid: how far its
- * middle is from the map's left and top edges, to the nearest whole foot of
- * the map's scale.
+ * Where a token, or the pointer, is in words. On a map with no grid: how far
+ * its middle is from the map's left and top edges, to the nearest whole foot
+ * of the map's scale. On a map of hexes: the row, or the column, and the hex.
  */
 import { describe, it, expect } from 'vitest';
 import type { CampaignMap } from '@/types';
@@ -36,7 +36,7 @@ describe('where a token stands on a map with no grid', () => {
   });
 
   // Such a token was named by what was stored: "square undefined, undefined".
-  it.each(['square', 'none'] as const)('says so of a token whose stored position cannot be read, on a map of any kind (%s)', (gridType) => {
+  it.each(['square', 'none', 'hex-rows', 'hex-columns'] as const)('says so of a token whose stored position cannot be read, on a map of any kind (%s)', (gridType) => {
     for (const position of [{ x: Number.NaN, y: 3 }, { x: '3', y: '1' }, {}, null]) {
       const lost = { position, size: { width: 1, height: 1 } };
       expect(tokenStanding(map(30, 20, 5, { gridType }), lost)).toBe('No place on the map');
@@ -50,5 +50,41 @@ describe('where a token stands on a map with no grid', () => {
     expect(tokenStanding(squares, token(3, 4))).toBeNull();
     expect(announcedStanding(squares, token(3, 4))).toBeNull();
     expect(standingAt(squares, { x: 3.5, y: 4 })).toBeNull();
+  });
+});
+
+describe('where a token stands on a map of hexes', () => {
+  const rows = map(20, 20, 5, { gridType: 'hex-rows' });
+  const columns = map(20, 20, 5, { gridType: 'hex-columns' });
+
+  it('is the row and the hex, or on one in columns the column and the hex, from 1 at the top left', () => {
+    expect(tokenStanding(rows, token(0, 18.923))).toBe('Row 1, hex 1');
+    expect(tokenStanding(rows, token(3, 15.459))).toBe('Row 5, hex 4');
+    expect(tokenStanding(rows, token(18.5, 18.057))).toBe('Row 2, hex 19');
+    expect(tokenStanding(columns, token(0.077, 19))).toBe('Column 1, hex 1');
+    expect(tokenStanding(columns, token(3.541, 16))).toBe('Column 5, hex 4');
+  });
+
+  it('is said the same way for a screen reader, after the name', () => {
+    expect(announcedStanding(rows, token(3, 15.459))).toBe('row 5, hex 4');
+    expect(announcedStanding(columns, token(3.541, 16))).toBe('column 5, hex 4');
+  });
+
+  it('is the lowest of its three for one two hexes wide, and the middle one for one of three', () => {
+    // Centred on the point under row 5's hex 4, which it covers with the two under it, and on the point above it.
+    expect(tokenStanding(rows, token(2.5, 14.381, 2))).toBe('Row 6, hex 4');
+    expect(tokenStanding(rows, token(2.5, 15.536, 2))).toBe('Row 5, hex 4');
+    expect(tokenStanding(rows, token(2, 14.459, 3))).toBe('Row 5, hex 4');
+  });
+
+  it('is the hex it would go to for one that stands between them', () => {
+    expect(tokenStanding(rows, token(3.2, 15.3))).toBe('Row 5, hex 4');
+  });
+
+  it('has a 0 in it for a point on the half hex before a row, or above the first', () => {
+    expect(standingAt(rows, { x: 3.4, y: 15.9 })).toBe('Row 5, hex 4');
+    expect(standingAt(rows, { x: 0.2, y: 18.557 })).toBe('Row 2, hex 0');
+    expect(standingAt(rows, { x: 1, y: 19.95 })).toBe('Row 0, hex 1');
+    expect(standingAt(columns, { x: 1.443, y: 19.8 })).toBe('Column 2, hex 0');
   });
 });

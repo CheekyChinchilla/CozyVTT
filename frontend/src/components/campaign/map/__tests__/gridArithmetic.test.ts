@@ -15,6 +15,10 @@
  * Nor is a grid's kind written by hand, there or in coords.ts: it is the
  * map's own `gridType`, or a map with no grid would be treated as squares.
  *
+ * Nor is a kind of hexes compared with by name outside the few files whose
+ * matter it is, or the geometry of hexes taken from any file but the few that
+ * need it: the rest ask coords.ts, which answers for every kind of map.
+ *
  * And a map's scale is read in the whole app by `mapScale` alone, which knows
  * which of its two numbers counts, and no unit is written by hand in the
  * campaign's screens: `distanceText` writes a distance in the map's own.
@@ -22,9 +26,10 @@
 
 import { describe, it, expect } from 'vitest';
 import ts from 'typescript';
-import { GRID_TYPES } from '@/utils/rules/mapGrid';
+import { GRID_TYPES, HEX_GRID_TYPES } from '@/utils/rules/mapGrid';
 
 const ALLOWED: Record<string, { count: number; why: string }> = {
+  'map/gridUnits.ts': { count: 2, why: 'the two lengths coords.ts and hexGrid.ts share' },
   'map/fogSelection.ts': { count: 10, why: 'the fog is a raster with a cell size of its own' },
   'map/layers/drawFog.ts': { count: 6, why: 'the fog is a raster with a cell size of its own' },
   'map/layers/drawOverlays.ts': { count: 2, why: "the fog box's square is a cell of the fog's raster" },
@@ -100,6 +105,36 @@ function gridArithmetic(file: string, text: string): string[] {
   return found;
 }
 
+/** The files a file imports from or exports on from, types included, as they are written. */
+function importsOf(text: string): string[] {
+  const source = ts.createSourceFile('read.ts', text, ts.ScriptTarget.Latest, true);
+  return source.statements.flatMap((node) =>
+    (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)
+      ? [node.moduleSpecifier.text]
+      : []);
+}
+
+describe('the files coords.ts is built on', () => {
+  const read = (name: string): string => MAP_CODE.find(([file]) => file === `map/${name}.ts`)?.[1] ?? '';
+
+  it('do not import it back, so each is whole before it is read', () => {
+    expect(importsOf(read('coords'))).toContain('./gridUnits');
+    expect(importsOf(read('hexGrid'))).toContain('./gridUnits');
+    expect(importsOf(read('hexGrid'))).not.toContain('./coords');
+    expect(read('gridUnits')).not.toBe('');
+    expect(importsOf(read('gridUnits'))).toEqual([]);
+  });
+
+  it.each([
+    ["import { a } from './coords';", ['./coords']],
+    ["import type { A } from './coords';", ['./coords']],
+    ["export { a } from './coords';", ['./coords']],
+    ["const a = './coords';", []],
+  ])('are read from %s', (code, files) => {
+    expect(importsOf(code)).toEqual(files);
+  });
+});
+
 const GRID_KINDS: ReadonlySet<string> = new Set(GRID_TYPES);
 
 /** Each grid whose kind is written in the file as a word (`type: 'square'`), with its line. */
@@ -139,6 +174,58 @@ describe("a grid's kind", () => {
 const APP = Object.entries(
   import.meta.glob(['/src/**/*.ts', '/src/**/*.tsx', '!/src/**/*.test.*', '!/src/**/__tests__/**'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 ).map(([file, text]) => [file.replace(/^\/src\//, ''), text] as const);
+
+const HEX_KINDS: ReadonlySet<string> = new Set(HEX_GRID_TYPES);
+
+/** Each place a file asks whether something is one of the two kinds of hexes by its name, with its line. */
+function hexesByName(file: string, text: string): string[] {
+  if (!HEX_GRID_TYPES.some((type) => text.includes(type))) return [];
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const names = (node: ts.Node): boolean => ts.isStringLiteralLike(node) && HEX_KINDS.has(node.text);
+  const compares: ReadonlySet<ts.SyntaxKind> = new Set([
+    ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken,
+  ]);
+  const found: string[] = [];
+  const scan = (node: ts.Node): void => {
+    const compared = ts.isBinaryExpression(node) && compares.has(node.operatorToken.kind) && (names(node.left) || names(node.right));
+    if (compared || (ts.isCaseClause(node) && names(node.expression))) {
+      found.push(`${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: ${node.getText(source)}`);
+    }
+    ts.forEachChild(node, scan);
+  };
+  scan(source);
+  return found;
+}
+
+/** The files that may ask which of the two kinds of hexes a map has: where the hexes are, and nothing else. What differs between the two elsewhere is looked up by the kind. */
+const MAY_NAME_HEXES = ['components/campaign/map/hexGrid.ts'];
+/** The files that may take the geometry of hexes itself, each for what coords.ts does not answer. */
+const MAY_TAKE_HEXES: Record<string, string> = {
+  'components/campaign/map/coords.ts': 'answers for hexes to the rest of the map',
+  'components/campaign/map/layers/drawHexGrid.ts': 'draws their sides',
+  'components/campaign/map/standing.ts': 'says which one a token is on',
+};
+
+describe('hexes', () => {
+  it('are named by the files whose matter they are, and no other', () => {
+    expect(APP.filter(([file, text]) => hexesByName(file, text).length > 0).map(([file]) => file).sort()).toEqual([...MAY_NAME_HEXES].sort());
+  });
+
+  it('are worked out by hexGrid.ts for the files listed, and no other', () => {
+    const takes = APP.filter(([, text]) => importsOf(text).some((from) => /(^|\/)hexGrid$/.test(from))).map(([file]) => file);
+    expect(takes.sort()).toEqual(Object.keys(MAY_TAKE_HEXES).sort());
+  });
+
+  it.each([
+    ["const rows = grid.type === 'hex-rows';", 1],
+    ["if ('hex-columns' !== map.gridType) return;", 1],
+    ["switch (type) { case 'hex-rows': return 1; }", 1],
+    ["const words = { 'hex-rows': 'Hexes in rows' };", 0],
+    ["const other = type === 'square';", 0],
+  ])('are found by name in %s: %i', (code, count) => {
+    expect(hexesByName('made.ts', code)).toHaveLength(count);
+  });
+});
 
 const SCALE_FIELDS: ReadonlySet<string> = new Set(['feetPerSquare', 'distancePerCell', 'distanceUnit']);
 

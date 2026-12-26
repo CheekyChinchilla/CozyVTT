@@ -1018,7 +1018,7 @@ export interface CampaignMap {
   /** Where the first whole cell starts in the picture, from its left and its top, in its own pixels. */
   imageOffsetX: number;
   imageOffsetY: number;
-  /** How the map is laid out: a grid of squares, or no grid. */
+  /** How the map is laid out: a grid of squares, no grid, or hexes in rows or in columns. */
   gridType: GridType;
   /** The unit its distances are shown in. mapScale (utils/rules/mapGrid.ts) reads it with the two scales below. */
   distanceUnit: DistanceUnit;
@@ -1483,7 +1483,8 @@ export interface CreateTokenRequest {
   /**
    * Added with no drop position: `position` is where to start looking. The
    * server puts the token on the nearest square free of other tokens on its
-   * layer and numbers its name if the map has it ("Goblin 2").
+   * layer, or on a map of hexes leaves it at `position` while no other token
+   * stands there, and numbers its name if the map has it ("Goblin 2").
    */
   autoPlace?: boolean;
   /**

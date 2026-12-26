@@ -88,10 +88,16 @@ describe('copyPosition', () => {
     expect(copyPosition({ position: { x: 1, y: 0 }, size }, { width: 3, height: 3, gridType: 'none' })).toEqual({ x: 1, y: 0 });
   });
 
+  it('is on hexes to the right of its own on a map of hexes', () => {
+    expect(copyPosition({ position: { x: 3, y: 8.923 }, size: { width: 1, height: 1 } }, { ...map, gridType: 'hex-rows' })).toEqual({ x: 4, y: 8.923 });
+    expect(copyPosition({ position: { x: 2.5, y: 7.845 }, size }, { ...map, gridType: 'hex-rows' })).toEqual({ x: 4.5, y: 7.845 });
+  });
+
   it('is none for a token with no place', () => {
     for (const position of [{ x: null, y: 1 }, { x: '3', y: '1' }, null]) {
       expect(copyPosition({ position, size }, map)).toBeNull();
       expect(copyPosition({ position, size }, { ...map, gridType: 'none' })).toBeNull();
+      expect(copyPosition({ position, size }, { ...map, gridType: 'hex-rows' })).toBeNull();
     }
   });
 });

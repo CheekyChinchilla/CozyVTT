@@ -437,3 +437,82 @@ describe("the map's size", () => {
     expect(sent()).toEqual({ gridSize: 100 });
   });
 });
+
+describe('another kind of grid', () => {
+  const HEXES = { gridType: 'hex-rows', width: 26, height: 18, imageCellSize: 64, imageOffsetX: 20, imageOffsetY: 90 } as const;
+  const choose = (name: string) => click(screen.getByRole('radio', { name }));
+  const ROWS = 'Hexes in rows (points up)';
+  const COLUMNS = 'Hexes in columns (flat sides up)';
+  const TOP = 'Offset from Top (px)';
+  async function openHexes() {
+    await act(async () => {
+      render(<EditMapModal isOpen map={{ ...STORED, ...HEXES }} campaignId="campaign-1" onClose={vi.fn()} onUpdated={vi.fn()} />);
+    });
+    await load(1600, 1100);
+  }
+
+  it('that puts a lined-up picture elsewhere says so, asks, and sends the offsets such a map can have', async () => {
+    await openHexes();
+    expect(said()).toBe('');
+    await choose('Square');
+    expect(screen.getByRole('spinbutton', { name: TOP })).toHaveValue('26');
+    expect(said()).toContain(`${MOVES} ${FOR_GOOD}${FOG_KEPT}`);
+    await save();
+    expect(question()).toBeInTheDocument();
+    await agree();
+    expect(sent()).toEqual({ ...HEXES, gridType: 'square', imageOffsetY: 26 });
+  });
+
+  it('put back has nothing to say or to ask', async () => {
+    await openHexes();
+    await choose('Square');
+    fireEvent.blur(screen.getByRole('spinbutton', { name: TOP }));
+    await choose(ROWS);
+    expect(screen.getByRole('spinbutton', { name: TOP })).toHaveValue('90');
+    expect(said()).toBe('');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Fog of war on this map' }));
+    await save();
+    expect(question()).toBeNull();
+    expect(sent()).toEqual({ fogEnabled: false });
+  });
+
+  it('that leaves the picture where it is asks nothing, and is sent with how it lies', async () => {
+    await open(LINED_UP);
+    await choose(ROWS);
+    expect(said()).toBe('Tokens stay where they are when you save, and each goes onto a hex the next time it is moved.');
+    await save();
+    expect(question()).toBeNull();
+    expect(sent()).toEqual({ gridType: 'hex-rows', ...LINED_UP });
+  });
+
+  it('moves the picture though the numbers are the same where they repeat otherwise on that side', async () => {
+    await open(LINED_UP);
+    await choose(COLUMNS);
+    // 0.63 of a square before the first whole one is 1.36 of one before the first whole hex.
+    expect(said()).toContain("Saving moves this map's tokens, walls, doors, lights and drawings with the picture.");
+    expect(said()).toContain('The map goes from 22 by 12 squares of 5 ft to 23 by 12, so its fog of war');
+    expect(screen.getByText('Each token goes onto a hex the next time it is moved.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Tokens stay where they are/)).toBeNull();
+    await save();
+    await agree();
+    expect(sent()).toEqual({ gridType: 'hex-columns', ...LINED_UP, width: 23 });
+  });
+
+  it('goes alone on a stretched map', async () => {
+    await open();
+    await choose(COLUMNS);
+    await save();
+    expect(sent()).toEqual({ gridType: 'hex-columns' });
+  });
+
+  it('says it in the words of a map with no grid on a map of hexes', async () => {
+    await open({ gridType: 'hex-rows' });
+    await tick();
+    type('Hex Size in Picture (px)', '70.4');
+    expect(said()).toBe(`Saving moves this map's tokens, walls, doors, lights and drawings with the picture. ${FOR_GOOD}Fog of war and explored areas stay where they are on the map, and the picture moves a little under them.`);
+    await pick('other', [3000, 2000]);
+    expect(said()).toBe('');
+    await tick();
+    expect(said()).toContain('Walls, lights, drawings and tokens stay where they are on the map when the picture changes. To have them follow the picture, save it first, then line the grid up.');
+  });
+});

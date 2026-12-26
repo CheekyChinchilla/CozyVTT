@@ -61,7 +61,7 @@ import { nextWidth, strokeBox, strokePaint, toPicture, type PaintPoint } from '.
 import { hexToRgba, readColour } from './pixelColour';
 import { floodFillTiled } from './floodFill';
 import { drawShape, scaleShape, shapeBox, shapeTexture, stepAngle, type PaintPreview, type PaintShape, type PaintShapeKind, type PreviewTile, type ShapeStyle } from './paintShapes';
-import { labelFontSize, snapToGrid } from '../drawingGeometry';
+import { labelFontSize, snapToSquares } from '../drawingGeometry';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import { usePaintStore } from '@/stores/paintStore';
@@ -875,7 +875,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
       ctx.fillRect(0, 0, width, height);
     }
     if (ownPicture) {
-      const squares = { width: map.width, height: map.height, gridSize: size.pixelsPerSquare };
+      const squares = { width: map.width, height: map.height, gridType: map.gridType, gridSize: size.pixelsPerSquare };
       drawPictureOver(ctx, ownPicture.image, pictureArea(squares, placement, sizeOfPicture(ownPicture.image)), { x: 0, y: 0, w: width, h: height });
     }
     // Each tile as the picture saved had it, as a change first reaches it:
@@ -1828,7 +1828,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
         else if (look.tool === 'fill') fillAt(point);
         else if (look.tool === 'stamp') stampAt(point);
         else if (look.tool === 'polygon') {
-          const corner = look.snap ? snapToGrid(point, map.gridSize) : point;
+          const corner = look.snap ? snapToSquares(point, map.gridSize) : point;
           const polygon = polygonRef.current?.mapId === s.mapId ? polygonRef.current : null;
           // A press on the first corner, within reach of a finger or a mouse, closes it.
           const reach = (at.via === 'mouse' ? 10 : 22) / mapControls.zoom;
@@ -1853,7 +1853,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
           markDirty('overlay');
           return true;
         }
-        const from = look.snap ? snapToGrid(point, map.gridSize) : point;
+        const from = look.snap ? snapToSquares(point, map.gridSize) : point;
         shapeRef.current = {
           mapId: s.mapId,
           step: s.history.begin(),
@@ -1863,7 +1863,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
         return true;
       }
       if (isShapeTool(look.tool)) {
-        const from = look.snap ? snapToGrid(point, map.gridSize) : point;
+        const from = look.snap ? snapToSquares(point, map.gridSize) : point;
         shapeRef.current = {
           mapId: s.mapId,
           step: s.history.begin(),
@@ -1908,7 +1908,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
       if (under) {
         const look = settingsRef.current;
         const point: PaintPoint = [at.mapPx.x, at.mapPx.y];
-        let to: PaintPoint = look.snap && map ? snapToGrid(point, map.gridSize) : point;
+        let to: PaintPoint = look.snap && map ? snapToSquares(point, map.gridSize) : point;
         if (under.room && map) to = gridCorner(point, map.gridSize, ...sizeInPx(map));
         if (under.shape.kind === 'line' && (look.straight || at.e.shiftKey)) to = stepAngle(under.shape.from, to);
         under.shape = { ...under.shape, to };
@@ -1954,7 +1954,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
       const polygon = polygonRef.current;
       if (polygon && at.via === 'mouse' && map) {
         const point: PaintPoint = [at.mapPx.x, at.mapPx.y];
-        polygon.cursor = settingsRef.current.snap ? snapToGrid(point, map.gridSize) : point;
+        polygon.cursor = settingsRef.current.snap ? snapToSquares(point, map.gridSize) : point;
         markDirty('overlay');
       }
       // No press: the right button's pan goes on, and no token is hovered.

@@ -2,7 +2,8 @@
  * Moving tokens on a map with no grid: by the mouse, by a finger and by the
  * arrow keys, a token goes exactly where it is put, and the table is sent
  * that place while it is carried and when it is put down. The same moves on a
- * map of squares are beside them, each on its whole square.
+ * map of squares are beside them, each on its whole square, and at the end
+ * those on a map of hexes, each on a hex.
  *
  * The stand-ins are those of MapCanvasKeyboard.test.tsx: the role and the
  * map live in a store the test changes, and the socket records what the page
@@ -153,6 +154,8 @@ vi.mock('../map/useMapAnimations', async (original) => {
 });
 
 import MapCanvas from '../MapCanvas';
+import { droppedPosition, mapCells } from '../map/coords';
+import { autoPlacement } from '../map/viewCentre';
 import { useGameStore } from '@/stores/gameStore';
 
 type GridType = CampaignMap['gridType'];
@@ -758,5 +761,160 @@ describe("the toolbar's grid buttons", () => {
     act(() => { h.set({ currentMap: mapWith('none') }); });
     act(() => { h.set({ currentMap: mapWith('square') }); });
     expect(offered()).toEqual([true, false]);
+  });
+});
+
+// On 20 cells by 20, a row of hexes is 0.866 of a cell below the last, and an odd one half a hex further right.
+describe('on a map of hexes', () => {
+  /** Where a token one hex wide stands, by its row and its number there, both from 0 at the top left. */
+  const onHex = (row: number, hex: number) => ({ x: hex + (row % 2) / 2, y: Math.round((18.92265 - row * 0.8660254) * 1000) / 1000 });
+  const middleOf = ({ x, y }: { x: number; y: number }) => at(x + 0.5, y + 0.5);
+
+  beforeEach(() => { h.set({ currentMap: mapWith('hex-rows') }); });
+
+  it.each(BY)('a token carried by %s goes to the hex it is let go on, and is sent on the way as it would be put down', (_how, carry) => {
+    const [from, to] = [onHex(4, 3), onHex(9, 11)];
+    render(<MapCanvas />);
+    show(goblin(from.x, from.y));
+
+    // Let go a little off the middle of the hex, by the part it was taken by.
+    carry(at(from.x + 0.7, from.y + 0.6), at(to.x + 0.95, to.y + 0.4));
+
+    expect(sentOf('token.move')).toEqual([goblinAt(to.x, to.y)]);
+    expect(sentOf('token.move.end')).toEqual([goblinAt(to.x, to.y)]);
+    expect(positionOf('tok-goblin')).toEqual(to);
+  });
+
+  it('a click takes the token of the hex it is in, where the box of the one above it is over it too', () => {
+    const [above, below] = [onHex(0, 0), onHex(1, 0)];
+    render(<MapCanvas />);
+    show(token('tok-heron', 'Heron', below.x, below.y), goblin(above.x, above.y));
+
+    // Nine tenths of a cell across and 1.05 down.
+    click(at(0.9, 18.95));
+
+    expect(sentOf('token.move.start')).toEqual([{ tokenId: 'tok-heron', mapId: 'map-a' }]);
+  });
+
+  it('a token added with no drop goes to the hex in the middle of the view, by the exact point', async () => {
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600));
+    // Cells of 57 pixels, so the middle of the view is a part of one from a line both ways.
+    const map = mapWith('hex-rows', 57);
+    h.set({ currentMap: map });
+    await act(async () => { render(<MapCanvas />); });
+    show();
+    const size = { width: 1, height: 1 };
+    // The sixth row from the top, and the seventh hex of it.
+    expect(droppedPosition(mapCells(map), { x: 400 / 57, y: 20 - 300 / 57 }, size)).toEqual({ x: 6.5, y: 14.593 });
+    expect(autoPlacement(map, { size }).position).toEqual({ x: 6.5, y: 14.593 });
+    box.mockRestore();
+  });
+
+  it('a token two hexes wide goes where three hexes meet', () => {
+    render(<MapCanvas />);
+    show(goblin(2.5, 16.113, { size: { width: 2, height: 2 } }));
+    CARRIES['the mouse'](at(3, 17), at(6.1, 17.1));
+    // The point between two hexes of the first row or the third, with one below or above it.
+    const [end] = sentOf('token.move.end') as Array<{ x: number; y: number }>;
+    const down = (20 - end.y - 1) / 0.8660254;
+    expect(Math.abs(down * 3 - Math.round(down * 3))).toBeLessThan(0.01);
+    expect(Math.round(down * 3) % 3).not.toBe(2);
+    expect(end.x * 2).toBe(Math.round(end.x * 2));
+  });
+
+  it("a player's token is refused a hex another creature covers, and let onto the six about it", async () => {
+    h.set({ userRole: 'PLAYER' });
+    render(<MapCanvas />);
+    const stood = onHex(9, 11);
+    const about = [onHex(9, 10), onHex(9, 12), onHex(8, 11), onHex(8, 12), onHex(10, 11), onHex(10, 12)];
+    show(mine(onHex(4, 3).x, onHex(4, 3).y), goblin(stood.x, stood.y));
+
+    CARRIES['the mouse'](middleOf(onHex(4, 3)), middleOf(stood));
+    expect(await screen.findByText('Goblin is already standing there.')).toBeInTheDocument();
+    expect(sentOf('token.move.end')).toEqual([]);
+
+    let from = onHex(4, 3);
+    for (const to of about) {
+      CARRIES['the mouse'](middleOf(from), middleOf(to));
+      expect(positionOf('tok-mine')).toEqual(to);
+      from = to;
+    }
+    expect(sentOf('token.move.end')).toHaveLength(6);
+  });
+
+  it('an arrow key moves a token from hex to hex, five with Shift', () => {
+    render(<MapCanvas />);
+    const from = onHex(8, 3);
+    show(goblin(from.x, from.y));
+    act(() => { useGameStore.getState().selectToken('tok-goblin'); });
+    const map = screen.getByRole('application', { name: 'Map' });
+    map.focus();
+    for (const [key, shiftKey] of [['ArrowRight', false], ['ArrowUp', false], ['ArrowUp', false], ['ArrowDown', true]] as const) fireEvent.keyDown(map, { key, shiftKey });
+    expect(sentOf('token.move.end')).toEqual([onHex(8, 4), onHex(7, 4), onHex(6, 4), onHex(11, 4)].map(({ x, y }) => goblinAt(x, y)));
+  });
+
+  it('a second tap on a token puts it back, also over the corner of the next hex', () => {
+    render(<MapCanvas />);
+    const stands = onHex(8, 3);
+    show(goblin(stands.x, stands.y));
+    for (const point of [middleOf(stands), at(stands.x + 0.05, stands.y + 0.05)]) {
+      const finger = contact('touch', 5);
+      finger.down(surface(), point);
+      finger.up(surface(), point);
+      finger.leave(surface());
+    }
+    expect(sentOf('token.move.end')).toEqual([]);
+    expect(sentOf('token.move').pop()).toEqual(goblinAt(stands.x, stands.y));
+  });
+
+  it('a character dropped from the roster goes on the hex under the pointer, and a copy on one beside its original', async () => {
+    render(<MapCanvas />);
+    const stands = onHex(9, 11);
+    const drag = JSON.stringify({ type: 'character-token', characterId: 'char-1', name: 'Aria', imageUrl: '', userId: 'player-1' });
+    const event = new MouseEvent('drop', { bubbles: true, cancelable: true, ...at(stands.x + 0.8, stands.y + 0.3) });
+    Object.defineProperty(event, 'dataTransfer', { value: { getData: () => drag } });
+    await act(async () => { fireEvent(surface(), event); });
+    show(goblin(stands.x, stands.y));
+    fireEvent.contextMenu(surface(), middleOf(stands));
+    await act(async () => { fireEvent.click(screen.getByText('Duplicate Token')); });
+    expect(h.addToken.mock.calls.map(([, , request]) => (request as { position: unknown }).position)).toEqual([stands, onHex(9, 12)]);
+  });
+
+  it('the corner of the map says which hex the pointer is over, and the card and a screen reader which one a token is on', () => {
+    render(<MapCanvas />);
+    const stands = onHex(4, 3);
+    mouse.move(surface(), at(stands.x + 0.9, stands.y + 0.4));
+    expect(screen.getByText('Row 5, hex 4')).toBeInTheDocument();
+    mouse.move(surface(), at(stands.x + 1.1, stands.y + 0.4));
+    expect(screen.getByText('Row 5, hex 5')).toBeInTheDocument();
+    expect(screen.queryByText(/^\(\d+, \d+\)$/)).toBeNull();
+
+    show(goblin(stands.x, stands.y));
+    act(() => { useGameStore.getState().selectToken('tok-goblin'); });
+    mouse.move(surface(), middleOf(stands));
+    expect(screen.getByText('Row 5, hex 4')).toBeInTheDocument();
+    expect(screen.getByText('Selected Goblin, row 5, hex 4')).toBeInTheDocument();
+    const next = onHex(5, 3);
+    fire('token.moved', { ...goblinAt(next.x, next.y), movedBy: 'them' });
+    expect(screen.getByText('Selected Goblin, row 6, hex 4')).toBeInTheDocument();
+  });
+
+  it('the corner of the map counts columns on a map in columns', () => {
+    h.set({ currentMap: mapWith('hex-columns') });
+    render(<MapCanvas />);
+    mouse.move(surface(), at(4.04, 16.5));
+    expect(screen.getByText('Column 5, hex 4')).toBeInTheDocument();
+  });
+
+  it('a token in hand as the map becomes one of hexes goes back to its own place', () => {
+    h.set({ currentMap: mapWith('square') });
+    render(<MapCanvas />);
+    show(goblin(3, 4));
+    click(at(3.7, 4.84));
+    mouse.move(surface(), at(9.2, 12.5));
+    act(() => { h.set({ currentMap: mapWith('hex-rows') }); });
+    expect(sentOf('token.move').pop()).toEqual(goblinAt(3, 4));
+    click(at(9.2, 12.5));
+    expect(sentOf('token.move.end')).toEqual([]);
   });
 });

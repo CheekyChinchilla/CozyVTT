@@ -232,7 +232,7 @@ export const LINED_UP_TOO_LARGE_WARNING =
  * first whole square starts inside the picture.
  */
 function linedUp({ mapSize: size, pixelsPerGrid, origin }: UVTTContents, picture: PictureSize): MapLaidOut | string {
-  const cell = PicturePlacementSentSchema.safeParse({ imageCellSize: pixelsPerGrid }).data?.imageCellSize ?? null;
+  const cell = PicturePlacementSentSchema('square').safeParse({ imageCellSize: pixelsPerGrid }).data?.imageCellSize ?? null;
   if (cell === null) return NO_SQUARE_SIZE_WARNING;
 
   const pixels = { x: toHundredths(size.x * cell), y: toHundredths(size.y * cell) };
@@ -245,7 +245,7 @@ function linedUp({ mapSize: size, pixelsPerGrid, origin }: UVTTContents, picture
     const before = toHundredths(cell - (at - Math.floor(at)) * cell);
     return before === cell ? 0 : before;
   };
-  const sent = PicturePlacementSentSchema.safeParse({ imageCellSize: cell, imageOffsetX: offset(origin.x), imageOffsetY: offset(origin.y) });
+  const sent = PicturePlacementSentSchema('square').safeParse({ imageCellSize: cell, imageOffsetX: offset(origin.x), imageOffsetY: offset(origin.y) });
   if (!sent.success) return SQUARE_SIZE_DOES_NOT_FIT_WARNING;
   const placement = picturePlacementAfter(STRETCHED_PICTURE, sent.data);
   if (picturePlacementProblem(placement, 'square')) return SQUARE_SIZE_DOES_NOT_FIT_WARNING;
@@ -254,7 +254,7 @@ function linedUp({ mapSize: size, pixelsPerGrid, origin }: UVTTContents, picture
   const height = squaresToHold(pixels.y, cell, placement.imageOffsetY);
   if (Math.max(width, height) > MAP_LIMITS.maxSide) return LINED_UP_TOO_LARGE_WARNING;
   // With a grid size of 1, lengths are in squares.
-  const inSquares = { ...placement, width, height, gridSize: 1 };
+  const inSquares = { ...placement, gridType: 'square', width, height, gridSize: 1 };
   // On a line of the file's grid, which the offset, kept to hundredths, misses by a hair.
   const corner = { x: Math.round(origin.x - pictureStart(inSquares, 'x')), y: Math.round(origin.y - pictureStart(inSquares, 'y')) };
   // Less than a pixel of the picture has no square of its own (squaresToHold).

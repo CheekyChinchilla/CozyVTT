@@ -25,9 +25,9 @@ interface TokenDetailsCardProps {
   /** The square named beside the token's name, on a map of squares. */
   square: Position;
   /**
-   * On a map with no grid, how far the token stands from the map's edges
-   * (map/standing.ts), on a line of its own under the name in the square's
-   * place.
+   * On a map with no grid, how far the token stands from the map's edges, and
+   * on one of hexes the hex it is on (map/standing.ts), on a line of its own
+   * under the name in the square's place.
    */
   standing?: string | null;
   /**

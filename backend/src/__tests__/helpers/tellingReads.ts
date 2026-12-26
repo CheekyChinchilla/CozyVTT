@@ -6,6 +6,15 @@ export interface HookedReads { calls: number }
 /** Whether a read asks for every member's plane at once, as a telling does; the checks before a change ask for the sender's alone. */
 const asksWhoSeesSpirits = (args: unknown): boolean => ['spiritLayerEnabled', 'memberships'].every((what) => JSON.stringify(args ?? null).includes(what));
 
+/** The two reads as they are. Hooked over a hook, each would ask itself without end, and what the test sent would only be refused. */
+function unhookedReads() {
+  const { map, campaign } = appPrisma;
+  if (jest.isMockFunction(map.findUnique) || jest.isMockFunction(campaign.findUnique)) {
+    throw new Error('These reads are hooked already: undo that with jest.restoreAllMocks first');
+  }
+  return { map, campaign };
+}
+
 /**
  * Put `then` in place of the last read of a telling of a map's pages, which
  * the map, a drop or a token put back is sent from: the map or the campaign,
@@ -21,7 +30,7 @@ export function whenPagesAreRead(then: (read: () => Promise<unknown>) => Promise
     hooked.calls += 1;
     return then(async () => ask(args));
   };
-  const { map, campaign } = appPrisma;
+  const { map, campaign } = unhookedReads();
   const [askMap, askCampaign] = [instead(map.findUnique.bind(map)), instead(campaign.findUnique.bind(campaign))];
   jest.spyOn(map, 'findUnique').mockImplementation(askMap as never);
   jest.spyOn(campaign, 'findUnique').mockImplementation(askCampaign as never);
@@ -43,7 +52,7 @@ export function failReadsOfTellings(times = Infinity): HookedReads & { mend: () 
   const instead = (ask: (args: never) => unknown) => (args: never) => (
     failed(args) ? Promise.reject(new Error("Can't reach the database server")) : ask(args)
   );
-  const { map, campaign } = appPrisma;
+  const { map, campaign } = unhookedReads();
   const [askMap, askCampaign] = [map.findUnique.bind(map) as (args: never) => unknown, instead(campaign.findUnique.bind(campaign))];
   // A map read with whose campaign it is belongs to the checks before a change.
   jest.spyOn(map, 'findUnique').mockImplementation(((args: never) => (asksWhoSeesSpirits(args) ? instead(askMap)(args) : askMap(args))) as never);

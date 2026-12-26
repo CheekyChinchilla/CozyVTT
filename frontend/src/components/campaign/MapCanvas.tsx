@@ -331,8 +331,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const [showGrid, setShowGrid] = useState(true);
   const [gridColor, setGridColor] = useState<'black' | 'white'>('black');
   const [hoverCoords, setHoverCoords] = useState<{ x: number; y: number } | null>(null);
-  // On a map with no grid, where the pointer is in words (map/standing.ts).
-  // Kept as the words, so a move that does not change them draws nothing.
+  // On a map with no grid or with hexes, where the pointer is in words
+  // (map/standing.ts). Kept as the words, so a move that does not change them
+  // draws nothing.
   const [hoverStanding, setHoverStanding] = useState<string | null>(null);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   // The screen's pixel ratio, as the browser reports it. It changes with the
@@ -784,7 +785,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const hasGrid = !currentMap || hasGridLines(currentMap.gridType);
   const drawingWith = useMemo(() => (hasGrid ? drawSettings : { ...drawSettings, snap: false }), [hasGrid, drawSettings]);
   const drawTool = useDrawTool({
-    kind: drawKind, setKind: setDrawKind, settings: drawingWith, mapId: currentMap?.id, gridSize: currentMap?.gridSize ?? 50,
+    kind: drawKind, setKind: setDrawKind, settings: drawingWith, mapId: currentMap?.id, grid: currentMap ? mapGrid(currentMap) : null,
     role: userRole, userId: user?.id, drawnDrawings: drawingsShown, mapControls, markDirty, drawings: mapDrawings,
     hoverAt: () => hoverMapPxRef.current, hint: (message) => showToast(message, 'info'),
   });
@@ -1245,13 +1246,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mapControls is a new object each render; lastFittedMapIdRef keeps the fit to once per map
   }, [mapShown, currentMap?.id, canvasSize.width, canvasSize.height]);
 
-  // The square in the middle of the view, which a token added with no drop
-  // position starts from (map/viewCentre.ts).
+  // The point in the middle of the view, which a token added with no drop
+  // position goes near (map/viewCentre.ts).
   const { screenToGrid } = mapControls;
   const viewedMapId = currentMap?.id;
   useEffect(() => {
     if (!viewedMapId || canvasSize.width === 0 || canvasSize.height === 0) return undefined;
-    publishViewCentre(viewedMapId, squareOf(screenToGrid({ x: canvasSize.width / 2, y: canvasSize.height / 2 })));
+    publishViewCentre(viewedMapId, screenToGrid({ x: canvasSize.width / 2, y: canvasSize.height / 2 }));
     return () => forgetViewCentre(viewedMapId);
   }, [viewedMapId, canvasSize.width, canvasSize.height, screenToGrid]);
 
@@ -1999,7 +2000,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         gmViewBothPlanes,
       }, viewport);
 
-      // The part of the map on screen, which the drawings are culled to.
+      // The part of the map on screen, which the drawings and hexes are culled to.
       const visible = canvasSize.width > 0 && canvasSize.height > 0
         ? {
           minX: -mapControls.panOffset.x / mapControls.zoom,
@@ -2014,7 +2015,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
       // 2. Grid overlay
       if (showGrid) {
-        drawGrid(ctx, { gridColor }, viewport);
+        const view = visible && { x: visible.minX, y: visible.minY, w: visible.maxX - visible.minX, h: visible.maxY - visible.minY };
+        drawGrid(ctx, { gridColor, view }, viewport);
       }
 
       // 3. The GM's translucent fog, under the spirit layer and tokens so they
@@ -2529,11 +2531,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const getHoverTokenAt = useCallback(
     (gridX: number, gridY: number): Token | null => {
       if (!currentMap) return null;
-      if (!previewing) return pickTokenAt(tokens, gridX, gridY, tokenView);
+      if (!previewing) return pickTokenAt(tokens, gridX, gridY, currentMap, tokenView);
       const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
       const rule = (currentMap.lightingEnabled ?? false) ? ruleFor(tokens.filter(viewerOwn), viewport) : null;
       const shown = previewTokens(tokens, viewerOwn, previewControls, rule?.canSee ?? null, viewport, previewedPlane);
-      return pickTokenAt(shown, gridX, gridY, {
+      return pickTokenAt(shown, gridX, gridY, currentMap, {
         isGM: false,
         revealedCells: viewerRevealed,
         isOwnToken: viewerOwn,
@@ -2548,7 +2550,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const getTokenAtPosition = useCallback(
     (gridX: number, gridY: number): Token | null => {
       if (!currentMap) return null;
-      return pickTokenAt(tokens, gridX, gridY, tokenView);
+      return pickTokenAt(tokens, gridX, gridY, currentMap, tokenView);
     },
     [tokens, currentMap, tokenView]
   );
@@ -2591,10 +2593,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const getMovableTokenAtPosition = useCallback(
     (gridX: number, gridY: number): Token | null => {
       if (!currentMap) return null;
-      if (!previewing) return pickMovableTokenAt(tokens, gridX, gridY, canMoveToken, tokenView);
+      if (!previewing) return pickMovableTokenAt(tokens, gridX, gridY, currentMap, canMoveToken, tokenView);
       // The drawn list holds the tokens as the viewer is sent them; the one
       // taken is the token as it is.
-      const hit = pickMovableTokenAt(drawnTokens, gridX, gridY, canMoveToken);
+      const hit = pickMovableTokenAt(drawnTokens, gridX, gridY, currentMap, canMoveToken);
       return hit ? tokens.find((t) => t.id === hit.id) ?? null : null;
     },
     [tokens, currentMap, canMoveToken, tokenView, previewing, drawnTokens]
@@ -2640,7 +2642,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     // Two creatures do not stand in one space, unless the GM puts them there
     // (`blockingTokensAt`, which also says why this is checked on the client
     // and nowhere else).
-    const blockedBy = blockingTokensAt(tokens, token, square, characterHpCache, { isGM, gridType: currentMap.gridType });
+    const blockedBy = blockingTokensAt(tokens, token, square, characterHpCache, { isGM, map: currentMap });
     if (blockedBy.length > 0) {
       // A creature under the player's fog still holds its square, but the
       // note names only one this screen draws, so it gives none away.
@@ -4432,9 +4434,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     ? NO_TOKEN_TO_SEE_THROUGH[viewerInSpiritRealm ? 'spirit' : 'material']
     : null;
 
-  // The square under the pointer, or on a map with no grid how far it is
-  // from the edges, shown where the details card goes while no card shows.
-  const hoverPlace = hoverCoords && (hasGrid ? `(${hoverCoords.x}, ${hoverCoords.y})` : hoverStanding);
+  // The square or the hex under the pointer, or on a map with no grid how far
+  // it is from the edges, shown where the details card goes while no card shows.
+  const hoverPlace = hoverCoords && (hoverStanding ?? `(${hoverCoords.x}, ${hoverCoords.y})`);
   const hoverCoordsShown = hoverPlace !== null && !hoverToken && !selectionDetails;
   const hoverCoordsText = hoverPlace && (
     <span className="text-xs text-stone-gray font-mono font-semibold">

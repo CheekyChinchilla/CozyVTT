@@ -8,7 +8,7 @@
  */
 
 import { prisma } from '../../__tests__/helpers/db';
-import { foggedTable, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
+import { foggedTable, soon, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
 import { statementsBeforeAnswer } from '../../__tests__/helpers/statements';
 import * as spiritLayer from '../../utils/spirit-layer';
 import { clearState, setState, type CombatantEntry, type CombatState } from '../initiativeState';
@@ -83,6 +83,7 @@ it.each(REQUESTS)('%s is answered before the order is read', async (_what, reque
     held.letGo();
   }
   expect(await asked).toBe(200);
+  await table.gm.came(1, 'initiative.state');
   await table.settled();
   expect(table.gm.events('initiative.state').length).toBeGreaterThan(0);
   for (const member of table.members()) expect(member.heardOf(GOBLIN)).toBe(false);
@@ -90,9 +91,8 @@ it.each(REQUESTS)('%s is answered before the order is read', async (_what, reque
 
 it.each(REQUESTS)('%s asks the database the same with such a fight and with none', async (_what, request) => {
   const asked = async () => {
-    const { result, statements } = await statementsBeforeAnswer(request);
+    const { result, statements } = await table.told(() => statementsBeforeAnswer(request));
     expect(result.status).toBe(200);
-    await table.settled();
     return statements;
   };
   await start();
@@ -117,6 +117,7 @@ describe('their token put down again and again', () => {
     } finally {
       held.letGo();
     }
+    await soon(() => held.orders() > 1);
     await table.settled();
     // One for the first of them, and one for all that came while it was read.
     expect(held.orders()).toBe(2);
@@ -133,6 +134,7 @@ describe('their token put down again and again', () => {
     await table.player.toldOf(SCOUT, 4);
     setState(table.campaignId, { active: true, round: 7, currentTokenId: SCOUT, combatants: [combatant(GOBLIN), combatant(SCOUT)] });
     held.letGo();
+    await Promise.all([table.gm.came(1, 'initiative.state'), table.player.came(1, 'initiative.state')]);
     await table.settled();
     expect(table.gm.events('initiative.state').map(({ data }) => (data as CombatState).round).at(-1)).toBe(7);
     expect(table.player.events('initiative.state').map(({ data }) => (data as CombatState).combatants.map((c) => c.tokenId)).at(-1)).toEqual([SCOUT]);

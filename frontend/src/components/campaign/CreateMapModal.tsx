@@ -15,6 +15,7 @@ import { newMapSettings } from '@/constants/game-systems';
 import type { GridType } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { MAP_LIMITS } from '@/constants/mapLimits';
+import type { GridDetectionResult } from '@/utils/detectMapGrid';
 import { gridSizeNearest } from '@/utils/mapSize';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
@@ -24,7 +25,6 @@ import { PAINT_COLOURS, pickedColour } from './map/paint/paintColours';
 import { DrawnPictureRefused, uploadDrawnPicture } from '@/services/drawnPicture';
 import { isDrawnPicture } from './map/paint/mapPicture';
 import { STRETCHED, placementFields } from './map/picturePlacement';
-import { hasGridLines } from './map/coords';
 import MapPreviewPanel from './MapPreviewPanel';
 import MapLineUpField from './MapLineUpField';
 import { useGridDetection } from './useGridDetection';
@@ -34,7 +34,7 @@ import MapDimensionField from './MapDimensionField';
 import MapGridTypeField from './MapGridTypeField';
 import MapScaleField from './MapScaleField';
 import MapDiagonalRuleField from './MapDiagonalRuleField';
-import { GRID_SIZE_HINT, mapFormWords } from './mapFormWords';
+import { gridSizeHint, hexLinesLine, mapFormWords } from './mapFormWords';
 import { STARTING_CHOICE } from './mapScaleChoice';
 
 interface CreateMapModalProps {
@@ -97,14 +97,16 @@ export default function CreateMapModal({
   const picture = useMapPicture(mapAssetId ? api.getAssetUrl(mapAssetId, 'maps') : null, picks);
   const drawnPicture = isDrawnPicture(mapAsset, campaignId);
   const offersLineUp = !drawing && mapAssetId !== null && !drawnPicture;
-  const lineUp = useLineUp({ picture, pictureId: mapAssetId, squaresAcross: width, drawn: drawnPicture });
-  const detection = useGridDetection(picture, offersLineUp);
+  const lineUp = useLineUp({ picture, pictureId: mapAssetId, squaresAcross: width, gridType, drawn: drawnPicture });
+  const detection = useGridDetection(picture, offersLineUp, offersLineUp && gridType === 'square' ? lineUp.placement : null);
   const { reset: resetLineUp } = lineUp;
   const liningUp = offersLineUp && lineUp.on;
   const placement = liningUp ? lineUp.placement : STRETCHED;
   // A lined-up picture says how many squares its map has.
   const size = (liningUp && lineUp.squares) || { width, height };
   const linedUp = placement !== null && lineUp.squares !== null && !lineUp.tooLarge && !lineUp.reading;
+  const gridHint = gridSizeHint(gridType);
+  const hexes = hexLinesLine(gridType, size);
 
   // Reset all state when the modal closes
   useEffect(() => {
@@ -132,13 +134,12 @@ export default function CreateMapModal({
   };
 
   const handleTick = () => {
-    const found = hasGridLines(gridType) && !detection.settled ? detection.grid : null;
-    lineUp.tick(found?.cellSize ?? null);
+    lineUp.tick(gridType === 'square' && !detection.settled ? detection.grid : null);
   };
 
-  const applyDetectedGrid = (cellSize: number) => {
-    lineUp.apply(cellSize);
-    setGridSize(gridSizeNearest(cellSize));
+  const applyDetectedGrid = (found: GridDetectionResult) => {
+    lineUp.apply(found);
+    setGridSize(gridSizeNearest(found.cellSize));
     detection.settle();
   };
 
@@ -398,6 +399,7 @@ export default function CreateMapModal({
                         />
                       )}
                     </div>
+                    {hexes && (drawing || !liningUp || linedUp) && <p className="text-xs text-stone-gray mt-2">{hexes}</p>}
                     {drawing ? (
                       <>
                         {drawnSize.fits && (
@@ -414,7 +416,7 @@ export default function CreateMapModal({
                       </>
                     ) : (
                       <>
-                        {liningUp && hasGridLines(gridType) && <p className="text-xs text-stone-gray/50 mt-1">{GRID_SIZE_HINT}</p>}
+                        {liningUp && gridHint && <p className="text-xs text-stone-gray/50 mt-1">{gridHint}</p>}
                         {(!liningUp || linedUp) && (
                           <p className="text-xs text-stone-gray/50 mt-2">
                             Canvas will be {size.width * gridSize}×{size.height * gridSize}px

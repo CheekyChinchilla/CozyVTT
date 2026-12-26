@@ -48,7 +48,7 @@ function exportOf(wallSegments: WallSegment[], lights: LightSource[] = []): Expo
     lights,
     imageBuffer: Buffer.from('x'),
     picture: { width: 5000 * GRID, height: 5000 * GRID },
-    placement: STRETCHED_PICTURE,
+    placement: { gridType: 'square', ...STRETCHED_PICTURE },
   });
   return JSON.parse(out.toString('utf-8')) as Exported;
 }

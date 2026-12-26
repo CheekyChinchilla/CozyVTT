@@ -9,7 +9,7 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
-import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+import { foggedTable, square, token, type FoggedTable, type Listener, type Sent } from '../../__tests__/helpers/foggedTable';
 
 jest.setTimeout(30000);
 
@@ -36,24 +36,26 @@ const fetchedMap = async (who: 'gm' | 'player' | 'other') => {
   expect(res.status).toBe(200);
   return (res.body.map.tokens as { id: string }[]).map((t) => t.id).sort();
 };
-const makePlayer = async (role: 'PLAYER' | 'SPECTATOR') => {
+const makePlayer = (role: 'PLAYER' | 'SPECTATOR') => table.told(async () => {
   expect((await table.rest.gm.put(`${campaign()}/members/${table.ids.player}/role`).send({ role })).status).toBe(200);
-  await table.settled();
-};
+}, { gm: 4, player: 4 });
+/** Give the GM's seat to another. As with a role, they are told of the change, the members, the map as they now see it and its drawings. */
+const seat = (from: 'gm' | 'other', to: 'gm' | 'other') => table.told(async () => {
+  expect((await table.rest[from].put(`${campaign()}/gm`).send({ userId: table.ids[to] })).status).toBe(200);
+}, { gm: 5, other: 5 });
 /** Everything that can happen to a token under the fog, done by whoever is the GM: dragged, dropped, edited, hidden and shown, and its place revealed and covered. */
 const stir = async (gm: 'gm' | 'other', tokenId: string) => {
   const at = { mapId: table.mapId, tokenId };
   const { client } = table[gm];
+  /** The GM is told of each of these, whoever they are. */
+  const told = (count: number): Sent => (gm === 'gm' ? { gm: count } : { gm: 0, [gm]: count });
   client.emit('token.move.start', at);
   await new Promise((resolve) => { setTimeout(resolve, 60); });
   client.emit('token.move', { ...at, x: 14, y: 7 });
   await new Promise((resolve) => { setTimeout(resolve, 60); });
-  client.emit('token.move.end', { ...at, x: 15, y: 7 });
-  await table.settled();
-  expect((await table.rest[gm].put(`${campaign()}/maps/${table.mapId}/tokens/${tokenId}`).send({ name: 'Stirred' })).status).toBe(200);
-  await table.settled();
-  for (const visible of [false, true]) client.emit('spirit_layer.token.toggle', { ...at, visible });
-  await table.settled();
+  await table.told(() => client.emit('token.move.end', { ...at, x: 15, y: 7 }), told(1));
+  expect((await table.told(() => table.rest[gm].put(`${campaign()}/maps/${table.mapId}/tokens/${tokenId}`).send({ name: 'Stirred' }), told(1))).status).toBe(200);
+  await table.told(() => { for (const visible of [false, true]) client.emit('spirit_layer.token.toggle', { ...at, visible }); }, told(4));
 };
 
 it('a player made a spectator loses their token under the fog, and is given it back as a player', async () => {
@@ -67,8 +69,9 @@ it('a player made a spectator loses their token under the fog, and is given it b
   await stir('gm', SCOUT);
   expect(table.player.events()).toEqual([]);
   // Theirs is no more theirs to move than one that is not there.
-  for (const tokenId of [SCOUT, 'no-such-token']) table.player.client.emit('token.move.start', { mapId: table.mapId, tokenId });
-  await table.settled();
+  await table.told(() => {
+    for (const tokenId of [SCOUT, 'no-such-token']) table.player.client.emit('token.move.start', { mapId: table.mapId, tokenId });
+  }, { gm: 0, player: 2 });
   expect(table.player.events()).toEqual([1, 2].map(() => ({ event: 'error', data: { message: 'Token not found' } })));
 
   table.player.clear();
@@ -77,6 +80,7 @@ it('a player made a spectator loses their token under the fog, and is given it b
   expect(await fetchedMap('player')).toEqual([ALLY, SCOUT]);
   table.player.clear();
   await stir('gm', SCOUT);
+  await table.player.came(2, 'token.moved');
   expect(table.player.holds(SCOUT, true)).toBe(true);
   expect(table.player.storyOf(SCOUT)).toContain('moved 15,7');
   for (const member of table.members()) expect(member.heardOf(LURKER)).toBe(false);
@@ -85,8 +89,7 @@ it('a player made a spectator loses their token under the fog, and is given it b
 it('a GM who hands over the seat loses the tokens the fog hides, and the new one is given them', async () => {
   await setUp();
   expect(await fetchedMap('gm')).toEqual([ALLY, LURKER, SCOUT]);
-  expect((await table.rest.gm.put(`${campaign()}/gm`).send({ userId: table.ids.other })).status).toBe(200);
-  await table.settled();
+  await seat('gm', 'other');
   try {
     expect([sentMap(table.gm), sentMap(table.other)]).toEqual([[ALLY], [ALLY, LURKER, SCOUT]]);
     expect([await fetchedMap('gm'), await fetchedMap('other')]).toEqual([[ALLY], [ALLY, LURKER, SCOUT]]);
@@ -94,12 +97,10 @@ it('a GM who hands over the seat loses the tokens the fog hides, and the new one
     await stir('other', LURKER);
     expect(table.gm.events()).toEqual([]);
     expect(table.other.storyOf(LURKER)).toContain('map');
-    table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op: 'reveal_all' } });
-    await table.settled();
+    await table.told(() => table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op: 'reveal_all' } }));
     expect(table.gm.events()).toEqual([{ event: 'error', data: { message: 'Only GMs can modify fog of war' } }]);
   } finally {
-    expect((await table.rest.other.put(`${campaign()}/gm`).send({ userId: table.ids.gm })).status).toBe(200);
-    await table.settled();
+    await seat('other', 'gm');
   }
   expect(sentMap(table.gm)).toEqual([ALLY, LURKER, SCOUT]);
   expect(sentMap(table.other)).toEqual([ALLY]);

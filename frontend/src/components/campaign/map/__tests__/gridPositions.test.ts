@@ -155,12 +155,12 @@ describe('the square a token with no drop position starts from', () => {
     ['on the last square', { x: 19, y: 14 }, { x: 19, y: 14 }],
   ])('is kept on the map for a view centred %s', (_where, seen, starts) => {
     publishViewCentre('map-p', seen);
-    expect(autoPlacement({ id: 'map-p', width: 20, height: 15 }).position).toEqual(starts);
+    expect(autoPlacement({ id: 'map-p', width: 20, height: 15, gridType: 'square' }, { size: sized(1) }).position).toEqual(starts);
     forgetViewCentre('map-p');
   });
 
   it('is the whole square at the middle of a map an odd number of squares across', () => {
-    expect(autoPlacement({ id: 'map-q', width: 21, height: 15 }).position).toEqual({ x: 10, y: 7 });
+    expect(autoPlacement({ id: 'map-q', width: 21, height: 15, gridType: 'square' }, { size: sized(1) }).position).toEqual({ x: 10, y: 7 });
   });
 });
 
@@ -168,7 +168,7 @@ describe('the token under a square', () => {
   it.each([1, 2, 3])('is found on every square a token of size %i covers, and on none beside it', (size) => {
     const heron = token({ x: 4, y: 3 }, sized(size));
     const found: string[] = [];
-    for (let x = 2; x < 9; x++) for (let y = 1; y < 8; y++) if (pickTokenAt([heron], x, y)) found.push(`${x},${y}`);
+    for (let x = 2; x < 9; x++) for (let y = 1; y < 8; y++) if (pickTokenAt([heron], x, y, { width: 20, height: 15, gridType: 'square' })) found.push(`${x},${y}`);
     const covered: string[] = [];
     for (let x = 4; x < 4 + size; x++) for (let y = 3; y < 3 + size; y++) covered.push(`${x},${y}`);
     expect(found).toEqual(covered);
@@ -207,7 +207,7 @@ describe('the size of a map in pixels', () => {
 
   it('has a grid line at each square and at both edges', () => {
     const { ctx, calls } = recordingContext(document.createElement('canvas'));
-    drawGrid(ctx, { gridColor: 'black' }, { ...odd, mapWidth: 2, mapHeight: 1 });
+    drawGrid(ctx, { gridColor: 'black', view: null }, { ...odd, mapWidth: 2, mapHeight: 1 });
     const lines = calls.filter((c) => c.method === 'moveTo' || c.method === 'lineTo').map((c) => c.args);
     expect(lines).toEqual([
       [0, 0], [0, 57], [57, 0], [57, 57], [114, 0], [114, 57],

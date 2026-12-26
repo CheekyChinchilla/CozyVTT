@@ -35,6 +35,7 @@ import type { MapLayer } from '../useRenderLoop';
 import type { ActivePreview } from '../layers/drawDrawings';
 import type { MapDrawings } from '../useMapDrawings';
 import { drawingAt, hitTolerance } from '../drawingHitTest';
+import type { SnapGrid } from '../coords';
 import { snapToGrid } from '../drawingGeometry';
 import { previewKey } from '../drawingPreviews';
 
@@ -49,7 +50,7 @@ export interface DrawSettings {
   width: number;
   /** A rectangle, an ellipse or a polygon is filled with its colour. */
   fill: boolean;
-  /** Shapes' corners and polygons' corners go to the nearest corner or middle of a square. */
+  /** Shapes' corners and polygons' corners go to the nearest corner or middle of a square, or of a hex. */
   snap: boolean;
   /** The GM's: the drawing is for the GM alone. */
   gmOnly: boolean;
@@ -110,7 +111,8 @@ export interface DrawToolOptions {
   setKind: (kind: DrawToolKind | null) => void;
   settings: DrawSettings;
   mapId: string | undefined;
-  gridSize: number;
+  /** The map's grid, which Snap to grid puts corners on; null with no map. */
+  grid: SnapGrid | null;
   role: string | null | undefined;
   userId: string | undefined;
   /** The drawings the screen draws: the eraser finds only these. */
@@ -133,7 +135,7 @@ export interface DrawTextBox {
 const round = (p: { x: number; y: number }): Pt => [Math.round(p.x), Math.round(p.y)];
 
 export function useDrawTool(options: DrawToolOptions) {
-  const { kind, setKind, settings, mapId, gridSize, role, userId, drawnDrawings, mapControls, markDirty, drawings, hoverAt, hint } = options;
+  const { kind, setKind, settings, mapId, grid, role, userId, drawnDrawings, mapControls, markDirty, drawings, hoverAt, hint } = options;
   const isGM = role === 'GM';
   const strokeRef = useRef<Stroke | null>(null);
   const timersRef = useRef<{ trailing: ReturnType<typeof setTimeout> | null; keepAlive: ReturnType<typeof setTimeout> | null }>({ trailing: null, keepAlive: null });
@@ -145,16 +147,19 @@ export function useDrawTool(options: DrawToolOptions) {
   const polygonTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [textBox, setTextBox] = useState<DrawTextBox | null>(null);
   const textRef = useRef<(DrawTextBox & { mapId: string }) | null>(null);
-  const latest = useRef({ settings, mapId, isGM, gridSize });
+  const latest = useRef({ settings, mapId, isGM, grid });
   useEffect(() => {
-    latest.current = { settings, mapId, isGM, gridSize };
+    latest.current = { settings, mapId, isGM, grid };
   });
 
   /** Who the next drawing is for: the GM alone only when the GM asks. */
   const audience = useCallback((): 'ALL' | 'GM' => (latest.current.isGM && latest.current.settings.gmOnly ? 'GM' : 'ALL'), []);
 
-  /** With Snap to grid on, the nearer of the nearest corner of the grid and the middle of the square the point is in. */
-  const snapped = useCallback((p: Pt): Pt => (latest.current.settings.snap ? snapToGrid(p, latest.current.gridSize) : p), []);
+  /** With Snap to grid on, the nearer of the nearest corner of the grid and the middle of the square or hex the point is in. */
+  const snapped = useCallback((p: Pt): Pt => {
+    const { settings: { snap }, grid: lines } = latest.current;
+    return snap && lines ? snapToGrid(p, lines) : p;
+  }, []);
 
   const frameBase = (s: Stroke): Omit<DrawingPreview, 'points'> => ({
     previewId: s.previewId,

@@ -950,7 +950,8 @@ describe('what a map is refused for how its picture lies under its grid', () => 
   const documents = ['backend/docs/API_DOCUMENTATION.yaml', 'docs/API_REFERENCE.md', ...changes.filter((rel) => read(rel).includes('Image cell size must'))];
   const refusals: Array<[string, RegExp, string]> = [
     ['a cell size', /[`"](Image cell size must [^`"]*)[`"]/g, IMAGE_CELL_SIZE_MESSAGE],
-    ['an offset across', /[`"](Image offset \(x\) [^`"]*)[`"]/g, imageOffsetMessage('x')],
+    ['an offset across', /[`"](Image offset \(x\) [^`"]*)[`"]/g, imageOffsetMessage('x', 'square')],
+    ['an offset down on rows of hexes', /[`"](Image offset \(y\) [^`"]* 1\.732 [^`"]*)[`"]/g, imageOffsetMessage('y', 'hex-rows')],
     ['an offset with no cell size', /[`"](An image offset [^`"]*)[`"]/g, IMAGE_OFFSET_ALONE_MESSAGE],
     ['a picture whose size cannot be read', /[`"](The map's picture [^`"]*)[`"]/g, PICTURE_UNREADABLE_MESSAGE],
   ];
@@ -967,8 +968,13 @@ describe('what a map is refused for how its picture lies under its grid', () => 
     });
 
     it('says the refusal of an offset down is the same with (y)', () => {
-      expect(imageOffsetMessage('y')).toBe(imageOffsetMessage('x').replace('(x)', '(y)'));
-      expect(text.includes(`\`${imageOffsetMessage('y')}\``) || /the same with [`"]\(y\)[`"]/.test(text)).toBe(true);
+      expect(imageOffsetMessage('y', 'square')).toBe(imageOffsetMessage('x', 'square').replace('(x)', '(y)'));
+      expect(text.includes(`\`${imageOffsetMessage('y', 'square')}\``) || /the same with [`"]\(y\)[`"]/.test(text)).toBe(true);
+    });
+
+    it('says the refusal of an offset across on columns of hexes is the one of an offset down on rows with (x)', () => {
+      expect(imageOffsetMessage('x', 'hex-columns')).toBe(imageOffsetMessage('y', 'hex-rows').replace('(y)', '(x)'));
+      expect(/`\(x\)` on `hex-columns`/.test(text)).toBe(true);
     });
   });
 });

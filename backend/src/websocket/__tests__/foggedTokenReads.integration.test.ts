@@ -49,7 +49,7 @@ it.each([
 });
 
 it('a player changing their own token under fog is answered with it, and no other token under fog', async () => {
-  const res = await table.rest.player.put(`${mapPath()}/tokens/${OWN}`).send({ conditions: ['prone'] });
+  const res = await table.told(() => table.rest.player.put(`${mapPath()}/tokens/${OWN}`).send({ conditions: ['prone'] }));
   expect(res.status).toBe(200);
   expect(res.body.token.id).toBe(OWN);
   expect(idsIn(res.body.map)).toEqual([SHOWN, OWN]);
@@ -59,8 +59,7 @@ it('a player changing their own token under fog is answered with it, and no othe
 it('a switch to the map sends each member the tokens they may see', async () => {
   const before = await table.anotherMap();
   await prisma.campaign.update({ where: { id: table.campaignId }, data: { currentMapId: before.id } });
-  expect((await table.rest.gm.put(`${mapPath()}/set-current`)).status).toBe(200);
-  await table.settled();
+  expect((await table.told(() => table.rest.gm.put(`${mapPath()}/set-current`), 1)).status).toBe(200);
 
   const sentTo = (who: 'gm' | 'player' | 'other' | 'spectator') =>
     table[who].events('map.changed').map(({ data }) => idsIn((data as { mapData: { tokens: Array<{ id: string }> } }).mapData));

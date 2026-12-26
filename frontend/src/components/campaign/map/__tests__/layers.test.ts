@@ -156,7 +156,7 @@ const fakeImage = {} as HTMLImageElement;
 describe('drawGrid', () => {
   it('draws one line per grid boundary (N+1 vertical + N+1 horizontal)', () => {
     const ctx = makeMockCtx();
-    drawGrid(ctx, { gridColor: 'black' }, viewport3x3);
+    drawGrid(ctx, { gridColor: 'black', view: null }, viewport3x3);
     // 3×3 map → 4 vertical + 4 horizontal lines
     expect(count(ctx, 'moveTo')).toBe(8);
     expect(count(ctx, 'lineTo')).toBe(8);

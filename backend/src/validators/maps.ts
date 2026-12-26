@@ -11,7 +11,7 @@
  */
 
 import { z } from 'zod';
-import { DISTANCE_UNITS, GRID_TYPES, type GridType } from '../utils/rules/mapGrid';
+import { DISTANCE_UNITS, GRID_REPEAT, GRID_TYPES, type GridType } from '../utils/rules/mapGrid';
 import { MAP_LIMITS, MAX_COORDINATE, MAX_FOG_CELLS } from './mapLimits';
 import { readLights, readWalls } from '../utils/prisma-json';
 
@@ -45,7 +45,7 @@ export const FeetPerSquareSchema = z
   .max(MAP_LIMITS.maxFeetPerSquare, FEET_MESSAGE);
 
 /** How a map is laid out: one of GRID_TYPES (utils/rules/mapGrid.ts). */
-export const GridTypeSchema = z.enum(GRID_TYPES, 'Grid type must be square or none');
+export const GridTypeSchema = z.enum(GRID_TYPES, 'Grid type must be square, none, hex-rows or hex-columns');
 
 /** The unit a map's distances are shown in: one of DISTANCE_UNITS. */
 export const DistanceUnitSchema = z.enum(DISTANCE_UNITS, 'Distance unit must be ft, m, mi or km');
@@ -83,7 +83,11 @@ export interface PicturePlacement {
 export const STRETCHED_PICTURE: PicturePlacement = { imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 };
 
 export const IMAGE_CELL_SIZE_MESSAGE = `Image cell size must be a number from ${MAP_LIMITS.minImageCellSize} to ${MAP_LIMITS.maxImageCellSize} pixels`;
-export const imageOffsetMessage = (side: 'x' | 'y') => `Image offset (${side}) must be a number from 0 to less than the image cell size`;
+/** What an offset outside its limits answers. It stays under one repeat of the grid, which is more than a cell on one side of a hex map. */
+export const imageOffsetMessage = (side: 'x' | 'y', gridType: GridType) => {
+  const repeat = GRID_REPEAT[gridType][side];
+  return `Image offset (${side}) must be a number from 0 to less than ${repeat === 1 ? '' : `${repeat.toFixed(3)} times `}the image cell size`;
+};
 export const IMAGE_OFFSET_ALONE_MESSAGE = 'An image offset needs an image cell size';
 
 /** Kept as DistancePerCellSchema keeps a scale: the limits first, then two decimal places. */
@@ -93,21 +97,22 @@ const ImageCellSizeSchema = z
   .max(MAP_LIMITS.maxImageCellSize, IMAGE_CELL_SIZE_MESSAGE)
   .transform(toHundredths);
 
-const ImageOffsetSchema = (side: 'x' | 'y') =>
-  z.number(imageOffsetMessage(side)).min(0, imageOffsetMessage(side)).transform(toHundredths);
+const ImageOffsetSchema = (side: 'x' | 'y', gridType: GridType) =>
+  z.number(imageOffsetMessage(side, gridType)).min(0, imageOffsetMessage(side, gridType)).transform(toHundredths);
 
 /**
  * What a request sends of the three, each checked on its own and left out
  * where the request leaves it out. Whether the offsets fit the cell size is
  * picturePlacementProblem's question, once the request is put on what the
- * map has (picturePlacementAfter).
+ * map has (picturePlacementAfter). The grid type is the one the map is to
+ * have, for the words of a refusal.
  */
-export const PicturePlacementSentSchema = z.object({
+export const PicturePlacementSentSchema = (gridType: GridType) => z.object({
   imageCellSize: ImageCellSizeSchema.nullable().optional(),
-  imageOffsetX: ImageOffsetSchema('x').optional(),
-  imageOffsetY: ImageOffsetSchema('y').optional(),
+  imageOffsetX: ImageOffsetSchema('x', gridType).optional(),
+  imageOffsetY: ImageOffsetSchema('y', gridType).optional(),
 });
-export type PicturePlacementSent = z.output<typeof PicturePlacementSentSchema>;
+export type PicturePlacementSent = z.output<ReturnType<typeof PicturePlacementSentSchema>>;
 
 /** The placement a map stored as `stored` has once `sent` is applied: a cell size of null takes both offsets with it. */
 export function picturePlacementAfter(stored: PicturePlacement, sent: PicturePlacementSent): PicturePlacement {
@@ -120,16 +125,13 @@ export function picturePlacementAfter(stored: PicturePlacement, sent: PicturePla
   };
 }
 
-/** How many cells an offset must stay under, by how the map is laid out. */
-const IMAGE_OFFSET_UNDER_CELLS: Record<GridType, number> = { square: 1, none: 1 };
-
 /** Why a map laid out as `gridType` cannot have this placement, as the routes answer it, or null. */
 export function picturePlacementProblem(placement: PicturePlacement, gridType: GridType): string | null {
   const { imageCellSize, imageOffsetX, imageOffsetY } = placement;
   if (imageCellSize === null) return imageOffsetX > 0 || imageOffsetY > 0 ? IMAGE_OFFSET_ALONE_MESSAGE : null;
-  const end = imageCellSize * IMAGE_OFFSET_UNDER_CELLS[gridType];
-  if (!(imageOffsetX < end)) return imageOffsetMessage('x');
-  return imageOffsetY < end ? null : imageOffsetMessage('y');
+  const { x, y } = GRID_REPEAT[gridType];
+  if (!(imageOffsetX < imageCellSize * x)) return imageOffsetMessage('x', gridType);
+  return imageOffsetY < imageCellSize * y ? null : imageOffsetMessage('y', gridType);
 }
 
 /** The colour a map drawn in CozyVTT was made in, as #rrggbb. */

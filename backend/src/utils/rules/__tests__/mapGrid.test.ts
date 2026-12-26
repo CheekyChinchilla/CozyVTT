@@ -5,22 +5,31 @@
 
 import { readFileSync } from 'fs';
 import path from 'path';
-import { DISTANCE_UNITS, distanceUnitOf, feetBesideDistance, GRID_TYPES, gridTypeOf, mapScale, roundPosition, scaleInStep } from '../mapGrid';
+import { DISTANCE_UNITS, distanceUnitOf, feetBesideDistance, GRID_REPEAT, GRID_TYPES, gridTypeOf, HEX_GRID_TYPES, mapScale, roundPosition, scaleInStep } from '../mapGrid';
 
 describe('the values a map stores', () => {
   it('are the grid types and the units a script and an archive name', () => {
-    expect(GRID_TYPES).toEqual(['square', 'none']);
+    expect(GRID_TYPES).toEqual(['square', 'none', 'hex-rows', 'hex-columns']);
+    expect(HEX_GRID_TYPES).toEqual(['hex-rows', 'hex-columns']);
     expect(DISTANCE_UNITS).toEqual(['ft', 'm', 'mi', 'km']);
   });
 
   it('are read as they are, and one this version does not know as squares in feet', () => {
-    expect(GRID_TYPES.map(gridTypeOf)).toEqual(['square', 'none']);
+    expect(GRID_TYPES.map(gridTypeOf)).toEqual(['square', 'none', 'hex-rows', 'hex-columns']);
     expect(DISTANCE_UNITS.map(distanceUnitOf)).toEqual(['ft', 'm', 'mi', 'km']);
     for (const stored of ['hex', '', 'toString', null, undefined]) {
       expect(gridTypeOf(stored)).toBe('square');
       expect(distanceUnitOf(stored)).toBe('ft');
     }
     expect(mapScale({ feetPerSquare: 5, distancePerCell: null, distanceUnit: 'yd' })).toEqual({ perCell: 5, unit: 'ft' });
+  });
+});
+
+describe('how far a grid goes before it repeats', () => {
+  it('is a cell each way, and on hexes two lines of them from line to line', () => {
+    expect([GRID_REPEAT.square, GRID_REPEAT.none]).toEqual([{ x: 1, y: 1 }, { x: 1, y: 1 }]);
+    expect(GRID_REPEAT['hex-rows']).toEqual({ x: 1, y: Math.sqrt(3) });
+    expect(GRID_REPEAT['hex-columns']).toEqual({ x: Math.sqrt(3), y: 1 });
   });
 });
 

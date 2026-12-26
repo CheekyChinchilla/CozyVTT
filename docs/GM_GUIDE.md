@@ -119,6 +119,8 @@ The left sidebar's **Campaign Roster** shows all players currently in your campa
 
 On a [map with no grid](#maps-with-no-grid) the same rule goes by the tokens themselves: a player's move is refused where their token would overlap another creature's. An overlap of up to a tenth of a square is let through, so tokens can stand shoulder to shoulder. You are exempt there too, and a creature at zero hit points blocks nobody.
 
+On a [hex map](#hex-maps) a player's move is refused where their token would cover a hex that another creature covers. The same exceptions hold.
+
 **Who's actually here.** A small dot on each person's icon shows whether they're connected right now — green for in session, grey for not. It updates as people arrive and leave, so you can tell at a glance whether the quiet player is thinking or has dropped off. Someone with the campaign open in two tabs stays green until they close the last one.
 
 Someone coming or going puts nothing in the chat. If your campaign's chat still holds messages that someone has joined or left, the **eraser button** at the top of the chat panel clears them for everyone. It removes only those, and leaves the rest of the conversation alone.
@@ -195,7 +197,7 @@ Once your map is in the asset library:
 
 1. Inside your campaign, click **Map Library** (the map icon) in the header
 2. The Map Library panel opens
-3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)). If your picture has squares printed on it, tick **Line the grid up** to lay the grid over them (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)). **Distance Unit** and **Grid Scale** start at 5 ft a square; a map can also be in metres, miles or kilometres (see [A map's unit and scale](#a-maps-unit-and-scale)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
+3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)), or one of the two **Hexes** choices for a map played on hexes (see [Hex maps](#hex-maps)). If your picture has squares or hexes printed on it, tick **Line the grid up** to lay the grid over them (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)). **Distance Unit** and **Grid Scale** start at 5 ft a square; a map can also be in metres, miles or kilometres (see [A map's unit and scale](#a-maps-unit-and-scale)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
 4. The map is now available to switch to at any time
 
 With the campaign open in more than one tab or device, a map you create, import, rename or delete in one of them shows in the Map Library of the others at once. Your players are told nothing of it, unless it is the map they are on. An **Edit Map** window you have open follows along: a box you have not changed shows what was saved in the other tab, and one you have changed keeps what you entered, until the other tab saves the same value. If the map's picture, or how it lies on the map, was changed there while you have a change to it that is not saved, the window says so.
@@ -217,8 +219,10 @@ You can change a map's **Width**, **Height** and **Grid Size** later with the **
 |---|---|---|
 | Width and Height (grid squares) | 1 | 500 |
 | Grid Size (pixels per square) | 10 | 500 |
-| Square Size in Picture (pixels), with **Line the grid up** ticked | 4 | 2,000 |
+| Square Size or Hex Size in Picture (pixels), with **Line the grid up** ticked | 4 | 2,000 |
 | Distance per square (**Grid Scale**), in the map's unit | 0.1 | 1,000 |
+
+On a map with no grid or with hexes, the width and height are in squares of the map's scale.
 
 Create Map and Edit Map offer nothing outside these, and applying a **Grid detected** suggestion keeps it inside them. A Universal VTT file whose map is more than 500 squares on a side is refused when you import it. A map you draw in CozyVTT has a limit of its own besides (see [Drawing a map](#drawing-a-map)).
 
@@ -230,16 +234,17 @@ A map made before version 1.5.1 may be larger than this. It still opens, and Edi
 
 ### Lining the grid up with your picture
 
-Many map pictures come with squares already printed on them. CozyVTT normally stretches a picture to fill the map, so its printed squares and CozyVTT's own grid drift apart from one side to the other. **Line the grid up**, in **Create Map** and **Edit Map**, keeps the picture at its own shape and lays the grid over the printed squares.
+Many map pictures come with squares already printed on them; for hexes see [Hex maps](#lining-up-a-hex-picture). CozyVTT normally stretches a picture to fill the map, so its printed squares and CozyVTT's own grid drift apart from one side to the other. **Line the grid up**, in **Create Map** and **Edit Map**, keeps the picture at its own shape and lays the grid over the printed squares.
 
 You need two things about the picture: how large one of its squares is, and where the first whole square starts. Both are in pixels, the dots the picture is made of.
 
 1. Open **Create Map** and pick your picture, or open **Edit Map** (the **pencil** in the Map Library) on a map you have
 2. Tick **Line the grid up**. The **Width** and **Height** boxes give way to three others, since CozyVTT now works out the map's size itself
-3. Set **Square Size in Picture**. If a **Grid detected** suggestion shows, click **Apply** to fill it in. **Apply** also ticks **Line the grid up** when it is not ticked yet, and in **Create Map** sets a matching **Grid Size**; in **Edit Map** it leaves **Grid Size** alone. Otherwise open the picture in any image program, measure across ten printed squares and divide by ten: that is closer than measuring one. The box takes decimals, such as 70.4
-4. Set **Offset from Left** and **Offset from Top**: how far the first whole square starts from the picture's left edge and from its top. Leave both at 0 when a square starts right in the corner
-5. Check it in the preview. Click **Top left**, zoom in, and use the **−** and **+** beside each box until CozyVTT's lines sit on the printed ones. Then click **Bottom right** and check there, where a small error in the size shows most
-6. Click **Create Map** or **Save Changes**
+3. If a **Grid detected** suggestion shows, click **Apply**. It fills in **Square Size in Picture**, and also **Offset from Left** and **Offset from Top** where it finds where the squares start; the suggestion says which. The percentage it gives is about the size alone. Where the squares start is its best guess, and a strong pattern on the picture, such as floor tiles, can throw it off, so check it in step 6. Printed squares a little taller than they are wide, or wider, get the size alone, since no one size fits them all the way across the picture. **Apply** also ticks **Line the grid up** when it is not ticked yet, and in **Create Map** sets a matching **Grid Size**; in **Edit Map** it leaves **Grid Size** alone. When the grid was found before you tick the box, ticking it fills in the same numbers. Once the picture has been lined up with the grid found, the suggestion does not come back for that picture, so you can change the numbers by hand
+4. Set **Square Size in Picture** yourself if it was not filled in. Open the picture in any image program, measure across ten printed squares and divide by ten: that is closer than measuring one. The box takes decimals, such as 70.4
+5. Set **Offset from Left** and **Offset from Top** if they were not filled in: how far the first whole square starts from the picture's left edge and from its top. Leave both at 0 when a square starts right in the corner
+6. Check it in the preview. Click **Top left**, zoom in, and use the **−** and **+** beside each box until CozyVTT's lines sit on the printed ones. Then click **Bottom right** and check there, where a small error in the size shows most
+7. Click **Create Map** or **Save Changes**
 
 You should see one set of lines on the map. If there are two, this table says what to change:
 
@@ -306,12 +311,56 @@ A map does not need squares. Set **Grid** to **None** in **Create Map** or **Edi
 
 **The map keeps its scale.** The squares are not drawn, but the map is still sized by them: a token's size, its darkvision, lights, fog and the arrow keys all count in squares. **Distance Unit** and **Grid Scale** say how far one is (see [A map's unit and scale](#a-maps-unit-and-scale)). The other boxes in the form are named after it: at 5 ft, **Grid Size** becomes **Pixels per 5 ft**, and the map's sides are in **squares of 5 ft**; at 1.5 m they are **Pixels per 1.5 m** and **squares of 1.5 m**. The [size limits](#adding-maps-to-your-campaign) are the same.
 
-**Changing a map later.** Open **Edit Map** (the **pencil** in the Map Library) and choose the other setting under **Grid**.
+**Changing a map later.** Open **Edit Map** (the **pencil** in the Map Library) and choose another setting under **Grid**. For hexes see [Changing a map to hexes or from them](#changing-a-map-to-hexes-or-from-them).
 
 - **From None to Square**, every token moves to the nearest whole square when you save. Two tokens that stood close together may land on the same square, so look over the map afterwards. The form tells you this before you save.
 - **From Square to None**, nothing moves.
 
 The map's walls, lights, drawings and fog stay as they are both ways. A token somebody is holding as you save goes back to its place, to be picked up again. A token you bring from a map with no grid to one with squares goes to the nearest whole square there.
+
+### Hex maps
+
+A map can be laid out in hexes. In **Create Map** or **Edit Map**, set **Grid** to the kind your picture has:
+
+- **Hexes in rows (points up)**: each hex has a point at the top, and the hexes stand side by side in straight rows
+- **Hexes in columns (flat sides up)**: each hex has a flat side at the top, and the hexes stand one under another in straight columns
+
+Each map has its own setting, so a campaign can have a country on hexes and a cellar on squares.
+
+| What | On a hex map |
+|---|---|
+| Moving a token | It goes to the hex you click. A player's token cannot end its move on a hex another creature covers |
+| The arrow keys | One press is one hex, and with **Shift** five. Two of the keys run straight along the row or column. The other two step from one to the next, a little to one side and back, so a held key goes straight |
+| Placing a token | A character dragged from the roster lands on the hex under the pointer, and a duplicate beside its original. Every other new token goes on the nearest free hex to the middle of what you are looking at |
+| Where a token stands | Its card says the row and the hex, such as "Row 5, hex 4", or on a map in columns "Column 5, hex 4". Both count from 1, from the top left |
+| **Diagonal Movement** | Not offered: every step to a neighbouring hex is one hex |
+| **Walls** and **Draw** | With **Snap to grid** on, walls go to the corners of the hexes, and drawings to a corner or the middle of one. **Mapmaker** still paints on squares |
+| Fog of war | Painted in squares, not hexes (see below) |
+
+**One hex is one step of the map's scale.** **Grid Scale** is the distance from the middle of one hex to the middle of the next: 5 ft for a battle, 6 mi for a country. Darkvision and lights are counted in the same steps.
+
+**The map's size is in squares.** **Width** and **Height** are counted in squares of the map's scale, as on a map with no grid. Rows of hexes sit closer together than rows of squares, so a map 20 high holds 22 rows of hexes. The form says how many yours has.
+
+**Larger creatures.** A creature one hex wide stands on a hex. One two hexes wide stands on the point where three hexes meet, and covers those three. One three hexes wide stands on a hex and covers it and the six around it. If your game places large creatures another way, go by your game: the token shows where the creature is, and you decide what it covers.
+
+**Fog of war is painted in squares** on every map, so the edge of what you reveal cuts through hexes. A creature shows once the square under its middle is revealed. In every second row that middle is on the line between two squares, and the left one decides; on a map in columns it is the lower one. Reveal every square a hex touches and you need not think about it.
+
+#### Lining up a hex picture
+
+A hex picture hardly ever fits a whole number of squares, so tick **Line the grid up** for any picture with hexes printed on it. It works as for squares (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)), with these differences:
+
+1. CozyVTT does not look for printed hexes, so you measure them. For **Hex Size in Picture**, measure from the middle of one hex to the middle of the tenth one after it along a row, and divide by ten. On a map in columns, measure down a column
+2. For **Offset from Left** and **Offset from Top**, choose any whole hex and measure to its left side and its top point. On a map in columns, measure to its left point and its top side
+3. Check the corners in the preview as you would for squares. If the lines fit in a row and drift from row to row, look at the kind of hexes you chose first
+
+**An example.** A picture is 1,600 by 1,100 pixels, with hexes in rows. Ten hexes measure 640 pixels, so **Hex Size in Picture** is 64. A whole hex near the corner has its left side 20 pixels from the left and its top point 90 pixels from the top, so those are the two offsets. The map is then 26 by 18 squares, with room for 20 rows of hexes.
+
+#### Changing a map to hexes or from them
+
+- **From hexes to Square**, every token moves to the nearest whole square when you save, and two that stood close together may land on the same one. The form says so before you save.
+- **To hexes, or from hexes to None**, tokens stay where they are. On hexes each one goes onto a hex the next time it is moved.
+
+Walls, lights, drawings and fog stay as they are. On a map whose grid is lined up, the picture can shift a little under the new grid, and what is on the map goes with it. If that changes how many squares the map has, as it usually does where an offset is set, its fog of war goes back to fully covered and what your players have explored is forgotten. The form says so, and asks first.
 
 ### Drawing a map
 
@@ -515,9 +564,11 @@ Everything except a character dragged from the roster lands near the middle of w
 
 **On a map with no grid**, click exactly where the token should go, and it is put down there. The part of the token you picked it up by stays under the pointer. While you hold it, the distance shown is the straight line from where it stood, such as "Carried 17 ft". A character you drag from the roster lands centred under the pointer, and a duplicate lands beside its original. Tokens placed with **Place on Map** or **Add to Map** still go on the nearest free square of the map's scale, so they do not pile up. The arrow keys move a token as far as one square, or five with **Shift**. See [Maps with no grid](#maps-with-no-grid).
 
+**On a [hex map](#hex-maps)**, click the hex the token should go to. Tokens placed with **Place on Map** or **Add to Map** go on the nearest free hex, so they do not pile up.
+
 Clicking a token also selects it, with a dashed light-blue ring, and right-clicking a token selects the one whose menu opens. A click on empty ground clears the selection; dragging the map leaves it alone. While a wall, fog or light tool, **Draw**, the ruler or the area template is up, or **Ping** is pressed, a click goes to that tool, so the selection stays as it was. Switching maps starts with nothing selected.
 
-**From the keyboard.** Once you have clicked the map, the arrow keys move the selected token a square, or five with **Shift**, with the view following it, and **[** and **]** turn it 45 degrees. **,** and **.** (or **<** and **>**) step through every token the map shows you, hidden ones included: in the turn order during a fight, the rest row by row from the top, and the view pans to keep the selection in sight, two squares in from the edge. **Enter** opens the token's menu at the token, panning it into view first and keeping the menu inside the map. **Esc** lets go of one thing a press: the menu, the armed **Ping**, a held token, your tool, then the selection. While the wall **Select** tool holds walls, the arrow keys move the walls instead (see [Selecting and Moving Walls](#selecting-and-moving-walls)). The keys go to the map only while it has the keyboard: a click anywhere else, such as on the chat or a panel, gives them to that, a window open over the map takes them, and **Shift+Tab** takes the keyboard back to the page. A selected token your screen no longer draws, such as one in a preview that the previewed player cannot see, stays selected and the keys leave it alone.
+**From the keyboard.** Once you have clicked the map, the arrow keys move the selected token a square or a hex, or five with **Shift**, with the view following it, and **[** and **]** turn it 45 degrees. **,** and **.** (or **<** and **>**) step through every token the map shows you, hidden ones included: in the turn order during a fight, the rest row by row from the top, and the view pans to keep the selection in sight, two squares in from the edge. **Enter** opens the token's menu at the token, panning it into view first and keeping the menu inside the map. **Esc** lets go of one thing a press: the menu, the armed **Ping**, a held token, your tool, then the selection. While the wall **Select** tool holds walls, the arrow keys move the walls instead (see [Selecting and Moving Walls](#selecting-and-moving-walls)). The keys go to the map only while it has the keyboard: a click anywhere else, such as on the chat or a panel, gives them to that, a window open over the map takes them, and **Shift+Tab** takes the keyboard back to the page. A selected token your screen no longer draws, such as one in a preview that the previewed player cannot see, stays selected and the keys leave it alone.
 
 *GIF pending — Placing a token and moving it into position.*
 
@@ -596,6 +647,8 @@ For a creature that is enlarged, or a size picked wrong when the token was made,
 A token placed from a token template or the Creature Library can have a size of its own, up to 10×10. **Edit Token** then shows a fourth button, **Other**, with that size, so you can go back to it until you close the editor. A token larger than 10×10, left by an older version, shows its size there too, but once you choose another you cannot go back to it.
 
 On a [map with no grid](#maps-with-no-grid) the sizes are the same, counted in squares of the map's scale, and the token grows from its bottom left corner in the same way.
+
+On a [hex map](#hex-maps) it stays where it stood as nearly as its new size allows, since a creature two hexes wide stands on a point between hexes. Choose a size it had before, and it goes back to exactly where it stood then, as long as it has not been moved in between and **Edit Token** has stayed open.
 
 #### Changing a Token's Image
 
@@ -1204,7 +1257,7 @@ Draw is for marking up any map with a picture, and the whole table sees it live;
 - **Colour**: one of the eight in the panel, or **Another colour** for any other.
 - **Width**: from 1 to 64, in the map's own pixels, so a stroke grows and shrinks with the zoom like the map does.
 - **Fill shapes**: fills a rectangle, an ellipse or a polygon with its colour, which the map shows through.
-- **Snap to grid**: puts the ends of lines and arrows, and the corners of shapes and polygons, on the nearest corner or middle of a square. It is not offered on a map with no grid.
+- **Snap to grid**: puts the ends of lines and arrows, and the corners of shapes and polygons, on the nearest corner or middle of a square, or on a hex map of a hex. It is not offered on a map with no grid.
 - **Only I can see this**: the drawing is yours alone. On your screen it is dashed and faded, so you can tell it from what the table sees; it never reaches a player's browser, and it is left out of **Preview Player View**. The box is not offered with the laser pointer, which goes to everyone.
 
 While the drawing tools are up a click draws: it picks up no token and opens no door. The right mouse button moves the map, and with a finger two fingers move and pinch it. One finger draws; for the eraser, the text label and the polygon a tap acts and a slide moves the map. A second finger, or **Esc**, drops a stroke you are drawing from every screen; the laser pointer's trail fades as it would.
@@ -1296,7 +1349,7 @@ Every key in the player guide's [Keyboard Shortcuts](PLAYER_GUIDE.md#keyboard-sh
 | Action | Shortcut |
 |--------|---------|
 | Nudge the selected walls one pixel | `Arrow keys` |
-| Nudge the selected walls one square, or as far on a map with no grid | `Shift + arrow keys` |
+| Nudge the selected walls one square, or as far on any other map | `Shift + arrow keys` |
 | Select every wall, in **Select** mode | `Ctrl + A` |
 | Add a wall to the selection, or take it out | `Shift + click` |
 | Delete the selected walls | `Delete` `Backspace` |
@@ -1520,7 +1573,7 @@ Some details worth knowing:
 - **Cancel a drag** with **Esc**, or by right-dragging (which pans the map instead). On a touch screen, put a second finger down: the box is dropped and the two fingers zoom the map. None of these reveals anything.
 - **Dragging off the edge is fine** — the box clamps to the map.
 - Only the GM sees the fog controls and the selection box. Players just see areas appear.
-- **On a map with no grid** you still reveal and hide whole squares, of the map's scale. The square under your cursor is outlined as on any map.
+- **On a map with no grid or with hexes** you still reveal and hide whole squares, of the map's scale. The square under your cursor is outlined as on any map.
 
 ### Revealing or Hiding Everything
 
@@ -1530,7 +1583,7 @@ The panel's **Reveal all** and **Hide all** buttons apply to the entire map. Bot
 
 A token standing in an unrevealed area is hidden from players entirely, even if the token itself is set to visible. That is what makes fog useful for staging: you can place a room full of monsters in advance and your players will not see them until you reveal the square they are standing in.
 
-On a map with no grid a token can stand across several squares. The one its centre is in decides: reveal that square and the whole token shows.
+On a map with no grid or with hexes a token can stand across several squares. The one its centre is in decides: reveal that square and the whole token shows.
 
 **Entirely** means the details panel too. Pointing at an unrevealed square tells a player nothing — no name, no picture, no hit points, no conditions. A player's own token is the one exception, and is always shown to them wherever it stands.
 
@@ -1600,7 +1653,7 @@ Wall types are selected from the **Draw type** buttons in the Walls panel:
 | Locked (a locked door) | Red | Yes | Players cannot open it until you unlock it |
 | Window | Blue | No | Transparent to light |
 
-**Colour, snapping and clearing.** The **Wall color** swatches, and the colour box beside them, set the colour walls are drawn in on your screen. **Snap to grid** pulls new points onto the grid, and **Snap to endpoint** pulls them onto the nearest existing wall end; the second is available only while the first is off. On a map with no grid **Snap to grid** is not offered, and **Snap to endpoint** is always available. **Clear all** deletes every wall on the map, after a second click on **Confirm clear all?**.
+**Colour, snapping and clearing.** The **Wall color** swatches, and the colour box beside them, set the colour walls are drawn in on your screen. **Snap to grid** pulls new points onto the grid, on a hex map onto the corners of the hexes, and **Snap to endpoint** pulls them onto the nearest existing wall end; the second is available only while the first is off. On a map with no grid **Snap to grid** is not offered, and **Snap to endpoint** is always available. **Clear all** deletes every wall on the map, after a second click on **Confirm clear all?**.
 
 **Locking and unlocking a door.** Right-click a door on the map, with no wall, fog or light tool in use, for its menu: **Open Door** or **Close Door**, and for you **Lock Door** or **Unlock Door**. **Change type** in the Walls panel's **Select** mode does the same for every wall selected. Players get the same menu for the doors they are offered, without the lock. A locked door reaches their browser as an ordinary closed door, so it looks like any other until they try to open it and are told it is locked.
 
@@ -1757,6 +1810,8 @@ Open the **Map Library** and click the **download** button (**Export as .uvtt fi
 A map whose grid you lined up is exported with its picture's own square size, so the walls sit on the picture when you import it here again. The map that comes back is as large as the whole picture, whatever part of it your map shows. A map can be at most 500 squares on each side, so a picture that is 500.5 or more of its squares across or down is exported, but importing that file here is refused. One that needs only a little more than 500 comes back with its picture stretched, and the Map Library says so. To bring such a map to another CozyVTT server, [export the campaign](#exporting-a-campaign) instead.
 
 A map whose picture is not a PNG, JPEG, WebP or GIF image, such as a map picture an older version of CozyVTT stored as a PDF, cannot be exported: the Map Library says so, and nothing is saved. Choose a map picture for it in **Edit Map**, then export it again.
+
+A Universal VTT file has no word for hexes. A hex map exported to one arrives in another program, or here, as a map of squares, with its walls, doors and lights in the right places on the picture. Here you can open **Edit Map**, choose the hexes again and line them up. To keep a hex map as it is, [export the campaign](#exporting-a-campaign) instead.
 
 ### Undo / Redo
 

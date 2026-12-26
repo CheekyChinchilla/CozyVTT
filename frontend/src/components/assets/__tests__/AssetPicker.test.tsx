@@ -69,3 +69,11 @@ it('names its buttons by its heading, and its search box', () => {
 
   expect(picker.getByRole('textbox', { name: 'Search assets' })).toHaveValue('');
 });
+
+it('makes each of its buttons big enough for a finger, Clear among them', () => {
+  listAssets.mockResolvedValue({ assets: [], pagination: { page: 1, limit: 50, total: 0, totalPages: 0 } });
+  render(<AssetPicker label="Map picture" type={AssetType.MAP} selectedAssetId="m1" onSelect={vi.fn()} />);
+  const buttons = within(screen.getByRole('group', { name: 'Map picture' })).getAllByRole('button');
+  expect(buttons.map((button) => button.textContent)).toEqual(['Clear', 'Upload New', 'Browse Assets']);
+  for (const button of buttons) expect(button, button.textContent ?? '').toHaveClass('touch-target');
+});

@@ -7,11 +7,12 @@
 
 import { describe, it, expect } from 'vitest';
 import { recordingContext } from '@/test/recordingCanvas';
+import type { GridType } from '@/utils/rules/mapGrid';
 import { drawPictureOver, movedASquare, partWithin, pictureArea, placementOf, STRETCHED, type StoredPlacement } from '../picturePlacement';
 import type { PxRect } from '../coords';
 
-const map = (width: number, height: number, gridSize: number, placed: StoredPlacement = {}) =>
-  ({ width, height, gridSize, ...placed });
+const map = (width: number, height: number, gridSize: number, placed: StoredPlacement = {}, gridType: GridType = 'square') =>
+  ({ width, height, gridSize, ...placed, gridType });
 const lined = (imageCellSize: number, imageOffsetX = 0, imageOffsetY = 0) => ({ imageCellSize, imageOffsetX, imageOffsetY });
 const rounded = ({ x, y, w, h }: PxRect) => [x, y, w, h].map((n) => Math.round(n * 1000) / 1000);
 
@@ -23,6 +24,10 @@ describe('where a picture lies on its map', () => {
     ['the same at half the size', map(36, 25, 56, lined(112, 26)), [3874, 2700], [43, 0, 1937, 1350]],
     ['with a square that is not a whole number of pixels', map(22, 12, 70, lined(70.4, 26)), [1464, 845], [44.148, 0, 1455.682, 840.199]],
     ['with an offset down as well', map(6, 4, 100, lined(50, 20, 10)), [260, 170], [60, 80, 520, 340]],
+    // Hexes repeat every √3 cells from line to line: 173.205 of the map's pixels at 100 a cell.
+    ['with its first whole row of hexes further down than a cell', map(6, 4, 100, lined(50, 20, 75), 'hex-rows'), [260, 170], [60, 23.205, 520, 340]],
+    ['with its first whole column of hexes further in than a cell', map(6, 4, 100, lined(50, 75, 10), 'hex-columns'), [260, 170], [23.205, 80, 520, 340]],
+    ['with hexes from its corner', map(6, 4, 100, lined(50), 'hex-rows'), [260, 170], [0, 0, 520, 340]],
   ])('%s', (_what, onMap, [width, height], area) => {
     expect(rounded(pictureArea(onMap, placementOf(onMap), { width, height }))).toEqual(area);
   });
@@ -49,6 +54,11 @@ describe('the stored placement', () => {
     expect(placementOf(lined(2000, 1999.99))).toEqual({ cellSize: 2000, offsetX: 1999.99, offsetY: 0 });
   });
 
+  it('may start a repeat of the hexes in, on the side that is longer than a cell', () => {
+    expect(placementOf({ ...lined(70, 26, 121.24), gridType: 'hex-rows' })).toEqual({ cellSize: 70, offsetX: 26, offsetY: 121.24 });
+    expect(placementOf({ ...lined(70, 121.24, 26), gridType: 'hex-columns' })).toEqual({ cellSize: 70, offsetX: 121.24, offsetY: 26 });
+  });
+
   // A newer or older server, or a script, may have stored any of these.
   it.each<StoredPlacement>([
     {},
@@ -60,6 +70,8 @@ describe('the stored placement', () => {
     lined(70, -1), lined(70, 70), lined(70, 0, 71), lined(70, NaN), lined(70, 0, Infinity),
     { imageCellSize: 70, imageOffsetX: '26', imageOffsetY: 0 },
     { imageCellSize: 70, imageOffsetX: 0, imageOffsetY: null },
+    { ...lined(70, 0, 121), gridType: 'square' }, { ...lined(70, 0, 121), gridType: 'none' }, { ...lined(70, 0, 121), gridType: 'hex-columns' },
+    { ...lined(70, 121, 0), gridType: 'hex-rows' }, { ...lined(70, 0, 121.25), gridType: 'hex-rows' }, { ...lined(70, 0, 121), gridType: 'triangles' },
   ])('is a stretched picture where it does not: %o', (stored) => {
     expect(placementOf(stored)).toBe(STRETCHED);
   });
@@ -129,7 +141,7 @@ describe('drawing it', () => {
 
 // Every case where the page and the server could differ is in keepInStep.test.ts.
 describe('whether it moves by a square or more', () => {
-  const lying = (width: number, height: number, stored: StoredPlacement = {}) => ({ width, height, placement: placementOf(stored) });
+  const lying = (width: number, height: number, stored: StoredPlacement = {}, gridType: GridType = 'square') => ({ width, height, gridType, placement: placementOf({ ...stored, gridType }) });
   const picture = { width: 1400, height: 700 };
 
   it.each<[string, ReturnType<typeof lying>, ReturnType<typeof lying>, boolean]>([
@@ -139,6 +151,8 @@ describe('whether it moves by a square or more', () => {
     ['a far edge by just over one', lying(20, 10, lined(70)), lying(20, 10, lined(66.66)), true],
     ['stretched over a larger map than it needs', lying(40, 30, lined(70)), lying(40, 30), true],
     ['stretched where it already was', lying(20, 10, lined(70)), lying(20, 10), false],
+    ['another kind of grid alone', lying(20, 10, lined(70, 26, 26)), lying(20, 10, lined(70, 26, 26), 'hex-rows'), false],
+    ['an offset a cell and more longer, on hexes', lying(20, 10, lined(70, 26, 10), 'hex-rows'), lying(20, 10, lined(70, 26, 80), 'hex-rows'), true],
   ])('%s', (_what, before, after, moved) => {
     expect(movedASquare(before, after, picture)).toBe(moved);
   });

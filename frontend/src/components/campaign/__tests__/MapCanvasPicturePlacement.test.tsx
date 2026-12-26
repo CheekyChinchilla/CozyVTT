@@ -246,6 +246,22 @@ describe("the map's picture", () => {
   });
 });
 
+describe('the hexes over it', () => {
+  const linesDrawn = () => drawing.take(layers()[0]).filter(({ method }) => method === 'lineTo').length;
+
+  it.each(['hex-rows', 'hex-columns'])('are drawn on a map of them, and Toggle Grid hides and shows them (%s)', async (gridType) => {
+    await show(mapWith({ gridType }), [1000, 1000]);
+    // 20 cells by 20 hold 22 or 23 lines of 20 or 21 hexes, three sides each.
+    expect(linesDrawn()).toBeGreaterThan(3 * 22 * 20);
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Grid' }));
+    await nextFrame();
+    expect(linesDrawn()).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Grid' }));
+    await nextFrame();
+    expect(linesDrawn()).toBeGreaterThan(3 * 22 * 20);
+  });
+});
+
 describe('a picture larger than its map, to a player', () => {
   // At 25 of its pixels to a square it covers 80 by 60 squares of a map of 20 by 20.
   const PAST_THE_EDGE = lined(25, 10, 5);

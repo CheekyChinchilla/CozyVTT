@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CoordinateSchema } from './maps';
+import { GRID_REPEAT } from '../utils/rules/mapGrid';
 import { MAP_LIMITS, MAX_EXPLORATION_REPORT_CELLS, MAX_FOG_CELLS, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from './mapLimits';
 
 /** What an add answers when the id it names is already on the map. */
@@ -117,7 +118,9 @@ export const FogOperationSchema = z.discriminatedUnion('op', [
 
 /** A side of a map explored ground is kept for: one stored before the size limits may be longer than a map can be made now. */
 const ExploredSideSchema = z.number().int().min(MAP_LIMITS.minSide).max(MAX_FOG_CELLS);
-const PictureOffsetSchema = z.number().min(0).max(MAP_LIMITS.maxImageCellSize);
+/** An offset of any kind of map: it stays under one repeat of the grid, at the largest cell size (picturePlacementProblem). */
+const PictureOffsetSchema = z.number().min(0)
+  .max(MAP_LIMITS.maxImageCellSize * Math.max(...Object.values(GRID_REPEAT).flatMap(({ x, y }) => [x, y])));
 
 /**
  * What decides which place a numbered cell of a map is, and which part of

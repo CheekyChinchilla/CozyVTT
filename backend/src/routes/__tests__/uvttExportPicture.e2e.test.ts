@@ -54,7 +54,7 @@ type Wall = { id: string; type: string; x1: number; y1: number; x2: number; y2: 
 type Light = { id: string; x: number; y: number; brightRadius: number; dimRadius: number; color: string; enabled: boolean };
 
 /** A map whose picture is these bytes. */
-async function mapOf(picture: Buffer, ext: string, map: Partial<PicturePlacement> & { width: number; height: number; gridSize?: number; wallSegments?: Wall[]; lights?: Light[] }) {
+async function mapOf(picture: Buffer, ext: string, map: Partial<PicturePlacement> & { width: number; height: number; gridSize?: number; gridType?: string; wallSegments?: Wall[]; lights?: Light[] }) {
   const filename = `${randomUUID()}.${ext}`;
   const filePath = path.join(UPLOAD_DIR, filename);
   fs.writeFileSync(filePath, picture);
@@ -131,6 +131,18 @@ describe('a picture lined up with the grid', () => {
   it('with the part of a cell above its first whole row as well', async () => {
     const map = await mapOf(await picture(), 'png', { ...LINED_UP, height: 13, imageOffsetX: 0, imageOffsetY: 17.6 });
     expect((await resolutionOf(map.id)).map_origin).toEqual({ x: 0, y: expect.closeTo(0.75, 9) });
+  });
+
+  // The picture starts one repeat of the hexes less its offset in, which is
+  // √3 cells on one side; worked out for squares, every wall would be off it.
+  it.each([
+    ['hex-rows', { imageOffsetX: 35.2, imageOffsetY: 105.6 }, { x: 0.5, y: Math.sqrt(3) - 1.5 }],
+    ['hex-columns', { imageOffsetX: 105.6, imageOffsetY: 35.2 }, { x: Math.sqrt(3) - 1.5, y: 0.5 }],
+  ])('from where its first hex is whole on a %s map', async (gridType, offsets, origin) => {
+    const map = await mapOf(await picture(), 'png', { ...LINED_UP, gridType, ...offsets });
+    const { map_origin } = await resolutionOf(map.id);
+    expect(map_origin.x).toBeCloseTo(origin.x, 9);
+    expect(map_origin.y).toBeCloseTo(origin.y, 9);
   });
 
   it('from the corner where its first cell is whole, whatever size the map is drawn at', async () => {

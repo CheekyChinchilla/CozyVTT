@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampTokenPosition, footprintOf, ownReach, placeOf, sizeInCells, tokenCentre, type StoredPosition } from '../tokenCentre';
+import { clampTokenPosition, footprintOf, ownReach, placeOf, sizeInCells, standsOnOther, tokenCentre, type StoredPosition } from '../tokenCentre';
 
 // What a map's stored list may hold where a size belongs: nothing has checked
 // it since it was written.
@@ -60,6 +60,29 @@ describe('a stored position', () => {
 
   it('is a place where both sides are numbers, a part of a cell and one off the map included', () => {
     expect(placeOf({ x: 2.5, y: -1 })).toEqual({ x: 2.5, y: -1 });
+  });
+});
+
+describe('whether one token stands on another', () => {
+  const at = (x: number, y: number, width = 1, height = width) => ({ position: { x, y }, size: { width, height } });
+
+  it.each([
+    ['the same place', at(3, 3), at(3, 3), true],
+    ['next to it', at(3, 3), at(4, 3), false],
+    ['less than half a cell away', at(3, 3), at(3.4, 3.2), true],
+    ['half a cell away', at(3, 3), at(3.5, 3), false],
+    ['inside a larger one, off its middle', at(3, 3), at(2, 2, 4), true],
+    ['at the edge of a larger one', at(6, 3.5), at(2, 2, 4), false],
+    ['inside the longer side of one that is not square', at(3, 3), at(2, 2, 6, 1), true],
+  ])('%s', (_where, one, other, stands) => {
+    expect(standsOnOther(one, other)).toBe(stands);
+    expect(standsOnOther(other, one)).toBe(stands);
+  });
+
+  it.each(NO_PLACE)('never does where the position of one is %s', (_name, position) => {
+    const nowhere = { position: position as StoredPosition, size: { width: 9, height: 9 } };
+    expect(standsOnOther(nowhere, at(0, 0))).toBe(false);
+    expect(standsOnOther(at(0, 0), nowhere)).toBe(false);
   });
 });
 

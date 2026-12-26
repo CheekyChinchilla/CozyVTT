@@ -9,11 +9,12 @@
 
 import { useState } from 'react';
 import { Loader2, Sparkles, ZoomIn, ZoomOut } from 'lucide-react';
+import type { GridDetectionResult } from '@/utils/detectMapGrid';
 import { squaresAlong } from '@/utils/mapSize';
 import type { GridType } from '@/utils/rules/mapGrid';
 import BoldNames from './BoldNames';
 import MapGridPreview, { PREVIEW_MIDDLE, type PreviewPart } from './MapGridPreview';
-import { hasGridLines } from './map/coords';
+import { hasGridLines, isHex } from './map/coords';
 import type { PicturePlacement } from './map/picturePlacement';
 import type { GridDetection } from './useGridDetection';
 import type { MapPicture } from './useMapPicture';
@@ -43,28 +44,28 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
   /** The form's Line the grid up is ticked. */
   liningUp: boolean;
   detection: GridDetection;
-  /** Line the grid up with squares of this size, the one found. */
-  onApply: (cellSize: number) => void;
+  /** Line the grid up with the one found. */
+  onApply: (found: GridDetectionResult) => void;
 }) {
   const [zoom, setZoom] = useState(1);
   const [part, setPart] = useState(PARTS[0]);
   const lines = hasGridLines(gridType);
+  // Squares alone are looked for in a picture: hexes are measured.
+  const isSquares = gridType === 'square';
+  const measured = isHex(gridType) && detection.state !== 'off';
   const close = liningUp && lines;
 
   // Lined up, until two squares fill the preview.
   const mostZoom = close ? Math.max(USUAL_ZOOM, Math.max(width, height) / 2) : USUAL_ZOOM;
   const shown = Math.min(zoom, mostZoom);
-  const { grid } = detection;
-  const suggested = lines && grid && picture.state === 'ready' && !detection.settled && !(liningUp && placement?.cellSize === grid.cellSize)
-    ? grid
-    : null;
+  const suggested = isSquares && picture.state === 'ready' && !detection.settled ? detection.grid : null;
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <span className="block text-sm font-medium text-stone-gray">{title}</span>
         <div className="flex items-center gap-2">
-          {detection.state === 'looking' && (
+          {detection.state === 'looking' && !measured && (
             <span className="flex items-center gap-1 text-xs text-stone-gray/50">
               <Loader2 className="w-3 h-3 animate-spin" />
               Analysing…
@@ -129,13 +130,16 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
             <p className="text-xs font-medium text-warning-ink">Grid detected</p>
             <p className="text-xs text-warning-ink mt-0.5">
               Squares of {suggested.cellSize} px in the picture, about {squaresAlong(picture.width, suggested.cellSize)} across
-              and {squaresAlong(picture.height, suggested.cellSize)} down ({Math.round(suggested.confidence * 100)}% confidence)
+              and {squaresAlong(picture.height, suggested.cellSize)} down ({Math.round(suggested.confidence * 100)}% confidence in the size).{' '}
+              {suggested.firstLine
+                ? <>The first whole one seems to start {suggested.firstLine.x} px from the left and {suggested.firstLine.y} px from the top. <BoldNames text="**Apply** fills in the size and both offsets." /></>
+                : <BoldNames text="**Apply** fills in the size alone, so set the offsets by hand." />}
             </p>
           </div>
           <div className="flex gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => onApply(suggested.cellSize)}
+              onClick={() => onApply(suggested)}
               className="touch-target text-xs px-2 py-1 bg-warning/15 border border-warning/30 text-warning-ink rounded-sm hover:bg-warning/25 transition-colors"
             >
               Apply
@@ -152,15 +156,22 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
         </div>
       )}
 
-      {lines && detection.state === 'none' && (
+      {isSquares && detection.state === 'none' && (
         <p className={hint}>
           {liningUp
             ? 'No grid found in this picture. Enter the size of its squares, and check it here.'
             : <>No grid detected automatically. <BoldNames text="Tick **Line the grid up** to set it by hand." /></>}
         </p>
       )}
+      {measured && (
+        <p className={hint}>
+          {liningUp
+            ? 'CozyVTT does not look for printed hexes. Enter their size, and check it here.'
+            : <BoldNames text="CozyVTT does not look for printed hexes. Tick **Line the grid up** and measure them." />}
+        </p>
+      )}
       {close && <p className={hint}>Zoom in and look at each corner. The grid&apos;s lines should sit on your picture&apos;s own in all four.</p>}
-      {lines && !liningUp && detection.state !== 'none' && (
+      {lines && !liningUp && !measured && detection.state !== 'none' && (
         <p className={hint}>Zoom in to verify the grid aligns with the lines on your map image.</p>
       )}
     </div>

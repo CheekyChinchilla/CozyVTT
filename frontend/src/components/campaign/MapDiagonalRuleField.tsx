@@ -35,7 +35,7 @@ export default function MapDiagonalRuleField({ value, onChange, scale }: MapDiag
           // The game systems whose default it is.
           const note = diagonalRuleNote(rule);
           return (
-            <label key={rule} className="flex items-start gap-3 cursor-pointer group">
+            <label key={rule} className="touch-target flex items-start gap-3 cursor-pointer group">
               <input
                 type="radio"
                 name={`${id}-diagonalRule`}

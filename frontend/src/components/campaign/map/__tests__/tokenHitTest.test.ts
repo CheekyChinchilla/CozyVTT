@@ -21,6 +21,8 @@ import {
 } from '../tokenHitTest';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
+import { droppedPosition, mapCells } from '../coords';
+import type { GridType } from '@/utils/rules/mapGrid';
 
 function makeToken(id: string, overrides: Partial<Token> = {}): Token {
   return {
@@ -223,21 +225,25 @@ describe('visibleTokenHp', () => {
   });
 });
 
+/** 20 cells each way. */
+const SQUARES = { width: 20, height: 20, gridType: 'square' } as const;
+const FREE = { ...SQUARES, gridType: 'none' } as const;
+
 describe('pickTokenAt', () => {
   it('returns the topmost token drawn on the cell', () => {
     const under = makeToken('under', { position: { x: 1, y: 1 } });
     const over = makeToken('over', { position: { x: 1, y: 1 } });
-    expect(pickTokenAt([under, over], 1, 1)?.id).toBe('over');
+    expect(pickTokenAt([under, over], 1, 1, SQUARES)?.id).toBe('over');
   });
 
   it('ignores hidden tokens', () => {
     const hidden = makeToken('hidden', { position: { x: 1, y: 1 }, visible: false });
     const shown = makeToken('shown', { position: { x: 1, y: 1 } });
-    expect(pickTokenAt([shown, hidden], 1, 1)?.id).toBe('shown');
+    expect(pickTokenAt([shown, hidden], 1, 1, SQUARES)?.id).toBe('shown');
   });
 
   it('returns null on an empty cell', () => {
-    expect(pickTokenAt([makeToken('a')], 5, 5)).toBeNull();
+    expect(pickTokenAt([makeToken('a')], 5, 5, SQUARES)).toBeNull();
   });
 });
 
@@ -252,18 +258,98 @@ describe('picking by a point, on a map with no grid', () => {
     ['just under its bottom', 4, 4.249, undefined],
     ['just past its right side', 4.501, 4.3, undefined],
   ])('finds the token under the pointer: %s', (_where, x, y, id) => {
-    expect(pickTokenAt([elf], x, y)?.id).toBe(id);
+    expect(pickTokenAt([elf], x, y, FREE)?.id).toBe(id);
   });
 
   it('takes the top one where two overlap, and each where only it is', () => {
-    expect(pickTokenAt([elf, ogre], 4.3, 4.8)?.id).toBe('ogre');
-    expect(pickTokenAt([ogre, elf], 4.3, 4.8)?.id).toBe('elf');
-    expect(pickTokenAt([elf, ogre], 3.8, 4.8)?.id).toBe('elf');
-    expect(pickTokenAt([ogre, elf], 5.5, 6)?.id).toBe('ogre');
+    expect(pickTokenAt([elf, ogre], 4.3, 4.8, FREE)?.id).toBe('ogre');
+    expect(pickTokenAt([ogre, elf], 4.3, 4.8, FREE)?.id).toBe('elf');
+    expect(pickTokenAt([elf, ogre], 3.8, 4.8, FREE)?.id).toBe('elf');
+    expect(pickTokenAt([ogre, elf], 5.5, 6, FREE)?.id).toBe('ogre');
   });
 
   it("reaches a player's own token under another's", () => {
-    expect(pickMovableTokenAt([elf, ogre], 4.3, 4.8, (t) => t.id === 'elf')?.id).toBe('elf');
+    expect(pickMovableTokenAt([elf, ogre], 4.3, 4.8, FREE, (t) => t.id === 'elf')?.id).toBe('elf');
+  });
+});
+
+describe.each(['hex-rows', 'hex-columns'] as const)('picking by a point, on a map of %s', (gridType) => {
+  const map = { ...SQUARES, gridType };
+  const cells = mapCells(map);
+  /** A point by how far it is along the line of hexes and from line to line, from the top left. */
+  const point = (along: number, across: number) => (gridType === 'hex-rows' ? { x: along, y: 20 - across } : { x: across, y: 20 - along });
+  const sized = (side: number) => ({ width: side, height: side });
+  const put = (id: string, at: { x: number; y: number }, side = 1, over: Partial<Token> = {}) =>
+    makeToken(id, { position: droppedPosition(cells, at, sized(side)), size: sized(side), ...over });
+  const pick = (tokens: Token[], at: { x: number; y: number }) => pickTokenAt(tokens, at.x, at.y, map)?.id;
+  // The first hex of the first line and the first of the second, whose boxes share a strip.
+  const first = put('first', point(0.5, 0.577));
+  const second = put('second', point(1, 1.443));
+
+  it('takes the token of the hex the point is in where the boxes of two overlap, whichever is drawn on top', () => {
+    const strip = point(0.9, 1.05);
+    expect(tokenCoversCell(first, strip.x, strip.y) && tokenCoversCell(second, strip.x, strip.y)).toBe(true);
+    expect(pick([first, second], strip)).toBe('second');
+    expect(pick([second, first], strip)).toBe('second');
+    const other = point(0.7, 0.96);
+    expect(pick([first, second], other)).toBe('first');
+    expect(pick([second, first], other)).toBe('first');
+  });
+
+  it('takes it at a point of the hex outside its box too', () => {
+    const tip = point(1, 0.9);
+    expect(tokenCoversCell(second, tip.x, tip.y)).toBe(false);
+    expect(pick([second, first], tip)).toBe('second');
+    expect(pick([second], tip)).toBe('second');
+  });
+
+  it('takes a token whose box the point is in where no token has the hex', () => {
+    expect(pick([first], point(0.9, 1.05))).toBe('first');
+    expect(pick([first], point(1.4, 1.5))).toBeUndefined();
+  });
+
+  it('takes the top one of two on the same hex', () => {
+    const ogre = put('ogre', point(5.5, 4.041), 3);
+    const rider = put('rider', point(5.5, 4.041));
+    expect(pick([ogre, rider], point(5.6, 4))).toBe('rider');
+    expect(pick([rider, ogre], point(5.6, 4))).toBe('ogre');
+    expect(pick([ogre, rider], point(6.5, 4))).toBe('ogre');
+  });
+
+  it('takes a token that is on no hex by its own box, and not where it would go', () => {
+    // As one left where it was on a map of squares: each is drawn a little off the hex it will go to.
+    const left = makeToken('left', { position: { x: 4, y: 9 } });
+    const right = makeToken('right', { position: { x: 5, y: 9 } });
+    for (const [x, y] of [[4.05, 9.05], [4.5, 9.5], [4.95, 9.05], [4.95, 9.95], [4.05, 9.95]]) {
+      expect(pick([left, right], { x, y })).toBe('left');
+      expect(pick([right, left], { x, y })).toBe('left');
+      expect(pick([right, left], { x: x + 1, y })).toBe('right');
+    }
+    // Over the token of a hex, whichever is on top there.
+    const beside = put('beside', { x: 5, y: 10 });
+    const both = { x: 4.7, y: 9.65 };
+    expect(droppedPosition(cells, both, sized(1))).toEqual(beside.position);
+    expect(tokenCoversCell(left, both.x, both.y)).toBe(true);
+    expect(pick([left, beside], both)).toBe('beside');
+    expect(pick([beside, left], both)).toBe('left');
+  });
+
+  it("passes over a hidden token, and reaches a player's own under another's", () => {
+    const hidden = { ...second, id: 'hidden', visible: false };
+    expect(pick([first, hidden], point(0.9, 1.05))).toBe('first');
+    const at = point(1, 1.4);
+    const mine = { ...second, id: 'mine' };
+    expect(pickMovableTokenAt([mine, second], at.x, at.y, map, (t) => t.id === 'mine')?.id).toBe('mine');
+  });
+
+  it("picks a player's own token by its hex, where the box of another they may move is over it", () => {
+    const strip = point(0.9, 1.05);
+    expect(pickMovableTokenAt([second, first], strip.x, strip.y, map, () => true)?.id).toBe('second');
+    expect(pickMovableTokenAt([second, first], strip.x, strip.y, map, (t) => t.id === 'first')?.id).toBe('first');
+  });
+
+  it('finds no token with no place', () => {
+    expect(pick([makeToken('lost', { position: { x: NaN, y: 3 } })], { x: 3, y: 3 })).toBeUndefined();
   });
 });
 
@@ -274,30 +360,31 @@ describe('pickMovableTokenAt', () => {
     const npc = makeToken('npc', { position: { x: 4, y: 4 } });
     const canMove = (t: Token) => t.id === 'mine';
 
-    expect(pickTokenAt([mine, npc], 4, 4)?.id).toBe('npc');
-    expect(pickMovableTokenAt([mine, npc], 4, 4, canMove)?.id).toBe('mine');
+    expect(pickTokenAt([mine, npc], 4, 4, SQUARES)?.id).toBe('npc');
+    expect(pickMovableTokenAt([mine, npc], 4, 4, SQUARES, canMove)?.id).toBe('mine');
   });
 
   it('still prefers the topmost when several are movable', () => {
     const lower = makeToken('lower', { position: { x: 0, y: 0 } });
     const upper = makeToken('upper', { position: { x: 0, y: 0 } });
-    expect(pickMovableTokenAt([lower, upper], 0, 0, () => true)?.id).toBe('upper');
+    expect(pickMovableTokenAt([lower, upper], 0, 0, SQUARES, () => true)?.id).toBe('upper');
   });
 
   it('returns null when nothing on the cell can be moved', () => {
     const npc = makeToken('npc', { position: { x: 2, y: 2 } });
-    expect(pickMovableTokenAt([npc], 2, 2, () => false)).toBeNull();
+    expect(pickMovableTokenAt([npc], 2, 2, SQUARES, () => false)).toBeNull();
   });
 
   it('does not reach a hidden token even when it could be moved', () => {
     const hidden = makeToken('hidden', { position: { x: 1, y: 1 }, visible: false });
-    expect(pickMovableTokenAt([hidden], 1, 1, () => true)).toBeNull();
+    expect(pickMovableTokenAt([hidden], 1, 1, SQUARES, () => true)).toBeNull();
   });
 });
 
 describe('blockingTokensAt', () => {
   const mover = makeToken('mover', { position: { x: 0, y: 0 } });
-  const player = { isGM: false, gridType: 'square' } as const;
+  const on = (gridType: GridType) => ({ width: 20, height: 20, gridType });
+  const player = { isGM: false, map: on('square') };
 
   it('reports a living token standing on the target square', () => {
     const guard = makeToken('guard', { position: { x: 3, y: 3 }, hp: alive });
@@ -370,8 +457,8 @@ describe('blockingTokensAt', () => {
 
   it('stops nothing the GM moves', () => {
     const guard = makeToken('guard', { position: { x: 3, y: 3 }, hp: alive });
-    expect(blockingTokensAt([mover, guard], mover, { x: 3, y: 3 }, {}, { isGM: true, gridType: 'square' })).toEqual([]);
-    expect(blockingTokensAt([mover, guard], mover, { x: 3.2, y: 3 }, {}, { isGM: true, gridType: 'none' })).toEqual([]);
+    expect(blockingTokensAt([mover, guard], mover, { x: 3, y: 3 }, {}, { isGM: true, map: on('square') })).toEqual([]);
+    expect(blockingTokensAt([mover, guard], mover, { x: 3.2, y: 3 }, {}, { isGM: true, map: on('none') })).toEqual([]);
   });
 
   // Every whole square and size, against the rule written out by hand: the
@@ -394,7 +481,7 @@ describe('blockingTokensAt', () => {
   });
 
   describe('on a map with no grid', () => {
-    const free = { isGM: false, gridType: 'none' } as const;
+    const free = { isGM: false, map: on('none') };
     const guard = (extra: Partial<Token> = {}) => makeToken('guard', { position: { x: 3, y: 3 }, hp: alive, ...extra });
     const blocked = (target: { x: number; y: number }, moving = mover, other = guard()) =>
       blockingTokensAt([moving, other], moving, target, {}, free).map((t) => t.id);
@@ -435,6 +522,35 @@ describe('blockingTokensAt', () => {
       expect(blocked({ x: 3.2, y: 3 }, mover, guard({ hp: downed }))).toEqual([]);
       expect(blocked({ x: 3.2, y: 3 }, mover, guard({ layer: TokenLayer.SPIRIT }))).toEqual([]);
       expect(blocked({ x: 3.2, y: 3 }, mover, guard({ visible: false }))).toEqual([]);
+    });
+  });
+
+  // The first hex of the first row touches the map's top left corner; the second row begins half a hex further right.
+  describe('on a map of hexes', () => {
+    const hexes = { isGM: false, map: on('hex-rows') };
+    const guard = (extra: Partial<Token> = {}) => makeToken('guard', { position: { x: 3, y: 18.923 }, hp: alive, ...extra });
+    const blocked = (target: { x: number; y: number }, other = guard(), who = hexes) =>
+      blockingTokensAt([mover, other], mover, target, {}, who).map((t) => t.id);
+
+    it("refuses a creature's own hex and allows the ones beside it, also where the two boxes overlap", () => {
+      expect(blocked({ x: 3, y: 18.923 })).toEqual(['guard']);
+      expect(blocked({ x: 4, y: 18.923 })).toEqual([]);
+      expect(blocked({ x: 3.5, y: 18.057 })).toEqual([]);
+      expect(blocked({ x: 2.5, y: 18.057 })).toEqual([]);
+    });
+
+    it('refuses each of the three hexes under a creature two wide', () => {
+      const ogre = guard({ position: { x: 2.5, y: 17.845 }, size: { width: 2, height: 2 } });
+      for (const [x, y] of [[3, 18.923], [2.5, 18.057], [3.5, 18.057]]) expect(blocked({ x, y }, ogre)).toEqual(['guard']);
+      for (const [x, y] of [[2, 18.923], [4, 18.923], [1.5, 18.057], [4.5, 18.057], [3, 17.191]]) expect(blocked({ x, y }, ogre)).toEqual([]);
+    });
+
+    it('lets a body be stood on, passes over the other layer and a hidden token, and stops no GM', () => {
+      const at = { x: 3, y: 18.923 };
+      expect(blocked(at, guard({ hp: downed }))).toEqual([]);
+      expect(blocked(at, guard({ layer: TokenLayer.SPIRIT }))).toEqual([]);
+      expect(blocked(at, guard({ visible: false }))).toEqual([]);
+      expect(blocked(at, guard(), { ...hexes, isGM: true })).toEqual([]);
     });
   });
 });

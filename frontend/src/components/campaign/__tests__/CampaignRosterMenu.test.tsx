@@ -7,13 +7,13 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
-import { CampaignRole, type RosterMember } from '@/types';
+import { CampaignRole, type RosterMember, type Token } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
 import { characterMenuRows, openCharacterMenu } from '@/test/characterMenuRows';
 
 const h = vi.hoisted(() => ({
   seat: { role: 'GM', userId: 'dm' },
-  currentMap: { id: 'map-1', width: 20, height: 20 } as { id: string; width: number; height: number } | null,
+  currentMap: { id: 'map-1', width: 20, height: 20 } as { id: string; width: number; height: number; gridType?: string } | null,
   api: {
     getCampaignCharacters: vi.fn(),
     getCharacter: vi.fn(),
@@ -62,6 +62,7 @@ vi.mock('../CharacterRollPicker', () => ({
 
 import CampaignRoster from '../CampaignRoster';
 import { LayoutProvider } from '@/contexts/LayoutContext';
+import { forgetViewCentre, publishViewCentre } from '../map/viewCentre';
 
 const member = (userId: string, userName: string, role: CampaignRole): RosterMember => ({
   userId, userName, userAvatar: null, role, joinedAt: '2026-10-01T00:00:00.000Z',
@@ -182,6 +183,19 @@ describe("what a roster character's menu items do", () => {
   it('Add to Map places the character near the middle of the map, on a free square, and closes the menu', async () => {
     expect(await choose('Add to Map')).toBe(true);
     expect(h.api.addToken).toHaveBeenCalledWith('c1', 'map-1', expect.objectContaining({ characterId: 'p1-char', position: { x: 10, y: 10 }, autoPlace: true }));
+  });
+
+  it('Add to Map sends the nearest free hex to the middle of the view on a map of hexes', async () => {
+    h.currentMap = { id: 'map-1', width: 20, height: 20, gridType: 'hex-rows' };
+    // The tenth row of hexes from the top, and the token on its tenth hex.
+    publishViewCentre('map-1', { x: 10, y: 11.7 });
+    useGameStore.getState().setTokens([{ id: 'heron', name: 'Heron', position: { x: 9.5, y: 11.129 }, size: { width: 1, height: 1 } } as Token], 'map-1');
+    expect(await choose('Add to Map')).toBe(true);
+    forgetViewCentre('map-1');
+    const [, , request] = h.api.addToken.mock.calls[0];
+    expect(request).toMatchObject({ characterId: 'p1-char', autoPlace: true });
+    // The point is a little over that hex's middle: of the two above it, as near, the one on the right.
+    expect(request.position).toEqual({ x: 10, y: 11.994 });
   });
 
   it('Remove from Campaign asks first and closes the menu', async () => {

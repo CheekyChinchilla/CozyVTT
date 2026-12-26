@@ -7,12 +7,11 @@
 import type { Token } from '@/types';
 import { TokenLayer } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
-import type { GridType } from '@/utils/rules/mapGrid';
-import { footprintsOverlap, tokenFogCell } from './coords';
+import { footprintsOverlap, isHex, mapCells, onItsHexes, tokenFogCell, type CellsOfMap } from './coords';
 
 /**
  * Whether a position falls inside a token's footprint: a whole square on a
- * map of squares, and the point itself on one with no grid, as `positionAt`
+ * map of squares, and the point itself on any other, as `positionAt`
  * (coords.ts) gives them.
  */
 export function tokenCoversCell(token: Pick<Token, 'position' | 'size'>, gridX: number, gridY: number): boolean {
@@ -128,24 +127,39 @@ export function visibleTokenHp(
 }
 
 /**
+ * The topmost of the tokens `takes` accepts that a position is on. Array order
+ * is z-order, so this walks backwards.
+ *
+ * The boxes of two tokens on neighbouring hexes overlap, so on a map of hexes
+ * one that stands on a hex is first judged by the hexes it covers, as the
+ * corner of the map names the hex under the pointer. Where that finds none,
+ * and on every other map, it goes by the boxes.
+ */
+function topmostAt(tokens: readonly Token[], gridX: number, gridY: number, map: CellsOfMap, takes: (token: Token) => boolean): Token | null {
+  const cells = mapCells(map);
+  const inBox = (token: Token) => tokenCoversCell(token, gridX, gridY);
+  const topmost = (isUnder: (token: Token) => boolean): Token | null => {
+    for (let i = tokens.length - 1; i >= 0; i--) if (isUnder(tokens[i]) && takes(tokens[i])) return tokens[i];
+    return null;
+  };
+  const byHex = isHex(cells.type) ? topmost((token) => onItsHexes(cells, token, { x: gridX, y: gridY }) ?? inBox(token)) : null;
+  return byHex ?? topmost(inBox);
+}
+
+/**
  * The token a click at this position should act on: the topmost drawn there.
  *
- * Array order is z-order, so this walks backwards. `view` filters to what the
- * caller can actually see; omit it only where visibility has already been
- * decided.
+ * `view` filters to what the caller can actually see; omit it only where
+ * visibility has already been decided.
  */
 export function pickTokenAt(
   tokens: readonly Token[],
   gridX: number,
   gridY: number,
+  map: CellsOfMap,
   view?: TokenVisibility
 ): Token | null {
-  for (let i = tokens.length - 1; i >= 0; i--) {
-    const token = tokens[i];
-    if (view ? !isTokenVisibleTo(token, view) : !token.visible) continue;
-    if (tokenCoversCell(token, gridX, gridY)) return token;
-  }
-  return null;
+  return topmostAt(tokens, gridX, gridY, map, (token) => (view ? isTokenVisibleTo(token, view) : token.visible));
 }
 
 /**
@@ -162,15 +176,11 @@ export function pickMovableTokenAt(
   tokens: readonly Token[],
   gridX: number,
   gridY: number,
+  map: CellsOfMap,
   canMove: (token: Token) => boolean,
   view?: TokenVisibility
 ): Token | null {
-  for (let i = tokens.length - 1; i >= 0; i--) {
-    const token = tokens[i];
-    if (view ? !isTokenVisibleTo(token, view) : !token.visible) continue;
-    if (tokenCoversCell(token, gridX, gridY) && canMove(token)) return token;
-  }
-  return null;
+  return topmostAt(tokens, gridX, gridY, map, (token) => (view ? isTokenVisibleTo(token, view) : token.visible) && canMove(token));
 }
 
 /**
@@ -186,8 +196,8 @@ export function pickMovableTokenAt(
  * scenery being arranged) is ordinary GM work, so nothing blocks them.
  *
  * What counts as in its space is the map's to say (`footprintsOverlap` in
- * coords.ts): sharing a square on a map of squares, and overlapping by more
- * than a little on one with no grid.
+ * coords.ts): sharing a square on a map of squares or a hex on one of hexes,
+ * and overlapping by more than a little on one with no grid.
  *
  * Only the same layer counts: a spirit-realm token does not block a token on
  * the material one. Hidden tokens are skipped as well, and deliberately so —
@@ -201,16 +211,17 @@ export function blockingTokensAt(
   moving: Token,
   target: { x: number; y: number },
   characterHpCache: Record<string, CharacterHpInfo>,
-  { isGM, gridType }: { isGM: boolean; gridType: GridType }
+  { isGM, map }: { isGM: boolean; map: CellsOfMap }
 ): Token[] {
   if (isGM) return [];
   const footprint = { position: target, size: moving.size };
+  const cells = mapCells(map);
 
   return tokens.filter((token) => {
     if (token.id === moving.id) return false;
     if (!token.visible) return false;
     if (token.layer !== moving.layer) return false;
     if (isTokenDowned(token, characterHpCache)) return false;
-    return footprintsOverlap(gridType, footprint, token);
+    return footprintsOverlap(cells, footprint, token);
   });
 }

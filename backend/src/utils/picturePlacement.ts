@@ -6,6 +6,7 @@
  * With one it is drawn at its own shape, each cell over that many of its
  * pixels, its first whole cell on a line of the grid: where an offset is
  * above 0, the part of a cell before it takes a column, or a row, of its own.
+ * On hexes that is up to one repeat of them (GRID_REPEAT).
  *
  * Every point here counts from the map's top left corner, down the page.
  */
@@ -14,11 +15,14 @@ import type { LightSource, WallSegment } from '../types/walls';
 import { MAP_LIMITS } from '../validators/mapLimits';
 import type { PicturePlacement, Region } from '../validators/maps';
 import type { Token } from '../websocket/shared';
+import { GRID_REPEAT, gridTypeOf } from './rules/mapGrid';
 import { coordinateAsRead, wallEnds, type WallEnds } from './storedGeometry';
 import { placeOf, sizeInCells } from './tokenCentre';
 
 /** What decides where a map's picture is drawn. A `gridSize` of 1 gives every length in cells. */
 export interface PicturedMap extends PicturePlacement {
+  /** As the map's row holds it. */
+  gridType: string;
   width: number;
   height: number;
   gridSize: number;
@@ -38,12 +42,13 @@ const SIDES = {
 
 /** How far from the map's corner its picture's corner is drawn, along one side. */
 export function pictureStart(map: PicturedMap, side: 'x' | 'y'): number {
+  const { gridSize, imageCellSize: cell } = map;
   const offset = map[SIDES[side].offset];
-  return map.imageCellSize === null || offset === 0 ? 0 : ((map.imageCellSize - offset) * map.gridSize) / map.imageCellSize;
+  return cell === null || offset === 0 ? 0 : ((GRID_REPEAT[gridTypeOf(map.gridType)][side] * cell - offset) * gridSize) / cell;
 }
 
 /**
- * How many of a map's squares it takes to hold all of a side of its picture:
+ * How many of a square map's squares it takes to hold all of a side of its picture:
  * one for the part of a square before the first whole one, and one for what
  * is left at the far end unless that is less than a pixel of the picture.
  * The map forms work a map's size out the same way (frontend/src/utils/mapSize.ts).

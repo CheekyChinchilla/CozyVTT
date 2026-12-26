@@ -1,6 +1,7 @@
 /**
- * Snap to grid, as Draw and Paint both have it: a point goes to the nearer
- * of the nearest corner of the grid and the middle of the square it is in.
+ * Snap to grid on squares, as Draw and Mapmaker both have it: a point goes to
+ * the nearer of the nearest corner of the grid and the middle of the square it
+ * is in.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -14,6 +15,6 @@ describe('snap to grid', () => {
     [[124, 26], [125, 25]],
     [[-3, 2], [0, 0]],
   ] as const)('puts %j at %j on a grid of 50', (point, snapped) => {
-    expect(snapToGrid(point, 50)).toEqual(snapped);
+    expect(snapToGrid(point, { type: 'square', cellPx: 50 })).toEqual(snapped);
   });
 });

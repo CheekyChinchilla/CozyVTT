@@ -147,8 +147,8 @@ export interface MapShortcut {
  */
 export const MAP_SHORTCUTS: readonly MapShortcut[] = [
   { keys: [',', '.', '<', '>'], does: 'Select the previous or next token you can act on', who: 'actors' },
-  { keys: ['Arrow keys'], does: 'Move the selected token one square, or as far on a map with no grid', who: 'actors' },
-  { keys: ['Shift + arrow keys'], does: 'Move the selected token five squares, or as far on a map with no grid', who: 'actors' },
+  { keys: ['Arrow keys'], does: 'Move the selected token one square or hex, or as far on a map with no grid', who: 'actors' },
+  { keys: ['Shift + arrow keys'], does: 'Move the selected token five squares or hexes, or as far on a map with no grid', who: 'actors' },
   { keys: ['[', ']'], does: 'Turn the selected token 45 degrees anticlockwise or clockwise', who: 'actors' },
   { keys: ['Enter'], does: "Open the selected token's menu", who: 'everyone' },
   { keys: ['Esc'], does: 'Let go of one thing: the menu, the armed Ping, a held token, the tool, then the selection', who: 'everyone' },
@@ -157,7 +157,7 @@ export const MAP_SHORTCUTS: readonly MapShortcut[] = [
   { keys: ['Alt + click'], does: 'Place a spell area off the grid, with the AoE tool', who: 'everyone' },
   { keys: ['?'], does: 'Show these shortcuts', who: 'everyone' },
   { keys: ['Arrow keys'], does: 'Nudge the selected walls one pixel', who: 'gm' },
-  { keys: ['Shift + arrow keys'], does: 'Nudge the selected walls one square, or as far on a map with no grid', who: 'gm' },
+  { keys: ['Shift + arrow keys'], does: 'Nudge the selected walls one square, or as far on any other map', who: 'gm' },
   { keys: ['Ctrl + A'], does: 'Select every wall, in Select mode', who: 'gm' },
   { keys: ['Shift + click'], does: 'Add a wall to the selection, or take it out', who: 'gm' },
   { keys: ['Delete', 'Backspace'], does: 'Delete the selected walls', who: 'gm' },
@@ -194,7 +194,7 @@ export const MAP_SHORTCUTS: readonly MapShortcut[] = [
  * keys in words, which read better than the symbols. A backend check holds
  * it to MAP_SHORTCUTS, so a token key added there must be named here too.
  */
-export const MAP_KEYS_HINT = 'Click a token, or press full stop or comma, to select one. Arrow keys move it, five squares with Shift, square brackets turn it, and Enter opens its menu. Escape lets go. Question mark lists every key. Shift+Tab leaves the map.';
+export const MAP_KEYS_HINT = 'Click a token, or press full stop or comma, to select one. Arrow keys move it, five steps with Shift, square brackets turn it, and Enter opens its menu. Escape lets go. Question mark lists every key. Shift+Tab leaves the map.';
 
 /** The shortcuts that do something for a viewer of this role. */
 export function shortcutsFor(role: string | null | undefined): MapShortcut[] {

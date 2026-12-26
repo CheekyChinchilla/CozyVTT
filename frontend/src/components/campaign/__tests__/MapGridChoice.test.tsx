@@ -65,7 +65,9 @@ function openEdit(gridType: GridType) {
 
 const FORMS: [string, () => void][] = [['Create Map', openCreate], ['Edit Map', () => openEdit('square')]];
 
-const grid = (name: 'Square' | 'None') => screen.getByRole<HTMLInputElement>('radio', { name });
+const HEX_ROWS = 'Hexes in rows (points up)';
+const HEX_COLUMNS = 'Hexes in columns (flat sides up)';
+const grid = (name: 'Square' | 'None' | typeof HEX_ROWS | typeof HEX_COLUMNS) => screen.getByRole<HTMLInputElement>('radio', { name });
 /** Picks a picture of 1680 by 1260 pixels, which then loads. */
 const pickPicture = async () => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pick Map Image' })); });
@@ -100,6 +102,18 @@ describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
     expect(screen.queryByText(ON_SQUARES)).toBeNull();
   });
 
+  it.each([
+    [HEX_ROWS, 'Each hex has a point at the top. Tokens stand on hexes.'],
+    [HEX_COLUMNS, 'Each hex has a flat side at the top. Tokens stand on hexes.'],
+  ] as const)('offers %s, and says what it means', (name, meaning) => {
+    open();
+    expect(screen.getAllByRole('radio', { name: /^(Square|None|Hexes)/ }).map((radio) => (radio as HTMLInputElement).value)).toEqual(['square', 'none', 'hex-rows', 'hex-columns']);
+    fireEvent.click(grid(name));
+    expect(grid(name).checked).toBe(true);
+    expect(screen.getByRole('radiogroup', { name: 'Grid' })).toHaveAccessibleDescription(meaning);
+    expect(screen.queryByText('Diagonal Movement')).toBeNull();
+  });
+
   it('names the size boxes after the scale with None chosen, whatever the scale is', () => {
     open();
     fireEvent.click(grid('None'));
@@ -119,6 +133,49 @@ describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
       expect(screen.getByRole('spinbutton', { name })).toBeInTheDocument();
     }
     expect(screen.getByText('How many feet each grid square represents.')).toBeInTheDocument();
+  });
+
+  it.each([
+    [HEX_ROWS, 'rows'],
+    [HEX_COLUMNS, 'columns'],
+  ] as const)('sizes the map in squares of the scale with %s chosen, and says how many hexes that is', (name, lines) => {
+    open();
+    fireEvent.click(grid(name));
+    for (const box of ['Width (squares of 5 ft)', 'Height (squares of 5 ft)', 'Grid Size (px/hex)']) {
+      expect(screen.getByRole('spinbutton', { name: box })).toBeInTheDocument();
+    }
+    expect(screen.getByText('How many feet one hex is, from the middle of one to the middle of the next.')).toBeInTheDocument();
+    expect(screen.getByText('Grid Preview')).toBeInTheDocument();
+    const size = (width: number, height: number) => {
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'Width (squares of 5 ft)' }), { target: { value: String(width) } });
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'Height (squares of 5 ft)' }), { target: { value: String(height) } });
+    };
+    const across = (along: number, over: number) => (lines === 'rows' ? size(along, over) : size(over, along));
+    across(20, 20);
+    expect(screen.getByText(`That is 22 ${lines} of hexes, 20 in one and 19 in the next.`)).toBeInTheDocument();
+    across(20, 2);
+    expect(screen.getByText(`That is 2 ${lines} of hexes, 20 in one and 19 in the next.`)).toBeInTheDocument();
+    across(1, 4);
+    expect(screen.getByText(`That is 4 ${lines} of hexes, 1 in one and none in the next.`)).toBeInTheDocument();
+    across(20, 1);
+    expect(screen.getByText('A map this small has no room for a whole hex. Tokens on it go exactly where they are put.')).toBeInTheDocument();
+    fireEvent.click(grid('Square'));
+    expect(screen.queryByText(/of hexes|whole hex/)).toBeNull();
+  });
+
+  it('offers no grid found in the picture with hexes chosen, and says they are measured', async () => {
+    h.detectMapGrid.mockResolvedValue({ cellSize: 70, confidence: 0.9, firstLine: null });
+    open();
+    await pickPicture();
+    fireEvent.click(grid(HEX_ROWS));
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    expect(screen.getByText((_t, at) => at?.tagName === 'P' && at.textContent === 'CozyVTT does not look for printed hexes. Tick Line the grid up and measure them.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Line the grid up' }));
+    // The size the picture is stretched to already, and not the one found.
+    expect(screen.getByRole('spinbutton', { name: 'Hex Size in Picture (px)' })).toHaveValue('84');
+    expect(screen.getByText('CozyVTT does not look for printed hexes. Enter their size, and check it here.')).toBeInTheDocument();
+    fireEvent.click(grid('Square'));
+    expect(screen.getByText('Grid detected')).toBeInTheDocument();
   });
 
   it('offers no diagonal rule with None chosen, and the one chosen before with Square again', () => {
@@ -145,7 +202,7 @@ describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
   });
 
   it('offers a grid found in the picture on Square alone, and again when Square is chosen back', async () => {
-    h.detectMapGrid.mockResolvedValue({ cellSize: 70, confidence: 0.9 });
+    h.detectMapGrid.mockResolvedValue({ cellSize: 70, confidence: 0.9, firstLine: null });
     open();
     await pickPicture();
     expect(await screen.findByText('Grid detected')).toBeInTheDocument();
@@ -229,6 +286,20 @@ describe('Edit Map', () => {
     expect(screen.queryByText(MOVES)).toBeNull();
     fireEvent.click(grid('Square'));
     expect(screen.queryByText(MOVES)).toBeNull();
+  });
+
+  it('says that tokens stay with hexes chosen, on a map saved as anything else', () => {
+    const STAY = 'Tokens stay where they are when you save, and each goes onto a hex the next time it is moved.';
+    openEdit('hex-rows');
+    const places = screen.getAllByRole('status');
+    const says = (text: string) => places.filter((at) => at.textContent === text).length;
+    expect([says(STAY), says(MOVES)]).toEqual([0, 0]);
+    fireEvent.click(grid(HEX_COLUMNS));
+    expect([says(STAY), says(MOVES)]).toEqual([1, 0]);
+    fireEvent.click(grid('Square'));
+    expect([says(STAY), says(MOVES)]).toEqual([0, 1]);
+    fireEvent.click(grid('None'));
+    expect([says(STAY), says(MOVES)]).toEqual([0, 0]);
   });
 
   it('sends the grid when it was changed, and only then', async () => {

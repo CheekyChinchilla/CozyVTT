@@ -98,7 +98,9 @@ const sent = (): UpdateMapRequest => {
   expect(h.updateMap).toHaveBeenCalledTimes(1);
   return h.updateMap.mock.calls[0][2] as UpdateMapRequest;
 };
-const found = (cellSize: number): GridDetectionResult => ({ cellSize, confidence: 0.68 });
+const found = (cellSize: number, firstLine: GridDetectionResult['firstLine'] = null): GridDetectionResult => ({ cellSize, confidence: 0.68, firstLine });
+/** A paragraph of the page with this in it, some of it in bold. */
+const words = (said: string) => screen.getByText((_t, at) => at?.tagName === 'P' && (at.textContent ?? '').includes(said));
 
 beforeEach(() => {
   h.createMap.mockReset().mockResolvedValue(stored());
@@ -399,7 +401,7 @@ describe('Line the grid up in Create Map', () => {
 });
 
 describe('the grid found in the picture', () => {
-  const LINE = /Squares of 70.4 px in the picture, about 20.8 across and 12 down \(68% confidence\)/;
+  const LINE = /Squares of 70.4 px in the picture, about 20.8 across and 12 down \(68% confidence in the size\)/;
 
   it('lines the grid up once it is applied, and sets Grid Size in Create Map', async () => {
     h.detectMapGrid.mockResolvedValue(found(70.4));
@@ -412,6 +414,87 @@ describe('the grid found in the picture', () => {
     expect(screen.queryByText('Grid detected')).toBeNull();
     await press('Create Map');
     expect(h.createMap).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ width: 21, height: 12, gridSize: 70, imageCellSize: 70.4, imageOffsetX: 0, imageOffsetY: 0 }));
+  });
+
+  it('fills in the offsets with the size where it knows where the first line lies, and says so', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
+    await openCreate();
+    expect(words('The first whole one seems to start 26 px from the left and 0 px from the top. Apply fills in the size and both offsets.')).toBeInTheDocument();
+    await press('Apply');
+    expect([SIZE, LEFT, TOP].map((name) => box(name).value)).toEqual(['70.4', '26', '0']);
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    await press('Create Map');
+    expect(h.createMap).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ width: 22, height: 12, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 }));
+  });
+
+  it('says that it fills in the size alone where it knows no more', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4));
+    await openCreate();
+    expect(words('Apply fills in the size alone, so set the offsets by hand.')).toBeInTheDocument();
+    expect(screen.queryByText(/first whole one/)).toBeNull();
+  });
+
+  it('is what Line the grid up starts from, offsets and all', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 3 }));
+    await openCreate();
+    await tick();
+    expect([SIZE, LEFT, TOP].map((name) => box(name).value)).toEqual(['70.4', '26', '3']);
+    expect(screen.queryByText('Grid detected')).toBeNull();
+  });
+
+  it('is not offered again once Line the grid up has started from it, whatever is set by hand after', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
+    await openCreate();
+    await tick();
+    await press('Offset from Left: 1 more');
+    expect(box(LEFT)).toHaveValue('27');
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    type(LEFT, '40');
+    type(SIZE, '60');
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    // Unticked and ticked again, it is lined up as it was left.
+    await tick();
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    await tick();
+    expect([box(SIZE).value, box(LEFT).value]).toEqual(['60', '40']);
+    expect(screen.queryByText('Grid detected')).toBeNull();
+  });
+
+  it('is offered while an offset is a pixel or more from the one found, and not again once it was set by hand', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
+    await openEdit(stored());
+    await tick();
+    type(SIZE, '70.4');
+    type(LEFT, '40');
+    expect(screen.getByText('Grid detected')).toBeInTheDocument();
+    type(LEFT, '26.4');
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    type(LEFT, '40');
+    expect(screen.queryByText('Grid detected')).toBeNull();
+  });
+
+  it('is what the picture is lined up with where an offset is just short of the next line', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 0, y: 3 }));
+    await openEdit(stored());
+    await tick();
+    type(SIZE, '70.4');
+    type(LEFT, '69');
+    type(TOP, '3');
+    expect(screen.getByText('Grid detected')).toBeInTheDocument();
+    type(LEFT, '70');
+    expect(screen.queryByText('Grid detected')).toBeNull();
+  });
+
+  it('gives a map in Edit Map its offsets too', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
+    await openEdit(stored());
+    await tick();
+    expect(box(LEFT)).toHaveValue('0');
+    await press('Apply');
+    expect([SIZE, LEFT, TOP].map((name) => box(name).value)).toEqual(['70.4', '26', '0']);
+    await save();
+    await press('Move and Save');
+    expect(sent()).toMatchObject({ imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 });
   });
 
   it('is the size Line the grid up starts from, and leaves Grid Size alone then', async () => {
@@ -436,9 +519,9 @@ describe('the grid found in the picture', () => {
     expect(box(SIZE)).toHaveValue('71');
   });
 
-  it('keeps an offset that was set when it is applied', async () => {
+  it('keeps an offset that was set when it is applied without one', async () => {
     h.detectMapGrid.mockResolvedValue(found(70.4));
-    await openCreate();
+    await openEdit(stored());
     await tick();
     type(SIZE, '60');
     type(LEFT, '26');
@@ -570,5 +653,97 @@ describe('Line the grid up in Edit Map', () => {
     h.getAsset.mockRejectedValue(new Error('refused'));
     await openEdit(stored());
     expect(tickBox()).not.toBeChecked();
+  });
+});
+
+describe('Line the grid up on a map of hexes', () => {
+  const HEX_SIZE = 'Hex Size in Picture (px)';
+  const choose = (name: string) => fireEvent.click(screen.getByRole('radio', { name }));
+  const ROWS = 'Hexes in rows (points up)';
+  const COLUMNS = 'Hexes in columns (flat sides up)';
+
+  it('says where to measure in rows, and works out the size of a picture that starts with a whole hex', async () => {
+    await openCreate([1435, 869]);
+    choose(ROWS);
+    await tick();
+    expect(tickBox()).toHaveAccessibleDescription('The picture keeps its shape, and the grid is laid over the hexes printed on it.');
+    expect(box(HEX_SIZE)).toHaveAccessibleDescription("How many of the picture's pixels from the middle of one printed hex to the middle of the next in its row, from 4 to 2,000. Measure ten hexes along a row and divide by ten.");
+    for (const name of [LEFT, TOP]) {
+      expect(box(name)).toHaveAccessibleDescription('Where a printed hex starts in the picture: its left side, and its top point. Any whole hex will do: the numbers are brought back to the first one.');
+    }
+    expect(screen.getByText('How large a hex is drawn on the map, from the middle of one to the middle of the next. It need not match the picture.')).toBeInTheDocument();
+    type(HEX_SIZE, '70');
+    expect(screen.getByText('Your picture is 20.5 squares of 5 ft across and 12.41 down. The map will be 21 by 13 squares of 5 ft.')).toBeInTheDocument();
+    expect(screen.getByText('That is 14 rows of hexes, 21 in one and 20 in the next.')).toBeInTheDocument();
+    await press('Hex Size in Picture: 0.1 more');
+    expect(box(HEX_SIZE)).toHaveValue('70.1');
+  });
+
+  it('says where to measure in columns', async () => {
+    await openCreate([869, 1435]);
+    choose(COLUMNS);
+    await tick();
+    expect(box(HEX_SIZE)).toHaveAccessibleDescription("How many of the picture's pixels from the middle of one printed hex to the middle of the next in its column, from 4 to 2,000. Measure ten hexes down a column and divide by ten.");
+    expect(box(LEFT)).toHaveAccessibleDescription('Where a printed hex starts in the picture: its left point, and its top side. Any whole hex will do: the numbers are brought back to the first one.');
+    type(HEX_SIZE, '70');
+    expect(screen.getByText(/The map will be 13 by 21 squares of 5 ft\.$/)).toBeInTheDocument();
+    expect(screen.getByText('That is 14 columns of hexes, 21 in one and 20 in the next.')).toBeInTheDocument();
+  });
+
+  it('takes the same map from any whole hex of the picture', async () => {
+    await openCreate([1600, 1100]);
+    choose(ROWS);
+    await tick();
+    type(HEX_SIZE, '64');
+    // The first hex of a row, one further along it, and one two rows down.
+    for (const [left, top, shown] of [['20', '90', ['20', '90']], ['84', '90', ['20', '90']], ['20', '200.85', ['20', '90']]] as const) {
+      type(LEFT, left);
+      type(TOP, top);
+      leave(TOP);
+      expect([box(LEFT).value, box(TOP).value]).toEqual(shown);
+      expect(screen.getByText(/The map will be 26 by 18 squares of 5 ft\.$/)).toBeInTheDocument();
+    }
+    expect(screen.getByText('That is 20 rows of hexes, 26 in one and 25 in the next.')).toBeInTheDocument();
+    await press('Create Map');
+    expect(h.createMap).toHaveBeenCalledWith('campaign-1', expect.objectContaining({
+      gridType: 'hex-rows', width: 26, height: 18, imageCellSize: 64, imageOffsetX: 20, imageOffsetY: 90,
+    }));
+  });
+
+  it('steps back from the edge of the picture to one short of where the hexes repeat', async () => {
+    await openCreate([1600, 1100]);
+    choose(ROWS);
+    await tick();
+    type(HEX_SIZE, '64');
+    await press('Offset from Left: 1 less');
+    await press('Offset from Top: 1 less');
+    expect([box(LEFT).value, box(TOP).value]).toEqual(['63', '109.85']);
+  });
+
+  it('asks for a larger hex size where the map would be too large', async () => {
+    await openCreate([3060, 845]);
+    choose(ROWS);
+    await tick();
+    type(HEX_SIZE, '5');
+    expect(screen.getByText('At this size the map would be 612 squares of 5 ft across. A map can have up to 500 on each side, so enter a larger hex size.')).toBeInTheDocument();
+    expect(screen.queryByText(/of hexes, /)).toBeNull();
+  });
+
+  it('brings an offset back to where the kind of grid chosen repeats, and gives it back with the kind it was entered for', async () => {
+    await openCreate([1600, 1100]);
+    choose(ROWS);
+    await tick();
+    type(HEX_SIZE, '64');
+    type(TOP, '90');
+    choose('Square');
+    expect(box(TOP)).toHaveValue('26');
+    leave(TOP);
+    choose(ROWS);
+    expect(box(TOP)).toHaveValue('90');
+    choose('Square');
+    await press('Offset from Top: 1 more');
+    expect(box(TOP)).toHaveValue('27');
+    choose(ROWS);
+    expect(box(TOP)).toHaveValue('27');
   });
 });

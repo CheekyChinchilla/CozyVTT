@@ -8,7 +8,7 @@
  */
 
 import { tokenMoveLimiter } from '../shared';
-import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+import { foggedTable, soon, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
 
 jest.setTimeout(30000);
 
@@ -28,11 +28,13 @@ const fogged = () => table.set({ tokens: tokens(), revealed: [3, 4, 5].map((x) =
 /** Dark but where the asking player's scout stands, so they see nothing else. */
 const lit = () => table.set({ tokens: [...tokens(), token('scout', 0, 0, { controlledBy: table.ids.player })], fogEnabled: false, lightingEnabled: true });
 
-/** Everything the player is answered to one event about a token. */
-async function answers(asker: Listener, event: string, tokenId: string, body: Record<string, unknown> = {}): Promise<unknown[]> {
+/** Everything a member is answered to one event about a token. A frame of a drag is not answered at all. */
+async function answers(who: 'player' | 'spectator', event: string, tokenId: string, body: Record<string, unknown> = {}): Promise<unknown[]> {
+  const asker = table[who];
   asker.clear();
   asker.client.emit(event, { mapId: table.mapId, tokenId, ...body });
-  await table.settled();
+  if (event !== 'token.move') await asker.came(1);
+  await table.received(who);
   const said = asker.events();
   asker.clear();
   return said;
@@ -47,9 +49,9 @@ describe.each([['under fog', fogged], ['on a lit map', lit]] as const)('a token 
     ['token.move.start', {}], ['token.move.end', { x: 5, y: 5 }], ['token.move.end', { x: 500, y: 5 }], ['token.move', { x: 5, y: 5 }], ['initiative.roll', {}],
   ])('is no token to %s %j', async (event, body) => {
     await setUp();
-    const unknown = await answers(table.player, event, NOBODY, body);
+    const unknown = await answers('player', event, NOBODY, body);
     expect(unknown).toEqual(event === 'token.move' ? [] : [{ event: 'error', data: { message: 'Token not found' } }]);
-    for (const id of [LURKER, AMBUSHER]) expect(await answers(table.player, event, id, body)).toEqual(unknown);
+    for (const id of [LURKER, AMBUSHER]) expect(await answers('player', event, id, body)).toEqual(unknown);
     expect((await table.stored(LURKER))?.position).toEqual({ x: 13, y: 7 });
     for (const member of [table.gm, table.other]) expect(member.heardOf(LURKER)).toBe(false);
   });
@@ -73,7 +75,9 @@ it('a frame off the map says no more of a token under the fog than of none, sent
       await new Promise((resolve) => { setTimeout(resolve, 20); });
       table.player.client.emit('token.move', { ...carry, x: 500, y: 5 });
     }
-    await table.settled();
+    // Each pick-up is answered, and no frame is.
+    await table.player.came(20, 'error');
+    await table.received('player');
     return table.player.events();
   };
   const unknown = await said(NOBODY);
@@ -94,7 +98,8 @@ it('frames sent while their pick-ups wait their turn end the drag at the first r
       table.player.client.emit('token.move', { ...carry, x: 5 + i, y: 5 });
       await new Promise((resolve) => { setTimeout(resolve, 20); });
     }
-    await table.settled();
+    await soon(() => allowance.mock.calls.length > 0);
+    await table.received('player');
     await new Promise((resolve) => { setTimeout(resolve, 1000); });
     return allowance.mock.calls.length;
   };
@@ -111,21 +116,23 @@ it('frames sent while their pick-ups wait their turn end the drag at the first r
 });
 
 describe('a token a player was sent as they tried to pick it up, and is not any more', () => {
-  /** What the player hears of frames sent after a refused pick-up, once the GM has hidden the token and done `then`. */
-  const heardAfter = async (then: () => PromiseLike<unknown>, frames: Array<{ x: number; y: number }>) => {
+  /** What the player hears of frames sent after a refused pick-up, once the GM has hidden the token and done `then`: `answered` things, and whatever comes after them. */
+  const heardAfter = async (then: () => PromiseLike<unknown>, frames: Array<{ x: number; y: number }>, answered: number) => {
     await fogged();
     await new Promise((resolve) => { setTimeout(resolve, 1000); });
-    expect(await answers(table.player, 'token.move.start', ALLY)).toEqual([{ event: 'error', data: { message: 'You do not have permission to move this token' } }]);
+    expect(await answers('player', 'token.move.start', ALLY)).toEqual([{ event: 'error', data: { message: 'You do not have permission to move this token' } }]);
     const at = `/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/${ALLY}`;
-    await table.rest.gm.put(at).send({ visible: false, controlledBy: null });
-    await then();
-    await table.settled();
+    await table.told(async () => {
+      await table.rest.gm.put(at).send({ visible: false, controlledBy: null });
+      await then();
+    }, { player: 1 });
     table.player.clear();
     for (const { x, y } of frames) {
       table.player.client.emit('token.move', { mapId: table.mapId, tokenId: ALLY, x, y });
       await new Promise((resolve) => { setTimeout(resolve, 60); });
     }
-    await table.settled();
+    await table.player.came(answered);
+    await table.received('player');
     return table.player.events();
   };
   const at = (id: string) => `/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/${id}`;
@@ -134,8 +141,8 @@ describe('a token a player was sent as they tried to pick it up, and is not any 
     ['on the map, then off it', [{ x: 0, y: 0 }, { x: -1, y: 0 }, { x: -1, y: 0 }], 0],
     ['off the map, then on it, then off it', [{ x: -1, y: 0 }, { x: 0, y: 0 }, { x: -1, y: 0 }], 1],
   ])('answers frames %s as one that was deleted does', async (_what, frames, errors) => {
-    const there = await heardAfter(() => Promise.resolve(), frames);
-    const deleted = await heardAfter(() => table.rest.gm.delete(at(ALLY)).then((res) => { expect(res.status).toBe(200); }), frames);
+    const there = await heardAfter(() => Promise.resolve(), frames, errors);
+    const deleted = await heardAfter(() => table.rest.gm.delete(at(ALLY)).then((res) => { expect(res.status).toBe(200); }), frames, errors);
     expect(there).toEqual(deleted);
     expect(there).toHaveLength(errors);
   });
@@ -143,15 +150,15 @@ describe('a token a player was sent as they tried to pick it up, and is not any 
 
 it('a token a player is sent but does not control is refused as theirs to leave', async () => {
   await fogged();
-  expect(await answers(table.player, 'token.move.start', ALLY)).toEqual([{ event: 'error', data: { message: 'You do not have permission to move this token' } }]);
-  expect(await answers(table.player, 'initiative.roll', ALLY)).toEqual([{ event: 'error', data: { message: 'You can only roll initiative for your own token' } }]);
+  expect(await answers('player', 'token.move.start', ALLY)).toEqual([{ event: 'error', data: { message: 'You do not have permission to move this token' } }]);
+  expect(await answers('player', 'initiative.roll', ALLY)).toEqual([{ event: 'error', data: { message: 'You can only roll initiative for your own token' } }]);
   expect((await update(ALLY, { position: { x: 5, y: 3 } })).status).toBe(403);
 });
 
 it('a spectator is answered the same for a token under the fog as for none', async () => {
   await fogged();
-  const unknown = await answers(table.spectator, 'token.move.start', NOBODY);
-  expect(await answers(table.spectator, 'token.move.start', LURKER)).toEqual(unknown);
+  const unknown = await answers('spectator', 'token.move.start', NOBODY);
+  expect(await answers('spectator', 'token.move.start', LURKER)).toEqual(unknown);
 });
 
 it('the control a player loses while carrying a token under the fog leaves the others in step', async () => {
@@ -159,13 +166,10 @@ it('the control a player loses while carrying a token under the fog leaves the o
   const carry = { mapId: table.mapId, tokenId: 'scout' };
   table.player.client.emit('token.move.start', carry);
   await new Promise((resolve) => { setTimeout(resolve, 80); });
-  table.player.client.emit('token.move', { ...carry, x: 5, y: 3 });
-  await table.settled();
+  await table.told(() => table.player.client.emit('token.move', { ...carry, x: 5, y: 3 }), { other: 2, spectator: 2 });
   expect(table.other.holds('scout')).toBe(true);
-  await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/scout`).send({ controlledBy: null });
-  await table.settled();
-  table.player.client.emit('token.move.end', { ...carry, x: 5, y: 3 });
-  await table.settled();
+  await table.told(() => table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/scout`).send({ controlledBy: null }), { player: 1 });
+  await table.told(() => table.player.client.emit('token.move.end', { ...carry, x: 5, y: 3 }), 1);
   expect(table.player.events('error').map(({ data }) => data)).toEqual([{ message: 'Token not found' }]);
   for (const member of table.members()) expect(member.holds('scout')).toBe(false);
 });

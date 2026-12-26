@@ -7,7 +7,8 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
-import { foggedTable, LATER_MS, sightSentLater, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
+import { foggedTable, LATER_MS, sightSentLater, soon, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
+import { sightIsToTell } from '../sightChanges';
 
 jest.setTimeout(30000);
 
@@ -32,15 +33,16 @@ const hide = (x: number, y: number) => say('gm', 'fog:operation', { operation: {
 const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
 /** Until the player has been told of the door: its change is saved, and the map not sent for it yet. */
 const doorTold = async () => {
-  for (let waited = 0; waited < 100 && table.player.events('wall:updated').length === 0; waited += 5) await pause(5);
+  await table.player.came(1, 'wall:updated');
   expect(table.player.events('wall:updated')).toHaveLength(1);
   expect(table.player.events('map.changed')).toEqual([]);
 };
 
 describe('a token a door has just opened onto', () => {
   beforeEach(sightSentLater);
+  /** Until the GM has been told of the door and of what was done after it, and the player sent the map. */
   const mapSent = async () => {
-    await pause(LATER_MS);
+    await Promise.all([table.gm.came(2), table.player.came(1, 'map.changed')]);
     await table.settled();
   };
 
@@ -115,8 +117,14 @@ it('a player who keeps opening and closing a door does not keep the map from bei
   expect(table.player.events('error')).toEqual([]);
   expect(turned()).toBeGreaterThan(4);
   expect(sent()).toBe(true);
-  if (turns % 2 === 0) turnDoor('player', 'door-open');
+  if (turns % 2 === 0) {
+    turns += 1;
+    turnDoor('player', 'door-open');
+  }
+  await soon(() => turned() >= turns);
+  // The map sent for it, which waits as long as that one's does.
   await pause(LATER_MS);
+  await soon(() => !sightIsToTell(table.mapId));
   await table.settled();
   // The last one is the map with the door as it was left: open.
   expect(table.player.holds(GOBLIN)).toBe(true);

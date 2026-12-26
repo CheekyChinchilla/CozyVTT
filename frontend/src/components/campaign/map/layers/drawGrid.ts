@@ -3,11 +3,14 @@
 // Pure: no React, no component closures.
 // ============================================
 
-import { gridSquaresToPx, hasGridLines } from '../coords';
-import { mapSizePx, type Viewport } from './types';
+import { gridSquaresToPx, hasGridLines, isHex, type PxRect } from '../coords';
+import { drawHexGrid } from './drawHexGrid';
+import { mapSizePx, viewportGrid, type Viewport } from './types';
 
 export interface GridDrawState {
   gridColor: 'black' | 'white';
+  /** The part of the map on screen, in map pixels, which hexes are drawn for; null while the screen's size is not known. */
+  view: PxRect | null;
 }
 
 export function drawGrid(
@@ -20,6 +23,12 @@ export function drawGrid(
 
   ctx.strokeStyle = state.gridColor === 'black' ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.6)';
   ctx.lineWidth = 2 / viewport.zoom; // constant on-screen width regardless of zoom
+
+  const { type, ...cells } = viewportGrid(viewport);
+  if (isHex(type)) {
+    drawHexGrid(ctx, { type, ...cells }, state.view ?? { x: 0, y: 0, w: mapWidthPx, h: mapHeightPx }, viewport.zoom);
+    return;
+  }
 
   // Vertical lines
   for (let x = 0; x <= viewport.mapWidth; x++) {

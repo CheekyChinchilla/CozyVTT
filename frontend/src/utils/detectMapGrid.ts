@@ -1,6 +1,7 @@
 // ============================================
 // detectMapGrid
-// Finds the size of the squares printed on a map's picture.
+// Finds the size of the squares printed on a map's picture, and where the
+// first of their lines lies.
 //
 // How it works:
 //   1. The picture is drawn twice, once at its full width and once at its
@@ -13,8 +14,11 @@
 //      at every multiple, and the longest distance that still matches gives
 //      the size to a small part of a pixel.
 //   4. Both directions have to give the same size.
-//
-// It finds the size alone, not where the first line lies.
+//   5. The list is laid over itself a square at a time. The lines then pile
+//      up at one place in the square, whose distance from the picture's edge
+//      is the offset. Where they pile up at more than one, are missing from a
+//      good part of the picture, or run out of step with the size given, the
+//      size is given without the offsets.
 // ============================================
 
 import { toHundredths } from './distance';
@@ -56,11 +60,54 @@ const AGREEMENT = 0.01;
 /** One direction may show only every second, third or fourth line of the other. */
 const MOST_LINES_MISSED = 4;
 
+/**
+ * How much of the lines has to be at one place in the square for it to be
+ * where they are, 0 to 1. Two lines as strong as each other come to less from
+ * about a sixth of a square apart; closer, they are the two sides of one.
+ */
+const MIN_GATHERED = 0.85;
+
+/** How many of the lines have to be seen where they should be, as a share of them. */
+const MIN_PRESENT = 0.75;
+
+/** How many times as strong as the ground between two lines a line has to be to be seen. */
+const STANDS_OUT = 2;
+
+/** What is under this share of the strongest place in the square is ground, and no part of a line. */
+const LINE_SHARE = 0.4;
+
+/**
+ * A first line this near the picture's edge, as a share of a square, is on it:
+ * many pictures have their lines drawn just inside each square, and a whole
+ * strip of squares would be added for the pixel before them.
+ */
+const ON_THE_EDGE = 0.03;
+
+/** The least and the most that comes to, in pixels. On large squares the lines are not as much wider. */
+const ON_THE_EDGE_PX = { least: 1.5, most: 3 };
+
+/** How far apart the first lines across and down may be read where they are as far in as each other, in pixels. */
+const READ_ALIKE_PX = 1;
+
+/**
+ * How far the lines of one direction may be from the squares of the size
+ * given at the far side of the picture, in pixels. Squares a little taller
+ * than they are wide have no one size: each line is further out than the one
+ * before it, and where they pile up is no first line.
+ */
+const MOST_DRIFT_PX = 2;
+
 export interface GridDetectionResult {
   /** Pixels of the picture to one square, to two decimals. */
   cellSize: number;
-  /** 0 to 1, higher is more certain. */
+  /** How certain the size is, 0 to 1. */
   confidence: number;
+  /**
+   * Pixels from the picture's left and top edges to the first line, to a
+   * whole one; null where only the size is certain. It is of the strongest
+   * lines this far apart, which on a floor of tiles may not be the grid's.
+   */
+  firstLine: { x: number; y: number } | null;
 }
 
 interface Period { size: number; confidence: number }
@@ -79,11 +126,22 @@ export async function detectMapGrid(picture: HTMLImageElement): Promise<GridDete
   const across = findPeriod(columns);
   const down = findPeriod(rows);
   if (!across || !down) return null;
-  const cellSize = sizeBothGive(across, width, down, height);
-  if (cellSize === null) return null;
+  const size = sizeBothGive(across, width, down, height);
+  if (size === null) return null;
+  // Looked for with the size as it is given, so that the two fit the whole picture together.
+  const cellSize = toHundredths(size);
+  const firstIn = (edges: Float64Array, { size: apart }: Period) => {
+    // One direction may show only every second line: its own are looked for.
+    const squares = Math.round(apart / cellSize);
+    const drift = Math.abs(apart / squares - cellSize) * (edges.length / cellSize);
+    return drift > MOST_DRIFT_PX ? null : firstLineIn(edges, cellSize * squares);
+  };
+  const x = firstIn(columns, across);
+  const y = firstIn(rows, down);
   return {
-    cellSize: toHundredths(cellSize),
+    cellSize,
     confidence: Math.min(1, (across.confidence + down.confidence) / 2),
+    firstLine: x === null || y === null ? null : firstOfSquares(x, y, cellSize),
   };
 }
 
@@ -229,4 +287,74 @@ function sizeBothGive(across: Period, width: number, down: Period, height: numbe
   const times = Math.round(larger / smaller);
   if (times > MOST_LINES_MISSED || Math.abs(larger / times - smaller) > smaller * AGREEMENT) return null;
   return times > 1 ? smaller : (across.size * width + down.size * height) / (width + height);
+}
+
+/**
+ * How far from the picture's edge the first line lies, for lines this far
+ * apart, or null where they are not all at one place in the square, or are not
+ * at every square. The place is an angle, one turn to the square, so that
+ * lines on both sides of the picture's edge are near each other.
+ */
+function firstLineIn(edges: Float64Array, apart: number): number | null {
+  const lines = linesIn(edges);
+  const places = Array.from({ length: Math.round(apart) }, () => ({ total: 0, cos: 0, sin: 0 }));
+  lines.forEach((line, at) => {
+    const turn = at / apart - Math.floor(at / apart);
+    const place = places[Math.min(places.length - 1, Math.floor(turn * places.length))];
+    place.total += line;
+    place.cos += line * Math.cos(2 * Math.PI * turn);
+    place.sin += line * Math.sin(2 * Math.PI * turn);
+  });
+
+  const strongest = Math.max(...places.map(({ total }) => total));
+  const onLine = places.filter(({ total }) => total > 0 && total >= strongest * LINE_SHARE);
+  const sum = (part: 'total' | 'cos' | 'sin') => onLine.reduce((all, place) => all + place[part], 0);
+  const [total, cos, sin] = [sum('total'), sum('cos'), sum('sin')];
+  if (!(total > 0) || Math.hypot(cos, sin) < total * MIN_GATHERED) return null;
+
+  const first = (Math.atan2(sin, cos) / (2 * Math.PI)) * apart;
+  return isAtEverySquare(lines, first, apart) ? first : null;
+}
+
+/**
+ * The first of the squares' lines in the picture across and down, in whole
+ * pixels, from where one of them lies each way. Lines as far in both ways are
+ * both on the picture's edge or both not, however each was read.
+ */
+function firstOfSquares(lineX: number, lineY: number, cellSize: number): { x: number; y: number } {
+  const pastEdge = (line: number) => line - Math.round(line / cellSize) * cellSize;
+  const [x, y] = [pastEdge(lineX), pastEdge(lineY)];
+  const alike = Math.abs(x - y) <= READ_ALIKE_PX;
+  const near = Math.min(ON_THE_EDGE_PX.most, Math.max(ON_THE_EDGE_PX.least, cellSize * ON_THE_EDGE));
+  const first = (past: number) => {
+    if (Math.abs(alike ? (x + y) / 2 : past) <= near) return 0;
+    return Math.round(past < 0 ? past + cellSize : past);
+  };
+  return { x: first(x), y: first(y) };
+}
+
+/** How strong the lines are at each of these places, a square or more apart, with a few pixels to each side for one a little out. */
+function strengthsFrom(lines: Float64Array, first: number, apart: number): number[] {
+  const strengths: number[] = [];
+  const reach = Math.floor(Math.min(LINE_REACH_PX / 2, apart / 5));
+  for (let line = first < 1 ? first + apart : first; line < lines.length; line += apart) {
+    const near = lines.subarray(Math.max(0, Math.round(line) - reach), Math.round(line) + reach + 1);
+    strengths.push(Math.max(0, ...near));
+  }
+  return strengths;
+}
+
+const middling = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+
+/**
+ * Whether there is a line at every square, or nearly: one as strong as most,
+ * and that stands out from what is halfway between two. Printed ones go right
+ * across the picture. Walls and floors repeat at a square's distance too, but
+ * only where the map has them, and on any part of the square.
+ */
+function isAtEverySquare(lines: Float64Array, first: number, apart: number): boolean {
+  const strengths = strengthsFrom(lines, first, apart);
+  const least = middling(strengths) * LINE_SHARE;
+  const ground = middling(strengthsFrom(lines, first + apart / 2, apart)) * STANDS_OUT;
+  return strengths.filter((strength) => strength >= least && strength > ground).length >= strengths.length * MIN_PRESENT;
 }

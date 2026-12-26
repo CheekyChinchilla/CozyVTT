@@ -600,14 +600,15 @@ model Map {
   // picture's own pixels, 4 to 2,000 to two decimal places; null for a
   // picture stretched across the whole map. The offsets are where the first
   // whole cell starts in the picture, in its pixels, from 0 to less than one
-  // cell, and 0 where the cell size is null.
+  // cell (one repeat of the hexes on a hex map), and 0 where the cell size is
+  // null.
   imageCellSize Float?
   imageOffsetX  Float  @default(0)
   imageOffsetY  Float  @default(0)
   feetPerSquare Int    @default(5)  // The map's scale as a whole number, in its unit (distanceUnit)
   diagonalRule  String @default("flat") // "flat" (5E: every diagonal one square) or "alternating" (Fantasy d20: 5 then 10 feet)
-  // How the map is laid out: "square" or "none" (GRID_TYPES in
-  // src/utils/rules/mapGrid.ts). On a map that is not square a token's
+  // How the map is laid out: "square", "none", "hex-rows" or "hex-columns"
+  // (GRID_TYPES in src/utils/rules/mapGrid.ts). On a map that is not square a token's
   // position may hold a fraction of a cell.
   gridType        String @default("square")
   // The unit the map's distances are shown in: "ft", "m", "mi" or "km"
