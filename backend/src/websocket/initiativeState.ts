@@ -212,11 +212,12 @@ export interface CombatantSource {
  * The state as one recipient may see it. Entries follow their tokens: a
  * player is given only the combatants the role filter keeps for them, with
  * the name, picture, hit points and character exactly as that token is sent
- * to them (the filter has already dropped hidden and off-plane tokens, the
- * hit points they may not know, and an obscured token's identity). The lighting rule is not applied here: the
- * order is public once the GM adds a token to it, so a combatant out of a
- * player's sight on a lit or fogged map is still listed, and hiding the
- * token is what keeps it out. The GM gets every combatant with the token as
+ * to them (the filter has already dropped hidden and off-plane tokens, those
+ * under the fog, the hit points they may not know, and an obscured token's
+ * identity). The turn goes with its combatant: it is nobody's for a player
+ * while one they are not given has it. The lighting rule is not applied: a
+ * combatant in the clear and out of a player's sight on a lit map is still
+ * listed, and hiding the token is what keeps it out. The GM gets every combatant with the token as
  * it is now, and the copy taken when it joined if the token is gone. The
  * stored state is not changed.
  */

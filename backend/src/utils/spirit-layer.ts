@@ -891,7 +891,17 @@ export function tokenSight(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[],
     );
     return (token) => sight.seesToken(token);
   }
-  if (!fogHidesTokens(map)) return () => true;
+  return leftByFog(map, viewer);
+}
+
+/**
+ * Whether a map's fog leaves anyone but the GM a token where it stands: any
+ * while fog is off, and otherwise one on a revealed square, and their own
+ * wherever it is. It says nothing of light: on a map with both, what the fog
+ * covers is covered in anyone's sight too.
+ */
+export function leftByFog(map: Pick<MapRow, 'fogEnabled' | 'fogData' | 'width' | 'height'>, viewer: string | undefined): (token: Pick<Token, 'position' | 'size' | 'controlledBy'>) => boolean {
+  if (!map.fogEnabled) return () => true;
   const shown = outOfFog(map);
   return (token) => (viewer !== undefined && token.controlledBy === viewer) || shown(token);
 }

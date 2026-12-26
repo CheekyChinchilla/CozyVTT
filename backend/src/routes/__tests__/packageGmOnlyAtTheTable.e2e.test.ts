@@ -94,7 +94,7 @@ async function packageCharacter(data: Sheet = tableSheet()) {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Quay', imageUrl: '/api/assets/maps/placeholder', baseLayerUrl: '/api/assets/maps/placeholder',
-      width: 30, height: 30, gridSize: 50, annotations: toJson([]), wallSegments: toJson([]),
+      width: 30, height: 30, gridSize: 50, fogEnabled: false, annotations: toJson([]), wallSegments: toJson([]),
       tokens: toJson([{
         id: tokenId, name: 'Maren', imageUrl: '', position: { x: 5, y: 5 }, size: { width: 1, height: 1 }, rotation: 0, layer: 'token',
         visible: true, locked: false, conditions: [], controlledBy: owner.id, characterId: character.id, type: 'pc',

@@ -142,14 +142,15 @@ describe('initiative.state as each member may see it', () => {
   it('never lists a hidden token to a player, and lists everything to the GM', async () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const p1 = await server.connectAndAuth(p1Cookie, campaignId);
-    // The last add is the hidden token: the broadcast it causes is what the
-    // player receives here.
-    const lastForPlayer = new Promise<State>((resolve) => {
-      let count = 0;
-      p1.on('initiative.state', (s: State) => { count += 1; if (count === 4) resolve(s); });
-    });
+    // The last add is the hidden token, which leaves the player's order as it
+    // was: they are sent the three adds before it.
+    const heard: State[] = [];
+    p1.on('initiative.state', (s: State) => { heard.push(s); });
     await addAll(gm);
-    const seen = await lastForPlayer;
+    const answer = waitForEvent<State>(p1, 'initiative.state');
+    p1.emit('initiative.request_state');
+    const seen = await answer;
+    expect(heard.map((s) => s.combatants.length)).toEqual([1, 2, 3, 3]);
     expect(seen.combatants.map((c) => c.tokenId).sort()).toEqual([GOBLIN, HERO, SHOWN]);
 
     const gmAsked = waitForEvent<State>(gm, 'initiative.state');

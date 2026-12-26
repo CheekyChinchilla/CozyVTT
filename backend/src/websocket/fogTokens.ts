@@ -77,23 +77,27 @@ export function tokenNews(map: Pick<MapRow, 'fogEnabled' | 'fogData' | 'width' |
  */
 export const tokensToTell = new Map<string, { changed: Set<string>; news: TokenNews }>();
 
-/** The tokens a change of a map's fog uncovers and covers, by id, where fog decides who is sent a token. */
+/**
+ * The tokens a change of a map's fog uncovers and covers, by id. `sent` is
+ * whether that changes who is sent them: not on a map with dynamic lighting,
+ * where their sight decides it, though the initiative order goes by the fog
+ * there too.
+ */
 export interface FogCrossings {
   uncovered: ReadonlySet<string>;
   covered: ReadonlySet<string>;
+  sent: boolean;
 }
 
 /**
  * Which tokens of a map change from covered to clear, or back, as its stored
- * fog becomes `after`. Null on a map with dynamic lighting, where sight and
- * not fog decides who is sent one. Each token is looked up twice, whatever
- * the size of the map or of the change.
+ * fog becomes `after`. Each token is looked up twice, whatever the size of
+ * the map or of the change.
  */
 export function fogCrossings(
   map: Pick<MapRow, 'tokens' | 'lightingEnabled' | 'fogEnabled' | 'fogData' | 'width' | 'height'>,
   after: FogState
-): FogCrossings | null {
-  if (!fogHidesTokens(map)) return null;
+): FogCrossings {
   const uncovered = new Set<string>();
   const covered = new Set<string>();
   const was = outOfFog(map);
@@ -102,12 +106,8 @@ export function fogCrossings(
     const clear = is(token);
     if (clear !== was(token)) (clear ? uncovered : covered).add(token.id);
   }
-  return { uncovered, covered };
+  return { uncovered, covered, sent: fogHidesTokens(map) };
 }
-
-/** Whether a change of the fog changes who is sent any token. */
-const anyCross = (crossings: FogCrossings | null): crossings is FogCrossings =>
-  crossings !== null && crossings.uncovered.size + crossings.covered.size > 0;
 
 /**
  * How those who may read a map are told that its fog is now `fog`, and players
@@ -124,9 +124,9 @@ const anyCross = (crossings: FogCrossings | null): crossings is FogCrossings =>
  * and nothing is read again. Where they could not be told, or have missed
  * something before this, they are sent the fog and then the map, as it is.
  */
-export function tellingFogChange(io: Server, campaignId: string, mapId: string, fog: FogState, crossings: FogCrossings | null): MapTelling {
-  if (crossings) noteSightChange(mapId);
-  if (!anyCross(crossings)) return tellingFog(io, campaignId, mapId, fog);
+export function tellingFogChange(io: Server, campaignId: string, mapId: string, fog: FogState, crossings: FogCrossings): MapTelling {
+  if (crossings.sent) noteSightChange(mapId);
+  if (!crossings.sent || crossings.uncovered.size + crossings.covered.size === 0) return tellingFog(io, campaignId, mapId, fog);
   return tellingOr(io, campaignId, mapId, { fog: 'shown', map: 'players' }, (turn) => sendAsRead([tableOf(campaignId)], async () => ({
     members: await campaignSockets(io, campaignId),
     map: await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }),
@@ -165,9 +165,16 @@ export function tellingFogAsked(io: Server, campaignId: string, mapId: string, a
   };
 }
 
-/** Whether a change of the fog changes what players are sent of the initiative order, which names a combatant's character only where the map sends its token. */
-export function orderCrosses(campaignId: string, crossings: FogCrossings | null): boolean {
-  return anyCross(crossings) && getCombatState(campaignId).combatants.some((c) => crossings.uncovered.has(c.tokenId) || crossings.covered.has(c.tokenId));
+/** Whether a change of the fog changes what players are sent of the initiative order, which leaves off a combatant under it. */
+export function orderCrosses(campaignId: string, { uncovered, covered }: FogCrossings): boolean {
+  return getCombatState(campaignId).combatants.some((c) => uncovered.has(c.tokenId) || covered.has(c.tokenId));
+}
+
+/** The same of one token put somewhere else, on a map as it is now. */
+export function orderCrossedBy(campaignId: string, map: Pick<MapRow, 'fogEnabled' | 'fogData' | 'width' | 'height'>, was: TokenAsItStood, is: TokenAsItStood): boolean {
+  if (!map.fogEnabled || !getCombatState(campaignId).combatants.some((c) => c.tokenId === is.id)) return false;
+  const clear = outOfFog(map);
+  return clear(was) !== clear(is);
 }
 
 /** Tell one player or spectator of the tokens the fog came off or went over, as the map stands. */

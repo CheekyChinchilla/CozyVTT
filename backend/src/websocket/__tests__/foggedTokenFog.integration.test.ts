@@ -313,9 +313,7 @@ describe('changes that come right after one another', () => {
   });
 });
 
-// The order lists a combatant a player's map does not hold, as on a lit map,
-// without the character behind it.
-it('the order names a combatant’s character once the fog is off it, and not after', async () => {
+it('the order names a combatant and its character once the fog is off it, and not after', async () => {
   const { id: characterId } = await prisma.character.create({ data: { name: 'Orla', userId: table.ids.other, campaignId: table.campaignId, data: {} } });
   await table.set({ tokens: [token('orla', 3, 3, { characterId, controlledBy: table.ids.other })] });
   type Order = { combatants: { characterId: string | null }[] };
@@ -323,11 +321,11 @@ it('the order names a combatant’s character once the fog is off it, and not af
   try {
     table.gm.client.emit('initiative.add', { tokenId: 'orla', mapId: table.mapId });
     await table.settled();
-    expect([lastOrder(table.player), lastOrder(table.other)]).toEqual([null, characterId]);
+    expect([lastOrder(table.player), lastOrder(table.other)]).toEqual([undefined, characterId]);
     await operate({ op: 'reveal', cells: box(3, 3) });
     expect(lastOrder(table.player)).toBe(characterId);
     await operate({ op: 'hide', cells: box(3, 3) });
-    expect([lastOrder(table.player), lastOrder(table.other)]).toEqual([null, characterId]);
+    expect([lastOrder(table.player), lastOrder(table.other)]).toEqual([undefined, characterId]);
   } finally {
     table.gm.client.emit('initiative.end');
     await table.settled();

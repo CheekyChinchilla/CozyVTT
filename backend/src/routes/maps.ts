@@ -319,6 +319,14 @@ const VALID_DISPLAY_MODES: readonly string[] = TOKEN_DISPLAY_MODES;
  * All routes are prefixed with /api/campaigns/:campaignId/maps
  */
 
+/** What an edit of a map can switch that decides what players see on it. */
+const MAP_FLAGS_OF_SIGHT = ['fogEnabled', 'lightingEnabled', 'globalIllumination'] as const satisfies readonly (keyof MapRow)[];
+
+/** A map's fog or light was switched, or its fog covered again: send the order again where a combatant stands on it. */
+async function resendInitiativeOf(campaignId: string, mapId: string): Promise<void> {
+  if (getCombatState(campaignId).combatants.some((c) => c.mapId === mapId)) await resendInitiative(campaignId);
+}
+
 /**
  * A token in the initiative order was changed or removed: send the order
  * again, as each member may see it, so the tracker follows the token. A
@@ -1382,7 +1390,11 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     while (!('status' in edit) && edit.measure !== undefined) edit = await save(await measure(edit.measure));
     if ('status' in edit) return sendRefusal(res, edit);
     if (edit.refused !== undefined) return res.status(400).json({ error: 'Validation Error', message: edit.refused });
-    return res.status(200).json({ map: withReadLists(edit.updatedMap) });
+    // The fog and the light decide what players are sent of the order, and an edit can cover the fog again or move a token.
+    const { updatedMap, before, startsAgain, tokensMoved } = edit;
+    const sightChanged = startsAgain || tokensMoved.length > 0 || MAP_FLAGS_OF_SIGHT.some((flag) => updatedMap[flag] !== before[flag]);
+    if (sightChanged) await resendInitiativeOf(campaignId, id);
+    return res.status(200).json({ map: withReadLists(updatedMap) });
   } catch (error) {
     logger.error('Error updating map', { err: error });
     return res.status(500).json({
@@ -2897,7 +2909,7 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
     }
 
     const op = parsed.data;
-    const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<{ fog: FogState; crossings: FogCrossings | null }>> => {
+    const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<{ fog: FogState; crossings: FogCrossings }>> => {
       const fresh = await tx.map.findUnique({
         where: { id },
         select: { ...GEOMETRY, imageCellSize: true, imageOffsetX: true, imageOffsetY: true, fogEnabled: true, fogData: true, tokens: true, lightingEnabled: true },
@@ -2962,6 +2974,7 @@ router.put('/:id/lighting', campaignGM, async (req: AuthenticatedRequest, res: R
       }) : null,
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
+    if (outcome.done.changed) await resendInitiativeOf(campaignId, id);
 
     return res.status(200).json({ lightingEnabled: enabled });
   } catch (error) {

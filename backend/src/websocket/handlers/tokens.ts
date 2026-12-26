@@ -20,7 +20,8 @@ import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } fr
 import { bestEffort, campaignSockets, oncePerMember, stillInCampaign } from '../utils';
 import { roleNow } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
-import { sightChangesOf, tokenNews, TOKEN_SIGHT_SELECT, type MapSeen } from '../fogTokens';
+import { orderCrossedBy, sightChangesOf, tokenNews, TOKEN_SIGHT_SELECT, type MapSeen } from '../fogTokens';
+import { resendInitiativeState } from './initiative';
 import { createTurnQueue } from '../../utils/turnQueue';
 
 /** A drop that is saved: the token as it was and as it is, and the map as it was stored, which decides which of its readers see it. */
@@ -912,6 +913,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       if (!placeOf(dropped.was.position)) {
         await broadcastMapData(io, campaignId, mapId, { ...tokenNews(dropped.stored, [dropped.written]), gm: false });
       }
+      // A combatant comes into players' order as it comes out from under the fog, and leaves it as it goes there.
+      if (orderCrossedBy(campaignId, dropped.stored, dropped.was, dropped.written)) await resendInitiativeState(io, campaignId);
 
       logger.debug('token.move.end', { tokenId, ...dropped.written.position, userId: socket.userId });
     } catch (error) {

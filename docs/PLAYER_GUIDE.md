@@ -475,7 +475,7 @@ Areas open up as you explore. If your GM is using **dynamic lighting** as well, 
 
 Things worth knowing:
 
-- **Creatures standing in hidden areas are invisible to you** — including their tokens, and including their turn marker during combat. If the initiative tracker shows a creature you can't find on the map, that's deliberate. Something is out there. A creature the GM has hidden is not listed at all until they reveal it, and neither is one on a map the GM hasn't switched to, or on the other plane when your GM uses the spirit realm.
+- **Creatures standing in hidden areas are invisible to you** — including their tokens, and including their turn marker during combat. If the initiative tracker shows a creature you can't find on the map, it is somewhere your character can't see, in the dark or behind a wall. A creature the GM has hidden, or one still under fog of war, is not listed at all until they reveal it, and neither is one on a map the GM hasn't switched to, or on the other plane when your GM uses the spirit realm.
 - **You can't reveal fog yourself.** Only the GM can, so there's nothing you can accidentally break by moving around.
 - **With dynamic lighting on, you see through the tokens you control.** If you control none on the map, the whole map is black and a line at its foot says **You have no token on this map to see through. Ask your GM for one.** Your GM can give you control of a token, and the line goes. In the spirit realm only a token there counts, so the line says the same about the spirit realm.
 - **You open and close the doors you can see.** Click a door to open or close it, or right-click it for **Open Door** or **Close Door**. With dynamic lighting on, that means a door your character can see: one in the dark, or behind a wall, can't be clicked until you can see it. With fog of war on, it means a door beside a square the GM has revealed to you. A locked door looks like any closed door until you try it, and then you are told it is locked.
@@ -592,8 +592,8 @@ The **Initiative** tab in the right sidebar shows the turn order. As the GM adds
 *Screenshot pending — Initiative tracker during combat.*
 
 You'll see:
-- **The combatants in the fight**, in order, highest initiative first. A creature isn't listed while the GM has it hidden, while it stands on a map the GM hasn't switched to, or while it is on the other plane when your GM uses the spirit realm; one that is merely out of your sight, in the dark or under fog, is listed
-- **Current turn** highlighted
+- **The combatants in the fight**, in order, highest initiative first. A creature isn't listed while the GM has it hidden, while it is under fog of war, while it stands on a map the GM hasn't switched to, or while it is on the other plane when your GM uses the spirit realm; one that is merely out of your sight in the dark is listed. When the GM reveals one, it takes its place in the order
+- **Current turn** highlighted. While a creature that isn't listed takes its turn, the round shows and nobody is highlighted, until the turn comes to someone who is listed
 - **HP** for a creature once the GM has turned its HP bar on, and for any creature token you control; it follows the token as the GM changes it. Your own character's hit points are on your sheet and roster card, not in the tracker
 
 When it's your turn, your name is highlighted. Describe your actions in chat and move your token on the map.
@@ -611,7 +611,7 @@ The GM controls when initiative advances — after your turn, they'll click **Ne
 
 **Watch the map, too.** Whoever's turn it is gets a pulsing gold ring around their token. That's the fastest way to tell which creature is acting when the GM has several of the same monster on the board — three identical wolves look alike in the list, but only one is ringed on the map.
 
-If a creature is somewhere you haven't explored, you won't see a ring for it — the tracker will show its turn passing, but its position stays a mystery. A creature the GM has hidden isn't in your tracker at all, and neither is one on a map the GM hasn't switched to or on the other plane.
+If a creature is out of your sight in the dark, you won't see a ring for it — the tracker will show its turn passing, but its position stays a mystery. A creature the GM has hidden, or one still under fog of war, isn't in your tracker at all, and neither is one on a map the GM hasn't switched to or on the other plane. While such a creature takes its turn, the tracker shows the round and nobody's turn: something out there is acting.
 
 **Not sure which wolf is which?** Hover a name in the tracker and that creature's token lights up on the map with a thin white outline. It works the other way too — hover a token on the map and its row in the turn order tints. Hovering only points; it never selects or moves anything.
 

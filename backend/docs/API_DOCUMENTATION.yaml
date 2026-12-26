@@ -8981,7 +8981,9 @@ paths:
         `gridType`, `distanceUnit`, `distancePerCell`, `feetPerSquare`,
         `diagonalRule`, `spiritLayerUrl`), and the map is the one the campaign is showing, every member is also sent
         the map as they can now see it (`map.changed`); editing another map in
-        the library sends no `map.changed`.
+        the library sends no `map.changed`. When a combatant stands on the map
+        and one of the three changes, the fog is covered again or a token is
+        moved, the initiative order is sent again (`initiative.state`).
 
         Turning `fogEnabled` on from off also pushes the map's fog at once,
         as a fog operation does: `fog:updated` with the whole grid to the GM,
@@ -10526,7 +10528,9 @@ paths:
         `lightingEnabled` off, every other member is then sent
         `token:appeared` for each token the operation uncovered, of those
         they may have, and `token:disappeared` for each it covered that they
-        had, their own apart. The body is checked first, so one that is not
+        had, their own apart. When it uncovers or covers a combatant, lit map
+        or not, the initiative order is sent again (`initiative.state`), which
+        leaves off one under the fog for them. The body is checked first, so one that is not
         a valid operation answers 400 even while fog is off. A `reveal` or
         `hide` naming more than 250,000 cells, the most grid squares any map
         has, is not valid: it answers 400 (`A fog operation can name at most
@@ -10645,6 +10649,8 @@ paths:
         actually changes on the map the campaign is showing, each member is
         also sent the map as they can now see it (`map.changed`), so nothing
         needs a reload; a map that is not being shown gets no `map.changed`.
+        When a combatant stands on the map, the initiative order is sent again
+        (`initiative.state`).
       operationId: setLightingEnabled
       security:
         - cookieAuth: []
@@ -17643,7 +17649,13 @@ components:
 
     CombatState:
       type: object
-      description: Current initiative tracker state for a campaign
+      description: >-
+        Current initiative tracker state for a campaign, as a member may see
+        it. The GM's holds every combatant. Anyone else's leaves off one whose
+        token is hidden, on the other plane, on a map the campaign is not
+        showing, or under the fog of one with `fogEnabled` on, their own apart.
+        Where a route sends the order again (`initiative.state`), a player or
+        a spectator whose copy is the same as before is not sent it.
       properties:
         active:
           type: boolean
@@ -17655,7 +17667,7 @@ components:
           type: string
           format: uuid
           nullable: true
-          description: Token ID of the combatant whose turn it is
+          description: Token ID of the combatant whose turn it is. Null before combat starts, and for a member whose copy leaves that combatant off.
         combatants:
           type: array
           items:

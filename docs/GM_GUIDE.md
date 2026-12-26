@@ -669,7 +669,7 @@ On a computer the picker takes the keyboard's focus as it opens, keeps **Tab** i
 
 ### Roll History
 
-The **Dice** tab keeps the rolls made in your campaign in a scrolling list, oldest at the top and newest at the bottom. It's stored on the server, so it survives a refresh, a navigation away and back, and a dropped connection — yours and your players'. Come back the next evening and last session's rolls are still there, initiative rolls included. An initiative roll for a token not every player can see (hidden, on the spirit layer, or on a map you have not switched to) is kept as a secret roll: you and whoever rolled it see it.
+The **Dice** tab keeps the rolls made in your campaign in a scrolling list, oldest at the top and newest at the bottom. It's stored on the server, so it survives a refresh, a navigation away and back, and a dropped connection — yours and your players'. Come back the next evening and last session's rolls are still there, initiative rolls included. An initiative roll for a token not every player has in their tracker (hidden, under fog of war, on the spirit layer, or on a map you have not switched to) is kept as a secret roll: you and whoever rolled it see it.
 
 **What each person sees.** Players see the open rolls plus their own secret ones. You see everything, including your players' secret rolls, marked as such — the same oversight you have live. That filtering happens on the server, so a player reloading the page never picks up a roll they weren't meant to see.
 
@@ -1374,7 +1374,7 @@ A token's menu, a door's and a character's open as a list from the bottom of the
 
 ### Starting the Initiative Tracker
 
-The **Initiative** tab in the right sidebar is always there, for you and your players. Add the combatants (below), roll or set their initiative, then click **Start Combat**: round one begins with the first combatant in the order. Players see each combatant in their own tracker as you add it, apart from creatures you have hidden, ones on a map you have not switched to, and ones on the other plane from the player (see [The Spirit Layer](#the-spirit-layer)).
+The **Initiative** tab in the right sidebar is always there, for you and your players. Add the combatants (below), roll or set their initiative, then click **Start Combat**: round one begins with the first combatant in the order. Players see each combatant in their own tracker as you add it, apart from creatures you have hidden, ones under fog of war, ones on a map you have not switched to, and ones on the other plane from the player (see [The Spirit Layer](#the-spirit-layer)).
 
 *Screenshot pending — Initiative tracker with active combat.*
 
@@ -1385,7 +1385,7 @@ Combatants are the tokens already on your map — you don't type names in by han
 - Click **Add Combatant** in the Initiative tab and pick a token from the list. It lists only tokens players can see, so add a hidden creature the second way.
 - Right-click a token on the map and choose **Add to Initiative**.
 
-Each combatant shows its token's name, portrait and HP, and follows the token: change any of them on the token and every tracker updates. A player sees a creature's HP there only when its **Show HP bar** is on or they control the token (a character's token carries no HP of its own, so a player's own hit points stay on the sheet and roster card), and never sees a hidden creature listed at all, nor one standing on a map you have not switched to, nor one on the other plane from them, so an ambusher you add to the order before revealing it stays your secret; rolling its initiative shows in your Dice panel alone. A creature that is merely out of a player's sight, in the dark or under fog, is still listed, so hide a token to keep it out of the order. A combatant joins with its token's details but **not an initiative value** — a combatant joins the order showing **—** until something rolls for it. Joining the fight and having a place in it are separate steps, so a token added to tonight's fight never arrives carrying last week's result. Set a value by clicking the dash beside a combatant, or use the dice button on the row to roll one.
+Each combatant shows its token's name, portrait and HP, and follows the token: change any of them on the token and every tracker updates. A player sees a creature's HP there only when its **Show HP bar** is on or they control the token (a character's token carries no HP of its own, so a player's own hit points stay on the sheet and roster card), and never sees a hidden creature listed at all, nor one under fog of war, nor one standing on a map you have not switched to, nor one on the other plane from them, so an ambusher you add to the order before revealing it stays your secret; rolling its initiative shows in your Dice panel alone. Reveal the square it stands on, or show the token, and it takes its place in their order. Their own token is always listed for them. A creature that is merely out of a player's sight in the dark is still listed, so hide a token to keep it out of the order. A combatant joins with its token's details but **not an initiative value** — a combatant joins the order showing **—** until something rolls for it. Joining the fight and having a place in it are separate steps, so a token added to tonight's fight never arrives carrying last week's result. Set a value by clicking the dash beside a combatant, or use the dice button on the row to roll one.
 
 **Players can roll their own.** Once you've added a player's token, a dice button appears for them too — but only on their own row, and only for a token they control. They can also right-click their token on the map and pick **Roll Initiative** from the **Roll...** menu. Either way it lands in your turn order and the roll shows in the **Dice** panel. They roll once, and only before you click **Start Combat**; a second roll is refused, and once combat has started the option is gone for them, so only you can change their initiative. Removing their token from the order and adding it again lets them roll again.
 
@@ -1441,6 +1441,8 @@ The active combatant is highlighted in two places, for everyone at the table:
 
 The ring uses a gold band edged in black so it stays visible over any map image, light or dark. It follows the normal visibility rules: if a token is hidden from players or sitting in unexplored fog, players see no ring — so an ambusher waiting in the dark stays secret even when their turn comes around. You'll still see the ring on your own screen.
 
+**When a creature your players are not shown has the turn**, one that is **hidden** or under fog of war, their tracker shows the round and nobody's turn, until you click **Next Turn** to someone they are shown. A pause like that tells them that something is acting, but not what, where, or how many. Reveal the creature on its turn and it appears in their order with the turn marked. Your own tracker always shows everyone, and **Next Turn** goes through every combatant.
+
 Players who have the operating system's *reduce motion* setting turned on get the same ring without the pulse.
 
 ### Finding a Combatant on the Map
@@ -1492,7 +1494,7 @@ Click **End combat** (the circled ✕ beside **Next Turn**) and confirm with **E
 
 Fog of war covers your map and lets you reveal it a piece at a time, so players discover a dungeon room by room instead of seeing the whole floor plan at once. You control it by hand — nothing is revealed until you say so.
 
-**Under fog, players' screens show nothing at all**: not the map artwork, not the tokens standing there, not the walls, doors or light glows. The one exception is a player's own token, which is always drawn wherever it stands. You see fogged areas as a translucent tint instead, so you can keep working under it. Without dynamic lighting, a token under fog stays out of their browsers too, though the initiative tracker still names one that is in the fight. The rest is sent, and only not drawn. [What players' browsers receive](#what-players-browsers-receive) below says exactly what reaches them.
+**Under fog, players' screens show nothing at all**: not the map artwork, not the tokens standing there, not the walls, doors or light glows. The one exception is a player's own token, which is always drawn wherever it stands. You see fogged areas as a translucent tint instead, so you can keep working under it. Without dynamic lighting, a token under fog stays out of their browsers too. A creature under fog is not in their initiative tracker either, with dynamic lighting or without. The rest is sent, and only not drawn. [What players' browsers receive](#what-players-browsers-receive) below says exactly what reaches them.
 
 > 💡 **Fog of war and dynamic lighting are two different things.** Fog is manual: you decide what has been revealed, and it stays revealed. Dynamic lighting (the next section) is automatic and depends on where each character is standing and what walls block their view. You can use either on its own, or both together.
 
@@ -1537,7 +1539,7 @@ On a map with no grid a token can stand across several squares. The one its cent
 
 On a map without dynamic lighting, a token under fog also stays out of the players' browsers: it is sent when you reveal the square its centre is in, and taken back when you cover that square again. Two things to know:
 
-- **A fight and its rolls still name it.** A combatant under fog is listed for your players with its name, its picture and its place in the order, and with its hit points while its HP bar is on. A roll you make from it, its initiative included, is in the dice log with its name. Set it **hidden** to keep it off their list, and its initiative roll out of their log, until you are ready.
+- **Its other rolls still name it.** A creature under fog is missing from your players' initiative tracker, and its initiative roll is yours alone. Any other roll you make with **Roll...**, such as an attack, is in everyone's dice log with its name. For one they must not see, roll in the **Dice** tab with **Secret Roll** ticked.
 - **On a map with dynamic lighting too, sight decides.** A token a player's character can see is sent to that player's browser even where fog covers it, though their screen doesn't draw it. Set it **hidden** if a determined player must not find it.
 
 A **hidden** token is never sent to anyone but you, whatever is revealed.
@@ -1550,7 +1552,7 @@ Fog is drawn over the map in each player's browser, so the picture, the walls, t
 |---|---|
 | **The map picture** | The whole picture, fogged areas included. |
 | **Tokens** | Every token on the plane they are on that is not **hidden**. With fog of war on, only those whose centre is on a revealed square, and the player's own. With dynamic lighting on, only the tokens their own characters can see, under fog or not. Never your token notes or stat blocks, a creature's hit points only when its HP bar is on, and an obscured token only as a shape. |
-| **The initiative order** | Every combatant on this map and on the plane they are on that is not **hidden**, even one under fog or out of their sight: its name, picture, disposition and place in the order, and its hit points only when its HP bar is on. An obscured one is listed as an unknown creature. |
+| **The initiative order** | Every combatant on this map and on the plane they are on that is not **hidden** or under fog, even one out of their sight in the dark: its name, picture, disposition and place in the order, and its hit points only when its HP bar is on. An obscured one is listed as an unknown creature. Their own token is always listed. |
 | **Walls, windows and doors** | Every one, because their browser works out what their characters can see from them. Each door arrives open or closed. A **locked** door arrives as an ordinary closed door, so the lock is not given away, and locking or unlocking a closed door sends them nothing at all, whether you change one door or a whole selection with **Change type**; a player who tries it is told it is locked. |
 | **Lights** | Every light that is on: where it is, how far it reaches and its colour. A light you have switched off is not sent until you switch it on, and adding, moving or deleting one that is off sends them nothing at all, **Clear All** included when every light left is off. |
 | **Fog** | Only which squares are revealed to them. |

@@ -1137,9 +1137,11 @@ The answer's `map` carries the new positions. Who else is told depends on the ma
 
 The GM is sent every token of a map. A player or a spectator is sent only tokens that have a place on the map, are on the plane they are on and are not hidden, a player's own among them. Of these, a map with `lightingEnabled` on leaves them the ones in sight of a token the player controls, and one with `fogEnabled` alone on the ones whose centre is on a revealed square; the player's own stay in both. A spectator controls none, so on a lit map they are sent no token. The same goes for the map fetch, the answer to a token update, and `map.changed`, `token.move.start`, `token.moved` and `token:appeared`.
 
-Three things name a token that light, sight or fog keeps from a player or a spectator, never one that is hidden or on the other plane:
+A combatant whose centre is on a covered square of a map with `fogEnabled` on, lit or not, is left off the `initiative.state` of everyone but the GM and its controller, as a hidden one is. While it has the turn, their `currentTokenId` is null. A roll for its initiative is a secret roll. A player or a spectator is not sent the same order twice, unless they ask with `initiative.request_state`.
 
-- `initiative.state` lists every combatant on the map the campaign is showing, with its `tokenId`, name, picture, type, disposition, initiative, and hit points where its `showHpBar` is on; its `characterId` is `null`. An obscured one is `Unknown creature`, as on the map.
+Three things name a token that light or sight keeps from a player or a spectator, never one that is hidden, on the other plane or under the fog:
+
+- `initiative.state` lists every other combatant on the map the campaign is showing, with its `tokenId`, name, picture, type, disposition, initiative, and hit points where its `showHpBar` is on; its `characterId` is `null`. An obscured one is `Unknown creature`, as on the map.
 - The dice log's entry for an initiative roll carries the token's name (`Unknown creature` too), as any roll carries the `characterName` it was sent with.
 - On a lit map, a drop (`token.move.end`) sends `token:disappeared` with the `tokenId` of a token out of their sight, whether or not they had it: the one dropped and, to the player whose own token was dropped, each other one.
 

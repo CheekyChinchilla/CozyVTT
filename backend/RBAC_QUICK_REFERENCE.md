@@ -348,12 +348,14 @@ since whatever reaches the browser can be read there.
 | everything else on a token they may see at all | always |
 | a token's move events (`token.move.start`, `token.moved`, `token:appeared`) | the map fetch would send them the token where the event puts it (visible, on a plane they can see, and in their sight or out of the fog) |
 
-The initiative order is apart from the two rows on fog and lighting.
+The initiative order goes by the fog and not by the light.
 `initiative.state` lists every combatant on the map the campaign is showing
-that is neither hidden nor on the other plane, under the fog or out of the
-player's sight too, with its id, name, picture, type, disposition, initiative
-and hit points as the other rows allow them; only its `characterId` is `null`
-there. The dice log's entry for an initiative roll names it as well.
+that is neither hidden, on the other plane nor under the fog, the player's own
+apart, one out of the player's sight on a lit map too, with its id, name,
+picture, type, disposition, initiative and hit points as the other rows allow
+them; only its `characterId` is `null` there. The dice log's entry for an
+initiative roll names such a one as well. A roll for a combatant some member's
+order leaves off is secret.
 
 `fogData` on a map is GM-only likewise (`filterMapData`), and so is `updatedAt`,
 which moves with every change of what a player is not sent; `spiritLayerUrl` goes

@@ -63,7 +63,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // writing the earlier one's cells away.
       const campaignId = socket.campaignId;
       const op = parsed.data;
-      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<{ refused: string } | { fog: FogState; crossings: FogCrossings | null } | { stale: true }> => {
+      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<{ refused: string } | { fog: FogState; crossings: FogCrossings } | { stale: true }> => {
         const map = await tx.map.findUnique({
           where: { id: mapId },
           select: {

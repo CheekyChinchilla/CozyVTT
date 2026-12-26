@@ -1,0 +1,298 @@
+/**
+ * The initiative order on a map with fog of war: a combatant under the fog is
+ * left off the order players and spectators are sent, with its roll, until
+ * the GM reveals the square it stands on, and nothing they are sent says that
+ * there is one. The GM's order has every combatant.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { prisma } from '../../__tests__/helpers/db';
+import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+import type { CombatState } from '../initiativeState';
+
+jest.setTimeout(30000);
+
+let table: FoggedTable;
+beforeAll(async () => { table = await foggedTable('fogged-order'); });
+afterAll(async () => { await table?.close(); });
+afterEach(async () => {
+  table.gm.client.emit('initiative.end');
+  await table.settled();
+});
+
+const GOBLIN = 'goblin';
+const LURKER = 'lurker';
+const ALLY = 'ally';
+const SCOUT = 'scout';
+/** The revealed squares: columns 2 to 6 of row 3. */
+const CLEAR = [2, 3, 4, 5, 6].map((x) => square(x, 3));
+
+type Setting = Omit<Parameters<FoggedTable['set']>[0], 'tokens'>;
+const send = async (event: string, data: Record<string, unknown> = {}) => {
+  table.gm.client.emit(event, { mapId: table.mapId, ...data });
+  await table.settled();
+};
+const fog = (operation: Record<string, unknown>) => send('fog:operation', { operation });
+const put = async (tokenId: string, body: Record<string, unknown>) => {
+  expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/${tokenId}`).send(body)).status).toBe(200);
+  await table.settled();
+};
+const editMap = async (body: Record<string, unknown>) => {
+  expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${table.mapId}`).send(body)).status).toBe(200);
+  await table.settled();
+};
+
+const orders = (listener: Listener) => listener.events('initiative.state').map(({ data }) => data as CombatState);
+/** Who each order a member was sent listed, one after another. */
+const listed = (listener: Listener) => orders(listener).map(({ combatants }) => combatants.map((c) => c.tokenId));
+/** The order a member asking for it is answered with. */
+const asked = async (listener: Listener): Promise<CombatState> => {
+  const before = orders(listener).length;
+  listener.client.emit('initiative.request_state');
+  await table.settled();
+  const answered = orders(listener).slice(before);
+  expect(answered).toHaveLength(1);
+  return answered[0];
+};
+const nothingSent = () => { for (const member of table.members()) expect(member.events()).toEqual([]); };
+
+/**
+ * A fight on the map: a goblin under the fog who goes first, an ally in the
+ * clear, a scout of the player's under the fog, and a lurker under it who goes
+ * last. Everything before it is forgotten.
+ */
+const fight = async (over: { goblin?: Record<string, unknown>; at?: [number, number]; setting?: Setting } = {}) => {
+  const [x, y] = over.at ?? [13, 7];
+  await table.set({
+    revealed: CLEAR, ...over.setting,
+    tokens: [token(GOBLIN, x, y, over.goblin), token(ALLY, 3, 3), token(SCOUT, 12, 7, { controlledBy: table.ids.player }), token(LURKER, 15, 1)],
+  });
+  for (const [tokenId, value] of [[GOBLIN, 20], [ALLY, 15], [SCOUT, 10], [LURKER, 5]] as const) {
+    table.gm.client.emit('initiative.add', { mapId: table.mapId, tokenId });
+    await send('initiative.set', { tokenId, value });
+  }
+  await table.settled();
+};
+const forget = () => { for (const listener of [table.gm, ...table.members()]) listener.clear(); };
+
+describe('while a combatant is under the fog', () => {
+  it('nobody but the GM hears of it, and a player has their own', async () => {
+    await fight();
+    expect(listed(table.gm).at(-1)).toEqual([GOBLIN, ALLY, SCOUT, LURKER]);
+    expect(listed(table.player).at(-1)).toEqual([ALLY, SCOUT]);
+    expect(listed(table.other).at(-1)).toEqual([ALLY]);
+    expect(listed(table.spectator).at(-1)).toEqual([ALLY]);
+    for (const member of table.members()) {
+      expect([GOBLIN, LURKER].filter((id) => member.heardOf(id))).toEqual([]);
+      expect((await asked(member)).combatants.map((c) => c.tokenId)).toEqual(listed(member).at(-1));
+    }
+    expect([table.other, table.spectator].filter((member) => member.heardOf(SCOUT))).toEqual([]);
+  });
+
+  it('a player who joins then is sent the order without it', async () => {
+    await fight();
+    const page = await table.connect('other');
+    try {
+      expect((await asked(page)).combatants.map((c) => c.tokenId)).toEqual([ALLY]);
+      expect([GOBLIN, LURKER, SCOUT].filter((id) => page.heardOf(id))).toEqual([]);
+    } finally {
+      page.client.disconnect();
+    }
+  });
+
+  it('what the GM does with it reaches nobody else, not even as the same order again', async () => {
+    await fight();
+    forget();
+    await send('initiative.set', { tokenId: GOBLIN, value: 18 });
+    await put(GOBLIN, { name: 'Renamed', hp: { current: 1, max: 7, temp: 0 }, showHpBar: true });
+    await send('initiative.remove', { tokenId: LURKER });
+    await send('initiative.add', { tokenId: LURKER });
+    await send('initiative.reorder', { orderedTokenIds: [ALLY, GOBLIN, SCOUT, LURKER] });
+    expect(orders(table.gm)).toHaveLength(5);
+    nothingSent();
+  });
+
+  it('a roll for it is the GM’s, in their dice log and in nobody else’s', async () => {
+    await fight();
+    forget();
+    await send('initiative.roll', { tokenId: GOBLIN });
+    expect(table.gm.events('dice.rolled')).toHaveLength(1);
+    nothingSent();
+    const stored = await prisma.diceRoll.findFirstOrThrow({ where: { campaignId: table.campaignId }, orderBy: { rolledAt: 'desc' } });
+    expect(stored).toMatchObject({ characterName: `Name of ${GOBLIN}`, secret: true });
+  });
+
+  it('a player’s roll for their own there is theirs and the GM’s', async () => {
+    await fight();
+    forget();
+    table.player.client.emit('initiative.roll', { mapId: table.mapId, tokenId: SCOUT });
+    await table.settled();
+    expect(table.player.events('dice.rolled')).toHaveLength(1);
+    expect(table.gm.events('dice.rolled.secret')).toHaveLength(1);
+    expect([table.other.events(), table.spectator.events()]).toEqual([[], []]);
+  });
+
+  it('a roll for one in the clear is everyone’s', async () => {
+    await fight();
+    forget();
+    await send('initiative.roll', { tokenId: ALLY });
+    for (const listener of [table.gm, ...table.members()]) expect(listener.events('dice.rolled')).toHaveLength(1);
+  });
+});
+
+describe('as the fog comes off it and goes over it', () => {
+  const [WITH, WITHOUT] = [[GOBLIN, ALLY], [ALLY]];
+
+  it('it takes its place in the order when its square is revealed, and leaves it when it is hidden', async () => {
+    await fight();
+    forget();
+    await fog({ op: 'reveal', cells: [square(13, 7)] });
+    await fog({ op: 'hide', cells: [square(13, 7)] });
+    await fog({ op: 'reveal_all' });
+    await fog({ op: 'hide_all' });
+    expect(listed(table.other)).toEqual([WITH, WITHOUT, [GOBLIN, ALLY, SCOUT, LURKER], []]);
+    expect(listed(table.player).at(-1)).toEqual([SCOUT]);
+    // The token comes with its square, before the order names it.
+    const told = table.other.events('token:appeared', 'initiative.state').map(({ event }) => event);
+    expect(told.slice(0, 2)).toEqual(['token:appeared', 'initiative.state']);
+  });
+
+  it('a reveal that uncovers none of them sends no order', async () => {
+    await fight();
+    forget();
+    await fog({ op: 'reveal', cells: [square(9, 9)] });
+    for (const listener of [table.gm, ...table.members()]) expect(orders(listener)).toEqual([]);
+  });
+
+  it('it comes in when it is dropped in the clear, not before, and goes when it is dropped under the fog', async () => {
+    await fight();
+    forget();
+    await send('token.move.start', { tokenId: GOBLIN });
+    await send('token.move', { tokenId: GOBLIN, x: 5, y: 3 });
+    expect(table.other.storyOf(GOBLIN)).toEqual(['appeared 5,3', 'moved 5,3']);
+    expect(orders(table.other)).toEqual([]);
+    await send('token.move.end', { tokenId: GOBLIN, x: 5, y: 3 });
+    expect(listed(table.other)).toEqual([WITH]);
+    await send('token.move.end', { tokenId: GOBLIN, x: 6, y: 3 });
+    expect(listed(table.other)).toEqual([WITH]);
+    await send('token.move.end', { tokenId: GOBLIN, x: 13, y: 7 });
+    expect(listed(table.other)).toEqual([WITH, WITHOUT]);
+  });
+
+  it('it follows an edit of the token’s place, size and controller', async () => {
+    await fight({ at: [1, 2] });
+    forget();
+    await put(GOBLIN, { size: { width: 3, height: 3 } });
+    await put(GOBLIN, { size: { width: 1, height: 1 } });
+    await put(GOBLIN, { controlledBy: table.ids.other });
+    await put(GOBLIN, { controlledBy: null });
+    await put(GOBLIN, { position: { x: 4, y: 3 } });
+    expect(listed(table.other)).toEqual([WITH, WITHOUT, WITH, WITHOUT, WITH]);
+    expect(listed(table.spectator)).toEqual([WITH, WITHOUT, WITH]);
+  });
+
+  it('it follows the map’s fog switched off, on, and covered again by a new size', async () => {
+    await fight();
+    await fog({ op: 'reveal', cells: [square(13, 7)] });
+    forget();
+    await editMap({ width: 21 });
+    expect(listed(table.other)).toEqual([[]]);
+    await editMap({ fogEnabled: false });
+    expect(listed(table.other)).toEqual([[], [GOBLIN, ALLY, SCOUT, LURKER]]);
+    await editMap({ fogEnabled: true });
+    expect(listed(table.other)).toEqual([[], [GOBLIN, ALLY, SCOUT, LURKER], []]);
+    expect(listed(table.player).at(-1)).toEqual([SCOUT]);
+  });
+
+  it('it is left off on a lit map with fog too, in their sight or not, and one the fog has left is listed', async () => {
+    await fight({ setting: { lightingEnabled: true, globalIllumination: true } });
+    expect(listed(table.player).at(-1)).toEqual([ALLY, SCOUT]);
+    expect(listed(table.other).at(-1)).toEqual([ALLY]);
+    forget();
+    await fog({ op: 'reveal', cells: [square(13, 7)] });
+    expect(listed(table.player)).toEqual([[GOBLIN, ALLY, SCOUT]]);
+    // Out of the other player's sight, who has no token: it is in the order all the same.
+    expect(listed(table.other)).toEqual([WITH]);
+    expect(table.other.events('token:appeared', 'token:disappeared')).toEqual([]);
+  });
+
+  it('it follows the lighting switched on, which leaves what the fog covers off', async () => {
+    await fight();
+    forget();
+    expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${table.mapId}/lighting`).send({ enabled: true })).status).toBe(200);
+    await table.settled();
+    for (const member of table.members()) {
+      expect([GOBLIN, LURKER].filter((id) => member.heardOf(id))).toEqual([]);
+      expect((await asked(member)).combatants.map((c) => c.tokenId)).toEqual(member === table.player ? [ALLY, SCOUT] : [ALLY]);
+    }
+  });
+});
+
+describe('whose turn it is', () => {
+  /** What a member was last told of the turn. */
+  const turn = (listener: Listener) => {
+    const last = orders(listener).at(-1);
+    return last && { active: last.active, round: last.round, turn: last.currentTokenId };
+  };
+
+  it('is nobody’s for a player while one they are not sent has it, and theirs again after it', async () => {
+    await fight();
+    forget();
+    await send('initiative.start');
+    expect(turn(table.gm)).toEqual({ active: true, round: 1, turn: GOBLIN });
+    for (const member of table.members()) expect(turn(member)).toEqual({ active: true, round: 1, turn: null });
+    await send('initiative.next');
+    for (const member of table.members()) expect(turn(member)).toEqual({ active: true, round: 1, turn: ALLY });
+    await send('initiative.next');
+    expect(turn(table.player)).toEqual({ active: true, round: 1, turn: SCOUT });
+    // The scout's turn, which the others are not shown.
+    expect(turn(table.other)).toEqual({ active: true, round: 1, turn: null });
+    expect(orders(table.other)).toHaveLength(3);
+    // From one they are not shown to another: nothing they are sent changes.
+    await send('initiative.next');
+    expect(turn(table.gm)).toEqual({ active: true, round: 1, turn: LURKER });
+    expect(orders(table.other)).toHaveLength(3);
+    // And round to the top.
+    await send('initiative.next');
+    for (const member of table.members()) expect(turn(member)).toEqual({ active: true, round: 2, turn: null });
+    for (const member of [table.other, table.spectator]) expect([GOBLIN, LURKER, SCOUT].filter((id) => member.heardOf(id))).toEqual([]);
+  });
+
+  it('is shown to be its own once its square is revealed in its turn, and nobody’s once it is hidden', async () => {
+    await fight();
+    await send('initiative.start');
+    forget();
+    await fog({ op: 'reveal', cells: [square(13, 7)] });
+    expect(turn(table.other)).toEqual({ active: true, round: 1, turn: GOBLIN });
+    await fog({ op: 'hide', cells: [square(13, 7)] });
+    expect(turn(table.other)).toEqual({ active: true, round: 1, turn: null });
+  });
+});
+
+describe('an order that is the same for a player', () => {
+  it('is not sent to them again for a hidden combatant, and is when they ask', async () => {
+    await fight({ goblin: { visible: false }, at: [4, 3] });
+    forget();
+    await send('initiative.set', { tokenId: GOBLIN, value: 1 });
+    await put(GOBLIN, { name: 'Renamed' });
+    await send('initiative.roll', { tokenId: GOBLIN });
+    expect(orders(table.gm)).toHaveLength(3);
+    nothingSent();
+    expect((await asked(table.other)).combatants.map((c) => c.tokenId)).toEqual([ALLY]);
+  });
+
+  it('is sent to a second page of theirs that has not had it', async () => {
+    await fight();
+    const page = await table.connect('other');
+    try {
+      await send('initiative.set', { tokenId: GOBLIN, value: 3 });
+      expect(listed(page)).toEqual([[ALLY]]);
+      page.clear();
+      await send('initiative.set', { tokenId: GOBLIN, value: 4 });
+      expect(page.events()).toEqual([]);
+    } finally {
+      page.client.disconnect();
+    }
+  });
+});
