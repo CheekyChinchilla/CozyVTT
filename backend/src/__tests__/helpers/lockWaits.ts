@@ -116,6 +116,23 @@ export function takeRows(db: PrismaClient, lock: (tx: Prisma.TransactionClient) 
   };
 }
 
+/**
+ * Take the rows of documents that nobody has read for what they name, as they
+ * were stored before that was kept. Another test file's request may read one
+ * before it is taken, so they are made unread until none has been; while they
+ * are taken none can say it did.
+ */
+export async function takeUnreadDocuments(db: PrismaClient, ids: string[]): Promise<RowsTaken> {
+  for (;;) {
+    await db.asset.updateMany({ where: { id: { in: ids } }, data: { picturesReadAt: null } });
+    await db.documentPicture.deleteMany({ where: { documentId: { in: ids } } });
+    const hold = takeFiles(db, ids);
+    await hold.taken();
+    if ((await db.asset.count({ where: { id: { in: ids }, picturesReadAt: null } })) === ids.length) return hold;
+    await hold.letGo();
+  }
+}
+
 /** Hold the turn of a map until `letGo`. */
 export async function mapHeld(mapId: string): Promise<{ letGo: () => Promise<void> }> {
   let free!: () => void;

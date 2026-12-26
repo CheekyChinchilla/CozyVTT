@@ -24,7 +24,7 @@ import type { AssetType, Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { takeFiles, takeRows, waitingFor, type RowsTaken } from '../../__tests__/helpers/lockWaits';
+import { takeFiles, takeRows, takeUnreadDocuments, waitingFor, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 import { prisma as appPrisma } from '../../config/database';
 import { changesWaiting, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
@@ -263,7 +263,15 @@ describe('a save of a document', () => {
       }
       return run();
     });
+    // A server that stops as the text is put in place leaves the row so: read, it would show players the text before for good.
+    const rename = fs.promises.rename.bind(fs.promises);
+    const readAsItLands: (Date | null)[] = [];
+    jest.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      readAsItLands.push(await readAt(doc.id));
+      return rename(from, to);
+    });
     expect(await save(doc.id, showing(comes))).toMatchObject({ status: 200 });
+    expect(readAsItLands).toEqual([null]);
     expect(fs.readFileSync(doc.filePath, 'utf8')).toBe(showing(comes));
     expect([await seenByPlayer(goes), await seenByPlayer(comes)]).toEqual([false, true]);
   });
@@ -430,17 +438,7 @@ describe.each(NEW)('a document that is %s', (_how, send) => {
   });
 });
 
-/** Hold documents as from before what they name was kept. Another test file's request may read them before they are held, so they are made unread until none has. */
-async function unreadAndHeld(ids: string[]): Promise<RowsTaken> {
-  for (;;) {
-    await prisma.asset.updateMany({ where: { id: { in: ids } }, data: { picturesReadAt: null } });
-    await prisma.documentPicture.deleteMany({ where: { documentId: { in: ids } } });
-    const hold = take(ids);
-    await hold.taken();
-    if ((await prisma.asset.count({ where: { id: { in: ids }, picturesReadAt: null } })) === ids.length) return hold;
-    await hold.letGo();
-  }
-}
+const unreadAndHeld = (ids: string[]) => takeUnreadDocuments(prisma, ids);
 
 describe('a picture that a document not read yet shows, while someone has the document', () => {
   it('is not deleted without a word: the document is named', async () => {
@@ -528,18 +526,19 @@ describe('a picture that a document not read yet shows, while someone has the do
 });
 
 describe('the delete of a file while five documents not read yet are held', () => {
-  it('takes one connection at most, is answered, and leaves the rest to everyone else', async () => {
+  it('takes one connection at most for them, is answered, and leaves the rest to everyone else', async () => {
     const other = await file('MAP');
     const hold = await unreadAndHeld((await Promise.all(Array.from({ length: 5 }, () => file('DOCUMENT')))).map((doc) => doc.id));
-    const pid = await hold.taken();
-    let waited = 0;
-    let over = false;
-    const watching = (async () => {
-      while (!over) {
-        waited = Math.max(waited, (await waitingFor(prisma, pid)).length);
-        await pause(20);
+    let [now, atOnce, made] = [0, 0, 0];
+    transactions(async (_nth, run) => {
+      [now, made] = [now + 1, made + 1];
+      atOnce = Math.max(atOnce, now);
+      try {
+        return await run();
+      } finally {
+        now -= 1;
       }
-    })();
+    });
     const deleting = gm.delete(`/api/assets/${other.id}`).then((res) => res);
     try {
       await pause(300);
@@ -548,11 +547,10 @@ describe('the delete of a file while five documents not read yet are held', () =
       expect({ status, soon: Date.now() - started < 3_000 }).toEqual({ status: 200, soon: true });
       expect(await answeredInTime(deleting)).toMatchObject({ status: 200 });
     } finally {
-      over = true;
-      await watching;
       await hold.letGo();
       await deleting;
     }
-    expect(waited).toBeLessThanOrEqual(1);
+    expect(made).toBeGreaterThanOrEqual(5);
+    expect(atOnce).toBe(1);
   });
 });
