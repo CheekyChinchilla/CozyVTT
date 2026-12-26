@@ -481,7 +481,7 @@ const numberOf = ({ line, halves }: HexByHalves): number => line * 2 ** 20 + hal
  * stops where nothing nearer is left, so a place is tried once at most.
  */
 export function nearestFreeStand(map: HexMap, at: Point, size: Size, others: readonly CentredToken[]): Point | null {
-  const { type, cols, rows } = map;
+  const { type } = map;
   const to = keptCentre(map, inCells(map, at), size);
   const taken = new Set(others.flatMap((other) => hexesUnder(map, other)).map((hex) => numberOf(byHalves(type, hex))));
   // What the token covers from each part of the first hex, its own hex first: on a crowded map that settles most places.
@@ -500,8 +500,11 @@ export function nearestFreeStand(map: HexMap, at: Point, size: Size, others: rea
   };
 
   const { x: along, y: across } = pointOf(type, to.x, to.y);
-  const { x: length, y: depth } = pointOf(type, cols, rows);
-  const lines = Array.from({ length: Math.floor(depth / LINE_APART) + 1 }, (_, line) => line)
+  // Every line and every place of one that a centre whole on the map can be on, and one more at each end; hasRoom says which are. Those of a token wider than the map are past its edges.
+  const [least, most] = [-Infinity, Infinity].map((end) => keptCentre(map, { x: end, y: end }, size)).map(({ x, y }) => pointOf(type, x, y));
+  const firstLine = Math.floor((least.y - 2 * CENTRE_TO_CORNER) / LINE_APART);
+  const [firstPlace, lastPlace] = [Math.floor(least.x) - 1, Math.ceil(most.x)];
+  const lines = Array.from({ length: Math.ceil(most.y / LINE_APART) - firstLine + 1 }, (_, i) => firstLine + i)
     .flatMap((line) => parts.map((part) => ({ line, ...part, away: Math.abs(line * LINE_APART + PART_ACROSS[part.part] - across) })))
     .sort((a, b) => a.away - b.away);
   let best: { site: Site; far: number } | null = null;
@@ -509,7 +512,7 @@ export function nearestFreeStand(map: HexMap, at: Point, size: Size, others: rea
     if (best && away > best.far + NEARLY) break;
     const before = Math.floor(along - (1 + offsetOf(line)) / 2);
     for (const [start, step] of [[before, -1], [before + 1, 1]]) {
-      for (let place = start; place >= 0 && place <= length; place += step) {
+      for (let place = start; place >= firstPlace && place <= lastPlace; place += step) {
         const site: Site = siteOf(type, hexIn(type, line, place), part);
         const far = Math.hypot(site.at.x - to.x, site.at.y - to.y);
         if (best && far > best.far + NEARLY) break;

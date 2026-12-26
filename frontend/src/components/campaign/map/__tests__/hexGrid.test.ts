@@ -594,6 +594,30 @@ describe('the nearest free place', () => {
     expect(free && apart(free, { x: 500, y: 500 })).toBeLessThan(1600);
   });
 
+  // Such a token may be centred past the map's edge, before the first of its lines or of their hexes.
+  it.each(LAYOUTS)('is the nearest of all of them for a token wider than the map too (%s)', (type) => {
+    const wrong: string[] = [];
+    let found = 0;
+    for (const [length, side] of [[13, 1], [12, 2], [11, 3]]) {
+      const map = type === 'hex-rows' ? mapOf(type, side, length) : mapOf(type, length, side);
+      for (const size of [2, 3, 4, 5, 6].map(square)) {
+        const places = hexesWithin(map, { x: -400, y: -400, w: map.cols * 100 + 800, h: map.rows * 100 + 800 })
+          .flatMap((h) => (standsOnCorner(size) ? hexCorners(map, h) : [hexCentre(map, h)]))
+          .filter((place) => apart(place, standWithin(map, place, size)) < 0.01);
+        for (const at of [{ x: 0, y: 0 }, { x: map.cols * 55, y: map.rows * 55 }].map((point) => standWithin(map, point, size))) {
+          const one = putAt(map, at, size);
+          const clear = places.filter((place) => !shareHex(map, putAt(map, place, size), one));
+          const free = nearestFreeStand(map, at, size, [one]);
+          const [far, least] = [free ? apart(free, at) : NaN, Math.min(...clear.map((place) => apart(place, at)))];
+          if (clear.length > 0) found += 1;
+          if (clear.length === 0 ? free !== null : !(Math.abs(far - least) < 1e-6)) wrong.push(`${map.cols} by ${map.rows}, size ${size.width}: ${far} and not ${least}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(found).toBeGreaterThan(15);
+  });
+
   it('is none on a full map, and none for a token the map has no room for', () => {
     const map = mapOf('hex-rows', 3, 3);
     const full = hexesOfMap(map).map((h) => putAt(map, hexCentre(map, h), square(1)));

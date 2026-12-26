@@ -2,7 +2,8 @@
  * Where a copy goes on a map of squares or with no grid when the place beside
  * its original is taken: the nearest clear one by whole squares, found by
  * comparing each token with a line of them and never with every place, since
- * the page stands still meanwhile.
+ * the page stands still meanwhile. And where it goes on a map of hexes
+ * narrower than the token.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Position, Size } from '@/types';
@@ -89,5 +90,14 @@ describe('the nearest clear place to an original', () => {
     const alone = besidePosition(cells, original.position, original.size, near);
     const far = [at(1e300, 4, 1), at(-1e300, 4, 1), at(1e16, 4, 1), at(4, -1e16, 1)];
     expect(besidePosition(cells, original.position, original.size, [...near, ...far])).toEqual(alone);
+  });
+});
+
+describe('the place beside an original wider than its map of hexes', () => {
+  it.each([
+    ['hex-columns', { width: 13, height: 1 }, 2, { x: 7.949, y: 0 }, { x: 9.681, y: 0 }],
+    ['hex-rows', { width: 1, height: 13 }, 5, { x: 0, y: 6.459 }, { x: 0, y: 1.262 }],
+  ] as const)('is clear of it (%s)', (gridType, map, side, from, expected) => {
+    expect(besidePosition(mapCells({ ...map, gridType }), from, { width: side, height: side })).toEqual(expected);
   });
 });
