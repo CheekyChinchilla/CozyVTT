@@ -130,9 +130,9 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
             <p className="text-xs font-medium text-warning-ink">Grid detected</p>
             <p className="text-xs text-warning-ink mt-0.5">
               Squares of {suggested.cellSize} px in the picture, about {squaresAlong(picture.width, suggested.cellSize)} across
-              and {squaresAlong(picture.height, suggested.cellSize)} down ({Math.round(suggested.confidence * 100)}% confidence).{' '}
+              and {squaresAlong(picture.height, suggested.cellSize)} down ({Math.round(suggested.confidence * 100)}% confidence in the size).{' '}
               {suggested.firstLine
-                ? <>The first whole one starts {suggested.firstLine.x} px from the left and {suggested.firstLine.y} px from the top. <BoldNames text="**Apply** fills in the size and both offsets." /></>
+                ? <>The first whole one seems to start {suggested.firstLine.x} px from the left and {suggested.firstLine.y} px from the top. <BoldNames text="**Apply** fills in the size and both offsets." /></>
                 : <BoldNames text="**Apply** fills in the size alone, so set the offsets by hand." />}
             </p>
           </div>

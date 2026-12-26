@@ -100,9 +100,13 @@ const MOST_DRIFT_PX = 2;
 export interface GridDetectionResult {
   /** Pixels of the picture to one square, to two decimals. */
   cellSize: number;
-  /** 0 to 1, higher is more certain. */
+  /** How certain the size is, 0 to 1. */
   confidence: number;
-  /** Pixels from the picture's left and top edges to the first line, to a whole one; null where only the size is certain. */
+  /**
+   * Pixels from the picture's left and top edges to the first line, to a
+   * whole one; null where only the size is certain. It is of the strongest
+   * lines this far apart, which on a floor of tiles may not be the grid's.
+   */
   firstLine: { x: number; y: number } | null;
 }
 

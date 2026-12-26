@@ -401,7 +401,7 @@ describe('Line the grid up in Create Map', () => {
 });
 
 describe('the grid found in the picture', () => {
-  const LINE = /Squares of 70.4 px in the picture, about 20.8 across and 12 down \(68% confidence\)/;
+  const LINE = /Squares of 70.4 px in the picture, about 20.8 across and 12 down \(68% confidence in the size\)/;
 
   it('lines the grid up once it is applied, and sets Grid Size in Create Map', async () => {
     h.detectMapGrid.mockResolvedValue(found(70.4));
@@ -419,7 +419,7 @@ describe('the grid found in the picture', () => {
   it('fills in the offsets with the size where it knows where the first line lies, and says so', async () => {
     h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
     await openCreate();
-    expect(words('The first whole one starts 26 px from the left and 0 px from the top. Apply fills in the size and both offsets.')).toBeInTheDocument();
+    expect(words('The first whole one seems to start 26 px from the left and 0 px from the top. Apply fills in the size and both offsets.')).toBeInTheDocument();
     await press('Apply');
     expect([SIZE, LEFT, TOP].map((name) => box(name).value)).toEqual(['70.4', '26', '0']);
     expect(screen.queryByText('Grid detected')).toBeNull();
@@ -431,7 +431,7 @@ describe('the grid found in the picture', () => {
     h.detectMapGrid.mockResolvedValue(found(70.4));
     await openCreate();
     expect(words('Apply fills in the size alone, so set the offsets by hand.')).toBeInTheDocument();
-    expect(screen.queryByText(/first whole one starts/)).toBeNull();
+    expect(screen.queryByText(/first whole one/)).toBeNull();
   });
 
   it('is what Line the grid up starts from, offsets and all', async () => {
