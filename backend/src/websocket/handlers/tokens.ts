@@ -9,7 +9,7 @@ import { AuthenticatedFields, AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import {
   canActOnTokenPlane, fogHidesTokens, filterTokensByRole, filterTokensByLighting, outOfFog, planesOn, PLANES_SELECT,
-  tokenForRecipient, tokenKnownTo, tokenNamed, tokenSight, viewerIdFor,
+  TOKEN_SIGHT_SELECT, tokenForRecipient, tokenKnownTo, tokenNamed, tokenSight, viewerIdFor, type MapSeen,
 } from '../../utils/spirit-layer';
 import logger from '../../utils/logger';
 import { broadcastMapData, tellingOr, type TokenNews, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
@@ -20,7 +20,8 @@ import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } fr
 import { bestEffort, campaignSockets, oncePerMember, stillInCampaign } from '../utils';
 import { roleNow } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
-import { orderCrossedBy, sightChangesOf, tokenNews, TOKEN_SIGHT_SELECT, type MapSeen } from '../fogTokens';
+import { orderCrossedBy, sightChangesOf, tokenNews } from '../fogTokens';
+import { noteCarriedPicture } from '../../utils/carriedPictures';
 import { resendInitiativeState } from './initiative';
 import { createTurnQueue } from '../../utils/turnQueue';
 
@@ -411,7 +412,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       audience.unsure.delete(s.id);
       if (recipient.sees(there)) {
         if (!has) {
-          s.emit('token:appeared', { token: recipient.shown(there), mapId });
+          const shown = recipient.shown(there);
+          noteCarriedPicture(member, shown.imageUrl);
+          s.emit('token:appeared', { token: shown, mapId });
           audience.holding.add(s.id);
         }
         s.emit('token.moved', { tokenId: token.id, mapId, x, y, dragging: true, movedBy: moverShownTo(token, member) });

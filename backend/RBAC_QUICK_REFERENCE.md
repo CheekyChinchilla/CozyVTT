@@ -632,6 +632,14 @@ differently by the exports. The campaign export and a map's UVTT export
 include only the asset files their caller may read. A map's use counts
 for a player only while it is the campaign's current map (`canReadMap`): the
 artwork and token art of a prepared map stay the GM's until they switch to it.
+On the current map a token's picture counts for a player or a spectator only
+while they are sent a token that has it (`tokensSentTo`), or their initiative
+order lists one (`listedInOrder`); one a drag's frame has just given them may
+be fetched for ten minutes more (`utils/carriedPictures.ts`), since the token
+is stored where it was picked up until it is put down. So asking for a picture
+never tells them that a creature they are not sent is on the map. The Creature
+Library's and the token templates' pictures count for the campaign's GM alone,
+who alone may read either.
 
 ### Saving over a drawn picture
 
@@ -692,8 +700,10 @@ unless one of these shows it to them:
   by the requests that ask, five at a time, until none is left.
 
 An asset they uploaded themselves is never kept from them. Token art, audio,
-documents and every other asset are left alone, even on a prepared map: a
-token picture uploaded for the next scene is listed to players at once.
+documents and every other asset are left alone, even on a prepared map or on a
+token they are not sent: a token picture in the campaign's own library is
+listed to players at once, and theirs to read. One the GM keeps in their
+**Personal** library is not.
 
 The rule is final for a member: when it keeps an asset, nothing else a member
 can point at opens it (a character's picture, a token, a template). A
@@ -738,7 +748,8 @@ route and `/:id/download` through one `canReadAssetFile`, which is
 questions: `assetUsedInUserCampaign(assetId, userId)`, true when a map layer, a
 token placed on a map, a character, a creature template, a token template, or
 the track recorded in a campaign's `atmosphereAudio` setting, in one of the
-caller's campaigns, points at that asset; and `documentSharedWithUser`, true
+caller's campaigns, points at that asset (of these, a player's use of tokens
+and templates is narrower, as above); and `documentSharedWithUser`, true
 when a GM has linked the document to a campaign the caller belongs to
 (`CampaignDocument`). The linking route runs the same `canReadAsset` against
 the GM first, so a link can only ever grant what the GM could already read,

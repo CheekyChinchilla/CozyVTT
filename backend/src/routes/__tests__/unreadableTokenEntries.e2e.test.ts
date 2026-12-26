@@ -361,7 +361,8 @@ describe('what else reads the tokens', () => {
   it('a picture named only by an entry with no position is still in use', async () => {
     await prisma.map.update({ where: { id: mapId }, data: { name: 'Attic', tokens: toJson(listOf(HERO(), { id: 'lost', name: 'Lost', imageUrl: PICTURE() })) } });
     expect(await findUses(assetId)).toContainEqual(expect.objectContaining({ kind: 'token', name: 'Attic', count: 1 }));
-    expect(await canReadAssetById(assetId, playerId, false)).toBe(true);
+    // Nobody is sent such an entry, so a player has no picture to fetch for it.
+    expect(await canReadAssetById(assetId, playerId, false)).toBe(false);
   });
 
   it('a picture on a token of a map being prepared counts as in the campaign', async () => {

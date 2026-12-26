@@ -193,6 +193,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Changing a token your players do not see no longer tells their browsers that something changed.** Editing, adding or deleting a hidden creature, or one out of a player's sight on a lit map, sent them the whole map again, without it. Giving a character a new token picture told them it had a token, even a hidden one.
 
+- **The picture of a creature your players do not see is kept from them too.** A picture from your **Personal** library opened for anyone at the table who had its address, while a token had it or it was in the **Creature Library**. It now opens for a player once they are shown a token with it. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
+
 - **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.
 
 - **An email address written to look like one domain while being delivered to another is no longer sent to.** The mail library read some malformed addresses differently from other mail software. Such an address now gets no email.

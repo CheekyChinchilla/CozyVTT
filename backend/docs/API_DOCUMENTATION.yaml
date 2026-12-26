@@ -7444,8 +7444,8 @@ paths:
         caller who may load the file may read its details: its uploader, an
         admin, a member of its campaign (with the map-picture check for a
         non-GM member), or a member of a campaign that uses it (a GM's
-        personal map the table is showing, a token's art, a document shared
-        with the campaign, the atmosphere track); GLOBAL to anyone signed in.
+        personal map the table is showing, the art of a token of it they are
+        sent, a document shared with the campaign, the atmosphere track); GLOBAL to anyone signed in.
         A campaign asset with no campaign recorded is its uploader's and an
         admin's alone. `campaign` and `campaignId` name the asset's campaign
         only to that campaign's members and to admins; anyone else is sent
@@ -8270,7 +8270,12 @@ paths:
         image or base layer, a spirit layer they may see, a token's art,
         a character's token picture, a creature or token template's
         picture, or the campaign's atmosphere track. Among maps, a non-GM
-        member counts only the one the campaign is currently showing. A document
+        member counts only the one the campaign is currently showing, and of
+        its tokens only those they are sent, with the map, with the initiative
+        order or by a drag in the last ten minutes: the picture of a token
+        that is hidden, obscured, under the fog or out of their sight answers
+        404 as an id that names nothing does. A creature or token template
+        counts for the campaign's GM alone. A document
         shared with one of the caller's campaigns is also readable.
 
         A refused read answers 404 here and on the token route, as for an id

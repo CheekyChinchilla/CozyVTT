@@ -2,7 +2,9 @@ import { CampaignRole, PlatformRole, AssetType, AssetScope } from '@prisma/clien
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { tokenPictures } from '../utils/prisma-json';
-import { getSpiritVisibility, getSpiritVisibilityAcrossCampaigns } from '../utils/spirit-layer';
+import { getSpiritVisibility, getSpiritVisibilityAcrossCampaigns, listedInOrder, planesOn, TOKEN_SIGHT_SELECT, tokensSentTo, type MapSeen } from '../utils/spirit-layer';
+import { wasCarriedPicture } from '../utils/carriedPictures';
+import { getState as getCombatState } from '../websocket/initiativeState';
 import { extractAssetId, isExactAssetAddress, isSameOriginPath } from '../utils/asset-urls';
 import { escapeLikePattern } from '../utils/likePattern';
 import { sessionLetsPlayersAct } from '../utils/drawingRules';
@@ -560,6 +562,21 @@ async function mapPictureHiddenInCampaign(
 }
 
 /**
+ * The addresses of the token pictures a member who does not run the campaign
+ * is sent of the map its table is on: with the tokens (tokensSentTo), and
+ * with the initiative order, which lists a combatant out of their sight on a
+ * lit map (listedInOrder). Of an obscured token they are sent none.
+ */
+function picturesOfTokensSent(map: MapSeen & { campaignId: string }, userId: string): string[] {
+  const role = map.campaign.memberships.find((m) => m.userId === userId)?.role;
+  if (!role) return [];
+  const seesSpirits = planesOn(map.tokens, map.campaign)(userId);
+  const fighting = new Set(getCombatState(map.campaignId).combatants.map((c) => c.tokenId));
+  const listed = fighting.size === 0 ? [] : listedInOrder(map, map.tokens, role, seesSpirits, userId).filter((t) => fighting.has(t.id));
+  return [...listed, ...tokensSentTo(map, role, seesSpirits, userId)].map((t) => t.imageUrl);
+}
+
+/**
  * Check whether something in a campaign this user belongs to uses an asset.
  *
  * Access to an image follows its **use**, not only its upload. A GM may pick a
@@ -574,6 +591,13 @@ async function mapPictureHiddenInCampaign(
  * Deliberately not solved by re-scoping the asset to the campaign on use:
  * `Asset.scope` carries a single campaignId, and one map is commonly shared by
  * several campaigns at once, so promoting it would break the others.
+ *
+ * A picture of a token counts for anyone but the campaign's GM only while
+ * they are sent a token that has it (picturesOfTokensSent), and the pictures
+ * of the Creature Library and the token templates for the GM alone, as both
+ * libraries do. A player who knew an address could otherwise ask for it until
+ * it was answered, and learn that a creature they are not shown stands on the
+ * map.
  *
  * This grants READ only. Who may edit or delete an asset is decided elsewhere
  * and is unchanged — being able to see the battlemap must not mean being able
@@ -660,11 +684,11 @@ async function assetUsedInUserCampaign(
       select: { tokenImageUrl: true },
     }),
     prisma.creatureTemplate.findMany({
-      where: { campaignId: { in: campaignIds }, imageUrl: { contains: assetId } },
+      where: { campaignId: { in: gmCampaignIds }, imageUrl: { contains: assetId } },
       select: { imageUrl: true },
     }),
     prisma.tokenTemplate.findMany({
-      where: { campaignId: { in: campaignIds }, imageUrl: { contains: assetId } },
+      where: { campaignId: { in: gmCampaignIds }, imageUrl: { contains: assetId } },
       select: { imageUrl: true },
     }),
   ]);
@@ -689,18 +713,23 @@ async function assetUsedInUserCampaign(
   if (ambience) return true;
 
   // Tokens live as JSON on the map, so they cannot be matched by column, and
-  // this runs only once everything cheaper has missed. The database narrows
-  // to the readable maps whose tokens mention the id at all, as the column
-  // searches above do; only those maps' tokens are read, and each token's art
-  // address is checked as above. Loading every readable map's tokens made
-  // each request for an asset the campaign does not use read all of them.
-  const mentioning = await prisma.$queryRaw<Array<{ tokens: unknown }>>`
+  // this runs only once everything cheaper has missed. In the campaigns they
+  // run, the database narrows to the maps whose tokens mention the id at all,
+  // as the column searches above do; only those maps' tokens are read, and
+  // each token's art address is checked as above. Loading every map's tokens
+  // made each request for an asset the campaign does not use read all of them.
+  const mentioning = gmCampaignIds.length === 0 ? [] : await prisma.$queryRaw<Array<{ tokens: unknown }>>`
     SELECT tokens FROM "Map"
-    WHERE ("campaignId" = ANY(${gmCampaignIds}::text[]) OR id = ANY(${currentMapIds}::text[]))
-      AND tokens::text LIKE ${`%${escapeLikePattern(assetId)}%`}`;
-  return mentioning.some((map) =>
-    tokenPictures(map.tokens).some((token) => names(token.imageUrl))
-  );
+    WHERE "campaignId" = ANY(${gmCampaignIds}::text[]) AND tokens::text LIKE ${`%${escapeLikePattern(assetId)}%`}`;
+  if (mentioning.some((map) => tokenPictures(map.tokens).some((token) => names(token.imageUrl)))) return true;
+  if (wasCarriedPicture(userId, memberCampaignIds, assetId)) return true;
+  // In the others the map each table is on is read whatever its tokens show,
+  // so that how long a refusal takes does not tell that one the reader is not
+  // sent has the picture.
+  const tables = currentMapIds.length === 0 ? [] : await prisma.map.findMany({
+    where: { id: { in: currentMapIds } }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true },
+  });
+  return tables.some((map) => map.campaign.currentMapId === map.id && picturesOfTokensSent(map, userId).some(names));
 }
 
 /** The asset fields the read decision depends on. */

@@ -55,8 +55,8 @@ beforeAll(async () => {
   const shown = await prisma.map.create({
     data: {
       campaignId: table, name: 'Ravine', imageUrl: `/api/assets/maps/${ids.gmMap}`, baseLayerUrl: `/api/assets/maps/${ids.gmMap}`,
-      width: 10, height: 10, gridSize: 50, annotations: [],
-      tokens: [{ id: 't1', name: 'Goblin', imageUrl: `/api/assets/tokens/${ids.otherCampaignArt}`, position: { x: 1, y: 1 }, size: { width: 1, height: 1 } }],
+      width: 10, height: 10, gridSize: 50, annotations: [], fogEnabled: false,
+      tokens: [{ id: 't1', name: 'Goblin', visible: true, layer: 'token', imageUrl: `/api/assets/tokens/${ids.otherCampaignArt}`, position: { x: 1, y: 1 }, size: { width: 1, height: 1 } }],
     },
   });
   await prisma.campaign.update({ where: { id: table }, data: { currentMapId: shown.id } });

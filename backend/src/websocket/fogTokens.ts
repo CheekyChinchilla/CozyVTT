@@ -9,10 +9,10 @@
 // ============================================
 
 import type { Server } from 'socket.io';
-import type { Map as MapRow, Prisma } from '@prisma/client';
+import type { Map as MapRow } from '@prisma/client';
 import type { FogState } from '../types/walls';
 import type { AuthenticatedSocket } from './auth';
-import { fogHidesTokens, filterTokensByRole, outOfFog, planesOn, PLANES_SELECT, tokensSentTo, viewerIdFor, type MapTokenSight, type TokenAsItStood } from '../utils/spirit-layer';
+import { fogHidesTokens, filterTokensByRole, outOfFog, planesOn, TOKEN_SIGHT_SELECT, tokensSentTo, viewerIdFor, type MapSeen, type TokenAsItStood } from '../utils/spirit-layer';
 import { canReadMap } from '../services/permissions';
 import { readTokens } from '../utils/prisma-json';
 import { prisma } from '../config/database';
@@ -21,16 +21,6 @@ import { fogFits, keepNews, loadFogState, sendFogTo, tellingFog, tellingOr, type
 import { campaignSockets, stillInCampaign } from './utils';
 import { sendAsRead, tableOf } from './readAgain';
 import { getState as getCombatState } from './initiativeState';
-
-/** What decides which of a map's tokens each member is sent, as a read of its row asks for it, with who is on which plane of it. */
-export const TOKEN_SIGHT_SELECT = {
-  id: true, tokens: true, width: true, height: true, gridSize: true, fogEnabled: true, fogData: true,
-  lightingEnabled: true, globalIllumination: true, wallSegments: true, lights: true,
-  campaign: { select: PLANES_SELECT },
-} as const satisfies Prisma.MapSelect;
-
-/** A map read by TOKEN_SIGHT_SELECT. */
-export type MapSeen = MapTokenSight & Pick<MapRow, 'id'> & { campaign: Prisma.CampaignGetPayload<{ select: typeof PLANES_SELECT }> };
 
 /**
  * How many times each map's fog or lighting has been saved since the server

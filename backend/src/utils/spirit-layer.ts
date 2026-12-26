@@ -166,6 +166,16 @@ export const PLANES_SELECT = {
   currentMapId: true, spiritLayerEnabled: true, memberships: { select: { userId: true, role: true } },
 } as const satisfies Prisma.CampaignSelect;
 
+/** What decides which of a map's tokens each member is sent, as a read of its row asks for it, with who is on which plane of it. */
+export const TOKEN_SIGHT_SELECT = {
+  id: true, tokens: true, width: true, height: true, gridSize: true, fogEnabled: true, fogData: true,
+  lightingEnabled: true, globalIllumination: true, wallSegments: true, lights: true,
+  campaign: { select: PLANES_SELECT },
+} as const satisfies Prisma.MapSelect;
+
+/** A map read by TOKEN_SIGHT_SELECT. */
+export type MapSeen = MapTokenSight & Pick<MapRow, 'id'> & { campaign: Prisma.CampaignGetPayload<{ select: typeof PLANES_SELECT }> };
+
 /**
  * As getSpiritVisibilityBatch answers, reading nothing: from the campaign
  * (PLANES_SELECT) and the tokens of the map its table is on. For a caller that
@@ -939,6 +949,17 @@ function tokensAndSight(map: MapTokenSight, userRole: string, spiritVisible: boo
   if (userRole === 'GM') return { sent: forRole, sees: () => true };
   const sees = tokenSight(map, forRole, viewerIdFor(userRole, userId));
   return { sent: forRole.filter(sees), sees };
+}
+
+/**
+ * Which of these tokens of the table's map a player's or a spectator's
+ * initiative order lists, where they are in it: those the role filter keeps
+ * for them (visible, on their plane) and the map's fog does not cover, and
+ * their own under it (leftByFog). One in the clear and out of their sight on
+ * a lit map is listed, with its name and picture.
+ */
+export function listedInOrder(map: Omit<MapTokenSight, 'tokens'>, tokens: unknown, role: string, spiritVisible: boolean, userId: string): Token[] {
+  return filterTokensByRole(tokens, role, spiritVisible, userId).filter(leftByFog(map, viewerIdFor(role, userId)));
 }
 
 /** What decides whether a token was a member's to see, as it stood at some moment. */

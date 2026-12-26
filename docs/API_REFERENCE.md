@@ -1497,6 +1497,8 @@ SRD creatures stored before hit points were tracked are updated in place with `h
 
 List assets accessible to the authenticated user (Global + their own User scope + Campaign scope for their campaigns). In a campaign where you are a player or a spectator, its map pictures are left out except those you uploaded, those embedded in a plain text or Markdown handout the campaign's GM wrote or uploaded and shared with the campaign, and those the current map of a table you sit at shows you: this campaign's, or another of your campaigns' while the picture's uploader is a member of it too. The same pictures answer `404` when read.
 
+A personal picture of someone else's that a campaign of yours uses is not listed, but `GET /api/assets/maps/:id` and `GET /api/assets/tokens/:id` serve it to you while you may see it there. For a player or a spectator that is a picture of the map the table is on, a character's, or a token's while they are sent the token, with the map or in the initiative order. The picture of a token they are not sent answers `404`.
+
 **Query params:**
 - `type` — filter by `MAP`, `TOKEN`, `AUDIO`, `AVATAR`, `DOCUMENT`. With no `type`, documents are left out: they have their own page in the app, and a rulebook does not belong among map thumbnails
 - `scope` — filter by `GLOBAL`, `USER`, `CAMPAIGN`

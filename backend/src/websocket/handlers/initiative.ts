@@ -18,8 +18,7 @@ import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { roleNow, type MapMember } from '../mapAccess';
-import { filterTokensByRole, getSpiritVisibilityBatch, leftByFog, planesOn, tokenNamed, tokensSentTo, viewerIdFor, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
-import { TOKEN_SIGHT_SELECT, type MapSeen } from '../fogTokens';
+import { getSpiritVisibilityBatch, listedInOrder, planesOn, tokenNamed, tokensSentTo, TOKEN_SIGHT_SELECT, type MapSeen, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
   getState as getCombatState,
@@ -38,7 +37,7 @@ import {
   type CombatState,
 } from '../initiativeState';
 import { bestEffort, campaignSockets, getSocketInstance, stillInCampaign } from '../utils';
-import { stateRequestAllowed, withinCeiling, type Token } from '../shared';
+import { stateRequestAllowed, withinCeiling } from '../shared';
 import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
@@ -46,16 +45,6 @@ type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
   emit(event: 'initiative.state', state: CombatState): unknown;
   emit(event: 'dice.rolled' | 'dice.rolled.secret', roll: Record<string, unknown>): unknown;
 };
-
-/**
- * Which of these tokens of the table's map a player's or a spectator's order
- * lists: those the role filter keeps for them (visible, on their plane) and
- * the map's fog does not cover, and their own under it (leftByFog). One in
- * the clear and out of their sight on a lit map is listed.
- */
-function listedInOrder(map: Omit<MapTokenSight, 'tokens'>, tokens: unknown, role: string, spiritVisible: boolean, userId: string): Token[] {
-  return filterTokensByRole(tokens, role, spiritVisible, userId).filter(leftByFog(map, viewerIdFor(role, userId)));
-}
 
 /**
  * Who is told of a roll for a token, by its map as it is now: every GM, and
