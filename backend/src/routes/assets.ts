@@ -1745,6 +1745,13 @@ router.patch('/:id/scope', authenticated, async (req: AuthenticatedRequest, res:
       campaignName = campaign.name;
     }
 
+    // Already there: nothing moves, so what uses it is not asked, and the
+    // answer cannot tell its uploader that something they are not sent does.
+    if (asset.scope === scope && asset.campaignId === resolvedCampaignId && (await mayChangeAsset(asset, userId, isAdmin))) {
+      const asItIs = await prisma.asset.findUniqueOrThrow({ where: { id }, select: ASSET_PUBLIC_SELECT });
+      return res.json({ message: 'Asset scope updated successfully', asset: { ...asItIs, canChange: true } });
+    }
+
     // Non-admin permission checks (GLOBAL already handled above)
     if (!isAdmin) {
       // Moving out of where it is: whoever may delete it there. A global asset

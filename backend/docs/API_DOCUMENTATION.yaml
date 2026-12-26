@@ -7751,8 +7751,12 @@ paths:
         right to remove an asset from where it is cannot be had by one route
         and not the other.
 
-        So, for example, CAMPAIGN → CAMPAIGN needs both the "current scope is
-        CAMPAIGN" and "new scope is CAMPAIGN" rows; a non-admin
+        A move to the scope and campaign the asset is already in changes
+        nothing and answers `200` to anyone who may delete it there, whatever
+        uses it.
+
+        So, for example, CAMPAIGN → another CAMPAIGN needs both the "current
+        scope is CAMPAIGN" and "new scope is CAMPAIGN" rows; a non-admin
         `globalAssetManager` moving a GLOBAL asset into a campaign also has to
         satisfy that campaign's placement rule, the same as uploading there
         directly.

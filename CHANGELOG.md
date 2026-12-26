@@ -207,7 +207,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The picture of a creature your players do not see is kept from them too.** A picture from your **Personal** library opened for anyone at the table who had its address, while a token had it or it was in the **Creature Library**. It now opens for a player once they are shown a token with it, or it is listed in their initiative order. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
 
-- **Deleting a picture no longer tells a player that a creature they do not see uses it.** The warning counted every token, creature and template with the picture, hidden ones too. It now lists what they can see, and otherwise says only "Somewhere you cannot see". See [Viewing and Managing Assets](docs/USER_GUIDE.md#viewing-and-managing-assets).
+- **The warning before a player deletes a picture no longer counts the creatures they do not see.** It counted every token, creature and template with the picture, hidden ones too. It now lists what they can see, and says "Somewhere you cannot see" when only something else uses it. See [Viewing and Managing Assets](docs/USER_GUIDE.md#viewing-and-managing-assets).
 
 - **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.
 

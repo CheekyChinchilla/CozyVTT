@@ -157,6 +157,28 @@ describe('a picture nothing they may see uses', () => {
   });
 });
 
+describe('a move of a campaign picture to where it already is', () => {
+  const stay = async (who: 'player' | 'other', id: string) => {
+    const { status, body } = await table.rest[who].patch(`/api/assets/${id}/scope`).send({ scope: 'CAMPAIGN', campaignId: table.campaignId });
+    return { status, body };
+  };
+
+  it.each(UNSENT)('is answered the same once %s uses it', async (_what, use, setting = {}) => {
+    const { id, address } = await pictureOfTheirs('CAMPAIGN');
+    await table.set({ ...setting, tokens: [] });
+    const before = await stay('player', id);
+    expect(before).toMatchObject({ status: 200, body: { asset: { id, scope: 'CAMPAIGN', campaignId: table.campaignId, canChange: true } } });
+    expect(JSON.stringify(before.body)).not.toContain('filePath');
+    await use(address);
+    expect(await stay('player', id)).toEqual(before);
+  });
+
+  it('stays refused to someone it is not theirs to move', async () => {
+    const { id } = await pictureOfTheirs('CAMPAIGN');
+    expect((await stay('other', id)).status).toBe(403);
+  });
+});
+
 describe('who may delete it is as before', () => {
   it('a campaign picture others use stays the GM’s to delete, whatever of theirs uses it', async () => {
     const { id, address } = await pictureOfTheirs('CAMPAIGN');
