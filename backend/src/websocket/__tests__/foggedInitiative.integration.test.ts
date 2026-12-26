@@ -395,3 +395,14 @@ describe('the round, while the turn is nobody’s that they are sent', () => {
     expect(await asked(table.player)).toMatchObject({ round: 2, currentTokenId: null });
   });
 });
+
+it('a player’s roll for a token of theirs the GM has hidden is told to them and the GM', async () => {
+  await fight();
+  await put(SCOUT, { visible: false });
+  forget();
+  table.player.client.emit('initiative.roll', { mapId: table.mapId, tokenId: SCOUT });
+  await table.settled();
+  expect(table.player.events('dice.rolled')).toHaveLength(1);
+  expect(table.gm.events('dice.rolled.secret')).toHaveLength(1);
+  expect([table.other.events(), table.spectator.events()]).toEqual([[], []]);
+});

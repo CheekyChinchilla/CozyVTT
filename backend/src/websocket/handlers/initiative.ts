@@ -679,8 +679,9 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const named = { ...rollData, characterName: token.name, purpose: `${token.name} Initiative` };
       const recipients = (await campaignSockets(io, campaignId)).map((s) => s as unknown as Recipient);
       for (const r of stillInCampaign(recipients, campaignId)) {
-        if (!isTold(r)) continue;
         const isRoller = r.userId === socket.userId;
+        // The roller is told of their own, wherever its token stands.
+        if (!isRoller && !isTold(r)) continue;
         if (secret && !isRoller && r.role !== 'GM') continue;
         if (secret && !isRoller) {
           r.emit('dice.rolled.secret', { ...rollData, originalRoller: socket.userId, isAuditView: true });
