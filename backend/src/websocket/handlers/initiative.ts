@@ -17,7 +17,7 @@ import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../
 import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
-import { NOT_IN_CAMPAIGN, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
+import { JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
 import { filterTokensByRole, getSpiritVisibilityBatch, tokensSentTo, type MapTokenSight } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
@@ -430,11 +430,12 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       // once the roll is to be stored: a GM who gave up the seat meanwhile.
       const { campaignId, userId } = socket;
       let role = socket.role;
-      for (;;) {
+      for (let attempt = 0; attempt < JUDGED_AGAIN_AT_MOST; attempt += 1) {
         const changed = await rollAs({ campaignId, userId, role }, data, unstored);
         if (!changed) return;
         role = changed.nowA;
       }
+      throw new Error('What the roll is judged by changed each time it was to be stored');
     } catch (error) {
       // A roll that was never stored is not the one a player has.
       unstored.takeBack?.();
@@ -598,6 +599,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     const written = await setTokenInitiative(mapId, tokenId, rolledValue, member);
     if (written !== true) {
       unstored.takeBack?.();
+      // Once: by a later failure the mark may be another player's.
+      unstored.takeBack = undefined;
       if (written !== false) return written;
       socket.emit('error', { message: 'Token not found' });
       return;

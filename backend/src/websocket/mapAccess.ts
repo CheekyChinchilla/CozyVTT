@@ -7,6 +7,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import { MAP_TURN_LIMITS, within, withMapsLocked, type MapChange } from '../utils/mapTokens';
+import { SERIALIZABLE_ATTEMPTS } from '../utils/serializable';
 import { createTurnQueue } from '../utils/turnQueue';
 import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
 
@@ -57,6 +58,14 @@ export const refusalFor = (role: string | undefined, refusal: string): string =>
 export function roleIn(socket: Pick<AuthenticatedFields, 'campaignId' | 'role'>, campaignId: string): string | undefined {
   return socket.campaignId === campaignId ? socket.role : undefined;
 }
+
+/**
+ * How many times a change is judged again where what it was judged by is not
+ * so any more once it is to be made, as a transaction refused for overlapping
+ * another is run again (utils/serializable.ts). Someone changing it back and
+ * forth would otherwise keep the change going round.
+ */
+export const JUDGED_AGAIN_AT_MOST = SERIALIZABLE_ATTEMPTS;
 
 /**
  * The role an event sent as `sent` is judged by after a wait, where nothing

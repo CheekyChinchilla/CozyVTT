@@ -20,7 +20,7 @@ import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import { prisma as appPrisma } from '../../config/database';
 import { NOT_IN_CAMPAIGN } from '../mapAccess';
-import { getState, clearState, setState } from '../initiativeState';
+import { getState, clearState, markPlayerRolled, playerHasRolled, setState } from '../initiativeState';
 import { applyRoleToLiveSockets, clearCampaignFromLiveSockets } from '../utils';
 
 jest.setTimeout(20000);
@@ -350,6 +350,79 @@ describe('a player’s initiative roll', () => {
     player.emit('initiative.roll', { mapId, tokenId: TOKEN.id });
     await rolled;
     expect(getState(campaignId).combatants[0].initiative).toEqual(expect.any(Number));
+  });
+
+  it('that is refused and then fails takes back its own mark alone', async () => {
+    const ask = appPrisma.map.findUnique.bind(appPrisma.map) as (args: never) => unknown;
+    let asked = 0;
+    const spy = jest.spyOn(appPrisma.map, 'findUnique').mockImplementation(((args: { include?: object }) => {
+      // The roll reads the map as it begins, and again once it is to be made as what its sender is by then.
+      if (args.include) asked += 1;
+      if (asked < 2) return ask(args as never);
+      // The token's new player rolls meanwhile.
+      markPlayerRolled(campaignId, TOKEN.id);
+      return Promise.reject(new Error('the database went away'));
+    }) as never);
+    try {
+      expect(await answerWhile(player, ['initiative.roll', { tokenId: TOKEN.id }, false], () => holds(gmId))).toEqual({ message: 'Failed to roll initiative' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(playerHasRolled(campaignId, TOKEN.id)).toBe(true);
+  });
+
+  it('is asked again no more than five times', async () => {
+    const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+    let tries = 0;
+    const spy = jest.spyOn(appPrisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+      tries += 1;
+      // Theirs as the roll begins, someone else's as it is stored, every time.
+      if (tries < 12) await holds(gmId);
+      try {
+        return await real(...args);
+      } finally {
+        await holds(playerId);
+      }
+    }) as never);
+    try {
+      expect(await answerOf(player, ['initiative.roll', { tokenId: TOKEN.id }, false])).toEqual({ message: 'Failed to roll initiative' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(tries).toBe(5);
+    expect(playerHasRolled(campaignId, TOKEN.id)).toBe(false);
+  });
+});
+
+describe('a chat message', () => {
+  /** Send one as the GM, and make a change once its sender's name has been read, the last thing it waits for. */
+  async function answerOnceNamed(meanwhile: () => Promise<unknown>): Promise<unknown> {
+    const ask = appPrisma.user.findUnique.bind(appPrisma.user) as (args: never) => Promise<unknown>;
+    const spy = jest.spyOn(appPrisma.user, 'findUnique').mockImplementation((async (args: { where: { id: string } }) => {
+      const row = await ask(args as never);
+      if (args.where.id === gmId) {
+        spy.mockRestore();
+        await meanwhile();
+      }
+      return row;
+    }) as never);
+    try {
+      return await sender.timeout(4000).emitWithAck('chat.message', { content: 'The bridge is out.', type: 'GM' });
+    } finally {
+      spy.mockRestore();
+    }
+  }
+  const sent = () => prisma.message.findMany({ where: { campaignId, type: { not: 'SYSTEM' } }, select: { type: true } });
+  afterEach(() => prisma.message.deleteMany({ where: { campaignId } }));
+
+  it('is a player’s where its sender is one by the time it is stored', async () => {
+    expect(await answerOnceNamed(() => become('PLAYER'))).toMatchObject({ ok: true });
+    expect(await sent()).toEqual([{ type: 'PLAYER' }]);
+  });
+
+  it('is not stored for one who has been taken out by then', async () => {
+    expect(await answerOnceNamed(() => become(null))).toEqual({ ok: false, error: NOT_IN_CAMPAIGN });
+    expect(await sent()).toEqual([]);
   });
 });
 

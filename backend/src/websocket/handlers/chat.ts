@@ -121,17 +121,6 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         }
       }
 
-      // The type is decided by the sender's role on the session, not by the
-      // payload: a player's message is always PLAYER. The GM's is GM unless
-      // they ask to speak as a player (out of character). A whisper is a
-      // WHISPER whoever sends it.
-      const role = await roleSince(socket, { campaignId, userId, role: sentAs });
-      if (role === undefined) {
-        refuse(NOT_IN_CAMPAIGN);
-        return;
-      }
-      const type: 'PLAYER' | 'GM' | 'WHISPER' = whisperTo ? 'WHISPER' : role === 'GM' ? (askedType ?? 'GM') : 'PLAYER';
-
       // Rate limiting: respect campaign's chatCooldown settings
       const campaignSettings = await prisma.campaign.findUnique({
         where: { id: campaignId },
@@ -152,6 +141,14 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
           select: { displayName: true },
         });
         if (!user) throw new UserGoneError();
+        // The type is decided by the sender's role on the session, not by the
+        // payload: a player's message is always PLAYER. The GM's is GM unless
+        // they ask to speak as a player (out of character). A whisper is a
+        // WHISPER whoever sends it. The role is asked last, as it is when the
+        // message is stored.
+        const role = await roleSince(socket, { campaignId, userId, role: sentAs });
+        if (role === undefined) throw new LeftCampaignError();
+        const type: 'PLAYER' | 'GM' | 'WHISPER' = whisperTo ? 'WHISPER' : role === 'GM' ? (askedType ?? 'GM') : 'PLAYER';
         const message = await prisma.message.create({
           data: { campaignId, userId: socket.userId!, type, content, recipientId: whisperTo?.id ?? null },
         });
@@ -172,6 +169,10 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
           refuse('User not found');
           return;
         }
+        if (error instanceof LeftCampaignError) {
+          refuse(NOT_IN_CAMPAIGN);
+          return;
+        }
         // The recipient's account was deleted after they were looked up. Any
         // other missing row, such as the campaign deleted meanwhile, is a
         // failure to send.
@@ -188,7 +189,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         userId: socket.userId!,
         userName: user.displayName,
         content: message.content,
-        type,
+        type: message.type,
         timestamp: message.createdAt.toISOString(),
         ...(whisperTo ? { recipientId: whisperTo.id, recipientName: whisperTo.displayName } : {}),
       };
@@ -207,7 +208,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
       }
       ack?.({ ok: true, id: message.id });
 
-      logger.debug('chat.message', { type, userId: socket.userId, campaignId });
+      logger.debug('chat.message', { type: message.type, userId: socket.userId, campaignId });
     } catch (error) {
       if (rememberedKey) sentByClientId.delete(rememberedKey);
       logger.error('chat.message failed', { err: error });
@@ -218,3 +219,6 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
 
 /** The sender's account was deleted between authenticating and sending. */
 class UserGoneError extends Error {}
+
+/** The sender left the campaign, or was taken out of it, before the message was stored. */
+class LeftCampaignError extends Error {}

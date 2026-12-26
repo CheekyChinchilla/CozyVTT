@@ -317,8 +317,8 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         socket.emit('error', { message: outcome.refused });
         // The wall as this socket may see it, with no operation id, so its page
         // takes it in place of what it drew; a locked door stays closed to
-        // anyone but the GM.
-        if (outcome.current) socket.emit('wall:updated', { mapId, segment: wallSentTo(role, outcome.current) });
+        // anyone but the GM. Not to a connection that has joined another campaign.
+        if (outcome.current && roleIn(socket, campaignId) !== undefined) socket.emit('wall:updated', { mapId, segment: wallSentTo(role, outcome.current) });
         return;
       }
 

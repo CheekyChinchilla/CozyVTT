@@ -36,6 +36,7 @@ let characterId: string;
 const open: Socket[] = [];
 
 const TOKEN = { id: randomUUID(), name: 'Rook', position: { x: 2, y: 2 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: null };
+const LOCKED = { id: randomUUID(), x1: 300, y1: 100, x2: 350, y2: 100, type: 'door-locked' };
 const SHEET = { hp: { current: 5, maximum: 20, temporary: 0 }, hitDice: [{ class: 'fighter', die: 'd10', maximum: 3, remaining: 3 }] };
 const VIBES = { enabled: true, periods: [{ name: 'dawn', hue: 30, filter: '' }, { name: 'dusk', hue: 300, filter: '' }] };
 
@@ -57,7 +58,7 @@ beforeEach(async () => {
   });
   mapId = (await prisma.map.create({
     data: {
-      campaignId: here, name: 'Here', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson([TOKEN]), annotations: [],
+      campaignId: here, name: 'Here', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson([TOKEN]), annotations: [], wallSegments: toJson([LOCKED]),
       explorationEnabled: true,
       drawings: { create: { id: randomUUID(), authorId: anaId, kind: 'line', color: '#3d8bd9', width: 4, points: [[1, 1], [2, 2]], layer: 'MARKUP', audience: 'GM', sortKey: 1 } },
     },
@@ -178,6 +179,11 @@ const GM_EVENTS: Case[] = [
   ['vibe.update', () => ({ period: 'dusk' }), () => holdNext(appPrisma, '$transaction'), 'vibe.updated'],
   ['atmosphere.effect.set', () => ({ effect: 'rain' }), () => holdNext(appPrisma, '$transaction'), 'atmosphere.effect.updated'],
   ['map.change', () => ({ mapId }), () => holdNext(appPrisma.map, 'findUnique'), 'map.changed'],
+  ['chat.message', () => ({ content: 'The bridge is out.' }), () => holdNext(appPrisma.user, 'findUnique'), 'chat.message'],
+  ['chat.message', () => ({ content: 'The bridge is out.' }), () => holdNext(appPrisma.campaign, 'findUnique'), 'chat.message'],
+  ['atmosphere.audio.set', () => ({ assetId: null }), () => holdNext(appPrisma, '$transaction'), 'atmosphere.audio.updated'],
+  ['exploration:reset', () => ({ mapId }), () => holdNext(appPrisma, '$transaction'), 'exploration:state'],
+  ['token.move.end', () => ({ mapId, tokenId: TOKEN.id, x: 5, y: 5 }), holdMap, 'token.moved'],
 ];
 
 it.each(GM_EVENTS)('%s stays in the campaign it was sent in, whatever its connection joins while it waits', async (...[event, data, hold, told]) => {
@@ -211,6 +217,7 @@ it.each<[string, () => object, () => Held]>([
 
 it.each<[string, 'ana' | 'ben', () => object, () => Held, string]>([
   ['drawings:request', 'ben', () => ({ mapId }), () => holdNext(appPrisma.mapDrawing, 'findMany'), 'drawings:state'],
+  ['wall:update', 'ben', () => ({ mapId, segment: { ...LOCKED, type: 'door-open' } }), holdMap, 'wall:updated'],
   ['exploration:request', 'ana', () => ({ mapId, userId: benId }), () => holdNext(appPrisma.mapExploration, 'findUnique'), 'exploration:state'],
 ])('%s is not answered to a connection that has joined another campaign', async (...[event, who, data, hold, answer]) => {
   const sender = await joined(who === 'ana' ? anaId : benId, here);
