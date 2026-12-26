@@ -375,9 +375,11 @@ export function freePosition(cells: GridCells, at: Position, size: Size, others:
  * Where a token goes when it is given another size, for the page to send with
  * it: on hexes, the place nearest to where it stands that the new size can
  * stand; of several as near, as six corners are to a hex's middle, one that
- * leaves it on the hex it is said to be on (hexOfToken), so that the old size
- * chosen again puts it back. Null on any other map, where its bottom left corner stays and the
- * server needs no telling, and for a token with no place (placeOf).
+ * leaves it on the hex it is said to be on (hexOfToken), where there is one.
+ * The old size does not always lead back from there, so Edit Token remembers
+ * the places it had (sizePlaces.ts). Null on any other map, where its bottom
+ * left corner stays and the server needs no telling, and for a token with no
+ * place (placeOf).
  */
 export function resizedPosition(cells: GridCells, token: CentredToken, size: Size): Position | null {
   const hexes = hexesOf(cells);

@@ -648,7 +648,7 @@ A token placed from a token template or the Creature Library can have a size of 
 
 On a [map with no grid](#maps-with-no-grid) the sizes are the same, counted in squares of the map's scale, and the token grows from its bottom left corner in the same way.
 
-On a [hex map](#hex-maps) it stays where it stood as nearly as its new size allows, since a creature two hexes wide stands on a point between hexes.
+On a [hex map](#hex-maps) it stays where it stood as nearly as its new size allows, since a creature two hexes wide stands on a point between hexes. Choose a size it had before, and it goes back to exactly where it stood then, as long as it has not been moved in between and **Edit Token** has stayed open.
 
 #### Changing a Token's Image
 

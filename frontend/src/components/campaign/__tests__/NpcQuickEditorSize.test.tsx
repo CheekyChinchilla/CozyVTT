@@ -131,6 +131,41 @@ describe('on a map of hexes', () => {
     expect(sent()[1]).toEqual({ size: { width: 1, height: 1 }, position: before.position });
   });
 
+  describe('for one that had room to stand elsewhere at the size between', () => {
+    // Two wide, on a corner that a token one wide on the nearest hex would not come back to.
+    const wide: Token = { ...onHex, size: { width: 2, height: 2 }, position: { x: 5, y: 13.515 } };
+
+    it('puts it back where it stood when the size it had is chosen again', async () => {
+      open(wide);
+      for (const name of ['Small/Med 1×1', 'Large 2×2', 'Huge 3×3', 'Large 2×2']) await userEvent.click(button(name));
+      await waitFor(() => expect(sent()).toHaveLength(4));
+      expect(sent()[0].position).not.toEqual(wide.position);
+      expect([sent()[1], sent()[3]]).toEqual([{ size: wide.size, position: wide.position }, { size: wide.size, position: wide.position }]);
+    });
+
+    it('stays about where it was moved to in between', async () => {
+      open(wide);
+      await userEvent.click(button('Small/Med 1×1'));
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      // Dropped on another hex, five along.
+      act(() => { useGameStore.getState().patchToken('ogre', { position: { x: 10.5, y: 13.726 } }); });
+      await userEvent.click(button('Large 2×2'));
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(Math.abs((sent()[1].position?.x ?? NaN) - 10)).toBeLessThan(0.6);
+    });
+
+    it('is not put back where another token stood', async () => {
+      const other = { ...wide, id: 'other', position: { x: 15, y: 13.515 }, size: { width: 1, height: 1 } };
+      const { rerender } = open(wide, [other]);
+      await userEvent.click(button('Small/Med 1×1'));
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      rerender(editor(other));
+      await userEvent.click(button('Large 2×2'));
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1].position?.x).toBeGreaterThan(13);
+    });
+  });
+
   it('sends the size alone for a token with no place', async () => {
     open({ ...onHex, position: { x: NaN, y: 3 } });
     await userEvent.click(button('Large 2×2'));

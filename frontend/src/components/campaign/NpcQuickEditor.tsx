@@ -57,7 +57,8 @@ import TokenRotationField from './TokenRotationField';
 import TokenSizeField from './TokenSizeField';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import HpAmountBox from './HpAmountBox';
-import { isHex, mapCells, resizedPosition } from './map/coords';
+import { isHex, mapCells } from './map/coords';
+import { createSizePlaces } from './map/sizePlaces';
 import { createTokenChanges } from './map/tokenChanges';
 import { assetNameFrom } from '@/utils/assetName';
 import { extractAssetId } from '@/utils/assetUrl';
@@ -199,11 +200,13 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   }, [quickChanges, campaignId, mapId, token.id]);
   const shown = { ...current, ...own[token.id] };
   // A place goes with a new size where the page alone knows where that size
-  // can stand (resizedPosition in map/coords.ts).
+  // can stand (resizedPosition in map/coords.ts): the one it had at that size
+  // since the editor opened, if it has not been moved since.
+  const [placeForSize] = useState(createSizePlaces);
   const tokensMap = viewedMap?.id === mapId ? viewedMap : null;
   const onHexes = tokensMap !== null && isHex(tokensMap.gridType);
   const resize = (size: Token['size']) => {
-    const position = tokensMap && resizedPosition(mapCells(tokensMap), shown, size);
+    const position = tokensMap && placeForSize(mapCells(tokensMap), shown, size);
     quickChange(position ? { size, position } : { size });
   };
   const hp = shown.hp ?? null;
