@@ -9,9 +9,9 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
-import { Client } from 'pg';
 import { foggedTable, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
 import { prisma } from '../../__tests__/helpers/db';
+import { statementsDuring } from '../../__tests__/helpers/statements';
 import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(30000);
@@ -77,19 +77,8 @@ const NAMELESS = { kind: null, name: null, campaignId: null, campaignName: null,
  */
 const askedToDelete = (id: string) => asked(() => table.rest.player.delete(`/api/assets/${id}`));
 async function asked(request: () => PromiseLike<{ status: number; body: unknown }>): Promise<{ status: number; body: unknown; statements: string[] }> {
-  const statements: string[] = [];
-  const real = Client.prototype.query;
-  const spy = jest.spyOn(Client.prototype, 'query').mockImplementation(function (this: Client, ...args: unknown[]) {
-    const [first] = args;
-    statements.push(typeof first === 'string' ? first : first && typeof first === 'object' && 'text' in first ? String(first.text) : '');
-    return (real as (...a: unknown[]) => unknown).apply(this, args);
-  } as never);
-  try {
-    const { status, body } = await request();
-    return { status, body, statements: statements.filter((sql) => !/picturesReadAt|DocumentPicture|^(BEGIN|COMMIT)/.test(sql)).sort() };
-  } finally {
-    spy.mockRestore();
-  }
+  const { result: { status, body }, statements } = await statementsDuring(request);
+  return { status, body, statements: statements.filter((sql) => !/picturesReadAt|DocumentPicture|^(BEGIN|COMMIT)/.test(sql)).sort() };
 }
 
 describe.each<[string, Scope]>([['personal', 'USER'], ['campaign', 'CAMPAIGN']])('a %s picture their own character uses', (_which, scope) => {

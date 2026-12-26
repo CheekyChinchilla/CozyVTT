@@ -116,20 +116,24 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
     r.emit('initiative.state', sent);
   };
 
-  // Nothing in the order means nothing to look up: every client asks for
-  // the state when it opens a campaign, and a reply that costs several
-  // queries for an empty list was the most expensive request a member could
-  // repeat.
-  if (state.combatants.length === 0) {
+  // Nothing in the order means nothing to look up, but for a player who asks:
+  // every client does when it opens a campaign, and a quicker answer to them
+  // while there is no fight would tell it from a fight of combatants they are
+  // not sent. They may ask a few times a second (stateRequestAllowed).
+  const playersOnly = recipients.every((r) => r.role !== 'GM');
+  if (state.combatants.length === 0 && !(only && playersOnly)) {
     const nothing = new Map<string, CombatantSource>();
     for (const r of stillInCampaign(recipients, campaignId)) give(r, nothing);
     return;
   }
 
+  // Players' orders come from the map the campaign is showing alone (below),
+  // so where only they are sent it no other is read: how long that took would
+  // tell of a fight on a prepared one.
   const mapIds = [...new Set(state.combatants.map((c) => c.mapId))];
   const [maps, campaign] = await Promise.all([
     prisma.map.findMany({
-      where: { id: { in: mapIds }, campaignId },
+      where: { campaignId, ...(playersOnly ? { activeCampaigns: { some: { id: campaignId } } } : { id: { in: mapIds } }) },
       select: { id: true, tokens: true, lightingEnabled: true, globalIllumination: true, wallSegments: true, lights: true, width: true, height: true, gridSize: true, fogEnabled: true, fogData: true },
     }),
     prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),

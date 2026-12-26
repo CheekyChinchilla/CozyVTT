@@ -9,7 +9,9 @@
 
 import { prisma } from '../../__tests__/helpers/db';
 import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+import { statementsDuring } from '../../__tests__/helpers/statements';
 import type { CombatState } from '../initiativeState';
+import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
 
 jest.setTimeout(30000);
@@ -353,6 +355,52 @@ describe('a fight with nobody in it that a player is sent', () => {
     await fog({ op: 'reveal', cells: [square(13, 7)] });
     await fog({ op: 'hide', cells: [square(13, 7)] });
     expect(orders(table.other)).toEqual([expect.objectContaining({ active: true, round: 1, currentTokenId: GOBLIN }), IDLE]);
+  });
+});
+
+describe('asking for the order', () => {
+  /** What a member is answered, and what the database is asked for it. */
+  const costOf = async (listener: Listener) => {
+    const { result, statements } = await statementsDuring(() => asked(listener));
+    return { result, statements: statements.sort() };
+  };
+
+  it.each<[string, Setting]>([
+    ['a map with fog', {}],
+    ['a lit map with fog', { lightingEnabled: true, globalIllumination: true }],
+  ])('costs a member as much while there is no fight as while there is one of combatants they are not sent, on %s', async (_which, setting) => {
+    await table.set({ revealed: CLEAR, ...setting, tokens: [token(GOBLIN, 13, 7), token(ALLY, 3, 3), token(LURKER, 15, 1)] });
+    const members = [table.other, table.spectator];
+    const without = [];
+    for (const member of members) without.push(await costOf(member));
+    for (const { result, statements } of without) {
+      expect(result.combatants).toEqual([]);
+      expect(statements).not.toEqual([]);
+    }
+    for (const tokenId of [GOBLIN, LURKER]) await send('initiative.add', { tokenId });
+    await send('initiative.start');
+    expect(listed(table.gm).at(-1)).toEqual([GOBLIN, LURKER]);
+    for (const [n, member] of members.entries()) expect(await costOf(member)).toEqual(without[n]);
+  });
+
+  it('costs them as much while the fight is on a map the table is not on', async () => {
+    const prepared = await table.anotherMap({ tokens: toJson([token(LURKER, 3, 3)]) });
+    try {
+      await table.set({ revealed: CLEAR, tokens: [token(ALLY, 3, 3)] });
+      const without = await costOf(table.other);
+      await send('initiative.add', { mapId: prepared.id, tokenId: LURKER });
+      await send('initiative.start');
+      expect(listed(table.gm).at(-1)).toEqual([LURKER]);
+      expect(await costOf(table.other)).toEqual(without);
+    } finally {
+      await send('initiative.end');
+      await prisma.map.delete({ where: { id: prepared.id } });
+    }
+  });
+
+  it('asks the database nothing for the GM while there is no fight', async () => {
+    await table.set({ tokens: [token(ALLY, 3, 3)] });
+    expect((await costOf(table.gm)).statements).toEqual([]);
   });
 });
 

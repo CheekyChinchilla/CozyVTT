@@ -1,6 +1,6 @@
 /**
- * The state requests a client makes on load are rate limited per user, an
- * empty initiative order is answered from memory, a player's initiative
+ * The state requests a client makes on load are rate limited per user, the
+ * GM is answered an empty initiative order from memory, a player's initiative
  * rolls count against their dice budget, and a failed fan-out never reports
  * the change it follows as failed.
  *
@@ -99,19 +99,19 @@ beforeEach(async () => {
 });
 
 describe('initiative.request_state', () => {
-  it('answers an empty order without touching the database', async () => {
-    const player = await server.connectAndAuth(playerCookie, campaignId);
+  it('answers the GM an empty order without touching the database', async () => {
+    const gm = await server.connectAndAuth(gmCookie, campaignId);
     const maps = jest.spyOn(prisma.map, 'findMany');
     const memberships = jest.spyOn(prisma.campaignMembership, 'findMany');
     const campaigns = jest.spyOn(prisma.campaign, 'findUnique');
 
-    const answered = waitForEvent<{ combatants: unknown[] }>(player, 'initiative.state');
-    player.emit('initiative.request_state');
+    const answered = waitForEvent<{ combatants: unknown[] }>(gm, 'initiative.state');
+    gm.emit('initiative.request_state');
     expect((await answered).combatants).toEqual([]);
     expect(maps).not.toHaveBeenCalled();
     expect(memberships).not.toHaveBeenCalled();
     expect(campaigns).not.toHaveBeenCalled();
-    player.disconnect();
+    gm.disconnect();
   });
 });
 
