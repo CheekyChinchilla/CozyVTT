@@ -144,8 +144,9 @@ describe.each(HEX_GRID_TYPES)('the lines of many hexes in view, of %s', (gridTyp
   const keptCalls = (): Call[] => [...recorded.values()].flatMap((calls) => calls.splice(0));
   const strokesIn = (calls: Call[]) => calls.filter(({ method }) => method === 'stroke').length;
 
-  it('are drawn once, and copied in whole pixels however far the map is moved', () => {
+  it('are drawn once more after a zoom, and copied in whole pixels however far the map is moved', () => {
     const { drawFrame } = largeMap(gridType);
+    drawFrame(0.35, { x: -2100, y: -700 });
     expect(linesIn(drawFrame(0.35, { x: -2100, y: -700 }))).toEqual([]);
     expect(strokesIn(keptCalls())).toBe(1);
     for (let i = 1; i <= 40; i += 1) {
@@ -157,12 +158,32 @@ describe.each(HEX_GRID_TYPES)('the lines of many hexes in view, of %s', (gridTyp
     }
   });
 
+  // Each step of a wheel or a pinch is another zoom, whose lines a canvas would keep for nothing.
+  it('are drawn straight on the map while it is zoomed, and kept from the second frame at one zoom', () => {
+    const { cache, drawFrame } = largeMap(gridType);
+    const pan = { x: -900, y: -700 };
+    /** What a frame drew: strokes on the map, strokes to be kept, copies, and whether a canvas was sized for it. */
+    const frame = (zoom: number) => {
+      const before = cache.current?.canvas?.width;
+      const calls = drawFrame(zoom, pan);
+      return [strokesIn(calls), strokesIn(keptCalls()), calls.filter(({ method }) => method === 'drawImage').length, cache.current?.canvas?.width !== before];
+    };
+    for (const zoom of [0.35, 0.36, 0.37]) expect(frame(zoom)).toEqual([1, 0, 0, false]);
+    expect(frame(0.37)).toEqual([0, 1, 1, true]);
+    expect(frame(0.37)).toEqual([0, 0, 1, false]);
+    for (const zoom of [0.38, 0.39, 0.4]) expect(frame(zoom)).toEqual([1, 0, 0, false]);
+    expect(frame(0.4)).toEqual([0, 1, 1, true]);
+    // Back at a zoom it had before, the lines kept are of another.
+    expect(frame(0.37)).toEqual([1, 0, 0, false]);
+  });
+
   it.each([1, 2, 1.5])('lie within half a pixel of their place and cover the map to its edges, at %s pixels to one', (dpr) => {
     const { map, canvas, cache, size, drawFrame } = largeMap(gridType);
     const zoom = 0.35;
     const mapPx = map.cols * map.cellPx * zoom * dpr;
     const repeat = hexRepeatPx({ ...map, cellPx: map.cellPx * zoom * dpr });
     let started: number[] | undefined;
+    drawFrame(zoom, { x: 0, y: 0 }, { dpr });
     // The middle, each edge of the map in view, and parts of a pixel.
     for (const pan of [{ x: -900, y: -700 }, { x: 60, y: 40 }, { x: -2900.5, y: -3050.25 }, { x: 12.75, y: -3100 }, { x: -1234.4, y: -987.6 }, { x: 3, y: 5 }]) {
       const frame = drawFrame(zoom, pan, { dpr });
@@ -184,7 +205,7 @@ describe.each(HEX_GRID_TYPES)('the lines of many hexes in view, of %s', (gridTyp
   it('are drawn again for another zoom, colour, pixel ratio or size of the screen, and for no other reason', () => {
     const { size, drawFrame } = largeMap(gridType);
     const pan = { x: -900, y: -700 };
-    const again = (...frame: Parameters<typeof drawFrame>) => { drawFrame(...frame); return strokesIn(keptCalls()); };
+    const again = (...frame: Parameters<typeof drawFrame>) => { drawFrame(...frame); drawFrame(...frame); return strokesIn(keptCalls()); };
     expect(again(0.35, pan)).toBe(1);
     expect(again(0.35, pan)).toBe(0);
     expect(again(0.36, pan)).toBe(1);
@@ -198,8 +219,10 @@ describe.each(HEX_GRID_TYPES)('the lines of many hexes in view, of %s', (gridTyp
   it('are drawn again once the browser has given the kept ones back blank', () => {
     const { cache, drawFrame } = largeMap(gridType);
     drawFrame(0.35, { x: -900, y: -700 });
+    drawFrame(0.35, { x: -900, y: -700 });
     keptCalls();
-    cache.current?.canvas.dispatchEvent(new Event('contextrestored'));
+    cache.current?.canvas?.dispatchEvent(new Event('contextrestored'));
+    drawFrame(0.35, { x: -900, y: -700 });
     drawFrame(0.35, { x: -900, y: -700 });
     expect(strokesIn(keptCalls())).toBe(1);
   });
@@ -238,7 +261,7 @@ describe.each(HEX_GRID_TYPES)('the lines of many hexes in view, of %s', (gridTyp
   it('are kept on no canvas larger than any other, but drawn straight on the map', () => {
     const { cache, size, drawFrame } = largeMap(gridType);
     const pan = { x: -900, y: -700 };
-    const kept = () => (cache.current ? cache.current.canvas.width * cache.current.canvas.height : 0);
+    const kept = () => (cache.current?.canvas ? cache.current.canvas.width * cache.current.canvas.height : 0);
     Object.assign(size, { w: 1700, h: 1000 });
     drawFrame(0.5, pan, { dpr: 3 });
     drawFrame(0.5, pan, { dpr: 3 });
@@ -275,6 +298,7 @@ describe.each(HEX_GRID_TYPES)('the lines of many hexes in view, of %s', (gridTyp
     const few = drawFrame(1, { x: -900, y: -700 });
     expect([strokesIn(few), few.filter(({ method }) => method === 'drawImage').length, cache.current]).toEqual([1, 0, null]);
     HTMLCanvasElement.prototype.getContext = () => null;
+    drawFrame(0.35, { x: -900, y: -700 });
     const many = drawFrame(0.35, { x: -900, y: -700 });
     expect([strokesIn(many), many.filter(({ method }) => method === 'drawImage').length]).toEqual([1, 0]);
   });

@@ -28,9 +28,14 @@ export const HEX_GRID_LIMITS = { mostInView: 30_000, leastAcrossPx: 4, mostEachF
  */
 const SPARE_REPEATS = 4;
 
-/** The lines as they were last drawn, and what they were drawn for (a React ref works). `start` is where in them the pattern starts, in canvas pixels. */
+/**
+ * What the lines were last drawn for, and the canvas they are kept on (a
+ * React ref works). `start` is where in them the pattern starts, in canvas
+ * pixels; null while they have been drawn once for it and are not kept yet,
+ * when the canvas is the one of a zoom before.
+ */
 export interface HexLinesCache {
-  current: { canvas: HTMLCanvasElement; key: readonly unknown[]; start: Point } | null;
+  current: { key: readonly unknown[]; canvas: HTMLCanvasElement | null; start: Point | null } | null;
 }
 
 /** Somewhere to keep the lines, and how the canvas they are for shows the map: canvas pixels to a CSS pixel, and the pan in CSS pixels. */
@@ -38,8 +43,7 @@ export interface KeptHexLines { cache: HexLinesCache; dpr: number; pan: Point }
 
 /** Lets the kept lines go, where they are not drawn: their canvas may be as large as the screen's own, and a browser can hold its pixels until it is emptied. */
 export function dropHexLines(cache: HexLinesCache): void {
-  if (!cache.current) return;
-  Object.assign(cache.current.canvas, { width: 0, height: 0 });
+  if (cache.current?.canvas) Object.assign(cache.current.canvas, { width: 0, height: 0 });
   cache.current = null;
 }
 
@@ -92,8 +96,11 @@ function wholeRepeatsFrom(from: number, repeat: number, least: number, most: num
  * Copies the lines on from a canvas that holds them, for the part of the map
  * on `ctx`. They are stroked only for another zoom, layout, colour or size of
  * the screen: a pan copies the same ones from elsewhere, so it costs the same
- * however many hexes there are. False where no canvas can be made for them, or
- * only one larger than a browser may draw (MAX_BACKING_PIXELS).
+ * however many hexes there are. False, with nothing drawn, for the first frame
+ * of those: a wheel or a pinch has another zoom at every step, and sizing a
+ * canvas as large as the screen for each would be work for nothing. False too
+ * where no canvas can be made for them, or only one larger than a browser may
+ * draw (MAX_BACKING_PIXELS).
  */
 function copyKeptLines(ctx: CanvasRenderingContext2D, map: HexMap, scale: number, { cache, dpr, pan }: KeptHexLines): boolean {
   // From here on in canvas pixels. `origin` is where the map's top left is.
@@ -105,35 +112,42 @@ function copyKeptLines(ctx: CanvasRenderingContext2D, map: HexMap, scale: number
   const step = { w: repeat.w * perMapPx, h: repeat.h * perMapPx };
   const w = Math.ceil(Math.min(ctx.canvas.width, mapPx.w) + SPARE_REPEATS * step.w);
   const h = Math.ceil(Math.min(ctx.canvas.height, mapPx.h) + SPARE_REPEATS * step.h);
-  if (w * h > MAX_BACKING_PIXELS) return false;
+  if (w * h > MAX_BACKING_PIXELS) {
+    dropHexLines(cache);
+    return false;
+  }
 
-  const canvas = cache.current?.canvas ?? ctx.canvas.ownerDocument.createElement('canvas');
-  const off = canvas.getContext('2d');
-  if (!off) return false;
   const key = [map.type, map.cellPx, perMapPx, ctx.strokeStyle, ctx.lineWidth, w, h];
-  let kept = cache.current;
-  if (!kept || kept.key.some((part, i) => part !== key[i])) {
+  const held = cache.current;
+  if (!held || held.key.some((part, i) => part !== key[i])) {
+    cache.current = { key, canvas: held?.canvas ?? null, start: null };
+    return false;
+  }
+  const canvas = held.canvas ?? ctx.canvas.ownerDocument.createElement('canvas');
+  let { start } = held;
+  if (!start) {
+    const off = canvas.getContext('2d');
+    if (!off) return false;
     // A canvas's size set, even to what it was, clears it and its state.
     canvas.width = w;
     canvas.height = h;
-    const start = { x: origin.x - Math.floor(origin.x), y: origin.y - Math.floor(origin.y) };
+    start = { x: origin.x - Math.floor(origin.x), y: origin.y - Math.floor(origin.y) };
     off.setTransform(perMapPx, 0, 0, perMapPx, start.x, start.y);
     off.strokeStyle = ctx.strokeStyle;
     off.lineWidth = ctx.lineWidth;
     strokeSides(off, map, { x: -start.x / perMapPx, y: -start.y / perMapPx, w: w / perMapPx, h: h / perMapPx });
     // A canvas whose GPU context was lost is blank once it has it back.
-    if (!kept) canvas.addEventListener('contextrestored', () => { if (cache.current?.canvas === canvas) cache.current = null; });
-    kept = { canvas, key, start };
-    cache.current = kept;
+    if (!held.canvas) canvas.addEventListener('contextrestored', () => { if (cache.current?.canvas === canvas) dropHexLines(cache); });
+    cache.current = { key, canvas, start };
   }
 
   // Anywhere the copy reaches both ends of what is seen of the map.
   const placed = (from: number, along: number, length: number, seen: number, repeats: number, started: number) =>
     wholeRepeatsFrom(from - started, repeats, Math.min(seen, from + along) - length + 0.5, Math.max(0, from) - 0.5);
-  const x = placed(origin.x, mapPx.w, w, ctx.canvas.width, step.w, kept.start.x);
-  const y = placed(origin.y, mapPx.h, h, ctx.canvas.height, step.h, kept.start.y);
+  const x = placed(origin.x, mapPx.w, w, ctx.canvas.width, step.w, start.x);
+  const y = placed(origin.y, mapPx.h, h, ctx.canvas.height, step.h, start.y);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(kept.canvas, x, y);
+  ctx.drawImage(canvas, x, y);
   return true;
 }
 
@@ -141,8 +155,8 @@ function copyKeptLines(ctx: CanvasRenderingContext2D, map: HexMap, scale: number
  * Draws the sides of the hexes in `view`, a part of the pattern in map
  * pixels, in the canvas's own stroke colour and width, and nothing past the
  * map's edge. `scale` is how many CSS pixels a map pixel is on screen. With
- * somewhere to keep them, the lines of many hexes are drawn once for a zoom
- * and copied while the map is moved.
+ * somewhere to keep them, the lines of many hexes are kept at the second frame
+ * of a zoom, and copied while the map is moved.
  */
 export function drawHexGrid(ctx: CanvasRenderingContext2D, map: HexMap, view: PxRect, scale: number, kept?: KeptHexLines): void {
   const { w: mapW, h: mapH } = gridExtentPx(map);
@@ -161,9 +175,8 @@ export function drawHexGrid(ctx: CanvasRenderingContext2D, map: HexMap, view: Px
   ctx.beginPath();
   ctx.rect(0, 0, mapW, mapH);
   ctx.clip();
-  if (!(kept && many > HEX_GRID_LIMITS.mostEachFrame && copyKeptLines(ctx, map, scale, kept))) {
-    if (kept) dropHexLines(kept.cache);
-    strokeSides(ctx, map, seen);
-  }
+  const isKept = kept !== undefined && many > HEX_GRID_LIMITS.mostEachFrame;
+  if (kept && !isKept) dropHexLines(kept.cache);
+  if (!(isKept && copyKeptLines(ctx, map, scale, kept))) strokeSides(ctx, map, seen);
   ctx.restore();
 }

@@ -275,6 +275,10 @@ describe('the hexes over it', () => {
     const surface = document.querySelector('canvas[class*="cursor-"]');
     if (!surface) throw new Error('no input canvas');
     mouse.down(surface, { clientX: 500, clientY: 350 });
+    mouse.move(surface, { clientX: 510, clientY: 355 }, 1);
+    await nextFrame();
+    // To be kept, now that the map is at this zoom for a second frame.
+    expect(since().copies).toHaveLength(1);
     mouse.move(surface, { clientX: 520, clientY: 361 }, 1);
     await nextFrame();
     const first = since();
