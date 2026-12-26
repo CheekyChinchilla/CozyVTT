@@ -8,6 +8,7 @@
  */
 
 import { GRID_REPEAT, gridTypeOf, HEX_GRID_TYPES, roundPosition, type HexLayout } from './rules/mapGrid';
+import { halfChord } from './tokenCircles';
 import { clampTokenPosition, footprintOf, ownReach, placeOf, sizeInCells, standsOnOther } from './tokenCentre';
 
 type Point = { x: number; y: number };
@@ -86,8 +87,6 @@ export function nearestFreePosition(
   return best ?? clampTokenPosition({ x: Math.round(from.x), y: Math.round(from.y) }, size, map);
 }
 
-/** How far from the hex asked for a free one is looked for first, in cells. */
-const FIRST_LOOK = 4;
 /** More than rounding positions to a thousandth of a cell can take off the distance between two tokens. */
 const ROUNDED_OFF = 0.01;
 /** Distances nearer to each other than this, in square cells, are the same one. */
@@ -105,6 +104,10 @@ const NEARLY = 1e-9;
  * repeat away both across and up, and nowhere between, so those steps go
  * from hex to hex. A token centred where three hexes meet goes by them to
  * another such corner.
+ *
+ * Every line of hexes is walked once, and each other token compared with the
+ * line and not with its hexes: this runs while the map is locked, and a map
+ * may hold a thousand tokens and a quarter of a million hexes.
  */
 function nearestFreeHex(
   from: Point,
@@ -115,38 +118,60 @@ function nearestFreeHex(
 ): Point | null {
   const { width, height } = sizeInCells(size);
   const own = ownReach(size);
-  // The middle of each other token and how near this one's may come to it, squared.
+  // Where this token would share the middle of each other one, and how near to that it may stand.
   const kept = others.flatMap((other) => {
     const place = (other.layer ?? 'token') === layer ? placeOf(other.position) : null;
     if (!place) return [];
     const covers = sizeInCells(other.size);
-    return [{ x: place.x + covers.width / 2, y: place.y + covers.height / 2, apart: Math.max(0, own + ownReach(other.size) - ROUNDED_OFF) ** 2 }];
-  // The widest first: on a crowded map they settle most hexes.
-  }).sort((a, b) => b.apart - a.apart);
-  const isFree = ({ x, y }: Point): boolean =>
-    !kept.some((other) => (x + width / 2 - other.x) ** 2 + (y + height / 2 - other.y) ** 2 < other.apart);
+    return [{
+      x: place.x + (covers.width - width) / 2,
+      y: place.y + (covers.height - height) / 2,
+      apart: Math.max(0, own + ownReach(other.size) - ROUNDED_OFF),
+    }];
+  });
 
-  const half = { x: GRID_REPEAT[map.gridType].x / 2, y: GRID_REPEAT[map.gridType].y / 2 };
-  for (let reach = FIRST_LOOK; ; reach *= 2) {
-    // The half repeats from the first place in reach and on the map to the last, one more each way for the rounding.
-    const [left, right] = [Math.floor(-Math.min(reach, from.x) / half.x) - 1, Math.ceil(Math.min(reach, map.width - from.x) / half.x) + 1];
-    const [down, up] = [Math.floor(-Math.min(reach, from.y) / half.y) - 1, Math.ceil(Math.min(reach, map.height - from.y) / half.y) + 1];
-    let best: Point | null = null;
-    // Past the reach there may be a nearer one outside the box.
-    let bestDistance = reach ** 2;
-    for (let j = down; j <= up; j++) {
-      // An even number of halves in all: a whole repeat, or half of one both ways.
-      for (let i = left + Math.abs((left + j) % 2); i <= right; i += 2) {
-        const distance = (i * half.x) ** 2 + (j * half.y) ** 2;
-        if (distance > bestDistance - NEARLY) continue;
-        const place = { x: roundPosition(from.x + i * half.x), y: roundPosition(from.y + j * half.y) };
-        const whole = clampTokenPosition(place, size, map);
-        if (whole.x !== place.x || whole.y !== place.y || !isFree(place)) continue;
-        best = whole;
-        bestDistance = distance;
-      }
+  // Lines of hexes are half a repeat apart, and the hexes of one a whole
+  // repeat, every second line half a one further along.
+  const repeat = GRID_REPEAT[map.gridType];
+  const last = clampTokenPosition({ x: Infinity, y: Infinity }, size, map);
+  let best: Point | null = null;
+  let bestDistance = Infinity;
+  for (let line = Math.floor(-from.y / (repeat.y / 2)); ; line++) {
+    const up = line * (repeat.y / 2);
+    const y = roundPosition(from.y + up);
+    if (y > last.y) return best;
+    if (y < 0 || up ** 2 > bestDistance - NEARLY) continue;
+    const along = line % 2 === 0 ? 0 : repeat.x / 2;
+    const placeAt = (at: number): number => roundPosition(from.x + along + at * repeat.x);
+    /** The first place of the line further along than `x`, which a token stored far off the map may put anywhere: past its edges they are all alike. */
+    const firstPast = (x: number): number => {
+      const near = Math.max(-1, Math.min(x, last.x + 1));
+      let at = Math.floor((near - from.x - along) / repeat.x);
+      while (placeAt(at) <= near) at++;
+      return at;
+    };
+    // Each other token takes the places of the line inside its circle, one
+    // run of them. Runs are counted in at the first place and out past the
+    // last, so the line is walked once whatever they cover.
+    const first = firstPast(-Number.EPSILON);
+    const count = Math.max(0, firstPast(last.x) - first);
+    const runs = new Int32Array(count + 1);
+    const inLine = (at: number): number => Math.max(0, Math.min(at - first, count));
+    for (const other of kept) {
+      const half = halfChord(other.apart, y - other.y);
+      if (half === 0) continue;
+      runs[inLine(firstPast(other.x - half))] += 1;
+      runs[inLine(firstPast(other.x + half))] -= 1;
     }
-    if (best || reach > map.width + map.height) return best;
+    let covering = 0;
+    for (let i = 0; i < count; i++) {
+      covering += runs[i];
+      if (covering > 0) continue;
+      const distance = (along + (first + i) * repeat.x) ** 2 + up ** 2;
+      if (distance > bestDistance - NEARLY) continue;
+      best = clampTokenPosition({ x: placeAt(first + i), y }, size, map);
+      bestDistance = distance;
+    }
   }
 }
 
