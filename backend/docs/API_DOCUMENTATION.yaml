@@ -385,7 +385,9 @@ tags:
       for the changes of that map ahead of it, and the caller's role is read
       again when it is made. A GM who handed the role over meanwhile, or a
       member who has left, is answered 403 as they would be any day, and
-      nothing is changed.
+      nothing is changed. A player's change of a token is judged again too,
+      by who controls it, whether the session is paused and which map the
+      table is on by then.
 
       The live table is told of changes in the order they are stored. A
       request that changes the map itself, its walls, lights or fog is

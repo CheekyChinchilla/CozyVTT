@@ -153,6 +153,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
 
+- **A player whose initiative roll could not be saved can roll again.** It counted as their one roll for the fight, and only the GM could give them a number.
+
 - **A token put down stays where it was put on everyone's screen.** After a quick move, other people at the table could go on seeing it where it had been carried, until it next moved.
 
 - **A map with a damaged entry among its tokens, walls or lights opens, and all three can be used.** Players could not open such a map, and nobody could change the list the entry was in. CozyVTT now passes over it, and it stays stored until an edit replaces all the map's walls or lights at once.
@@ -191,7 +193,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Nobody outside a campaign can hold up its table.** Someone running a campaign of their own on the same server could send changes naming your map, and yours waited behind them. They were always refused, and are now refused before they wait.
 
-- **A change is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM, or was removed from the campaign, went through all the same. It is now refused, and nothing is changed.
+- **A change is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM, was removed from the campaign or lost control of the token went through all the same. It is now refused, and nothing is changed.
 
 - **What someone does at one table cannot land in another.** A connection that joined a second campaign while its last action was still waiting could put a roll, a combatant or a change of vibe in that campaign, without being its GM. Every action now stays in the campaign it was made in.
 

@@ -77,7 +77,7 @@ const asking = createTurnQueue();
 
 /** How withMapLockedFor makes a change. */
 export interface MemberChange<T> extends MapChange<T> {
-  /** For an event only the GM may send: what anyone else is answered, a GM who is not one any more by the time the change is made included. */
+  /** For an event only the GM may send: what any other member is answered, a GM who is not one any more by the time the change is made included. */
   gmOnly?: string;
 }
 
@@ -101,8 +101,8 @@ export async function withMapLockedFor<T>(
     // Takes its place in the map's line as it is called, before the next event asks.
     changing = withMapsLocked<{ made: T } | Refused>([mapId], async (tx) => {
       const role = await roleNow(tx, member);
+      if (role === undefined) return { refused: NOT_IN_CAMPAIGN };
       if (gmOnly !== undefined && role !== 'GM') return { refused: gmOnly };
-      if (role === undefined) return NOT_THEIR_MAP;
       return { made: await fn(tx, role) };
     }, {
       ...change,

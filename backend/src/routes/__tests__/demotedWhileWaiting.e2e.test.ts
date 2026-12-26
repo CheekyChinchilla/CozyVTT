@@ -94,18 +94,21 @@ async function answerOf(agent: Agent, [method, path, body]: Request): Promise<{ 
 }
 
 /** Send a request as the GM, and take the seat away while it waits for the map. */
-async function answerWhenDemoted(asked: Request, role: 'PLAYER' | 'SPECTATOR' | null = 'PLAYER') {
+const answerWhenDemoted = (asked: Request, role: 'PLAYER' | 'SPECTATOR' | null = 'PLAYER') => answerWhile(sender, asked, () => become(role));
+
+/** Send a request, and make a change once it waits for the map. */
+async function answerWhile(agent: Agent, asked: Request, meanwhile: () => Promise<unknown>) {
   let letGo!: () => void;
   const free = new Promise<void>((resolve) => { letGo = resolve; });
   let holding!: Promise<void>;
   await new Promise<void>((resolve) => { holding = withMapsLocked([mapId], () => { resolve(); return free; }); });
   try {
-    const answer = answerOf(sender, asked);
+    const answer = answerOf(agent, asked);
     for (let tries = 0; writersWaitingFor(mapId) === 0; tries += 1) {
       if (tries > 300) throw new Error('the request never reached the line of its map');
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    await become(role);
+    await meanwhile();
     letGo();
     return await answer;
   } finally {
@@ -172,6 +175,17 @@ describe('an edit of a token', () => {
     expect(answer.status).toBe(200);
     expect(JSON.stringify(answer.body)).not.toContain('ledger');
     expect(JSON.stringify((await everything())[0].tokens)).toContain('"x":5');
+  });
+
+  it.each<[string, () => Promise<unknown>, { status: number; message: string }]>([
+    ['given to someone else', () => prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([{ ...HELD, controlledBy: gmId }]) } }), { status: 403, message: 'You can only update tokens you control' }],
+    ['of a session paused', () => prisma.campaign.update({ where: { id: campaignId }, data: { status: 'PAUSED' } }), { status: 403, message: 'paused' }],
+    ['on a map the table has left', () => prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: otherMapId } }), { status: 404, message: 'Map not found' }],
+  ])('%s while a player’s waited is refused', async (_what, meanwhile, { status, message }) => {
+    await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([{ ...HELD, controlledBy: playerId }]) } });
+    const answer = await answerWhile(player, edit(HELD, { position: { x: 5, y: 5 } }), meanwhile);
+    expect({ status: answer.status, says: JSON.stringify(answer.body) }).toEqual({ status, says: expect.stringContaining(message) as unknown });
+    expect(JSON.stringify((await everything())[0].tokens)).not.toContain('"x":5');
   });
 
   it('waits for the session to go on again', async () => {

@@ -185,20 +185,26 @@ export async function resendInitiative(campaignId: string, options: { evenWhenEm
   await resendInitiativeState(io, campaignId);
 }
 
+/** A player's roll that is counted and not stored yet: `takeBack` lets them roll again. */
+interface UnstoredRoll { takeBack?: () => void }
+
 /**
  * Store a token's initiative on its map, in the list as it is under the map's
  * lock like every other write to a map's tokens. A token no longer on the
  * map is left alone, and the answer is false. Where `member` may do less by
- * now than when they sent the event, nothing is written and it answers what
- * they are.
+ * now than when they sent the event, or the token is not theirs to roll for
+ * any more, nothing is written and it answers what they are: the event is
+ * asked again as that.
  */
 async function setTokenInitiative(mapId: string, tokenId: string, value: number | null, member: MapMember): Promise<boolean | { nowA: string | undefined }> {
   return withMapsLocked([mapId], async (tx) => {
     const now = await roleNow(tx, member);
     if (now !== member.role) return { nowA: now };
-    const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
+    const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, campaign: { select: { currentMapId: true } } } });
     const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
     if (!held) return false;
+    // Given to someone else, or on a map the table has left by now.
+    if (!canControlToken(now, held.controlledBy, member.userId) || !canReadMap(now, mapId, fresh.campaign.currentMapId)) return { nowA: now };
     await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, { ...held, initiative: value })) } });
     return true;
   });
@@ -410,6 +416,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
    */
   socket.on('initiative.roll', async (data: { tokenId: string; mapId: string; expression?: unknown; characterName?: string }) => {
     // `characterName` is what older clients sent along; the server names the token itself now.
+    const unstored: UnstoredRoll = {};
     try {
       if (!socket.campaignId) { socket.emit('error', { message: 'Not authenticated to a campaign' }); return; }
       // The GM rolls for a whole encounter, so the GM's rolls have a ceiling
@@ -424,18 +431,20 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const { campaignId, userId } = socket;
       let role = socket.role;
       for (;;) {
-        const changed = await rollAs({ campaignId, userId, role }, data);
+        const changed = await rollAs({ campaignId, userId, role }, data, unstored);
         if (!changed) return;
         role = changed.nowA;
       }
     } catch (error) {
+      // A roll that was never stored is not the one a player has.
+      unstored.takeBack?.();
       logger.error('initiative.roll failed', { err: error });
       socket.emit('error', { message: 'Failed to roll initiative' });
     }
   });
 
   /** initiative.roll in the campaign it was sent in, by the rules for `role`. Answers the sender's role where they may do less by the time the roll is stored, and has then done nothing. */
-  async function rollAs(member: MapMember, data: { tokenId: string; mapId: string; expression?: unknown }): Promise<{ nowA: string | undefined } | void> {
+  async function rollAs(member: MapMember, data: { tokenId: string; mapId: string; expression?: unknown }, unstored: UnstoredRoll): Promise<{ nowA: string | undefined } | void> {
     const { campaignId, userId, role } = member;
     if (role === undefined) { socket.emit('error', { message: NOT_IN_CAMPAIGN }); return; }
     // A spectator may not roll, as with dice.roll, and is told so before
@@ -513,6 +522,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         return;
       }
       markPlayerRolled(campaignId, tokenId);
+      unstored.takeBack = () => markPlayerRolled(campaignId, tokenId, false);
     }
 
     // Work out what initiative actually means for this combatant.
@@ -587,11 +597,12 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     // to add it to the order anyway.
     const written = await setTokenInitiative(mapId, tokenId, rolledValue, member);
     if (written !== true) {
-      if (role !== 'GM') markPlayerRolled(campaignId, tokenId, false);
+      unstored.takeBack?.();
       if (written !== false) return written;
       socket.emit('error', { message: 'Token not found' });
       return;
     }
+    unstored.takeBack = undefined;
 
     // Update in-memory state — add to combatants if not already present.
     // Only for a GM, and only a token that was not in the order when the

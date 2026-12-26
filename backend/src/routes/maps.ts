@@ -1985,12 +1985,13 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
         where: { id: mapId }, select: { tokens: true, gridType: true, width: true, height: true, campaign: { select: { status: true, ...PLANES_SELECT } } },
       });
       const current = readTokens(fresh.tokens).find((t) => t.id === tokenId);
-      // The rules above, asked again of a sender who may do less by now.
+      // The rules above, asked again of the sender, the token and the session
+      // as they are now: the token may have been given to someone else.
       const role = await roleNow(tx, { campaignId, userId, role: membership.role });
       if (role === undefined) return NOT_A_MEMBER;
-      if (role !== membership.role && !canReadMap(role, mapId, fresh.campaign.currentMapId)) return MAP_GONE;
+      if (!canReadMap(role, mapId, fresh.campaign.currentMapId)) return MAP_GONE;
       if (!current) return { status: 404, error: 'Not Found', message: 'Token not found on this map' };
-      if (role !== membership.role) {
+      if (role !== 'GM') {
         const onTheirPlane = current.layer !== 'spirit' || planesOn(fresh.tokens, fresh.campaign)(userId);
         const refusal = tokenEditRefusal(role, userId, current, updates, fresh.campaign.status, onTheirPlane) ?? gmTokenFieldIn(updates);
         if (refusal) return refusal;

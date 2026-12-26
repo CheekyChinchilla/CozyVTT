@@ -813,9 +813,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         const tokens = readTokens(fresh.tokens);
         const index = tokens.findIndex((t) => t.id === tokenId);
         if (index === -1) return { refused: 'Token not found', stands: false };
-        // The rules above, asked again of a mover who may do less by now.
+        // The rules above, asked again of the mover, the token and the session
+        // as they are now: the token may have been given to someone else.
         const now = await roleNow(tx, { campaignId, userId, role: sentAs });
-        if (now !== sentAs) {
+        if (now !== 'GM') {
           const refused = now === undefined ? NOT_IN_CAMPAIGN : !canReadMap(now, mapId, fresh.campaign.currentMapId) ? 'Map not found'
             : !canControlToken(now, tokens[index].controlledBy, userId) ? moveRefusal(now)
               : tokens[index].layer === 'spirit' && !planesOn(tokens, fresh.campaign)(userId) ? OTHER_PLANE_REFUSAL
