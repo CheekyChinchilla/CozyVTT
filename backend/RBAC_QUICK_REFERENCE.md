@@ -355,7 +355,8 @@ apart, one out of the player's sight on a lit map too, with its id, name,
 picture, type, disposition, initiative and hit points as the other rows allow
 them; only its `characterId` is `null` there. The dice log's entry for an
 initiative roll names such a one as well. A roll for a combatant some member's
-order leaves off is secret.
+order leaves off is secret. A member whose order lists nobody is sent the state
+of no fight.
 
 `fogData` on a map is GM-only likewise (`filterMapData`), and so is `updatedAt`,
 which moves with every change of what a player is not sent; `spiritLayerUrl` goes

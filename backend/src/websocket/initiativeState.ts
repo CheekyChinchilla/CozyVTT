@@ -215,16 +215,23 @@ export interface CombatantSource {
  * to them (the filter has already dropped hidden and off-plane tokens, those
  * under the fog, the hit points they may not know, and an obscured token's
  * identity). The turn goes with its combatant: it is nobody's for a player
- * while one they are not given has it. The lighting rule is not applied: a
- * combatant in the clear and out of a player's sight on a lit map is still
- * listed, and hiding the token is what keeps it out. The GM gets every combatant with the token as
- * it is now, and the copy taken when it joined if the token is gone. The
- * stored state is not changed.
+ * while one they are not given has it. The round is then that of the last
+ * turn they were given: the one after it would say that the round had turned
+ * on a combatant they are not. A player given no combatant at all is given no
+ * fight, or its rounds would say that there is one. The lighting rule is not
+ * applied: a combatant in the clear and out of a player's sight on a lit map
+ * is still listed, and hiding the token is what keeps it out. The GM gets
+ * every combatant with the token as it is now, and the copy taken when it
+ * joined if the token is gone. The stored state is not changed.
+ *
+ * `lastRound` is the round the recipient was last sent, where they were sent
+ * the order before.
  */
 export function projectCombatState(
   state: CombatState,
   tokens: ReadonlyMap<string, CombatantSource>,
-  isGM: boolean
+  isGM: boolean,
+  lastRound = 0
 ): CombatState {
   const combatants: CombatantEntry[] = [];
   for (const entry of state.combatants) {
@@ -243,6 +250,19 @@ export function projectCombatState(
       characterId: token.characterId ?? null,
     });
   }
+  if (!isGM && combatants.length === 0) return defaultState();
   const currentTokenId = combatants.some((c) => c.tokenId === state.currentTokenId) ? state.currentTokenId : null;
-  return { active: state.active, round: state.round, currentTokenId, combatants };
+  const round = isGM || currentTokenId !== null || !state.active ? state.round : roundOfTheTurnBefore(state, tokens, lastRound);
+  return { active: state.active, round, currentTokenId, combatants };
+}
+
+/**
+ * The round of the last turn that was one of `tokens`': as the recipient was
+ * last sent it, or by the order where they were sent none. Never before the
+ * first, and never past the fight's own.
+ */
+function roundOfTheTurnBefore({ combatants, currentTokenId, round }: CombatState, tokens: ReadonlyMap<string, CombatantSource>, lastRound: number): number {
+  if (lastRound > 0) return Math.min(lastRound, round);
+  const before = combatants.slice(0, Math.max(0, combatants.findIndex((c) => c.tokenId === currentTokenId)));
+  return before.some((c) => tokens.has(c.tokenId)) ? round : Math.max(1, round - 1);
 }

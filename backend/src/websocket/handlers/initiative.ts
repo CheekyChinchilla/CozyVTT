@@ -76,13 +76,13 @@ function tokensForOrder(map: MapTokenSight | undefined, role: string, spiritVisi
 
 /**
  * The order each connection of a player or a spectator was last sent, as
- * text, and of which campaign. The same one is not sent to them twice: it
- * arriving would tell them that something had changed which they are not
- * sent, such as a combatant the GM has hidden, or one under the fog, that was
- * rolled for or given its turn. One forgotten here is sent the next that goes
- * out, whatever it holds.
+ * text, its round and of which campaign. The same one is not sent to them
+ * twice: it arriving would tell them that something had changed which they
+ * are not sent, such as a combatant the GM has hidden, or one under the fog,
+ * that was rolled for or given its turn. `order` is null once they have asked
+ * for it: they are sent the next that goes out, whatever it holds.
  */
-const lastOrders = new WeakMap<Recipient, { campaignId: string; order: string }>();
+const lastOrders = new WeakMap<Recipient, { campaignId: string; order: string | null; round: number }>();
 
 /**
  * Send the order to the given sockets, or to every socket in the campaign,
@@ -106,17 +106,21 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
   // show the older, so it is dropped instead. Checked before every emit.
   const overtaken = () => getVersion(campaignId) !== version || latestSend(campaignId) !== sendNumber;
   // Whoever asked is answered by the send that overtakes this one, if one does.
-  for (const r of only ?? []) lastOrders.delete(r);
+  for (const r of only ?? []) {
+    const last = lastOrders.get(r);
+    if (last) lastOrders.set(r, { ...last, order: null });
+  }
   const recipients: Recipient[] = only ?? (await campaignSockets(io, campaignId)).map((s) => s as unknown as Recipient);
   if (recipients.length === 0 || overtaken()) return;
   const give = (r: Recipient, tokens: ReadonlyMap<string, CombatantSource>) => {
-    const sent = projectCombatState(state, tokens, r.role === 'GM');
+    const last = lastOrders.get(r);
+    const had = last?.campaignId === campaignId ? last : undefined;
+    const sent = projectCombatState(state, tokens, r.role === 'GM', had?.round);
     const order = JSON.stringify(sent);
-    const had = lastOrders.get(r);
-    if (r.role !== 'GM' && !only && had?.campaignId === campaignId && had.order === order) return;
+    if (r.role !== 'GM' && !only && had?.order === order) return;
     // A GM's is not kept, so one who becomes a player is sent theirs.
     if (r.role === 'GM') lastOrders.delete(r);
-    else lastOrders.set(r, { campaignId, order });
+    else lastOrders.set(r, { campaignId, order, round: sent.round });
     r.emit('initiative.state', sent);
   };
 

@@ -189,11 +189,11 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **On a map without dynamic lighting, your creatures' tokens under fog of war stay out of players' browsers until you reveal them.** They were sent before and left undrawn. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
 
-- **A creature under fog of war stays out of your players' initiative tracker until you reveal it.** It was listed for them with its name and picture, and its initiative roll was in their dice log. While it takes its turn, they see the round and nobody's turn. See [Managing Turn Order](docs/GM_GUIDE.md#managing-turn-order).
+- **A creature under fog of war stays out of your players' initiative tracker until you reveal it.** It was listed for them with its name and picture, and its initiative roll was in their dice log. While it takes its turn, they see nobody's turn, and while they see nobody in the fight, no fight. See [Managing Turn Order](docs/GM_GUIDE.md#managing-turn-order).
 
 - **Changing a token your players do not see no longer tells their browsers that something changed.** Editing, adding or deleting a hidden creature, or one out of a player's sight on a lit map, sent them the whole map again, without it. Giving a character a new token picture told them it had a token, even a hidden one.
 
-- **The picture of a creature your players do not see is kept from them too.** A picture from your **Personal** library opened for anyone at the table who had its address, while a token had it or it was in the **Creature Library**. It now opens for a player once they are shown a token with it. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
+- **The picture of a creature your players do not see is kept from them too.** A picture from your **Personal** library opened for anyone at the table who had its address, while a token had it or it was in the **Creature Library**. It now opens for a player once they are shown a token with it, or it is listed in their initiative order. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
 
 - **Deleting a picture no longer tells a player that a creature they do not see uses it.** The warning counted every token, creature and template with the picture, hidden ones too. It now lists what they can see, and otherwise says only "Somewhere you cannot see". See [Viewing and Managing Assets](docs/USER_GUIDE.md#viewing-and-managing-assets).
 
