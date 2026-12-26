@@ -213,7 +213,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A creature under fog of war stays out of your players' initiative tracker until you reveal it.** It was listed for them with its name and picture, and its initiative roll was in their dice log. While it takes its turn, they see nobody's turn, and while they see nobody in the fight, no fight. See [Managing Turn Order](docs/GM_GUIDE.md#managing-turn-order).
 
-- **A roll you make for a creature your players do not see no longer reaches them.** An attack from **Roll...** was in everyone's dice log, with the creature's name while it stood under fog of war. Only the players who see the creature, or have it in their initiative order, now get the roll. They keep it, and revealing the creature later gives it to nobody else. See [Fog and Tokens](docs/GM_GUIDE.md#fog-and-tokens).
+- **A roll you make for a creature your players do not see no longer reaches them.** An attack from **Roll...** was in everyone's dice log, with the creature's name while it stood under fog of war. Only the players who see the creature, or have it in their initiative order, now get the roll, and revealing it later gives it to nobody else. See [Fog and Tokens](docs/GM_GUIDE.md#fog-and-tokens).
 
 - **Changing a token your players do not see no longer tells their browsers that something changed.** Editing, adding or deleting a hidden creature, or one out of a player's sight on a lit map, sent them the whole map again, without it, and so did changing the notes of one they see. Giving a character a new token picture told them it had a token, even a hidden one.
 
