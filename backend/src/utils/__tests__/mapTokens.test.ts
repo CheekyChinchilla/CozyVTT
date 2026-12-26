@@ -10,7 +10,8 @@ const on = (gridType: string, x: unknown, y: unknown, size: { width: number; hei
 
 type Row = [unknown, unknown, { x: number; y: number }, PositionProblem | null];
 
-describe('a map of squares', () => {
+// A type this version does not list is one of squares, as everywhere else (gridTypeOf).
+describe.each(['square', 'a type of a later version'])('a map of squares, of the type %s', (type) => {
   it.each<Row>([
     [3, 4, { x: 3, y: 4 }, null],
     [0, 0, { x: 0, y: 0 }, null],
@@ -22,12 +23,11 @@ describe('a map of squares', () => {
     [0, -1, { x: 0, y: 0 }, { reason: 'outside', side: 'y' }],
     [-3, 1.5, { x: 0, y: 2 }, { reason: 'whole', side: 'y' }],
   ])('at %p, %p', (x, y, position, problem) => {
-    expect(on('square', x, y)).toEqual({ position, problem });
+    expect(on(type, x, y)).toEqual({ position, problem });
   });
 });
 
-// A type this version does not list keeps a fraction too: only `square` asks for whole squares.
-describe.each(['none', 'a type of a later version'])('a map of the type %s', (type) => {
+describe.each(['none', 'hex-rows', 'hex-columns'])('a map of the type %s', (type) => {
   it.each<Row>([
     [3, 4, { x: 3, y: 4 }, null],
     [3.5, 4.25, { x: 3.5, y: 4.25 }, null],

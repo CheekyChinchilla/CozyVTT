@@ -16,7 +16,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import type { Token } from '../websocket/shared';
 import { changeTokens } from './prisma-json';
-import { roundPosition } from './rules/mapGrid';
+import { gridTypeOf, roundPosition } from './rules/mapGrid';
 import { clampTokenPosition, placeOf, type StoredPosition, type StoredSize } from './tokenCentre';
 import { inBackground } from './backgroundWork';
 import logger from './logger';
@@ -307,15 +307,16 @@ export interface PositionProblem {
  * program's own placing is refused on a problem; a token that already stands
  * somewhere goes to `position`.
  *
- * Whole squares are asked for only where the type is `square`, and every
- * other type keeps a fraction.
+ * Whole squares are asked for only on a map of squares, which is what a type
+ * this version does not list is read as (gridTypeOf). Every other keeps a
+ * fraction.
  */
 export function positionOnMap(
   map: PositionedMap,
   sent: StoredPosition,
   size: StoredSize,
 ): { position: Point; problem: PositionProblem | null } {
-  const square = map.gridType === 'square';
+  const square = gridTypeOf(map.gridType) === 'square';
   const problems: PositionProblem[] = [];
   const taken = (side: 'x' | 'y', cells: number): number => {
     const value = sent?.[side];
