@@ -11,6 +11,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from '../middleware/rbac';
+import { createTurnQueue } from '../utils/turnQueue';
 import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
 
 /** Who sent a request, by the role it came in with (middleware/rbac.ts), for a change that asks it again once it has waited. */
@@ -46,14 +47,34 @@ export async function holdToGm(tx: Prisma.TransactionClient, sender: MapMember):
 /** Longer than Prisma's own two and five seconds: these were single statements, which waited as long as they had to. */
 export const WAITING_TRANSACTION = { maxWait: 10_000, timeout: 20_000 } as const;
 
-/** Make a change of the campaign's row as its GM, once whoever holds the row has let it go. Throws NotTheGmNow, having changed nothing. */
-export function changeCampaignAsGm<T>(sender: MapMember, change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  return prisma.$transaction(async (tx) => {
-    // The lock an update of the row takes: a new row that names the campaign does not wait for it.
-    await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${sender.campaignId} FOR NO KEY UPDATE`;
-    await holdToGm(tx, sender);
-    return change(tx);
-  }, WAITING_TRANSACTION);
+/** Changes of the campaign's row waiting their turn in this process, by campaign (see utils/turnQueue.ts). */
+const campaignTurns = createTurnQueue();
+
+/** How many changes of a campaign's row are waiting their turn, not counting the one under way. A test reads it to know a change has arrived. */
+export const campaignChangesWaitingFor = (campaignId: string): number => campaignTurns.waitingFor(campaignId);
+
+/**
+ * Make a change of the campaign's row as its GM, once whoever holds the row
+ * has let it go. Throws NotTheGmNow, having changed nothing.
+ *
+ * A change waits its turn in this process first, holding no connection: the
+ * live table's events come here many a second, and each waiting inside its
+ * transaction could take the whole pool from every other table. So `change`
+ * makes no other change of the campaign's row this way; it would wait for its
+ * own turn.
+ */
+export async function changeCampaignAsGm<T>(sender: MapMember, change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  const release = await campaignTurns.turnFor(sender.campaignId);
+  try {
+    return await prisma.$transaction(async (tx) => {
+      // The lock an update of the row takes: a new row that names the campaign does not wait for it.
+      await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${sender.campaignId} FOR NO KEY UPDATE`;
+      await holdToGm(tx, sender);
+      return change(tx);
+    }, WAITING_TRANSACTION);
+  } finally {
+    release();
+  }
 }
 
 /** Store something new of the campaign's as its GM. It names the campaign, and waits for a holder of the campaign's row as the foreign key would. */
