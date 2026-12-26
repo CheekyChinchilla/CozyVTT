@@ -4,6 +4,7 @@ import { prisma } from '../config/database';
 import { tokenPictures } from '../utils/prisma-json';
 import { getSpiritVisibility, getSpiritVisibilityAcrossCampaigns, listedInOrder, planesOn, TOKEN_SIGHT_SELECT, tokensSentTo, type MapSeen } from '../utils/spirit-layer';
 import { wasCarriedPicture } from '../utils/carriedPictures';
+import { oneReadAtATime } from '../utils/oneReadAtATime';
 import { getState as getCombatState } from '../websocket/initiativeState';
 import { extractAssetId, isExactAssetAddress, isSameOriginPath } from '../utils/asset-urls';
 import { escapeLikePattern } from '../utils/likePattern';
@@ -576,6 +577,24 @@ function picturesOfTokensSent(map: MapSeen & { campaignId: string }, userId: str
   return [...listed, ...tokensSentTo(map, role, seesSpirits, userId)].map((t) => t.imageUrl);
 }
 
+const readTables = oneReadAtATime<ReadonlySet<string>>();
+
+/**
+ * The pictures of the tokens a member is sent of the maps their tables are
+ * on. A map is read whole for it, tokens, fog and walls, and a page asks for
+ * every token's picture as it opens one, so what a member asks for at once is
+ * answered by one read.
+ */
+function tokenPicturesSentTo(mapIds: readonly string[], userId: string): Promise<ReadonlySet<string>> {
+  return readTables(JSON.stringify([userId, ...mapIds]), async () => {
+    const tables = await prisma.map.findMany({ where: { id: { in: [...mapIds] } }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true } });
+    return new Set(tables
+      .filter((map) => map.campaign.currentMapId === map.id)
+      .flatMap((map) => picturesOfTokensSent(map, userId))
+      .flatMap((address) => extractAssetId(address) ?? []));
+  });
+}
+
 /**
  * Check whether something in a campaign this user belongs to uses an asset.
  *
@@ -726,10 +745,7 @@ async function assetUsedInUserCampaign(
   // In the others the map each table is on is read whatever its tokens show,
   // so that how long a refusal takes does not tell that one the reader is not
   // sent has the picture.
-  const tables = currentMapIds.length === 0 ? [] : await prisma.map.findMany({
-    where: { id: { in: currentMapIds } }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true },
-  });
-  return tables.some((map) => map.campaign.currentMapId === map.id && picturesOfTokensSent(map, userId).some(names));
+  return currentMapIds.length > 0 && (await tokenPicturesSentTo(currentMapIds, userId)).has(assetId);
 }
 
 /** The asset fields the read decision depends on. */

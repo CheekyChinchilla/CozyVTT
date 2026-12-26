@@ -18,6 +18,7 @@ import { foggedTable, square, token, type FoggedTable, type StoredToken } from '
 import { prisma } from '../../__tests__/helpers/db';
 import { prisma as appPrisma } from '../../config/database';
 import { canReadAsset } from '../../services/permissions';
+import { Client } from 'pg';
 import { clearState } from '../initiativeState';
 
 jest.setTimeout(30000);
@@ -135,6 +136,83 @@ it('one a token they are not sent has is refused by the same reads as one nothin
     return asked;
   };
   expect(await readsFor(picture)).toBe(await readsFor(unused));
+});
+
+describe('at every address a picture is served from', () => {
+  const ADDRESSES: Array<[string, (id: string) => string]> = [
+    ['the picture', address],
+    ['its thumbnail', (id) => `${address(id)}/thumbnail`],
+    ['its details', (id) => `/api/assets/${id}`],
+    ['its download', (id) => `/api/assets/${id}/download`],
+  ];
+  /** An answer, with every statement the server sent the database for it. */
+  const asked = async (url: string, headers: Record<string, string> = {}) => {
+    const statements: string[] = [];
+    const real = Client.prototype.query;
+    const spy = jest.spyOn(Client.prototype, 'query').mockImplementation(function (this: Client, ...args: unknown[]) {
+      const [first] = args;
+      statements.push(typeof first === 'string' ? first : first && typeof first === 'object' && 'text' in first ? String(first.text) : '');
+      return (real as (...a: unknown[]) => unknown).apply(this, args);
+    } as never);
+    try {
+      const { status, body, headers: sent } = await table.rest.player.get(url).set(headers);
+      return {
+        status, body, etag: sent.etag, cache: sent['cache-control'], length: sent['content-length'],
+        statements: statements.filter((sql) => !/picturesReadAt|DocumentPicture|^(BEGIN|COMMIT)/.test(sql)).sort(),
+      };
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  it.each(ADDRESSES)('%s of a token they are not sent is answered as one nothing has, and as one that is not there', async (_what, at) => {
+    await table.set({ tokens: [scout(), goblin(5, 5)] });
+    const unused = await makePicture();
+    const theirs = await asked(at(picture));
+    expect(theirs.status).toBe(404);
+    expect(theirs.statements.length).toBeGreaterThan(3);
+    expect(await asked(at(unused))).toEqual(theirs);
+    const { status, body, length } = await asked(at('00000000-0000-4000-8000-000000000000'));
+    expect({ status, body, length }).toEqual({ status: theirs.status, body: theirs.body, length: theirs.length });
+
+    await table.set({ tokens: [scout(), goblin(5, 5)], revealed: [square(5, 5)] });
+    expect((await asked(at(picture))).status).toBe(200);
+  });
+
+  it.each(ADDRESSES.slice(0, 2))('%s kept from before is not confirmed once the fog covers the token', async (_what, at) => {
+    await table.set({ tokens: [scout(), goblin(5, 5)], revealed: [square(5, 5)] });
+    const { etag } = await asked(at(picture));
+    expect(etag).toEqual(expect.any(String));
+    const kept = { 'If-None-Match': etag };
+    expect((await asked(at(picture), kept)).status).toBe(304);
+    await table.set({ tokens: [scout(), goblin(5, 5)] });
+    expect(await asked(at(picture), kept)).toMatchObject({ status: 404, etag: expect.not.stringContaining(picture) });
+  });
+});
+
+describe('many pictures asked for at once', () => {
+  /** How often the tokens of a map were read for these requests. */
+  const readsOf = async (requests: () => Promise<number[]>) => {
+    const reads = jest.spyOn(appPrisma.map, 'findMany');
+    const statuses = await requests();
+    const count = reads.mock.calls.filter(([query]) => query?.select?.tokens).length;
+    reads.mockRestore();
+    return { count, statuses: [...new Set(statuses)] };
+  };
+  const all = (ids: string[]) => () => Promise.all(ids.map(async (id) => (await table.rest.player.get(address(id))).status));
+
+  it('read the table’s map a few times, whether they are sent or refused', async () => {
+    const ids = await Promise.all(Array.from({ length: 24 }, () => makePicture()));
+    const crowd = ids.map((id, i) => token(`crowd-${i}`, i % 12, 5, { imageUrl: address(id) }));
+    await table.set({ tokens: [scout(), ...crowd] });
+    const refused = await readsOf(all(ids));
+    expect(refused.statuses).toEqual([404]);
+    expect(refused.count).toBeLessThan(ids.length / 2);
+    await table.set({ tokens: [scout(), ...crowd], fogEnabled: false });
+    const sent = await readsOf(all(ids));
+    expect(sent.statuses).toEqual([200]);
+    expect(sent.count).toBeLessThan(ids.length / 2);
+  });
 });
 
 describe('a token carried into sight', () => {
