@@ -105,13 +105,13 @@ const tableIsOn = (id: string | null) => prisma.campaign.update({ where: { id: c
 const address = () => `/api/campaigns/${campaignId}/maps/${mapId}`;
 const ok = (res: { status: number }) => expect(res.status).toBeLessThan(300);
 const stored = () => prisma.map.findUniqueOrThrow({ where: { id: mapId } });
-/** Until everyone in the map's line now has had their turn. */
 /** Once every event sent to a page so far has arrived. */
 async function everythingArrived(socket: Socket): Promise<void> {
   const pong = new Promise((resolve) => { socket.once('pong', resolve); });
   socket.emit('ping');
   await pong;
 }
+/** Until everyone in the map's line now has had their turn. */
 const lineIsFree = () => withMapsLocked([mapId], async () => undefined);
 /** Send an event of this map, and wait until what it changes is saved. */
 async function sendAndSave(event: string, data: object): Promise<void> {

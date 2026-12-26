@@ -44,6 +44,7 @@ jest.mock('../../services/sessionState', () => {
 });
 
 import { createTestApp } from '../../__tests__/helpers/test-app';
+import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { MAX_SESSION_NOTES_LENGTH } from '../../validators/sessionNotes';
 import { captureGameState, sessionStepsWaitingFor } from '../../services/sessionState';
 import {
@@ -78,6 +79,14 @@ describe('session lifecycle', () => {
     return res.body.session.id as string;
   };
 
+  /** How many session steps wait inside the database, by the statement one takes its campaign with. */
+  const stepsWaitingInTheDatabase = async () => {
+    const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+      WHERE NOT l.granted AND a.datname = current_database() AND a.query LIKE '%status FROM "Campaign" WHERE id =%FOR UPDATE%'`;
+    return waiting;
+  };
+
   /**
    * Send `first`, hold it at `step`, send `second`, and let `first` go once
    * `second` is waiting its turn (2 s at most). `second` must still be
@@ -101,18 +110,16 @@ describe('session lifecycle', () => {
     // Held, `second` can only finish after `first` is let go.
     expect(secondFinished).toBe(false);
     expect(sessionStepsWaitingFor(campaignId)).toBe(1);
-    // Asked of the statement a session step takes the campaign by. Other
-    // test files use this database at the same time, and a step of theirs may
-    // be waiting on it at any one reading. A wait of `second`'s would last as
-    // long as `first` is held, so one reading with nothing waiting is enough.
-    let waiting = 1n;
-    for (let reading = 0; reading < 40 && waiting > 0n; reading += 1) {
+    // Other test files use this database at the same time, and a step of
+    // theirs may be waiting on it at any one reading. A wait of `second`'s
+    // would last as long as `first` is held, so one reading with nothing
+    // waiting is enough.
+    let waiting = 1;
+    for (let reading = 0; reading < 40 && waiting > 0; reading += 1) {
       if (reading > 0) await new Promise((resolve) => setTimeout(resolve, 25));
-      [{ waiting }] = await prisma.$queryRaw<{ waiting: bigint }[]>`
-        SELECT count(*) AS waiting FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-        WHERE NOT l.granted AND a.datname = current_database() AND a.query LIKE '%status FROM "Campaign" WHERE id =%FOR UPDATE%'`;
+      waiting = await stepsWaitingInTheDatabase();
     }
-    expect(waiting).toBe(0n);
+    expect(waiting).toBe(0);
     release();
     return Promise.all([firstDone, secondDone]);
   };
@@ -185,6 +192,17 @@ describe('session lifecycle', () => {
       expect(res.status).toBe(400);
       expect(await prisma.session.count({ where: { campaignId } })).toBe(1);
       expect((await campaignRow()).status).toBe('PAUSED');
+    });
+
+    // `beside` finds nothing waiting in the database, which it would too if
+    // the statement it looks for were worded another way.
+    it('is seen waiting in the database where the campaign is held there', async () => {
+      const { status } = await askedWhileHeld(prisma, {
+        lock: (tx) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`,
+        ask: () => gm.post(sessions()).send({}),
+        meanwhile: async () => { expect(await stepsWaitingInTheDatabase()).toBeGreaterThan(0); },
+      });
+      expect(status).toBe(201);
     });
 
     it('makes one session when two Starts arrive at once', async () => {

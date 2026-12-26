@@ -29,6 +29,7 @@ let server: WsTestServer;
 /** Runs `here` and plays in `there`; and the other way about. */
 let anaId: string;
 let benId: string;
+let ownerId: string;
 let here: string;
 let there: string;
 let mapId: string;
@@ -41,15 +42,15 @@ const SHEET = { hp: { current: 5, maximum: 20, temporary: 0 }, hitDice: [{ class
 const VIBES = { enabled: true, periods: [{ name: 'dawn', hue: 30, filter: '' }, { name: 'dusk', hue: 300, filter: '' }] };
 
 beforeAll(async () => {
-  const stamp = Date.now();
-  anaId = (await createTestUser({ email: `switched-ana-${stamp}@test.cozyvtt.local`, displayName: 'Ana' })).id;
-  benId = (await createTestUser({ email: `switched-ben-${stamp}@test.cozyvtt.local`, displayName: 'Ben' })).id;
-  here = (await createTestCampaign(anaId, { name: `Here ${stamp}` })).id;
-  there = (await createTestCampaign(benId, { name: `There ${stamp}` })).id;
+  ownerId = (await createTestUser({ displayName: 'Owner' })).id;
+  here = (await createTestCampaign(ownerId, { name: 'Here' })).id;
+  there = (await createTestCampaign(ownerId, { name: 'There' })).id;
   server = await createWsTestServer();
 });
 
 beforeEach(async () => {
+  // New for each test: how often one person may join a campaign is counted for them.
+  [anaId, benId] = [(await createTestUser({ displayName: 'Ana' })).id, (await createTestUser({ displayName: 'Ben' })).id];
   await prisma.campaignMembership.createMany({
     data: [
       { userId: anaId, campaignId: here, role: 'GM', characterIds: [] }, { userId: benId, campaignId: here, role: 'PLAYER', characterIds: [] },
@@ -83,12 +84,13 @@ afterEach(async () => {
   await prisma.character.deleteMany({ where: { id: characterId } });
   await prisma.map.deleteMany({ where: { campaignId: here } });
   await prisma.campaignMembership.deleteMany({ where: { campaignId: { in: [here, there] } } });
+  await cleanupUsers([anaId, benId]);
 });
 
 afterAll(async () => {
   await server?.close();
   await cleanupCampaigns([here, there]);
-  await cleanupUsers([anaId, benId]);
+  await cleanupUsers([ownerId]);
   await prisma.$disconnect();
 });
 
@@ -101,7 +103,7 @@ const joined = async (userId: string, campaignId: string) => {
 /** The names of what a socket is sent from now on, but for who is online. */
 function heardBy(socket: Socket): string[] {
   const heard: string[] = [];
-  socket.onAny((event: string) => { if (!/^(user\.|presence\.)/.test(event)) heard.push(event); });
+  socket.onAny((event: string) => { if (!/^(user\.|presence\.|pong$)/.test(event)) heard.push(event); });
   return heard;
 }
 
@@ -137,8 +139,19 @@ function holdMap(): Held {
   return { reached, letGo };
 }
 
-/** Send an event of `here`, and join `there` while the call it makes is held. */
-async function sendAndSwitch(sender: Socket, hold: () => Held, event: string, data?: object, meanwhile?: () => Promise<unknown>): Promise<void> {
+/** Until everything sent to a socket so far has arrived. */
+async function everythingArrived(socket: Socket): Promise<void> {
+  const pong = waitForEvent(socket, 'pong', 4000);
+  socket.emit('ping');
+  await pong;
+}
+
+/**
+ * Send an event of `here`, and join `there` while the call it makes is held.
+ * Over once `answered` says what the event ends in has come; for one that ends
+ * in nothing at all there is only a while to wait.
+ */
+async function sendAndSwitch(sender: Socket, hold: () => Held, [event, data]: [string, object?], answered: (() => boolean) | null, meanwhile?: () => Promise<unknown>): Promise<void> {
   const held = hold();
   sender.emit(event, ...(data ? [data] : []));
   await held.reached;
@@ -149,8 +162,16 @@ async function sendAndSwitch(sender: Socket, hold: () => Held, event: string, da
   await new Promise((resolve) => setTimeout(resolve, 100));
   await meanwhile?.();
   held.letGo();
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  if (answered) {
+    for (let tries = 0; !answered(); tries += 1) {
+      if (tries > 400) throw new Error(`${event} never came to anything`);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  } else {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
   await backgroundWork.finished();
+  await Promise.all(open.map(everythingArrived));
 }
 
 const heldOf = async (campaignId: string) => {
@@ -189,17 +210,16 @@ const GM_EVENTS: Case[] = [
 it.each(GM_EVENTS)('%s stays in the campaign it was sent in, whatever its connection joins while it waits', async (...[event, data, hold, told]) => {
   const [sender, hereToo, thereToo] = [await joined(anaId, here), await joined(benId, here), await joined(benId, there)];
   const [before, atHere, atThere] = [await heldOf(there), heardBy(hereToo), heardBy(thereToo)];
-  await sendAndSwitch(sender, hold, event, data());
+  await sendAndSwitch(sender, hold, [event, data()], () => atHere.includes(told));
   expect(await heldOf(there)).toEqual(before);
   expect(atThere).toEqual([]);
-  expect(atHere).toContain(told);
 });
 
 it('initiative.roll of a GM of both, no longer one where it was sent, is made in neither', async () => {
   await prisma.campaignMembership.update({ where: { userId_campaignId: { userId: anaId, campaignId: there } }, data: { role: 'GM' } });
   const [sender, thereToo] = [await joined(anaId, here), await joined(benId, there)];
-  const [before, atThere] = [[await heldOf(here), await heldOf(there)], heardBy(thereToo)];
-  await sendAndSwitch(sender, holdMap, 'initiative.roll', { mapId, tokenId: TOKEN.id }, () =>
+  const [before, atThere, heard] = [[await heldOf(here), await heldOf(there)], heardBy(thereToo), heardBy(sender)];
+  await sendAndSwitch(sender, holdMap, ['initiative.roll', { mapId, tokenId: TOKEN.id }], () => heard.includes('error'), () =>
     prisma.campaignMembership.update({ where: { userId_campaignId: { userId: anaId, campaignId: here } }, data: { role: 'PLAYER' } }));
   expect([await heldOf(here), await heldOf(there)]).toEqual(before);
   expect(atThere).toEqual([]);
@@ -211,17 +231,18 @@ it.each<[string, () => object, () => Held]>([
   ['character.hitdice.spend', () => ({ characterId, index: 0 }), () => holdNext(appPrisma.character, 'findUnique')],
 ])('%s of a player on another’s character is not made as the GM they are elsewhere', async (...[event, data, hold]) => {
   const sender = await joined(benId, here);
-  await sendAndSwitch(sender, hold, event, data());
+  const heard = heardBy(sender);
+  await sendAndSwitch(sender, hold, [event, data()], () => heard.includes('error'));
   expect((await prisma.character.findUniqueOrThrow({ where: { id: characterId } })).data).toEqual(SHEET);
 });
 
-it.each<[string, 'ana' | 'ben', () => object, () => Held, string]>([
-  ['drawings:request', 'ben', () => ({ mapId }), () => holdNext(appPrisma.mapDrawing, 'findMany'), 'drawings:state'],
-  ['wall:update', 'ben', () => ({ mapId, segment: { ...LOCKED, type: 'door-open' } }), holdMap, 'wall:updated'],
-  ['exploration:request', 'ana', () => ({ mapId, userId: benId }), () => holdNext(appPrisma.mapExploration, 'findUnique'), 'exploration:state'],
-])('%s is not answered to a connection that has joined another campaign', async (...[event, who, data, hold, answer]) => {
+it.each<[string, 'ana' | 'ben', () => object, () => Held, string, boolean]>([
+  ['drawings:request', 'ben', () => ({ mapId }), () => holdNext(appPrisma.mapDrawing, 'findMany'), 'drawings:state', false],
+  ['wall:update', 'ben', () => ({ mapId, segment: { ...LOCKED, type: 'door-open' } }), holdMap, 'wall:updated', true],
+  ['exploration:request', 'ana', () => ({ mapId, userId: benId }), () => holdNext(appPrisma.mapExploration, 'findUnique'), 'exploration:state', false],
+])('%s is not answered to a connection that has joined another campaign', async (...[event, who, data, hold, answer, refused]) => {
   const sender = await joined(who === 'ana' ? anaId : benId, here);
   const heard = heardBy(sender);
-  await sendAndSwitch(sender, hold, event, data());
+  await sendAndSwitch(sender, hold, [event, data()], refused ? () => heard.includes('error') : null);
   expect(heard).not.toContain(answer);
 });
