@@ -953,10 +953,8 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     let tokensChanged = false;
     let sheetCampaignId = tableId;
     const campaignsWithChangedTokens = new Set<string>();
-    if (
-      updateData.tokenImageUrl !== undefined &&
-      updateData.tokenImageUrl !== character.tokenImageUrl
-    ) {
+    const newPicture = updateData.tokenImageUrl !== undefined && updateData.tokenImageUrl !== character.tokenImageUrl;
+    if (newPicture) {
       try {
         // Maps are found by the binding itself — a token carrying this
         // `characterId` — rather than by the character's own `campaignId`.
@@ -1026,15 +1024,23 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
         // asked for; a failure to repaint tokens must not fail the request.
         logger.error('Failed to sync token images after character update', { err: error });
       }
-      // The maps may have been waited for, and the owner have gone from the
-      // campaign meanwhile. Where that cannot be read, it is as at the save.
-      if (tableId && !(await ownerStillIn(updatedCharacter.userId, tableId).catch(() => true))) sheetCampaignId = null;
     }
 
     // A combatant bound to this character shows the token's picture, which
     // the sync above may just have changed.
     for (const affectedCampaignId of campaignsWithChangedTokens) {
       await resendInitiative(affectedCampaignId);
+    }
+
+    // The maps may have been waited for, and the order's tables read, and the
+    // owner have gone from the campaign meanwhile. Where that cannot be read,
+    // it is as at the save.
+    if (newPicture && tableId) {
+      const stillIn = await ownerStillIn(updatedCharacter.userId, tableId).catch((error: unknown) => {
+        logger.warn('Whether a saved character is still its table’s could not be read; the table is told as at the save', { err: error, characterId: id });
+        return true;
+      });
+      if (!stillIn) sheetCampaignId = null;
     }
 
     // Broadcast character update to campaign if character is in a campaign,

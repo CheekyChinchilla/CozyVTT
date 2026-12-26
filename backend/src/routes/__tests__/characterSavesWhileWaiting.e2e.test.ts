@@ -19,6 +19,7 @@ import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { holdOwnerCreates } from '../../utils/ownerLimit';
 import { toJson } from '../../utils/prisma-json';
 import { prisma as appPrisma } from '../../config/database';
+import * as initiative from '../../websocket/handlers/initiative';
 import * as tables from '../../websocket/utils';
 
 jest.setTimeout(30_000);
@@ -219,6 +220,23 @@ describe('a new picture, which the tokens of the character are to show', () => {
       await prisma.map.delete({ where: { id: mapId } });
     }
   });
+});
+
+it('a new picture’s sheet is sent to no table its owner left while the initiative order was sent', async () => {
+  const character = await characterOf(owner);
+  await prisma.character.update({ where: { id: character.id }, data: { tokenImageUrl: '/api/assets/tokens/none' } });
+  const token = { id: randomUUID(), name: 'Maren', characterId: character.id, controlledBy: owner.id, imageUrl: '/api/assets/tokens/none', position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, layer: 'token', visible: true };
+  const { id: mapId } = await prisma.map.create({ data: { campaignId, name: 'Quay', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson([token]), annotations: [] } });
+  const told = jest.spyOn(tables, 'emitCharacterUpdated').mockResolvedValue(undefined);
+  const sent = jest.spyOn(initiative, 'resendInitiative').mockImplementation(async () => { await seat(owner, null); });
+  try {
+    expect((await owner.agent.put(`/api/characters/${character.id}`).send({ tokenImageUrl: null })).status).toBe(200);
+    expect(sent.mock.calls).toEqual([[campaignId]]);
+    expect(told).not.toHaveBeenCalled();
+  } finally {
+    jest.restoreAllMocks();
+    await prisma.map.delete({ where: { id: mapId } });
+  }
 });
 
 describe('a change of a character that is saved as the database stops answering', () => {
