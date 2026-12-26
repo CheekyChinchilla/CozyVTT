@@ -531,6 +531,22 @@ describe('the hexes a token covers', () => {
     expect(hexOfToken(map, token)).toEqual(on);
   });
 
+  // No request stores a larger one, but a map may hold one from before, and it is asked for each token at each click.
+  it.each(LAYOUTS)('are no more than those of the widest token there may be, however wide the one stored (%s)', (type) => {
+    const map = mapOf(type, 60, 60);
+    const count = (size: Size): number => hexesUnder(map, putAt(map, { x: 3000, y: 3000 }, size)).length;
+    expect([count(square(10)), count(square(9))]).toEqual([90, 73]);
+    for (const [size, most] of [[square(40), 90], [{ width: 1, height: 24 }, 90], [square(31), 91]] as const) {
+      expect(count(size)).toBeGreaterThan(80);
+      expect(count(size)).toBeLessThanOrEqual(most);
+    }
+    for (const side of [1e6, 1e17, 1e299]) {
+      const under = hexesUnder(map, { position: { x: 0, y: 0 }, size: { width: side, height: 1 } });
+      expect(under.length).toBeGreaterThan(0);
+      expect(under.length).toBeLessThanOrEqual(91);
+    }
+  });
+
   it('are none for a token with no place', () => {
     expect(hexesUnder(mapOf('hex-rows', 6, 6), { position: { x: NaN, y: 1 }, size: square(3) })).toEqual([]);
   });

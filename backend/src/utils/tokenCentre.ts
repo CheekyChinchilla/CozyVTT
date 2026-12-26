@@ -26,6 +26,9 @@ export interface CentredToken {
   size?: StoredSize;
 }
 
+/** The most cells a side of a token may cover; TOKEN_LIMITS has it from here. A map may hold a wider one, stored before there was a limit. */
+export const WIDEST_SIDE = 10;
+
 /**
  * A token's size in cells, by the size stored for it: a side that is no size
  * at all, or none stored, is one cell. Everything that asks how large a token

@@ -39,7 +39,7 @@
 
 import type { Position, Size } from '@/types';
 import { GRID_REPEAT, roundPosition, type HexLayout } from '@/utils/rules/mapGrid';
-import { clampTokenPosition, sizeInCells, standsOnCorner, standsOnOther, tokenCentre, type CentredToken } from '@/utils/tokenCentre';
+import { clampTokenPosition, sizeInCells, standsOnCorner, standsOnOther, tokenCentre, WIDEST_SIDE, type CentredToken } from '@/utils/tokenCentre';
 import { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
 import type { Point } from './mapGeometry';
 
@@ -265,6 +265,9 @@ export function isHexOnMap(map: HexMap, hex: Hex): boolean {
   return hasAreaIn(map.type, hex, boxOf(map));
 }
 
+/** The whole numbers from one up to another. As many as lie between, so it ends where they are too large to tell from the next. */
+const wholesFrom = (first: number, last: number): number[] => Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
+
 /** The hexes with any of their area in a box given in cells, line by line; none for a box with no area, or one that is no number. */
 function hexesInBox(type: HexLayout, box: PxRect): Hex[] {
   const { x, y, w, h } = box;
@@ -272,8 +275,8 @@ function hexesInBox(type: HexLayout, box: PxRect): Hex[] {
   const from = pointOf(type, x, y);
   const to = pointOf(type, x + w, y + h);
   const found: Hex[] = [];
-  for (let line = Math.floor((from.y - 2 * CENTRE_TO_CORNER) / LINE_APART); line <= to.y / LINE_APART; line++) {
-    for (let place = Math.floor(from.x) - 2; place <= to.x; place++) {
+  for (const line of wholesFrom(Math.floor((from.y - 2 * CENTRE_TO_CORNER) / LINE_APART), Math.floor(to.y / LINE_APART))) {
+    for (const place of wholesFrom(Math.floor(from.x) - 2, Math.floor(to.x))) {
       const hex = hexIn(type, line, place);
       if (hasAreaIn(type, hex, box)) found.push(hex);
     }
@@ -347,8 +350,8 @@ function siteWithRoom(map: HexMap, to: Point, size: Size, own: Hex | null = null
   const { line, place } = lineOf(map.type, middleUnder(map.type, to).hex);
   const parts = partsFor(size);
   const sites: Site[] = [];
-  for (let l = line - ROOM_REACH; l <= line + ROOM_REACH; l++) {
-    for (let p = place - ROOM_REACH; p <= place + ROOM_REACH; p++) {
+  for (const l of wholesFrom(line - ROOM_REACH, line + ROOM_REACH)) {
+    for (const p of wholesFrom(place - ROOM_REACH, place + ROOM_REACH)) {
       for (const part of parts) {
         const site = siteOf(map.type, hexIn(map.type, l, p), part);
         if (hasRoom(map, site, size)) sites.push(site);
@@ -447,10 +450,10 @@ export function hexesUnder(map: HexMap, token: CentredToken): Hex[] {
   return stand ? hexesAbout(map.type, inCells(map, stand), sizeInCells(token.size)) : [];
 }
 
-/** The hexes a token of `size` covers from where it stands, in cells. */
+/** The hexes a token of `size` covers from where it stands, in cells. A side past the widest a token may have (WIDEST_SIDE) counts as that wide, so there are never more than its hexes. */
 function hexesAbout(type: HexLayout, { x, y }: Point, { width, height }: Size): Hex[] {
   const own = middleUnder(type, { x, y }).hex;
-  const across = Math.max(width, height);
+  const across = Math.min(Math.max(width, height), WIDEST_SIDE);
   return hexesInBox(type, { x: x - across / 2, y: y - across / 2, w: across, h: across }).filter((hex) => {
     const { at } = siteOf(type, hex, 'middle');
     const isInside = Math.hypot(at.x - x, at.y - y) < across / 2 - NEARLY;
@@ -504,7 +507,7 @@ export function nearestFreeStand(map: HexMap, at: Point, size: Size, others: rea
   const [least, most] = [-Infinity, Infinity].map((end) => keptCentre(map, { x: end, y: end }, size)).map(({ x, y }) => pointOf(type, x, y));
   const firstLine = Math.floor((least.y - 2 * CENTRE_TO_CORNER) / LINE_APART);
   const [firstPlace, lastPlace] = [Math.floor(least.x) - 1, Math.ceil(most.x)];
-  const lines = Array.from({ length: Math.ceil(most.y / LINE_APART) - firstLine + 1 }, (_, i) => firstLine + i)
+  const lines = wholesFrom(firstLine, Math.ceil(most.y / LINE_APART))
     .flatMap((line) => parts.map((part) => ({ line, ...part, away: Math.abs(line * LINE_APART + PART_ACROSS[part.part] - across) })))
     .sort((a, b) => a.away - b.away);
   let best: { site: Site; far: number } | null = null;
