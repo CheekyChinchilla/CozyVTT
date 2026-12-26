@@ -27,9 +27,9 @@
 import type { CampaignMap, Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
 import { gridTypeOf, HEX_GRID_TYPES, roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
-import { centreCell, clampTokenPosition, footprintOf, placeOf, sizeInCells, standsOnOther, type CentredToken } from '@/utils/tokenCentre';
+import { centreCell, clampTokenPosition, footprintOf, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { ArrowKey, PxRect } from './gridUnits';
-import { hexAt, hexCentre, hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type Hex, type HexMap } from './hexGrid';
+import { hexAt, hexCentre, hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, isFreeStand, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type Hex, type HexMap } from './hexGrid';
 import type { Point } from './mapGeometry';
 
 export { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
@@ -394,7 +394,7 @@ export function droppedPosition(cells: GridCells, at: Position, size: Size): Pos
  * The position sent with a new token of `size` that nobody dropped, near a
  * point. On hexes it is the nearest place where it is clear of `others`, or
  * with none left the hex the point is in; the server keeps it, unless another
- * token has come to stand there. On any other map it is the square the point
+ * token has come to be in its way. On any other map it is the square the point
  * is in, and the server looks for a free one from there.
  */
 export function freePosition(cells: GridCells, at: Position, size: Size, others: readonly CentredToken[]): Position {
@@ -427,7 +427,8 @@ export function resizedPosition(cells: GridCells, token: CentredToken, size: Siz
 /**
  * Where a copy of a token goes: beside it (nextTo) while that is clear of the
  * token itself and of `others`, and else the nearest place to it that is, by
- * whole squares or on hexes. With none left on the map, beside it all the same.
+ * whole squares, or on hexes as the server finds one (nearestFreeStand). With
+ * none left on the map, beside it all the same.
  */
 export function besidePosition(cells: GridCells, from: Position, size: Size, others: readonly CentredToken[] = []): Position {
   const all: readonly CentredToken[] = [{ position: from, size }, ...others];
@@ -435,17 +436,19 @@ export function besidePosition(cells: GridCells, from: Position, size: Size, oth
   if (isClearOf(cells, next, size, all)) return next;
   const hexes = hexesOf(cells);
   if (!hexes) return nearestClearStep(cells, from, size, all) ?? next;
-  const free = nearestFreeStand(hexes, middleIn(hexes, from, size), size, all);
+  // From the hex itself: its place as stored is rounded, which would pick between places as near.
+  const free = nearestFreeStand(hexes, standWithin(hexes, middleIn(hexes, from, size), size), size, all);
   return free ? standPosition(hexes, free, size) : next;
 }
 
-/** Whether a token of `size` at a position is in nobody's way: it shares no place with another (footprintsOverlap), and on hexes stands on none (standsOnOther). */
+/** Whether a token of `size` at a position is in nobody's way: it shares no place with another (footprintsOverlap), or on hexes as the server asks it (isFreeStand). */
 function isClearOf(cells: GridCells, position: Position, size: Size, others: readonly CentredToken[]): boolean {
+  const hexes = hexesOf(cells);
+  if (hexes) return isFreeStand(hexes, { position, size }, others);
   return !others.some((other) => {
     const place = placeOf(other.position);
     if (!place) return false;
-    return footprintsOverlap(cells, { position, size }, { position: place, size: sizeInCells(other.size) })
-      || (isHex(cells.type) && standsOnOther(other, { position, size }));
+    return footprintsOverlap(cells, { position, size }, { position: place, size: sizeInCells(other.size) });
   });
 }
 

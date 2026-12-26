@@ -40,16 +40,6 @@ export const GRID_REPEAT: Record<GridType, { x: number; y: number }> = {
   'hex-columns': { x: Math.sqrt(3), y: 1 },
 };
 
-/**
- * The middle of a map's first hex, in cells from the map's top left corner:
- * the hex touches its top and its left edge. The pattern turned half way
- * round about any hex's middle is itself.
- */
-export const FIRST_HEX_MIDDLE: Record<HexLayout, { x: number; y: number }> = {
-  'hex-rows': { x: 0.5, y: 1 / Math.sqrt(3) },
-  'hex-columns': { x: 1 / Math.sqrt(3), y: 0.5 },
-};
-
 /** The units a map's distances may be shown in: feet, metres, miles and kilometres. */
 export const DISTANCE_UNITS = ['ft', 'm', 'mi', 'km'] as const;
 export type DistanceUnit = (typeof DISTANCE_UNITS)[number];

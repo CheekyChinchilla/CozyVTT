@@ -114,8 +114,8 @@ export function tokenCentre(token: CentredToken, gridSize: number, mapHeight: nu
 /**
  * Whether one token stands on another: the centre of one is within the
  * other's own ground (ownReach). Never for one with no place (placeOf). On a
- * map of hexes the server moves a token added with no drop off another by it,
- * and the page sends no place that it would.
+ * map of hexes a new token is put on no other by it, though the two share no
+ * hex (rules/hexPlaces.ts).
  */
 export function standsOnOther(one: CentredToken, other: CentredToken): boolean {
   const from = tokenCentre(one, 1, 0);

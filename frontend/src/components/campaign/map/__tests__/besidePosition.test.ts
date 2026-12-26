@@ -95,7 +95,7 @@ describe('the nearest clear place to an original', () => {
 
 describe('the place beside an original wider than its map of hexes', () => {
   it.each([
-    ['hex-columns', { width: 13, height: 1 }, 2, { x: 7.949, y: 0 }, { x: 9.681, y: 0 }],
+    ['hex-columns', { width: 13, height: 1 }, 2, { x: 7.949, y: 0 }, { x: 6.217, y: 0 }],
     ['hex-rows', { width: 1, height: 13 }, 5, { x: 0, y: 6.459 }, { x: 0, y: 1.262 }],
   ] as const)('is clear of it (%s)', (gridType, map, side, from, expected) => {
     expect(besidePosition(mapCells({ ...map, gridType }), from, { width: side, height: side })).toEqual(expected);

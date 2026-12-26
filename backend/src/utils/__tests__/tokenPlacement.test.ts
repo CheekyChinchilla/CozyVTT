@@ -2,19 +2,22 @@
  * Where and under what name a token placed with no drop position goes:
  * the nearest square its footprint fits on without touching another token
  * of its layer, and the name with a number when the map already has it. On a
- * map of hexes the place asked for is kept while no other token stands there,
- * and is otherwise the nearest free one a whole number of hexes away.
+ * map of hexes the place asked for is kept while it is free, which is when no
+ * hex is under it and under another token, and is otherwise the nearest that is.
  */
 
-import { GRID_REPEAT, GRID_TYPES, HEX_GRID_TYPES, roundPosition } from '../rules/mapGrid';
-import { clampTokenPosition } from '../tokenCentre';
+import { GRID_TYPES, HEX_GRID_TYPES, roundPosition, type HexLayout } from '../rules/mapGrid';
 import { nearestFreePosition, numberedName, placeWithNoDrop } from '../tokenPlacement';
 
-// Every comparison of a token with a line of hexes, or a hex, goes through halfChord.
-const mockWork = { compared: 0 };
-jest.mock('../tokenCircles', () => {
-  const real = jest.requireActual<typeof import('../tokenCircles')>('../tokenCircles');
-  return { halfChord: (radius: number, off: number) => { mockWork.compared += 1; return real.halfChord(radius, off); } };
+// The search marks the places each token takes, a run of them at a time, and then asks of places whether they are marked.
+const mockWork = { marked: 0, asked: 0 };
+jest.mock('../rules/markedRuns', () => {
+  const real = jest.requireActual<typeof import('../rules/markedRuns')>('../rules/markedRuns');
+  return {
+    ...real,
+    markRun: (...run: Parameters<typeof real.markRun>) => { mockWork.marked += 1; real.markRun(...run); },
+    isMarked: (...place: Parameters<typeof real.isMarked>) => { mockWork.asked += 1; return real.isMarked(...place); },
+  };
 });
 
 const map = { width: 10, height: 10 };
@@ -90,75 +93,141 @@ describe('nearestFreePosition', () => {
 });
 
 describe('placeWithNoDrop', () => {
+  type Point = { x: number; y: number };
+  type HexMap = { width: number; height: number; gridType: HexLayout };
+  type Placed = ReturnType<typeof at>;
   const two = { width: 2, height: 2 };
-  // A hex of a map in rows, and its neighbour to the right.
-  const hex = { x: 4, y: 5.077 };
-  const beside = { x: 5, y: 5.077 };
+  const LINE_APART = Math.sqrt(3) / 2;
+  const TO_CORNER = 1 / Math.sqrt(3);
+  const between = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+  const sideOf = ({ size }: Placed) => Math.max(size.width, size.height);
+  const middleOf = ({ position, size }: Placed) => ({ x: position.x + size.width / 2, y: position.y + size.height / 2 });
 
-  it.each(HEX_GRID_TYPES)('keeps the place asked for on a map of %s, fraction and all, while nothing stands there', (gridType) => {
+  /** A hex near the middle of a map ten by ten, as a token one hex wide on it is stored, and its neighbour to the right or above. */
+  const HEX: Record<HexLayout, Point> = { 'hex-rows': { x: 4, y: 5.459 }, 'hex-columns': { x: 3.541, y: 5 } };
+  const BESIDE: Record<HexLayout, Point> = { 'hex-rows': { x: 5, y: 5.459 }, 'hex-columns': { x: 3.541, y: 6 } };
+
+  /** The middle of every hex of a map and of those past its edges, worked out from its first: in cells from its bottom left corner. */
+  function hexesOf({ width, height, gridType }: HexMap): Point[] {
+    const isRows = gridType === 'hex-rows';
+    const [along, across] = isRows ? [width, height] : [height, width];
+    const found: Point[] = [];
+    for (let line = -8; line * LINE_APART < across + 7; line++) {
+      for (let place = -7; place < along + 7; place++) {
+        const [far, down] = [place + (line % 2 === 0 ? 0.5 : 1), TO_CORNER + line * LINE_APART];
+        found.push(isRows ? { x: far, y: height - down } : { x: down, y: height - far });
+      }
+    }
+    return found;
+  }
+
+  /** Every point of a map a token of a side may be centred on, whole on the map: a hex's middle, or for an even side a corner. */
+  function placesFor(hexes: HexMap, side: number): Point[] {
+    const corners = hexes.gridType === 'hex-rows' ? [{ x: 0, y: TO_CORNER }, { x: 0, y: -TO_CORNER }] : [{ x: TO_CORNER, y: 0 }, { x: -TO_CORNER, y: 0 }];
+    return hexesOf(hexes)
+      .flatMap(({ x, y }) => (side % 2 === 0 ? corners.map((to) => ({ x: x + to.x, y: y + to.y })) : [{ x, y }]))
+      .filter(({ x, y }) => [x, y].every((c) => roundPosition(c - side / 2) >= 0) && roundPosition(x - side / 2) + side <= hexes.width && roundPosition(y - side / 2) + side <= hexes.height);
+  }
+
+  const nearest = (places: Point[], to: Point) => places.reduce((best, place) => (between(place, to) < between(best, to) ? place : best));
+
+  /** The hexes under a token, by its place among `places`: those with their middle nearer than half its longer side. */
+  const under = (hexes: Point[], places: Point[], token: Placed) => {
+    const stand = nearest(places, middleOf(token));
+    return hexes.flatMap((hex, i) => (between(hex, stand) < sideOf(token) / 2 - 1e-6 ? [i] : []));
+  };
+
+  /** The place by the rule alone: every one there is tried in turn, against the hexes under each token. */
+  function byTheRule(from: Point, side: number, hexes: HexMap, others: Placed[]): Point {
+    const all = hexesOf(hexes);
+    const taken = new Set(others.flatMap((other) => under(all, placesFor(hexes, sideOf(other)), other)));
+    const isClear = (place: Point) =>
+      all.every((hex, i) => !taken.has(i) || between(hex, place) >= side / 2 - 1e-6)
+      && others.every((other) => between(middleOf(other), { x: roundPosition(place.x - side / 2) + side / 2, y: roundPosition(place.y - side / 2) + side / 2 }) >= Math.max(side, sideOf(other)) / 2);
+    const places = placesFor(hexes, side);
+    const start = nearest(places, middleOf(at(from.x, from.y, { width: side, height: side })));
+    const clear = places.filter(isClear).map((place) => ({ x: roundPosition(place.x - side / 2), y: roundPosition(place.y - side / 2), far: Math.round(1e6 * between(place, start)) }));
+    const best = clear.sort((a, b) => a.far - b.far || a.y - b.y || a.x - b.x)[0];
+    return best ? { x: best.x, y: best.y } : from;
+  }
+
+  it.each(HEX_GRID_TYPES)('keeps the place asked for on a map of %s, fraction and all, while it is free', (gridType) => {
     const hexes = { ...map, gridType };
+    const [hex, beside] = [HEX[gridType], BESIDE[gridType]];
     expect(placeWithNoDrop(hex, one, 'token', hexes, [])).toEqual(hex);
-    expect(placeWithNoDrop(hex, one, 'token', hexes, [at(beside.x, beside.y), at(3, 5.077)])).toEqual(hex);
+    expect(placeWithNoDrop(hex, one, 'token', hexes, [at(beside.x, beside.y), at(2 * hex.x - beside.x, 2 * hex.y - beside.y)])).toEqual(hex);
     expect(placeWithNoDrop(hex, one, 'token', hexes, [at(hex.x, hex.y, one, 'spirit')])).toEqual(hex);
     expect(placeWithNoDrop(hex, one, 'spirit', hexes, [at(hex.x, hex.y)])).toEqual(hex);
+    // One between hexes is kept there too.
+    expect(placeWithNoDrop({ x: hex.x + 0.3, y: hex.y - 0.2 }, one, 'token', hexes, [at(beside.x, beside.y)])).toEqual({ x: hex.x + 0.3, y: hex.y - 0.2 });
   });
 
-  const LINE_APART = Math.sqrt(3) / 2;
   /** The six hexes about one, the lower row first and then the lower column, by how far each is from it. */
   const about = {
     'hex-rows': [[-0.5, -LINE_APART], [0.5, -LINE_APART], [-1, 0], [1, 0], [-0.5, LINE_APART], [0.5, LINE_APART]],
     'hex-columns': [[0, -1], [-LINE_APART, -0.5], [LINE_APART, -0.5], [-LINE_APART, 0.5], [LINE_APART, 0.5], [0, 1]],
   } as const;
-  const stepped = ({ x, y }: { x: number; y: number }, [across, up]: readonly [number, number]) => ({ x: roundPosition(x + across), y: roundPosition(y + up) });
-  const between = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
   it.each(HEX_GRID_TYPES)('fills the six hexes about the one asked for on a map of %s, one after another, before any further out', (gridType) => {
     const hexes = { ...map, gridType };
+    const hex = HEX[gridType];
     const placed = [at(hex.x, hex.y)];
-    for (const step of about[gridType]) {
+    for (const [across, up] of about[gridType]) {
       const next = placeWithNoDrop(hex, one, 'token', hexes, placed);
-      expect(next).toEqual(stepped(hex, step));
+      expect(Math.abs(next.x - hex.x - across)).toBeLessThan(0.0011);
+      expect(Math.abs(next.y - hex.y - up)).toBeLessThan(0.0011);
       placed.push(at(next.x, next.y));
     }
     const eighth = placeWithNoDrop(hex, one, 'token', hexes, placed);
     expect(between(eighth, hex)).toBeCloseTo(Math.sqrt(3), 2);
   });
 
-  it.each(HEX_GRID_TYPES)('keeps a new token of any size clear of the tokens of its layer on a map of %s, whole on the map', (gridType) => {
-    const hexes = { width: 24, height: 20, gridType };
-    for (const side of [1, 2, 3, 4]) {
-      const size = { width: side, height: side };
-      const others = [at(6, 6.5, two), at(9, 4.2), at(3.8, 5.2), at(8, 9, { width: 3, height: 3 }), at(6, 6, one, 'spirit')];
-      for (let i = 0; i < 6; i++) {
-        const place = placeWithNoDrop({ x: 6, y: 6.5 }, size, 'token', hexes, others);
-        expect(clampTokenPosition(place, size, hexes)).toEqual(place);
-        for (const other of others.filter(({ layer }) => layer === 'token')) {
-          const apart = Math.hypot(place.x + side / 2 - other.position.x - other.size.width / 2, place.y + side / 2 - other.position.y - other.size.height / 2);
-          expect(apart).toBeGreaterThan((side + other.size.width) / 2 - 0.01);
-        }
-        others.push(at(place.x, place.y, size));
-      }
+  // Four hexes wide and three to the right: their middles are far enough apart, and hexes between them are under both.
+  it.each(HEX_GRID_TYPES)('gives up a place that shares a hex with another token, on a map of %s', (gridType) => {
+    const hexes = { width: 16, height: 16, gridType };
+    const four = { width: 4, height: 4 };
+    const [first] = [...placesFor(hexes, 4)].sort((a, b) => between(a, { x: 6, y: 8 }) - between(b, { x: 6, y: 8 }));
+    const step = gridType === 'hex-rows' ? { x: 3, y: 0 } : { x: 0, y: 3 };
+    const there = at(roundPosition(first.x - 2), roundPosition(first.y - 2), four);
+    const asked = { x: roundPosition(first.x + step.x - 2), y: roundPosition(first.y + step.y - 2) };
+    const got = placeWithNoDrop(asked, four, 'token', hexes, [there]);
+    expect(got).not.toEqual(asked);
+    expect(got).toEqual(byTheRule(asked, 4, hexes, [there]));
+  });
+
+  it.each(HEX_GRID_TYPES)('gives up its place to a token standing partly on it, and goes to a hex, on a map of %s', (gridType) => {
+    const hexes = { ...map, gridType };
+    const hex = HEX[gridType];
+    for (const others of [[at(hex.x - 0.2, hex.y + 0.1)], [at(hex.x - 1, hex.y - 1, { width: 3, height: 3 })], [{ position: hex }]]) {
+      const got = placeWithNoDrop(hex, one, 'token', hexes, others);
+      expect(got).not.toEqual(hex);
+      const stands = placesFor(hexes, 1).map(({ x, y }) => ({ x: roundPosition(x - 0.5), y: roundPosition(y - 0.5) }));
+      expect(stands).toContainEqual(got);
     }
   });
 
-  it.each(HEX_GRID_TYPES)('gives up its place to a token standing partly on it, on a map of %s', (gridType) => {
-    const hexes = { ...map, gridType };
-    for (const others of [[at(3.8, 5.2)], [at(3, 4, { width: 3, height: 3 })], [{ position: hex }]]) {
-      const got = placeWithNoDrop(hex, one, 'token', hexes, others);
-      expect(got).not.toEqual(hex);
-      const { x, y } = GRID_REPEAT[gridType];
-      const steps = [(got.x - hex.x) / (x / 2), (got.y - hex.y) / (y / 2)];
-      const whole = steps.map(Math.round);
-      steps.forEach((step, i) => expect(step).toBeCloseTo(whole[i], 2));
-      expect(Math.abs(whole[0] + whole[1]) % 2).toBe(0);
+  // Seventeen tokens two hexes wide fit there, a hex left between some of them.
+  it.each(HEX_GRID_TYPES)('puts as many tokens on a small map of %s as have room, none sharing a hex', (gridType) => {
+    const hexes = { width: 8, height: 8, gridType };
+    const start = placesFor(hexes, 2).map(({ x, y }) => ({ x: roundPosition(x - 1), y: roundPosition(y - 1) })).sort((a, b) => between(a, { x: 3, y: 3 }) - between(b, { x: 3, y: 3 }))[0];
+    const placed: Placed[] = [];
+    for (let i = 0; i < 40; i++) {
+      const place = placeWithNoDrop(start, two, 'token', hexes, placed);
+      if (placed.some(({ position }) => position.x === place.x && position.y === place.y)) break;
+      placed.push(at(place.x, place.y, two));
     }
+    const covered = placed.flatMap((token) => under(hexesOf(hexes), placesFor(hexes, 2), token));
+    expect(new Set(covered).size).toBe(covered.length);
+    expect(placed.length).toBeGreaterThanOrEqual(16);
+    expect(byTheRule(start, 2, hexes, placed)).toEqual(start);
   });
 
   it.each(HEX_GRID_TYPES)('finds the one free hex left at the far end of a map of %s', (gridType) => {
     // Two lines of hexes, the second half a hex further along and one shorter.
     const lines = [...Array.from({ length: 40 }, (_, i) => [i, 0.923]), ...Array.from({ length: 39 }, (_, i) => [i + 0.5, 0.057])];
     const long = gridType === 'hex-rows' ? { width: 40, height: 2, gridType } : { width: 2, height: 40, gridType };
-    const placed = lines.map(([along, across]) => (gridType === 'hex-rows' ? at(along, across) : at(across, along)));
+    // Across is counted from the top in rows and from the left in columns.
+    const placed = lines.map(([along, across]) => (gridType === 'hex-rows' ? at(along, across) : at(roundPosition(1 - across), along)));
     const [last] = placed.splice(39, 1);
     expect(placeWithNoDrop(placed[0].position, one, 'token', long, placed)).toEqual(last.position);
   });
@@ -172,78 +241,63 @@ describe('placeWithNoDrop', () => {
     };
   }
 
-  /** The place by the rule alone: every hex tried in turn, with each token of the layer. */
-  function byTheRule(from: { x: number; y: number }, side: number, hexes: { width: number; height: number; gridType: 'hex-rows' | 'hex-columns' }, others: ReturnType<typeof at>[]) {
-    const { x: across, y: up } = GRID_REPEAT[hexes.gridType];
-    const tried: { place: { x: number; y: number }; far: number }[] = [];
-    for (let j = -80; j <= 80; j++) {
-      for (let i = -80; i <= 80; i++) {
-        const step = { x: (i * across) / 2, y: (j * up) / 2 };
-        const place = { x: roundPosition(from.x + step.x), y: roundPosition(from.y + step.y) };
-        if ((i + j) % 2 !== 0 || place.x < 0 || place.y < 0 || place.x + side > hexes.width || place.y + side > hexes.height) continue;
-        const middle = { x: place.x + side / 2, y: place.y + side / 2 };
-        const isClear = others.every(({ position, size }) =>
-          Math.hypot(middle.x - position.x - size.width / 2, middle.y - position.y - size.height / 2) >= (side + size.width) / 2 - 0.01);
-        if (isClear) tried.push({ place, far: roundPosition(1000 * Math.hypot(step.x, step.y)) });
-      }
-    }
-    return tried.sort((a, b) => a.far - b.far || a.place.y - b.place.y || a.place.x - b.place.x)[0]?.place ?? from;
-  }
-
+  // Half of the tokens there stand on hexes and half between them, as after the map's kind was changed.
   it.each(HEX_GRID_TYPES)('is the place the rule gives on a map of %s, however the tokens there stand', (gridType) => {
     const next = numbers(7);
-    const hexes = { width: 23, height: 19, gridType };
-    for (let round = 0; round < 60; round++) {
+    const hexes = { width: 16, height: 14, gridType };
+    let moved = 0;
+    for (let round = 0; round < 32; round++) {
       const side = 1 + (round % 4);
-      const from = { x: roundPosition(next() * (hexes.width - side)), y: roundPosition(next() * (hexes.height - side)) };
-      const others = [at(from.x, from.y, { width: side, height: side }), ...Array.from({ length: round }, () => {
-        const other = 1 + Math.floor(next() * 5);
-        return at(roundPosition(next() * (hexes.width - other)), roundPosition(next() * (hexes.height - other)), { width: other, height: other });
-      })];
-      expect(placeWithNoDrop(from, { width: side, height: side }, 'token', hexes, others)).toEqual(byTheRule(from, side, hexes, others));
+      const put = (wide: number, onHex: boolean) => {
+        const size = { width: wide, height: wide };
+        const free = { x: roundPosition(next() * (hexes.width - wide)), y: roundPosition(next() * (hexes.height - wide)) };
+        const stand = nearest(placesFor(hexes, wide), middleOf(at(free.x, free.y, size)));
+        return onHex ? at(roundPosition(stand.x - wide / 2), roundPosition(stand.y - wide / 2), size) : at(free.x, free.y, size);
+      };
+      const asked = put(side, round % 3 !== 0);
+      const others = [asked, ...Array.from({ length: round }, (_, i) => put(1 + Math.floor(next() * 5), i % 2 === 0))];
+      const got = placeWithNoDrop(asked.position, asked.size, 'token', hexes, others);
+      expect(got).toEqual(byTheRule(asked.position, side, hexes, others));
+      if (got.x !== asked.position.x || got.y !== asked.position.y) moved += 1;
     }
+    expect(moved).toBeGreaterThan(20);
   });
 
   // It is asked while the map is locked, so a map made to be slow must not be.
   it.each([
-    ['hex-rows', 'one place left', { x: 65.5, y: 64.952 }],
-    ['hex-columns', 'one place left', { x: 64.952, y: 65.5 }],
-    ['hex-rows', 'none', { x: 0, y: 0 }],
-    ['hex-columns', 'none', { x: 0, y: 0 }],
-  ] as const)('compares each token with a line of hexes, and not with each hex, on a map of %s with %s', (gridType, _left, expected) => {
+    ['hex-rows', 'one place left'],
+    ['hex-columns', 'one place left'],
+    ['hex-rows', 'none'],
+    ['hex-columns', 'none'],
+  ] as const)('marks what each token takes once, and asks each place once, on a crowded map of %s with %s', (gridType, left) => {
     const ten = { width: 10, height: 10 };
     const hexes = { width: 150, height: 150, gridType };
     // Tokens ten by ten, too close together for another between them.
-    const every = Array.from({ length: 121 }, (_, i) => at((i % 11) * 14, Math.floor(i / 11) * 14, ten));
-    const others = every.filter((_, i) => expected.x === 0 || i !== 60);
-    mockWork.compared = 0;
-    expect(placeWithNoDrop({ x: 0, y: 0 }, ten, 'token', hexes, others)).toEqual(expected);
-    const lines = Math.ceil(hexes.height / (GRID_REPEAT[gridType].y / 2));
-    // Once more for the other kind of corner, where none of the first is free.
-    expect(mockWork.compared).toBeLessThanOrEqual(lines * others.length * (expected.x === 0 ? 2 : 1));
-  });
-
-  // Of the corners where three hexes meet, one kind has a hex above it and the other a hex below.
-  it.each([
-    ['hex-rows', { x: 1, y: 3.402 }, { x: 4, y: 0.515 }],
-    ['hex-columns', { x: 0.598, y: 3 }, { x: 3.485, y: 0 }],
-  ] as const)('goes to a corner of the other kind where none like the one asked for is free, on a map of %s', (gridType, asked, other) => {
-    const four = { width: 4, height: 4 };
-    const hexes = { width: 8, height: 8, gridType };
-    expect(placeWithNoDrop(asked, four, 'token', hexes, [at(asked.x, asked.y, four)])).toEqual(other);
-    // With none of either free it stays.
-    expect(placeWithNoDrop(asked, four, 'token', hexes, [at(asked.x, asked.y, four), at(other.x, other.y, four)])).toEqual(asked);
-    // One an odd number of hexes wide is centred on a hex, and there is one kind of those.
-    const three = { width: 3, height: 3 };
-    expect(placeWithNoDrop(asked, three, 'token', hexes, [at(0, 0, { width: 8, height: 8 })])).toEqual(asked);
+    const every = Array.from({ length: 169 }, (_, i) => at(roundPosition((i % 13) * (140 / 12)), roundPosition(Math.floor(i / 13) * (140 / 12)), ten));
+    const others = every.filter((_, i) => left === 'none' || i !== 84);
+    Object.assign(mockWork, { marked: 0, asked: 0 });
+    const got = placeWithNoDrop({ x: 0, y: 0 }, ten, 'token', hexes, others);
+    // The gap is about where the one left out stood, in the middle of the map.
+    if (left === 'none') expect(got).toEqual({ x: 0, y: 0 });
+    else expect(between(got, { x: 70, y: 70 })).toBeLessThan(4);
+    // What a token takes is a run on each of 23 lines for either kind of corner, and what it stands on, being between hexes, one on each of 12 or so.
+    expect(mockWork.marked).toBeGreaterThanOrEqual(others.length * 2 * 23);
+    expect(mockWork.marked).toBeLessThanOrEqual(others.length * 2 * (23 + 12));
+    // With none left every place is asked about: 161 lines or so of 140 or so, for either kind.
+    expect(mockWork.asked).toBeGreaterThanOrEqual(left === 'none' ? 2 * 161 * 140 : others.length);
+    expect(mockWork.asked).toBeLessThanOrEqual(2 * 165 * 144);
   });
 
   it.each(HEX_GRID_TYPES)('passes over tokens stored far off a map of %s, or too large to be on one', (gridType) => {
     const hexes = { ...map, gridType };
+    const hex = HEX[gridType];
     const alone = placeWithNoDrop(hex, one, 'token', hexes, [at(hex.x, hex.y)]);
     const far = [at(1e300, 4), at(-1e300, 4), at(4, 1e300), at(1e16, 5), at(-1e16, 5), at(-1e300, -1e300, { width: 1e299, height: 1 })];
-    expect(placeWithNoDrop(hex, one, 'token', hexes, [at(hex.x, hex.y), ...far])).toEqual(alone);
+    const got = placeWithNoDrop(hex, one, 'token', hexes, [at(hex.x, hex.y), ...far]);
+    // Each is counted from the edge of the map it is nearest to, and none of those is near here.
+    expect(got).toEqual(alone);
     expect(placeWithNoDrop(hex, one, 'token', hexes, [at(hex.x, hex.y), at(-1e6, 0, { width: 2e6, height: 10 })])).toEqual(hex);
+    expect(placeWithNoDrop(hex, { width: 10, height: 1 }, 'token', { width: 1, height: 1, gridType }, [at(0, 0, { width: 1e300, height: 1e300 })])).toEqual({ x: 0, y: 0 });
   });
 
   it.each(HEX_GRID_TYPES)('stays where it was asked for on a map of %s with no free hex', (gridType) => {
@@ -252,13 +306,14 @@ describe('placeWithNoDrop', () => {
   });
 
   it.each(HEX_GRID_TYPES)('is not kept from its place by a token with no place, on a map of %s', (gridType) => {
+    const hex = HEX[gridType];
     expect(placeWithNoDrop(hex, one, 'token', { ...map, gridType }, [{ position: { x: hex.x, y: NaN }, size: { width: 9, height: 9 }, layer: 'token' }])).toEqual(hex);
   });
 
   it.each([...GRID_TYPES.filter((type) => !HEX_GRID_TYPES.some((hexType) => hexType === type)), 'spiral'])(
     'is the nearest free square on a map of the type %s, whatever is asked for', (gridType) => {
       const other = { ...map, gridType };
-      expect(placeWithNoDrop(hex, one, 'token', other, [])).toEqual({ x: 4, y: 5 });
+      expect(placeWithNoDrop({ x: 4, y: 5.077 }, one, 'token', other, [])).toEqual({ x: 4, y: 5 });
       expect(placeWithNoDrop({ x: 4, y: 5 }, one, 'token', other, [at(4, 5)])).toEqual(nearestFreePosition({ x: 4, y: 5 }, one, 'token', other, [at(4, 5)]));
     });
 });

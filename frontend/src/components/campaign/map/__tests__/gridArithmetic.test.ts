@@ -198,7 +198,7 @@ function hexesByName(file: string, text: string): string[] {
 }
 
 /** The files that may ask which of the two kinds of hexes a map has: where the hexes are, and nothing else. What differs between the two elsewhere is looked up by the kind. */
-const MAY_NAME_HEXES = ['components/campaign/map/hexGrid.ts'];
+const MAY_NAME_HEXES = ['components/campaign/map/hexGrid.ts', 'utils/rules/hexPlaces.ts'];
 /** The files that may take the geometry of hexes itself, each for what coords.ts does not answer. */
 const MAY_TAKE_HEXES: Record<string, string> = {
   'components/campaign/map/aoeGeometry.ts': 'says where a cone or a line leaves one',
@@ -211,6 +211,11 @@ const MAY_TAKE_HEXES: Record<string, string> = {
 describe('hexes', () => {
   it('are named by the files whose matter they are, and no other', () => {
     expect(APP.filter(([file, text]) => hexesByName(file, text).length > 0).map(([file]) => file).sort()).toEqual([...MAY_NAME_HEXES].sort());
+  });
+
+  it('are taken from the file both projects hold by hexGrid.ts alone, for the page', () => {
+    const takes = APP.filter(([, text]) => importsOf(text).some((from) => /(^|\/)hexPlaces$/.test(from))).map(([file]) => file);
+    expect(takes).toEqual(['components/campaign/map/hexGrid.ts']);
   });
 
   it('are worked out by hexGrid.ts for the files listed, and no other', () => {

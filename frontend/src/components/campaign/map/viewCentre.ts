@@ -7,8 +7,8 @@
 // canvas says where that is as the GM pans and zooms; whatever adds a token
 // asks for it here. Which square the token ends on, and its name, the server
 // settles (autoPlace on the add request). On a map of hexes the page finds
-// the free hex, among the tokens in the store, and the server keeps it, or
-// takes the nearest free one to it where a token has come to stand there.
+// the free hex, among the tokens in the store, and the server keeps it while
+// it is free by the same rule, or takes the nearest one to it that is.
 //
 // No React, no canvas.
 // ============================================

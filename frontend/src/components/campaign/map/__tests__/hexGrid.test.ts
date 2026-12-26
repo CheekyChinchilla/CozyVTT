@@ -4,18 +4,29 @@
  * what a hex is: the points nearer its centre than any other.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import type { Position, Size } from '@/types';
-import { FIRST_HEX_MIDDLE, type HexLayout } from '@/utils/rules/mapGrid';
+import type { HexLayout } from '@/utils/rules/mapGrid';
 import { clampTokenPosition, standsOnCorner, standsOnOther, tokenCentre } from '@/utils/tokenCentre';
 import type { ArrowKey } from '../coords';
 import type { Point } from '../mapGeometry';
 import {
   hexAt, hexCentre, hexCorners, hexesBetween, hexesOfMap, hexesUnder, hexesWithin, hexesWithRoom, hexExitPoint, hexName, hexNeighbours, hexOfToken, hexRepeatPx,
-  hexStep, hexSteps, isHexOnMap, nearestFreeStand, nearestHexCentre, nearestHexCorner, nearestStand, standAfterSteps, standPosition, standWithin,
+  hexStep, hexSteps, isFreeStand, isHexOnMap, nearestFreeStand, nearestHexCentre, nearestHexCorner, nearestStand, standAfterSteps, standPosition, standWithin,
   type Hex, type HexGrid, type HexMap,
 } from '../hexGrid';
+
+// The search marks the places each token takes, a run of them at a time, and then asks of places whether they are marked.
+const work = vi.hoisted(() => ({ marked: 0, asked: 0 }));
+vi.mock('@/utils/rules/markedRuns', async (original) => {
+  const real = await original<typeof import('@/utils/rules/markedRuns')>();
+  return {
+    ...real,
+    markRun: (...run: Parameters<typeof real.markRun>) => { work.marked += 1; real.markRun(...run); },
+    isMarked: (...place: Parameters<typeof real.isMarked>) => { work.asked += 1; return real.isMarked(...place); },
+  };
+});
 
 const ROWS: HexGrid = { type: 'hex-rows', cellPx: 100 };
 const COLUMNS: HexGrid = { type: 'hex-columns', cellPx: 100 };
@@ -58,12 +69,6 @@ describe("a hex's centre", () => {
   ])('%o %j', (grid, at, centre) => {
     expect(rounded(hexCentre(grid, hex(at)))).toEqual(centre);
   });
-});
-
-// The server turns the pattern about it (utils/tokenPlacement.ts there), and holds where it is in a file both have.
-it.each(LAYOUTS)("the first hex's middle is where both sides hold it to be (%s)", (type) => {
-  const { x, y } = hexCentre({ type, cellPx: 1 }, hex([0, 0]));
-  expect([x, y]).toEqual([expect.closeTo(FIRST_HEX_MIDDLE[type].x, 12), expect.closeTo(FIRST_HEX_MIDDLE[type].y, 12)]);
 });
 
 describe("a hex's six corners", () => {
@@ -543,7 +548,8 @@ describe('the hexes a token covers', () => {
     for (const side of [1e6, 1e17, 1e299]) {
       const under = hexesUnder(map, { position: { x: 0, y: 0 }, size: { width: side, height: 1 } });
       expect(under.length).toBeGreaterThan(0);
-      expect(under.length).toBeLessThanOrEqual(91);
+      // So far off the map one hex cannot be told from the next, which adds some.
+      expect(under.length).toBeLessThanOrEqual(200);
     }
   });
 
@@ -642,28 +648,23 @@ describe('the nearest free place', () => {
     expect(nearestFreeStand(mapOf('hex-columns', 1, 1), { x: 50, y: 50 }, square(1), [])).toBeNull();
   });
 
-  // Every distance the search works out, of a place from the point or of a hex from a place, is a Math.hypot.
   it.each([
     ['hex-rows', 'one place left', [5150, 5138.417]],
     ['hex-columns', 'one place left', [5138.417, 5150]],
     ['hex-rows', 'none', null],
     ['hex-columns', 'none', null],
-  ] as const)('tries each place of a crowded map once (%s, %s)', (type, left, expected) => {
+  ] as const)('marks what each token takes once, and asks each place once, on a crowded map (%s, %s)', (type, left, expected) => {
     const map = mapOf(type, 72, 72);
     const crowd = Array.from({ length: 36 }, (_, i) => putAt(map, { x: 600 + (i % 6) * 1200, y: 600 + Math.floor(i / 6) * 1200 }, square(10)));
     const others = left === 'none' ? crowd : crowd.filter((_, i) => i !== 28);
-    const real = Math.hypot;
-    let measured = 0;
-    Math.hypot = (...sides) => { measured += 1; return real(...sides); };
-    let free: Point | null;
-    try {
-      free = nearestFreeStand(map, { x: 600, y: 600 }, square(10), others);
-    } finally {
-      Math.hypot = real;
-    }
+    Object.assign(work, { marked: 0, asked: 0 });
+    const free = nearestFreeStand(map, { x: 600, y: 600 }, square(10), others);
     expect(free && rounded(free)).toEqual(expected);
-    // Two corners to a hex, and what each token covers.
-    expect(measured).toBeLessThanOrEqual(2 * hexesOfMap(map).length + 36 * 150);
+    // A token ten wide is kept off another by a run on each of 23 lines, for either kind of corner.
+    expect(work.marked).toBe(others.length * 2 * 23);
+    // Of either kind there are 72 lines or so of 62 places or so, and with none left each is asked about.
+    expect(work.asked).toBeGreaterThanOrEqual(left === 'none' ? 2 * 71 * 62 : 2 * others.length);
+    expect(work.asked).toBeLessThanOrEqual(2 * 75 * 66);
   });
 
   it('asks nothing of a token with no place', () => {
@@ -673,7 +674,7 @@ describe('the nearest free place', () => {
     expect(free && rounded(free)).toEqual(rounded(at));
   });
 
-  // The server keeps a place unless one of the two stands on the other, by the same rule.
+  // The server asks the same, of the place and of the tokens it has by then.
   it.each(LAYOUTS)('is one the server keeps, beside a token that was put on no hex too (%s)', (type) => {
     const random = seeded(47);
     const map = mapOf(type, 16, 16);
@@ -688,6 +689,7 @@ describe('the nearest free place', () => {
       const placed = { position: standPosition(map, free, size), size };
       expect(others.filter((other) => standsOnOther(other, placed))).toEqual([]);
       expect(others.filter((other) => shareHex(map, placed, other))).toEqual([]);
+      expect(isFreeStand(map, placed, others)).toBe(true);
     }
   });
 

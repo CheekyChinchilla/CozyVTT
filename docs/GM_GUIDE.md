@@ -568,7 +568,7 @@ Everything except a character dragged from the roster lands near the middle of w
 
 **On a map with no grid**, click exactly where the token should go, and it is put down there. The part of the token you picked it up by stays under the pointer. While you hold it, the distance shown is the straight line from where it stood, such as "Carried 17 ft". A character you drag from the roster lands centred under the pointer, and a duplicate lands in a free place beside its original. Tokens placed with **Place on Map** or **Add to Map** still go on the nearest free square of the map's scale, so they do not pile up. The arrow keys move a token as far as one square, or five with **Shift**. See [Maps with no grid](#maps-with-no-grid).
 
-**On a [hex map](#hex-maps)**, click the hex the token should go to. Tokens placed with **Place on Map** or **Add to Map** go on the nearest free hex, so they do not pile up.
+**On a [hex map](#hex-maps)**, click the hex the token should go to. Tokens placed with **Place on Map** or **Add to Map** go on the nearest free hex, so they do not pile up. A place is free when every hex the token would cover is clear of the other tokens on its layer (see **Larger creatures** in [Hex maps](#hex-maps) for the hexes each size covers).
 
 Clicking a token also selects it, with a dashed light-blue ring, and right-clicking a token selects the one whose menu opens. A click on empty ground clears the selection; dragging the map leaves it alone. While a wall, fog or light tool, **Draw**, the ruler or the area template is up, or **Ping** is pressed, a click goes to that tool, so the selection stays as it was. Switching maps starts with nothing selected.
 
