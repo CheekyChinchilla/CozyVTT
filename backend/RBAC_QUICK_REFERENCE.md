@@ -524,8 +524,9 @@ carries its owner's grants, including ones given after it was made. A key for
 a bot on an account with `templateEditor` can rewrite or delete shared
 templates, and an administrator granting either gives it to that account's
 existing keys; `apiKeys.e2e.test.ts` pins this. Code that decides an administrator's power reads the role from the
-session, never from the database (`canPlaceAssetAtScope` takes it from its
-caller). On top of that, the route gate in
+session (`canPlaceAssetAtScope` takes it from its caller). A change of a file
+reads the account's own role as well and needs both (`isAdminNow` in
+`services/gmNow.ts`), so a key gains nothing there. On top of that, the route gate in
 `middleware/apiKeys.ts` places each route under one permission
 (`ROUTE_RULES` in `services/apiKeyPermissions.ts`) and refuses a key without
 the level it needs (Read for `GET` and for the two import checks marked
@@ -1407,8 +1408,12 @@ campaign's own row through `changeCampaignAsGm`, and any other write of the
 GM's through `writeAsGm`, which asks once it is written (`services/gmNow.ts`);
 a transaction of its own calls `holdToGm`. Placing a file asks
 `canPlaceAssetAtScope` again (`placeAsset` in `routes/assets.ts`). A
-character's owner may also change it, so its routes run again from the start
-where the sender's role or the character's campaign has changed (`judgedAsItIsNow` in `routes/characters.ts`).
+character's owner may also change it, and a file has a rule for each scope, so
+those routes run again from the start where what they were judged by has
+changed (`judgedAsItIsNow` in `services/judgedAgain.ts`; `changeAsJudged` in
+`services/assetGrounds.ts` for a delete, a move or a save of a file). The
+deletion of a campaign asks for its owner and for `isAdminNow`
+(`services/permissions.ts`) once it has the row (`deleteCampaignAndFiles`).
 
 ```typescript
 // ✅ CORRECT - the role is asked once the campaign's row is held

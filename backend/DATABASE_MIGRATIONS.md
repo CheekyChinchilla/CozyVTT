@@ -503,6 +503,35 @@ about; the list is not exhaustive.
 
   `src/__tests__/mapPicturePlacementColumns.test.ts` checks the defaults and
   that the file only adds.
+- `20261226024835_clear_campaign_of_former_members_characters` - Sets
+  `Character.campaignId` to NULL for each character that names a campaign its
+  owner has no membership in. This one changes rows and no table: taking a
+  member out does the same to their characters (`takeMemberOut` in
+  `src/services/campaignMembers.ts`). A member is anyone with a
+  `CampaignMembership` row, a spectator included, and every way a character is
+  put in a campaign needs one, so the characters of players, GMs, owners and
+  spectators stay. The character keeps its owner, its sheet and its
+  `updatedAt`. A token that names it keeps its `characterId` and
+  `controlledBy` and stays on its map, where it loads and is moved; no new
+  token can be given that character. Its initiative is a plain d20, or what
+  its stat block gives where it has one. On Horror d100 the sheet gave the
+  character's DEX with no roll, so there the GM types the number in. One
+  `UPDATE` in one `DO` block: a failure leaves every row as it was, with the
+  recovery under
+  [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data),
+  and a second run finds nothing to change. A backup from before it that is
+  restored gets it with the other pending migrations.
+  **Going back.** No reverse script is needed: the version before reads the
+  column as it does for any character in no campaign. What was cleared stays
+  cleared. The character's owner can assign it again once they are a member,
+  and the parts of its sheet only a GM sees, such as **GM's Notes** on a
+  Horror d100 sheet, are cleared then (`clearGmNotes`), as for any character
+  that enters a campaign.
+
+  `src/__tests__/formerMembersCharactersMigration.test.ts` runs it on a copy of
+  rows that `takeMemberOut` is run on too, and compares the two.
+  `src/websocket/__tests__/tokenOfClearedCharacter.integration.test.ts` checks
+  the tokens.
 - `20261226050706_add_dice_roll_readers` - Who may read a GM's roll for a
   creature that not every member was sent: `DiceRoll.readerIds`, the user ids
   of the other members who were told of it. An array, `TEXT[]`, as
@@ -535,7 +564,8 @@ schema. Prisma does not run these — they are scripts you run once, by hand, an
 they are safe to run again. Each ends with exit status 0 when it succeeds and 1
 when it fails, so a wrapper can tell the two apart. (A data change that is small
 and safe to repeat is sometimes a SQL migration instead, and then it runs by
-itself like any other: see `20260417000000_migrate_light_bright_dim` above.)
+itself like any other: see `20260417000000_migrate_light_bright_dim` and
+`20261226024835_clear_campaign_of_former_members_characters` above.)
 
 | Script | What it does | In the production image |
 |---|---|---|

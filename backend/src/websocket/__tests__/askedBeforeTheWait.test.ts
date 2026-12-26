@@ -33,7 +33,7 @@ const SOUND: Readonly<Record<string, string>> = {
   'events.ts settleMembership': 'asks, after its read, whether the connection is still in the campaign it was read for',
   'handlers/tokens.ts frameRecipient': 'takes down a member a frame of a drag is for, as they are when it is asked',
   'events.ts disconnect': 'takes a connection that has closed, and joins nothing again, out of what it is still in',
-  'utils.ts a function': 'asks a member what they are as they are sent something, in one step (oncePerMember)',
+  'utils.ts what oncePerMember returns': 'asks a member what they are as they are sent something, in one step (oncePerMember)',
   'utils.ts endSignedOutSocket': 'tells a connection what it is in, and ends it, in one step',
   'utils.ts applyRoleToLiveSockets': 'gives each connection its new role, in one step once they are found',
   'utils.ts clearCampaignFromLiveSockets': 'takes each connection out of the campaign, in one step once they are found',
@@ -49,22 +49,16 @@ const isHandler = (node: ts.Node, names: ReadonlySet<string>): boolean => ts.isC
   && ts.isPropertyAccessExpression(node.parent.expression) && node.parent.expression.name.text === 'on'
   && names.has(node.parent.expression.expression.getText()) && node.parent.arguments[1] === node;
 
-/** What a function is called: its name, the event it handles, or what it is passed to or kept as. */
+/** The function a node is in, if any. */
+const functionAround = (node: ts.Node): ts.FunctionLikeDeclaration | null => (node.parent === undefined ? null : isFunction(node.parent) ? node.parent : functionAround(node.parent));
+
+/** What a function is called: its name, the event it handles, what it is passed to or kept as, or the function it comes from. */
 function nameOf(node: ts.FunctionLikeDeclaration): string {
   if (node.name) return node.name.getText();
   if (ts.isCallExpression(node.parent)) return node.parent.arguments[0] !== node ? node.parent.arguments[0].getText().replace(/'/g, '') : node.parent.expression.getText();
-  return ts.isVariableDeclaration(node.parent) ? node.parent.name.getText() : 'a function';
-}
-
-/** Every function of a file, as SOUND names them. */
-function functionsOf(file: string, text: string): string[] {
-  const names: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if (isFunction(node)) names.push(`${file} ${nameOf(node)}`);
-    ts.forEachChild(node, visit);
-  };
-  visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
-  return names;
+  if (ts.isVariableDeclaration(node.parent)) return node.parent.name.getText();
+  const from = functionAround(node);
+  return from ? `what ${nameOf(from)} returns` : 'a function';
 }
 
 /** An expression without the casts and brackets around it. */
@@ -76,9 +70,15 @@ function bare(node: ts.Expression): ts.Expression {
 const CHANGES = ['campaignId', 'role', 'rooms', 'data'];
 const CONNECTION = /\bAuthenticated(Socket|Fields)\b/;
 
+/** Whether an expression is a connection: one of the names a file has for it, or something's own by that name (`ctx.socket`). */
+function isNamed(node: ts.Expression, names: ReadonlySet<string>): boolean {
+  const from = bare(node);
+  return (ts.isIdentifier(from) && names.has(from.text)) || (ts.isPropertyAccessExpression(from) && names.has(from.name.text));
+}
+
 /**
  * The names a file has for the connection an event came by: `socket`, a
- * parameter whose events it handles, and what is made from one. A member's
+ * parameter whose events it handles, and what is made from one or set to it. A member's
  * own connection, by another name, is one something is sent to, and is asked
  * what it is as it is sent (`recipient`, `member`, `reader`).
  */
@@ -87,13 +87,18 @@ function connectionsNamed(source: ts.SourceFile): Set<string> {
   const visit = (node: ts.Node): void => {
     if (ts.isParameter(node) && ts.isIdentifier(node.name) && node.type && CONNECTION.test(node.type.getText())
       && new RegExp(`\\b${node.name.text}\\.on\\(`).test(node.parent.getText())) names.add(node.name.text);
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      const from = bare(node.initializer);
-      if (ts.isIdentifier(from) && names.has(from.text)) names.add(node.name.text);
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && isNamed(node.initializer, names)) names.add(node.name.text);
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && isNamed(node.right, names)) {
+      if (ts.isIdentifier(node.left)) names.add(node.left.text);
+      if (ts.isPropertyAccessExpression(node.left)) names.add(node.left.name.text);
     }
     ts.forEachChild(node, visit);
   };
-  visit(source);
+  // Again while a name is found: one may be made above from one that is only found to be a connection below.
+  for (let known = 0; known < names.size;) {
+    known = names.size;
+    visit(source);
+  }
   return names;
 }
 
@@ -111,15 +116,12 @@ function comesRoundAfterAWait(node: ts.Node, within: ts.Node): boolean {
   return false;
 }
 
-/** Where each file reads what a connection is, outside a handler's first step. */
-function readsAfterAWait(file: string, text: string): string[] {
+/** Where a file reads what a connection is, outside a handler's first step: in which function, as SOUND names it, and the line. */
+function readsLate(file: string, text: string): { within: string; at: string }[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const names = connectionsNamed(source);
-  const isConnection = (node: ts.Expression): boolean => {
-    const from = bare(node);
-    return ts.isIdentifier(from) && names.has(from.text);
-  };
-  const found: string[] = [];
+  const isConnection = (node: ts.Expression): boolean => isNamed(node, names);
+  const found: { within: string; at: string }[] = [];
   const visit = (node: ts.Node, within: ts.FunctionLikeDeclaration | null, firstWait: number): void => {
     let [inside, waited] = [within, firstWait];
     if (isFunction(node)) {
@@ -139,14 +141,17 @@ function readsAfterAWait(file: string, text: string): string[] {
     const unpacks = (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer !== undefined && isConnection(node.initializer))
       || (ts.isParameter(node) && ts.isObjectBindingPattern(node.name) && node.type !== undefined && CONNECTION.test(node.type.getText()));
     if ((reads || unpacks) && inside && !(isHandler(inside, names) && node.getStart() < waited && !comesRoundAfterAWait(node, inside))) {
-      const name = `${file} ${nameOf(inside)}`;
-      if (!(name in SOUND)) found.push(`${name}, line ${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.parent.getText().split('\n')[0]}`);
+      found.push({ within: `${file} ${nameOf(inside)}`, at: `line ${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.parent.getText().split('\n')[0]}` });
     }
     ts.forEachChild(node, (child) => visit(child, inside, waited));
   };
   ts.forEachChild(source, (child) => visit(child, null, Infinity));
   return found;
 }
+
+/** The same, but for those that are sound. */
+const readsAfterAWait = (file: string, text: string): string[] =>
+  readsLate(file, text).filter(({ within }) => !(within in SOUND)).map(({ within, at }) => `${within}, ${at}`);
 
 it('finds a read after a wait, in a function a handler calls and in one it leaves for later', () => {
   const handler = (body: string) => readsAfterAWait('x.ts', `socket.on('x', async () => { ${body} });`).length;
@@ -179,6 +184,13 @@ it('finds one by whatever name and in whatever way the connection is asked', () 
   expect(handler("await wait(); send(socket['id']);")).toBe(0);
   expect(handler('const sender = socket as unknown as AuthenticatedFields; await wait(); send(sender.campaignId);')).toBe(1);
   expect(handler('await wait(); const { role } = socket as AuthenticatedFields;')).toBe(1);
+  expect(handler('await wait(); send(ctx.socket.role);')).toBe(1);
+  expect(handler('await wait(); const { role } = ctx.socket;')).toBe(1);
+  expect(handler('const from = ctx.socket; await wait(); send(from.role);')).toBe(1);
+  expect(handler('let sender; sender = socket; await wait(); send(sender.campaignId);')).toBe(1);
+  expect(handler('ctx.sender = socket; await wait(); send(ctx.sender.role);')).toBe(1);
+  expect(handler('const again = async () => { await wait(); send(sender.role); }; let sender = socket;')).toBe(1);
+  expect(handler('await wait(); send(ctx.member.role);')).toBe(0);
   const renamed = (body: string) => readsAfterAWait('x.ts', `function register(io: Server, conn: AuthenticatedSocket) { conn.on('x', async () => { ${body} }); }`).length;
   expect(renamed('send(conn.role); await wait();')).toBe(0);
   expect(renamed('await wait(); send(conn.role);')).toBe(1);
@@ -195,9 +207,17 @@ it('has every file that knows what a connection is to read', () => {
   expect(naming.filter((name) => !FILES.includes(name.replace(/^websocket\//, '')) || !name.startsWith('websocket/'))).toEqual([]);
 });
 
-it('excuses nothing that is not there to excuse', () => {
-  const found = FILES.flatMap((file) => functionsOf(file, readFileSync(join(FOLDER, file), 'utf8')));
-  expect(Object.keys(SOUND).filter((name) => !found.includes(name))).toEqual([]);
+it('excuses only what is there, by its name, and needs it', () => {
+  const late = new Set(FILES.flatMap((file) => readsLate(file, readFileSync(join(FOLDER, file), 'utf8'))).map(({ within }) => within));
+  expect(Object.keys(SOUND).filter((name) => !late.has(name))).toEqual([]);
+  expect(Object.keys(SOUND).filter((name) => name.endsWith(' a function'))).toEqual([]);
+});
+
+it('names a function that has no name by where it comes from', () => {
+  const names = (text: string) => readsLate('x.ts', text).map(({ within }) => within);
+  expect(names('function told() { return () => send(socket.role); }')).toEqual(['x.ts what told returns']);
+  expect(names('const told = () => ({ send: () => socket.role });')).toEqual(['x.ts what told returns']);
+  expect(names('export default () => socket.role;')).toEqual(['x.ts a function']);
 });
 
 it.each(FILES)('%s asks what the connection is before it waits', (file) => {

@@ -6,7 +6,6 @@ import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
 import { prisma } from '../config/database';
 import { positiveIntegerFromEnv } from '../config/env';
-import { createTurnQueue } from '../utils/turnQueue';
 import { storedFilePath } from '../utils/storedPath';
 import { UploadRequest, uploadGeneric, handleUploadError } from '../middleware/upload';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
@@ -19,8 +18,8 @@ import {
   getFilePath,
   ensureDirectory,
   generateUniqueFilename,
-  writeFileAtomically,
-  copyFileAtomically,
+  writeBeside,
+  copyBeside,
   SERVER_BUILT_PATH,
 } from '../utils/fileUtils';
 import {
@@ -30,9 +29,14 @@ import {
 } from '../validators/documents';
 import {
   canReadAsset, type AssetAccessFacts, canPlaceAssetAtScope, type ScopeDecision, mayChangeAsset, mapPictureAssetIdsHiddenFrom,
-  assetChangeFactsFor,
+  assetChangeFactsFor, isAdminNow,
 } from '../services/permissions';
+import { within } from '../utils/mapTokens';
+import { FILE_SAVE_LIMITS, saveInTurn } from '../services/fileSaves';
 import { WAITING_TRANSACTION } from '../services/gmNow';
+import { changeAsJudged, groundsFor, noteOthersUses } from '../services/assetGrounds';
+import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
+import { JUDGED_AGAIN_AT_MOST } from '../websocket/mapAccess';
 import { assetUsageFor, isUsedAnywhere, USED_OUT_OF_SIGHT, type AssetUsageView } from '../services/assetUsage';
 import { mayRemoveAsset } from '../services/assetRemoval';
 import { recordDocumentPictures, assetIdsNamedInBytes, assetIdsNamedInFile } from '../services/sharedDocumentPictures';
@@ -43,7 +47,6 @@ import fs from 'fs';
 import { pipeline } from 'stream';
 import { generateThumbnail } from '../utils/thumbnails';
 import logger from '../utils/logger';
-import { errorCode } from '../utils/errors';
 import { mapPictureAddress } from '../utils/asset-urls';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { parseByteRange } from '../utils/byteRange';
@@ -89,13 +92,14 @@ export const uploadLimiter = rateLimit({
   },
 });
 
+/** What a change of a file answers where it was judged by what was not so any more each time it was about to be made (judgedAsItIsNow). */
+const ASSET_CHANGED = {
+  error: 'Conflict',
+  code: 'ASSET_CHANGED',
+  message: 'This file changed while your request waited, so nothing was done. Load the library again, then try once more.',
+} as const;
+const assetChanged = (res: Response): Response => res.status(409).json(ASSET_CHANGED);
 
-/**
- * What a client is told about an asset. Selected, not included: where a file
- * sits on the server is the server's business, so filePath and thumbnailPath
- * stay out of every response, the one that creates or changes the row
- * included.
- */
 /** Thrown where who may place a file somewhere changed while it was being stored, with what they are answered now. */
 class PlacedByWhoMayNot extends Error {
   constructor(readonly decision: Extract<ScopeDecision, { allowed: false }>) {
@@ -104,11 +108,11 @@ class PlacedByWhoMayNot extends Error {
 }
 
 /**
- * Store or move a file, as `place` writes it, and ask once it is written that
- * its sender may still place it there (canPlaceAssetAtScope): a new row that
- * names a campaign waits for whoever holds the campaign, and an upload has
- * been on its way since it was first asked. Throws PlacedByWhoMayNot, having
- * stored nothing.
+ * Store a file, as `place` writes it, and ask once it is written that its
+ * sender may still place it there (canPlaceAssetAtScope), as the administrator
+ * they were or not: a new row that names a campaign waits for whoever holds the
+ * campaign, and an upload has been on its way since it was first asked. Throws
+ * PlacedByWhoMayNot, having stored nothing.
  */
 function placeAsset<T>(
   { userId, type, scope, campaignId, isAdmin }: { userId: string; type: AssetTypes; scope: AssetScopes; campaignId: string | null | undefined; isAdmin: boolean },
@@ -116,12 +120,18 @@ function placeAsset<T>(
 ): Promise<T> {
   return prisma.$transaction(async (tx) => {
     const placed = await place(tx);
-    const decision = await canPlaceAssetAtScope(userId, type, scope, campaignId ?? undefined, isAdmin, tx);
+    const decision = await canPlaceAssetAtScope(userId, type, scope, campaignId ?? undefined, await isAdminNow(tx, userId, isAdmin), tx);
     if (!decision.allowed) throw new PlacedByWhoMayNot(decision);
     return placed;
   }, WAITING_TRANSACTION);
 }
 
+/**
+ * What a client is told about an asset. Selected, not included: where a file
+ * sits on the server is the server's business, so filePath and thumbnailPath
+ * stay out of every response, the one that creates or changes the row
+ * included.
+ */
 const ASSET_PUBLIC_SELECT = {
   id: true,
   type: true,
@@ -754,10 +764,12 @@ const assetInUse = ({ usage, omitted }: { usage: AssetUsageView['usage'] | [type
  * may see, and what is theirs is answered before a refusal: the rest is
  * looked at only where there is nothing of theirs to answer with.
  */
-router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
   try {
     const { id } = req.params;
     const userId = req.session.userId!;
+    const isAdmin = await isAdminNow(prisma, userId, req.session.platformRole === 'ADMIN');
+    const judged = await groundsFor({ assetId: id, userId, isAdmin, removes: true });
 
     const asset = await prisma.asset.findUnique({
       where: { id },
@@ -770,8 +782,6 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
       });
     }
 
-    const isAdmin = req.session.platformRole === 'ADMIN';
-
     // Scope-based permission matrix, shared with the scope move
     // (mayRemoveAsset, which narrows mayChangeAsset for a campaign asset's
     // uploader who does not run the campaign).
@@ -782,7 +792,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
     const seen = !force && await mayChangeAsset(asset, userId, isAdmin) ? await assetUsageFor(asset.id, { userId, isAdmin }) : null;
     if (seen?.theirs) return res.status(409).json(assetInUse(seen));
 
-    const removal = await mayRemoveAsset(asset, userId, isAdmin);
+    const removal = await mayRemoveAsset(asset, userId, isAdmin, () => noteOthersUses(judged));
     if (!removal.allowed) {
       if (removal.reason === 'used-by-others') {
         return res.status(403).json({ error: 'Forbidden', message: USED_BY_OTHERS.delete });
@@ -794,7 +804,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
         return res.status(403).json({ error: 'Forbidden', message: DOCUMENTS_UNREAD.delete });
       }
       // One the caller may not even read is answered as if it were not there.
-      if (!(await canReadAssetFile(asset, req))) {
+      if (!(await canReadAsset(asset, userId, isAdmin))) {
         return res.status(404).json({ error: 'Not Found', message: 'Asset not found' });
       }
       return res.status(403).json({ error: 'Forbidden', message: DELETE_REFUSALS[asset.scope] });
@@ -805,9 +815,9 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
 
     // The record first: a delete that fails leaves the file for the record
     // that still names it.
-    await prisma.asset.delete({
+    await changeAsJudged(judged, (tx) => tx.asset.delete({
       where: { id },
-    });
+    }));
 
     // Delete file from filesystem
     try {
@@ -838,13 +848,14 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
       message: 'Asset deleted successfully',
     });
   } catch (error) {
+    if (error instanceof JudgedByWhatWas) throw error;
     logger.error('Error deleting asset', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
       message: 'Failed to delete asset',
     });
   }
-});
+}, assetChanged));
 
 /**
  * GET /api/assets/:id/download
@@ -984,10 +995,7 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
  * A PDF cannot be edited here; it is a file, not text. The size recorded on
  * the row is updated so the library keeps telling the truth about it.
  */
-/** Each document's saves, in turn: see the route below. */
-const documentSaveTurns = createTurnQueue();
-
-router.put('/documents/:id/content', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, res) => {
   try {
     const parsed = UpdateDocumentContentSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -997,13 +1005,15 @@ router.put('/documents/:id/content', authenticated, async (req: AuthenticatedReq
       });
     }
 
+    const userId = req.session.userId!;
+    const isAdmin = await isAdminNow(prisma, userId, req.session.platformRole === 'ADMIN');
+    const judged = await groundsFor({ assetId: req.params.id, userId, isAdmin, removes: false });
     const asset = await prisma.asset.findUnique({ where: { id: req.params.id, type: 'DOCUMENT' } });
     if (!asset) {
       return res.status(404).json({ error: 'Not Found', message: 'Document not found' });
     }
 
-    const isAdmin = req.session.platformRole === 'ADMIN';
-    if (!(await mayChangeAsset(asset, req.session.userId!, isAdmin))) {
+    if (!(await mayChangeAsset(asset, userId, isAdmin))) {
       // 404 rather than 403: a document you may not edit is one whose existence
       // this route should not confirm.
       return res.status(404).json({ error: 'Not Found', message: 'Document not found' });
@@ -1024,39 +1034,42 @@ router.put('/documents/:id/content', authenticated, async (req: AuthenticatedReq
     // together. Two at once each replaced the whole file, but their size
     // updates could land the other way round and record the size of the text
     // that lost.
-    const done = await documentSaveTurns.turnFor(asset.id);
-    let updated: Prisma.AssetGetPayload<{ select: typeof ASSET_PUBLIC_SELECT }>;
-    try {
-      // Asked again in the document's turn: its sender may have left the campaign, or stopped being its GM, behind another save.
-      if (!(await mayChangeAsset(asset, req.session.userId!, isAdmin))) return res.status(404).json({ error: 'Not Found', message: 'Document not found' });
-      await writeFileAtomically(documentPath, bytes);
-      updated = await prisma.asset.update({
-        where: { id: asset.id },
-        data: { fileSize: bytes.length },
-        select: ASSET_PUBLIC_SELECT,
+    const updated = await saveInTurn(asset.id, async (turn) => {
+      // On the disk before the transaction, which then holds a connection for a rename and no longer.
+      const text = await turn.written(writeBeside(documentPath, bytes));
+      // With its row held, so who may change it is as it was judged, and a delete waits and then removes what is put here.
+      const saved = await changeAsJudged(judged, async (tx) => {
+        const row = await tx.asset.update({
+          where: { id: asset.id },
+          data: { fileSize: text.size },
+          select: ASSET_PUBLIC_SELECT,
+        });
+        await text.place();
+        return row;
+      }).catch(async (error: unknown) => {
+        // The new text is there all the same: the pictures it names are read from it by whoever asks next.
+        if (text.placed) await keepWhatIsThere(asset.id, { fileSize: text.size, picturesReadAt: null });
+        throw error;
       });
       // Within the document's turn, so saves keep what each names in order.
       await recordDocumentPictures(asset.id, assetIdsNamedInBytes(bytes));
-    } catch (error) {
-      // Deleted while this save was writing: the delete has already removed
-      // the file, so the one written here is named by no row and is removed too.
-      if (errorCode(error) === 'P2025') {
-        await deleteFile(documentPath).catch((unlinkError) =>
-          logger.error('Error removing a document saved after it was deleted', { err: unlinkError })
-        );
-        return res.status(404).json({ error: 'Not Found', message: 'Document not found' });
-      }
-      throw error;
-    } finally {
-      done();
-    }
+      return saved;
+    });
 
     return res.status(200).json({ asset: updated });
   } catch (error) {
+    if (error instanceof JudgedByWhatWas) throw error;
     logger.error('Error updating document content', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to save document' });
   }
-});
+}, assetChanged));
+
+/** Write the row of a file whose new contents are in place, though the change that put them there was not stored. Never throws. */
+async function keepWhatIsThere(id: string, data: Prisma.AssetUpdateManyMutationInput): Promise<void> {
+  await prisma.asset.updateMany({ where: { id }, data }).catch((error: unknown) => {
+    logger.error('A file was replaced and its row still says what was there before', { err: error, assetId: id });
+  });
+}
 
 /** What a request to write over a picture other than a drawn one is told. */
 export const NOT_A_DRAWN_PICTURE = 'Only a picture drawn in CozyVTT can be saved over. Upload a new picture instead.';
@@ -1080,9 +1093,6 @@ async function pictureSaveRefused(asset: Asset | null, req: Pick<AuthenticatedRe
   });
   return membership?.role === 'GM' ? null : [403, { error: 'Forbidden', message: "Only the campaign's GM can save over its drawn pictures" }];
 }
-
-/** Each drawn picture's saves, in turn: see the route below. */
-const pictureSaveTurns = createTurnQueue();
 
 /**
  * PUT /api/assets/:id/picture
@@ -1139,77 +1149,82 @@ router.put(
   validateFileType,
   async (req: PictureReplaceRequest, res: Response) => {
     const upload = req.file!.path;
-    let thumbnail: string | null = null;
+    let making: Promise<string | null> | undefined;
     /** The save, as the status and body to answer with. */
-    const save = async (): Promise<[number, object]> => {
-      const done = await pictureSaveTurns.turnFor(req.replacing!);
-      try {
-        // Asked again in the picture's turn: a save, a delete or a move may
-        // have landed since the upload began, and its sender stopped being the GM.
-        const asset = await prisma.asset.findUnique({ where: { id: req.replacing! } });
-        const refused = await pictureSaveRefused(asset, req);
-        if (refused) return refused;
-        if (!asset || asset.campaignId !== req.campaignId) {
-          return [400, { error: 'Validation Error', message: NOT_A_DRAWN_PICTURE }];
-        }
-        const target = storedFilePath(asset.filePath);
-        const format = path.extname(target).toLowerCase();
-        if (path.extname(upload).toLowerCase() !== format) {
-          return [400, {
-            error: 'Validation Error',
-            message: `The new picture must be a ${format.slice(1).toUpperCase()} file, as the picture it replaces is.`,
-          }];
-        }
-
-        thumbnail = await generateThumbnail(upload);
-        await copyFileAtomically(upload, target);
-        // The thumbnail's name as stored, or one beside the picture for a picture that had none.
-        const thumbnailPath = thumbnail
-          ? (asset.thumbnailPath ?? path.posix.join(path.posix.dirname(asset.filePath), `thumb_${path.posix.basename(asset.filePath)}`))
-          : null;
-        if (thumbnail && thumbnailPath) {
-          await copyFileAtomically(thumbnail, storedFilePath(thumbnailPath));
-        } else if (asset.thumbnailPath) {
-          // One of the picture before would show it in the library: none is better.
-          await deleteFile(storedFilePath(asset.thumbnailPath));
-        }
-
-        let updated: Prisma.AssetGetPayload<{ select: typeof ASSET_PUBLIC_SELECT }>;
-        try {
-          updated = await prisma.asset.update({
-            where: { id: asset.id },
-            data: { fileSize: (await fs.promises.stat(target)).size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath },
-            select: ASSET_PUBLIC_SELECT,
-          });
-        } catch (error) {
-          // Deleted while this save was writing: the delete has already
-          // removed the files, so the ones written here are named by no row.
-          if (errorCode(error) === 'P2025') {
-            for (const leftover of [target, thumbnailPath && storedFilePath(thumbnailPath)]) {
-              if (leftover) await deleteFile(leftover).catch((err) => logger.error('Error removing a picture saved after it was deleted', { err }));
-            }
-            return [404, { error: 'Not Found', message: 'Asset not found' }];
-          }
-          throw error;
-        }
-        return [200, { message: 'Picture saved', asset: updated, imageUrl: mapPictureAddress(asset.id, Date.now()) }];
-      } finally {
-        done();
+    const save = (): Promise<[number, object]> => saveInTurn(req.replacing!, async (turn) => {
+      // Asked again in the picture's turn: a save, a delete or a move may
+      // have landed since the upload began, and its sender stopped being the GM.
+      const judged = await groundsFor({ assetId: req.replacing!, userId: req.session.userId!, isAdmin: false, removes: false });
+      const asset = await prisma.asset.findUnique({ where: { id: req.replacing! } });
+      const refused = await pictureSaveRefused(asset, req);
+      if (refused) return refused;
+      if (!asset || asset.campaignId !== req.campaignId) {
+        return [400, { error: 'Validation Error', message: NOT_A_DRAWN_PICTURE }];
       }
-    };
+      const target = storedFilePath(asset.filePath);
+      const format = path.extname(target).toLowerCase();
+      if (path.extname(upload).toLowerCase() !== format) {
+        return [400, {
+          error: 'Validation Error',
+          message: `The new picture must be a ${format.slice(1).toUpperCase()} file, as the picture it replaces is.`,
+        }];
+      }
 
-    let answer: [number, object];
+      making ??= generateThumbnail(upload);
+      const thumbnail = await turn.onDisk(making);
+      // The thumbnail's name as stored, or one beside the picture for a picture that had none.
+      const thumbnailPath = thumbnail
+        ? (asset.thumbnailPath ?? path.posix.join(path.posix.dirname(asset.filePath), `thumb_${path.posix.basename(asset.filePath)}`))
+        : null;
+      // On the disk before the transaction, which then holds a connection for two renames and no longer.
+      const [painting, small] = await Promise.all([
+        turn.written(copyBeside(upload, target)),
+        thumbnail && thumbnailPath ? turn.written(copyBeside(thumbnail, storedFilePath(thumbnailPath))) : null,
+      ]);
+      // With its row held, so whose it is is as it was judged, and a delete waits and then removes what is put here.
+      const updated = await changeAsJudged(judged, async (tx) => {
+        const saved = await tx.asset.update({
+          where: { id: asset.id },
+          data: { fileSize: painting.size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath },
+          select: ASSET_PUBLIC_SELECT,
+        });
+        await painting.place();
+        await small?.place();
+        // One of the picture before would show it in the library: none is better.
+        if (!thumbnailPath && asset.thumbnailPath) await deleteFile(storedFilePath(asset.thumbnailPath));
+        return saved;
+      }).catch(async (error: unknown) => {
+        if (painting.placed) {
+          await keepWhatIsThere(asset.id, {
+            fileSize: painting.size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath: thumbnail && !small?.placed ? asset.thumbnailPath : thumbnailPath,
+          });
+        }
+        throw error;
+      });
+      return [200, { message: 'Picture saved', asset: updated, imageUrl: mapPictureAddress(asset.id, Date.now()) }];
+    });
+
+    let answer: [number, object] | null = null;
     try {
-      answer = await save();
+      // Judged again where it was judged by what was so before it had the picture.
+      for (let attempt = 0; answer === null && attempt < JUDGED_AGAIN_AT_MOST; attempt += 1) {
+        answer = await save().catch((error: unknown) => {
+          if (error instanceof JudgedByWhatWas) return null;
+          throw error;
+        });
+      }
+      answer ??= [409, ASSET_CHANGED];
     } catch (error) {
       logger.error('Error saving over a drawn picture', { err: error });
       answer = [500, { error: 'Internal Server Error', message: 'Failed to save the picture' }];
     }
     // The upload and its thumbnail were copied into place, or are not wanted.
-    // Removed before the answer, so a caller told the outcome finds neither left.
-    for (const leftover of [upload, thumbnail]) {
-      if (leftover) await deleteFile(leftover).catch((err) => logger.error('Error removing an upload after saving a picture', { err }));
-    }
+    // Removed before the answer, so a caller told the outcome finds neither
+    // left, but not waited for on a disk that does not answer: they are
+    // removed when it does.
+    const leftovers = [deleteFile(upload), making?.then((thumbnail) => (thumbnail === null ? false : deleteFile(thumbnail)))];
+    await Promise.all(leftovers.map((removing) => within(FILE_SAVE_LIMITS.tidyMs, 'Removing an upload', Promise.resolve(removing))
+      .catch((err: unknown) => logger.error('Error removing an upload after saving a picture', { err }))));
     return res.status(answer[0]).json(answer[1]);
   }
 );
@@ -1674,7 +1689,7 @@ router.get('/avatars/:userId', authenticated, async (req: AuthenticatedRequest, 
  * An admin moving someone else's personal file out of their library puts it in
  * front of a table or everyone, so that move is written to the Activity log.
  */
-router.patch('/:id/scope', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.patch('/:id/scope', authenticated, judgedAsItIsNow(async (req, res) => {
   try {
     const { id } = req.params;
     const parsed = UpdateAssetScopeSchema.safeParse(req.body);
@@ -1686,14 +1701,14 @@ router.patch('/:id/scope', authenticated, async (req: AuthenticatedRequest, res:
     }
     const { scope, campaignId } = parsed.data;
     const userId = req.session.userId!;
+    const isAdmin = await isAdminNow(prisma, userId, req.session.platformRole === 'ADMIN');
+    const judged = await groundsFor({ assetId: id, userId, isAdmin, into: scope === 'CAMPAIGN' ? campaignId ?? undefined : undefined, removes: true });
 
     // One the caller may not read is answered as if it were not there.
     const asset = await prisma.asset.findUnique({ where: { id } });
-    if (!asset || !(await canReadAssetFile(asset, req))) {
+    if (!asset || !(await canReadAsset(asset, userId, isAdmin))) {
       return res.status(404).json({ error: 'Not Found', message: 'Asset not found' });
     }
-
-    const isAdmin = req.session.platformRole === 'ADMIN';
 
     // Personal is the uploader's own library. An asset whose uploader's
     // account was deleted has none: moved there it would be nobody's, readable
@@ -1748,7 +1763,8 @@ router.patch('/:id/scope', authenticated, async (req: AuthenticatedRequest, res:
     // Already there: nothing moves, so what uses it is not asked, and the
     // answer cannot tell its uploader that something they are not sent does.
     if (asset.scope === scope && asset.campaignId === resolvedCampaignId && (await mayChangeAsset(asset, userId, isAdmin))) {
-      const asItIs = await prisma.asset.findUniqueOrThrow({ where: { id }, select: ASSET_PUBLIC_SELECT });
+      const asItIs = await prisma.asset.findUnique({ where: { id }, select: ASSET_PUBLIC_SELECT });
+      if (!asItIs) throw new JudgedByWhatWas(); // Deleted meanwhile, so asked again.
       return res.json({ message: 'Asset scope updated successfully', asset: { ...asItIs, canChange: true } });
     }
 
@@ -1758,7 +1774,7 @@ router.patch('/:id/scope', authenticated, async (req: AuthenticatedRequest, res:
       // manager moving another manager's global asset out of the library
       // would take it from every GM, which deleting it forbids; a campaign
       // asset others there use is its GM's alone, a former GM's included.
-      const removal = await mayRemoveAsset(asset, userId, false);
+      const removal = await mayRemoveAsset(asset, userId, false, () => noteOthersUses(judged));
       if (!removal.allowed) {
         const message = removal.reason === 'used-by-others' ? USED_BY_OTHERS.move
           : removal.reason === 'used-by-a-template' ? USED_BY_A_TEMPLATE.move
@@ -1788,17 +1804,14 @@ router.patch('/:id/scope', authenticated, async (req: AuthenticatedRequest, res:
       }
     }
 
-    const moved = (db: Prisma.TransactionClient) => db.asset.update({
+    const updated = await changeAsJudged(judged, (tx) => tx.asset.update({
       where: { id },
       data: {
         scope,
         campaignId: resolvedCampaignId,
       },
       select: ASSET_PUBLIC_SELECT,
-    });
-    // An admin may move any file anywhere, so there is nothing to ask again.
-    const updated = isAdmin ? await moved(prisma)
-      : await placeAsset({ userId, type: asset.type, scope, campaignId: resolvedCampaignId, isAdmin }, moved);
+    }));
 
     // Only an admin can move another user's personal file: anyone else is
     // refused above by mayChangeAsset.
@@ -1818,13 +1831,13 @@ router.patch('/:id/scope', authenticated, async (req: AuthenticatedRequest, res:
     const canChange = await mayChangeAsset(updated, userId, isAdmin);
     return res.json({ message: 'Asset scope updated successfully', asset: { ...updated, canChange } });
   } catch (error) {
-    if (error instanceof PlacedByWhoMayNot) return res.status(error.decision.status).json({ error: 'Forbidden', message: error.decision.message });
+    if (error instanceof JudgedByWhatWas) throw error;
     logger.error('Error updating asset scope', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
       message: 'Failed to update asset scope',
     });
   }
-});
+}, assetChanged));
 
 export default router;

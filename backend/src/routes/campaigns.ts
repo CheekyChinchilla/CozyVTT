@@ -6,7 +6,7 @@ import { prisma } from '../config/database';
 import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permissions';
 import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
-import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf, writeAsGm } from '../services/gmNow';
+import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf, WAITING_TRANSACTION, writeAsGm } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiative } from '../websocket/handlers/initiative';
 import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
@@ -27,7 +27,7 @@ import { ArchiveRefusedError } from '../utils/archive';
 import { packageUnavailableMessage } from '../services/archiveSystemPackage';
 import { ImportSystemCheckSchema } from '../validators/gameSystem';
 import { CreateCampaignSchema, UpdateCampaignSchema, TransferGMSchema, CampaignInviteSchema, VibeSettingsSchema, DeleteCampaignSchema } from '../validators/campaigns';
-import { campaignFilesOnDeletion, deleteCampaignAndFiles } from '../services/campaignDeletion';
+import { campaignFilesOnDeletion, deleteCampaignAndFiles, NotDeleted } from '../services/campaignDeletion';
 import { CreatePersonalNoteSchema, UpdatePersonalNoteSchema, MAX_NOTES_PER_CAMPAIGN } from '../validators/personalNotes';
 import { UpdateSessionNotesSchema, EndSessionSchema } from '../validators/sessionNotes';
 import { listLeftCampaigns, getLeftCampaign, getLeftCampaignNote, getLeftCampaignNotes } from './leftCampaigns';
@@ -243,44 +243,30 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
     }
 
-    // Create campaign with default vibe settings and optional gameSystem
-    const campaign = await prisma.campaign.create({
-      data: {
-        name,
-        description: description || '',
-        ownerId: userId,
-        vibeSettings: toJson(DEFAULT_VIBE_SETTINGS),
-        gameSystem: gameSystem || null,
-      },
-    });
-
-    // Automatically add creator as GM
-    await prisma.campaignMembership.create({
-      data: {
-        userId,
-        campaignId: campaign.id,
-        role: 'GM',
-        characterIds: [],
-      },
-    });
-
-    // Fetch campaign with memberships to return complete data.
-    // SECURITY: see note in GET /api/campaigns — never embed `email` in
-    // member-facing payloads.
-    const campaignWithMemberships = await prisma.campaign.findUnique({
-      where: { id: campaign.id },
-      include: {
-        memberships: {
-          include: {
-            user: { select: MEMBER_USER_SELECT },
-          },
+    // The campaign and its creator's membership as its GM together: without
+    // the membership nobody could open it. What is answered is read with them.
+    const campaign = await prisma.$transaction(async (tx) => {
+      const { id } = await tx.campaign.create({
+        data: {
+          name,
+          description: description || '',
+          ownerId: userId,
+          vibeSettings: toJson(DEFAULT_VIBE_SETTINGS),
+          gameSystem: gameSystem || null,
         },
-      },
-    });
+      });
+      await tx.campaignMembership.create({ data: { userId, campaignId: id, role: 'GM', characterIds: [] } });
+      // SECURITY: see note in GET /api/campaigns — never embed `email` in
+      // member-facing payloads.
+      return tx.campaign.findUniqueOrThrow({
+        where: { id },
+        include: { memberships: { include: { user: { select: MEMBER_USER_SELECT } } } },
+      });
+    }, WAITING_TRANSACTION);
 
     return res.status(201).json({
       message: 'Campaign created successfully',
-      campaign: campaignWithMemberships,
+      campaign,
     });
   } catch (error) {
     const unknownSystem = unknownGameSystemRefusal(error);
@@ -682,11 +668,13 @@ router.get('/:campaignId/deletion-files', authenticated, async (req: Authenticat
   }
 });
 
+const NOT_THEIRS_TO_DELETE = { error: 'Forbidden', message: 'Only the campaign owner or admin can delete this campaign' };
+
 /**
  * DELETE /api/campaigns/:campaignId
  * Delete a campaign. With `deleteFiles`, the files named there that only the
  * campaign uses, and the caller may delete, go with it.
- * Requires: Campaign owner or Admin
+ * Requires: Campaign owner or Admin, as they are once nothing else holds the campaign
  */
 router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -698,10 +686,7 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
     const hasPermission = await canDeleteCampaign(userId, campaignId, platformRole);
 
     if (!hasPermission) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'Only the campaign owner or admin can delete this campaign',
-      });
+      return res.status(403).json(NOT_THEIRS_TO_DELETE);
     }
 
     const parsed = DeleteCampaignSchema.safeParse(req.body);
@@ -738,6 +723,11 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
       deletedFiles,
     });
   } catch (error) {
+    if (error instanceof NotDeleted) {
+      return error.why === 'gone'
+        ? res.status(404).json({ error: 'Not Found', message: 'Campaign not found' })
+        : res.status(403).json(NOT_THEIRS_TO_DELETE);
+    }
     logger.error('Error deleting campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

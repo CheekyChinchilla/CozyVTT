@@ -35,11 +35,17 @@ export type AssetRemovalVerdict =
   | { allowed: true }
   | { allowed: false; reason: 'not-theirs' | 'used-by-others' | 'used-by-a-template' | 'documents-unread' };
 
-/** Whether `userId` may delete the asset, or move it out of its scope. */
+/**
+ * Whether `userId` may delete the asset, or move it out of its scope.
+ * `beforeOthersUses` is awaited before others' uses of it are asked about,
+ * which only an uploader who has no other reason to be refused comes to:
+ * nothing read for them earlier may go by a use they are not sent.
+ */
 export async function mayRemoveAsset(
   asset: { id: string; scope: AssetScope; uploadedById: string | null; campaignId: string | null },
   userId: string,
-  isAdmin: boolean
+  isAdmin: boolean,
+  beforeOthersUses?: () => Promise<void>
 ): Promise<AssetRemovalVerdict> {
   if (!(await mayChangeAsset(asset, userId, isAdmin))) return { allowed: false, reason: 'not-theirs' };
   if (isAdmin || asset.scope !== 'CAMPAIGN' || !asset.campaignId) return { allowed: true };
@@ -61,6 +67,7 @@ export async function mayRemoveAsset(
   if ((await readUnreadDocumentsBy(others.map((m) => m.userId))) === 'some-unread') {
     return { allowed: false, reason: 'documents-unread' };
   }
+  await beforeOthersUses?.();
   // Looked at last, since any request may have read a document meanwhile.
   return (await usedByOthersThan(asset.id, userId)) ? { allowed: false, reason: 'used-by-others' } : { allowed: true };
 }

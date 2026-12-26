@@ -10,6 +10,7 @@
  */
 
 import { randomUUID } from 'crypto';
+import { Client as DatabaseClient } from 'pg';
 import request from 'supertest';
 import { prisma } from '../../config/database';
 import { createTestApp } from '../../__tests__/helpers/test-app';
@@ -18,7 +19,9 @@ import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
+import { backgroundWork } from '../../utils/backgroundWork';
 import { clearState } from '../initiativeState';
+import { SOCKET_CEILINGS } from '../shared';
 
 jest.setTimeout(30_000);
 
@@ -40,7 +43,15 @@ let kept: Table;
 let characterId: string;
 const clients: Client[] = [];
 
-const settled = () => new Promise((resolve) => { setTimeout(resolve, 300); });
+/** Until what the routes tell on their own has been told, and every page here has all that it was sent. */
+async function settled(): Promise<void> {
+  await backgroundWork.finished();
+  await Promise.all(clients.map((client) => {
+    const pong = waitForEvent(client, 'pong', 4000);
+    client.emit('ping');
+    return pong;
+  }));
+}
 
 beforeAll(async () => {
   server = await createWsTestServer();
@@ -72,6 +83,8 @@ async function tableOf(name: string): Promise<Table> {
 }
 
 beforeEach(async () => {
+  // `settled` asks more often than a page may.
+  jest.replaceProperty(SOCKET_CEILINGS.ping, 'windows', []);
   characterId = (await prisma.character.create({ data: { userId: owner.id, name: 'Maren', data: {}, tokenImageUrl: OLD } })).id;
   left = await tableOf('Left');
   kept = await tableOf('Kept');
@@ -79,6 +92,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  jest.restoreAllMocks();
   for (const client of clients.splice(0)) client.disconnect();
   for (const { campaignId } of [left, kept]) clearState(campaignId);
   await prisma.character.deleteMany({ where: { userId: owner.id } });
@@ -110,8 +124,9 @@ async function watching(table: Table): Promise<{ from: () => void; heard: () => 
   gmClient.emit('initiative.add', { tokenId: (tokens as { id: string }[])[0].id, mapId: table.shown });
   await inFight;
   await settled();
-  gmClient.onAny((event: string, data: unknown) => seen.push(['GM', event, data]));
-  player.onAny((event: string, data: unknown) => seen.push(['player', event, data]));
+  for (const [who, client] of [['GM', gmClient], ['player', player]] as const) {
+    client.onAny((event: string, data: unknown) => { if (event !== 'pong') seen.push([who, event, data]); });
+  }
   return { from: () => { seen.length = 0; }, heard: () => [...seen] };
 }
 
@@ -173,17 +188,31 @@ describe('a new picture for the character of an owner', () => {
     }
   });
 
-  it.each(WAYS_OUT)('%s answers the same whether or not tokens of it remain', async (_who, goesOut) => {
+  // The number of statements is the time a save takes, which would tell them that their tokens are still there.
+  it.each(WAYS_OUT)('%s has the same asked of the database, and the same answer, whether or not tokens of it remain', async (_who, goesOut) => {
     await goesOut();
-    const answer = async () => {
-      const { status, body } = await save();
-      const { character: { updatedAt: _updatedAt, ...character }, ...rest } = body as { character: { updatedAt: string } };
-      return { status, character, ...rest };
+    const saved = async () => {
+      const asked: string[] = [];
+      const real = DatabaseClient.prototype.query;
+      const spy = jest.spyOn(DatabaseClient.prototype, 'query').mockImplementation(function (this: DatabaseClient, ...args: unknown[]) {
+        const [first] = args;
+        asked.push(typeof first === 'string' ? first : first && typeof first === 'object' && 'text' in first ? String(first.text) : '');
+        return (real as (...a: unknown[]) => unknown).apply(this, args);
+      } as never);
+      try {
+        const { status, body } = await save();
+        const { character: { updatedAt: _updatedAt, ...character }, ...rest } = body as { character: { updatedAt: string } };
+        return { answer: { status, character, ...rest }, asked: asked.filter((sql) => /"(Map|Campaign|CampaignMembership|Character)"/.test(sql)) };
+      } finally {
+        spy.mockRestore();
+      }
     };
-    const withTokens = await answer();
-    await prisma.map.updateMany({ where: { campaignId: { in: [left.campaignId, kept.campaignId] } }, data: { tokens: [] } });
+    await prisma.map.updateMany({ where: { campaignId: kept.campaignId }, data: { tokens: [] } });
+    const withTokens = await saved();
+    await prisma.map.updateMany({ where: { campaignId: left.campaignId }, data: { tokens: [] } });
     await prisma.character.update({ where: { id: characterId }, data: { tokenImageUrl: OLD } });
-    expect(withTokens).toEqual(await answer());
+    expect(withTokens).toEqual(await saved());
+    expect(withTokens.asked.length).toBeGreaterThan(2);
   });
 
   it('taken out while the save waited for the character is not put there', async () => {
@@ -260,6 +289,26 @@ describe('a character still naming a campaign its owner is not in', () => {
   it.each(MOVES)('is %s and its table told, where its owner is there', async (_what, move) => {
     const table = await watching(left);
     expect((await move()).status).toBe(200);
+    await settled();
+    expect(table.heard().map(([who, event]) => `${who} ${event}`).sort()).toEqual(['GM roster.updated', 'player roster.updated']);
+  });
+
+  it.each<[string, () => request.Test]>([
+    ...MOVES,
+    ['created in one', () => owner.agent.post('/api/characters').send({ name: 'Second', campaignId: left.campaignId })],
+  ])('is %s and its table told, though nothing can be read once that is saved', async (_what, move) => {
+    const table = await watching(left);
+    const real = prisma.$transaction.bind(prisma) as (...args: unknown[]) => Promise<unknown>;
+    jest.spyOn(prisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+      const made = await real(...args);
+      jest.spyOn(prisma.campaignMembership, 'findUnique').mockRejectedValue(new Error('Connection terminated unexpectedly'));
+      return made;
+    }) as never);
+    try {
+      expect((await move()).status).toBeLessThan(300);
+    } finally {
+      jest.restoreAllMocks();
+    }
     await settled();
     expect(table.heard().map(([who, event]) => `${who} ${event}`).sort()).toEqual(['GM roster.updated', 'player roster.updated']);
   });

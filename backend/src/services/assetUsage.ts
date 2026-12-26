@@ -245,6 +245,28 @@ export interface AssetUsageView {
 }
 
 /**
+ * The documents that name an asset and were written by its uploader or a
+ * member of its campaign, the only ones that can count as showing it. Each
+ * statement reads one table, as for documentsShowing below.
+ */
+export async function documentsThatMayShow(
+  asset: { id: string; uploadedById: string | null; campaignId: string | null },
+  db: Prisma.TransactionClient = prisma,
+): Promise<Array<{ id: string; name: string; scope: string; campaignId: string | null; uploadedById: string | null }>> {
+  const members = asset.campaignId
+    ? (await db.campaignMembership.findMany({ where: { campaignId: asset.campaignId }, select: { userId: true } })).map((m) => m.userId)
+    : [];
+  const looked = [...new Set([...(asset.uploadedById ? [asset.uploadedById] : []), ...members])];
+  if (looked.length === 0) return [];
+  const naming = await db.documentPicture.findMany({ where: { pictureId: asset.id }, select: { documentId: true } });
+  if (naming.length === 0) return [];
+  return db.asset.findMany({
+    where: { id: { in: naming.map((row) => row.documentId) }, type: 'DOCUMENT', uploadedById: { in: looked } },
+    select: { id: true, name: true, scope: true, campaignId: true, uploadedById: true },
+  });
+}
+
+/**
  * The documents that can show an asset: of those written by the asset's
  * uploader and its campaign's members and naming it, the ones whose writer
  * can read the asset now (canReadAsset, once for each writer). That holds
@@ -263,17 +285,8 @@ async function documentsShowing(assetId: string): Promise<Array<{ id: string; na
     select: { id: true, type: true, scope: true, uploadedById: true, campaignId: true },
   });
   if (!asset) return [];
-  const members = asset.campaignId
-    ? (await prisma.campaignMembership.findMany({ where: { campaignId: asset.campaignId }, select: { userId: true } })).map((m) => m.userId)
-    : [];
-  const looked = [...new Set([...(asset.uploadedById ? [asset.uploadedById] : []), ...members])];
-  if (looked.length === 0) return [];
-  const naming = await prisma.documentPicture.findMany({ where: { pictureId: assetId }, select: { documentId: true } });
-  if (naming.length === 0) return [];
-  const docs = await prisma.asset.findMany({
-    where: { id: { in: naming.map((row) => row.documentId) }, type: 'DOCUMENT', uploadedById: { in: looked } },
-    select: { id: true, name: true, scope: true, campaignId: true, uploadedById: true },
-  });
+  const docs = await documentsThatMayShow(asset);
+  if (docs.length === 0) return [];
   const writers = await prisma.user.findMany({
     where: { id: { in: [...new Set(docs.flatMap((doc) => (doc.uploadedById ? [doc.uploadedById] : [])))] } },
     select: { id: true, platformRole: true },
@@ -381,8 +394,8 @@ export async function isAssetInUse(assetId: string): Promise<boolean> {
  * Whether a character template uses the asset. Each is offered to everyone on
  * the instance, so anyone may know of it.
  */
-export async function usedByATemplate(assetId: string): Promise<boolean> {
-  const templates = await prisma.characterTemplate.findMany({ where: { tokenImageUrl: { contains: assetId } }, select: { tokenImageUrl: true } });
+export async function usedByATemplate(assetId: string, db: Prisma.TransactionClient = prisma): Promise<boolean> {
+  const templates = await db.characterTemplate.findMany({ where: { tokenImageUrl: { contains: assetId } }, select: { tokenImageUrl: true } });
   return templates.some((t) => extractAssetId(t.tokenImageUrl) === assetId);
 }
 

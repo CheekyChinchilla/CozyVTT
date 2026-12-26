@@ -1081,9 +1081,9 @@ dashboard. Deleting a campaign does the same for everyone at its table, with
 
 **Their characters leave with them.** Each of their characters is taken out of
 the campaign: it stays theirs, but you and the other players can no longer open
-or edit its sheet, and nothing they change on it reaches your table except its
-picture. A token on the map that was bound to one of those characters stays
-where it is, and follows the character's picture if they change it. Whether
+or edit its sheet, and nothing they change on it reaches your table. A token on
+the map that was bound to one of those characters stays where it is and keeps
+the picture it has, whatever picture they give the character later. Whether
 someone at your table can see that picture depends on which campaign the
 character was in when the picture was saved:
 
@@ -1096,10 +1096,7 @@ character was in when the picture was saved:
   other campaign themselves.
 
 So once the player is out, the token shows its placeholder on every screen that
-can no longer see its picture. A picture they choose after they are out is
-saved the same way, as their own file while the character is in no campaign or
-as the other campaign's file while it is in one, so your table cannot see it
-either, apart from the cases above.
+can no longer see its picture. You can give it another in **Edit Token**.
 
 **Their personal notes and saved rolls stay theirs.** Nothing they wrote in the
 **Notes** tab or saved under **Saved** is deleted. They can still read it, and

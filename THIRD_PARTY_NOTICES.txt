@@ -288,7 +288,7 @@ backend/package-lock.json.
   License: Apache-2.0
   https://github.com/prisma/prisma
 
-argon2 0.44.x
+argon2 0.45.x
   Copyright (c) Ranieri Althoff
   License: MIT
   https://github.com/ranisalt/node-argon2

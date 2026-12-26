@@ -214,7 +214,8 @@
  * told why it failed before the bundled nginx gives up on the request and
  * shows a proxy error instead. Both limits together, and five seconds more,
  * stay within the proxy_read_timeout of the location in nginx/locations.conf
- * that serves the import, chosen as nginx chooses it.
+ * that serves the import, chosen as nginx chooses it. So does a save over a
+ * document or a drawn picture that the disk stops (services/fileSaves.ts).
  *
  * The password fields the U+0000 refusal leaves alone. The refusal
  * (middleware/nulCharacter.ts) lists each route that reads a password from
@@ -255,6 +256,7 @@ import {
   NewDrawingSchema, DrawingPreviewSchema, DrawingAddEventSchema, DrawingRemoveEventSchema, DrawingClearMineEventSchema,
   DrawingClearEventSchema, DrawingPreviewEventSchema, DrawingsRequestEventSchema,
 } from '../validators/drawings';
+import { FILE_SAVE_LIMITS } from '../services/fileSaves';
 import { UVTT_IMPORT_MAX_WAIT_MS, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/uvttImportQueue';
 import { Prisma, type MapDrawing } from '@prisma/client';
 import { GameSystem, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
@@ -1971,6 +1973,14 @@ describe('the Universal VTT import\'s longest wait', () => {
     expect(proxyReadTimeoutMs(nginxLocationFor(withPattern, IMPORT))).toBe(120_000);
     const withPrefixFirst = `${withPattern}\nlocation ^~ /api/campaigns/ { proxy_read_timeout 45s; }`;
     expect(proxyReadTimeoutMs(nginxLocationFor(withPrefixFirst, IMPORT))).toBe(45_000);
+  });
+});
+
+describe('a save over a document or a drawn picture that the disk stops', () => {
+  it.each(['/api/assets/documents/d1/content', '/api/assets/a1/picture'])('%s is answered at least five seconds before nginx stops waiting', (route) => {
+    // The write, then what was written beside the file removed, then the upload.
+    const slowest = FILE_SAVE_LIMITS.writeMs + 2 * FILE_SAVE_LIMITS.tidyMs;
+    expect(slowest + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
   });
 });
 

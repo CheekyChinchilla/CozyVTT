@@ -24,6 +24,11 @@ function isAdmin(platformRole: PlatformRole): boolean {
   return platformRole === 'ADMIN';
 }
 
+/** Whether one judged as an administrator still is one. An API key's request is judged as an ordinary user's, whoever owns it, so nobody becomes one here. */
+export async function isAdminNow(db: Prisma.TransactionClient, userId: string, asAdmin: boolean): Promise<boolean> {
+  return asAdmin && (await db.user.findUnique({ where: { id: userId }, select: { platformRole: true } }))?.platformRole === 'ADMIN';
+}
+
 /**
  * May this member act on this token: move it, and change the fields a player
  * is allowed to change.

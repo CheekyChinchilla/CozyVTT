@@ -945,6 +945,8 @@ Parts the package marks for the GM only are stored only when you are the GM of t
 
 A `tokenImageUrl` naming an existing asset must name one uploaded as a token picture (type `TOKEN`), whatever folder the address gives, or the request answers `400` with `The token image must be a token picture from the asset library.` `PUT` checks a new one the same way, and accepts the address already stored, sent back unchanged.
 
+With a `campaignId`, the character joins that campaign. One you are not in answers `404` with `Campaign not found`, as one that does not exist does. Your membership and role are asked again as the character is stored: if you have been taken out by then the answer is that `404`, and if you are no longer the GM, nothing that is the GM's alone is stored. Where they have changed each of the five times it is about to be stored, the answer is `409` with `code: "MEMBERSHIP_CHANGED"` and nothing is created; send the request again.
+
 ---
 
 ### `GET /api/characters/:id`
@@ -1668,7 +1670,13 @@ its uploader while they still manage global assets; for a personal document,
 its uploader or a platform admin. Anyone else gets `404`. A PDF answers `400`: only text and
 Markdown can be edited in place. Takes `{ content }` under the same limits as
 creation. Readers see the new text the next time they open it; there is no
-live refresh.
+live refresh. A document that changed hands while the save waited is judged as
+it is by then. Saves of one document run one at a time, and one whose file the
+server's disk has not written 45 seconds after its turn came answers `500`. The
+bundled proxy answers `504` itself after 60 seconds, the wait for the turn
+included; another proxy may give up sooner. A `500` leaves the old text, unless
+the database failed once the new one was in place: read the document again
+before you send it again.
 
 ---
 
@@ -1686,7 +1694,11 @@ limits), and of the same format as the picture it replaces. A refused save
 leaves the old picture as it was. Answers `{ asset, imageUrl }`, where
 `imageUrl` is `/api/assets/maps/:id?v=<n>`, a version that changes on every
 save: give it to the map with `PUT /api/campaigns/:id/maps/:mapId` so open
-tables load the new picture. Counted against the upload rate limit.
+tables load the new picture. Counted against the upload rate limit. A picture
+that was moved, or whose campaign has another GM, once the saves ahead of this
+one are done is judged as it is by then. One whose file the server's disk has
+not written 45 seconds after its turn came answers `500`, and a proxy may give
+up first, as for a document's text above.
 
 ---
 
@@ -1721,6 +1733,12 @@ only something else does, the list is one entry whose every field is null.
 
 An uploader who does not run the campaign is answered with this `409` for what
 is their own before the 403 above, which they get once they send `force=true`.
+
+A delete that waited for another change of the asset is judged again by the
+asset and your roles as they are by then, with `?force=true` too. A move
+(`PATCH /api/assets/:id/scope`) and the two saves above are judged the same
+way. One that found them changed five times in a row answers `409` with
+`code: "ASSET_CHANGED"`, and changes nothing.
 
 ---
 

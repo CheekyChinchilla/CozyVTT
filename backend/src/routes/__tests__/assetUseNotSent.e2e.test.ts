@@ -70,12 +70,13 @@ const HERO = () => ({ kind: 'character', name: 'Orla', campaignId: table.campaig
 const NAMELESS = { kind: null, name: null, campaignId: null, campaignName: null, count: null };
 
 /**
- * The player's request to delete it, with every statement the server sent
+ * A request of the player's, such as to delete it, with every statement the server sent
  * the database to answer. Reading documents stored long ago for the pictures
  * they name is left out: a request takes up a few of whatever is waiting on
  * the instance.
  */
-async function askedToDelete(id: string): Promise<{ status: number; body: unknown; statements: string[] }> {
+const askedToDelete = (id: string) => asked(() => table.rest.player.delete(`/api/assets/${id}`));
+async function asked(request: () => PromiseLike<{ status: number; body: unknown }>): Promise<{ status: number; body: unknown; statements: string[] }> {
   const statements: string[] = [];
   const real = Client.prototype.query;
   const spy = jest.spyOn(Client.prototype, 'query').mockImplementation(function (this: Client, ...args: unknown[]) {
@@ -84,7 +85,7 @@ async function askedToDelete(id: string): Promise<{ status: number; body: unknow
     return (real as (...a: unknown[]) => unknown).apply(this, args);
   } as never);
   try {
-    const { status, body } = await table.rest.player.delete(`/api/assets/${id}`);
+    const { status, body } = await request();
     return { status, body, statements: statements.filter((sql) => !/picturesReadAt|DocumentPicture|^(BEGIN|COMMIT)/.test(sql)).sort() };
   } finally {
     spy.mockRestore();
@@ -110,10 +111,12 @@ it('a picture a character template uses too is answered the same once a token th
   await table.set({ tokens: [] });
   const before = await askedToDelete(id);
   expect(before).toMatchObject({ status: 403, body: { message: "A character template uses this asset, so only the campaign's GM can delete it" } });
+  const move = () => asked(() => table.rest.player.patch(`/api/assets/${id}/scope`).send({ scope: 'USER' }));
+  const moved = await move();
   await addToken({ imageUrl: address });
   expect(await askedToDelete(id)).toEqual(before);
-  const moved = await table.rest.player.patch(`/api/assets/${id}/scope`).send({ scope: 'USER' });
-  expect(moved.body.message).toBe("A character template uses this asset, so only the campaign's GM can move it out of the campaign");
+  expect(await move()).toEqual(moved);
+  expect(moved.body).toMatchObject({ message: "A character template uses this asset, so only the campaign's GM can move it out of the campaign" });
 });
 
 it('names the map their own shown tokens are on, and counts those alone', async () => {
@@ -158,10 +161,8 @@ describe('a picture nothing they may see uses', () => {
 });
 
 describe('a move of a campaign picture to where it already is', () => {
-  const stay = async (who: 'player' | 'other', id: string) => {
-    const { status, body } = await table.rest[who].patch(`/api/assets/${id}/scope`).send({ scope: 'CAMPAIGN', campaignId: table.campaignId });
-    return { status, body };
-  };
+  const stay = (who: 'player' | 'other', id: string) => (
+    asked(() => table.rest[who].patch(`/api/assets/${id}/scope`).send({ scope: 'CAMPAIGN', campaignId: table.campaignId })));
 
   it.each(UNSENT)('is answered the same once %s uses it', async (_what, use, setting = {}) => {
     const { id, address } = await pictureOfTheirs('CAMPAIGN');
@@ -170,7 +171,10 @@ describe('a move of a campaign picture to where it already is', () => {
     expect(before).toMatchObject({ status: 200, body: { asset: { id, scope: 'CAMPAIGN', campaignId: table.campaignId, canChange: true } } });
     expect(JSON.stringify(before.body)).not.toContain('filePath');
     await use(address);
-    expect(await stay('player', id)).toEqual(before);
+    const after = await stay('player', id);
+    expect([after.status, after.body]).toEqual([before.status, before.body]);
+    // Nor is what uses it looked for.
+    expect(after.statements.filter((sql) => /tokens::text LIKE/.test(sql))).toEqual([]);
   });
 
   it('stays refused to someone it is not theirs to move', async () => {
