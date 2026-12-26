@@ -526,6 +526,32 @@ describe('a document whose new text is being saved', () => {
   });
 });
 
+describe('a document whose save never ends, as where its disk does not answer', () => {
+  it('is read again by the requests after a while', async () => {
+    const [before, after] = await pictures(2);
+    const docId = await campaignDocument(address(before));
+    let end!: () => void;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    let left!: () => void;
+    const isLeft = new Promise<void>((resolve) => { left = resolve; });
+    const saving = savingText(docId, new Set([after]), async (names) => {
+      await appPrisma.$transaction((tx) => names.leaveUnread(tx));
+      left();
+      await ended;
+    });
+    await isLeft;
+    try {
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + DOCUMENT_READ_RETRY_MS + 1_000);
+      for (let tries = 0; tries < 20 && (await readAt(docId)) === null; tries += 1) await readSomeUnreadDocuments({ campaignIds: [campaignId] });
+      jest.restoreAllMocks();
+      expect([await named(docId), await readAt(docId)]).toEqual([new Set([before]), expect.any(Date)]);
+    } finally {
+      end();
+      await saving;
+    }
+  });
+});
+
 describe('a campaign with many handouts', () => {
   // 300 handouts naming 200 pictures each: past the old cache's hold, every
   // list read every file again, about 7.5 seconds a request.

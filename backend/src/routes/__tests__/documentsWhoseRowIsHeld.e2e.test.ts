@@ -26,6 +26,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { takeFiles, waitingFor, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 import { prisma as appPrisma } from '../../config/database';
+import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
 import { WAITING_TRANSACTION } from '../../services/gmNow';
 import { getFilePath } from '../../utils/fileUtils';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
@@ -279,6 +280,37 @@ describe('a save of a document', () => {
     await read(doc.id);
     expect([await seenByPlayer(goes), await seenByPlayer(stays), await seenByPlayer(comes)]).toEqual([false, true, true]);
   });
+});
+
+it('a save given up whose text lands on that of a later one shows players nothing it does not name, though the server cannot say so', async () => {
+  const [late, both, newer] = await pictures(3);
+  const doc = await file('DOCUMENT', []);
+  const limits = [jest.replaceProperty(FILE_SAVE_LIMITS, 'writeMs', 500), jest.replaceProperty(FILE_SAVE_LIMITS, 'changeMs', 500)];
+  const words = showing(late, both);
+  let land!: () => void;
+  const landing = new Promise<void>((resolve) => { land = resolve; });
+  let landed: Promise<void> | undefined;
+  const renaming = jest.spyOn(fs.promises, 'rename').mockImplementationOnce((_from, to) => {
+    // The disk was asked for it before it was asked to remove what was not put in place.
+    landed = landing.then(() => fs.writeFileSync(String(to), words));
+    return landed;
+  });
+  expect(await save(doc.id, words)).toMatchObject({ status: 500 });
+  for (const limit of limits) limit.restore();
+  expect(await save(doc.id, showing(both, newer))).toMatchObject({ status: 200 });
+  expect(renaming).toHaveBeenCalledTimes(2);
+  const seen = async () => [await seenByPlayer(late), await seenByPlayer(both), await seenByPlayer(newer)];
+  expect(await seen()).toEqual([false, true, true]);
+
+  // The database is away by then.
+  transactions(() => Promise.reject(new Error('Connection terminated unexpectedly')));
+  land();
+  await landed;
+  expect(fs.readFileSync(doc.filePath, 'utf8')).toBe(words);
+  expect(await seen()).toEqual([false, true, false]);
+  jest.restoreAllMocks();
+  await read(doc.id);
+  expect(await seen()).toEqual([true, true, false]);
 });
 
 it('a save of a picture whose change was lost gives up on a row that is taken', async () => {

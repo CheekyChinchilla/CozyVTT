@@ -176,8 +176,19 @@ export async function keepNames(tx: Prisma.TransactionClient, documentId: string
  * unread for a moment (savingText): no request keeps what it names then, and
  * one that `wasRead` before counts as read for the check of a removal, since
  * all its text names is still kept.
+ *
+ * One the disk never lets end counts for DOCUMENT_READ_RETRY_MS, long after
+ * it gave up its turn (FILE_SAVE_LIMITS). Its text may still land in the place
+ * of a later save's, so while it counts a later one keeps what it names and
+ * leaves the document unread. A text that lands after that is marked by its
+ * own save alone (textIsThere).
  */
-const saves = new Set<{ readonly documentId: string; wasRead: boolean }>();
+const saves = new Set<{ readonly documentId: string; readonly until: number; wasRead: boolean }>();
+/** Those that count now. */
+function savesNow() {
+  for (const save of saves) if (save.until <= Date.now()) saves.delete(save);
+  return [...saves];
+}
 
 /** What a save of a document does about what the document names. Each is given a transaction that has its row. */
 export interface NamesOfNewText {
@@ -188,7 +199,7 @@ export interface NamesOfNewText {
    * there does not name, and nobody has to write that it is to be read.
    */
   leaveUnread(tx: Prisma.TransactionClient): Promise<void>;
-  /** Keep what the new text names. False where the document was read since it was left unread, by another process: from its text before, so it is to be left unread again. */
+  /** Keep what the new text names, and that it is read unless an earlier save may still put its text there. False where the document was read since it was left unread, by another process: from its text before, so it is to be left unread again. */
   keep(tx: Prisma.TransactionClient): Promise<boolean>;
   /** Leave the document unread where its new text is in place and what that names is not kept. */
   textIsThere(tx: Prisma.TransactionClient): Promise<void>;
@@ -196,7 +207,7 @@ export interface NamesOfNewText {
 
 /** Run `save`, which puts a text that names `named` in a document's place. */
 export async function savingText<T>(documentId: string, named: ReadonlySet<string>, save: (names: NamesOfNewText) => Promise<T>): Promise<T> {
-  const mine = { documentId, wasRead: false };
+  const mine = { documentId, until: Date.now() + DOCUMENT_READ_RETRY_MS, wasRead: false };
   const isRead = async (tx: Prisma.TransactionClient): Promise<boolean> =>
     (await tx.asset.findUnique({ where: { id: documentId }, select: { picturesReadAt: true } }))?.picturesReadAt != null;
   const unread = (tx: Prisma.TransactionClient) => tx.asset.updateMany({ where: { id: documentId }, data: { picturesReadAt: null } });
@@ -210,6 +221,7 @@ export async function savingText<T>(documentId: string, named: ReadonlySet<strin
       async keep(tx) {
         if (await isRead(tx)) return false;
         await keepNames(tx, documentId, named);
+        if (savesNow().some((save) => save !== mine && save.documentId === documentId)) await unread(tx);
         return true;
       },
       async textIsThere(tx) {
@@ -225,7 +237,7 @@ export async function savingText<T>(documentId: string, named: ReadonlySet<strin
 /** Documents this process is reading now, so requests that come together read different ones. */
 const reading = new Set<string>();
 /** Those, and the ones whose new text is being saved, which the save reads. */
-const beingRead = (): string[] => [...reading, ...[...saves].map((save) => save.documentId)];
+const beingRead = (): string[] => [...reading, ...savesNow().map((save) => save.documentId)];
 /**
  * Documents whose file could not be read, with when each may be tried
  * again, so a file that is missing is not read on every request. At most
@@ -330,7 +342,7 @@ async function readOnce(docs: readonly StoredDocument[], now: number, texts: Map
   const rows = await prisma.$queryRaw<{ id: string; writtenBy: string }[]>`
     SELECT id, xmin::text AS "writtenBy" FROM "Asset" WHERE "picturesReadAt" IS NULL AND id IN (${Prisma.join(docs.map((doc) => doc.id))})`;
   // One being saved by now is the save's: its text may be about to change with no other mark of it.
-  const saved = new Set([...saves].map((save) => save.documentId));
+  const saved = new Set(savesNow().map((save) => save.documentId));
   const writtenBy = new Map(rows.filter((row) => !saved.has(row.id)).map((row) => [row.id, row.writtenBy]));
   const again: StoredDocument[] = [];
   let line = Promise.resolve();
@@ -398,7 +410,7 @@ export async function readUnreadDocumentsBy(writerIds: readonly string[], now = 
     for (const doc of batch) tried.add(doc.id);
     await readDocuments(batch.filter((doc) => !reading.has(doc.id)), now, asks);
   }
-  const readBefore = [...saves].filter((save) => save.wasRead).map((save) => save.documentId);
+  const readBefore = savesNow().filter((save) => save.wasRead).map((save) => save.documentId);
   const left = await prisma.asset.findFirst({ where: { AND: [theirs, { id: { notIn: readBefore } }] }, select: { id: true } });
   return left ? 'some-unread' : 'all-read';
 }
