@@ -13,7 +13,7 @@ import type { GridDetectionResult } from '@/utils/detectMapGrid';
 import { squaresAlong } from '@/utils/mapSize';
 import type { GridType } from '@/utils/rules/mapGrid';
 import BoldNames from './BoldNames';
-import MapGridPreview, { PREVIEW_MIDDLE, type PreviewPart } from './MapGridPreview';
+import MapGridPreview, { PREVIEW_MIDDLE, zoomWithLines, type PreviewPart } from './MapGridPreview';
 import { hasGridLines, isHex } from './map/coords';
 import type { PicturePlacement } from './map/picturePlacement';
 import type { GridDetection } from './useGridDetection';
@@ -55,8 +55,9 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
   const measured = isHex(gridType) && detection.state !== 'off';
   const close = liningUp && lines;
 
-  // Lined up, until two squares fill the preview.
-  const mostZoom = close ? Math.max(USUAL_ZOOM, Math.max(width, height) / 2) : USUAL_ZOOM;
+  // Lined up, until two squares fill the preview; else far enough that a very large map's lines are well apart.
+  const withLines = lines ? zoomWithLines(width, height) : 0;
+  const mostZoom = Math.max(USUAL_ZOOM, close ? Math.max(width, height) / 2 : 2 * withLines);
   const shown = Math.min(zoom, mostZoom);
   const suggested = isSquares && picture.state === 'ready' && !detection.settled ? detection.grid : null;
 
@@ -121,6 +122,9 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
         />
         <ZoomIn className="w-4 h-4 text-stone-gray/50 shrink-0" />
       </div>
+      {picture.state === 'ready' && shown < withLines && (
+        <p className={hint}>The grid&apos;s lines are too close together to draw here. Zoom in to see them.</p>
+      )}
 
       {/* A grid found in the picture is offered for a map of squares alone, and kept for when Square is chosen again. */}
       {suggested && picture.state === 'ready' && (

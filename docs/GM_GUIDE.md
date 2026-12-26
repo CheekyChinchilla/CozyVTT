@@ -224,6 +224,8 @@ You can change a map's **Width**, **Height** and **Grid Size** later with the **
 
 On a map with no grid or with hexes, the width and height are in squares of the map's scale.
 
+The preview in Create Map and Edit Map shows the whole map at first. Where that is more than 70 squares across or down, the grid's lines would be too close together to draw, so it leaves them out and says so: zoom in to see them.
+
 Create Map and Edit Map offer nothing outside these, and applying a **Grid detected** suggestion keeps it inside them. A Universal VTT file whose map is more than 500 squares on a side is refused when you import it. A map you draw in CozyVTT has a limit of its own besides (see [Drawing a map](#drawing-a-map)).
 
 A map holds up to **1,000 tokens**. Adding one more, or moving tokens onto a map that would take it past 1,000, is refused with a message; a map that already had more before version 1.5.1 keeps them, and you can still move, edit and remove them.

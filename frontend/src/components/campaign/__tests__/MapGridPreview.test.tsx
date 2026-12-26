@@ -8,15 +8,16 @@
  * transform, so what it draws is placed as before.
  */
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import MapGridPreview from '../MapGridPreview';
+import MapPreviewPanel from '../MapPreviewPanel';
 import type { MapPicture } from '../useMapPicture';
 import { recordDrawing } from '@/test/recordingCanvas';
 import type { PicturePlacement } from '../map/picturePlacement';
 import type { PreviewPart } from '../MapGridPreview';
 import { drawHexGrid } from '../map/layers/drawHexGrid';
 import { recordingContext } from '@/test/recordingCanvas';
-import { HEX_GRID_TYPES } from '@/utils/rules/mapGrid';
+import { GRID_TYPES, HEX_GRID_TYPES } from '@/utils/rules/mapGrid';
 import createSource from '../CreateMapModal.tsx?raw';
 import editSource from '../EditMapModal.tsx?raw';
 
@@ -125,8 +126,54 @@ describe('the preview of a lined-up picture', () => {
   });
 
   it('draws no more lines than the largest map has, for a square size on its way to being typed', () => {
-    const { lines } = drawn({ width: 4096, height: 4096, placement: { cellSize: 4, offsetX: 0, offsetY: 0 }, pixels: [16384, 16384] });
+    const { lines } = drawn({ width: 4096, height: 4096, placement: { cellSize: 4, offsetX: 0, offsetY: 0 }, zoom: 8, pixels: [16384, 16384] });
     expect(lines).toBe(1002);
+  });
+});
+
+// As on the map itself: closer than 4 pixels the lines run together into a tint over the picture.
+describe('the lines of a large map of squares', () => {
+  const lines = (side: number, zoom?: number) => drawn({ width: side, height: side, placement: null, zoom }).lines;
+
+  it('are drawn while a square is 4 pixels across in the preview, and left out below that', () => {
+    expect(lines(70)).toBe(142);
+    expect(lines(71)).toBe(0);
+    expect(lines(100)).toBe(0);
+    expect(lines(100, 2)).toBe(202);
+    expect(drawn({ width: 100, height: 100, placement: null }).pictureDrawn).toHaveLength(1);
+  });
+});
+
+describe.each(GRID_TYPES)('the preview panel of a map of the type %s', (gridType) => {
+  const WHY = 'The grid\'s lines are too close together to draw here. Zoom in to see them.';
+  const nothing = () => undefined;
+  function panel(side: number, liningUp = false) {
+    render(<MapPreviewPanel title="Preview" picture={picture} width={side} height={side} gridType={gridType} placement={null} liningUp={liningUp}
+      detection={{ state: 'none', grid: null, settled: false, settle: nothing, dismiss: nothing, reset: nothing }} onApply={nothing} />);
+    const slider = screen.getByLabelText<HTMLInputElement>('Preview zoom level');
+    const canvas = screen.getByLabelText<HTMLCanvasElement>(/preview$/i);
+    drawing.take(canvas);
+    return {
+      why: () => screen.queryByText(WHY),
+      /** How many lines the preview has at a zoom, by the slider's own steps. */
+      linesAt: (step: string) => {
+        fireEvent.change(slider, { target: { value: step } });
+        return drawing.take(canvas).filter(({ method }) => method === 'lineTo').length;
+      },
+      closest: slider.max,
+    };
+  }
+
+  it.each([[false], [true]])('says why there are no lines, and has some on the largest map at its closest (lined up: %s)', (liningUp) => {
+    const { why, linesAt, closest } = panel(500, liningUp);
+    expect(linesAt('0.1')).toBe(0);
+    expect(why() !== null).toBe(gridType !== 'none');
+    expect(linesAt(closest) > 0).toBe(gridType !== 'none');
+    expect(why()).toBeNull();
+  });
+
+  it('says nothing of it where they are drawn', () => {
+    expect(panel(40).why()).toBeNull();
   });
 });
 
