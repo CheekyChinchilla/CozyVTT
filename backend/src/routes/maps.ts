@@ -1284,15 +1284,15 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         return newPicture ? cellsKept(from, to) : pictureMove(from, to, picture);
       };
 
-      // A map with no grid that becomes one of squares takes whole squares
-      // from here on, and a map made smaller takes nothing past its new edge,
-      // so in either case the tokens go where the map now takes them, in this
-      // write, and the re-send below tells the table once. The type and the
-      // size are those under the lock, so two edits at once agree on what
-      // changed. A token on a stretched picture keeps its square otherwise.
-      // One on a picture drawn at its own shape goes with it, a new height
-      // included: the picture hangs from the top and a token counts from the
-      // bottom. Only an edit that may move one reads the tokens.
+      // A map with no grid, or of hexes, that becomes one of squares takes
+      // whole squares from here on, and a map made smaller takes nothing past
+      // its new edge, so in either case the tokens go where the map now takes
+      // them, in this write, and the re-send below tells the table once. The
+      // type and the size are those under the lock, so two edits at once agree
+      // on what changed. A token on a stretched picture keeps its square
+      // otherwise. One on a picture drawn at its own shape goes with it, a new
+      // height included: the picture hangs from the top and a token counts
+      // from the bottom. Only an edit that may move one reads the tokens.
       const becomesSquare = next.gridType === 'square' && current.gridType !== 'square';
       const smaller = next.width < current.width || next.height < current.height;
       const inCells = moveIn({ before: 1, after: 1 });

@@ -360,7 +360,7 @@ A hex picture hardly ever fits a whole number of squares, so tick **Line the gri
 - **From hexes to Square**, every token moves to the nearest whole square when you save, and two that stood close together may land on the same one. The form says so before you save.
 - **To hexes, or from hexes to None**, tokens stay where they are. On hexes each one goes onto a hex the next time it is moved.
 
-Walls, lights, drawings and fog stay as they are. On a map whose grid is lined up, the picture can shift a little under the new grid, and what is on the map goes with it. The form asks first.
+Walls, lights, drawings and fog stay as they are. On a map whose grid is lined up, the picture can shift a little under the new grid, and what is on the map goes with it. If that changes how many squares the map has, as it usually does where an offset is set, its fog of war goes back to fully covered and what your players have explored is forgotten. The form says so, and asks first.
 
 ### Drawing a map
 

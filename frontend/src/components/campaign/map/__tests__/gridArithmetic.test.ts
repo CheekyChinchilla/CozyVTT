@@ -197,7 +197,7 @@ function hexesByName(file: string, text: string): string[] {
   return found;
 }
 
-/** The files that may ask which of the two kinds of hexes a map has: where the hexes are, and the words the forms have for them. */
+/** The files that may ask which of the two kinds of hexes a map has: where the hexes are, and nothing else. What differs between the two elsewhere is looked up by the kind. */
 const MAY_NAME_HEXES = ['components/campaign/map/hexGrid.ts'];
 /** The files that may take the geometry of hexes itself, each for what coords.ts does not answer. */
 const MAY_TAKE_HEXES: Record<string, string> = {
