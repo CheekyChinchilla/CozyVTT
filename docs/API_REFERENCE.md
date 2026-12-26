@@ -1139,11 +1139,10 @@ The GM is sent every token of a map. A player or a spectator is sent only tokens
 
 A combatant whose centre is on a covered square of a map with `fogEnabled` on, lit or not, is left off the `initiative.state` of everyone but the GM and its controller, as a hidden one is. While it has the turn, their `currentTokenId` is null. A roll for its initiative is a secret roll. A player or a spectator is not sent the same order twice, unless they ask with `initiative.request_state`.
 
-Three things name a token that light or sight keeps from a player or a spectator, never one that is hidden, on the other plane or under the fog:
+Two things name a token that light or sight keeps from a player or a spectator, never one that is hidden, on the other plane or under the fog:
 
 - `initiative.state` lists every other combatant on the map the campaign is showing, with its `tokenId`, name, picture, type, disposition, initiative, and hit points where its `showHpBar` is on; its `characterId` is `null`. An obscured one is `Unknown creature`, as on the map.
 - The dice log's entry for an initiative roll carries the token's name (`Unknown creature` too), as any roll carries the `characterName` it was sent with.
-- On a lit map, a drop (`token.move.end`) sends `token:disappeared` with the `tokenId` of a token out of their sight, whether or not they had it: the one dropped and, to the player whose own token was dropped, each other one.
 
 A change of a token on the map the table is on sends that map again (`map.changed`) to the GM and to each member to whom what they are sent of the token is not what it was. Nobody else is sent anything for it: not a member who is not sent the token, nor one when only a field they are not sent changed, such as its notes.
 

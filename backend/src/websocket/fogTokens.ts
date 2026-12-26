@@ -69,6 +69,15 @@ export function tokenNews(map: Pick<MapRow, 'fogEnabled' | 'fogData' | 'width' |
  */
 export const tokensToTell = new Map<string, { changed: Set<string>; news: TokenNews }>();
 
+/** A map's tokens as its pages were last told of them: each changed a moment ago (tokensToTell) as it was before, and one added since left out. */
+export function tokensAsTold(mapId: string, tokens: readonly Token[]): Token[] {
+  const before = new Map<string, Token | null>();
+  for (const { id, was } of tokensToTell.get(mapId)?.news.tokens ?? []) {
+    if (!before.has(id)) before.set(id, was);
+  }
+  return [...tokens.filter((token) => !before.has(token.id)), ...[...before.values()].filter((token) => token !== null)];
+}
+
 /**
  * The tokens a change of a map's fog uncovers and covers, by id. `sent` is
  * whether that changes who is sent them: not on a map with dynamic lighting,

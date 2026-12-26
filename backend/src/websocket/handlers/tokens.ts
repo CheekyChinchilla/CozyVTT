@@ -8,8 +8,8 @@ import { throttle } from '../../utils/throttle';
 import { AuthenticatedFields, AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import {
-  canActOnTokenPlane, fogHidesTokens, filterTokensByRole, filterTokensByLighting, outOfFog, planesOn, PLANES_SELECT,
-  TOKEN_SIGHT_SELECT, tokenForRecipient, tokenKnownTo, tokenNamed, tokenSight, viewerIdFor, type MapSeen,
+  canActOnTokenPlane, filterTokensByRole, planesOn, PLANES_SELECT, TOKEN_SIGHT_SELECT, tokenForRecipient, tokenKnownTo, tokenNamed,
+  tokenSight, tokensSentTo, viewerIdFor, type MapSeen,
 } from '../../utils/spirit-layer';
 import logger from '../../utils/logger';
 import { broadcastMapData, tellingOr, type TokenNews, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
@@ -20,9 +20,10 @@ import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } fr
 import { bestEffort, campaignSockets, oncePerMember, stillInCampaign } from '../utils';
 import { roleNow } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
-import { orderCrossedBy, sightChangesOf, tokenNews } from '../fogTokens';
+import { orderCrossedBy, sightChangesOf, tokenNews, tokensAsTold } from '../fogTokens';
 import { noteCarriedPicture } from '../../utils/carriedPictures';
-import { resendInitiativeState } from './initiative';
+import { getState as getCombatState } from '../initiativeState';
+import { orderFollows, resendInitiativeState } from './initiative';
 import { createTurnQueue } from '../../utils/turnQueue';
 
 /** A drop that is saved: the token as it was and as it is, and the map as it was stored, which decides which of its readers see it. */
@@ -233,40 +234,40 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
   /**
    * A drop that is saved, to everyone the map fetch would send the token to,
-   * and as it would send it: every GM, and a player for whom the role filter
-   * keeps it (visible, on their plane) and, on a lit map, whose tokens see it.
-   * The token and the map are as they were when it was stored, which nothing
-   * has changed in this turn since. Who is on which map and plane is read
-   * here: a map switch or a new role takes no turn. A map the GM is preparing
-   * reaches only GMs, as its fetch does. Each recipient is told of the mover
-   * what they may know. It takes the campaign the drop was made in, since the
-   * connection may have left it, or joined another.
+   * and as it would send it (tokensSentTo): every GM, and a player for whom
+   * the role filter keeps it (visible, on their plane) where it now stands in
+   * their sight on a lit map and out of the fog of one with fog, with the
+   * token itself in case they did not have it. The token and the map are as
+   * they were when it was stored, which nothing has changed in this turn
+   * since. Who is on which map and plane is read here: a map switch or a new
+   * role takes no turn. A map the GM is preparing reaches only GMs, as its
+   * fetch does. Each recipient is told of the mover what they may know. It
+   * takes the campaign the drop was made in, since the connection may have
+   * left it, or joined another.
    *
-   * With fog alone, a player whose token it is not is sent it where it now
-   * stands on a revealed square, with the token itself in case they did not
-   * have it. Under the fog they are told it has gone if they may have had it,
-   * from where it stood (`was`) or from the drag, and nothing at all if not.
+   * A player who is not sent it where it stands is told it has gone if they
+   * had it, from where it stood (`was`) or from the drag, and nothing at all
+   * if not: a word of a token they do not see would count it for them, and
+   * time it. On a lit map a player's own token takes their sight with it, so
+   * they are given every other token it now sees, and told of each they had
+   * that it does not.
    */
   async function tellOfDrop(turn: MapTurn, campaignId: string, mapId: string, { was, written, stored }: Dropped, sawTheDrag: DragAudience | null): Promise<void> {
     const tokenId = written.id;
-    const wasClear = fogHidesTokens(stored) && outOfFog(stored)(was);
     const { x, y } = written.position;
     const members = await campaignSockets(io, campaignId);
     const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: PLANES_SELECT });
     if (!campaign) return;
     const seesSpirits = planesOn(stored.tokens, campaign);
-    const recipientFor = frameRecipients({ ...stored, campaign }, stored.tokens, tokenId);
-    // The plane and hidden-token rules (filterTokensByRole, the same call the
-    // map fetch makes) come first, then line of sight, so a player is never
-    // sent a token here that opening the map would not have given them, and
-    // the payloads carry no GM notes.
-    const tokensOf = oncePerMember((role, userId) => {
-      const viewer = viewerIdFor(role, userId);
-      const forRole = filterTokensByRole(stored.tokens, role ?? 'PLAYER', seesSpirits(userId), userId);
-      const visible = filterTokensByLighting(
-        forRole, viewer, stored.wallSegments, stored.width, stored.height, stored.gridSize, true, stored.lights, stored.globalIllumination
-      );
-      return { viewer, forRole, visibleById: new Map(visible.map((t) => [t.id, t])) };
+    const before = tokensAsTold(mapId, stored.tokens.map((token) => (token.id === tokenId ? was : token)));
+    // What each player had, and has: never with a token opening the map would
+    // not have given them, and never with the GM's notes.
+    const tokensOf = oncePerMember((role = 'PLAYER', userId) => {
+      const sent = (tokens: Token[]) => new Map(tokensSentTo({ ...stored, tokens }, role, seesSpirits(userId), userId).map((t) => [t.id, t]));
+      return {
+        viewer: viewerIdFor(role, userId), had: sent(before), has: sent(stored.tokens),
+        mayHave: filterTokensByRole([written], role, seesSpirits(userId), userId).length > 0,
+      };
     });
     turn.send(() => {
       // The sender included, as confirmation that the write went through.
@@ -279,49 +280,21 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           continue;
         }
         if (!member.userId) continue;
-        if (!stored.lightingEnabled) {
-          const recipient = recipientFor(s);
-          if (!recipient) continue;
-          if (recipient.sees(written)) {
-            s.emit('token.moved', moved);
-            if (stored.fogEnabled && written.controlledBy !== viewerIdFor(member.role, member.userId)) {
-              s.emit('token:appeared', { token: recipient.shown(written), mapId });
-            }
-          } else if (wasClear || sawTheDrag?.holding.has(s.id)) {
-            s.emit('token:disappeared', { tokenId, mapId });
-          }
-          continue;
-        }
-        const { viewer, forRole, visibleById } = tokensOf(s);
-        // Only a token this player may have at all is ever named to them:
-        // hidden and off-plane tokens are not in forRole, so no
-        // token:disappeared carries their ids.
-        const mayHave = forRole.some((t) => t.id === tokenId);
-
-        const seen = visibleById.get(tokenId);
+        const { viewer, had, has, mayHave } = tokensOf(s);
+        const theirs = viewer !== undefined && written.controlledBy === viewer;
+        const seen = has.get(tokenId);
         if (seen) {
-          // Visible: position update AND the full token (frontend deduplicates),
-          // in case this player did not have it yet.
           s.emit('token.moved', moved);
-          s.emit('token:appeared', { token: seen, mapId });
-        } else if (mayHave) {
+          if (stored.lightingEnabled || (stored.fogEnabled && !theirs)) s.emit('token:appeared', { token: seen, mapId });
+        } else if (had.has(tokenId) || (mayHave && sawTheDrag?.holding.has(s.id))) {
           s.emit('token:disappeared', { tokenId, mapId });
         }
-
-        // If a player moved their OWN token, their view changed: re-sync all
-        // OTHER tokens so those that left or entered view go at once.
-        if (viewer && written.controlledBy === viewer) {
-          for (const otherToken of forRole) {
-            if (otherToken.id === tokenId) continue; // already handled above
-            // Skip own tokens — always included by filterTokensByLighting
-            if ((otherToken as Token).controlledBy === viewer) continue;
-            const other = visibleById.get(otherToken.id);
-            if (other) {
-              s.emit('token:appeared', { token: other, mapId });
-            } else {
-              s.emit('token:disappeared', { tokenId: otherToken.id, mapId });
-            }
-          }
+        if (!theirs || !stored.lightingEnabled) continue;
+        for (const [id, token] of has) {
+          if (id !== tokenId && token.controlledBy !== viewer) s.emit('token:appeared', { token, mapId });
+        }
+        for (const id of had.keys()) {
+          if (id !== tokenId && !has.has(id)) s.emit('token:disappeared', { tokenId: id, mapId });
         }
       }
     });
@@ -928,8 +901,12 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       if (!placeOf(dropped.was.position)) {
         await broadcastMapData(io, campaignId, mapId, { ...tokenNews(dropped.stored, [], [tokenId]), gm: false });
       }
-      // A combatant comes into players' order as it comes out from under the fog, and leaves it as it goes there.
-      if (orderCrossedBy(campaignId, dropped.stored, dropped.was, dropped.written)) await resendInitiativeState(io, campaignId);
+      // A combatant comes into players' order as it comes out from under the
+      // fog, and leaves it as it goes there. On a lit map whose character one
+      // is follows each player's sight, which their own tokens take with them.
+      const changesOrder = orderCrossedBy(campaignId, dropped.stored, dropped.was, dropped.written)
+        || (dropped.stored.lightingEnabled && getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, dropped.stored, [dropped.written]));
+      if (changesOrder) await resendInitiativeState(io, campaignId);
 
       logger.debug('token.move.end', { tokenId, ...dropped.written.position, userId: socket.userId });
     } catch (error) {

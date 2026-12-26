@@ -66,8 +66,7 @@ describe.each<[string, () => ReturnType<typeof token>[], Setting]>([
   ['a token on the spirit plane', () => [scout(), goblin(5, 5, { layer: 'spirit' })], PLAIN],
   ['a token out of everyone’s sight', () => [scout(), goblin(15, 5)], LIT],
 ])('%s', (_what, tokens, setting) => {
-  // What a drop sends on a lit map is in lightingDisclosure and tokenMoveLeak.
-  it.each(CHANGES.filter(([change]) => setting !== LIT || !change.includes('drop')))('is changed in %s without a word to anyone but the GM', async (_change, change) => {
+  it.each(CHANGES)('is changed in %s without a word to anyone but the GM', async (_change, change) => {
     await startWith(tokens(), setting);
     await change();
     await table.settled();

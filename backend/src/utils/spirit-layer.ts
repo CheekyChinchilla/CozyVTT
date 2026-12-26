@@ -936,7 +936,7 @@ export function leftByFog(map: Pick<MapRow, 'fogEnabled' | 'fogData' | 'width' |
  * initiative order's characters, ask this or tokenSight.
  */
 export function tokensSentTo(
-  map: MapTokenSight,
+  map: Omit<MapTokenSight, 'tokens'> & { tokens: unknown },
   userRole: string,
   spiritVisible: boolean,
   userId: string | undefined
@@ -945,7 +945,7 @@ export function tokensSentTo(
 }
 
 /** tokensSentTo, with what it was decided by, to ask of a token as it stood before. */
-function tokensAndSight(map: MapTokenSight, userRole: string, spiritVisible: boolean, userId: string | undefined): { sent: Token[]; sees: ReturnType<typeof tokenSight> } {
+function tokensAndSight(map: Parameters<typeof tokensSentTo>[0], userRole: string, spiritVisible: boolean, userId: string | undefined): { sent: Token[]; sees: ReturnType<typeof tokenSight> } {
   const forRole = filterTokensByRole(map.tokens, userRole, spiritVisible, userId);
   if (userRole === 'GM') return { sent: forRole, sees: () => true };
   const sees = tokenSight(map, forRole, viewerIdFor(userRole, userId));

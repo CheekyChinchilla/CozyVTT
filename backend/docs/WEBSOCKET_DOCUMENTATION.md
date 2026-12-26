@@ -553,11 +553,11 @@ subsystem; see the [Event Inventory](#event-inventory) for the full list.
    Server updates database
    Server sends the final position as token.moved: on an unlit map to
    everyone the map fetch would send the token to; on a lit map to the GM
-   and to each player who can see it, followed by token:appeared, while a
-   player who cannot is sent token:disappeared; on a map with fog of war
-   alone the same, by whether the token stands on a revealed square, and
-   nothing to a player who did not have it; a hidden token's position
-   reaches GMs only
+   and to each player who can see it, followed by token:appeared, and on a
+   map with fog of war alone the same, by whether the token stands on a
+   revealed square; a player who had the token and may not have it there is
+   sent token:disappeared, and one who did not have it nothing; a hidden
+   token's position reaches GMs only
 ```
 
 ### token.move.start
@@ -795,7 +795,7 @@ socket.on('token.moved', (data) => {
 - Updates `Map.tokens` JSON array
 - Persists final position
 
-**Broadcast:** `token.moved` to the members the map fetch would send this token to (every GM; a player only if the token is visible and on a plane they can see), the sender included. On a lit map the GM's sockets get `token.moved`, and each of those players is tested against their sight where the token stopped: one who sees it gets `token.moved` and then `token:appeared` (with the token as that player is sent it: never notes or a stat block, hit points only when its bar is on or the token is theirs, darkvision only for their own, and an obscured token as a shape with no identity), and one who does not gets `token:disappeared`. When the token is one of that player's own, whoever moved it, their sight has moved with it, so they are also sent `token:appeared` or `token:disappeared` for every other token they may have, their own tokens apart, as their new sight decides. On a map with fog of war alone (`fogEnabled` on, `lightingEnabled` off) the GM and the token's controller get `token.moved` wherever it stops. Everyone else gets `token.moved` and then `token:appeared` where its centre is on a revealed square; where it is not, they get `token:disappeared` if the token stood in the clear before, or a frame of the drag had given it to them, and nothing otherwise. A hidden token's final position reaches GMs only. `movedBy` is null for anyone but the GM and the mover while the token is obscured. A token whose stored position had a side that is no finite number was the GM's alone, so when the drop puts it down on the map the table is on, players are sent `map.changed` as well.
+**Broadcast:** `token.moved` to the members the map fetch would send this token to (every GM; a player only if the token is visible and on a plane they can see), the sender included. On a lit map the GM's sockets get `token.moved`, and each of those players is tested against their sight where the token stopped: one who sees it gets `token.moved` and then `token:appeared` (with the token as that player is sent it: never notes or a stat block, hit points only when its bar is on or the token is theirs, darkvision only for their own, and an obscured token as a shape with no identity), one who does not and had it (they saw it where it stood, or a frame of the drag had given it to them) gets `token:disappeared`, and one who neither sees it nor had it gets nothing. When the token is one of that player's own, whoever moved it, their sight has moved with it, so they are also sent `token:appeared` for every other token it now shows them, and `token:disappeared` for each they had that it no longer does. On a map with fog of war alone (`fogEnabled` on, `lightingEnabled` off) the GM and the token's controller get `token.moved` wherever it stops. Everyone else gets `token.moved` and then `token:appeared` where its centre is on a revealed square; where it is not, they get `token:disappeared` if the token stood in the clear before, or a frame of the drag had given it to them, and nothing otherwise. A hidden token's final position reaches GMs only. `movedBy` is null for anyone but the GM and the mover while the token is obscured. A token whose stored position had a side that is no finite number was the GM's alone, so when the drop puts it down on the map the table is on, players are sent `map.changed` as well.
 **Broadcast Payload:**
 ```typescript
 {
