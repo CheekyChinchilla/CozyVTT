@@ -1232,7 +1232,9 @@ Two tools in the map toolbar help you work out what a spell or a move actually r
 
 **On a map with no grid** every shape is placed that way: it goes exactly where you click, with no need for **Alt**, and **Snap to grid** is not offered. A circle or a cube is centred on that point, and a cone or a line starts there and turns about it. To aim one from a creature, click the edge of its token on the side it is aiming.
 
-Otherwise templates snap to your map's grid, so a shape covers whole squares rather than straddling them:
+**On a hex map** a shape goes to the middle of the hex you click. A cone or a line leaves from that hex's edge and slides round it as you aim. A circle or a cube is centred on the hex. None of them follows the hexes' outlines, so judge a hex at the edge by how much of it is covered.
+
+On a map of squares templates snap to the grid, so a shape covers whole squares rather than straddling them:
 
 - **Cube** — always axis-aligned, covering exactly the squares it should. A 10 ft cube on a 5 ft grid covers 2×2 squares; a 15 ft cube covers 3×3. It doesn't rotate, because a tilted square can't line up with a square grid
 - **Line** — starts at the edge of the square you pinned and is centred across its width, so a 20 ft × 5 ft line laid along a row or column covers exactly 4×1 squares. Widths that come to an *even* number of squares (10 ft on a 5 ft grid) sit half a square into the rows either side, because the line is centred on the square you pinned rather than on the line between two squares — Alt+click if you need one placed exactly

@@ -10,7 +10,7 @@ import { distanceText } from '@/utils/distance';
 import type { MapScale } from '@/utils/rules/mapGrid';
 import { gridDistanceLabel, gridMeasure, type MeasuredMap } from '@/utils/geometry';
 import { viewportGrid, type Viewport } from './types';
-import { gridSquaresToPx, hasGridLines, mapPxToFogCell, positionPx, snapPx } from '../coords';
+import { gridSquaresToPx, hasGridLines, isHex, mapPxToFogCell, positionPx, snapPx } from '../coords';
 import { fogRectFromDrag, fogRectToPx, fogRectSize } from '../fogSelection';
 import type { SelectionRect } from '../mapSelection';
 
@@ -365,7 +365,7 @@ export function drawRuler(
   ctx.restore();
 }
 
-import { cubeRect, squareExitPoint, squaresFor, coneOutline, type ConeRule } from '../aoeGeometry';
+import { cubeRect, exitPoint, squaresFor, coneOutline, type ConeRule } from '../aoeGeometry';
 import { areaSizes } from '../aoeSize';
 
 export type AoEShape = 'sphere' | 'cylinder' | 'cone' | 'line' | 'cube';
@@ -439,12 +439,11 @@ export function drawAoEOverlay(
   if (!anchor) return;
 
   // A free-placed template pivots about the exact point; otherwise about the
-  // centre of the square it was placed in. With no grid there is no square to
-  // take, and every template is placed freely.
+  // centre of the square, or the hex, it was placed in. With no grid there is
+  // neither to take, and every template is placed freely.
   const exact = anchor.exact || !hasGridLines(viewport.gridType);
-  const pivot = exact
-    ? anchor.point
-    : snapPx(viewportGrid(viewport), anchor.point, 'centre');
+  const grid = viewportGrid(viewport);
+  const pivot = exact ? anchor.point : snapPx(grid, anchor.point, 'centre');
 
   const sizeSquares = squaresFor(size, perCell);
   const widthSquares = squaresFor(width, perCell);
@@ -462,10 +461,11 @@ export function drawAoEOverlay(
   // The cube's rectangle is computed once and reused for both the outline and
   // the label anchor below — deriving them separately let the label drift off
   // the snapped shape by up to half a square. A free-placed cube sits on the
-  // pivot; otherwise it snaps to cover whole squares (see aoeGeometry.ts).
+  // pivot, and so does one on hexes, which have no whole squares to cover;
+  // otherwise it snaps to cover them (see aoeGeometry.ts).
   let cube: { x: number; y: number; size: number } | null = null;
   if (state.config.shape === 'cube') {
-    cube = exact
+    cube = exact || isHex(viewport.gridType)
       ? { x: pivot.x - sizeInPx / 2, y: pivot.y - sizeInPx / 2, size: sizeInPx }
       : cubeRect(pivot, viewport.gridSize, sizeSquares);
   }
@@ -473,8 +473,8 @@ export function drawAoEOverlay(
   // Sphere and cylinder sit on the pivot itself: a circle never tiles squares
   // whatever it is centred on, and that placement was not what was reported as
   // misaligned. Cone and line emerge from the point their aim leaves the
-  // anchor square through, so they sweep around the token rather than through
-  // it — unless placed freely, where the origin is the point itself.
+  // anchor square or hex through, so they sweep around the token rather than
+  // through it — unless placed freely, where the origin is the point itself.
   const isAimed = state.config.shape === 'cone' || state.config.shape === 'line';
   let { x: ox, y: oy } = pivot;
 
@@ -482,7 +482,7 @@ export function drawAoEOverlay(
     ox = cube.x + cube.size / 2;
     oy = cube.y + cube.size / 2;
   } else if (isAimed && !exact) {
-    ({ x: ox, y: oy } = squareExitPoint(pivot, viewport.gridSize, angle));
+    ({ x: ox, y: oy } = exitPoint(grid, pivot, angle));
   }
 
   ctx.save();
@@ -528,10 +528,10 @@ export function drawAoEOverlay(
     }
 
     case 'cube': {
-      // Axis-aligned and snapped to whole squares. It used to be a rotatable
-      // rectangle anchored at a square centre, which could not line up with the
-      // grid at any angle — a 10 ft cube on a 5 ft grid straddled four squares
-      // instead of covering two.
+      // Axis-aligned, and snapped to whole squares where there are any. It used
+      // to be a rotatable rectangle anchored at a square centre, which could
+      // not line up with the grid at any angle — a 10 ft cube on a 5 ft grid
+      // straddled four squares instead of covering two.
       if (cube) ctx.rect(cube.x, cube.y, cube.size, cube.size);
       break;
     }

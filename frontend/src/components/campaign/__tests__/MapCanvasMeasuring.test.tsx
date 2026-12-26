@@ -448,12 +448,37 @@ describe('placing a spell area', () => {
     expect(placeOfCall(await overlay(), 'arc')).toEqual({ x: 8.5, y: 5.5 });
   });
 
+  it('puts it on the middle of the hex clicked on a map of hexes, or exactly there with Snap to grid off', async () => {
+    await open(mapWith({ gridType: 'hex-rows' }));
+    press(AOE);
+    expect(snapSwitch()).toBeChecked();
+    click(at(3.2, 16.7));
+    expect(placeOfCall(await overlay(), 'arc')).toEqual({ x: 3, y: 16.825 });
+    // 4 squares' worth across, and as much down.
+    press('Cube');
+    expect(placeOfCall(await overlay(), 'rect')).toEqual({ x: 1, y: 18.825 });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Snap to grid' }));
+    click(at(3.2, 16.7));
+    expect(placeOfCall(await overlay(), 'rect')).toEqual({ x: 1.2, y: 18.7 });
+  });
+
+  it("starts a cone aimed straight up from its hex's top point", async () => {
+    await open(mapWith({ gridType: 'hex-rows' }));
+    press(AOE);
+    press('Cone');
+    click(at(3.2, 16.7));
+    mouse.move(surface(), at(3, 19));
+    expect(placeOfCall(await overlay(), 'moveTo')).toEqual({ x: 3, y: 17.402 });
+  });
+
   // What the lines under a cone or a line say, before it is placed and after.
   it.each([
     ['none', false, null, 'Move the cursor to aim it around that point'],
     ['none', true, null, 'Drag from that point to aim it'],
     ['square', false, 'Alt+click to place it freely, off the grid', 'Move the cursor to aim it around that square'],
     ['square', true, 'Untick Snap to grid to place it freely, off the grid', 'Drag from its square to aim it'],
+    ['hex-rows', false, 'Alt+click to place it freely, off the grid', 'Move the cursor to aim it around that hex'],
+    ['hex-columns', true, 'Untick Snap to grid to place it freely, off the grid', 'Drag from its hex to aim it'],
   ] as const)('says how to aim a cone on a map of kind %s (by touch: %s)', async (gridType, touch, before, after) => {
     byTouch = touch;
     await open(mapWith({ gridType }));

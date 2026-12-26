@@ -110,7 +110,7 @@ import { areaSizes } from './map/aoeSize';
 import DistanceBox from './DistanceBox';
 import type { DoorViewer } from './map/doorAccess';
 import { announcedStanding, standingAt, standingThereNote, tokenStanding } from './map/standing';
-import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, mapCells, mapGrid, measuredAt, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
+import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, isHex, mapCells, mapGrid, measuredAt, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
@@ -783,6 +783,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // On a map with no grid there are no lines to show, hide or colour, and
   // none to snap to: Snap to grid is not offered there, and is off.
   const hasGrid = !currentMap || hasGridLines(currentMap.gridType);
+  // What a cone or a line placed on the map turns about.
+  const aimedAround = isHex(gridType) ? 'hex' : hasGrid ? 'square' : 'point';
   const drawingWith = useMemo(() => (hasGrid ? drawSettings : { ...drawSettings, snap: false }), [hasGrid, drawSettings]);
   const drawTool = useDrawTool({
     kind: drawKind, setKind: setDrawKind, settings: drawingWith, mapId: currentMap?.id, grid: currentMap ? mapGrid(currentMap) : null,
@@ -5273,7 +5275,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           <p className="text-xs text-stone-gray/70">
             {aoeAnchor ? 'Click map to reposition' : 'Click map to place shape'}
           </p>
-          {/* Cone and line pivot about the square you click, so most of the
+          {/* Cone and line pivot about the square or hex you click, so most of the
               time you want them on your token. Alt, or Snap to grid off, is
               the escape hatch for an effect cast at a distance — a wall of
               fire, say. */}
@@ -5282,8 +5284,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               {/* A finger has no hover to aim with, nor an Alt key. */}
               {aoeAnchor
                 ? (coarsePointer
-                  ? (hasGrid ? 'Drag from its square to aim it' : 'Drag from that point to aim it')
-                  : `Move the cursor to aim it around that ${hasGrid ? 'square' : 'point'}`)
+                  ? `Drag from ${hasGrid ? 'its' : 'that'} ${aimedAround} to aim it`
+                  : `Move the cursor to aim it around that ${aimedAround}`)
                 : !aoeSnap ? 'Placed freely, off the grid'
                   : coarsePointer ? 'Untick Snap to grid to place it freely, off the grid' : 'Alt+click to place it freely, off the grid'}
             </p>

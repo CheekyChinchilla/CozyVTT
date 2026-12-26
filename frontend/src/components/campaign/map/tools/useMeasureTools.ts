@@ -66,7 +66,7 @@ export function useMeasureTools({ isGM, gridType, scale, markDirty, measuresFrom
   // AoE tool
   const [aoeConfig, setAoEConfig] = useState<AoEConfig>(() => ({ shape: 'sphere', size: areaSizes(scale).start }));
   // Held in map pixels, not grid coords, so an Alt-placed anchor can sit
-  // part-way into a square. Once set it is a fixed pivot — aiming a cone or
+  // part-way into a square or a hex. Once set it is a fixed pivot — aiming a cone or
   // line must never move it.
   const [aoeAnchor, setAoEAnchor] = useState<AoEAnchor | null>(null);
   // The panel's Snap to grid. Off, a placement is free, as Alt makes it: a
