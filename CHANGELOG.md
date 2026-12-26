@@ -14,7 +14,7 @@ Game systems and the game master's role are called by their current names throug
 
 ### Upgrading from 1.9.0
 
-**This release changes your database.** The change is made on its own the first time the new version starts, and nothing you have is changed or removed. A backup before any upgrade is still wise: see [Database Backups](docs/DEPLOYMENT.md#database-backups).
+**This release changes your database.** The change is made on its own the first time the new version starts, and nothing you have is removed. A backup before any upgrade is still wise: see [Database Backups](docs/DEPLOYMENT.md#database-backups).
 
 ```bash
 git pull origin main
@@ -23,7 +23,7 @@ docker compose up -d --build
 
 Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
 
-On the first start two database migrations run before CozyVTT answers anyone. They give every map six new fields: the kind of grid it has, the unit its distances are in, a scale that can be a decimal number, and three that say how its picture lies under its grid. Every map you have stays a map of squares measured in feet, at the scale it has now, with its picture and its tokens where they are. If any part of a migration fails, all of that migration is undone. To see how it went:
+On the first start three database migrations run before CozyVTT answers anyone. Two give every map six new fields: the kind of grid it has, the unit its distances are in, a scale that can be a decimal number, and three that say how its picture lies under its grid. Every map you have stays a map of squares measured in feet, at the scale it has now, with its picture and its tokens where they are. The third takes a character out of any campaign its player is no longer a member of, as leaving a campaign does. The character stays with its player, and its tokens stay on your maps, where they now roll a plain d20 for initiative. If any part of a migration fails, all of that migration is undone. To see how it went:
 
 ```bash
 docker compose logs backend | grep -i migrat
@@ -31,11 +31,11 @@ docker compose logs backend | grep -i migrat
 
 You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
 
-There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs both.
+There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all three.
 
 Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
-To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring: 1.9.0 does not read the new fields, and going back changes nothing that is stored. To upgrade again later, run `git checkout main` before `git pull origin main`.
+To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring: 1.9.0 does not read the new fields, and going back changes nothing that is stored. A character taken out of a campaign stays out of it there too, and its player can put it in again once they are a member. To upgrade again later, run `git checkout main` before `git pull origin main`.
 
 **If you gave a map no grid, another unit or a decimal scale and then go back,** 1.9.0 shows it as a map of squares, in feet, with its scale as the nearest whole number from 1 to 100. A token standing between squares stays there until someone drags it, which puts it on a whole square; the arrow keys may not move it before that. Upgrading again brings back the map's grid and unit. Its scale comes back too, decimals included, unless you changed **Grid Scale** on 1.9.0. The one you chose there is then kept, in the map's own unit: 10 ft chosen for a map in metres becomes 10 m.
 

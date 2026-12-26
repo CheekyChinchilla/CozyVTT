@@ -3579,8 +3579,8 @@ paths:
         GM from the campaign`, `Cannot remove the campaign owner
         from their own campaign`). The member's
         characters are taken out of the campaign in the same step (their
-        `campaignId` becomes null), and a character still naming a campaign
-        its owner has left is readable and editable by its owner alone. The
+        `campaignId` becomes null), so each is readable and editable by its
+        owner alone. Their tokens stay on the campaign's maps. The
         removed member's open connections leave the campaign and receive
         `campaign.access.revoked` (`{ campaignId, reason: 'removed', message:
         'You were removed from this campaign.' }`), a token one of them is

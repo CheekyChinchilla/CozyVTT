@@ -6,9 +6,11 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 
 /**
- * Whether a character's owner is still a member of the campaign it names. A
- * member removed before removals took their characters out of the campaign
- * left characters naming it; those are the owner's alone.
+ * Whether a character's owner is still a member of the campaign it names.
+ * Taking a member out clears it, and the migration
+ * `clear_campaign_of_former_members_characters` cleared what was left from
+ * before that. Nothing in the database holds the two together, so it is still
+ * asked: a character whose owner is no member is the owner's alone.
  */
 export async function ownerStillIn(ownerId: string, campaignId: string, db: Prisma.TransactionClient = prisma): Promise<boolean> {
   const owner = await db.campaignMembership.findUnique({
