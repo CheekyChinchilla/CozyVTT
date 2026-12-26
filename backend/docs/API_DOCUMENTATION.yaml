@@ -6256,7 +6256,7 @@ paths:
           stored: one taken out of the campaign by then is answered that 404,
           and one who is not its GM any more stores nothing that is the GM's
           alone. Where they have changed each of the five times it is about
-          to be stored, the answer is 409 with `code: CHARACTER_CHANGED`. The
+          to be stored, the answer is 409 with `code: MEMBERSHIP_CHANGED`. The
           character is added to the caller's membership as well
           as carrying the `campaignId` column, in one transaction, because the
           campaign roster and the token permission checks read the membership;
@@ -6394,7 +6394,27 @@ paths:
             `campaignId` (`Campaign not found`): one that exists and one that
             does not are answered alike. Nothing is created.
         '409':
-          $ref: '#/components/responses/GameSystemChanged'
+          description: >-
+            Conflict - Nothing was created. The game system package the
+            character is of was updated while it was being saved
+            (`code: GAME_SYSTEM_CHANGED`; the same request sent again is
+            checked against the package as it is now); or the caller's
+            membership or role in the campaign had changed each of the five
+            times it was about to be stored (`code: MEMBERSHIP_CHANGED`).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum: [GAME_SYSTEM_CHANGED, MEMBERSHIP_CHANGED]
+              example:
+                error: Conflict
+                code: MEMBERSHIP_CHANGED
+                message: Your place in this campaign changed while the character was being created, so nothing was created. Try again.
         '503':
           $ref: '#/components/responses/GameSystemNotAvailable'
 
@@ -18102,7 +18122,7 @@ components:
             Machine-readable code, sent only where a client has to act on it:
             PASSWORD_CHANGE_REQUIRED, MFA_ENROLMENT_REQUIRED, SIGN_IN_EXPIRED,
             CHARACTER_CHANGED, TEMPLATE_CHANGED, MAP_CHANGED, ASSET_IN_USE,
-            ASSET_CHANGED,
+            ASSET_CHANGED, MEMBERSHIP_CHANGED,
             UVTT_IMPORT_NEEDS_CONFIRMATION, CONFIRM_WITH_PROVIDER, MFA_PENDING,
             GAME_SYSTEM_CHANGED.
         validationErrors:

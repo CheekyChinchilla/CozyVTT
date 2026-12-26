@@ -945,6 +945,8 @@ Parts the package marks for the GM only are stored only when you are the GM of t
 
 A `tokenImageUrl` naming an existing asset must name one uploaded as a token picture (type `TOKEN`), whatever folder the address gives, or the request answers `400` with `The token image must be a token picture from the asset library.` `PUT` checks a new one the same way, and accepts the address already stored, sent back unchanged.
 
+With a `campaignId`, the character joins that campaign. One you are not in answers `404` with `Campaign not found`, as one that does not exist does. Your membership and role are asked again as the character is stored: if you have been taken out by then the answer is that `404`, and if you are no longer the GM, nothing that is the GM's alone is stored. Where they have changed each of the five times it is about to be stored, the answer is `409` with `code: "MEMBERSHIP_CHANGED"` and nothing is created; send the request again.
+
 ---
 
 ### `GET /api/characters/:id`

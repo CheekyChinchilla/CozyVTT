@@ -250,4 +250,29 @@ describe('a character created in a campaign', () => {
     expect((await createdWhen(async () => undefined)).status).toBe(201);
     expect(await kept()).toEqual(['Owes the harbour master.']);
   });
+
+  it('is not, once its maker’s place there has changed each time it was about to be made, and says so', async () => {
+    const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+    let tries = 0;
+    const spy = jest.spyOn(appPrisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+      tries += 1;
+      // The GM as it is judged, and a player as it is about to be made.
+      await seat(gm, 'PLAYER');
+      return real(...args).finally(() => seat(gm, 'GM'));
+    }) as never);
+    try {
+      const { status, body } = await gm.agent.post('/api/characters').send({ name: 'Maren', campaignId, data: horrorSheet('Owes the harbour master.') });
+      expect({ status, body: body as unknown }).toEqual({
+        status: 409,
+        body: {
+          error: 'Conflict', code: 'MEMBERSHIP_CHANGED',
+          message: 'Your place in this campaign changed while the character was being created, so nothing was created. Try again.',
+        },
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(tries).toBe(5);
+    expect(await kept()).toEqual([]);
+  });
 });

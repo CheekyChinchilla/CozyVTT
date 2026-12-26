@@ -20,7 +20,8 @@ import {
 } from '../validators/game-systems';
 import { CreateCharacterSchema, UpdateCharacterSchema } from '../validators/characters';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
-import { JUDGED_AGAIN_AT_MOST, roleNow } from '../websocket/mapAccess';
+import { roleNow } from '../websocket/mapAccess';
+import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
 import { broadcastToCampaign, emitCharacterUpdated } from '../websocket/utils';
 import {
   characterForReader, clearGmNotes, hasGmNotes, isGmOf, sheetKeepingGmNotes, sheetUnavailable, sheetWithGmDefaults, sheetWithoutGmNotes,
@@ -49,9 +50,6 @@ import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits
 
 const router = Router();
 
-/** Thrown in a change's transaction, which it undoes, where the request was judged by a role or a campaign that is not so any more. */
-class JudgedByWhatWas extends Error {}
-
 /**
  * Ask, in a transaction that has the row of `character` it waited for, that
  * the character is in the campaign the request was judged by, and that
@@ -63,24 +61,6 @@ async function holdToJudgement(tx: Prisma.TransactionClient, { id, campaignId }:
   if (now === null) return;
   if (now.campaignId !== campaignId) throw new JudgedByWhatWas();
   if (campaignId !== null && (await roleNow(tx, { campaignId, userId, role })) !== role) throw new JudgedByWhatWas();
-}
-
-/**
- * A handler that is run from its start again where its change was judged by
- * what was so before it waited: it answers as if the request had come now, or
- * that the character has changed where it was judged so each time.
- */
-function judgedAsItIsNow(answer: (req: AuthenticatedRequest, res: Response) => Promise<Response>) {
-  return async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
-    for (let attempt = 0; attempt < JUDGED_AGAIN_AT_MOST; attempt += 1) {
-      try {
-        return await answer(req, res);
-      } catch (error) {
-        if (!(error instanceof JudgedByWhatWas)) throw error;
-      }
-    }
-    return characterChanged(res);
-  };
 }
 
 /**
@@ -120,6 +100,15 @@ function characterChanged(res: Response): Response {
     error: 'Conflict',
     code: 'CHARACTER_CHANGED',
     message: 'This character was changed after you loaded it. Load it again and make your change on the new version.',
+  });
+}
+
+/** What a create in a campaign answers where its maker's place there changed each time the character was about to be made. */
+function placeChanged(res: Response): Response {
+  return res.status(409).json({
+    error: 'Conflict',
+    code: 'MEMBERSHIP_CHANGED',
+    message: 'Your place in this campaign changed while the character was being created, so nothing was created. Try again.',
   });
 }
 
@@ -286,7 +275,7 @@ router.post('/', authenticated, judgedAsItIsNow(async (req, res) => {
 
     // GM's Notes, and a package's parts for the GM alone, are written only by
     // the GM of the campaign the character is created in.
-    const isGm = await isGmOf(userId, campaignId || null);
+    const isGm = membershipToJoin?.role === 'GM';
 
     // A create from a character file, which names the version of the package
     // it was exported under (`packageVersion`), keeps what the installed
@@ -436,7 +425,7 @@ router.post('/', authenticated, judgedAsItIsNow(async (req, res) => {
       message: 'Failed to create character',
     });
   }
-}));
+}, placeChanged));
 
 /**
  * GET /api/characters
@@ -1116,7 +1105,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
       message: 'Failed to update character',
     });
   }
-}));
+}, characterChanged));
 
 /** What a discard answers for an entry that is not kept, and for one the caller may not discard: alike, so nothing tells that it is there. */
 export const RETIRED_NOT_KEPT = { error: 'Not Found', message: 'No such value is kept on this sheet.' } as const;
@@ -1184,7 +1173,7 @@ router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req,
     logger.error('Error discarding a value no longer on the sheet', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to discard the value' });
   }
-}));
+}, characterChanged));
 
 /**
  * DELETE /api/characters/:id
@@ -1438,7 +1427,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
       message: 'Failed to assign character to campaign',
     });
   }
-}));
+}, characterChanged));
 
 /**
  * POST /api/characters/:id/copy
