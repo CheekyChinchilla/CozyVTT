@@ -1,14 +1,14 @@
 /**
  * Where, and under what name, a token goes when it is added with no drop
  * position (Add to Map, a library creature, a token template). The client
- * names the square it is looking at, or on a map of hexes the place it found
+ * names the square it is looking at, or on a map of hexes the hex it found
  * free; the server settles the rest under the map's lock, from the tokens as
  * they are then, so two GMs adding at once cannot take the same place or the
  * same number.
  */
 
-import { gridTypeOf, HEX_GRID_TYPES } from './rules/mapGrid';
-import { clampTokenPosition, footprintOf, placeOf, standsOnOther } from './tokenCentre';
+import { GRID_REPEAT, gridTypeOf, HEX_GRID_TYPES, roundPosition, type HexLayout } from './rules/mapGrid';
+import { clampTokenPosition, footprintOf, ownReach, placeOf, sizeInCells, standsOnOther } from './tokenCentre';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -86,12 +86,77 @@ export function nearestFreePosition(
   return best ?? clampTokenPosition({ x: Math.round(from.x), y: Math.round(from.y) }, size, map);
 }
 
+/** How far from the hex asked for a free one is looked for first, in cells. */
+const FIRST_LOOK = 4;
+/** More than rounding positions to a thousandth of a cell can take off the distance between two tokens. */
+const ROUNDED_OFF = 0.01;
+/** Distances nearer to each other than this, in square cells, are the same one. */
+const NEARLY = 1e-9;
+
+/**
+ * The nearest free hex to the one a token stands on at `from`, by the
+ * straight line, a tie going to the lower row and then the lower column; null
+ * where there is none. A hex is free where the token would be whole on the
+ * map, and a circle as wide as its longer side clear of the same circle of
+ * every other token on `layer`.
+ *
+ * Where the hexes are is the page's to know, and `from` is on one. The
+ * pattern is the same again a whole repeat away (GRID_REPEAT) and half a
+ * repeat away both across and up, and nowhere between, so those steps go
+ * from hex to hex. A token centred where three hexes meet goes by them to
+ * another such corner.
+ */
+function nearestFreeHex(
+  from: Point,
+  size: Size,
+  layer: string,
+  map: { width: number; height: number; gridType: HexLayout },
+  others: readonly PlacedToken[],
+): Point | null {
+  const { width, height } = sizeInCells(size);
+  const own = ownReach(size);
+  // The middle of each other token and how near this one's may come to it, squared.
+  const kept = others.flatMap((other) => {
+    const place = (other.layer ?? 'token') === layer ? placeOf(other.position) : null;
+    if (!place) return [];
+    const covers = sizeInCells(other.size);
+    return [{ x: place.x + covers.width / 2, y: place.y + covers.height / 2, apart: Math.max(0, own + ownReach(other.size) - ROUNDED_OFF) ** 2 }];
+  // The widest first: on a crowded map they settle most hexes.
+  }).sort((a, b) => b.apart - a.apart);
+  const isFree = ({ x, y }: Point): boolean =>
+    !kept.some((other) => (x + width / 2 - other.x) ** 2 + (y + height / 2 - other.y) ** 2 < other.apart);
+
+  const half = { x: GRID_REPEAT[map.gridType].x / 2, y: GRID_REPEAT[map.gridType].y / 2 };
+  for (let reach = FIRST_LOOK; ; reach *= 2) {
+    // The half repeats from the first place in reach and on the map to the last, one more each way for the rounding.
+    const [left, right] = [Math.floor(-Math.min(reach, from.x) / half.x) - 1, Math.ceil(Math.min(reach, map.width - from.x) / half.x) + 1];
+    const [down, up] = [Math.floor(-Math.min(reach, from.y) / half.y) - 1, Math.ceil(Math.min(reach, map.height - from.y) / half.y) + 1];
+    let best: Point | null = null;
+    // Past the reach there may be a nearer one outside the box.
+    let bestDistance = reach ** 2;
+    for (let j = down; j <= up; j++) {
+      // An even number of halves in all: a whole repeat, or half of one both ways.
+      for (let i = left + Math.abs((left + j) % 2); i <= right; i += 2) {
+        const distance = (i * half.x) ** 2 + (j * half.y) ** 2;
+        if (distance > bestDistance - NEARLY) continue;
+        const place = { x: roundPosition(from.x + i * half.x), y: roundPosition(from.y + j * half.y) };
+        const whole = clampTokenPosition(place, size, map);
+        if (whole.x !== place.x || whole.y !== place.y || !isFree(place)) continue;
+        best = whole;
+        bestDistance = distance;
+      }
+    }
+    if (best || reach > map.width + map.height) return best;
+  }
+}
+
 /**
  * Where a token of `size` on `layer` added with no drop position goes. On a
  * map of hexes that is where it was asked for, kept on the map: the page
- * found the nearest free hex, and this knows nothing of hexes. Where another
- * token of the layer has come to stand there (standsOnOther), and on every
- * other map, it is the nearest free square.
+ * found the nearest free hex. Where another token of the layer has come to
+ * stand there (standsOnOther) it is the nearest free hex to that one, and
+ * with none free it stays where it was asked for. On every other map it is
+ * the nearest free square.
  */
 export function placeWithNoDrop(
   asked: Point,
@@ -101,12 +166,12 @@ export function placeWithNoDrop(
   others: readonly PlacedToken[],
 ): Point {
   const type = gridTypeOf(map.gridType);
-  if (HEX_GRID_TYPES.some((hex) => hex === type)) {
-    const position = clampTokenPosition(asked, size, map);
-    const isTaken = others.some((other) => (other.layer ?? 'token') === layer && standsOnOther(other, { position, size }));
-    if (!isTaken) return position;
-  }
-  return nearestFreePosition(asked, size, layer, map, others);
+  const gridType = HEX_GRID_TYPES.find((hex) => hex === type);
+  if (!gridType) return nearestFreePosition(asked, size, layer, map, others);
+  const position = clampTokenPosition(asked, size, map);
+  const isTaken = others.some((other) => (other.layer ?? 'token') === layer && standsOnOther(other, { position, size }));
+  if (!isTaken) return position;
+  return nearestFreeHex(position, size, layer, { width: map.width, height: map.height, gridType }, others) ?? position;
 }
 
 const sameName = (a: string): string => a.trim().toLowerCase();

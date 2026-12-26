@@ -209,6 +209,12 @@
  * So is the page's rule for how many squares hold a picture (utils/mapSize.ts),
  * which the Universal VTT import follows.
  *
+ * Where the hexes of a map are. The page works that out
+ * (frontend/src/components/campaign/map/hexGrid.ts) and the server only steps
+ * from the hex the page sent a new token to (utils/tokenPlacement.ts). Were a
+ * step to end off the page's hexes, tokens added at once would stand between
+ * them. The page's module is compiled here and asked about the places.
+ *
  * The Universal VTT import's longest wait. An import waits for its turn and
  * then runs, each up to a limit (services/uvttImportQueue.ts), so the GM is
  * told why it failed before the bundled nginx gives up on the request and
@@ -263,6 +269,8 @@ import { GameSystem, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../ga
 import { BUILT_IN_SYSTEM_IDS } from '../utils/rules/systemRules';
 import * as mapGrid from '../utils/rules/mapGrid';
 import { DISTANCE_UNITS, GRID_REPEAT, GRID_TYPES, HEX_GRID_TYPES, type GridType } from '../utils/rules/mapGrid';
+import * as tokenCentre from '../utils/tokenCentre';
+import { placeWithNoDrop } from '../utils/tokenPlacement';
 import { drawingForArchive } from '../services/mapDrawings';
 import { MAP_FIELDS_SENT_TO_EVERYONE, MAP_FIELDS_FOR_THE_GM, MAP_FIELDS_DECIDED_PER_RECIPIENT, MAP_FIELDS_NEVER_SENT } from '../utils/spirit-layer';
 import { PASSWORD_FIELDS } from '../middleware/nulCharacter';
@@ -2322,6 +2330,60 @@ describe('where a map\'s picture is drawn', () => {
           expect({ sent, linedUp: page.placementOf(sent) !== null }).toEqual({ sent, linedUp: taken });
         }
       }
+    }
+  });
+});
+
+describe('a new token on a map of hexes whose place is taken', () => {
+  interface At { x: number; y: number }
+  interface Placed { position: At; size: { width: number; height: number }; layer: string }
+  interface HexMap { type: string; cellPx: number; cols: number; rows: number }
+  interface HexModule {
+    standWithin(map: HexMap, at: At, size: Placed['size']): At;
+    standPosition(map: HexMap, centre: At, size: Placed['size']): At;
+    hexesUnder(map: HexMap, token: Placed): { col: number; row: number }[];
+  }
+
+  /** A module of the page, compiled and run with what it imports. */
+  function compiled(rel: string, given: Record<string, unknown>): Record<string, unknown> {
+    const { outputText } = ts.transpileModule(read(rel), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const exports: Record<string, unknown> = {};
+    vm.runInNewContext(outputText, {
+      exports,
+      require: (name: string) => {
+        if (!(name in given)) throw new Error(`${rel} now imports ${name}; give it to the module here`);
+        return given[name];
+      },
+    });
+    return exports;
+  }
+
+  const map = 'frontend/src/components/campaign/map';
+  const { standWithin, standPosition, hexesUnder }: Partial<HexModule> = compiled(`${map}/hexGrid.ts`, {
+    '@/utils/rules/mapGrid': mapGrid,
+    '@/utils/tokenCentre': tokenCentre,
+    './gridUnits': compiled(`${map}/gridUnits.ts`, {}),
+  });
+
+  // Several adds sent the same place, as two pages send it that look at the same view.
+  it.each(HEX_GRID_TYPES.flatMap((type) => [1, 2, 3, 4].map((side) => [type, side] as const)))('goes to one of the page\'s hexes and shares none, on %s at size %i', (type, side) => {
+    if (!standWithin || !standPosition || !hexesUnder) throw new Error('hexGrid.ts no longer has standWithin, standPosition and hexesUnder; update this test with the file');
+    const hexes: HexMap = { type, cellPx: 10, cols: 23, rows: 21 };
+    const size = { width: side, height: side };
+    for (const middle of [{ x: 112, y: 97 }, { x: 0, y: 0 }, { x: 230, y: 210 }]) {
+      const asked = standPosition(hexes, standWithin(hexes, middle, size), size);
+      const placed: Placed[] = [];
+      for (let i = 0; i < 8; i++) {
+        const position = placeWithNoDrop(asked, size, 'token', { width: 23, height: 21, gridType: type }, placed);
+        const centre = tokenCentre.tokenCentre({ position, size }, hexes.cellPx, hexes.rows);
+        const stand = centre && standPosition(hexes, standWithin(hexes, centre, size), size);
+        // To what rounding one position and then the other takes off.
+        expect(Math.abs((stand?.x ?? NaN) - position.x)).toBeLessThan(0.0021);
+        expect(Math.abs((stand?.y ?? NaN) - position.y)).toBeLessThan(0.0021);
+        placed.push({ position, size, layer: 'token' });
+      }
+      const covered = placed.flatMap((token) => hexesUnder(hexes, token)).map(({ col, row }) => `${col},${row}`);
+      expect(new Set(covered).size).toBe(covered.length);
     }
   });
 });

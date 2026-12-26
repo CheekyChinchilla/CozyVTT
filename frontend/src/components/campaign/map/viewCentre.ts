@@ -7,7 +7,8 @@
 // canvas says where that is as the GM pans and zooms; whatever adds a token
 // asks for it here. Which square the token ends on, and its name, the server
 // settles (autoPlace on the add request). On a map of hexes the page finds
-// the free hex, among the tokens in the store, and the server keeps it.
+// the free hex, among the tokens in the store, and the server keeps it, or
+// takes the nearest free one to it where a token has come to stand there.
 //
 // No React, no canvas.
 // ============================================
@@ -45,7 +46,7 @@ export function tokensOnLayer(mapId: string, layer: TokenLayer = TokenLayer.TOKE
  * other tokens (freePosition). It is the map's own middle where nothing has
  * been published (the map is not open on this page). `autoPlace` asks the
  * server for the nearest free square to it, or on hexes to keep it while it
- * is free, and for a numbered name.
+ * is free and else for the nearest free hex, and for a numbered name.
  */
 export function autoPlacement(
   map: CellsOfMap & { id: string },
