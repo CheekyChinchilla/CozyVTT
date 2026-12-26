@@ -3,7 +3,7 @@
  * part on screen alone, and none where they would be too many or too close to
  * be told apart.
  */
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { recordDrawing, recordingContext, type Call } from '@/test/recordingCanvas';
 import { HEX_GRID_TYPES, type HexLayout } from '@/utils/rules/mapGrid';
 import { hexCorners, hexesOfMap, hexesWithin, hexRepeatPx, type HexMap } from '../hexGrid';
@@ -202,6 +202,36 @@ describe.each(HEX_GRID_TYPES)('the lines of many hexes in view, of %s', (gridTyp
     cache.current?.canvas.dispatchEvent(new Event('contextrestored'));
     drawFrame(0.35, { x: -900, y: -700 });
     expect(strokesIn(keptCalls())).toBe(1);
+  });
+
+  describe('with a corner of the map in view', () => {
+    const { mostInView, mostEachFrame } = HEX_GRID_LIMITS;
+    afterEach(() => { Object.assign(HEX_GRID_LIMITS, { mostInView, mostEachFrame }); });
+    // A tenth of the limits, for a view as much smaller than a screen.
+    const fewer = () => Object.assign(HEX_GRID_LIMITS, { mostInView: mostInView / 10, mostEachFrame: mostEachFrame / 10 });
+    /** How many hexes were stroked, on the map or to be kept, three sides each. */
+    const hexesStroked = (frame: Call[]) => (linesIn(frame).length + linesIn(keptCalls()).length) / 3;
+
+    // 700 by 500 holds 4,000 of them at ten pixels a hex, and 2,800 at twelve; the corner two thirds as many.
+    it.each([0.5, 0.6])('are stroked for hardly more hexes than are drawn at once, at a zoom of %s', (zoom) => {
+      fewer();
+      const { size, drawFrame } = largeMap(gridType);
+      const corner = { x: size.w * 0.2, y: size.h * 0.15 };
+      // The kept ones reach a few repeats further than the view.
+      for (let i = 0; i < 3; i += 1) expect(hexesStroked(drawFrame(zoom, { x: corner.x + i, y: corner.y }))).toBeLessThanOrEqual(1.3 * HEX_GRID_LIMITS.mostInView);
+    });
+
+    it('are there or not by the zoom, and never by how far the map is moved', () => {
+      fewer();
+      const { size, drawFrame } = largeMap(gridType);
+      const pans = [{ x: -900, y: -700 }, { x: size.w * 0.2, y: size.h * 0.15 }, { x: size.w * 0.9, y: size.h * 0.9 }];
+      const shows = (zoom: number) => pans.map((pan) => {
+        const frame = drawFrame(zoom, pan);
+        return strokesIn(frame) + frame.filter(({ method }) => method === 'drawImage').length > 0;
+      });
+      expect(shows(0.5)).toEqual([false, false, false]);
+      expect(shows(0.6)).toEqual([true, true, true]);
+    });
   });
 
   it("are drawn straight on the map where few are in view, or where no canvas can be made to keep them", () => {

@@ -13,7 +13,10 @@ import type { Point } from '../mapGeometry';
  * `mostInView`, which take too long at each step of a zoom, or hexes under
  * `leastAcrossPx` across on screen, in CSS pixels, whose lines, two pixels
  * wide, would run together. With more in view than `mostEachFrame` the lines
- * are kept and copied, where the caller has somewhere to keep them.
+ * are kept and copied, where the caller has somewhere to keep them. What is in
+ * view is counted as if the map filled the view, so lines come and go with the
+ * zoom alone, and what is kept, which is as large as the view, is never of
+ * many more than `mostInView`.
  */
 export const HEX_GRID_LIMITS = { mostInView: 30_000, leastAcrossPx: 4, mostEachFrame: 5_000 };
 
@@ -138,7 +141,7 @@ export function drawHexGrid(ctx: CanvasRenderingContext2D, map: HexMap, view: Px
   const y = Math.max(view.y, 0);
   const seen = { x, y, w: Math.min(view.x + view.w, mapW) - x, h: Math.min(view.y + view.h, mapH) - y };
   if (!(seen.w > 0 && seen.h > 0)) return;
-  const many = hexesIn(map, seen);
+  const many = hexesIn(map, { ...seen, w: Math.min(view.w, mapW), h: Math.min(view.h, mapH) });
   if (gridSquaresToPx(scale, map.cellPx) < HEX_GRID_LIMITS.leastAcrossPx || many > HEX_GRID_LIMITS.mostInView) return;
 
   ctx.save();
