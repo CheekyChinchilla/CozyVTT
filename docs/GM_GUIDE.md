@@ -329,6 +329,7 @@ Each map has its own setting, so a campaign can have a country on hexes and a ce
 | Moving a token | It goes to the hex you click. A player's token cannot end its move on a hex another creature covers |
 | The arrow keys | One press is one hex, and with **Shift** five. Two of the keys run straight along the row or column. The other two step from one to the next, a little to one side and back, so a held key goes straight |
 | Placing a token | A character dragged from the roster lands on the hex under the pointer, and a duplicate beside its original. Every other new token goes on the nearest free square of the map's scale, near the middle of what you are looking at, and onto a hex when you first move it |
+| Where a token stands | Its card says the row and the hex, such as "Row 5, hex 4", or on a map in columns "Column 5, hex 4". Both count from 1, from the top left |
 | **Diagonal Movement** | Not offered: every step to a neighbouring hex is one hex |
 | **Walls** and **Draw** | With **Snap to grid** on, walls go to the corners of the hexes, and drawings to a corner or the middle of one. **Mapmaker** still paints on squares |
 | Fog of war | Painted in squares, not hexes (see below) |
@@ -1335,7 +1336,7 @@ Every key in the player guide's [Keyboard Shortcuts](PLAYER_GUIDE.md#keyboard-sh
 | Action | Shortcut |
 |--------|---------|
 | Nudge the selected walls one pixel | `Arrow keys` |
-| Nudge the selected walls one square, or as far on a map with no grid | `Shift + arrow keys` |
+| Nudge the selected walls one square, or as far on any other map | `Shift + arrow keys` |
 | Select every wall, in **Select** mode | `Ctrl + A` |
 | Add a wall to the selection, or take it out | `Shift + click` |
 | Delete the selected walls | `Delete` `Backspace` |

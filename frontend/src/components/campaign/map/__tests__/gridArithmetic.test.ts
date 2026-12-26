@@ -203,6 +203,7 @@ const MAY_NAME_HEXES = ['components/campaign/map/hexGrid.ts'];
 const MAY_TAKE_HEXES: Record<string, string> = {
   'components/campaign/map/coords.ts': 'answers for hexes to the rest of the map',
   'components/campaign/map/layers/drawHexGrid.ts': 'draws their sides',
+  'components/campaign/map/standing.ts': 'says which one a token is on',
 };
 
 describe('hexes', () => {

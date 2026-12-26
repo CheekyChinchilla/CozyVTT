@@ -25,7 +25,7 @@ describe('the keyboard shortcuts window', () => {
     expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
     expect(rows().map(([, does]) => does)).toEqual(MAP_SHORTCUTS.map((s) => s.does));
     expect(screen.getByText('Nudge the selected walls one pixel')).toBeInTheDocument();
-    expect(screen.getByText('Nudge the selected walls one square, or as far on a map with no grid')).toBeInTheDocument();
+    expect(screen.getByText('Nudge the selected walls one square, or as far on any other map')).toBeInTheDocument();
   });
 
   it('shows a player the keys for the map and their own tokens, and none of the wall keys', () => {
@@ -33,7 +33,7 @@ describe('the keyboard shortcuts window', () => {
 
     const shown = rows().map(([, does]) => does);
     expect(shown).toEqual(MAP_SHORTCUTS.filter((s) => s.who !== 'gm').map((s) => s.does));
-    expect(shown).toContain('Move the selected token one square, or as far on a map with no grid');
+    expect(shown).toContain('Move the selected token one square or hex, or as far on a map with no grid');
     expect(screen.queryByText('Undo the last wall change')).not.toBeInTheDocument();
   });
 
@@ -41,7 +41,7 @@ describe('the keyboard shortcuts window', () => {
     render(<ShortcutsPanel open onClose={() => undefined} role="SPECTATOR" />);
 
     expect(rows().map(([, does]) => does)).toEqual(MAP_SHORTCUTS.filter((s) => s.who === 'everyone').map((s) => s.does));
-    expect(screen.queryByText('Move the selected token one square, or as far on a map with no grid')).not.toBeInTheDocument();
+    expect(screen.queryByText('Move the selected token one square or hex, or as far on a map with no grid')).not.toBeInTheDocument();
   });
 
   it('names each key as a key', () => {

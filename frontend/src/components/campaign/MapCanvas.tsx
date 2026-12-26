@@ -331,8 +331,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const [showGrid, setShowGrid] = useState(true);
   const [gridColor, setGridColor] = useState<'black' | 'white'>('black');
   const [hoverCoords, setHoverCoords] = useState<{ x: number; y: number } | null>(null);
-  // On a map with no grid, where the pointer is in words (map/standing.ts).
-  // Kept as the words, so a move that does not change them draws nothing.
+  // On a map with no grid or with hexes, where the pointer is in words
+  // (map/standing.ts). Kept as the words, so a move that does not change them
+  // draws nothing.
   const [hoverStanding, setHoverStanding] = useState<string | null>(null);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   // The screen's pixel ratio, as the browser reports it. It changes with the
@@ -4433,9 +4434,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     ? NO_TOKEN_TO_SEE_THROUGH[viewerInSpiritRealm ? 'spirit' : 'material']
     : null;
 
-  // The square under the pointer, or on a map with no grid how far it is
-  // from the edges, shown where the details card goes while no card shows.
-  const hoverPlace = hoverCoords && (hasGrid ? `(${hoverCoords.x}, ${hoverCoords.y})` : hoverStanding);
+  // The square or the hex under the pointer, or on a map with no grid how far
+  // it is from the edges, shown where the details card goes while no card shows.
+  const hoverPlace = hoverCoords && (hoverStanding ?? `(${hoverCoords.x}, ${hoverCoords.y})`);
   const hoverCoordsShown = hoverPlace !== null && !hoverToken && !selectionDetails;
   const hoverCoordsText = hoverPlace && (
     <span className="text-xs text-stone-gray font-mono font-semibold">

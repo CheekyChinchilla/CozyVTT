@@ -853,6 +853,32 @@ describe('on a map of hexes', () => {
     expect(h.addToken.mock.calls.map(([, , request]) => (request as { position: unknown }).position)).toEqual([stands, onHex(9, 12)]);
   });
 
+  it('the corner of the map says which hex the pointer is over, and the card and a screen reader which one a token is on', () => {
+    render(<MapCanvas />);
+    const stands = onHex(4, 3);
+    mouse.move(surface(), at(stands.x + 0.9, stands.y + 0.4));
+    expect(screen.getByText('Row 5, hex 4')).toBeInTheDocument();
+    mouse.move(surface(), at(stands.x + 1.1, stands.y + 0.4));
+    expect(screen.getByText('Row 5, hex 5')).toBeInTheDocument();
+    expect(screen.queryByText(/^\(\d+, \d+\)$/)).toBeNull();
+
+    show(goblin(stands.x, stands.y));
+    act(() => { useGameStore.getState().selectToken('tok-goblin'); });
+    mouse.move(surface(), middleOf(stands));
+    expect(screen.getByText('Row 5, hex 4')).toBeInTheDocument();
+    expect(screen.getByText('Selected Goblin, row 5, hex 4')).toBeInTheDocument();
+    const next = onHex(5, 3);
+    fire('token.moved', { ...goblinAt(next.x, next.y), movedBy: 'them' });
+    expect(screen.getByText('Selected Goblin, row 6, hex 4')).toBeInTheDocument();
+  });
+
+  it('the corner of the map counts columns on a map in columns', () => {
+    h.set({ currentMap: mapWith('hex-columns') });
+    render(<MapCanvas />);
+    mouse.move(surface(), at(4.04, 16.5));
+    expect(screen.getByText('Column 5, hex 4')).toBeInTheDocument();
+  });
+
   it('a token in hand as the map becomes one of hexes goes back to its own place', () => {
     h.set({ currentMap: mapWith('square') });
     render(<MapCanvas />);

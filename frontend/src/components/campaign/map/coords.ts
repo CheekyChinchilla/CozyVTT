@@ -308,7 +308,7 @@ export function wholePx({ x, y }: Point): Point {
 // ── Where a token may stand ─────────────────────────────────────────────────
 
 /** The hexes of a map that has them, in cells; null for one of another kind. */
-const hexesOf = (cells: GridCells): HexMap | null => (isHex(cells.type) ? { type: cells.type, cols: cells.cols, rows: cells.rows, cellPx: 1 } : null);
+export const hexesOf = (cells: GridCells): HexMap | null => (isHex(cells.type) ? { type: cells.type, cols: cells.cols, rows: cells.rows, cellPx: 1 } : null);
 
 /** The middle of a token of `size` at a position, in cells from the top left, as the hexes are counted. */
 const middleIn = (map: HexMap, position: Position, size: Size): Point => ({ x: position.x + size.width / 2, y: map.rows - position.y - size.height / 2 });
