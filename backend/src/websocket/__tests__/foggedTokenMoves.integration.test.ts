@@ -155,7 +155,7 @@ describe('a token carried', () => {
     await table.set({ tokens: goblinAt(3, 3), revealed: CLEAR });
     await carry('gm', GOBLIN, [4, 3], [4, 4], [4, 5], [5, 3]);
     for (const member of table.members()) {
-      expect(member.storyOf(GOBLIN)).toEqual(['start', 'moved 4,3', 'gone', 'appeared 5,3', 'moved 5,3']);
+      expect(await member.toldOf(GOBLIN, 5)).toEqual(['start', 'moved 4,3', 'gone', 'appeared 5,3', 'moved 5,3']);
     }
     await carryOn('gm', GOBLIN, [9, 9]);
     await drop('gm', GOBLIN, 9, 9);
@@ -169,7 +169,7 @@ describe('a token carried', () => {
     await table.set({ tokens: goblinAt(13, 7), revealed: CLEAR });
     await carry('gm', GOBLIN, [9, 7], [5, 3]);
     for (const member of table.members()) {
-      expect(member.storyOf(GOBLIN)).toEqual(['appeared 5,3', 'moved 5,3']);
+      expect(await member.toldOf(GOBLIN, 2)).toEqual(['appeared 5,3', 'moved 5,3']);
       expect(member.heardOf('GM notes')).toBe(false);
     }
     await drop('gm', GOBLIN, 12, 7);
@@ -179,7 +179,7 @@ describe('a token carried', () => {
   it('by its controller is followed by the others only where the fog is off', async () => {
     await table.set({ tokens: scoutAt(12, 3), revealed: CLEAR });
     await carry('player', SCOUT, [11, 3], [6, 3]);
-    expect(table.gm.storyOf(SCOUT)).toEqual(['start', 'moved 11,3', 'moved 6,3']);
+    expect(await table.gm.toldOf(SCOUT, 3)).toEqual(['start', 'moved 11,3', 'moved 6,3']);
     expect(stories(others(), SCOUT)).toEqual(each(others(), ['appeared 6,3', 'moved 6,3']));
     await drop('player', SCOUT, 6, 3);
     for (const member of others()) expect(member.holds(SCOUT)).toBe(true);
@@ -216,7 +216,7 @@ describe('a token a drag took from their pages', () => {
     await table.set({ tokens: goblinAt(3, 3), revealed: CLEAR });
     await carry('gm', GOBLIN, [4, 3], [9, 7]);
     for (const member of table.members()) {
-      expect(member.storyOf(GOBLIN)).toEqual(['start', 'moved 4,3', 'gone']);
+      expect(await member.toldOf(GOBLIN, 3)).toEqual(['start', 'moved 4,3', 'gone']);
       member.clear();
     }
   }
@@ -258,7 +258,10 @@ describe('a token a drag took from their pages', () => {
         second.client.emit(event, { mapId: table.mapId, tokenId: GOBLIN, ...body });
         await pause(80);
       }
-      for (const member of table.members()) expect(member.holds(GOBLIN)).toBe(true);
+      for (const member of table.members()) {
+        await member.toldOf(GOBLIN, 3);
+        expect(member.holds(GOBLIN)).toBe(true);
+      }
     }],
   ])('is said to have gone once more where %s since', async (_what, since) => {
     await carriedIn();
@@ -286,7 +289,7 @@ describe('a token carried while the fog changes', () => {
     await fog('hide', [square(5, 3)]);
     for (const member of table.members()) member.clear();
     await carryOn('gm', GOBLIN, [5, 3]);
-    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['gone']);
+    for (const member of table.members()) expect(await member.toldOf(GOBLIN, 1)).toEqual(['gone']);
     await carryOn('gm', GOBLIN, [6, 3]);
     for (const member of table.members()) expect(member.holds(GOBLIN)).toBe(true);
     await drop('gm', GOBLIN, 5, 3);
@@ -312,7 +315,7 @@ describe('a token carried while the fog changes', () => {
     await fog('reveal', [square(13, 7)]);
     for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['appeared 13,7']);
     await carryOn('gm', GOBLIN, [11, 7]);
-    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['appeared 13,7', 'gone']);
+    for (const member of table.members()) expect(await member.toldOf(GOBLIN, 2)).toEqual(['appeared 13,7', 'gone']);
   });
 });
 
@@ -325,11 +328,12 @@ describe('a token carried when who sees it cannot be read once', () => {
     await pause(80);
     send('token.move', { x: 5, y: 3 });
     await pause(80);
-    for (const member of table.members()) expect(member.holds(GOBLIN, true)).toBe(true);
+    for (const member of table.members()) expect(await member.toldOf(GOBLIN, 2)).toEqual(['appeared 5,3', 'moved 5,3']);
     await fog('reveal', [square(9, 9)]);
     const failing = failReadsOfTellings(1);
     send('token.move', { x: 13, y: 6 });
     await pause(80);
+    for (let waited = 0; waited < 3000 && failing.calls === 0; waited += 10) await pause(10);
     expect(failing.calls).toBe(1);
     failing.mend();
     for (const member of table.members()) member.clear();
@@ -338,7 +342,7 @@ describe('a token carried when who sees it cannot be read once', () => {
   it('goes from their pages at the next frame', async () => {
     await carriedWithALostFrame();
     await carryOn('gm', GOBLIN, [14, 7]);
-    expect(stories(table.members(), GOBLIN)).toEqual(each(table.members(), ['gone']));
+    for (const member of table.members()) expect(await member.toldOf(GOBLIN, 1)).toEqual(['gone']);
   });
 
   it('goes from them when it is put down there', async () => {
@@ -360,6 +364,7 @@ describe('a token carried when who sees it cannot be read once', () => {
     const failing = failReadsOfTellings(1);
     say('gm', 'token.move.start', { tokenId: GOBLIN });
     await pause(80);
+    for (let waited = 0; waited < 3000 && failing.calls === 0; waited += 10) await pause(10);
     expect(failing.calls).toBe(1);
     failing.mend();
     await drop('gm', GOBLIN, 14, 7);
@@ -479,6 +484,7 @@ describe('a frame on its way while the GM changes the token', () => {
     say('gm', 'spirit_layer.toggle', { visible: true });
     await table.settled();
     await carry('gm', GOBLIN, [4, 3]);
+    await table.player.toldOf(GOBLIN, 2);
     expect(table.player.storyOf(GOBLIN)).toEqual(['map', 'start', 'moved 4,3']);
     say('gm', 'spirit_layer.toggle', { visible: false });
     await table.settled();

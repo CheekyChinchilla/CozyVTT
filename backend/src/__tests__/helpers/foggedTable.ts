@@ -16,6 +16,7 @@ import { createTestApp } from './test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from './db';
 import { createWsTestServer, type WsTestServer } from './websocket-test-server';
 import { readTokens, toJson } from '../../utils/prisma-json';
+import * as background from '../../utils/backgroundWork';
 
 /** The map's size in cells, and a cell's in pixels. */
 export const COLS = 20;
@@ -94,6 +95,29 @@ export class Listener {
       return [event];
     });
   }
+
+  /**
+   * What the connection was told of one token besides the map, once that is
+   * `count` things or three seconds have passed: for a story read in the
+   * middle of a drag, where a slow machine is still at the last frame.
+   */
+  async toldOf(tokenId: string, count: number): Promise<string[]> {
+    const told = () => this.storyOf(tokenId).filter((entry) => !entry.startsWith('map'));
+    for (let waited = 0; waited < 3000 && told().length < count; waited += 10) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    return told();
+  }
+}
+
+/** How long sightSentLater puts between a change of a map's walls or lights and the map being sent again for it. */
+export const LATER_MS = 800;
+
+/**
+ * Make that wait longer, so that what comes before the map goes out has come
+ * on a slow machine too. A test undoes it with jest.restoreAllMocks.
+ */
+export function sightSentLater(): void {
+  const after = background.inBackgroundAfter;
+  jest.spyOn(background, 'inBackgroundAfter').mockImplementation((what, ms, work) => after(what, what.startsWith('sight re-sent') ? LATER_MS : ms, work));
 }
 
 export interface FoggedTable {

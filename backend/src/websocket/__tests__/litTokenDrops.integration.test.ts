@@ -8,7 +8,7 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
-import { foggedTable, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
+import { foggedTable, LATER_MS, sightSentLater, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
 import { getState, setState } from '../initiativeState';
 
 jest.setTimeout(30000);
@@ -69,7 +69,7 @@ describe('a token the GM puts down', () => {
       say('gm', 'token.move', { tokenId: LURKER, x, y });
     }
     await pause(80);
-    expect(table.player.storyOf(LURKER)).toEqual(['appeared 5,5', 'moved 5,5']);
+    expect(await table.player.toldOf(LURKER, 2)).toEqual(['appeared 5,5', 'moved 5,5']);
     await drop('gm', LURKER, 16, 2);
     expect(table.player.storyOf(LURKER)).toEqual(['appeared 5,5', 'moved 5,5', 'gone']);
     expect(table.spectator.events()).toEqual([]);
@@ -83,7 +83,7 @@ describe('a token the GM puts down', () => {
       say('gm', 'token.move', { tokenId: GOBLIN, x, y });
     }
     await pause(80);
-    expect(table.player.storyOf(GOBLIN)).toEqual(['start', 'moved 5,4', 'gone']);
+    expect(await table.player.toldOf(GOBLIN, 3)).toEqual(['start', 'moved 5,4', 'gone']);
     await drop('gm', GOBLIN, 14, 3);
     expect(table.player.storyOf(GOBLIN)).toEqual(['start', 'moved 5,4', 'gone']);
     expect(table.other.storyOf(GOBLIN).at(-1)).toBe('appeared 14,3');
@@ -127,6 +127,13 @@ describe('a player’s own token put down', () => {
 });
 
 describe('a token carried while what they see of it changes', () => {
+  beforeEach(sightSentLater);
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    // The map a change here is sent with is nobody's in the next test.
+    await pause(LATER_MS);
+    await table.settled();
+  });
   const carryTo = async (x: number, y: number) => {
     say('gm', 'token.move', { tokenId: GOBLIN, x, y });
     await pause(80);
@@ -136,10 +143,10 @@ describe('a token carried while what they see of it changes', () => {
     say('gm', 'token.move.start', { tokenId: GOBLIN });
     await pause(80);
     await carryTo(on[0], on[1] + 1);
-    expect(table.player.storyOf(GOBLIN)).toEqual(['start', `moved ${on[0]},${on[1] + 1}`]);
+    expect(await table.player.toldOf(GOBLIN, 2)).toEqual(['start', `moved ${on[0]},${on[1] + 1}`]);
     table.player.clear();
     change();
-    // The change itself is told by now, and the map as they now see it not yet.
+    // The change itself is saved by now, and the map as they now see it not sent.
     await pause(60);
     await carryTo(...on);
   };
@@ -152,7 +159,8 @@ describe('a token carried while what they see of it changes', () => {
   ])('is gone at the next frame once %s', async (_what, over, change) => {
     await start({ ...over, tokens: [token(SCOUT, 3, 3, { controlledBy: table.ids.player }), token(GOBLIN, 13, 3)] });
     await carriedThrough(change, [12, 3]);
-    expect(table.player.storyOf(GOBLIN)).toEqual(['gone']);
+    expect(await table.player.toldOf(GOBLIN, 1)).toEqual(['gone']);
+    expect(table.player.events('map.changed')).toEqual([]);
   });
 
   it('is not followed by a player whose own token has gone where it is not seen', async () => {

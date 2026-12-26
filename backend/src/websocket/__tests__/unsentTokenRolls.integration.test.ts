@@ -253,6 +253,7 @@ describe('a player’s roll', () => {
     const shape = async (tokenId: string) => {
       table.player.clear();
       const { ok } = await roll('player', { expression: '4', tokenId, mapId: table.mapId });
+      expect(heard()).toEqual(EVERYONE);
       return JSON.stringify([ok, table.player.events()]).replace(/"(id|timestamp)":"[^"]*"/g, '"$1"');
     };
     expect(await shape(GOBLIN)).toBe(await shape('no-such-token'));

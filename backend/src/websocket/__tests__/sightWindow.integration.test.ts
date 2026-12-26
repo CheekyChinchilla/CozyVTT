@@ -7,8 +7,7 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
-import { foggedTable, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
-import * as background from '../../utils/backgroundWork';
+import { foggedTable, LATER_MS, sightSentLater, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
 
 jest.setTimeout(30000);
 
@@ -38,15 +37,10 @@ const doorTold = async () => {
 };
 
 describe('a token a door has just opened onto', () => {
-  /** The wait before the map is sent again, made long enough that a slow machine has the next change in before it ends. */
-  const LONGER = 800;
-  beforeEach(() => {
-    const after = background.inBackgroundAfter;
-    jest.spyOn(background, 'inBackgroundAfter').mockImplementation((what, ms, work) => after(what, what.startsWith('sight re-sent') ? LONGER : ms, work));
-  });
+  beforeEach(sightSentLater);
   afterEach(() => { jest.restoreAllMocks(); });
   const mapSent = async () => {
-    await pause(LONGER);
+    await pause(LATER_MS);
     await table.settled();
   };
 

@@ -9,7 +9,7 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
-import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+import { foggedTable, LATER_MS, sightSentLater, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
 
 jest.setTimeout(30000);
 
@@ -173,10 +173,10 @@ describe('a token under the fog, in a player’s sight', () => {
     for (const member of table.members()) expect(member.events()).toEqual([]);
     say('gm', 'token.move', { tokenId: GOBLIN, x: 6, y: 3 });
     await pause(80);
-    expect(table.player.storyOf(GOBLIN)).toEqual(['appeared 6,3', 'moved 6,3']);
+    expect(await table.player.toldOf(GOBLIN, 2)).toEqual(['appeared 6,3', 'moved 6,3']);
     say('gm', 'token.move', { tokenId: GOBLIN, x: 7, y: 3 });
     await pause(80);
-    expect(table.player.storyOf(GOBLIN)).toEqual(['appeared 6,3', 'moved 6,3', 'gone']);
+    expect(await table.player.toldOf(GOBLIN, 3)).toEqual(['appeared 6,3', 'moved 6,3', 'gone']);
     await drop('gm', GOBLIN, 7, 4);
     expect(table.player.holds(GOBLIN)).toBe(false);
     expect(table.player.heardOf('"x":7')).toBe(false);
@@ -194,6 +194,70 @@ describe('a token under the fog, in a player’s sight', () => {
     }
     expect(answers[0]).toEqual([{ event: 'error', data: { message: 'Token not found' } }]);
     expect(answers[0]).toEqual(answers[1]);
+  });
+});
+
+describe('a door or a light changed while the fog is on', () => {
+  const TORCH = { id: '55555555-5555-4555-8555-555555555555', x: 650, y: 325, brightRadius: 4, dimRadius: 8, color: '#ffcc66', enabled: true };
+  const DOOR = { ...WALL, id: '66666666-6666-4666-8666-666666666666' };
+  const doorTo = (type: 'door-open' | 'door-closed') => say('gm', 'wall:update', { segment: { ...DOOR, type } });
+  const door = (type: 'door-open' | 'door-closed') => ({ wallSegments: [{ ...DOOR, type }] });
+  const dark = (lights: Array<typeof TORCH>) => ({ wallSegments: [], globalIllumination: false, lights });
+  type Setting = Omit<Parameters<FoggedTable['set']>[0], 'tokens' | 'revealed'>;
+  /** The scout on the left, and past the door a goblin on a revealed square and a lurker beside it under the fog. */
+  const beyond = (setting: Setting) => table.set({
+    ...LIT, ...setting, revealed: [square(12, 3), square(11, 3)],
+    tokens: [token(SCOUT, 3, 3, { controlledBy: table.ids.player }), token(GOBLIN, 12, 3), token(LURKER, 13, 3)],
+  });
+
+  it.each<[string, Setting, () => void]>([
+    ['a door opens', door('door-closed'), () => doorTo('door-open')],
+    ['a light is put there', dark([]), () => say('gm', 'light:add', { light: TORCH })],
+  ])('gives them a token on a revealed square as %s, and never one under the fog', async (_what, setting, change) => {
+    await beyond(setting);
+    expect(await fetchedBy('player')).toEqual([SCOUT]);
+    change();
+    await table.settled();
+    expect(table.gm.events('error')).toEqual([]);
+    expect(table.player.storyOf(GOBLIN)).toEqual(['map']);
+    expect(table.player.storyOf(LURKER)).toEqual(['map without']);
+    for (const member of table.members()) expect(member.heardOf(LURKER)).toBe(false);
+    for (const member of [table.other, table.spectator]) expect(member.heardOf(GOBLIN)).toBe(false);
+  });
+
+  const goings: Array<[string, Setting, () => void]> = [
+    ['a door closes', door('door-open'), () => doorTo('door-closed')],
+    ['the light there goes', dark([TORCH]), () => say('gm', 'light:remove', { lightId: TORCH.id })],
+  ];
+
+  it.each(goings)('takes it from them as %s, without a word of the one under the fog', async (_what, setting, change) => {
+    await beyond(setting);
+    expect(await fetchedBy('player')).toEqual([SCOUT, GOBLIN]);
+    change();
+    await table.settled();
+    expect(table.player.storyOf(GOBLIN)).toEqual(['map without']);
+    for (const member of table.members()) expect(member.heardOf(LURKER)).toBe(false);
+  });
+
+  it.each(goings)('takes it from them at the next frame where it is being carried as %s', async (_what, setting, change) => {
+    sightSentLater();
+    try {
+      await beyond(setting);
+      say('gm', 'token.move.start', { tokenId: GOBLIN });
+      expect(await table.player.toldOf(GOBLIN, 1)).toEqual(['start']);
+      await pause(80);
+      change();
+      await pause(60);
+      say('gm', 'token.move', { tokenId: GOBLIN, x: 11, y: 3 });
+      expect(await table.player.toldOf(GOBLIN, 2)).toEqual(['start', 'gone']);
+      expect(table.player.events('map.changed')).toEqual([]);
+      await pause(LATER_MS);
+      await table.settled();
+      expect(table.player.holds(GOBLIN, true)).toBe(false);
+      expect(table.player.heardOf('"x":11')).toBe(false);
+    } finally {
+      jest.restoreAllMocks();
+    }
   });
 });
 
