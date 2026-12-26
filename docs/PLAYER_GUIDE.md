@@ -397,7 +397,7 @@ When the GM has placed your character's token on the map, you can move it: click
 
 **On a map with no grid.** Some maps have no squares: your GM decides that for each map. There your token goes down exactly where you click, and the part of it you picked up stays under the pointer. An arrow key moves it as far as one square would be, 5 ft on most maps, or five times that with **Shift**, and it stops at the edge of the map.
 
-**On a hex map.** Some maps have hexes. Click the hex your token should go to. An arrow key moves it one hex, or five with **Shift**: two of the keys run straight along a row or a column, and the other two step from one to the next. A token two hexes wide stands on the point where three hexes meet.
+**On a hex map.** Some maps have hexes. Click the hex your token should go to. An arrow key moves it one hex, or five with **Shift**: two of the keys run straight along a row or a column, and the other two step from one to the next. While you hold your token the distance counts hexes, such as "Carried 15 ft (3 hexes)". A token two hexes wide stands on the point where three hexes meet.
 
 *GIF pending — Picking up a player token and placing it across the map.*
 
@@ -533,7 +533,7 @@ Distances are in the unit your GM chose for the map: feet, metres, miles or kilo
 | 30 ft | 6 | 9 m |
 | 60 ft | 12 | 18 m |
 
-**Ruler** (the ruler icon): measures from **your own token**, so there's nothing to click: turn it on and move the cursor, and the distance follows, using the map's scale and its diagonal rule, such as "15 ft (3 sq)" or "4.5 m (3 sq)". On a map with no grid it is the straight line from the middle of your token to the cursor, with no squares: "17 ft". If your GM hasn't placed your token on the map yet, the ruler has nothing to measure from and won't draw.
+**Ruler** (the ruler icon): measures from **your own token**, so there's nothing to click: turn it on and move the cursor, and the distance follows, using the map's scale and its diagonal rule, such as "15 ft (3 sq)" or "4.5 m (3 sq)". On a map with no grid it is the straight line from the middle of your token to the cursor, with no squares: "17 ft". On a hex map it counts hexes from the one your token is on: "15 ft (3 hexes)". A token two hexes wide is counted from the hex its card names, the lowest of the three it covers, so the ruler can read one hex more or less than the distance shown while you carry it. If your GM hasn't placed your token on the map yet, the ruler has nothing to measure from and won't draw.
 
 On a touch screen, which has no cursor, tap the square you want to measure to, or slide one finger to it: the line stays when you lift, and the next tap moves its end. While the ruler is up, one finger measures and two fingers move and zoom the map. A tap on your own token still picks it up and puts the ruler away, and while you hold it a tap puts it down, as it would with the ruler away. A stylus taps the same way.
 

@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { feetBesideDistance, HEX_GRID_TYPES } from '@/utils/rules/mapGrid';
+import { feetBesideDistance, HEX_GRID_TYPES, type HexLayout } from '@/utils/rules/mapGrid';
 import {
   calcGridDistance,
   gridMeasure,
@@ -106,9 +106,31 @@ describe('gridMeasure on a map with no grid', () => {
   it('is nothing where it would read 0', () => {
     expect(gridMeasure({ x: 1, y: 1 }, { x: 1.09, y: 1 }, none(5, 'ft')).distance).toBe(0);
   });
+});
 
-  it.each(HEX_GRID_TYPES)('is the same between two points of a hex map, whose positions hold fractions too (%s)', (gridType) => {
-    expect(gridDistanceLabel(gridMeasure({ x: 3, y: 10.459 }, { x: 5.5, y: 11.325 }, { ...none(5, 'ft'), gridType }))).toBe('13 ft');
+// Between two hexes as positions are stored, to a thousandth of a cell.
+describe('gridMeasure on a map of hexes', () => {
+  const hexes = (gridType: HexLayout, distancePerCell: number, distanceUnit: MeasuredMap['distanceUnit'], diagonalRule: MeasuredMap['diagonalRule'] = 'flat'): MeasuredMap =>
+    ({ gridType, feetPerSquare: feetBesideDistance(distancePerCell), distancePerCell, distanceUnit, diagonalRule });
+
+  it.each([
+    ['hex-rows', { x: 3, y: 10.459 }, { x: 3, y: 10.459 }, 5, 'ft', '0 ft  (0 hexes)'],
+    ['hex-rows', { x: 3, y: 10.459 }, { x: 4, y: 10.459 }, 5, 'ft', '5 ft  (1 hex)'],
+    ['hex-rows', { x: 3, y: 10.459 }, { x: 2.5, y: 11.325 }, 5, 'ft', '5 ft  (1 hex)'],
+    // 13 ft in a straight line.
+    ['hex-rows', { x: 3, y: 10.459 }, { x: 5.5, y: 11.325 }, 5, 'ft', '15 ft  (3 hexes)'],
+    ['hex-columns', { x: 2.675, y: 4.5 }, { x: 2.675, y: 1.5 }, 6, 'mi', '18 mi  (3 hexes)'],
+    ['hex-columns', { x: 2.675, y: 4.5 }, { x: 6.14, y: 2.5 }, 1.5, 'm', '6 m  (4 hexes)'],
+  ] as const)('%s, from %j to %j at %d %s: "%s", the same both ways', (type, from, to, perCell, unit, words) => {
+    expect(gridDistanceLabel(gridMeasure(from, to, hexes(type, perCell, unit)))).toBe(words);
+    expect(gridDistanceLabel(gridMeasure(to, from, hexes(type, perCell, unit)))).toBe(words);
+  });
+
+  it.each(HEX_GRID_TYPES)('counts hexes and no squares, whatever the diagonal rule the map was left with (%s)', (type) => {
+    const [from, to] = [{ x: 0, y: 0 }, { x: 3 * Math.sqrt(3), y: 3 * Math.sqrt(3) }];
+    const flat = gridMeasure(from, to, hexes(type, 5, 'ft'));
+    expect(flat).toEqual({ squares: null, hexes: 8, distance: 40, unit: 'ft' });
+    expect(gridMeasure(from, to, hexes(type, 5, 'ft', 'alternating'))).toEqual(flat);
   });
 });
 
@@ -116,6 +138,12 @@ describe('gridDistanceLabel', () => {
   it('writes the distance, then the squares in brackets', () => {
     expect(gridDistanceLabel({ squares: 3, distance: 15, unit: 'ft' })).toBe('15 ft  (3 sq)');
     expect(gridDistanceLabel({ squares: 1, distance: 1.5, unit: 'm' })).toBe('1.5 m  (1 sq)');
+  });
+
+  it('writes the hexes in full, and one as one', () => {
+    expect(gridDistanceLabel({ squares: null, hexes: 3, distance: 18, unit: 'mi' })).toBe('18 mi  (3 hexes)');
+    expect(gridDistanceLabel({ squares: null, hexes: 1, distance: 5, unit: 'ft' })).toBe('5 ft  (1 hex)');
+    expect(gridDistanceLabel({ squares: null, hexes: 0, distance: 0, unit: 'ft' })).toBe('0 ft  (0 hexes)');
   });
 });
 

@@ -29,7 +29,7 @@ import type { FogState } from '@/types/walls';
 import { gridTypeOf, HEX_GRID_TYPES, roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
 import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { ArrowKey, PxRect } from './gridUnits';
-import { hexAt, hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type HexMap } from './hexGrid';
+import { hexAt, hexCentre, hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type Hex, type HexMap } from './hexGrid';
 import type { Point } from './mapGeometry';
 
 export { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
@@ -224,12 +224,34 @@ export function middleOf(token: CentredToken): Position | null {
   return { x: place.x + width / 2, y: place.y + height / 2 };
 }
 
+/** The middle of a hex, as a position. */
+function hexMiddle(map: HexMap, hex: Hex): Position {
+  const { x, y } = hexCentre(map, hex);
+  return { x, y: map.rows - y };
+}
+
 /**
- * Where a player's ruler starts: on the square their token stands on, or on
- * any other map in the token's middle; null for one with no place.
+ * Where an end of a ruler goes from the position under the pointer
+ * (positionAt): on hexes to the middle of the hex it is in. On any other map
+ * it is there already, on a square or at the exact point.
  */
-export function measuredFrom(type: GridType, token: CentredToken): Position | null {
-  return takesFractions(type) ? middleOf(token) : placeOf(token.position);
+export function measuredAt(cells: GridCells, at: Position): Position {
+  const hexes = hexesOf(cells);
+  return hexes ? hexMiddle(hexes, hexAt(hexes, { x: at.x, y: cells.rows - at.y })) : at;
+}
+
+/**
+ * Where a player's ruler starts: on the square their token stands on, with no
+ * grid in the token's middle, and on hexes in the middle of the one it is
+ * counted from (hexOfToken); null for one with no place.
+ */
+export function measuredFrom(cells: GridCells, token: CentredToken): Position | null {
+  const hexes = hexesOf(cells);
+  if (hexes) {
+    const own = hexOfToken(hexes, token);
+    return own && hexMiddle(hexes, own);
+  }
+  return standsAnywhere(cells.type) ? middleOf(token) : placeOf(token.position);
 }
 
 /** How far a position is from the map's left and top edges, in cells. */
@@ -334,6 +356,17 @@ export function keptOnMap(cells: GridCells, position: Position, size: Size = ONE
   const nearest = takesFractions(cells.type) ? roundPosition : Math.round;
   const kept = { x: nearest(position.x), y: nearest(position.y) };
   return clampTokenPosition(kept, size, { width: cells.cols, height: cells.rows });
+}
+
+/**
+ * Where a token is carried from: its own position, or on hexes the place on
+ * them it is taken to stand, which is its own to the digit for one that
+ * stands there. One left between hexes, as when the map was changed to them,
+ * is counted from the hex it is said to be on.
+ */
+export function carriedFrom(cells: GridCells, position: Position, size: Size): Position {
+  const hexes = hexesOf(cells);
+  return hexes ? ontoHex(hexes, position, size) : position;
 }
 
 /**

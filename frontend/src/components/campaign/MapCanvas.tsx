@@ -110,7 +110,7 @@ import { areaSizes } from './map/aoeSize';
 import DistanceBox from './DistanceBox';
 import type { DoorViewer } from './map/doorAccess';
 import { announcedStanding, standingAt, standingThereNote, tokenStanding } from './map/standing';
-import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, mapCells, mapGrid, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
+import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, mapCells, mapGrid, measuredAt, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
@@ -991,7 +991,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   }, [tokens, user, isGM, userRole]);
 
   // Effective ruler origin: a player's is where their token stands, the GM's the point clicked
-  const myStart = useMemo(() => (myToken ? measuredFrom(gridType, myToken) : null), [myToken, gridType]);
+  const myStart = useMemo(() => (myToken && currentMap ? measuredFrom(mapCells(currentMap), myToken) : null), [myToken, currentMap]);
   const effectiveRulerOrigin = isGM ? rulerOrigin : myStart;
 
 
@@ -2260,15 +2260,16 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         }
 
         // 10. Measurement overlays
-        // A finger's or a pen's pinned end, else the pointer's square, or
-        // its exact point where there is no grid; with neither, a start a
-        // finger has just tapped is drawn alone, as a dot.
-        const pointer = hoverCoords && hoverMapPxRef.current ? positionAt(mapGrid(currentMap), hoverMapPxRef.current) : null;
+        // A finger's or a pen's pinned end, else the pointer's square, its
+        // hex, or its exact point where there is no grid; with neither, a
+        // start a finger has just tapped is drawn alone, as a dot.
+        const grid = mapGrid(currentMap);
+        const pointer = hoverCoords && hoverMapPxRef.current ? positionAt(grid, hoverMapPxRef.current) : null;
         const rulerTarget = rulerEnd ?? pointer ?? (rulerStartByTouch ? effectiveRulerOrigin : null);
         if (showRuler && effectiveRulerOrigin && rulerTarget) {
           drawRuler(ctx, {
-            origin: effectiveRulerOrigin,
-            target: rulerTarget,
+            origin: measuredAt(grid, effectiveRulerOrigin),
+            target: measuredAt(grid, rulerTarget),
             color: rulerColor,
             map: currentMap,
           }, viewport);

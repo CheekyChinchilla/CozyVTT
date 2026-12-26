@@ -10,10 +10,10 @@ import { describe, it, expect } from 'vitest';
 import type { Position, Size } from '@/types';
 import { roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
 import {
-  besidePosition, carriedPosition, droppedPosition, footprintsOverlap, freePosition, hasGridLines, isHex, keptOnMap, mapCells, mapGrid, measuredFrom, positionAt,
+  besidePosition, carriedPosition, droppedPosition, footprintsOverlap, freePosition, hasGridLines, isHex, keptOnMap, mapCells, mapGrid, measuredAt, measuredFrom, positionAt,
   positionPx, resizedPosition, standsAnywhere, stepFrom, takesFractions, type ArrowKey, type GridCells,
 } from '../coords';
-import { hexCentre, hexesOfMap, hexesUnder, hexNeighbours, hexOfToken, standPosition, standWithin, type Hex, type HexMap } from '../hexGrid';
+import { hexAt, hexCentre, hexesOfMap, hexesUnder, hexNeighbours, hexOfToken, standPosition, standWithin, type Hex, type HexMap } from '../hexGrid';
 import { standingThereNote } from '../standing';
 import { heldDrawnAt, pressPutsBack } from '../tokenHold';
 
@@ -63,9 +63,53 @@ describe('a point of the map', () => {
     expect(back.y).toBeCloseTo(130, 9);
   });
 
-  it.each(LAYOUTS)("a ruler starts from is the middle of the player's token (%s)", (type) => {
-    expect(measuredFrom(type, { position: { x: 3, y: 10.459 }, size: sized(2) })).toEqual({ x: 4, y: 11.459 });
-    expect(measuredFrom(type, { position: { x: 3, y: null } })).toBeNull();
+});
+
+describe('what a ruler measures between', () => {
+  /** The middle of a hex, as a position. */
+  const middleOfHex = (type: HexLayout, hex: Hex): Position => {
+    const { x, y } = hexCentre(hexMapOf(type), hex);
+    return { x, y: 15 - y };
+  };
+
+  // Worked out by hand, on 15 rows of squares. A token two wide stands on a corner, over a hex or under one.
+  it.each<[HexLayout, string, Position, number, Hex]>([
+    ['hex-rows', 'one wide', { x: 3, y: 10.459 }, 1, { col: 3, row: 4 }],
+    ['hex-rows', 'three wide', { x: 2, y: 9.459 }, 3, { col: 3, row: 4 }],
+    ['hex-rows', "two wide on a hex's top point", { x: 2.5, y: 10.536 }, 2, { col: 3, row: 4 }],
+    ['hex-rows', "two wide on a hex's lowest point", { x: 2.5, y: 9.381 }, 2, { col: 3, row: 5 }],
+    ['hex-columns', 'one wide', { x: 3.541, y: 11 }, 1, { col: 4, row: 3 }],
+    ['hex-columns', "two wide on a hex's left point", { x: 2.464, y: 10.5 }, 2, { col: 3, row: 3 }],
+  ])("%s: a player's starts in the middle of the hex their token is counted from, %s", (type, _which, position, side, hex) => {
+    const token = { position, size: sized(side) };
+    expect(hexOfToken(hexMapOf(type), token)).toEqual(hex);
+    expect(measuredFrom(cellsOf(type), token)).toEqual(middleOfHex(type, hex));
+  });
+
+  it.each(LAYOUTS)('starts nowhere for a token with no place (%s)', (type) => {
+    expect(measuredFrom(cellsOf(type), { position: { x: 3, y: null } })).toBeNull();
+  });
+
+  it.each(LAYOUTS)('is brought from any point to the middle of the hex it is in, and stays there (%s)', (type) => {
+    const random = seeded(31);
+    const wrong: string[] = [];
+    for (let i = 0; i < 400; i++) {
+      const at = { x: random() * 20, y: random() * 15 };
+      const found = measuredAt(cellsOf(type), at);
+      const middle = middleOfHex(type, hexAt(hexMapOf(type), { x: at.x, y: 15 - at.y }));
+      const again = measuredAt(cellsOf(type), found);
+      if (found.x !== middle.x || found.y !== middle.y || again.x !== found.x || again.y !== found.y) wrong.push(JSON.stringify(at));
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('is what the pointer gives on any other map: its square, or the exact point', () => {
+    const cells = { cols: 20, rows: 15 };
+    expect(measuredAt({ ...cells, type: 'square' }, { x: 3, y: 4 })).toEqual({ x: 3, y: 4 });
+    expect(measuredAt({ ...cells, type: 'none' }, { x: 3.337, y: 4.241 })).toEqual({ x: 3.337, y: 4.241 });
+    const token = { position: { x: 3, y: 4 }, size: sized(2) };
+    expect(measuredFrom({ ...cells, type: 'square' }, token)).toEqual({ x: 3, y: 4 });
+    expect(measuredFrom({ ...cells, type: 'none' }, token)).toEqual({ x: 4, y: 5 });
   });
 });
 

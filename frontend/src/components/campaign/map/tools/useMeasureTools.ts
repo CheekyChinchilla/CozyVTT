@@ -13,7 +13,8 @@
 // a finger's or a pen's hold outlasts a trip to the toolbar.
 //
 // A press gives the ruler a square, or the exact point on a map with no
-// grid, as the pointer's own position is (coords.ts positionAt).
+// grid or with hexes, as the pointer's own position is (coords.ts
+// positionAt). The ruler is drawn from hex to hex all the same (measuredAt).
 // ============================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -25,7 +26,7 @@ import type { GridType, MapScale } from '@/utils/rules/mapGrid';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapTool, PointerAt } from './types';
 
-/** A square of the map, or an exact point on one with no grid. */
+/** A square of the map, or an exact point on one with no grid or with hexes. */
 type Place = { x: number; y: number };
 
 interface UseMeasureToolsArgs {

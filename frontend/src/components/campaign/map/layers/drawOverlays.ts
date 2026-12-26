@@ -290,7 +290,7 @@ export function drawPolygonOverlay(
 }
 
 export interface RulerOverlayState {
-  /** Where the measurement starts: a square, or the exact point on a map with no grid. */
+  /** Where the measurement starts: a square, the middle of a hex, or the exact point on a map with no grid (measuredAt). */
   origin: Pt;
   /** Where it ends, given the same way. */
   target: Pt;

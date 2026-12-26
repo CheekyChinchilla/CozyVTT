@@ -67,3 +67,25 @@ describe('how far a held token has come', () => {
     expect(carriedDistance(big, { square: { x: 9, y: 4 }, offset: { x: 0, y: 0 } }, map)).toEqual({ squares: 5, distance: 25, unit: 'ft' });
   });
 });
+
+describe('how far a held token has come on a map of hexes', () => {
+  const map = { width: 20, height: 15, feetPerSquare: 5, distancePerCell: null, distanceUnit: 'ft' as const, diagonalRule: 'flat' as const, gridType: 'hex-rows' as const };
+  const one = { width: 1, height: 1 };
+  const middle = { x: 0.5, y: 0.5 };
+  const hexes = (n: number) => ({ squares: null, hexes: n, distance: n * 5, unit: 'ft' });
+
+  it('is the hexes from the one it stands on to the one under the pointer', () => {
+    const held = { position: { x: 3, y: 10.459 }, size: one };
+    expect(carriedDistance(held, null, map)).toEqual(hexes(0));
+    expect(carriedDistance(held, { square: { x: 3.7, y: 11.2 }, offset: middle }, map)).toEqual(hexes(0));
+    expect(carriedDistance(held, { square: { x: 6.2, y: 11.7 }, offset: middle }, map)).toEqual(hexes(3));
+  });
+
+  // Left between hexes when the map was changed to them: its card names a hex, and that is where it starts.
+  it('starts from the hex a token off the hexes is counted from', () => {
+    const between = { position: { x: 3, y: 11.009 }, size: one };
+    expect(carriedDistance(between, null, map)).toEqual(hexes(0));
+    expect(carriedDistance(between, { square: { x: 3.5, y: 11.509 }, offset: middle }, map)).toEqual(hexes(0));
+    expect(carriedDistance(between, { square: { x: 4.5, y: 10.9 }, offset: middle }, map)).toEqual(hexes(1));
+  });
+});
