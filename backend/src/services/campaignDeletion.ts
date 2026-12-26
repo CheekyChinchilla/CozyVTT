@@ -30,7 +30,7 @@ import { prisma } from '../config/database';
 import { findUses, type AssetUseKind } from './assetUsage';
 import { mayRemoveAsset } from './assetRemoval';
 import { isAdminNow } from './permissions';
-import { readSomeUnreadDocuments, readUnreadDocumentsBy } from './sharedDocumentPictures';
+import { readSomeUnreadDocuments, readUnreadDocumentsBy, type NamedUnkept } from './sharedDocumentPictures';
 import { deleteFile } from '../utils/fileUtils';
 import logger from '../utils/logger';
 
@@ -53,8 +53,9 @@ const GOES_WITH_THE_CAMPAIGN: ReadonlySet<AssetUseKind> = new Set<AssetUseKind>(
   'map', 'token', 'creature', 'tokenTemplate', 'campaignSetting', 'vibePeriod',
 ]);
 
-/** Whether everything that uses the asset goes with the campaign, read through `db`. */
-async function usedOnlyBy(campaignId: string, assetId: string, db: Prisma.TransactionClient): Promise<boolean> {
+/** Whether everything that uses the asset goes with the campaign, read through `db`, and by what documentsRead read just before (`unkept`). */
+async function usedOnlyBy(campaignId: string, assetId: string, unkept: NamedUnkept, db: Prisma.TransactionClient): Promise<boolean> {
+  if ([...unkept.values()].some((named) => named.has(assetId))) return false;
   const [uses, shownInDocuments, sharedElsewhere] = await Promise.all([
     findUses(assetId, db),
     db.documentPicture.count({ where: { pictureId: assetId } }),
@@ -65,16 +66,16 @@ async function usedOnlyBy(campaignId: string, assetId: string, db: Prisma.Transa
 }
 
 /**
- * Whether the documents most likely to show one of the campaign's files,
- * its members' and the files' uploaders', have all been read for the
- * pictures they show. Other documents are read as far as one request does.
+ * Read the documents most likely to show one of the campaign's files, its
+ * members' and the files' uploaders', for the pictures they show: null where
+ * any of them is still to be read. Other documents are read as far as one
+ * request does, and what those name that could not be kept is the answer.
  */
-async function documentsAllRead(campaignId: string, files: CampaignFile[], viewerId: string): Promise<boolean> {
+async function documentsRead(campaignId: string, files: CampaignFile[], viewerId: string): Promise<NamedUnkept | null> {
   const members = await prisma.campaignMembership.findMany({ where: { campaignId }, select: { userId: true } });
   const writers = [...members.map((m) => m.userId), ...files.flatMap((f) => (f.uploadedById ? [f.uploadedById] : []))];
-  if ((await readUnreadDocumentsBy(writers)) === 'some-unread') return false;
-  await readSomeUnreadDocuments({ ownerId: viewerId, campaignIds: [campaignId], othersToo: true });
-  return true;
+  if ((await readUnreadDocumentsBy(writers)) === 'some-unread') return null;
+  return readSomeUnreadDocuments({ ownerId: viewerId, campaignIds: [campaignId], othersToo: true });
 }
 
 type CampaignFile = Pick<Asset, 'id' | 'name' | 'type' | 'scope' | 'uploadedById' | 'campaignId'>;
@@ -103,9 +104,10 @@ export async function campaignFilesOnDeletion(
 ): Promise<CampaignFilesOnDeletion> {
   const files = await campaignFiles(campaignId);
   const deletable: DeletableCampaignFile[] = [];
-  if (!(await documentsAllRead(campaignId, files, viewer.userId))) return { files: deletable, kept: files.length };
+  const unkept = await documentsRead(campaignId, files, viewer.userId);
+  if (unkept === null) return { files: deletable, kept: files.length };
   for (const file of await filesTheyMayRemove(files, viewer)) {
-    if (await usedOnlyBy(campaignId, file.id, prisma)) deletable.push({ id: file.id, name: file.name, type: file.type });
+    if (await usedOnlyBy(campaignId, file.id, unkept, prisma)) deletable.push({ id: file.id, name: file.name, type: file.type });
   }
   return { files: deletable, kept: files.length - deletable.length };
 }
@@ -146,10 +148,12 @@ export async function deleteCampaignAndFiles(
   // Decided before the transaction: it reads other tables and may read older
   // documents for the pictures they show, which is no work to hold a lock for.
   let mayGo = new Set<string>();
+  let unkept: NamedUnkept | null = null;
   const judged = await standingOf(prisma, campaignId, viewer);
   if (asked.size > 0) {
     const files = await campaignFiles(campaignId);
-    if (await documentsAllRead(campaignId, files, viewer.userId)) {
+    unkept = await documentsRead(campaignId, files, viewer.userId);
+    if (unkept !== null) {
       mayGo = new Set((await filesTheyMayRemove(files.filter((f) => asked.has(f.id)), { userId: viewer.userId, isAdmin: judged.isAdmin })).map((f) => f.id));
     }
   }
@@ -163,13 +167,13 @@ export async function deleteCampaignAndFiles(
     if (campaign.ownerId !== viewer.userId && !now.isAdmin) throw new NotDeleted('not-theirs');
     if (now.isAdmin !== judged.isAdmin || now.role !== judged.role) mayGo.clear();
     const doomed: Array<Pick<Asset, 'id' | 'filePath' | 'thumbnailPath'>> = [];
-    if (mayGo.size > 0) {
+    if (unkept !== null && mayGo.size > 0) {
       const candidates = await tx.asset.findMany({
         where: { id: { in: [...mayGo] }, campaignId, scope: 'CAMPAIGN' },
         select: { id: true, filePath: true, thumbnailPath: true },
       });
       for (const file of candidates) {
-        if (await usedOnlyBy(campaignId, file.id, tx)) doomed.push(file);
+        if (await usedOnlyBy(campaignId, file.id, unkept, tx)) doomed.push(file);
       }
       await tx.asset.deleteMany({ where: { id: { in: doomed.map((f) => f.id) } } });
     }

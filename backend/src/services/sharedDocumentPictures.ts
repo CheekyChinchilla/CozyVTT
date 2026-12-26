@@ -43,7 +43,9 @@
 // Someone else may have the document's row, or that of a picture it names,
 // for as long as the deletion of a campaign takes. No request here waits in
 // the database for them (keepNames): it asks a few times (ROWS_ASKED_FOR)
-// and leaves the document unread, for a later one.
+// and leaves the document unread, for a later one. What it read the document
+// to name counts for its own answer all the same where that is about a delete
+// (NamedUnkept): the picture would be gone before anyone read it again.
 //
 // What is kept of a document not read may be what its text named before a
 // save (savingText). It keeps a picture from being deleted, since the text
@@ -238,15 +240,18 @@ const MAX_WAITING_TO_READ_AGAIN = 1000;
  * then any. Each request
  * that reads what documents name asks this first, so the documents from
  * before are read once each, by the requests that need them; once none is
- * left, it is a query or two that find none.
+ * left, it is a query or two that find none. Answers what those it read name
+ * where that could not be kept, and with `othersToo` those another request is
+ * reading.
  */
 export async function readSomeUnreadDocuments(of: {
   ownerId?: string;
   campaignIds: readonly string[];
   othersToo?: boolean;
   now?: number;
-}): Promise<void> {
+}): Promise<NamedUnkept> {
   const now = of.now ?? Date.now();
+  const elsewhere = of.othersToo ? [...reading].slice(0, DOCUMENTS_READ_PER_REQUEST) : [];
   for (const [id, at] of readAgainAt) if (at <= now) readAgainAt.delete(id);
   const busy = [...beingRead(), ...readAgainAt.keys()];
   const unread = (skip: readonly string[]): Prisma.AssetWhereInput => ({
@@ -274,36 +279,48 @@ export async function readSomeUnreadDocuments(of: {
     }
   }
   if (of.othersToo) await more({});
-  await readDocuments(picked, now, { left: ROWS_ASKED_FOR.times - 1 });
+  const unkept = await readDocuments(picked, now, { left: ROWS_ASKED_FOR.times - 1 });
+  if (elsewhere.length === 0) return unkept;
+  const theirs = await prisma.asset.findMany({ where: { AND: [unread([]), { id: { in: elsewhere } }] }, select });
+  const inTheirs = await Promise.all(theirs.map(async (doc) => [doc.id, (await assetIdsNamedInFile(doc.id, doc.filePath)) ?? new Set<string>()] as const));
+  return new Map([...unkept, ...inTheirs]);
 }
 
 type StoredDocument = Readonly<{ id: string; filePath: string }>;
+/** What documents were read to name, by document, where that is not kept: for the one answer they were read for. */
+export type NamedUnkept = ReadonlyMap<string, ReadonlySet<string>>;
+/** What a document's file was read to name, and who had written its row last before that (keepWhatWasRead). */
+type TextRead = Readonly<{ writtenBy: string; named: ReadonlySet<string> }>;
 
 /**
  * Read each of `docs` and keep what it names, asking again for a row someone
  * else has as often as `asks` has left for the request (ROWS_ASKED_FOR). One
  * whose file could not be read waits DOCUMENT_READ_RETRY_MS before a request
- * that reads a few picks it again.
+ * that reads a few picks it again. Answers what those name that it could not
+ * keep.
  */
-async function readDocuments(docs: readonly StoredDocument[], now: number, asks: { left: number }): Promise<void> {
+async function readDocuments(docs: readonly StoredDocument[], now: number, asks: { left: number }): Promise<NamedUnkept> {
+  const texts = new Map<string, TextRead>();
   for (const doc of docs) reading.add(doc.id);
   try {
-    let left = await readOnce(docs, now);
+    let left = await readOnce(docs, now, texts);
     for (; left.length > 0 && asks.left > 0; asks.left -= 1) {
       await new Promise((resolve) => { setTimeout(resolve, ROWS_ASKED_FOR.everyMs); });
-      left = await readOnce(left, now);
+      left = await readOnce(left, now, texts);
     }
+    return new Map(left.map((doc) => [doc.id, texts.get(doc.id)?.named ?? new Set<string>()]));
   } finally {
     for (const doc of docs) reading.delete(doc.id);
   }
 }
 
 /**
- * Read each of `docs`, and answer those whose rows someone else has or has
- * just changed. The files are read all at once, and what they name is kept
- * one after another, so a request has one connection for it at most.
+ * Read each of `docs`, but the ones `texts` holds as they still are, and
+ * answer those whose rows someone else has or has just changed. The files are
+ * read all at once, and what they name is kept one after another, so a
+ * request has one connection for it at most.
  */
-async function readOnce(docs: readonly StoredDocument[], now: number): Promise<StoredDocument[]> {
+async function readOnce(docs: readonly StoredDocument[], now: number, texts: Map<string, TextRead>): Promise<StoredDocument[]> {
   if (docs.length === 0) return [];
   // PostgreSQL's own mark of who wrote a row last, asked before the file is read.
   const rows = await prisma.$queryRaw<{ id: string; writtenBy: string }[]>`
@@ -316,8 +333,10 @@ async function readOnce(docs: readonly StoredDocument[], now: number): Promise<S
   await Promise.all(docs.map(async (doc) => {
     const row = writtenBy.get(doc.id);
     if (row === undefined) return;
-    const named = await assetIdsNamedInFile(doc.id, doc.filePath);
+    const before = texts.get(doc.id);
+    const named = before?.writtenBy === row ? before.named : await assetIdsNamedInFile(doc.id, doc.filePath);
     if (named) {
+      texts.set(doc.id, { writtenBy: row, named });
       line = line.then(async () => { if (!(await keepWhatWasRead(doc.id, row, named))) again.push(doc); });
       await line;
     } else if (readAgainAt.size < MAX_WAITING_TO_READ_AGAIN) readAgainAt.set(doc.id, now + DOCUMENT_READ_RETRY_MS);

@@ -242,26 +242,31 @@ export interface AssetUsageView {
   omitted: number;
   /** Whether any is their own, or of a campaign they run. */
   theirs: boolean;
+  /** The documents just read to name it, where that could not be kept: a further look goes by them too (isUsedAnywhere). */
+  alsoNamedIn: readonly string[];
 }
 
 /**
- * The documents that name an asset and were written by its uploader or a
- * member of its campaign, the only ones that can count as showing it. Each
- * statement reads one table, as for documentsShowing below.
+ * The documents that name an asset, those of `alsoNamedIn` among them, and
+ * were written by its uploader or a member of its campaign, the only ones
+ * that can count as showing it. Each statement reads one table, as for
+ * documentsShowing below.
  */
 export async function documentsThatMayShow(
   asset: { id: string; uploadedById: string | null; campaignId: string | null },
   db: Prisma.TransactionClient = prisma,
+  alsoNamedIn: readonly string[] = [],
 ): Promise<Array<{ id: string; name: string; scope: string; campaignId: string | null; uploadedById: string | null }>> {
   const members = asset.campaignId
     ? (await db.campaignMembership.findMany({ where: { campaignId: asset.campaignId }, select: { userId: true } })).map((m) => m.userId)
     : [];
   const looked = [...new Set([...(asset.uploadedById ? [asset.uploadedById] : []), ...members])];
   if (looked.length === 0) return [];
-  const naming = await db.documentPicture.findMany({ where: { pictureId: asset.id }, select: { documentId: true } });
-  if (naming.length === 0) return [];
+  const kept = await db.documentPicture.findMany({ where: { pictureId: asset.id }, select: { documentId: true } });
+  const naming = new Set([...kept.map((row) => row.documentId), ...alsoNamedIn]);
+  if (naming.size === 0) return [];
   return db.asset.findMany({
-    where: { id: { in: naming.map((row) => row.documentId) }, type: 'DOCUMENT', uploadedById: { in: looked } },
+    where: { id: { in: [...naming] }, type: 'DOCUMENT', uploadedById: { in: looked } },
     select: { id: true, name: true, scope: true, campaignId: true, uploadedById: true },
   });
 }
@@ -279,13 +284,13 @@ export async function documentsThatMayShow(
  * Each statement reads one table, so no plan the database picks from its
  * statistics can turn it into a read of every document's pictures.
  */
-async function documentsShowing(assetId: string): Promise<Array<{ id: string; name: string; scope: string; campaignId: string | null; uploadedById: string }>> {
+async function documentsShowing(assetId: string, alsoNamedIn: readonly string[] = []): Promise<Array<{ id: string; name: string; scope: string; campaignId: string | null; uploadedById: string }>> {
   const asset = await prisma.asset.findUnique({
     where: { id: assetId },
     select: { id: true, type: true, scope: true, uploadedById: true, campaignId: true },
   });
   if (!asset) return [];
-  const docs = await documentsThatMayShow(asset);
+  const docs = await documentsThatMayShow(asset, prisma, alsoNamedIn);
   if (docs.length === 0) return [];
   const writers = await prisma.user.findMany({
     where: { id: { in: [...new Set(docs.flatMap((doc) => (doc.uploadedById ? [doc.uploadedById] : [])))] } },
@@ -305,9 +310,10 @@ async function documentsShowing(assetId: string): Promise<Array<{ id: string; na
 async function documentUses(
   assetId: string,
   viewer: { userId: string; isAdmin: boolean },
-  runs: ReadonlySet<string>
+  runs: ReadonlySet<string>,
+  alsoNamedIn: readonly string[]
 ): Promise<{ named: AssetUse[]; notListed: number; theirs: boolean }> {
-  const showing = await documentsShowing(assetId);
+  const showing = await documentsShowing(assetId, alsoNamedIn);
   if (showing.length === 0) return { named: [], notListed: 0, theirs: false };
   const linkedToRun = viewer.isAdmin || runs.size === 0 ? new Set<string>() : new Set((await prisma.campaignDocument.findMany({
     where: { assetId: { in: showing.map((doc) => doc.id) }, campaignId: { in: [...runs] } },
@@ -358,11 +364,12 @@ export async function assetUsageFor(
   const runs = gmOf.map((m) => m.campaignId);
   // What the documents from before name is read first, a few at a time:
   // the caller's own, then those of the campaigns they run, then any other.
-  await readSomeUnreadDocuments({ ownerId: viewer.userId, campaignIds: runs, othersToo: true });
+  const unkept = await readSomeUnreadDocuments({ ownerId: viewer.userId, campaignIds: runs, othersToo: true });
+  const alsoNamedIn = [...unkept].flatMap(([documentId, named]) => (named.has(assetId) ? [documentId] : []));
   const [found, tokens, documents] = await Promise.all([
     findUses(assetId, prisma, viewer.isAdmin ? undefined : { userId: viewer.userId, runs }),
     viewer.isAdmin ? [] : theirTokensOnTables(assetId, viewer.userId),
-    documentUses(assetId, viewer, new Set(runs)),
+    documentUses(assetId, viewer, new Set(runs), alsoNamedIn),
   ]);
   const uses = [...found, ...tokens];
   const all = [
@@ -373,12 +380,13 @@ export async function assetUsageFor(
     usage: all.slice(0, MAX_LISTED_USES),
     omitted: Math.max(0, all.length - MAX_LISTED_USES) + documents.notListed,
     theirs: uses.some((use) => !use.public) || documents.theirs,
+    alsoNamedIn,
   };
 }
 
-/** Whether anything uses the asset at all, a document that can show it included. */
-export async function isUsedAnywhere(assetId: string): Promise<boolean> {
-  return (await isAssetInUse(assetId)) || (await documentsShowing(assetId)).length > 0;
+/** Whether anything uses the asset at all, a document that can show it included, by what assetUsageFor read just before (`alsoNamedIn`) too. */
+export async function isUsedAnywhere(assetId: string, { alsoNamedIn }: Pick<AssetUsageView, 'alsoNamedIn'>): Promise<boolean> {
+  return (await isAssetInUse(assetId)) || (await documentsShowing(assetId, alsoNamedIn)).length > 0;
 }
 
 /**

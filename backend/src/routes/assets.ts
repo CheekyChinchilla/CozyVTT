@@ -814,7 +814,7 @@ router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     }
 
     if (seen && seen.usage.length > 0) return res.status(409).json(assetInUse(seen));
-    if (!force && await isUsedAnywhere(asset.id)) return res.status(409).json(assetInUse({ usage: [USED_OUT_OF_SIGHT], omitted: 0 }));
+    if (seen && await isUsedAnywhere(asset.id, seen)) return res.status(409).json(assetInUse({ usage: [USED_OUT_OF_SIGHT], omitted: 0 }));
 
     // The record first: a delete that fails leaves the file for the record
     // that still names it.

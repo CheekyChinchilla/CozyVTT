@@ -341,7 +341,7 @@ describe('a document stored before what it names was kept', () => {
   });
 
   /** Start to read a document, and stop once its file has been: `goOn` keeps what was read. */
-  async function readUpToKeeping(docId: string): Promise<{ goOn: () => Promise<void> }> {
+  async function readUpToKeeping(docId: string): Promise<{ goOn: () => Promise<unknown> }> {
     const { filePath } = await prisma.asset.findUniqueOrThrow({ where: { id: docId }, select: { filePath: true } });
     const realOpen = fsPromises.open.bind(fsPromises);
     let free!: () => void;

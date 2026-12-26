@@ -337,22 +337,107 @@ describe.each(NEW)('a document that is %s', (_how, send) => {
   });
 });
 
-describe('the delete of a file while five documents not read yet are held', () => {
-  /** Hold five documents that are not read. Another test file's request may read them before they are held, so they are made unread until none has. */
-  async function fiveUnreadHeld(): Promise<RowsTaken> {
-    const ids = (await Promise.all(Array.from({ length: 5 }, () => file('DOCUMENT')))).map((doc) => doc.id);
-    for (;;) {
-      await prisma.asset.updateMany({ where: { id: { in: ids } }, data: { picturesReadAt: null } });
-      const hold = take(ids);
-      await hold.taken();
-      if ((await prisma.asset.count({ where: { id: { in: ids }, picturesReadAt: null } })) === ids.length) return hold;
+/** Hold documents as from before what they name was kept. Another test file's request may read them before they are held, so they are made unread until none has. */
+async function unreadAndHeld(ids: string[]): Promise<RowsTaken> {
+  for (;;) {
+    await prisma.asset.updateMany({ where: { id: { in: ids } }, data: { picturesReadAt: null } });
+    await prisma.documentPicture.deleteMany({ where: { documentId: { in: ids } } });
+    const hold = take(ids);
+    await hold.taken();
+    if ((await prisma.asset.count({ where: { id: { in: ids }, picturesReadAt: null } })) === ids.length) return hold;
+    await hold.letGo();
+  }
+}
+
+describe('a picture that a document not read yet shows, while someone has the document', () => {
+  it('is not deleted without a word: the document is named', async () => {
+    const [shown] = await pictures(1);
+    const hold = await unreadAndHeld([(await file('DOCUMENT', [shown])).id]);
+    try {
+      expect(await gm.delete(`/api/assets/${shown}`)).toMatchObject({ status: 409, body: { code: 'ASSET_IN_USE', usage: [{ kind: 'document', name: 'Cellar', campaignId }] } });
+      // What a document names is asked for this one answer, and kept by nobody.
+      expect(await prisma.documentPicture.count({ where: { pictureId: shown } })).toBe(0);
+    } finally {
       await hold.letGo();
     }
-  }
+  });
 
+  it('is not deleted by a second request either, while the first reads the document', async () => {
+    const [shown] = await pictures(1);
+    const doc = await file('DOCUMENT', [shown]);
+    const hold = await unreadAndHeld([doc.id]);
+    const open = fs.promises.open.bind(fs.promises);
+    let second: Promise<number> | undefined;
+    jest.spyOn(fs.promises, 'open').mockImplementation(async (...asked) => {
+      // Sent once the first has picked the document, and answered before the first is done with it.
+      if (String(asked[0]) === doc.filePath && !second) {
+        second = gm.delete(`/api/assets/${shown}`).then(({ status }) => status);
+        await second;
+      }
+      return open(...asked);
+    });
+    try {
+      const first = (await gm.delete(`/api/assets/${shown}`)).status;
+      expect([first, await second]).toEqual([409, 409]);
+    } finally {
+      await hold.letGo();
+    }
+  });
+
+  it('is not deleted without a word where the document is out of sight either', async () => {
+    const art = (await file('TOKEN')).id;
+    const note = await file('DOCUMENT', [art], playerId);
+    // The newest there is, so the delete reads it whatever another test file leaves unread.
+    await prisma.asset.update({ where: { id: note.id }, data: { scope: 'USER', campaignId: null, createdAt: new Date(Date.now() + 3_600_000) } });
+    const hold = await unreadAndHeld([note.id]);
+    try {
+      expect(await gm.delete(`/api/assets/${art}`)).toMatchObject({ status: 409, body: { code: 'ASSET_IN_USE', usage: [{ kind: null, name: null }] } });
+    } finally {
+      await hold.letGo();
+    }
+  });
+
+  it('is kept from a player who uploaded it', async () => {
+    const theirs = (await file('TOKEN', [], playerId)).id;
+    const hold = await unreadAndHeld([(await file('DOCUMENT', [theirs])).id]);
+    try {
+      expect(await player.delete(`/api/assets/${theirs}`)).toMatchObject({ status: 403, body: { message: expect.stringContaining('Some older documents have not yet been checked') } });
+      expect(await player.patch(`/api/assets/${theirs}/scope`).send({ scope: 'USER' })).toMatchObject({ status: 403, body: { message: expect.stringContaining('Some older documents have not yet been checked') } });
+    } finally {
+      await hold.letGo();
+    }
+  });
+
+  it('does not go with its campaign: it is not offered, and moves to its uploader', async () => {
+    const { id: adminId, agent: admin } = await signedIn('Caretaker');
+    await prisma.user.update({ where: { id: adminId }, data: { platformRole: 'ADMIN' } });
+    const table = (await createTestCampaign(gmId, { name: 'Closing down' })).id;
+    await prisma.campaignMembership.create({ data: { userId: gmId, campaignId: table, role: 'GM', characterIds: [] } });
+    const [shown, unused] = await pictures(2);
+    await prisma.asset.updateMany({ where: { id: { in: [shown, unused] } }, data: { campaignId: table } });
+    const note = await file('DOCUMENT', [shown], adminId);
+    await prisma.asset.update({ where: { id: note.id }, data: { scope: 'USER', campaignId: null } });
+    const hold = await unreadAndHeld([note.id]);
+    try {
+      // Signed in again, as an administrator.
+      const { email } = await prisma.user.findUniqueOrThrow({ where: { id: adminId }, select: { email: true } });
+      expect((await admin.post('/api/auth/login').send({ email, password: TEST_PASSWORD })).status).toBe(200);
+      expect((await admin.get(`/api/campaigns/${table}/deletion-files`)).body).toMatchObject({ files: [{ id: unused }], kept: 1 });
+      expect(await admin.delete(`/api/campaigns/${table}`).send({ deleteFiles: [shown, unused] })).toMatchObject({ status: 200, body: { deletedFiles: 1 } });
+      expect(await prisma.asset.findMany({ where: { id: { in: [shown, unused] } }, select: { id: true, scope: true } })).toEqual([{ id: shown, scope: 'USER' }]);
+    } finally {
+      await hold.letGo();
+      await prisma.asset.deleteMany({ where: { uploadedById: adminId } });
+      await cleanupCampaigns([table]);
+      await cleanupUsers([adminId]);
+    }
+  });
+});
+
+describe('the delete of a file while five documents not read yet are held', () => {
   it('takes one connection at most, is answered, and leaves the rest to everyone else', async () => {
     const other = await file('MAP');
-    const hold = await fiveUnreadHeld();
+    const hold = await unreadAndHeld((await Promise.all(Array.from({ length: 5 }, () => file('DOCUMENT')))).map((doc) => doc.id));
     const pid = await hold.taken();
     let waited = 0;
     let over = false;
