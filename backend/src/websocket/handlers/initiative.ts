@@ -32,6 +32,8 @@ import {
   latestSend,
   playerHasRolled,
   markPlayerRolled,
+  noteRoundTold,
+  roundKnownTo,
   type CombatantEntry,
   type CombatantSource,
   type CombatState,
@@ -63,13 +65,13 @@ function tokensForOrder(map: MapTokenSight | undefined, role: string, spiritVisi
 
 /**
  * The order each connection of a player or a spectator was last sent, as
- * text, its round and of which campaign. The same one is not sent to them
+ * text, and of which campaign. The same one is not sent to them
  * twice: it arriving would tell them that something had changed which they
  * are not sent, such as a combatant the GM has hidden, or one under the fog,
  * that was rolled for or given its turn. `order` is null once they have asked
  * for it: they are sent the next that goes out, whatever it holds.
  */
-const lastOrders = new WeakMap<Recipient, { campaignId: string; order: string | null; round: number }>();
+const lastOrders = new WeakMap<Recipient, { campaignId: string; order: string | null }>();
 
 /**
  * Send the order to the given sockets, or to every socket in the campaign,
@@ -102,12 +104,15 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
   const give = (r: Recipient, tokens: ReadonlyMap<string, CombatantSource>) => {
     const last = lastOrders.get(r);
     const had = last?.campaignId === campaignId ? last : undefined;
-    const sent = projectCombatState(state, tokens, r.role === 'GM', had?.round);
+    const sent = projectCombatState(state, tokens, r.role === 'GM', r.role !== 'GM' && r.userId ? roundKnownTo(campaignId, r.userId, tokens) : 0);
     const order = JSON.stringify(sent);
     if (r.role !== 'GM' && !only && had?.order === order) return;
     // A GM's is not kept, so one who becomes a player is sent theirs.
     if (r.role === 'GM') lastOrders.delete(r);
-    else lastOrders.set(r, { campaignId, order, round: sent.round });
+    else {
+      lastOrders.set(r, { campaignId, order });
+      if (sent.active && r.userId) noteRoundTold(campaignId, r.userId, sent.round);
+    }
     r.emit('initiative.state', sent);
   };
 

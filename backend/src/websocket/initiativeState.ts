@@ -93,6 +93,7 @@ export function getState(campaignId: string): CombatState {
 export function setState(campaignId: string, state: CombatState): void {
   campaignStates.set(campaignId, state);
   bump(campaignId);
+  noteTurn(campaignId, state);
   // A combatant that has left the order may be rolled for again when it
   // comes back.
   const rolled = playerRolls.get(campaignId);
@@ -108,11 +109,13 @@ export function clearAllState(): void {
   for (const campaignId of campaignStates.keys()) bump(campaignId);
   campaignStates.clear();
   playerRolls.clear();
+  fightRounds.clear();
 }
 
 export function clearState(campaignId: string): void {
   campaignStates.delete(campaignId);
   playerRolls.delete(campaignId);
+  fightRounds.delete(campaignId);
   bump(campaignId);
 }
 
@@ -140,6 +143,49 @@ export function markPlayerRolled(campaignId: string, tokenId: string, rolled = t
   }
   if (rolled) marks.add(tokenId);
   else marks.delete(tokenId);
+}
+
+/**
+ * The rounds of each campaign's fight that its members know of: the one each
+ * combatant last had its turn in (`turns`, by token), and the one each player
+ * or spectator was last sent (`told`, by user), which a page of theirs loaded
+ * again is sent too. Kept apart from the state, as their rolls are, and
+ * forgotten when the fight ends or is started again.
+ */
+interface FightRounds {
+  now: number;
+  turns: Map<string, number>;
+  told: Map<string, number>;
+}
+const fightRounds = new Map<string, FightRounds>();
+
+function noteTurn(campaignId: string, { active, round, currentTokenId }: CombatState): void {
+  if (!active) {
+    fightRounds.delete(campaignId);
+    return;
+  }
+  let rounds = fightRounds.get(campaignId);
+  if (!rounds || round < rounds.now) rounds = { now: round, turns: new Map(), told: new Map() };
+  rounds.now = round;
+  if (currentTokenId) rounds.turns.set(currentTokenId, round);
+  fightRounds.set(campaignId, rounds);
+}
+
+/** Record the round a player or a spectator has been sent. */
+export function noteRoundTold(campaignId: string, userId: string, round: number): void {
+  fightRounds.get(campaignId)?.told.set(userId, round);
+}
+
+/**
+ * The last round a player or a spectator knows of: the one they were last
+ * sent, or a later one in which a combatant they are given, one of `tokens`,
+ * had its turn. 0 where there is none.
+ */
+export function roundKnownTo(campaignId: string, userId: string, tokens: ReadonlyMap<string, CombatantSource>): number {
+  const rounds = fightRounds.get(campaignId);
+  if (!rounds) return 0;
+  const theirs = getState(campaignId).combatants.filter((c) => tokens.has(c.tokenId));
+  return Math.max(rounds.told.get(userId) ?? 0, ...theirs.map((c) => rounds.turns.get(c.tokenId) ?? 0));
 }
 
 /**
@@ -224,8 +270,7 @@ export interface CombatantSource {
  * every combatant with the token as it is now, and the copy taken when it
  * joined if the token is gone. The stored state is not changed.
  *
- * `lastRound` is the round the recipient was last sent, where they were sent
- * the order before.
+ * `lastRound` is the last round the recipient knows of (roundKnownTo).
  */
 export function projectCombatState(
   state: CombatState,
@@ -257,12 +302,13 @@ export function projectCombatState(
 }
 
 /**
- * The round of the last turn that was one of `tokens`': as the recipient was
- * last sent it, or by the order where they were sent none. Never before the
- * first, and never past the fight's own.
+ * The round of the last turn that was one of `tokens`': the last the recipient
+ * knows of, or by the order where they know of none, or of none since the
+ * round before this one. Never before the first, and never past the fight's
+ * own.
  */
 function roundOfTheTurnBefore({ combatants, currentTokenId, round }: CombatState, tokens: ReadonlyMap<string, CombatantSource>, lastRound: number): number {
-  if (lastRound > 0) return Math.min(lastRound, round);
+  if (lastRound > 0 && lastRound >= round - 1) return Math.min(lastRound, round);
   const before = combatants.slice(0, Math.max(0, combatants.findIndex((c) => c.tokenId === currentTokenId)));
   return before.some((c) => tokens.has(c.tokenId)) ? round : Math.max(1, round - 1);
 }

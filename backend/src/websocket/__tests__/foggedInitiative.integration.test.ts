@@ -394,6 +394,51 @@ describe('the round, while the turn is nobody’s that they are sent', () => {
     expect(turns(table.player)).toEqual([[2, null]]);
     expect(await asked(table.player)).toMatchObject({ round: 2, currentTokenId: null });
   });
+
+  /** The order as a page of theirs opened now is sent it. */
+  const reloaded = async (who: 'player' | 'other') => {
+    const page = await table.connect(who);
+    try {
+      return await asked(page);
+    } finally {
+      page.client.disconnect();
+    }
+  };
+
+  it('is the same to their page loaded again after one whose turn they were sent went under the fog', async () => {
+    await fight();
+    await send('initiative.reorder', { orderedTokenIds: [ALLY, GOBLIN, SCOUT, LURKER] });
+    await send('initiative.start');
+    for (let turn = 0; turn < 5; turn += 1) await send('initiative.next');
+    await fog({ op: 'hide', cells: [square(3, 3)] });
+    expect(turns(table.gm).at(-1)).toEqual([2, GOBLIN]);
+    expect(turns(table.player).at(-1)).toEqual([2, null]);
+    expect(await reloaded('player')).toEqual(orders(table.player).at(-1));
+  });
+
+  it('is the same to it after the GM moved one they are not sent past one they are', async () => {
+    await fight();
+    await send('initiative.start');
+    for (let turn = 0; turn < 4; turn += 1) await send('initiative.next');
+    expect(turns(table.other).at(-1)).toEqual([1, null]);
+    forget();
+    await send('initiative.reorder', { orderedTokenIds: [ALLY, GOBLIN, SCOUT, LURKER] });
+    expect(orders(table.other)).toEqual([]);
+    expect(await reloaded('other')).toMatchObject({ round: 1, currentTokenId: null });
+  });
+
+  it('starts at one again with the next fight', async () => {
+    await fight();
+    await send('initiative.start');
+    for (let turn = 0; turn < 9; turn += 1) await send('initiative.next');
+    expect(turns(table.other).at(-1)).toEqual([3, ALLY]);
+    await send('initiative.start');
+    expect(turns(table.other).at(-1)).toEqual([1, null]);
+    await send('initiative.end');
+    await fight();
+    await send('initiative.start');
+    expect(await reloaded('other')).toMatchObject({ round: 1, currentTokenId: null });
+  });
 });
 
 it('a player’s roll for a token of theirs the GM has hidden is told to them and the GM', async () => {
