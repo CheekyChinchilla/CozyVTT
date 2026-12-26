@@ -3157,7 +3157,9 @@ paths:
         one whose role changed but who still may delete it deletes none of
         the assets in `deleteFiles`. A deletion that is not done after two
         minutes, its waiting included, is answered 500, and nothing is
-        deleted, no asset either.
+        deleted, no asset either. So is one with `deleteFiles` where the
+        server's disk does not give the text of a document that someone is
+        saving within ten seconds.
       operationId: deleteCampaign
       security:
         - cookieAuth: []
@@ -3221,7 +3223,9 @@ paths:
         documents by the campaign's members or the assets' uploaders are
         still to be read for the pictures they show (those stored before
         1.6.0, and one whose last save did not finish), none is offered.
-        `kept` counts the campaign's other assets.
+        `kept` counts the campaign's other assets. Where the server's disk
+        does not give the text of a document that someone is saving within
+        ten seconds, the answer is 500.
       operationId: getCampaignDeletionFiles
       security:
         - cookieAuth: []
@@ -7632,7 +7636,9 @@ paths:
         they get the 403. Only an
         address that names this asset counts: one that merely contains its id
         (a longer id, a query string) is not a use. Profile pictures are not
-        checked.
+        checked. A document that someone is saving at that moment counts by
+        the text it has; where the server's disk does not give that text
+        within ten seconds, the answer is 500 and nothing is deleted.
       operationId: deleteAsset
       security:
         - cookieAuth: []

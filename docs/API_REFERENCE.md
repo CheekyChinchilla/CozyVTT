@@ -1738,6 +1738,9 @@ the map their table is on, shared character
 templates, and documents of their own, global ones and those of campaigns they
 run. Where something else uses the asset too, the answer does not say so. Where
 only something else does, the list is one entry whose every field is null.
+A document that someone is saving at that moment counts by the text it has.
+Where the server's disk does not give that text within ten seconds, the answer
+is `500` and nothing is deleted.
 
 An uploader who does not run the campaign is answered with this `409` for what
 is their own before the 403 above, which they get once they send `force=true`.

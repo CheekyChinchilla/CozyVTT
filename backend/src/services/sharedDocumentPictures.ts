@@ -43,9 +43,10 @@
 // Someone else may have the document's row, or that of a picture it names,
 // for as long as the deletion of a campaign takes. No request here waits in
 // the database for them (keepNames): it asks a few times (ROWS_ASKED_FOR)
-// and leaves the document unread, for a later one. What it read the document
-// to name counts for its own answer all the same where that is about a delete
-// (NamedUnkept): the picture would be gone before anyone read it again. A
+// and leaves the document unread, for a later one. Where its answer is about a
+// delete, it reads once more what stayed unread of the documents it picked and
+// of those others were reading or saving, and what they name counts
+// (NamedUnkept): the picture would be gone before anyone read them again. A
 // document that is stored or saved waits with all of it, so one that was
 // answered has every name kept (keepEveryName).
 //
@@ -66,6 +67,7 @@ import path from 'path';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
+import { within } from '../utils/mapTokens';
 import { storedFilePath } from '../utils/storedPath';
 import { RowHeld } from './changeThatWaits';
 
@@ -86,6 +88,8 @@ export const DOCUMENT_READ_RETRY_MS = 10 * 60 * 1000;
  * may, waits that long for each.
  */
 export const ROWS_ASKED_FOR = { times: 5, everyMs: 50 };
+/** How long a look may take to read what stayed unread (namedByUnread). */
+export const UNREAD_READ_AGAIN = { withinMs: 10_000 };
 /** The most documents not read yet that one delete's or move's check reads (readUnreadDocumentsBy); any left past it refuse the uploader. */
 export const MAX_UNREAD_DOCUMENTS_READ_FOR_REMOVAL = 100;
 
@@ -266,9 +270,12 @@ const MAX_WAITING_TO_READ_AGAIN = 1000;
  * then any. Each request
  * that reads what documents name asks this first, so each document is read
  * once, by a request that needs it; once none is left, it is a query or two
- * that find none. Answers what those it read name
- * where that could not be kept, and with `othersToo` those another request is
- * reading.
+ * that find none.
+ *
+ * With `othersToo` it answers what those documents name that are still not read
+ * once it is done, of the ones it picked and the ones others were reading or
+ * saving when it began. That is asked last, so whatever became of one meanwhile,
+ * as where a save of it began or gave up, it is either kept or in the answer.
  */
 export async function readSomeUnreadDocuments(of: {
   ownerId?: string;
@@ -277,9 +284,9 @@ export async function readSomeUnreadDocuments(of: {
   now?: number;
 }): Promise<NamedUnkept> {
   const now = of.now ?? Date.now();
-  const elsewhere = of.othersToo ? [...reading].slice(0, DOCUMENTS_READ_PER_REQUEST) : [];
   for (const [id, at] of readAgainAt) if (at <= now) readAgainAt.delete(id);
-  const busy = [...beingRead(), ...readAgainAt.keys()];
+  const others = beingRead();
+  const busy = [...others, ...readAgainAt.keys()];
   const unread = (skip: readonly string[]): Prisma.AssetWhereInput => ({
     type: 'DOCUMENT', picturesReadAt: null, ...(skip.length > 0 ? { id: { notIn: [...skip] } } : {}),
   });
@@ -305,16 +312,36 @@ export async function readSomeUnreadDocuments(of: {
     }
   }
   if (of.othersToo) await more({});
-  const unkept = await readDocuments(picked, now, { left: ROWS_ASKED_FOR.times - 1 });
-  if (elsewhere.length === 0) return unkept;
-  const theirs = await prisma.asset.findMany({ where: { AND: [unread([]), { id: { in: elsewhere } }] }, select });
-  const inTheirs = await Promise.all(theirs.map(async (doc) => [doc.id, (await assetIdsNamedInFile(doc.id, doc.filePath)) ?? new Set<string>()] as const));
-  return new Map([...unkept, ...inTheirs]);
+  await readDocuments(picked, now, { left: ROWS_ASKED_FOR.times - 1 });
+  return of.othersToo ? namedByUnread([...others, ...picked.map((doc) => doc.id)]) : new Map();
 }
 
 type StoredDocument = Readonly<{ id: string; filePath: string }>;
-/** What documents were read to name, by document, where that is not kept: for the one answer they were read for. */
+/** What documents that are not read yet name, by document: for the one answer they were read for, and kept by nobody. */
 export type NamedUnkept = ReadonlyMap<string, ReadonlySet<string>>;
+
+/**
+ * What each of `ids` that is a document not read yet names, by the text in its
+ * place now, DOCUMENTS_READ_PER_REQUEST files at a time. It needs no lock and
+ * keeps nothing. It fails where the disk does not answer within
+ * UNREAD_READ_AGAIN, as it may not while a save of one is stuck on it: a delete
+ * must not go ahead as if they named nothing.
+ */
+async function namedByUnread(ids: readonly string[]): Promise<NamedUnkept> {
+  const named = new Map<string, ReadonlySet<string>>();
+  if (ids.length === 0) return named;
+  const docs = await prisma.asset.findMany({ where: { id: { in: [...new Set(ids)] }, type: 'DOCUMENT', picturesReadAt: null }, select: { id: true, filePath: true } });
+  const read = async (): Promise<void> => {
+    for (let from = 0; from < docs.length; from += DOCUMENTS_READ_PER_REQUEST) {
+      await Promise.all(docs.slice(from, from + DOCUMENTS_READ_PER_REQUEST).map(async (doc) => {
+        named.set(doc.id, (await assetIdsNamedInFile(doc.id, doc.filePath)) ?? new Set());
+      }));
+    }
+  };
+  await within(UNREAD_READ_AGAIN.withinMs, 'Reading what documents show', read());
+  return named;
+}
+
 /** What a document's file was read to name, and who had written its row last before that (keepWhatWasRead). */
 type TextRead = Readonly<{ writtenBy: string; named: ReadonlySet<string> }>;
 
@@ -322,10 +349,9 @@ type TextRead = Readonly<{ writtenBy: string; named: ReadonlySet<string> }>;
  * Read each of `docs` and keep what it names, asking again for a row someone
  * else has as often as `asks` has left for this look (ROWS_ASKED_FOR). One
  * whose file could not be read waits DOCUMENT_READ_RETRY_MS before a request
- * that reads a few picks it again. Answers what those name that it could not
- * keep.
+ * that reads a few picks it again.
  */
-async function readDocuments(docs: readonly StoredDocument[], now: number, asks: { left: number }): Promise<NamedUnkept> {
+async function readDocuments(docs: readonly StoredDocument[], now: number, asks: { left: number }): Promise<void> {
   const texts = new Map<string, TextRead>();
   for (const doc of docs) reading.add(doc.id);
   try {
@@ -334,7 +360,6 @@ async function readDocuments(docs: readonly StoredDocument[], now: number, asks:
       await new Promise((resolve) => { setTimeout(resolve, ROWS_ASKED_FOR.everyMs); });
       left = await readOnce(left, now, texts);
     }
-    return new Map(left.map((doc) => [doc.id, texts.get(doc.id)?.named ?? new Set<string>()]));
   } finally {
     for (const doc of docs) reading.delete(doc.id);
   }

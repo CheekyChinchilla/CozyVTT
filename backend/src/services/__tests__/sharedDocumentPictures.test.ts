@@ -36,7 +36,7 @@ import {
   DOCUMENT_READ_RETRY_MS,
   ROWS_ASKED_FOR,
 } from '../sharedDocumentPictures';
-import { takeFiles, type RowsTaken } from '../../__tests__/helpers/lockWaits';
+import { takeFiles, takeUnreadDocuments, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 jest.setTimeout(60000);
@@ -528,6 +528,107 @@ describe('a document whose new text is being saved', () => {
       await readSomeUnreadDocuments({ campaignIds: [campaignId] });
       expect(opened.mock.calls.filter(([file]) => String(file) === filePath)).toEqual([]);
     });
+  });
+});
+
+describe('what documents that stay unread name, for the answer to a delete', () => {
+  /** What a look for a delete answers, with `at` run as it asks for the rows of the documents it picked, by the number of the time. */
+  async function looked(at: (nth: number) => Promise<void> = () => Promise.resolve()) {
+    const real = appPrisma.$queryRaw.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+    let nth = 0;
+    const asked = jest.spyOn(appPrisma, '$queryRaw').mockImplementation((async (...args: unknown[]) => {
+      nth += 1;
+      await at(nth);
+      return real(...args);
+    }) as never);
+    const answer = await readSomeUnreadDocuments({ ownerId: gmId, campaignIds: [], othersToo: true });
+    asked.mockRestore();
+    return answer;
+  }
+
+  it('counts one whose save began after it was picked', async () => {
+    await readAll();
+    const [before, after] = await pictures(2);
+    const docId = await campaignDocument(address(before));
+    let hold = await takeUnreadDocuments(prisma, [docId]);
+    try {
+      await savingText(docId, new Set([after]), async (names) => {
+        const answer = await looked(async (nth) => {
+          // Refused the first time, as someone has the document.
+          if (nth !== 2) return;
+          let next: RowsTaken | undefined;
+          const leaving = appPrisma.$transaction(async (tx) => {
+            await names.leaveUnread(tx);
+            next = takeFiles(prisma, [docId]);
+            await next.asked();
+          });
+          await hold.letGo();
+          await leaving;
+          if (next) hold = next;
+        });
+        expect(answer.get(docId)).toEqual(new Set([before]));
+      });
+    } finally {
+      await hold.letGo();
+    }
+  });
+
+  it('counts one whose save gave up while it looked', async () => {
+    await readAll();
+    const [before, after] = await pictures(2);
+    const [docId, another] = [await campaignDocument(address(before)), await campaignDocument('')];
+    const holds: RowsTaken[] = [];
+    let giveUp!: () => void;
+    const givenUp = new Promise<void>((resolve) => { giveUp = resolve; });
+    let left!: () => void;
+    const isLeft = new Promise<void>((resolve) => { left = resolve; });
+    const saving = savingText(docId, new Set([after]), async (names) => {
+      await appPrisma.$transaction(async (tx) => {
+        await tx.asset.update({ where: { id: docId }, data: { picturesReadAt: null } });
+        await names.leaveUnread(tx);
+        holds.push(takeFiles(prisma, [docId]));
+        await holds[0].asked();
+      });
+      left();
+      await givenUp;
+    });
+    try {
+      await isLeft;
+      // So the look has one of its own to read, and is still at it when the save ends.
+      holds.push(await takeUnreadDocuments(prisma, [another]));
+      const answer = await looked(async () => { giveUp(); await saving; });
+      expect(answer.get(docId)).toEqual(new Set([before]));
+    } finally {
+      giveUp();
+      await saving;
+      await Promise.all(holds.map((hold) => hold.letGo()));
+    }
+  });
+
+  it('counts every one that other requests are reading', async () => {
+    await readAll();
+    const [shown] = await pictures(1);
+    const ids: string[] = [];
+    for (let i = 0; i <= DOCUMENTS_READ_PER_REQUEST; i += 1) ids.push(await campaignDocument(address(shown)));
+    const hold = await takeUnreadDocuments(prisma, ids);
+    try {
+      const real = appPrisma.$queryRaw.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+      let goOn!: () => void;
+      const on = new Promise<void>((resolve) => { goOn = resolve; });
+      const others: Promise<unknown>[] = [];
+      for (let i = 0; i < 2; i += 1) {
+        await new Promise<void>((picked) => {
+          jest.spyOn(appPrisma, '$queryRaw').mockImplementationOnce((async (...args: unknown[]) => { picked(); await on; return real(...args); }) as never);
+          others.push(readSomeUnreadDocuments({ campaignIds: [campaignId] }));
+        });
+      }
+      const answer = await readSomeUnreadDocuments({ ownerId: gmId, campaignIds: [], othersToo: true });
+      goOn();
+      await Promise.all(others);
+      expect(ids.map((id) => answer.get(id))).toEqual(ids.map(() => new Set([shown])));
+    } finally {
+      await hold.letGo();
+    }
   });
 });
 

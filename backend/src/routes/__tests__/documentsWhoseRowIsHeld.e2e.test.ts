@@ -28,6 +28,7 @@ import { takeFiles, takeRows, takeUnreadDocuments, waitingFor, type RowsTaken } 
 import { prisma as appPrisma } from '../../config/database';
 import { changesWaiting, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
+import { UNREAD_READ_AGAIN } from '../../services/sharedDocumentPictures';
 import { getFilePath } from '../../utils/fileUtils';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
 
@@ -113,7 +114,7 @@ async function read(id: string): Promise<void> {
     await pause(20);
   }
 }
-const save = (id: string, content: string) => gm.put(`/api/assets/documents/${id}/content`).send({ content }).then((res) => res);
+const save = (id: string, content: string, by = gm) => by.put(`/api/assets/documents/${id}/content`).send({ content }).then((res) => res);
 const take = (ids: string[]) => takeFiles(prisma, ids);
 
 const STILL_WAITING = 'still waiting';
@@ -130,8 +131,12 @@ function transactions(instead: (nth: number, run: () => Promise<unknown>, work: 
   }) as never);
 }
 
-/** A save whose document someone takes between its two changes, and keeps. The first change takes `lateMs` to begin. */
-function saveHeldUp(id: string, content: string, lateMs = 0): { saving: Promise<request.Response>; taken: () => Promise<number>; letGo: () => Promise<void> } {
+/**
+ * A save whose document someone takes between its two changes, and keeps. The
+ * first change takes `lateMs` to begin, and finds a document that is
+ * `neverRead` for what it names, as one stored before that was kept.
+ */
+function saveHeldUp(id: string, content: string, { lateMs = 0, neverRead = false, by = gm } = {}): { saving: Promise<request.Response>; taken: () => Promise<number>; letGo: () => Promise<void> } {
   let hold: RowsTaken | undefined;
   let has!: (pid: Promise<number>) => void;
   const taken = new Promise<number>((resolve) => { has = resolve; });
@@ -140,6 +145,10 @@ function saveHeldUp(id: string, content: string, lateMs = 0): { saving: Promise<
     if (nth !== 1) return run();
     await pause(lateMs);
     return rerun(async (tx) => {
+      if (neverRead) {
+        await tx.documentPicture.deleteMany({ where: { documentId: id } });
+        await tx.asset.update({ where: { id }, data: { picturesReadAt: null } });
+      }
       await work(tx);
       // In line behind the first change, so nobody else has the row in between.
       hold = take([id]);
@@ -147,7 +156,7 @@ function saveHeldUp(id: string, content: string, lateMs = 0): { saving: Promise<
       await hold.asked();
     });
   });
-  return { saving: save(id, content), taken: () => taken, letGo: async () => { await hold?.letGo(); } };
+  return { saving: save(id, content, by), taken: () => taken, letGo: async () => { await hold?.letGo(); } };
 }
 
 describe('what a document showed before a save that is held up between its changes', () => {
@@ -175,6 +184,42 @@ describe('what a document showed before a save that is held up between its chang
     await read(doc.id);
     await refused();
     expect([await seenByPlayer(own), fs.existsSync(doc.filePath)]).toEqual([true, true]);
+  });
+
+  it('is kept from a delete that asks first though nobody had read the document', async () => {
+    const [shown] = await pictures(1);
+    const doc = await file('DOCUMENT', [shown]);
+    const held = saveHeldUp(doc.id, 'Nothing to see.', { neverRead: true });
+    const refused = async () => expect(await gm.delete(`/api/assets/${shown}`))
+      .toMatchObject({ status: 409, body: { code: 'ASSET_IN_USE', usage: [{ kind: 'document', name: 'Cellar', campaignId }] } });
+    try {
+      await held.taken();
+      await refused();
+      expect(await prisma.documentPicture.count({ where: { pictureId: shown } })).toBe(0);
+      expect(await answeredInTime(held.saving)).toMatchObject({ status: 500 });
+      expect(fs.readFileSync(doc.filePath, 'utf8')).toBe(showing(shown));
+      await refused();
+    } finally {
+      await held.letGo();
+      await held.saving;
+    }
+  });
+
+  it('is not deleted while the disk does not say what an unread document shows, and the delete is answered', async () => {
+    jest.replaceProperty(UNREAD_READ_AGAIN, 'withinMs', 300);
+    const [shown] = await pictures(1);
+    const doc = await file('DOCUMENT', [shown]);
+    const held = saveHeldUp(doc.id, 'Nothing to see.', { neverRead: true });
+    try {
+      await held.taken();
+      const open = fs.promises.open.bind(fs.promises);
+      jest.spyOn(fs.promises, 'open').mockImplementation((...asked) => (String(asked[0]) === doc.filePath ? new Promise(() => undefined) : open(...asked)));
+      expect(await answeredInTime(gm.delete(`/api/assets/${shown}`).then((res) => res))).toMatchObject({ status: 500, body: { message: 'Failed to delete asset' } });
+      expect(await prisma.asset.count({ where: { id: shown } })).toBe(1);
+    } finally {
+      await held.letGo();
+      await held.saving;
+    }
   });
 
   it('is not offered for deletion with the campaign', async () => {
@@ -243,7 +288,7 @@ describe('a save of a document', () => {
     limited.replaceValue(limitMs);
     const doc = await file('DOCUMENT');
     const started = Date.now();
-    const held = saveHeldUp(doc.id, 'Nothing to see.', limitMs * 0.7);
+    const held = saveHeldUp(doc.id, 'Nothing to see.', { lateMs: limitMs * 0.7 });
     try {
       expect(await answeredInTime(held.saving)).toMatchObject({ status: 500 });
       expect(Date.now() - started).toBeLessThan(limitMs * 1.4);
@@ -499,7 +544,14 @@ describe('a picture that a document not read yet shows, while someone has the do
     }
   });
 
-  it('does not go with its campaign: it is not offered, and moves to its uploader', async () => {
+  it.each<[how: string, held: (id: string, by: Agent) => Promise<{ letGo: () => Promise<void> }>]>([
+    ['whose row someone has', (id) => unreadAndHeld([id])],
+    ['whose save is held up', async (id, by) => {
+      const held = saveHeldUp(id, 'Nothing to see.', { neverRead: true, by });
+      await held.taken();
+      return { letGo: async () => { await held.letGo(); await held.saving; } };
+    }],
+  ])('does not go with its campaign where the document is one of somebody else %s: it is not offered, and moves to its uploader', async (_how, heldBy) => {
     const { id: adminId, agent: admin } = await signedIn('Caretaker');
     await prisma.user.update({ where: { id: adminId }, data: { platformRole: 'ADMIN' } });
     const table = (await createTestCampaign(gmId, { name: 'Closing down' })).id;
@@ -508,11 +560,11 @@ describe('a picture that a document not read yet shows, while someone has the do
     await prisma.asset.updateMany({ where: { id: { in: [shown, unused] } }, data: { campaignId: table } });
     const note = await file('DOCUMENT', [shown], adminId);
     await prisma.asset.update({ where: { id: note.id }, data: { scope: 'USER', campaignId: null } });
-    const hold = await unreadAndHeld([note.id]);
+    // Signed in again, as an administrator.
+    const { email } = await prisma.user.findUniqueOrThrow({ where: { id: adminId }, select: { email: true } });
+    expect((await admin.post('/api/auth/login').send({ email, password: TEST_PASSWORD })).status).toBe(200);
+    const hold = await heldBy(note.id, admin);
     try {
-      // Signed in again, as an administrator.
-      const { email } = await prisma.user.findUniqueOrThrow({ where: { id: adminId }, select: { email: true } });
-      expect((await admin.post('/api/auth/login').send({ email, password: TEST_PASSWORD })).status).toBe(200);
       expect((await admin.get(`/api/campaigns/${table}/deletion-files`)).body).toMatchObject({ files: [{ id: unused }], kept: 1 });
       expect(await admin.delete(`/api/campaigns/${table}`).send({ deleteFiles: [shown, unused] })).toMatchObject({ status: 200, body: { deletedFiles: 1 } });
       expect(await prisma.asset.findMany({ where: { id: { in: [shown, unused] } }, select: { id: true, scope: true } })).toEqual([{ id: shown, scope: 'USER' }]);

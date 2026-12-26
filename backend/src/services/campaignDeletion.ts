@@ -70,7 +70,7 @@ async function usedOnlyBy(campaignId: string, assetId: string, unkept: NamedUnke
  * Read the documents most likely to show one of the campaign's files, its
  * members' and the files' uploaders', for the pictures they show: null where
  * any of them is still to be read. Other documents are read as far as one
- * request does, and what those name that could not be kept is the answer.
+ * request does, and the answer is what those name that are not read after it.
  */
 async function documentsRead(campaignId: string, files: CampaignFile[], viewerId: string): Promise<NamedUnkept | null> {
   const members = await prisma.campaignMembership.findMany({ where: { campaignId }, select: { userId: true } });
