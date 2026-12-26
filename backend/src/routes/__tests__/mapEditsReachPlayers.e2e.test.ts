@@ -19,7 +19,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUs
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { MAP_FIELDS_SENT_TO_EVERYONE } from '../../utils/spirit-layer';
-import { MAP_FIELDS_THAT_RESEND_THE_MAP, MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP } from '../maps';
+import { MAP_FIELDS_THAT_RESEND_THE_MAP, MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP } from '../../websocket/mapNews';
 
 jest.setTimeout(30000);
 
@@ -90,9 +90,9 @@ describe('an edit to the map on screen', () => {
 
   it('sends nothing for a flag the settings event already carries', async () => {
     const quiet = expectNoEvent(player, 'map.changed', 600);
-    expect((await put(shownId, { fogEnabled: false })).status).toBe(200);
+    expect((await put(shownId, { explorationEnabled: false })).status).toBe(200);
     await quiet;
-    await put(shownId, { fogEnabled: true });
+    await put(shownId, { explorationEnabled: true });
   });
 });
 

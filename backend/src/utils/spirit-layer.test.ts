@@ -299,6 +299,17 @@ describe('filterTokensByLighting', () => {
       expect(out.map((t) => t.id)).toEqual(['viewer']);
     });
 
+    // A token's fields are JSON nothing checks as they are read.
+    it.each<[string, string, string[]]>([
+      ['text', '"12"', ['viewer', 'next', 'near']], ['null', 'null', ['viewer']], ['text that is no number', '"far"', ['viewer']],
+      ['a number below 0', '-12', ['viewer']], ['a list of one', '[12]', ['viewer', 'next', 'near']], ['a list of two', '[12,12]', ['viewer']], ['an object', '{}', ['viewer']],
+    ])('reads a radius stored as %s as a light\'s is read', (_what, held, seen) => {
+      const viewer = { ...makeToken('viewer', 0, 5, 'user1'), sightRadius: JSON.parse(held) };
+      const others = [makeToken('next', 1, 5), makeToken('near', 10, 5), makeToken('far', 14, 5)];
+      const out = filterTokensByLighting([viewer, ...others], 'user1', NO_WALLS, W, H, GRID_SIZE, true);
+      expect(out.map((t) => t.id)).toEqual(seen);
+    });
+
     it('a lit token is seen beyond the sight radius', () => {
       const viewer = makeToken('viewer', 0, 5, 'user1', 2);
       const lit = makeToken('lit', 8, 5); // centre px (850, 1450) on a 20-high map
@@ -437,7 +448,14 @@ describe('filterTokensByRole', () => {
   });
 
   it('gives the GM the tokens exactly as stored', () => {
-    expect(filterTokensByRole(tokens, 'GM', false, 'dm')).toBe(tokens);
+    const sent = filterTokensByRole(tokens, 'GM', false, 'dm');
+    expect(sent).toHaveLength(tokens.length);
+    sent.forEach((token, i) => expect(token).toBe(tokens[i]));
+  });
+
+  it.each(['GM', 'PLAYER'])('passes over an entry that is no token for a %s', (role) => {
+    const [first, ...rest] = filterTokensByRole(tokens, role, false, 'user1');
+    expect(filterTokensByRole([null, first, 'text', 7, [], {}, { id: 'x' }, ...rest], role, false, 'user1')).toEqual([first, ...rest]);
   });
 
   describe('an obscured token', () => {
@@ -505,6 +523,8 @@ describe('filterMapData on a whole map', () => {
   const goblin = { ...goblinSent, hp: { current: 7, max: 7, temp: 0 }, notes: 'Carries the key', statBlock: { ac: 15 }, creatureTemplateId: 'template-goblin', sightRadius: 12 };
   const assassin = { ...base, id: 'assassin', name: 'Assassin', position: { x: 3, y: 5 }, layer: 'token', controlledBy: null, visible: false };
   const ogre = { ...base, id: 'ogre', name: 'Ogre', position: { x: 15, y: 5 }, layer: 'token', controlledBy: null };
+  // In the fighter's sight, on the one square the GM has not revealed.
+  const rat = { ...base, id: 'rat', name: 'Rat', position: { x: 6, y: 5 }, layer: 'token', controlledBy: null };
   const ghostSent = { ...base, id: 'ghost', name: 'Ghost', position: { x: 2, y: 2 }, layer: 'spirit', controlledBy: 'player-b' };
   const ghost = { ...ghostSent, notes: 'Bound to the crypt' };
   const wisp = { ...base, id: 'wisp', name: 'Wisp', position: { x: 4, y: 2 }, layer: 'spirit', controlledBy: null };
@@ -527,12 +547,18 @@ describe('filterMapData on a whole map', () => {
     gridSize: 50,
     feetPerSquare: 5,
     diagonalRule: 'alternating',
+    gridType: 'square',
+    distanceUnit: 'ft',
+    distancePerCell: null,
+    imageCellSize: null,
+    imageOffsetX: 0,
+    imageOffsetY: 0,
     drawnBackground: null,
     spiritLayerUrl: '/api/assets/maps/crypt-spirit',
-    tokens: [fighter, goblin, assassin, ogre, ghost, wisp, wraith],
+    tokens: [fighter, goblin, assassin, ogre, rat, ghost, wisp, wraith],
     annotations: [{ id: 'note', type: 'circle', position: { x: 1, y: 1 }, color: '#ff0000', text: 'The trap' }],
     wallSegments: [wall, lockedDoor],
-    fogData: { fogCols: 2, fogRows: 1, cellPx: 500, revealed: [true, false] },
+    fogData: { fogCols: 20, fogRows: 10, cellPx: 50, revealed: Array.from({ length: 200 }, (_, square) => square !== 4 * 20 + 6) },
     lightingEnabled: true,
     fogEnabled: true,
     globalIllumination: true,
@@ -542,8 +568,9 @@ describe('filterMapData on a whole map', () => {
     updatedAt: new Date('2026-10-02T10:00:00Z'),
   };
 
-  // Anyone but the GM: a locked door as a closed one, only the lights that
-  // are on, and no fog data.
+  // Anyone but the GM: no time of last change, a locked door as a closed one,
+  // only the lights that are on, and no fog data.
+  const { updatedAt: _updatedAt, ...withoutTime } = row;
   const asPlayersHaveIt = {
     wallSegments: [wall, { ...lockedDoor, type: 'door-closed' }],
     lights: [torch],
@@ -556,7 +583,7 @@ describe('filterMapData on a whole map', () => {
 
   it('sends a player on the material plane what they see of it there, and no spirit layer', () => {
     expect(filterMapData(row, 'PLAYER', false, 'player-a')).toStrictEqual({
-      ...row,
+      ...withoutTime,
       ...asPlayersHaveIt,
       tokens: [fighterSent, goblinSent],
       spiritLayerUrl: null,
@@ -566,7 +593,7 @@ describe('filterMapData on a whole map', () => {
 
   it('sends a player on the spirit plane what they see of it there, and its picture', () => {
     expect(filterMapData(row, 'PLAYER', true, 'player-b')).toStrictEqual({
-      ...row,
+      ...withoutTime,
       ...asPlayersHaveIt,
       tokens: [ghostSent, wisp],
       annotations: [],
@@ -575,7 +602,7 @@ describe('filterMapData on a whole map', () => {
 
   it('sends a spectator no tokens on a lit map, and the rest as a player has it', () => {
     expect(filterMapData(row, 'SPECTATOR', false, 'spectator-c')).toStrictEqual({
-      ...row,
+      ...withoutTime,
       ...asPlayersHaveIt,
       tokens: [],
       spiritLayerUrl: null,

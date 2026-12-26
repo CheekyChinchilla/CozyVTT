@@ -10,10 +10,9 @@
  */
 
 import { DISPOSITION_PICKED, tokenPlaceholder } from '@/utils/tokenColours';
-import { useState, useEffect, useEffectEvent, useCallback, useRef, type RefObject } from 'react';
+import { useState, useEffect, useEffectEvent, useCallback, useId, useRef, type RefObject } from 'react';
 import {
   X,
-  Search,
   Loader2,
   BookOpen,
   Skull,
@@ -31,7 +30,7 @@ import { useGameStore } from '@/stores/gameStore';
 import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from '@/constants/statBlockLimits';
-import type { CreatureTemplate, NpcStatBlock } from '@/types';
+import type { CreatureTemplate, NpcStatBlock, Size, TokenDisplayMode } from '@/types';
 import { TokenType, AssetType, TokenDisposition } from '@/types';
 import {
   StatBlockViewer,
@@ -54,6 +53,7 @@ import { isGameSystemChanged } from '@/utils/staleCharacter';
 import StatBlockNotHeld from './npc-stat-blocks/StatBlockNotHeld';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import NumberField from '@/components/ui/NumberField';
+import SearchIcon from '@/components/ui/SearchIcon';
 import { SCORE_BOX_CLASS } from './npc-stat-blocks/scoreBox';
 import { ABILITY_KEYS, CHALLENGE_RATINGS, type AbilityKey } from '@/utils/rules/fifthEdition';
 import { isGameSystem, playedGameSystem } from '@/constants/game-systems';
@@ -66,7 +66,11 @@ import { SRD_ATTRIBUTION, SRD_MODIFIED } from '@/constants/gameContentNotices';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { extractAssetId } from '@/utils/assetUrl';
 import { cn } from '@/utils/cn';
+import { sizeInCells } from '@/utils/tokenCentre';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
+import { sameData, useCloseWhenSaved, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
+import TokenDisplayModeField from './TokenDisplayModeField';
+import TokenSizeField from './TokenSizeField';
 import { autoPlacement } from './map/viewCentre';
 
 // ============================================
@@ -77,6 +81,9 @@ import { autoPlacement } from './map/viewCentre';
 // and the creature form cannot drift apart — and so a CR the form offers is
 // always one the proficiency-bonus table recognises.
 const CR_OPTIONS = CHALLENGE_RATINGS;
+
+/** What opening Filters adds to the panel, in pixels: its two rows and the gaps above them. */
+const OPEN_FILTERS_HEIGHT = 84;
 
 const SOURCE_FILTERS = [
   { value: '', label: 'All Sources' },
@@ -174,20 +181,38 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
   const [editingCreature, setEditingCreature] = useState<CreatureTemplate | null>(null);
   // The creature whose Delete button was clicked, until it is confirmed or cancelled.
   const [creatureToDelete, setCreatureToDelete] = useState<CreatureTemplate | null>(null);
-  // On a narrow screen the form is a step of its own, in place of the list.
+  // On a narrow or a low screen the form is a step of its own, in place of
+  // the list. Filters can be opened with the form under the list, so its
+  // room is kept for it.
   const {
     asStep: formAsStep,
-    compact,
+    listRef,
+    listStyle,
     headingRef: formHeadingRef,
     createButtonRef: formCreateButtonRef,
     opened: formOpened,
     closed: formClosed,
-  } = useLibraryFormStep(showCreateForm);
+  } = useLibraryFormStep(showCreateForm, showFilters ? 0 : OPEN_FILTERS_HEIGHT);
+  // Every way out of the form but a save asks first once something was typed.
+  const { onUnsavedChange, leave, question } = useUnsavedForm('creature');
+
+  // Closed with its form up, whichever way, the panel opens again on its list.
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      setShowCreateForm(false);
+      setEditingCreature(null);
+    }
+  }
 
   // ── Favorites state ──
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const [favoriteCreatures, setFavoriteCreatures] = useState<CreatureTemplate[]>([]);
   const [showFavorites, setShowFavorites] = useState(true);
+  // What Filters and Favorites open, named for a screen reader.
+  const filtersId = useId();
+  const favoritesId = useId();
   const [isLoadingFavorites, setIsLoadingFavorites] = useState(false);
 
   // ── SRD seed state ──
@@ -392,29 +417,34 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     }
   }, [campaign, expandedId]);
 
-  // ── Edit creature (opens form with pre-filled data) ──
+  // ── Create or edit a creature (null opens an empty form) ──
   // A wide screen folds the row away to make room for the form under the
-  // list. On a narrow one the list is out of sight while the form is open,
-  // and the row stays open so its Edit button can take focus back.
-  const handleEdit = useCallback((creature: CreatureTemplate, opener: HTMLElement) => {
-    setEditingCreature(creature);
-    setShowCreateForm(true);
-    if (!compact) setExpandedId(null);
-    formOpened(opener);
-  }, [compact, formOpened]);
+  // list, and has it open again as the form closes, so its Edit button can
+  // take focus back. On a small one the list is out of sight meanwhile, and
+  // the row stays open.
+  const openForm = (creature: CreatureTemplate | null, opener: HTMLElement) => {
+    const open = () => {
+      setEditingCreature(creature);
+      setShowCreateForm(true);
+      if (!formOpened(opener) && creature) setExpandedId(null);
+    };
+    // The form for the same creature stays as it is, so there is nothing to ask.
+    if (showCreateForm && editingCreature?.id === creature?.id) open();
+    else leave(open);
+  };
 
   const closeForm = useCallback(() => {
     setShowCreateForm(false);
     setEditingCreature(null);
+    if (editingCreature) setExpandedId(editingCreature.id);
     formClosed();
-  }, [formClosed]);
+  }, [formClosed, editingCreature]);
 
   // ── Handle edit completion ──
   const handleEdited = useCallback((updated: CreatureTemplate) => {
     setCreatures((prev) => prev.map((c) => c.id === updated.id ? updated : c));
     setFavoriteCreatures((prev) => prev.map((c) => c.id === updated.id ? updated : c));
-    closeForm();
-  }, [closeForm]);
+  }, []);
 
   // ── Toggle favorite ──
   const handleToggleFavorite = useCallback(async (creatureId: string) => {
@@ -474,7 +504,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     <>
     <SlideOver
       open={isOpen}
-      onClose={onClose}
+      onClose={() => leave(onClose)}
       side="left"
       backdropClassName="bg-black/40"
       className="max-w-md bg-paper-white shadow-2xl flex flex-col"
@@ -497,11 +527,18 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           which needs no help from the base styles' [hidden] rule against
           `contents`, and by the attribute, for assistive technology ── */}
       <div hidden={formAsStep} className={formAsStep ? 'hidden' : 'contents'}>
+      {/* ── Everything between the header and the credit. The favorites and
+          the creatures scroll as one, so neither can take the other's room.
+          On a phone, upright or on its side, this box scrolls them and the
+          search together, and the credit under it stays in view. Elsewhere
+          the panel lays its parts out itself: the search and the credit keep
+          their height, the list takes what is left, and while the form is
+          under it, keeps room for two rows, the form giving way ── */}
+      <div className="contents phone:flex phone:flex-1 phone:min-h-0 phone:flex-col phone:overflow-y-auto">
       {/* ── Search & Filters ── */}
       <div className="px-4 py-3 border-b border-moss-green/10 space-y-2">
         {/* Search bar */}
         <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-gray/50" />
           <input
             type="text"
             value={searchQuery}
@@ -510,11 +547,15 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             aria-label="Search creatures"
             className="input-cozy w-full pl-8 text-sm"
           />
+          <SearchIcon className="left-2.5" />
         </div>
 
         {/* Filter toggle */}
         <button
+          type="button"
           onClick={() => setShowFilters(!showFilters)}
+          aria-expanded={showFilters}
+          aria-controls={filtersId}
           className="touch-target flex items-center gap-1 text-xs text-brand-ink hover:text-brand-ink/80 transition-colors"
         >
           {showFilters ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
@@ -523,12 +564,14 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
 
         {/* Filter controls */}
         {showFilters && (
-          <div className="space-y-2">
-            <div className="flex gap-2">
+          <div id={filtersId} className="space-y-2">
+            {/* Each as wide as its longest choice, on two rows where a phone has no room for one. */}
+            <div className="flex flex-wrap gap-2">
               <select
+                aria-label="Source filter"
                 value={sourceFilter}
                 onChange={(e) => setSourceFilter(e.target.value)}
-                className="input-cozy text-xs flex-1"
+                className="input-cozy text-xs w-auto shrink-0 grow"
               >
                 {SOURCE_FILTERS.map((f) => (
                   <option key={f.value} value={f.value}>{f.label}</option>
@@ -536,9 +579,10 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
               </select>
               {offersCr && (
                 <select
+                  aria-label="CR filter"
                   value={crFilter}
                   onChange={(e) => setCrFilter(e.target.value)}
-                  className="input-cozy text-xs w-20"
+                  className="input-cozy text-xs w-auto shrink-0"
                 >
                   <option value="">All CR</option>
                   {CR_OPTIONS.map((cr) => (
@@ -570,7 +614,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
               screen may show under the list, as New Template does. */}
           <button
             ref={formCreateButtonRef}
-            onClick={(e) => { setEditingCreature(null); setShowCreateForm(true); formOpened(e.currentTarget); }}
+            onClick={(e) => openForm(null, e.currentTarget)}
             className="touch-target flex items-center gap-1 text-xs text-brand-ink hover:text-brand-ink/80 transition-colors"
           >
             <Plus className="w-3 h-3" /> Create Custom
@@ -592,30 +636,40 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             </button>
           )}
         </div>
-        {seedResult && (
-          <div className="text-[10px] text-success-ink bg-success/10 rounded-sm px-2 py-1">
-            {seedResult}
-          </div>
-        )}
+        {/* It stays in the page, so that a screen reader reads what comes into it. */}
+        <div role="status" className="empty:no-room">
+          {seedResult && (
+            <div className="text-[10px] text-success-ink bg-success/10 rounded-sm px-2 py-1">
+              {seedResult}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ── Error ── */}
       {[error, seedError].filter(Boolean).map((message) => (
-        <div key={message} className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
+        <div key={message} role="alert" className="mx-4 mt-2 text-xs text-danger-ink bg-danger/10 border border-danger/20 rounded-cozy px-3 py-2">
           {message}
         </div>
       ))}
-      {placeNotice && (
-        <div role="status" className="mx-4 mt-2 text-xs text-warning-ink bg-warning/10 border border-warning/30 rounded-cozy px-3 py-2">
-          {placeNotice}
-        </div>
-      )}
+      {/* It stays in the page, so that a screen reader reads what comes into it. */}
+      <div role="status" className="empty:no-room">
+        {placeNotice && (
+          <div className="mx-4 mt-2 text-xs text-warning-ink bg-warning/10 border border-warning/30 rounded-cozy px-3 py-2">
+            {placeNotice}
+          </div>
+        )}
+      </div>
 
+      <div ref={listRef} style={listStyle} className="flex-1 overflow-y-auto phone:flex-none phone:overflow-visible">
       {/* ── Favorites Section ── */}
       {favoriteCreatures.length > 0 && (
         <div className="border-b border-moss-green/20">
           <button
+            type="button"
             onClick={() => setShowFavorites(!showFavorites)}
+            aria-expanded={showFavorites}
+            aria-controls={favoritesId}
             className="touch-target w-full flex items-center justify-between px-4 py-2 hover:bg-moss-green/5 transition-colors"
           >
             <div className="flex items-center gap-2">
@@ -632,7 +686,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
             )}
           </button>
           {showFavorites && (
-            <div className="divide-y divide-moss-green/10 bg-warning/2">
+            <div id={favoritesId} className="divide-y divide-moss-green/10 bg-warning/2">
               {isLoadingFavorites ? (
                 <div className="flex items-center gap-2 text-stone-gray text-xs py-3 px-4">
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -652,7 +706,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                     onDuplicate={() => handleDuplicate(creature.id)}
                     onDelete={() => setCreatureToDelete(creature)}
                     onToggleFavorite={() => handleToggleFavorite(creature.id)}
-                    onEdit={(opener) => handleEdit(creature, opener)}
+                    onEdit={(opener) => openForm(creature, opener)}
+                    openerName={`fav-${creature.id}`}
                   />
                 ))
               )}
@@ -665,7 +720,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       )}
 
       {/* ── Creature List ── */}
-      <div className="flex-1 overflow-y-auto">
+      <div>
         {isLoading && creatures.length === 0 ? (
           <div className="flex items-center justify-center py-12 text-stone-gray">
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
@@ -739,7 +794,8 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
                 onDuplicate={() => handleDuplicate(creature.id)}
                 onDelete={() => setCreatureToDelete(creature)}
                 onToggleFavorite={() => handleToggleFavorite(creature.id)}
-                onEdit={(opener) => handleEdit(creature, opener)}
+                onEdit={(opener) => openForm(creature, opener)}
+                openerName={creature.id}
               />
             ))}
 
@@ -765,18 +821,20 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           </div>
         )}
       </div>
+      </div>
+      </div>
       {mayListSrdCreature && (
         <SrdCredit className="px-4 py-2 border-t border-moss-green/10" />
       )}
       </div>{/* the list */}
 
-      {formAsStep && <BackToList onClick={closeForm} />}
+      {formAsStep && <BackToList onClick={() => leave(closeForm)} />}
 
       {/* ── Create / Edit Custom Form: under the list, or in its place on a
-          narrow screen ── */}
+          narrow or a low screen ── */}
       {showCreateForm && (
         // Keyed on the creature being edited so switching directly from
-        // one creature to another remounts the form. handleEdit leaves
+        // one creature to another remounts the form. openForm leaves
         // showCreateForm true, so without this the form kept the previous
         // creature's field state and saving wrote those stats onto the
         // newly selected creature.
@@ -790,10 +848,11 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
           onCreated={(creature) => {
             setCreatures((prev) => [creature, ...prev]);
             setTotal((prev) => prev + 1);
-            closeForm();
           }}
           onEdited={handleEdited}
-          onCancel={closeForm}
+          onSaved={closeForm}
+          onCancel={() => leave(closeForm)}
+          onUnsavedChange={onUnsavedChange}
         />
       )}
     </SlideOver>
@@ -806,6 +865,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       onConfirm={() => creatureToDelete && handleDelete(creatureToDelete.id)}
       onCancel={() => setCreatureToDelete(null)}
     />
+    {question}
     </>
   );
 }
@@ -826,8 +886,10 @@ interface CreatureRowProps {
   onDuplicate: () => void;
   onDelete: () => void;
   onToggleFavorite: () => void;
-  /** Called with the Edit button, which takes focus back when the form's step closes. */
+  /** Called with the Edit button, which takes focus back when the form closes. */
   onEdit: (opener: HTMLElement) => void;
+  /** Names this row's Edit button among all listed; a favorite is listed twice. */
+  openerName: string;
 }
 
 function CreatureRow({
@@ -842,8 +904,10 @@ function CreatureRow({
   onDelete,
   onToggleFavorite,
   onEdit,
+  openerName,
 }: CreatureRowProps) {
   const statBlock = creature.statBlock as NpcStatBlock;
+  const detailsId = useId();
 
   return (
     <div>
@@ -855,6 +919,7 @@ function CreatureRow({
           type="button"
           onClick={onToggle}
           aria-expanded={isExpanded}
+          aria-controls={detailsId}
           className="w-full text-left px-4 py-2.5 flex items-center gap-3"
         >
           {/* Creature avatar — image if available, colored initial otherwise */}
@@ -876,7 +941,7 @@ function CreatureRow({
             <div className="text-sm font-medium text-ink-black truncate">{creature.name}</div>
             <div className="text-[10px] text-stone-gray/60 flex gap-2">
               {/* A rating kept from before on a creature of a system with none (creatureModel) stays stored, unshown. */}
-              {creature.challengeRating && creatureModel(creature.gameSystem) !== 'printed' && <span>CR {creature.challengeRating}</span>}
+              {creature.challengeRating && creatureModel(creature.gameSystem) !== 'printed' && <span className="shrink-0 whitespace-nowrap">CR {creature.challengeRating}</span>}
               {statBlock.creatureType && <span className="truncate">{statBlock.creatureType}</span>}
             </div>
           </div>
@@ -920,7 +985,7 @@ function CreatureRow({
 
       {/* Expanded details */}
       {isExpanded && (
-        <div className="px-4 pb-3 space-y-2">
+        <div id={detailsId} className="px-4 pb-3 space-y-2">
           {/* Action buttons */}
           <div className="flex gap-2">
             <button
@@ -937,6 +1002,7 @@ function CreatureRow({
             </button>
             {creature.source !== 'srd' && (
               <button
+                data-form-opener={openerName}
                 onClick={(e) => onEdit(e.currentTarget)}
                 className="flex items-center gap-1 px-3 py-1.5 text-xs rounded-cozy border border-moss-green/20 text-brand-ink hover:bg-moss-green/10 transition-colors"
                 title="Edit creature"
@@ -989,10 +1055,11 @@ function NameDescriptionList({
   items: Array<{ name: string; description: string }>;
   onChange: (items: Array<{ name: string; description: string }>) => void;
 }) {
+  const labelId = useId();
   return (
-    <div className="space-y-1.5">
+    <div role="group" aria-labelledby={labelId} className="space-y-1.5">
       <div className="flex items-center justify-between">
-        <label className="text-[10px] text-stone-gray font-medium">{label}</label>
+        <span id={labelId} className="text-[10px] text-stone-gray font-medium">{label}</span>
         <button
           type="button"
           onClick={() => onChange([...items, { name: '', description: '' }])}
@@ -1060,10 +1127,15 @@ interface CreatureFormProps {
   headingRef: RefObject<HTMLHeadingElement | null>;
   onCreated: (creature: CreatureTemplate) => void;
   onEdited: (creature: CreatureTemplate) => void;
+  /** Closes the form once its save has answered. */
+  onSaved: () => void;
   onCancel: () => void;
+  /** Told whether the form holds anything a save has not sent (libraryFormUnsaved.tsx). */
+  onUnsavedChange: (unsaved: boolean) => void;
 }
 
-function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature, asStep, headingRef, onCreated, onEdited, onCancel }: CreatureFormProps) {
+function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature, asStep, headingRef, onCreated, onEdited, onSaved, onCancel, onUnsavedChange }: CreatureFormProps) {
+  const closeWhenSaved = useCloseWhenSaved(onSaved);
   const isEdit = !!editingCreature;
   const sb = editingCreature?.statBlock;
   // Drawn again when a package's definition arrives or is dropped.
@@ -1106,6 +1178,14 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
   const [disposition, setDisposition] = useState<TokenDisposition>(
     editingCreature?.disposition ?? TokenDisposition.HOSTILE
   );
+  // The size and display mode of the tokens placed from it.
+  const [size, setSize] = useState<Size>(() => sizeInCells(editingCreature?.size));
+  const [displayMode, setDisplayMode] = useState<TokenDisplayMode>(editingCreature?.displayMode ?? 'pog');
+  const sizeLabelId = useId();
+  const displayModeLabelId = useId();
+  const dispositionLabelId = useId();
+  // Every other label names its box, or its group of them, by an id made from this.
+  const fieldId = useId();
 
   // ── Image field ──
   const [imageUrl, setImageUrl] = useState(editingCreature?.imageUrl ?? '');
@@ -1180,6 +1260,16 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
     readAttributeModifiers(sb ?? workingStatBlock)
   );
 
+  // The lines a refused save lists for the user to copy back are unsaved too.
+  useReportUnsaved(
+    [
+      name, creatureType, alignment, cr, level, ac, speed, hpMax, str, dex, con, int, wis, cha, attributeModifiers,
+      disposition, size, displayMode, imageUrl, proficiencyFields, traits, actions, bonusActions, reactions, legendaryActions,
+      damageVulnerabilities, damageResistances, damageImmunities, conditionImmunities, senses, languages,
+    ],
+    reloadedLines !== null || (packageBlock !== null && !sameData(packageBlock, openedBlock)),
+    onUnsavedChange,
+  );
 
   const handleSubmit = async () => {
     if (!name.trim()) {
@@ -1226,6 +1316,10 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
     // and saved as one with no system.
     const packageRow = editing.kind === 'package' && editing.entry.id === campaignSystem ? editing.entry.id : null;
     const rowSystem = editing.kind === 'package' ? packageRow : isGameSystem(gameSystem) ? gameSystem : null;
+    // A size left as stored is not sent: one from an earlier release can be
+    // larger than the server takes now, and sending it would refuse the save.
+    const storedSize = editingCreature?.size;
+    const sizeKept = storedSize?.width === size.width && storedSize.height === size.height;
     const payload = {
       name: name.trim(),
       ...(keepStoredSystem ? {} : { gameSystem: rowSystem }),
@@ -1234,9 +1328,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       alignment: alignment || null,
       imageUrl: imageUrl || null,
       statBlock,
-      size: editingCreature?.size ?? { width: 1, height: 1 },
+      ...(sizeKept ? {} : { size }),
       disposition,
-      displayMode: editingCreature?.displayMode ?? 'pog' as const,
+      displayMode,
     };
 
     try {
@@ -1247,6 +1341,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
         const creature = await api.createCreature(campaignId, payload, editing.kind === 'package' ? drawnFields(null, drawnWith) : {});
         onCreated(creature);
       }
+      closeWhenSaved();
     } catch (err) {
       if (isEdit && editingCreature && editing.kind === 'package' && isGameSystemChanged(err)) {
         // Drawn on a version an update has replaced: the stat block is read again as stored now, and what was changed is listed.
@@ -1310,13 +1405,14 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       </div>
 
       {formError && (
-        <div className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
+        <div role="alert" className="text-xs text-danger-ink bg-danger/10 rounded-sm px-2 py-1">{formError}</div>
       )}
 
       {/* Name */}
       <div>
-        <label className="text-[10px] text-stone-gray block mb-0.5">Name *</label>
+        <label htmlFor={`${fieldId}-name`} className="text-[10px] text-stone-gray block mb-0.5">Name *</label>
         <input
+          id={`${fieldId}-name`}
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -1342,7 +1438,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
 
       {editing.kind === 'package' && (
         <>
-          {reloadedLines !== null && <StatBlockReloaded lines={reloadedLines} redrawn={redrawn} onDismiss={() => setReloadedLines(null)} />}
+          <StatBlockReloaded lines={reloadedLines} redrawn={redrawn} onDismiss={() => setReloadedLines(null)} />
           <PackageStatBlockEditor key={reloads} statBlock={packageBlock ?? blankStatBlock(campaignSystem)} onChange={setPackageBlock} entry={editing.entry} />
         </>
       )}
@@ -1352,8 +1448,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       {/* Type & Alignment */}
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Creature Type</label>
+          <label htmlFor={`${fieldId}-creature-type`} className="text-[10px] text-stone-gray block mb-0.5">Creature Type</label>
           <input
+            id={`${fieldId}-creature-type`}
             type="text"
             value={creatureType}
             onChange={(e) => setCreatureType(e.target.value)}
@@ -1363,8 +1460,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           />
         </div>
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Alignment</label>
+          <label htmlFor={`${fieldId}-alignment`} className="text-[10px] text-stone-gray block mb-0.5">Alignment</label>
           <input
+            id={`${fieldId}-alignment`}
             type="text"
             value={alignment}
             onChange={(e) => setAlignment(e.target.value)}
@@ -1378,8 +1476,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       {/* AC, CR, HP, Speed */}
       <div className="grid grid-cols-4 gap-2">
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">AC</label>
+          <label htmlFor={`${fieldId}-ac`} className="text-[10px] text-stone-gray block mb-0.5">AC</label>
           <input
+            id={`${fieldId}-ac`}
             type="number"
             value={ac}
             onChange={(e) => setAc(parseInt(e.target.value, 10) || 0)}
@@ -1425,8 +1524,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           </div>
         ) : null}
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">HP Max</label>
+          <label htmlFor={`${fieldId}-hp-max`} className="text-[10px] text-stone-gray block mb-0.5">HP Max</label>
           <input
+            id={`${fieldId}-hp-max`}
             type="number"
             value={hpMax}
             onChange={(e) => setHpMax(Math.max(1, parseInt(e.target.value, 10) || 1))}
@@ -1435,8 +1535,9 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           />
         </div>
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Speed</label>
+          <label htmlFor={`${fieldId}-speed`} className="text-[10px] text-stone-gray block mb-0.5">Speed</label>
           <input
+            id={`${fieldId}-speed`}
             type="text"
             value={speed}
             onChange={(e) => setSpeed(e.target.value)}
@@ -1449,12 +1550,13 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
       {/* Ability scores, or a Fantasy d20 creature's attribute modifiers */}
       {isFantasyD20 ? (
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Attribute Modifiers</label>
-          <div className="grid grid-cols-6 gap-1.5">
+          <span id={`${fieldId}-modifiers`} className="text-[10px] text-stone-gray block mb-0.5">Attribute Modifiers</span>
+          <div role="group" aria-labelledby={`${fieldId}-modifiers`} className="grid grid-cols-6 gap-1.5">
             {ABILITY_KEYS.map((ability) => (
               <div key={ability} className="text-center">
-                <label className="text-[8px] font-bold text-brand-ink block">{FANTASY_D20_ATTRIBUTE_LABELS[ability]}</label>
+                <label htmlFor={`${fieldId}-${ability}`} className="text-[8px] font-bold text-brand-ink block">{FANTASY_D20_ATTRIBUTE_LABELS[ability]}</label>
                 <input
+                  id={`${fieldId}-${ability}`}
                   type="number"
                   value={attributeModifiers[ability]}
                   onChange={(e) => {
@@ -1469,13 +1571,13 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
         </div>
       ) : (
         <div>
-          <label className="text-[10px] text-stone-gray block mb-0.5">Ability Scores</label>
-          <div className="grid grid-cols-6 gap-1.5">
+          <span id={`${fieldId}-scores`} className="text-[10px] text-stone-gray block mb-0.5">Ability Scores</span>
+          <div role="group" aria-labelledby={`${fieldId}-scores`} className="grid grid-cols-6 gap-1.5">
             {ABILITY_KEYS.map((ability) => (
               <div key={ability} className="text-center">
-                <label className="text-[8px] font-bold text-brand-ink block">{scoreLabel(gameSystem, ability)}</label>
+                <label htmlFor={`${fieldId}-${ability}`} className="text-[8px] font-bold text-brand-ink block">{scoreLabel(gameSystem, ability)}</label>
                 <NumberField
-                  aria-label={scoreLabel(gameSystem, ability)}
+                  id={`${fieldId}-${ability}`}
                   min={minScore}
                   max={maxScore}
                   fallback={null}
@@ -1493,8 +1595,8 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
           above, elsewhere typed as printed. This form had no fields for these
           at all, which is why editing a duplicated SRD creature used to delete
           them. */}
-      <div>
-        <label className="text-[10px] text-stone-gray block mb-1">{model === 'printed' ? 'Skills' : <>Saving Throws &amp; Skills</>}</label>
+      <div role="group" aria-labelledby={`${fieldId}-saves`}>
+        <span id={`${fieldId}-saves`} className="text-[10px] text-stone-gray block mb-1">{model === 'printed' ? 'Skills' : <>Saving Throws &amp; Skills</>}</span>
         {model === 'printed' ? (
           <PrintedSkillsEditor
             statBlock={workingStatBlock}
@@ -1534,10 +1636,18 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
 
       </>)}
 
+      {/* Size, disposition and display mode: what a token placed from the
+          creature starts with, so every creature has them, whatever its stat
+          block. */}
+      <div>
+        <span id={sizeLabelId} className="text-[10px] text-stone-gray block mb-0.5">Size (grid cells)</span>
+        <TokenSizeField value={size} onChange={setSize} labelledBy={sizeLabelId} />
+      </div>
+
       {/* Disposition */}
       <div>
-        <label className="text-[10px] text-stone-gray block mb-0.5">Disposition</label>
-        <div className="flex gap-2">
+        <span id={dispositionLabelId} className="text-[10px] text-stone-gray block mb-0.5">Disposition</span>
+        <div role="group" aria-labelledby={dispositionLabelId} className="flex gap-2">
           {([
             { d: TokenDisposition.FRIENDLY, label: 'Friendly', color: 'teal' },
             { d: TokenDisposition.NEUTRAL, label: 'Neutral', color: 'amber' },
@@ -1546,6 +1656,7 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
             <button
               key={d}
               type="button"
+              aria-pressed={disposition === d}
               onClick={() => setDisposition(d)}
               className={`flex-1 py-1 text-[10px] rounded-cozy border transition-all ${
                 disposition === d
@@ -1561,12 +1672,20 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
         </div>
       </div>
 
+      {/* Display mode */}
+      <div>
+        <span id={displayModeLabelId} className="text-[10px] text-stone-gray block mb-0.5">Display Mode</span>
+        <TokenDisplayModeField value={displayMode} onChange={setDisplayMode} labelledBy={displayModeLabelId} />
+      </div>
+
       {/* ── Advanced Stats (collapsible) ── */}
       {editing.kind === 'system' && (
       <div className="border-t border-moss-green/10 pt-2">
         <button
           type="button"
           onClick={() => setShowAdvanced(!showAdvanced)}
+          aria-expanded={showAdvanced}
+          aria-controls={`${fieldId}-advanced`}
           className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-brand-ink/80 font-medium"
         >
           {showAdvanced ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
@@ -1574,32 +1693,32 @@ function CreatureForm({ campaignId, gameSystem: campaignSystem, editingCreature,
         </button>
 
         {showAdvanced && (
-          <div className="mt-2 space-y-3">
+          <div id={`${fieldId}-advanced`} className="mt-2 space-y-3">
             {/* Text fields — damage/conditions/senses/languages */}
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-[10px] text-stone-gray block mb-0.5">Damage Vulnerabilities</label>
-                <input type="text" value={damageVulnerabilities} onChange={(e) => setDamageVulnerabilities(e.target.value)} placeholder="fire" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
+                <label htmlFor={`${fieldId}-damage-vulnerabilities`} className="text-[10px] text-stone-gray block mb-0.5">Damage Vulnerabilities</label>
+                <input id={`${fieldId}-damage-vulnerabilities`} type="text" value={damageVulnerabilities} onChange={(e) => setDamageVulnerabilities(e.target.value)} placeholder="fire" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
               </div>
               <div>
-                <label className="text-[10px] text-stone-gray block mb-0.5">Damage Resistances</label>
-                <input type="text" value={damageResistances} onChange={(e) => setDamageResistances(e.target.value)} placeholder="cold, bludgeoning" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
+                <label htmlFor={`${fieldId}-damage-resistances`} className="text-[10px] text-stone-gray block mb-0.5">Damage Resistances</label>
+                <input id={`${fieldId}-damage-resistances`} type="text" value={damageResistances} onChange={(e) => setDamageResistances(e.target.value)} placeholder="cold, bludgeoning" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
               </div>
               <div>
-                <label className="text-[10px] text-stone-gray block mb-0.5">Damage Immunities</label>
-                <input type="text" value={damageImmunities} onChange={(e) => setDamageImmunities(e.target.value)} placeholder="poison" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
+                <label htmlFor={`${fieldId}-damage-immunities`} className="text-[10px] text-stone-gray block mb-0.5">Damage Immunities</label>
+                <input id={`${fieldId}-damage-immunities`} type="text" value={damageImmunities} onChange={(e) => setDamageImmunities(e.target.value)} placeholder="poison" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
               </div>
               <div>
-                <label className="text-[10px] text-stone-gray block mb-0.5">Condition Immunities</label>
-                <input type="text" value={conditionImmunities} onChange={(e) => setConditionImmunities(e.target.value)} placeholder="charmed, frightened" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
+                <label htmlFor={`${fieldId}-condition-immunities`} className="text-[10px] text-stone-gray block mb-0.5">Condition Immunities</label>
+                <input id={`${fieldId}-condition-immunities`} type="text" value={conditionImmunities} onChange={(e) => setConditionImmunities(e.target.value)} placeholder="charmed, frightened" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
               </div>
               <div>
-                <label className="text-[10px] text-stone-gray block mb-0.5">Senses</label>
-                <input type="text" value={senses} onChange={(e) => setSenses(e.target.value)} placeholder="darkvision 60 ft." maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
+                <label htmlFor={`${fieldId}-senses`} className="text-[10px] text-stone-gray block mb-0.5">Senses</label>
+                <input id={`${fieldId}-senses`} type="text" value={senses} onChange={(e) => setSenses(e.target.value)} placeholder="darkvision 60 ft." maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
               </div>
               <div>
-                <label className="text-[10px] text-stone-gray block mb-0.5">Languages</label>
-                <input type="text" value={languages} onChange={(e) => setLanguages(e.target.value)} placeholder="Common, Goblin" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
+                <label htmlFor={`${fieldId}-languages`} className="text-[10px] text-stone-gray block mb-0.5">Languages</label>
+                <input id={`${fieldId}-languages`} type="text" value={languages} onChange={(e) => setLanguages(e.target.value)} placeholder="Common, Goblin" maxLength={STAT_BLOCK_LIMITS.maxDetailLength} className="input-cozy w-full text-[11px]" />
               </div>
             </div>
 

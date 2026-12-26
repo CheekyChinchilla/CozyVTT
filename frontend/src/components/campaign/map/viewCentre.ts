@@ -12,8 +12,11 @@
 // ============================================
 
 import type { CreateTokenRequest } from '@/types';
+import { clampTokenPosition } from '@/utils/tokenCentre';
 
 type Square = { x: number; y: number };
+
+const ONE_SQUARE = { width: 1, height: 1 };
 
 /** The square in the middle of each map's view, by map id. */
 const centres = new Map<string, Square>();
@@ -33,14 +36,13 @@ export function forgetViewCentre(mapId: string): void {
  * position: the square in the middle of the map's view, kept on the map, or
  * the map's own middle where nothing has been published (the map is not open
  * on this page). `autoPlace` asks the server for the nearest free square to
- * it and a numbered name.
+ * it and a numbered name, which is a whole square on every kind of map.
  */
 export function autoPlacement(map: { id: string; width: number; height: number }): Pick<CreateTokenRequest, 'position' | 'autoPlace'> {
   const seen = centres.get(map.id);
-  const clamp = (value: number, size: number) => Math.max(0, Math.min(value, size - 1));
   return {
     position: seen
-      ? { x: clamp(seen.x, map.width), y: clamp(seen.y, map.height) }
+      ? clampTokenPosition(seen, ONE_SQUARE, map)
       : { x: Math.floor(map.width / 2), y: Math.floor(map.height / 2) },
     autoPlace: true,
   };

@@ -2,16 +2,21 @@
  * Who may see a dice roll in the roll list.
  *
  * **This is not the security boundary.** The server is, in two places that
- * already agree: the socket handler sends a secret roll only to the person who
- * made it and to the campaign's GMs, and `GET /campaigns/:id/dice-rolls`
- * filters history with `isGM ? {} : { OR: [{ secret: false }, { secret: true,
- * userId }] }`. Nothing else is ever sent over the wire.
+ * agree: what it sends as a roll is made, and the history it answers with
+ * (`GET /campaigns/:id/dice-rolls`). A secret roll goes to the person who made
+ * it and to the campaign's GM. One the GM makes from a token that some members
+ * are not sent is a secret one as well, and goes to the GM and to the members
+ * who are sent the token, theirs with `secret` false. It is stored with who
+ * they were (`readerIds`), and the history gives it to them and to whoever is
+ * the GM when it is read. Nobody else is sent either kind.
  *
  * This is the second line of defence, and the reason it exists is that a
  * display bug would be indistinguishable from a leak: if someone else's secret
  * roll ever did arrive — a future refactor, a mis-scoped broadcast — the panel
  * must not put it on screen. Cheap to check, and it fails closed.
  */
+
+import type { DiceRollEvent } from '@/types';
 
 /** The parts of a roll this decision depends on. */
 export interface RollVisibility {
@@ -23,7 +28,8 @@ export interface RollVisibility {
 /**
  * Whether the panel may display a roll at all.
  *
- * A public roll: everyone. A secret roll: the person who rolled it, and the GM,
+ * A public roll: everyone, and the GM's from a token some are not sent reaches
+ * those who are as one. A secret roll: the person who rolled it, and the GM,
  * who receives them deliberately for audit and dispute resolution.
  */
 export function mayDisplayRoll(
@@ -55,13 +61,27 @@ export function visibleRolls<T extends RollVisibility>(
   );
 }
 
+/** What a roll made from a token says of it (fromToken). */
+export type RolledFrom = Pick<DiceRollEvent, 'tokenId' | 'mapId' | 'secret'>;
+
+/**
+ * The token a roll is made from, sent with it: the server lets only the
+ * players who are sent that token hear the GM's roll, whatever else is asked
+ * for here. It cannot decide without the map, so where that is not known the
+ * roll is a secret one.
+ */
+export function fromToken(tokenId: string, mapId: string | null | undefined): RolledFrom {
+  return mapId ? { tokenId, mapId } : { secret: true };
+}
+
 /**
  * Whether a roll from a sheet or a roll picker goes to the GM alone: where
  * the place it is made says so (a map being prepared, a token on a map the
  * table is not on), and always where the roll says so itself. A roll of a
  * part of a game system package's sheet for the GM alone does, since its
  * name carries that part's numbers and the dice log goes to the whole
- * table. The server sends a secret roll to its roller and the GM only.
+ * table. The server sends a roll that asks to be secret to its roller and the
+ * GM only, from a token the players see too.
  */
 export function secretRoll(placeSecret: boolean, rollSecret: boolean | undefined): { secret?: true } {
   return placeSecret || rollSecret === true ? { secret: true } : {};

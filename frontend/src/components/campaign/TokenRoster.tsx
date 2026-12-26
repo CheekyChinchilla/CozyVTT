@@ -5,8 +5,8 @@
 // Actions: Edit (NPC/Object), Duplicate, Remove
 // ============================================
 
-import { hpTier } from '@/utils/tokenColours';
-import { useState, useCallback } from 'react';
+import { hpTier, tokenPlaceholder } from '@/utils/tokenColours';
+import { useState, useCallback, useId } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -25,7 +25,7 @@ import api from '@/services/api';
 import { setTokenFlag } from '@/utils/tokenFlags';
 import type { Token } from '@/types';
 import { TokenType } from '@/types';
-import { tokenCopyRequest, clampTokenPosition, copyController } from '@/utils/tokenCopy';
+import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import { apiErrorMessage } from '@/utils/errors';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import { tokenHitPointWords } from '@/game-systems/hitPointWords';
@@ -78,16 +78,16 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
 
   const handleDuplicate = useCallback(async () => {
     if (!viewedMap) return;
+    // The roster subscribes ignoring movement, so this row's `token` prop
+    // can hold a stale position — read the live one at action time.
+    const livePosition = useGameStore.getState().tokens[token.id]?.position ?? token.position;
+    const position = copyPosition({ position: livePosition, size: token.size }, viewedMap);
+    if (!position) {
+      showToast(NO_PLACE_TO_COPY, 'warning');
+      return;
+    }
     setIsDuplicating(true);
     try {
-      // The roster subscribes ignoring movement, so this row's `token` prop
-      // can hold a stale position — read the live one at action time.
-      const livePosition = useGameStore.getState().tokens[token.id]?.position ?? token.position;
-      const position = clampTokenPosition(
-        { x: livePosition.x + 1, y: livePosition.y + 1 },
-        token.size,
-        viewedMap
-      );
       const result = await api.addToken(campaignId, mapId, {
         ...tokenCopyRequest(token, position),
         ...placedDrawnOn(token),
@@ -157,7 +157,14 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
           }`}
         />
       ) : (
-        <div className="w-7 h-7 rounded-full bg-moss-green/10 shrink-0" />
+        <div
+          aria-hidden="true"
+          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 font-bold text-xs ${
+            tokenPlaceholder(getEffectiveType(token), token.disposition)
+          } ${!token.visible ? 'opacity-40' : ''}`}
+        >
+          {(token.name || '?').charAt(0).toUpperCase()}
+        </div>
       )}
 
       {/* Name + HP */}
@@ -264,19 +271,23 @@ interface TokenGroupProps {
 
 function TokenGroup({ label, tokens, campaignId, mapId, onEditToken, defaultOpen = true }: TokenGroupProps) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
+  const listId = useId();
   if (tokens.length === 0) return null;
 
   return (
     <div>
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
+        aria-controls={listId}
         className="w-full flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold text-stone-gray/70 uppercase tracking-wider hover:text-stone-gray transition-colors"
       >
         {isOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
         {label} ({tokens.length})
       </button>
       {isOpen && (
-        <div>
+        <div id={listId}>
           {tokens.map((t) => (
             <TokenRow
               key={t.id}
@@ -302,6 +313,7 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
   // coordinates, so it stays static while tokens are dragged around the map.
   const tokens = useTokenListIgnoringMovement();
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const listId = useId();
 
   if (!viewedMap || !campaign) return null;
 
@@ -315,7 +327,10 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
     <div className="glass-panel overflow-hidden">
       {/* Header */}
       <button
+        type="button"
         onClick={() => setIsCollapsed(!isCollapsed)}
+        aria-expanded={!isCollapsed}
+        aria-controls={listId}
         className="w-full flex items-center justify-between px-3 py-2.5 hover:bg-moss-green/5 transition-colors"
       >
         <div className="flex items-center gap-2">
@@ -331,7 +346,7 @@ export default function TokenRoster({ onEditToken }: TokenRosterProps) {
 
       {/* Token list */}
       {!isCollapsed && (
-        <div className="border-t border-moss-green/10 py-1 space-y-0.5">
+        <div id={listId} className="border-t border-moss-green/10 py-1 space-y-0.5">
           <TokenGroup
             label="Players"
             tokens={players}

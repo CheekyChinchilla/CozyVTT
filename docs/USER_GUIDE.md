@@ -332,7 +332,7 @@ In the **Chat** sheet **To**, the message box and **Send** share one line (the b
 
 In the **Dice** sheet each roll takes two lines, or more for a long roll or description, as it does on a computer, so several show at once: who rolled it, what for and when, then the expression and the dice it threw, with the total beside them in large type. A roll with more dice than fit on its line takes more lines, so every die and the count of successes show. What a roll is for moves onto the lines below the name when it does not fit beside it, up to three of them, so the name and the secret mark stay whole. A die that advantage or disadvantage dropped is struck through, a die that a roll counting successes did not count is dimmed, a critical or a fumble is coloured and named, and a secret roll is marked **🔒 Secret**. The sheet's own heading names the panel, so the roll list starts at its top. Under the list the seven dice share one row, **d20** first, and **Roll** and **More** sit beside the expression. Everything else is under **More**: **Adv**, **Dis**, **4d6kh3**, your saved rolls and **Saved**, **Character** and **Purpose**, **Secret Roll**, **Clear all fields**, the eye (show or hide secret rolls, once the list holds one) and, for the GM, the bin (**Clear**). While it is closed, **More** counts how many of **Character**, **Purpose** and **Secret Roll** the next roll still carries. The roll list is the sheet's one scroll area: the controls under it stay put.
 
-The map's toolbar is one row at its top: **Zoom Out**, the zoom, **Zoom In**, **Ping**, **Draw** and **More**. That **More** opens **Map controls**: **Fit to Screen**, the grid and its colour, the **Ruler**, the **AoE Shape**, and for the GM **Mapmaker** on a map they can paint, **Show tools** (the **Fog of War**, **Walls** and **Lights** panels) and the spirit tokens. **Draw** and **Mapmaker** open their tools in a strip across the bottom of the map, with the map above it to draw or paint on; while Mapmaker is on, **Ping** and **Draw** leave the toolbar. The drawing and painting tools sit in a row that scrolls sideways; an end of the row with more past it fades out under an arrow. A token's details show at the bottom of the map when you tap it.
+The map's toolbar is one row at its top: **Zoom Out**, the zoom, **Zoom In**, **Ping**, **Draw** and **More**. That **More** opens **Map controls**: **Fit to Screen**, the grid and its colour, the **Ruler**, the **AoE Shape**, and for the GM **Mapmaker** on a map they can paint, **Show tools** (the **Fog of War**, **Walls** and **Lights** panels) and the spirit tokens. **Draw** and **Mapmaker** open their tools in a strip across the bottom of the map, with the map above it to draw or paint on; while Mapmaker is on, **Ping** and **Draw** leave the toolbar. The drawing and painting tools sit in a row that scrolls sideways; an end of the row with more past it fades out under an arrow. A token's details show at the bottom of the map when you tap it. On a phone the **AoE Shape** panel lies across the map under the toolbar; with the phone turned sideways it stands at the left, and a token's details beside it. The arrow at its right folds it to its row of shapes, so more of the map shows, and opens it again.
 
 Menus open as a list from the bottom of the screen: press and hold a token, a door, a character in the roster or a combatant in the initiative tracker. Tap an item, or **Cancel**.
 
@@ -390,7 +390,7 @@ As the GM, click **Map Library** (the map icon) in the campaign header.
 *Screenshot pending — Map Library panel.*
 
 From here you can:
-- **Create Map** from an uploaded image in your asset library, or one you upload there with **Upload New**, which goes to your **Personal** library unless you choose **Campaign** (see [Adding Maps to Your Campaign](GM_GUIDE.md#adding-maps-to-your-campaign)); **Draw a map** in the same window, which starts a blank map of the size and colour you choose (see [Drawing a map](GM_GUIDE.md#drawing-a-map)); or **Import UVTT** from a mapping tool
+- **Create Map** from an uploaded image in your asset library, or one you upload there with **Upload New**, which goes to your **Personal** library unless you choose **Campaign** (see [Adding Maps to Your Campaign](GM_GUIDE.md#adding-maps-to-your-campaign)), where a picture with squares printed on it can have the grid lined up with them (see [Lining the grid up with your picture](GM_GUIDE.md#lining-the-grid-up-with-your-picture)); **Draw a map** in the same window, which starts a blank map of the size and colour you choose (see [Drawing a map](GM_GUIDE.md#drawing-a-map)); or **Import UVTT** from a mapping tool
 - **Set Active** to switch to a different map — this updates the view for all connected players immediately
 - **Open to prepare** to open a map on your own screen only, while the table stays where it is (see [Preparing a map while the table plays](GM_GUIDE.md#preparing-a-map-while-the-table-plays))
 - **Edit** a map's settings, export it, or delete it
@@ -432,7 +432,7 @@ Each token has:
 - **Image** — Choose from your asset library (TOKEN type assets), or leave blank for a colored-letter placeholder
 - **Type** — Player, NPC / Creature, or Object
 - **HP** — Hit points, which players see only for their own token or once the GM turns on the token's HP bar
-- **Size** — How many grid squares the token occupies (default 1×1)
+- **Size**: How many grid squares the token occupies (default 1×1). The GM can change it later in **Edit Token**
 - **Display Mode** — **Pog** (circular), **Top-Down** (overhead art), or **Full-Art** (full rectangular image)
 - **Disposition** — Hostile (red), Friendly (teal), or Neutral (amber) — affects a creature's placeholder color and ring
 - **Conditions** — Two-letter amber badges above the token for status effects (**PO**isoned, **ST**unned, and so on; a game system your administrator installed gives codes of its own, up to four characters). Hover any token, or tap it on a touch screen, to read its conditions in full
@@ -443,7 +443,7 @@ Each token has:
 
 **Colored-letter placeholders:** Tokens without an assigned image display a colored circle with the first letter of their name. Player tokens are blue; for creatures the color reflects the disposition, and objects are grey.
 
-**Moving tokens:** During a session, click a token to pick it up, move the pointer to where it should go, and click that square to put it down. Letting go of the mouse button does not put it down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. Everyone connected sees the movement as it happens.
+**Moving tokens:** During a session, click a token to pick it up, move the pointer to where it should go, and click that square to put it down. On a map with no grid it goes down exactly where you click. Letting go of the mouse button does not put it down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. Everyone connected sees the movement as it happens.
 
 **Selecting and the keyboard:** Clicking a token also selects it, marked with a dashed light-blue ring, and the keyboard then acts on it: the arrow keys move it a square (five with **Shift**), **,** and **.** step to the previous or next token you can act on, and **Enter** opens its menu. Press **?** on the map for every key, or see [Keyboard Shortcuts](PLAYER_GUIDE.md#keyboard-shortcuts).
 
@@ -707,7 +707,7 @@ Use the **search bar** to find assets across your whole library, by part of a na
 
 Click any asset card to open its **detail panel** on the right, with its preview, description, tags and details. Tags cannot be changed after the upload. The panel also lets you move it to another library with **Move to…** and delete it, where you may: an asset you uploaded (one in a campaign's library while you are still in that campaign; if you do not run that campaign, only while nothing but your own characters, the tokens you control and your own documents use it, and otherwise it is the campaign's GM's to delete or move; just after an upgrade from a version before 1.6.0, deleting or moving one first checks up to 100 of the older documents of the campaign's other members for the pictures they show, and while some are left unchecked it is refused with a message saying so, for you to try again later; a document whose file is missing or cannot be read stays unchecked, and then only the campaign's GM can delete or move the asset), any asset in the library of a campaign you run as its GM, and any asset at all for a server admin. Only the person who uploaded an asset can move it to **Personal**, which is their own library. An avatar always stays in your personal library. Press **Escape**, click **Close** (the **×** at its top) or click outside the panel to close it.
 
-**Deleting an asset asks first, and warns you if it is still in use.** The first question names the asset. If a map, a token, a character, a character template, a creature, a token template, a campaign's ambient sound or the sound of one of a campaign's times of day still uses it, or a text or Markdown document can show it (one that names it by its address, written by someone in the campaign who can see the picture, or by its uploader), nothing is deleted yet: a second window lists where it is used, and the file is removed only if you choose **Delete anyway**. A deleted file cannot be brought back, and everything in that list is left without its picture or sound. You see names for the campaigns you run, your own characters and documents, global documents and shared character templates; anything else is only counted ("2 maps you cannot see"), so the list never reveals other people's campaigns. Documents work the same way from the Documents page. A note that shows a picture by its address is not checked. An administrator deleting a file from the **Assets** tab of the Admin Panel is asked the same two questions, and sees everything in the list by name, whoever's campaign it is in.
+**Deleting an asset asks first, and warns you if it is still in use.** The first question names the asset. If a map, a token, a character, a character template, a creature, a token template, a campaign's ambient sound or the sound of one of a campaign's times of day still uses it, or a text or Markdown document can show it (one that names it by its address, written by someone in the campaign who can see the picture, or by its uploader), nothing is deleted yet: a second window lists where it is used, and the file is removed only if you choose **Delete anyway**. A deleted file cannot be brought back, and everything in that list is left without its picture or sound. The list names what is in the campaigns you run, your own characters, documents and tokens, global documents and shared character templates. **Places you cannot see are not listed.** When something uses the file but nothing you can see does, the list says only "Somewhere you cannot see", never what or where: it may be a creature the GM is keeping from you, or something in a campaign you are not in. Documents work the same way from the Documents page. A note that shows a picture by its address is not checked. An administrator deleting a file from the **Assets** tab of the Admin Panel is asked the same two questions, and sees everything in the list by name, whoever's campaign it is in.
 
 *Screenshot pending — Asset detail panel.*
 
@@ -930,7 +930,7 @@ The toolbar at the top left of the map holds the controls for your own view; poi
 |---|---|
 | **Zoom Out**, **Zoom In** | Change the zoom, from 10% to 300%, keeping the middle of the map view where it is. The current zoom is shown between them. The mouse wheel zooms too, towards the pointer, and on a touch screen so does pinching two fingers on the map, about your fingers |
 | **Fit to Screen** | Shows the whole map in the space available |
-| **Toggle Grid** | Shows or hides the grid lines, which start shown. While they are shown, the **Grid Color** button beside it switches them between black and white |
+| **Toggle Grid** | Shows or hides the grid lines, which start shown. While they are shown, the **Grid Color** button beside it switches them between black and white. Neither button is there on a map the GM has set to have no grid |
 | **Ruler**, **AoE Shape** | Measure a distance and lay a spell area over the map (see [Measuring and Spell Areas](PLAYER_GUIDE.md#measuring-and-spell-areas)) |
 | **Ping** | The next click or tap on the map shows everyone that spot, as **Tab** does over the map (see [Pointing at the Map](PLAYER_GUIDE.md#pointing-at-the-map)). Click it again, or press **Esc**, to put it away without pinging. On a touch screen, two quick taps on empty ground ping too, while no tool is up |
 | **Draw** | Opens the drawing tools: a pen, lines, arrows, rectangles, ellipses, polygons, text labels, an eraser and a laser pointer, in a colour and width you choose. The table sees what you draw as you draw it. The GM always has it; a player has it while the GM lets players draw, except while the session is paused or has ended; while they may not draw, it offers only the **Eraser** and **Clear mine**, and only while the map holds drawings of theirs; a spectator does not have it, and nobody has it on a map with no picture or one whose picture failed to load (see [Drawing and pointing](PLAYER_GUIDE.md#drawing-and-pointing) and, for the GM, [Drawing on the map](GM_GUIDE.md#drawing-on-the-map)) |
@@ -945,6 +945,8 @@ When the GM has placed your character's token on the map, you can move it: **cli
 Clicking the token also selects it. Then the arrow keys move it one square at a time, or five with **Shift**, and **[** and **]** turn it (see [Moving Your Token](PLAYER_GUIDE.md#moving-your-token) in the player guide).
 
 On a touch screen, put your finger on the token, slide it to the square and lift; or tap the token, then tap the square. A token you have tapped stays in your hand, drawn faded on its own square with its hit-point bar, conditions and rings, while you move the map; to put it back, tap the square it came from. See [On a touch screen](PLAYER_GUIDE.md#on-a-touch-screen) in the player guide.
+
+Some maps have no grid. There your token goes exactly where you put it, and an arrow key moves it as far as one square would be, 5 ft on most maps.
 
 *GIF pending — Moving a player token.*
 
@@ -962,7 +964,7 @@ It's your GM's way of setting the tone without breaking the narrative.
 
 ### The Initiative Tracker
 
-The **Initiative** tab on the right sidebar shows the turn order as the GM adds combatants, who's active once combat starts, and HP for creatures whose HP bar the GM has turned on and for any creature token you control; your own character's hit points are on your sheet and roster card, not in the tracker. A creature the GM has hidden is not listed, nor one on a map the GM has not switched to, nor one on the other plane when the GM uses the spirit layer; one that is merely out of your sight is.
+The **Initiative** tab on the right sidebar shows the turn order as the GM adds combatants, who's active once combat starts, and HP for creatures whose HP bar the GM has turned on and for any creature token you control; your own character's hit points are on your sheet and roster card, not in the tracker. A creature the GM has hidden is not listed, nor one under fog of war, nor one on a map the GM has not switched to, nor one on the other plane when the GM uses the spirit layer; one that is merely out of your sight in the dark is.
 
 *Screenshot pending — Initiative tracker panel during combat.*
 
@@ -1009,7 +1011,7 @@ When a GM enables dynamic lighting on a map, players only see what their tokens 
 - **Bright radius** — full visibility, strong glow (e.g. the inner 20 ft of a torch)
 - **Dim radius** — reduced visibility with a fainter glow (e.g. the outer 20 ft of a torch)
 
-Where two dim light zones overlap, the area is treated as bright light. This matches the light rules in 5E, Fantasy d20, and most other TTRPG systems.
+Where two dim light zones overlap, the area is treated as bright light, and so is dim light inside a token's darkvision. The overlap is CozyVTT's own rule: the SRD 5.1 says nothing of dim lights adding up, so a GM who plays 5E by the book can place lights whose dim zones do not meet.
 
 **Light does not see for you.** A lit area is only visible to you if your token
 could actually see it — walls block sight as well as light, so a lamp burning
@@ -1226,6 +1228,14 @@ Token placement is managed by the GM. If your token isn't on the map, ask your G
 ### I can't see the maps or my character sheet is blank
 
 This is usually a loading issue. Refresh the page. If the problem persists, check the Asset Library to make sure the map image was uploaded correctly.
+
+If the map says **Failed to load map image**, its picture is no longer there or can no longer be opened. The GM can give the map another one:
+
+1. Open the **Map Library** and click the **pencil** (Edit map) on that map
+2. Under **Map Image**, click **Browse Assets** and choose a picture
+3. Click **Save Changes**. The picture shows for everyone on that map, and its tokens, walls and lights are still there
+
+A player cannot change a map's picture: tell your GM which map it is.
 
 If a character sheet window says **Error Loading Character Sheet**, that sheet holds something the page cannot show. Only the sheet window is affected: the map and the rest of the page carry on, and **Try Again** draws the sheet again. If it keeps happening, tell your platform administrator which character it is.
 

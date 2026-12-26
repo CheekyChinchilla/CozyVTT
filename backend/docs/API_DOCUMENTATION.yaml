@@ -356,21 +356,70 @@ tags:
   - name: Users
     description: User management endpoints
   - name: Campaigns
-    description: Campaign management
+    description: |
+      Campaign management.
+
+      A change only the GM may make can wait for another being made: of the
+      campaign itself, a session, a map, or an update of the campaign's game
+      system. The caller's role is read again once the wait is over. A GM who
+      handed the role over meanwhile, or a member who has left, is answered
+      403 as they would be any day, and nothing is changed. The same goes for
+      Sessions, Maps, Creatures, Token Templates, Documents and Invitations.
   - name: Sessions
     description: Game session lifecycle management
   - name: Characters
-    description: Character creation and management
+    description: |
+      Character creation and management.
+
+      A save, a discard and an assignment wait for another change of the same
+      character. The caller's role in its campaign, and which campaign that
+      is, are read again once the wait is over, and the request is answered
+      as if it had come then.
   - name: Assets
-    description: File upload and asset management
+    description: |
+      File upload and asset management.
+
+      Who may place a file at a scope is asked again once the upload has
+      arrived and the file is stored, for a typed document too. One who was
+      allowed as the request came and is not any more is answered 403, and
+      nothing is stored.
+
+      A delete, a move to another scope and a save over a document or a drawn
+      picture wait for another change of the same file. The file, the
+      caller's roles and, where the rule asks for it, what uses the file are
+      read again once the wait is over, and the request is answered as if it
+      had come then. An administrator's role is read again with them.
   - name: Maps
-    description: Map management and token manipulation
+    description: |
+      Map management and token manipulation.
+
+      A change of a map, its tokens, walls, lights and fog included, waits
+      for the changes of that map ahead of it, and the caller's role is read
+      again when it is made. A GM who handed the role over meanwhile, or a
+      member who has left, is answered 403 as they would be any day, and
+      nothing is changed. A player's change of a token is judged again too,
+      by who controls it, whether the session is paused and which map the
+      table is on by then.
+
+      The live table is told of changes in the order they are stored. A
+      request that changes the map itself, its walls, lights or fog is
+      answered once it has been told, once a first try to tell it has failed,
+      or a second after the change is stored, whichever comes first; one that
+      adds, changes or deletes a token is answered at once, and told up to
+      100 ms later. So the
+      answer can come before the event. What the server cannot tell in two
+      tries reaches the table later as the map then stands:
+      `walls:replaced` or `lights:replaced` with the whole list,
+      `drawings:state`, the whole fog, `map.changed` or
+      `map:settings:updated` (`token:appeared` or `token:disappeared` to the
+      GM for a map the table is not on), `map.deleted`. A client that keeps a
+      copy of a map takes these at any time.
   - name: Creatures
     description: Creature template library — SRD and custom creatures, favorites, seeding
   - name: Token Templates
     description: Reusable token configurations savable per-campaign and copyable across campaigns the GM owns
   - name: Walls & Lighting
-    description: Per-map wall segments, light sources, and fog-of-war state (GM-only writes)
+    description: Per-map wall segments, light sources, and fog-of-war state (GM-only writes). See Maps for how changes of one map follow each other
   - name: Invitations
     description: Campaign invitation lifecycle (send, list, accept, decline)
   - name: Campaign Export/Import
@@ -2882,6 +2931,12 @@ paths:
                                 width: { type: integer }
                                 height: { type: integer }
                                 gridSize: { type: integer }
+                                imageCellSize: { type: number, nullable: true }
+                                imageOffsetX: { type: number }
+                                imageOffsetY: { type: number }
+                                gridType: { type: string, enum: [square, none] }
+                                distanceUnit: { type: string, enum: [ft, m, mi, km] }
+                                distancePerCell: { type: number, nullable: true }
                                 feetPerSquare: { type: integer }
                                 diagonalRule: { type: string, enum: [flat, alternating] }
                                 drawnBackground: { type: string, nullable: true }
@@ -2892,7 +2947,7 @@ paths:
                                 globalIllumination: { type: boolean }
                                 explorationEnabled: { type: boolean }
                                 createdAt: { type: string, format: date-time }
-                                updatedAt: { type: string, format: date-time }
+                                updatedAt: { type: string, format: date-time, description: The GM's alone; absent for anyone else. }
                           characters:
                             type: array
                             items:
@@ -2948,9 +3003,12 @@ paths:
         `chatCooldownSeconds` and `playersMayDraw` as stored, so open pages
         follow them without a reload. A refused request sends nothing, and a
         send that fails is logged and the change stays saved. `vibeSettings`
-        is broadcast as described below. Open pages see a change to
-        `status`, `spiritLayerEnabled` or `spiritLayerStyle` on their next
-        fetch.
+        is broadcast as described below. A `spiritLayerEnabled` that changes
+        what is stored is told as the live table's switch tells it: every
+        connected member is sent `spirit_layer.toggled`, `map.changed` with
+        the tokens they are sent now, `initiative.state` where theirs changed
+        and a `chat.system` notice. Open pages see a change to `status` or
+        `spiritLayerStyle` on their next fetch.
       operationId: updateCampaign
       security:
         - cookieAuth: []
@@ -3088,7 +3146,11 @@ paths:
         every open connection in the campaign leaves it and receives
         `campaign.access.revoked` (`{ campaignId, reason: 'campaign-deleted',
         message: 'This campaign was deleted.' }`), and its combat state is
-        discarded. An admin naming a campaign that does not exist gets a 500.
+        discarded. The deletion may wait for another change of the campaign,
+        and who the caller is is asked again after that: one who is neither
+        its owner nor an admin by then gets 403 and nothing is deleted, and
+        one whose role changed but who still may delete it deletes none of
+        the assets in `deleteFiles`.
       operationId: deleteCampaign
       security:
         - cookieAuth: []
@@ -3128,6 +3190,14 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          description: >-
+            The campaign was deleted while the request waited, or an admin
+            named one that does not exist ("Campaign not found").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /api/campaigns/{campaignId}/deletion-files:
     get:
@@ -3524,8 +3594,8 @@ paths:
         GM from the campaign`, `Cannot remove the campaign owner
         from their own campaign`). The member's
         characters are taken out of the campaign in the same step (their
-        `campaignId` becomes null), and a character still naming a campaign
-        its owner has left is readable and editable by its owner alone. The
+        `campaignId` becomes null), so each is readable and editable by its
+        owner alone. Their tokens stay on the campaign's maps. The
         removed member's open connections leave the campaign and receive
         `campaign.access.revoked` (`{ campaignId, reason: 'removed', message:
         'You were removed from this campaign.' }`), a token one of them is
@@ -6196,7 +6266,13 @@ paths:
           an array answers 400. An omitted `data` is stored as `{}`.
         - If `campaignId` is provided, it must be a campaign the caller is
           already a member of; one that does not exist and one they are not in
-          both answer 404 `Campaign not found`, and nothing is created. The character is added to the caller's membership as well
+          both answer 404 `Campaign not found`, and nothing is created. The
+          caller's membership and role are asked again as the character is
+          stored: one taken out of the campaign by then is answered that 404,
+          and one who is not its GM any more stores nothing that is the GM's
+          alone. Where they have changed each of the five times it is about
+          to be stored, the answer is 409 with `code: MEMBERSHIP_CHANGED`. The
+          character is added to the caller's membership as well
           as carrying the `campaignId` column, in one transaction, because the
           campaign roster and the token permission checks read the membership;
           the campaign is then sent `roster.updated` with `action`
@@ -6333,7 +6409,27 @@ paths:
             `campaignId` (`Campaign not found`): one that exists and one that
             does not are answered alike. Nothing is created.
         '409':
-          $ref: '#/components/responses/GameSystemChanged'
+          description: >-
+            Conflict - Nothing was created. The game system package the
+            character is of was updated while it was being saved
+            (`code: GAME_SYSTEM_CHANGED`; the same request sent again is
+            checked against the package as it is now); or the caller's
+            membership or role in the campaign had changed each of the five
+            times it was about to be stored (`code: MEMBERSHIP_CHANGED`).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum: [GAME_SYSTEM_CHANGED, MEMBERSHIP_CHANGED]
+              example:
+                error: Conflict
+                code: MEMBERSHIP_CHANGED
+                message: Your place in this campaign changed while the character was being created, so nothing was created. Try again.
         '503':
           $ref: '#/components/responses/GameSystemNotAvailable'
 
@@ -6438,20 +6534,28 @@ paths:
           carries the new `updatedAt` for the next save.
         - When the saved `tokenImageUrl` actually changes, every map token
           bound to this character (found by its `characterId`, in any
-          campaign, not only this character's own) has its picture set to the
-          new address, or to an empty string when it was cleared, except in a
-          campaign where the caller is a spectator. When the caller is not the
+          campaign the caller is a player or the GM of, not only this
+          character's own) has its picture set to the new address, or to an
+          empty string when it was cleared. When the caller is not the
           owner (the GM of the character's campaign), only tokens in
-          campaigns the caller is GM of are changed. The token's name is not
-          touched. Each campaign whose tokens changed has its initiative
-          state resent. A failure here is logged and does not fail the save.
+          campaigns the caller is GM of are changed. The answer does not say
+          whether any token was changed or left as it was, and does not wait
+          for them: the tokens take the picture a moment later, after an
+          earlier picture of the same character. The token's name is not
+          touched. Each campaign whose tokens changed then has its initiative
+          state resent. A map that could not be changed is tried twice more,
+          and a failure is logged; the save stands.
         - If the character is in a campaign and its owner is still a member,
           the update broadcasts `character.updated` to that campaign with
-          `characterId`, `character`, `userId` and `tokensChanged`, and also
-          `character.hp.updated` with `characterId` and `hp` when the sheet's
-          hit points changed. Any other campaign whose tokens were repainted
-          gets `character.updated` with only `characterId` and
+          `characterId`, `character`, `userId` and `tokensChanged` (always
+          `false` here), and also `character.hp.updated` with `characterId`
+          and `hp` when the sheet's hit points changed. The GM of each
+          campaign whose tokens were repainted, this one or another, gets
+          `character.updated` once they are, with only `characterId` and
           `tokensChanged: true`, without the sheet.
+          Players and spectators who are sent one of the repainted tokens, on
+          the map the table is on, get `map.changed` with the new picture;
+          nobody else is told that a token changed.
       operationId: updateCharacter
       security:
         - cookieAuth: []
@@ -6587,7 +6691,9 @@ paths:
             character changed after the `updatedAt` sent, or, with or without
             `updatedAt`, it is no longer on the game system its sheet was
             checked against: an administrator removed the package it was on,
-            converting it to a Flexible sheet (`code: CHARACTER_CHANGED`); or
+            converting it to a Flexible sheet, or it was put into a campaign or
+            taken out of one each of the five times the save was about to be
+            made (`code: CHARACTER_CHANGED`); or
             an administrator replaced its game system package while the save
             was being made (`code: GAME_SYSTEM_CHANGED`, "This game system was
             updated while your change was being saved. Nothing was saved. Try
@@ -6618,7 +6724,7 @@ paths:
         Owner only. Deletes the character, takes it off every membership's
         list of characters, and sends the campaign it was in `roster.updated`
         with `action` `character.deleted`, `characterId`, `userId` and
-        `campaignId`. Map tokens placed from the character stay on their maps.
+        `campaignId`, where the owner is a member of it. Map tokens placed from the character stay on their maps.
       operationId: deleteCharacter
       security:
         - cookieAuth: []
@@ -6739,6 +6845,15 @@ paths:
               example:
                 error: Not Found
                 message: No such value is kept on this sheet.
+        '409':
+          description: >-
+            The character was put into a campaign or taken out of one each
+            time this change was about to be made (`code: CHARACTER_CHANGED`).
+            Nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Unexpected server error.
           content:
@@ -6786,6 +6901,8 @@ paths:
           `character.unassigned` to that one. Unassigning a character that had a campaign
           broadcasts `roster.updated` to that campaign, with `action` set to
           `character.unassigned` and `characterId`, `userId` and `campaignId`.
+          The campaign it left is told only where the character's owner is a
+          member of it.
       operationId: assignCharacterToCampaign
       security:
         - cookieAuth: []
@@ -6852,6 +6969,15 @@ paths:
             of with the given `campaignId` (`Campaign not found`). A record the
             caller may not read is answered the same way as an id that names
             nothing.
+        '409':
+          description: >-
+            The character was put into a campaign or taken out of one each
+            time this change was about to be made (`code: CHARACTER_CHANGED`).
+            Nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/GameSystemNotAvailable'
 
@@ -7413,8 +7539,8 @@ paths:
         caller who may load the file may read its details: its uploader, an
         admin, a member of its campaign (with the map-picture check for a
         non-GM member), or a member of a campaign that uses it (a GM's
-        personal map the table is showing, a token's art, a document shared
-        with the campaign, the atmosphere track); GLOBAL to anyone signed in.
+        personal map the table is showing, the art of a token of it they are
+        sent, a document shared with the campaign, the atmosphere track); GLOBAL to anyone signed in.
         A campaign asset with no campaign recorded is its uploader's and an
         admin's alone. `campaign` and `campaignId` name the asset's campaign
         only to that campaign's members and to admins; anyone else is sent
@@ -7483,13 +7609,19 @@ paths:
         and deletes nothing. Those records are not told when an asset goes, so
         deleting one anyway leaves them pointing at nothing. Send
         `force=true` to delete it regardless; any other value of `force` is
-        ignored. Permissions are checked first, so only someone who may delete
-        the asset is told where it is used. An admin sees every record by name;
-        anyone else sees a name and campaign only for what is in a campaign
-        they are the GM of, a character they own, or a character template,
-        and a document by name where it is their own, a global one, or one
-        written in or shared with a campaign they run. The
-        rest is counted per kind with `name` and `campaignName` null. Only an
+        ignored. Only someone who may change the asset
+        is told where it is used. An admin sees every use;
+        anyone else sees what is in a campaign
+        they are the GM of, a character they own, the tokens they control that
+        are shown on the map their table is on, a character template,
+        and a document where it is their own, a global one, or one
+        written in or shared with a campaign they run. Nothing is said of
+        any other use beside those: the answer is the same with and without
+        it. Where only others use the asset, `usage` is one entry whose
+        every field is null, however many there are. The uploader of a
+        campaign asset who does not run the campaign is answered with this
+        409 for a use of their own before the 403 below; with `force=true`
+        they get the 403. Only an
         address that names this asset counts: one that merely contains its id
         (a longer id, a query string) is not a use. Profile pictures are not
         checked.
@@ -7537,11 +7669,13 @@ paths:
             it (a map, another member's character, a token they do not
             control, a creature, a template, a campaign's sound, another
             member's document), is told "Others in the campaign use this
-            asset, so only the campaign's GM can delete it", with or without
-            `force`; when the only such use is a character template, which
-            everyone on the instance is offered, their own included, "A
+            asset, so only the campaign's GM can delete it". While a
+            character template uses it, which
+            everyone on the instance is offered, their own included, they are
+            told "A
             character template uses this asset, so only the campaign's GM can
-            delete it". Before deciding, the route reads the documents of
+            delete it", whatever else does. Without `force`, a use of their
+            own is answered with the 409 first. Before deciding, the route reads the documents of
             the campaign's other members stored before 1.6.0 (a PDF among
             them, which names nothing) that have not yet been read for the
             assets they name, newest first, at most 100 of them a request;
@@ -7576,7 +7710,12 @@ paths:
         '409':
           description: >-
             Something still uses the asset, and the request did not carry
-            `force=true`. Nothing was deleted. Route on `code`, not the message.
+            `force=true` (`ASSET_IN_USE`, with `usage` and `omitted`). Or the
+            asset, or the caller's standing with it, changed each of the five
+            times it was about to be deleted, with or without `force`
+            (`ASSET_CHANGED`, "This file changed while your request waited, so
+            nothing was done. Load the library again, then try once more.").
+            Nothing was deleted. Route on `code`, not the message.
           content:
             application/json:
               schema:
@@ -7587,6 +7726,7 @@ paths:
                     example: Conflict
                   code:
                     type: string
+                    enum: [ASSET_IN_USE, ASSET_CHANGED]
                     example: ASSET_IN_USE
                   message:
                     type: string
@@ -7600,15 +7740,15 @@ paths:
                       time-of-day period whose sound it is (`vibePeriod`, named
                       by the period, since 1.5.2), a document whose text
                       names it (`document`, with its campaign when it was
-                      written in one), or, where the caller may
-                      not see the record, every use of one kind folded into a
-                      single entry with `name`, `campaignId` and `campaignName`
-                      null.
+                      written in one). Where the caller may see none of
+                      the uses, one entry with every field null, and
+                      nothing of how many or what they are.
                     items:
                       type: object
                       properties:
                         kind:
                           type: string
+                          nullable: true
                           enum: [map, token, character, characterTemplate, creature, tokenTemplate, campaignSetting, vibePeriod, document]
                         name:
                           type: string
@@ -7622,7 +7762,8 @@ paths:
                           nullable: true
                         count:
                           type: integer
-                          description: How many tokens (kind `token`) or folded entries it stands for; 1 otherwise.
+                          nullable: true
+                          description: How many tokens it stands for (kind `token`); 1 for any other kind.
                   omitted:
                     type: integer
                     description: Uses past the 100 listed.
@@ -7655,8 +7796,12 @@ paths:
         right to remove an asset from where it is cannot be had by one route
         and not the other.
 
-        So, for example, CAMPAIGN → CAMPAIGN needs both the "current scope is
-        CAMPAIGN" and "new scope is CAMPAIGN" rows; a non-admin
+        A move to the scope and campaign the asset is already in changes
+        nothing and answers `200` to anyone who may delete it there, whatever
+        uses it.
+
+        So, for example, CAMPAIGN → another CAMPAIGN needs both the "current
+        scope is CAMPAIGN" and "new scope is CAMPAIGN" rows; a non-admin
         `globalAssetManager` moving a GLOBAL asset into a campaign also has to
         satisfy that campaign's placement rule, the same as uploading there
         directly.
@@ -7788,6 +7933,18 @@ paths:
               example:
                 error: Not Found
                 message: Asset not found
+        '409':
+          description: >-
+            The file, or the caller's standing with it, changed each of the
+            five times the move was about to be made. Nothing was moved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                code: ASSET_CHANGED
+                message: This file changed while your request waited, so nothing was done. Load the library again, then try once more.
         '500':
           $ref: '#/components/responses/ServerError'
 
@@ -7809,11 +7966,17 @@ paths:
         its bytes, within the picture limits. It must also be of the format
         of the picture it replaces (a drawn picture is a PNG). The new file
         is copied beside the old one and renamed over it, so a reader gets
-        one or the other whole; a refused or failed save leaves the old
-        picture and its thumbnail as they were, and nothing behind. The
+        one or the other whole; a refused save, or one that fails before the
+        new file is in place, leaves the old picture and its thumbnail as
+        they were, and nothing behind. Where the database fails after that,
+        the answer is 500 and the new picture stays, `fileSize` with it. The
         thumbnail is made again, `fileSize` and `mimeType` are updated, and
         the picture is then served with a new ETag (see
-        `GET /api/assets/maps/{id}`). Saves of one picture run one at a time.
+        `GET /api/assets/maps/{id}`). Saves of one picture run one at a time;
+        one whose file the disk has not written 45 seconds after its turn
+        came answers 500, and the next has its turn. The bundled proxy
+        answers 504 itself after 60 seconds, the wait for the turn included;
+        another proxy may give up sooner.
         The answer's `imageUrl` is the address to give the map with
         `PUT /api/campaigns/{campaignId}/maps/{id}`: the picture's address with
         `?v=<the time in ms>`, which changes on every save, so each open table
@@ -7903,6 +8066,18 @@ paths:
               example:
                 error: Not Found
                 message: Asset not found
+        '409':
+          description: >-
+            The file, or the caller's standing with it, changed each of the
+            five times this save was about to be written. Nothing was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                code: ASSET_CHANGED
+                message: This file changed while your request waited, so nothing was done. Load the library again, then try once more.
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -8074,8 +8249,13 @@ paths:
         answers 404, so the reply does not confirm a private id exists. A PDF answers
         400: it is a file, and is replaced by uploading a new one. The recorded
         size is updated. Not counted against the upload rate limit. The new
-        text replaces the old whole: a save that fails partway leaves the
-        previous text, and of two saves at once the later one wins. A document
+        text replaces the old whole: a save that fails before the new text is
+        in place leaves the previous text, and one the database fails to
+        store after that answers 500 with the new text kept. Of two saves at
+        once the later one wins; one whose file the disk has not written 45
+        seconds after its turn came answers 500, and the next has its turn.
+        The bundled proxy answers 504 itself after 60 seconds, the wait for
+        the turn included; another proxy may give up sooner. A document
         deleted while it is being saved answers 404, and nothing of it is kept.
       operationId: updateDocumentContent
       security:
@@ -8141,6 +8321,18 @@ paths:
               example:
                 error: Not Found
                 message: Document not found
+        '409':
+          description: >-
+            The file, or the caller's standing with it, changed each of the
+            five times this save was about to be written. Nothing was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                code: ASSET_CHANGED
+                message: This file changed while your request waited, so nothing was done. Load the library again, then try once more.
 
   /api/assets/documents/{id}:
     get:
@@ -8239,7 +8431,12 @@ paths:
         image or base layer, a spirit layer they may see, a token's art,
         a character's token picture, a creature or token template's
         picture, or the campaign's atmosphere track. Among maps, a non-GM
-        member counts only the one the campaign is currently showing. A document
+        member counts only the one the campaign is currently showing, and of
+        its tokens only those they are sent, with the map, with the initiative
+        order or by a drag in the last ten minutes: the picture of a token
+        that is hidden, obscured, under the fog or out of their sight answers
+        404 as an id that names nothing does. A creature or token template
+        counts for the campaign's GM alone. A document
         shared with one of the caller's campaigns is also readable.
 
         A refused read answers 404 here and on the token route, as for an id
@@ -8598,8 +8795,8 @@ paths:
       responses:
         '200':
           description: >-
-            List of maps. Each item is a summary of 16 fields, and for the GM
-            a 17th, `spiritLayerUrl`; not the full Map object: no tokens,
+            List of maps. Each item is a summary of 23 fields, and for the GM
+            a 24th, `spiritLayerUrl`; not the full Map object: no tokens,
             annotations, walls, lights or fog.
           content:
             application/json:
@@ -8619,6 +8816,12 @@ paths:
                         width: { type: integer }
                         height: { type: integer }
                         gridSize: { type: integer }
+                        imageCellSize: { type: number, nullable: true }
+                        imageOffsetX: { type: number }
+                        imageOffsetY: { type: number }
+                        gridType: { type: string, enum: [square, none] }
+                        distanceUnit: { type: string, enum: [ft, m, mi, km] }
+                        distancePerCell: { type: number, nullable: true }
                         feetPerSquare: { type: integer }
                         diagonalRule: { type: string, enum: [flat, alternating] }
                         drawnBackground: { type: string, nullable: true }
@@ -8631,7 +8834,7 @@ paths:
                           nullable: true
                           description: The GM's alone; absent for anyone else.
                         createdAt: { type: string, format: date-time }
-                        updatedAt: { type: string, format: date-time }
+                        updatedAt: { type: string, format: date-time, description: The GM's alone; absent for anyone else. }
         '403':
           $ref: '#/components/responses/Forbidden'
 
@@ -8671,11 +8874,37 @@ paths:
         `gridSize`, `feetPerSquare`, `diagonalRule` and `drawnBackground` are
         never rejected: a missing or out-of-range value is replaced with its
         default (50, 5, `flat`, null). `gridSize` is in range as a whole number from 10 to 500,
-        `feetPerSquare` as a whole number from 1 to 100. Only `name`,
-        `imageUrl`, `spiritLayerUrl`, `width` and `height` can make this route answer 400;
+        `feetPerSquare` as a whole number from 1 to 100. Any other field sent
+        with a value it cannot hold makes this route answer 400:
         `width` and `height` must be whole numbers from 1 to 500, and `name`
         at most 200 characters once trimmed (`A map name can be at most 200
         characters.`).
+
+
+        `gridType`, `distanceUnit` and `distancePerCell` may be left out, and
+        a value outside their list or limits is refused as on an update:
+        `Grid type must be square or none`, `Distance unit must be ft, m, mi
+        or km`, `Distance per cell must be a number from 0.1 to 1000`. A
+        `distancePerCell` that is sent is the map's scale; `feetPerSquare` is
+        then written from it and the one sent is ignored.
+
+
+        `imageCellSize`, `imageOffsetX` and `imageOffsetY` place the picture
+        under the grid, and may be left out: the picture is then stretched
+        across the map. A value outside their limits is refused (`Image cell
+        size must be a number from 4 to 2000 pixels`, `Image offset (x) must
+        be a number from 0 to less than the image cell size`, the same with
+        `(y)`), and so is an offset above 0 with no cell size (`An image
+        offset needs an image cell size`). `width` and `height` are stored as
+        sent and are not compared with the picture's size: a map smaller than
+        its picture shows the part of it that fits, and a larger one is bare
+        past the picture's edge.
+
+
+        Once the map is stored, each of the GM's connections is sent
+        `map:settings:updated` with the new map's `mapId`, its four flags and
+        what it is drawn from, as after an edit of a map the campaign is not
+        showing. Nobody else is told.
       operationId: createMap
       security:
         - cookieAuth: []
@@ -8717,10 +8946,40 @@ paths:
                   type: integer
                   default: 50
                   description: Pixels per grid square. Falls back to 50 when omitted or not a whole number from 10 to 500.
+                imageCellSize:
+                  type: number
+                  nullable: true
+                  minimum: 4
+                  maximum: 2000
+                  description: The size of one cell in the picture's own pixels, kept to two decimal places (more are rounded). Null stretches the picture across the map.
+                imageOffsetX:
+                  type: number
+                  minimum: 0
+                  description: Where the first whole cell starts in the picture, from its left, in its own pixels. Less than `imageCellSize`, and 0 where that is null.
+                imageOffsetY:
+                  type: number
+                  minimum: 0
+                  description: The same, from the picture's top.
+                gridType:
+                  type: string
+                  enum: [square, none]
+                  default: square
+                  description: How the map is laid out. Any other value answers 400.
+                distanceUnit:
+                  type: string
+                  enum: [ft, m, mi, km]
+                  default: ft
+                  description: The unit the map's distances are shown in. Any other value answers 400.
+                distancePerCell:
+                  type: number
+                  nullable: true
+                  minimum: 0.1
+                  maximum: 1000
+                  description: The map's scale, how far one cell is in the map's unit, kept to two decimal places (more are rounded). Null or omitted, the scale is `feetPerSquare`. Any other value answers 400.
                 feetPerSquare:
                   type: integer
                   default: 5
-                  description: Falls back to 5 when omitted or not an integer from 1 to 100.
+                  description: The map's scale as a whole number, where `distancePerCell` is not sent. Falls back to 5 when omitted or not an integer from 1 to 100.
                 diagonalRule:
                   type: string
                   enum: [flat, alternating]
@@ -8757,9 +9016,10 @@ paths:
         Get a map with its tokens, walls and lights. The GM gets the stored
         map whole, except `annotations`, which is sent empty to everyone.
         Anyone else gets it filtered as the Map schema describes: only the
-        tokens on their plane that are not hidden (and on a lit map only those
-        in their sight plus their own), each cut down to the fields they may
-        see; `spiritLayerUrl` null unless the spirit layer is visible to them;
+        tokens on their plane that are not hidden (on a lit map only those in
+        their sight plus their own, and on a map with fog of war on and
+        lighting off only those whose centre is on a revealed square plus
+        their own), each cut down to the fields they may see; `spiritLayerUrl` null unless the spirit layer is visible to them;
         `fogData` always null; every wall, with a `door-locked` door sent as
         `door-closed`; and only the lights whose `enabled` is true.
 
@@ -8825,6 +9085,54 @@ paths:
         blank, and may be at most 200 characters, unless it is the name
         already stored, sent back unchanged.
 
+        `gridType` must be on its list (`Grid type must be square or none`),
+        and so must `distanceUnit` (`Distance unit must be ft, m, mi or km`).
+        Changing `distanceUnit` changes no number: a map at 5 that becomes
+        `m` is 5 m to a cell until its scale is changed too.
+
+        Changing `gridType` from `none` to `square` moves every token on the
+        map to the nearest whole square inside the map, in the same write.
+        Changing it from `square` to `none` moves nothing.
+
+        Tokens moved by an edit, by that change, by a smaller `width` or
+        `height` or by a picture that moves under the grid (below), are in
+        the reply's `map`. For the map the campaign
+        is showing, every member is told by the one `map.changed` below, and
+        no `token.moved` is sent. For any other map, each of the GM's
+        connections is sent a `token.moved` for every token that moved, with
+        `movedBy` null, after the `map:settings:updated` below, and nobody
+        else is told.
+
+        `distancePerCell` and `feetPerSquare` are one scale in two fields.
+        `distancePerCell` is a number from 0.1 to 1,000 (`Distance per cell
+        must be a number from 0.1 to 1000`), rounded to two decimal places,
+        or null:
+
+        | The request sends | Stored |
+        |---|---|
+        | `distancePerCell: 1.5` | `distancePerCell` 1.5, `feetPerSquare` 2 |
+        | `distancePerCell: 0.4` | `distancePerCell` 0.4, `feetPerSquare` 1, its smallest |
+        | `feetPerSquare: 10` alone | `feetPerSquare` 10, `distancePerCell` null |
+        | both, `distancePerCell` a number | `distancePerCell` is the scale; `feetPerSquare` is written from it and the one sent is ignored |
+        | `distancePerCell: null` | `distancePerCell` null, `feetPerSquare` as it was, or as sent beside it |
+        | neither | nothing changes |
+
+        A stored `feetPerSquare` that is not the whole number written beside
+        the stored `distancePerCell` was changed later, by a server before
+        1.10.0, which knows no other scale. It is the map's scale then: the
+        map is sent and exported with it and a null `distancePerCell`, and
+        the next request to this route that sends neither stores it so.
+
+        `imageCellSize`, `imageOffsetX` and `imageOffsetY` place the picture
+        under the grid, with the limits and refusals of create. An offset is
+        compared with the cell size the map has once the request is applied,
+        so one can be sent alone on a map that is lined up. `imageCellSize:
+        null` stretches the picture across the map again and sets both
+        offsets to 0. Lining up a map whose picture's size cannot be read
+        answers 400 (`The map's picture could not be read, so its grid cannot
+        be lined up with it.`), unless the request changes `imageUrl` as
+        well: no picture is read then.
+
         Turning `fogEnabled` or `explorationEnabled` on from off answers 400,
         and changes nothing, when the map would have more than 250,000 grid
         squares (500 by 500): fog and explored areas are stored one cell per
@@ -8833,39 +9141,92 @@ paths:
 
         A request carrying any of the four per-map flags broadcasts
         `map:settings:updated` with all four, to every member for the map the
-        campaign is showing and to the GM's connections for any other. When
-        `lightingEnabled` or `globalIllumination` actually changes, since
-        those two decide which tokens a player is sent, or anything the map is
-        drawn from (`name`, `imageUrl`, `baseLayerUrl`, `width`, `height`,
-        `gridSize`, `feetPerSquare`, `diagonalRule`, `spiritLayerUrl`), and
-        the map is the one the campaign is showing, every member is also sent
+        campaign is showing and to the GM's connections for any other. The
+        GM's carries the map's `updatedAt` too. For any other map the event also carries what the map is drawn from, listed
+        next, as it now is, and is sent after a change to any of that too. When
+        `lightingEnabled`, `globalIllumination` or `fogEnabled` actually
+        changes, since those three decide which tokens a player is sent, or
+        anything the map is drawn from (`name`, `imageUrl`, `baseLayerUrl`, `width`, `height`,
+        `gridSize`, `imageCellSize`, `imageOffsetX`, `imageOffsetY`,
+        `gridType`, `distanceUnit`, `distancePerCell`, `feetPerSquare`,
+        `diagonalRule`, `spiritLayerUrl`), and the map is the one the campaign is showing, every member is also sent
         the map as they can now see it (`map.changed`); editing another map in
-        the library sends no `map.changed`.
+        the library sends no `map.changed`. When a combatant stands on the map
+        and one of the three changes, the fog is covered again or a token is
+        moved, the initiative order is sent again (`initiative.state`).
 
         Turning `fogEnabled` on from off also pushes the map's fog at once,
         as a fog operation does: `fog:updated` with the whole grid to the GM,
         `fog:cells` with the revealed cells to everyone else who may read the
-        map. Changing `width` or `height` pushes nothing, but the stored fog
-        no longer matches the map's squares, so from then on it is read as a
-        fresh, fully hidden grid, and the next fog operation overwrites it.
-        Changing only `gridSize` keeps the stored fog and explored areas: the
-        squares are the same, drawn larger or smaller.
+        map. Changing only `gridSize` keeps the stored fog and explored
+        areas: the squares are the same, drawn larger or smaller.
+        Lining a map up, or moving its picture, while `width` and `height`
+        stay keeps them too where every corner of the picture moves by less
+        than one square, across and down: the revealed squares stay where
+        they are in the grid, and the picture moves a little under them.
 
-        Walls, doors and lights are stored in map pixels and the picture is
-        drawn across `width` × `gridSize` by `height` × `gridSize`, so a change
-        to either side of that moves every wall end and light by the same
-        factor on that axis, rounded to whole pixels, under the map's lock.
-        Light radii are in squares and do not change, nor do token positions.
+        Where a corner moves by a square or more, and wherever `width` or
+        `height` changes, the fog is covered again and every member's
+        explored areas are deleted in the same write, whether fog and
+        explored areas are on or not. Those who may read the
+        map (every member for the one the campaign is showing, the GM's
+        connections for any other) are told: while fog is on by `fog:updated`
+        or `fog:cells`, with nothing revealed, before anything else of the
+        edit, and by `exploration:state` with a null `userId` and no cells
+        after the `map.changed` below. A new `imageCellSize` for a picture
+        whose size cannot be read counts as such a move. A request that
+        changes the picture itself while `width` and `height` stay keeps
+        both.
+
+        Walls, doors and lights are stored in map pixels, and stay on the
+        picture when an edit moves it, in the same write under the map's
+        lock. While `imageCellSize` is null the picture is drawn across
+        `width` × `gridSize` by `height` × `gridSize`, so a change to either
+        side of that moves every wall end and light by the same factor on
+        that axis. When the map is lined up before or after the edit, each is
+        moved to where the same point of the picture now is, and a change of
+        `width` or `height` alone moves none of them. An x or a y that moves
+        is rounded to a whole pixel; where nothing moves across, or nothing
+        down, that side stays as it is stored. A wall that would then reach
+        more than 500 squares past the edited map's edges is shortened along
+        its own line to end there, so it crosses the map where the picture
+        has it, and a light further out is brought to that distance. A wall no
+        part of which is within the 500 squares goes where the picture takes
+        it. Light radii are in squares and do not change. A request that
+        changes `imageUrl` on a map lined up before or after it leaves walls,
+        lights, drawings and tokens on their cells, counted from the map's
+        top left corner, and so does one that stretches a picture whose size
+        cannot be read. Another asset is a change, and so is a `?v=` the map
+        does not hold; the map's own asset in another form of its address, or
+        without its `?v=`, is not. To swap a picture for a copy of it at
+        another size and keep everything on the same spot of it, send the new
+        `imageUrl` with its `imageCellSize` and offsets in one request on a
+        map that is lined up. On one whose picture is stretched, send
+        `imageUrl` alone, and line the map up in a second request.
+
+        While the picture is stretched before and after, a token keeps its
+        position, except on a map made smaller: a token whose footprint would
+        be past the new edge is moved inside it in the same write. When the
+        map is lined up before or after, each token's centre is moved to the
+        same point of the picture, and the token goes to the nearest whole
+        square on a `square` map and to a thousandth of a cell on any other,
+        its whole footprint inside the map. Positions count from the bottom
+        and the picture hangs from the top, so a changed `height` changes
+        every token's `y` on such a map. Tokens moved so are in the reply's
+        `map`, and are told as above.
+
         Every member who may read the map is then sent `walls:replaced` and
         `lights:replaced`, as for a bulk replace and with no `opId`, so open
         pages draw them where they now are.
 
-        Drawings are stored in map pixels too, and are scaled under the same
-        lock, every drawing on the map in one statement: each point by the
-        same factor on each axis, rounded to whole pixels and kept within 500
-        squares of the resized map's edges, and each width by the mean of
-        the two factors, kept to 1 to 64. Every member who may read the map
-        is then sent `drawings:state` with the drawings they may have, read
+        Drawings are stored in map pixels too, and are moved under the same
+        lock, every drawing on the map in one statement: each x and y that
+        moves goes to where the picture takes it, rounded to a whole pixel,
+        and each width by the mean of the two factors, kept to 1 to 64. An x
+        or a y further than 500 squares past the edited map's edges, or than
+        250,000 pixels from its corner, is brought back to there; on a map
+        larger than 250,000 pixels, to its edge. Every member who may read the
+        map is then sent `drawings:state` with the drawings they may have, read
         under the map's lock.
 
         `imageUrl` and `spiritLayerUrl` take an asset id or an asset's exact
@@ -8923,10 +9284,37 @@ paths:
                   type: integer
                   minimum: 10
                   maximum: 500
+                imageCellSize:
+                  type: number
+                  nullable: true
+                  minimum: 4
+                  maximum: 2000
+                  description: The size of one cell in the picture's own pixels, kept to two decimal places (more are rounded). Null stretches the picture across the map.
+                imageOffsetX:
+                  type: number
+                  minimum: 0
+                  description: Where the first whole cell starts in the picture, from its left, in its own pixels. Less than `imageCellSize`, and 0 where that is null.
+                imageOffsetY:
+                  type: number
+                  minimum: 0
+                  description: The same, from the picture's top.
+                gridType:
+                  type: string
+                  enum: [square, none]
+                distanceUnit:
+                  type: string
+                  enum: [ft, m, mi, km]
+                distancePerCell:
+                  type: number
+                  nullable: true
+                  minimum: 0.1
+                  maximum: 1000
+                  description: The map's scale, kept to two decimal places. Null clears it, and the scale is `feetPerSquare` again.
                 feetPerSquare:
                   type: integer
                   minimum: 1
                   maximum: 100
+                  description: Sent without `distancePerCell`, it is the map's scale and clears the decimal one. Ignored beside a `distancePerCell` that is a number.
                 diagonalRule:
                   type: string
                   enum: [flat, alternating]
@@ -9061,11 +9449,16 @@ paths:
       summary: Add token to map
       description: |
         Add a new token to the map (GM only). When the map is the one the
-        campaign is showing, every connected member is then sent
-        `map.changed` with the map as they may see it, as `map.change` sends
-        it; a map the GM has not switched to sends nothing. The map goes up to
-        100 ms later, at most once in that time for each map, as it stands
-        then, so a burst of token changes is sent as one map. Every field is checked against
+        campaign is showing, the GM and every other member the map sends the
+        token to are then sent `map.changed` with the map as they may see it,
+        as `map.change` sends it; anyone else (it is hidden, on the other
+        plane, out of their sight on a lit map or under the fog) is sent
+        nothing. When it is any other map, players are
+        told nothing, and each of the GM's connections is sent `token:appeared`
+        with the token as it is stored. Either goes up to 100 ms later, at most
+        once in that time for each map and each user who changes its tokens,
+        as it stands then, so a burst of token changes by one user is sent as
+        one map, or as each changed token once. Every field is checked against
         the token schema and stored as parsed: a position keeps only `x` and
         `y`, `rotation` is 0 to 360, the flags are booleans and the ids are
         UUIDs. A `characterId` must name a character of this campaign, or the
@@ -9073,9 +9466,16 @@ paths:
         controlled by that character's owner, while the owner is a player of
         this campaign, unless `controlledBy` says otherwise. A character
         owned by the GM or a spectator gives its token no controller.
-        `name` and `position` are required. The position is whole grid
-        squares and must be on the map (`x` at least 0 and less than the
-        map's width, `y` likewise with its height; 400 otherwise). A token
+        `name` and `position` are required. The position is in cells from the
+        map's bottom-left corner and must be on the map (`x` at least 0 and
+        less than the map's width, `y` likewise with its height; 400
+        otherwise). On a map whose `gridType` is `square` both sides are
+        whole numbers, or the answer is 400 (`Invalid token position (x):
+        must be a whole number of squares`). On a map of any other type they
+        may hold a fraction, kept to a thousandth of a cell (3.12345 is
+        stored as 3.123). A side that is not a finite number answers 400 on
+        every map (`Invalid token position (x): must be a number`). The
+        map's type is read under its lock as the token is stored. A token
         whose footprint (`size`) would then hang off the far edge is moved
         back until it fits, and one larger than the map is put at its corner;
         the reply's `token.position` is where it was placed. The server
@@ -9105,9 +9505,12 @@ paths:
         picture from the asset library.`). A request refused 403 for it is
         not asked this.
 
-        While anything is in the initiative order it is sent again to every
-        connected member (`initiative.state`), since a player's spirit-layer
-        token placed on the current map moves them to the spirit plane.
+        While anything is in the initiative order, a token that a player
+        controls and that is not hidden sends the order again to every
+        connected member (`initiative.state`) if it is on the spirit layer,
+        which moves that player to the spirit plane, or on a map with
+        `lightingEnabled` on, where it gives them sight. Any other token
+        added sends none.
 
         A `statBlock` labelled with the campaign's installed game system
         package that names no `systemChecksum` and holds `values` the package
@@ -9167,10 +9570,18 @@ paths:
         - Maps
       summary: Update token
       description: |
-        Update a token. When the map is the one the campaign is showing, every
-        connected member is then sent `map.changed` with the map as they may
-        see it, a player's own change included, up to 100 ms later and at most
-        once in that time for each map (as for adding a token). The GM may update any token and any field. A player may
+        Update a token. When the map is the one the campaign is showing, the
+        GM and every other member to whom the change changes what the map
+        sends of the token are then sent `map.changed` with the map as they
+        may see it, a player's own change included, up to 100 ms later and at
+        most once in that time for each map and each user who changes its
+        tokens (as for adding a token). Nobody
+        else is sent anything: not a member the map does not send the token
+        to, nor one when only a field they are not sent changed (its notes,
+        its stat block, hit points whose bar is off). When it is any other map, the GM's
+        connections alone are sent `token:appeared` with the whole token as it
+        is now stored, to take the place of the one they hold. The GM may update
+        any token and any field. A player may
         update only a token that names them in `controlledBy`, and only its
         `position`, `rotation` and `conditions`; every other field of the body
         below, `size` and `sightRadius` included, answers 403 for a player
@@ -9184,7 +9595,12 @@ paths:
         alone still go through, and the GM may move and turn tokens at any
         time. On a map the campaign is not showing, a
         player's update answers 404, as fetching that map does, even for a
-        token they control; the GM may update tokens on any map. A token on
+        token they control; the GM may update tokens on any map. A token that
+        a player or a spectator does not control and the map would not send
+        them (hidden, under the fog, out of their sight on a lit map, or on
+        the other plane) answers 404 (`Token not found on this map`), as an id
+        that names no token does; one they are sent and do not control answers
+        403. A token on
         the spirit plane answers 403 (`You cannot interact with spirit layer
         tokens`) for a player who cannot currently see that plane, even one
         that names them in `controlledBy`.
@@ -9208,9 +9624,18 @@ paths:
         merged object must stay within 8 KB. `characterId` cannot be changed
         here.
 
-        A `position` is whole grid squares, on the map (400 otherwise), and
-        is moved back from the far edge until the token's footprint fits, at
-        the `size` sent in the same request or else the token's own.
+        A `position` is what the map takes, as on adding a token: whole
+        squares on a `square` map, and on a map of any other type a fraction
+        too, kept to a thousandth of a cell. Anything else, or a position off
+        the map, answers 400 and changes nothing. It is moved back from the
+        far edge until the token's footprint fits, at the `size` sent in the
+        same request or else the token's own. A `size` sent with no
+        `position` moves the token back from the far edge in the same way,
+        from where it stands, and the reply's `token` carries the position
+        stored. A token that still fits stays where it is, except one standing
+        on a fraction of a cell on a `square` map, which goes to the nearest
+        whole square. One with no place on the map (a stored side that is not
+        a finite number) keeps its position as stored.
 
         The reply is filtered for the caller exactly as `GET /api/campaigns/{campaignId}/maps/{id}`
         is: a player receives only the tokens, and only the fields of each,
@@ -9220,11 +9645,14 @@ paths:
         revealed campaign-wide).
 
         A request carrying `layer`, `visible` or `controlledBy` can move a
-        token's controller between planes, so it sends the initiative order
-        again to every connected member (`initiative.state`), each as they
-        may see it, whenever anything is in the order, whether or not this
-        token is a combatant. Any other update sends the order again only if
-        this token is in it.
+        token's controller between planes, or change what they see. So for a
+        token that, before or after, a player controls and is not hidden, on
+        the spirit layer or on a map with `lightingEnabled` on, it sends the
+        initiative order again to every connected member
+        (`initiative.state`), each as they may see it, whenever anything is
+        in the order, whether or not this token is a combatant. Any other
+        update sends the order again only if this token is in it. The order
+        is sent once the update is answered, which does not wait for it.
       operationId: updateToken
       security:
         - cookieAuth: []
@@ -9267,12 +9695,12 @@ paths:
                 position:
                   type: object
                   required: [x, y]
-                  description: Grid square, in whole squares, within the map (400 otherwise). Only x and y are stored.
+                  description: In cells from the map's bottom-left corner, within the map (400 otherwise). Whole numbers on a `square` map; on any other a fraction is kept to a thousandth of a cell. Only x and y are stored.
                   properties:
                     x:
-                      type: integer
+                      type: number
                     y:
-                      type: integer
+                      type: number
                 size:
                   type: object
                   required: [width, height]
@@ -9403,13 +9831,17 @@ paths:
       summary: Delete token
       description: >-
         Remove a token from the map (GM only). When the map is the one the
-        campaign is showing, every connected member is then sent
-        `map.changed` without it (up to 100 ms later, as for adding a token).
+        campaign is showing, the GM and every other member the map sent it to
+        are then sent `map.changed` without it (up to 100 ms later);
+        when it is any other, the GM's connections alone are sent
+        `token:disappeared`.
         If it is a combatant, it
         leaves the initiative order and the order is sent again to every
         connected member (`initiative.state`), even when that empties it.
-        Otherwise the order is sent again only while anything is in it, since
-        removing a player's spirit-layer token can move them between planes.
+        Otherwise the order is sent again only while anything is in it, and
+        only for a token a player controls that is not hidden, on the spirit
+        layer, since removing it can move them between planes, or on a map
+        with `lightingEnabled` on, since it takes their sight.
       operationId: deleteToken
       security:
         - cookieAuth: []
@@ -9460,20 +9892,28 @@ paths:
       summary: Move tokens to another map
       description: |
         Move tokens from this map to another map of the campaign in one step
-        (GM only). Each token travels as it is stored, under its own id, with
-        its position clamped onto the target map, and a combatant keeps its
-        place in the initiative order. All named tokens move or none does: an
-        id that is not on this map answers 404 (`Token not found on this map:
+        (GM only). Each token travels as it is stored, under its own id, to
+        the position the target map takes: moved back from the far edge until
+        its footprint fits, and on a `square` map put on the nearest whole
+        square. One with no place on the map (a stored side of its position
+        that is not a finite number) keeps its position as stored. A
+        combatant keeps its place in the initiative order. All named tokens
+        move or none does: an id that is not on this map answers 404 (`Token not found on this map:
         <ids>`) and nothing changes, as does a `targetMapId` that is not a map
         of this campaign (`Target map not found in this campaign`).
         `targetMapId` naming the source map itself answers 400, and so does a
         move that would leave the target map with more than 1,000 tokens
         (`error: Limit Exceeded`), with nothing moved. Whichever of
-        the two maps the campaign is showing is then sent again to every
-        member as `map.changed`, as each may see it; the other stays the GM's
-        until they switch. While anything is in the initiative order it is
-        sent again too (`initiative.state`), since a spirit-layer token moving
-        onto or off the current map can move its controller between planes.
+        the two maps the campaign is showing is then sent again as
+        `map.changed`, as each may see it, to the GM and to every other member
+        one of the tokens moved was sent to there, or is. For a map it is not showing, the GM's
+        connections alone are sent `token:disappeared` for each token that left
+        it, or `token:appeared` for each that came to it, up to 100 ms later.
+        While anything is in the initiative order it is
+        sent again too (`initiative.state`) when a token moved is in it, or is
+        one a player controls that is not hidden, either on the spirit layer,
+        which can move that player between planes, or with `lightingEnabled`
+        on for one of the two maps, which can change what they see.
       operationId: moveTokens
       security:
         - cookieAuth: []
@@ -10258,7 +10698,13 @@ paths:
         `fog:operation` event does: `fog:updated` with the whole grid to the
         GM, and `fog:cells` with the revealed cells to every other member,
         for the map the campaign is showing; for any other map, only the GM's
-        connections are told. The body is checked first, so one that is not
+        connections are told. On the map the campaign is showing, every other
+        member is then sent `token:appeared` for each token the operation
+        uncovered, of those they may have (on a lit map, in their sight), and
+        `token:disappeared` for each it covered that they had, their own
+        apart. When it uncovers or covers a combatant, lit map
+        or not, the initiative order is sent again (`initiative.state`), which
+        leaves off one under the fog for them. The body is checked first, so one that is not
         a valid operation answers 400 even while fog is off. A `reveal` or
         `hide` naming more than 250,000 cells, the most grid squares any map
         has, is not valid: it answers 400 (`A fog operation can name at most
@@ -10268,6 +10714,18 @@ paths:
         `fogEnabled` is off for the map, and with 409 and nothing stored for
         a map with more than 250,000 grid squares, which is too large for
         fog. GM only.
+
+
+        Cells are numbered row by row, so a change of the map between reading
+        it and sending this makes the same numbers other squares. The body may
+        say which map they are numbered on: its `width`, `height`,
+        `imageCellSize`, `imageOffsetX` and `imageOffsetY`, each optional, as
+        the socket event's may. When one of them is no longer the map's,
+        nothing is stored and the answer is 409 with `code: MAP_CHANGED`,
+        `reveal_all` included: read the map and its fog again. `hide_all` is
+        applied whatever map it says, as it hides every square of any. A
+        value no map can have answers 400. A value left out is not compared,
+        so a body with none is applied to the map as it is.
       operationId: applyFogOperation
       security:
         - cookieAuth: []
@@ -10279,13 +10737,32 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/FogOperation'
+              allOf:
+                - $ref: '#/components/schemas/FogOperation'
+                - type: object
+                  description: The map the cells are numbered on, as it was read. Each may be left out.
+                  properties:
+                    width: { type: integer, minimum: 1, maximum: 250000 }
+                    height: { type: integer, minimum: 1, maximum: 250000 }
+                    imageCellSize: { type: number, minimum: 4, maximum: 2000, nullable: true }
+                    imageOffsetX: { type: number, minimum: 0, maximum: 2000 }
+                    imageOffsetY: { type: number, minimum: 0, maximum: 2000 }
             examples:
               revealCells:
                 summary: Reveal specific cells
                 value:
                   op: reveal
                   cells: [0, 1, 2, 50, 51]
+              revealCellsOfTheMapRead:
+                summary: Reveal cells, only while the map is as it was read
+                value:
+                  op: reveal
+                  cells: [0, 1, 2, 50, 51]
+                  width: 40
+                  height: 30
+                  imageCellSize: 70.4
+                  imageOffsetX: 26
+                  imageOffsetY: 0
               hideAll:
                 summary: Re-fog the entire map
                 value:
@@ -10307,7 +10784,17 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/Conflict'
+          description: >
+            Fog is off for the map, or the map is too large for it (no
+            `code`), or the map no longer has a value the body names
+            (`code: MAP_CHANGED`, "This map was changed after you read it, so
+            its squares may be other places now. Read the map and its fog
+            again, then send the change for the map as it is."). Nothing was
+            stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           $ref: '#/components/responses/ServerError'
 
@@ -10329,10 +10816,15 @@ paths:
 
         Every request broadcasts `map:settings:updated`, carrying all four
         per-map flags, to every connected member for the map the campaign is
-        showing and to the GM's connections for any other. When the flag
+        showing and to the GM's connections for any other, which are sent what
+        that map is drawn from beside the flags (see
+        `PUT /api/campaigns/{campaignId}/maps/{id}`). The GM's carries the
+        map's `updatedAt` too. When the flag
         actually changes on the map the campaign is showing, each member is
         also sent the map as they can now see it (`map.changed`), so nothing
         needs a reload; a map that is not being shown gets no `map.changed`.
+        When a combatant stands on the map, the initiative order is sent again
+        (`initiative.state`).
       operationId: setLightingEnabled
       security:
         - cookieAuth: []
@@ -12037,9 +12529,9 @@ paths:
         "<name>": its game system is no longer supported, so it was imported
         with none.`; for any other, that it is not one this server knows. A data file nested more than 32 levels deep leaves out its map,
         or its creatures or templates, and refuses the import when it is the
-        manifest, campaign settings or asset manifest. Tokens are moved to
-        whole squares with their
-        footprint on the map. Walls and lights get new ids. Each item the app
+        manifest, campaign settings or asset manifest. Tokens are moved until
+        their footprint is on the map, and on a `square` map to whole
+        squares. Walls and lights get new ids. Each item the app
         cannot store is left out on its own: a token is listed in `skipped`,
         and walls, doors and lights are counted in `warnings`, as are those
         more than 500 squares outside their map. A map keeps its first 1,000
@@ -12063,11 +12555,27 @@ paths:
         or `annotations` that is not a list (`Map "<name>": left out its
         drawings, which could not be read.`, or `its annotations`). Fog whose grid does not match its
         map is dropped, as the server would rebuild it anyway. A map is
-        left out whole when its width, height, grid size or feet per square
+        left out whole when its width, height, grid size or whole-number scale
         are outside the map limits (1 to 500 squares, grid size 10 to 500,
-        1 to 100 feet), when its file is missing from the archive or holds
+        a scale of 1 to 100, refused as `Scale per square must be a whole
+        number from 1 to 100`), when its file is missing from the archive or holds
         no map object, or when it nests too deeply (above), and is then
-        listed in `skipped` with the reason.
+        listed in `skipped` with the reason. One whose `feetPerSquare` is not
+        the whole number that goes with its `distancePerCell` comes in with
+        the whole number as its scale (`Map "<name>": came in at the whole
+        number of its scale, 10, as its decimal scale, 1.5, does not match
+        it.`). One whose `imageCellSize`, `imageOffsetX` or `imageOffsetY` the
+        map routes would refuse comes in with none of the three (`Map
+        "<name>": came in with its picture stretched across it, as the way its
+        picture was lined up is not one CozyVTT can store.`), and without its
+        fog, whose revealed squares would show other parts of the picture
+        (`Map "<name>": reset its fog, as its picture lies another way under
+        it; every square starts hidden.`). One whose `gridType` is not one
+        this server knows comes in as `square` (`Map "<name>": came in with a
+        square grid, as its grid type is not one CozyVTT has here.`), and
+        without its fog too, as the cells of another kind of grid are other
+        places (`Map "<name>": reset its fog, as it was on another kind of
+        grid; every square starts hidden.`).
         Creatures, templates and assets that cannot be imported are listed
         in `skipped` too. Each list holds at most 200 entries; a final
         warning counts the rest.
@@ -15217,10 +15725,22 @@ paths:
         ordered by id, so the order is the same on every request and page.
         Secret rolls are filtered server-side before anything is
         sent: a player receives public rolls plus their own secret ones, a GM
-        receives everything. Initiative rolls that threw dice are included,
-        as a secret roll when the token was not sent to every player. Rolls
-        older than the last history clear are omitted; the rows themselves
-        are kept, so a GM can still audit them.
+        receives everything. Initiative rolls that threw dice are included.
+
+
+        A roll the GM made for a creature that not every player and spectator
+        was sent, or had in their initiative order, is given to whoever is a
+        GM when the history is asked for, and to those members who were told
+        of it as it was made, whose `secret` is false as it was then. Nobody
+        else is given it: not a member who is shown the creature or joins
+        later, nor the GM who made it once they no longer are one. A GM's
+        entry has `heardBySome` where there are such members. One made while
+        the campaign had no player or spectator is public where one with no
+        token there would have been told of it, and otherwise the GM's alone.
+
+
+        Rolls older than the last history clear are omitted; the rows
+        themselves are kept, so a GM can still audit them.
       operationId: getCampaignDiceRolls
       security:
         - cookieAuth: []
@@ -15288,6 +15808,10 @@ paths:
                         purpose: { type: string, nullable: true }
                         secret: { type: boolean }
                         timestamp: { type: string, format: date-time }
+                        heardBySome:
+                          type: boolean
+                          enum: [true]
+                          description: Only in a GM's answer, and only on a secret roll for a creature that some of the others were told of.
                   pagination:
                     type: object
                     properties:
@@ -15358,6 +15882,24 @@ paths:
         subtracted so the geometry lands on the image.
 
 
+        The map's grid is lined up with the picture where the file's numbers
+        fit it: `resolution.pixels_per_grid` is a number from 4 to 2,000, and,
+        rounded to two decimal places and multiplied by each side of
+        `map_size`, it comes to within 2 pixels of the picture's real size
+        (a tenth of a square, for squares under 20 pixels), read from the
+        picture as it is shown. It is then the map's
+        `imageCellSize`, and the map has as many squares as hold a picture of
+        the size those numbers give, a last one of less than a pixel left
+        out. Where the real picture is larger than that, within the 2 pixels,
+        what is over gets no square of its own. The offsets are 0
+        where `map_origin` is whole, and otherwise come from its fraction,
+        which says how far into a square the picture's corner stands. Where
+        the numbers are missing, outside those limits or do not fit, or the
+        lined-up map would be over 500 squares on a side, the picture is
+        stretched across the map (`imageCellSize` null, offsets 0) and
+        `warnings` in the answer says why, in a sentence for a person.
+
+
         Walls the file keeps in `objects_line_of_sight` (furniture, pillars,
         crates) are left out unless `includeObjectWalls=true`. They block sight
         like any other wall, so whether they should is the GM's call.
@@ -15409,6 +15951,8 @@ paths:
         side; animated, at most 1,000 frames and 200,000,000 pixels across
         them) or whose size cannot be read, with `The picture inside this
         file cannot be used as a map. ` followed by the upload's message.
+        That is before the map's size and where its walls and lights stand are
+        looked at, and before a 409 asks anything.
         Nothing is saved for a refused picture. It is saved as a new campaign map asset
         tagged `uvtt-import`, with a thumbnail. The route counts against the
         upload rate limit (429), since it writes a file to disk exactly as an
@@ -15436,14 +15980,18 @@ paths:
 
 
         The map is named after `name`, or the file's name without its
-        extension when `name` is missing or blank. A name is at most 200
-        characters, and sending the field more than once answers 400. Its size in squares is the
-        file's `map_size`, rounded, and must be from 1 to 500 on each side, as
+        extension when `name` is missing or blank, or `Imported map` when that
+        is blank too. Spaces at either end are left off. A name is at most 200
+        characters, and sending the field more than once answers 400. Where its
+        picture is stretched, its size in squares is the file's `map_size`,
+        rounded. Its size must be from 1 to 500 on each side, as
         for any map: a larger one, or one without a numeric `x` and `y`,
         answers 400 before anything is asked or saved. Lighting is turned on only when the file
         brings lights of its own; fog of war, Global Illumination and
         exploration memory start off. Doors become `door-closed` or
-        `door-open` segments, as the file says.
+        `door-open` segments, as the file says. The new map is announced to
+        the GM's connections as `POST /api/campaigns/{campaignId}/maps`
+        announces one.
 
 
         A refused upload answers with its reason, as `POST /api/assets/upload`
@@ -15526,6 +16074,11 @@ paths:
                   totalSegments:
                     type: integer
                     description: Wall and door segments now on the map (`wallCount` plus `portalCount`).
+                  warnings:
+                    type: array
+                    description: Why the picture is stretched across the map, in one sentence for a person. Empty where the grid is lined up with it.
+                    items:
+                      type: string
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -15640,6 +16193,19 @@ paths:
         spirit layer are not included.
 
 
+        A map whose picture is lined up with its grid (`imageCellSize` a
+        number) is written with that cell size as `pixels_per_grid`, the
+        picture's own size in cells as `map_size`, which may hold a
+        fraction, and in `map_origin` where the picture's corner stands in
+        the map's grid, a fraction of a cell across and down. The walls,
+        doors and lights stay in the map's own squares. Any other map is
+        written with `map_origin` at 0, 0 and its size in whole squares.
+        CozyVTT's own import makes a map that holds the whole picture. Where
+        that would take more than 500 cells on a side it stretches the
+        picture instead, across `map_size` rounded, and so it refuses the
+        file of a picture that is 500.5 or more of its cells on a side.
+
+
         Answers 422 when the picture cannot be put in the file: the map has
         no picture at all (`Map has no image`), as happens when a campaign
         import leaves its picture off; its image address names no asset, an
@@ -15679,13 +16245,13 @@ paths:
                     properties:
                       map_origin:
                         type: object
-                        description: 'Always `{ x: 0, y: 0 }`.'
+                        description: "Where the picture's corner stands in the map's grid, in squares: `{ x: 0, y: 0 }`, or a part of a square across or down where the picture is lined up with the grid."
                       map_size:
                         type: object
-                        description: The map's width and height in squares.
+                        description: The map's width and height in squares, or the picture's where it is lined up with the grid. The picture is measured as it is shown, so a photo stored on its side is measured after it is turned.
                       pixels_per_grid:
-                        type: integer
-                        description: The picture's width in pixels divided by the map's width in squares, rounded; the map's `gridSize` when the width cannot be read.
+                        type: number
+                        description: The map's `imageCellSize`, or where that is null the width of the picture in pixels, as it is shown, divided by the map's width in squares, to two decimal places. The format's published description has a whole number here; a picture that does not divide evenly has a decimal.
                   line_of_sight:
                     type: array
                     description: Walls in grid units, joined into polylines where their ends meet.
@@ -16754,11 +17320,43 @@ components:
         gridSize:
           type: integer
           default: 50
-          description: Pixels per grid square, 10 to 500. A map stored before that limit may be outside it.
+          description: "Pixels per grid square, 10 to 500. A map stored before that limit may be outside it. On a map with no grid it is the size of one cell of the map's scale in pixels: sight, light and fog are still counted in cells of this size."
+        imageCellSize:
+          type: number
+          nullable: true
+          minimum: 4
+          maximum: 2000
+          description: "The size of one cell in the picture's own pixels, from 4 to 2,000 and kept to two decimal places. The picture is then drawn at its own shape, each cell of the map over that many of its pixels. Null: the picture is stretched across the whole map."
+        imageOffsetX:
+          type: number
+          default: 0
+          minimum: 0
+          description: "Where the first whole cell starts in the picture, from its left edge, in the picture's own pixels: from 0 to less than `imageCellSize`, kept to two decimal places. Above 0, the part of a cell before it takes the map's first column. 0 where `imageCellSize` is null."
+        imageOffsetY:
+          type: number
+          default: 0
+          minimum: 0
+          description: The same as `imageOffsetX`, from the picture's top edge, taking the map's first row.
+        gridType:
+          type: string
+          enum: [square, none]
+          default: square
+          description: "How the map is laid out. `square`: a grid of squares, and a token stands on a whole square. `none`: no grid; a token stands anywhere, and its position may hold a fraction of a cell."
+        distanceUnit:
+          type: string
+          enum: [ft, m, mi, km]
+          default: ft
+          description: "The unit the map's distances are shown in: `ft`, `m`, `mi` or `km`. A label only: the server stores it and works nothing out from it."
+        distancePerCell:
+          type: number
+          nullable: true
+          minimum: 0.1
+          maximum: 1000
+          description: How far one cell is, in the map's unit, from 0.1 to 1,000 and kept to two decimal places. Null on a map whose scale is `feetPerSquare`, and on one whose `feetPerSquare` a server before 1.10.0 changed after this was set. Where it is set it is the map's scale. Use this field from 1.10.0.
         feetPerSquare:
           type: integer
           default: 5
-          description: 1 to 100.
+          description: The map's scale as a whole number from 1 to 100, kept for programs written before 1.10.0. Where `distancePerCell` is set, this holds the nearest whole number to it inside 1 to 100. Despite its name it is in the map's unit.
         diagonalRule:
           type: string
           enum: [flat, alternating]
@@ -16777,8 +17375,16 @@ components:
             visible to them, otherwise only material ones), never a hidden
             (`visible: false`) one, and on a map with lighting on only the tokens
             in their sight plus their own; a player with no token on a lit map,
-            and any spectator there, gets none. Each token's fields are cut down
-            for them as the Token schema describes.
+            and any spectator there, gets none. On a map with `fogEnabled` on
+            and lighting off they get only the tokens whose centre is on a
+            revealed square, plus a player's own; a centre on the line between
+            two squares counts as on the left or lower one. Each token's fields are cut down
+            for them as the Token schema describes. A stored entry that is no
+            token (null, text, a number, a list, or an object with no `id` or
+            no `position`) is sent to nobody, the GM included, and stays
+            stored as it is. A token whose stored `position` has a side that is
+            not a finite number has no place on the map: the GM alone is sent
+            it, until it is put down.
         annotations:
           type: array
           items:
@@ -16805,12 +17411,19 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Wall'
-          description: Every wall of the map. For anyone but the GM, a `door-locked` door is sent as `door-closed`.
+          description: >
+            Every wall of the map. For anyone but the GM, a `door-locked` door
+            is sent as `door-closed`. A stored entry that is no object (null,
+            text, a number, a list) is no wall: it is sent to nobody, the GM
+            included, and stays stored as it is until a whole list replaces it.
         lights:
           type: array
           items:
             $ref: '#/components/schemas/LightSource'
-          description: Every light for the GM; for anyone else, only those with `enabled` true.
+          description: >
+            Every light for the GM; for anyone else, only those with `enabled`
+            true. A stored entry that is no object is no light, as for
+            `wallSegments`.
         fogData:
           allOf:
             - $ref: '#/components/schemas/FogState'
@@ -16823,6 +17436,7 @@ components:
         updatedAt:
           type: string
           format: date-time
+          description: When the map was last changed. The GM's alone; absent for anyone else.
 
     TokenHp:
       type: object
@@ -16883,6 +17497,12 @@ components:
           required:
             - x
             - y
+          description: >
+            In cells from the map's bottom-left corner. On a `square` map the
+            server accepts and stores only whole numbers for `x` and `y`. On a
+            map of any other type they may hold a fraction, kept to a
+            thousandth of a cell (3.12345 is stored as 3.123). On every map
+            the whole footprint is kept inside the map.
           properties:
             x:
               type: number
@@ -16890,6 +17510,10 @@ components:
               type: number
         size:
           type: object
+          description: >-
+            As stored. A side that is not a number above 0, which only an older
+            map can hold, counts as one cell wherever the token is seen from,
+            seen or placed.
           required:
             - width
             - height
@@ -17029,7 +17653,8 @@ components:
             (`Goblin 2`), within the 200 character limit; a name the map does
             not have is kept as sent. With no free square, the token goes at
             `position`. The reply's `token` holds the square and the name that
-            were chosen. Anything but a boolean is refused (400), and
+            were chosen. It is a whole square on every type of map; a token
+            standing across two squares covers both. Anything but a boolean is refused (400), and
             `position` must still be on the map. Omitted or `false`, the token
             stands where `position` puts it, under the name sent, as before.
         sightRadius:
@@ -17058,12 +17683,18 @@ components:
           required:
             - x
             - y
-          description: Grid square, within the map, in whole squares. Only x and y are stored, moved back from the far edge until the token's footprint fits.
+          description: >
+            In cells from the map's bottom-left corner, within the map. On a
+            `square` map the server accepts and stores only whole numbers for
+            `x` and `y`. On a map of any other type they may hold a fraction,
+            kept to a thousandth of a cell (3.12345 is stored as 3.123). Only
+            x and y are stored, moved back from the far edge until the token's
+            footprint fits.
           properties:
             x:
-              type: integer
+              type: number
             y:
-              type: integer
+              type: number
         size:
           type: object
           required: [width, height]
@@ -17208,7 +17839,13 @@ components:
 
     CombatState:
       type: object
-      description: Current initiative tracker state for a campaign
+      description: >-
+        Current initiative tracker state for a campaign, as a member may see
+        it. The GM's holds every combatant. Anyone else's leaves off one whose
+        token is hidden, on the other plane, on a map the campaign is not
+        showing, or under the fog of one with `fogEnabled` on, their own apart.
+        Where a route sends the order again (`initiative.state`), a player or
+        a spectator whose copy is the same as before is not sent it.
       properties:
         active:
           type: boolean
@@ -17220,7 +17857,7 @@ components:
           type: string
           format: uuid
           nullable: true
-          description: Token ID of the combatant whose turn it is
+          description: Token ID of the combatant whose turn it is. Null before combat starts, and for a member whose copy leaves that combatant off.
         combatants:
           type: array
           items:
@@ -17597,7 +18234,8 @@ components:
           description: >
             Machine-readable code, sent only where a client has to act on it:
             PASSWORD_CHANGE_REQUIRED, MFA_ENROLMENT_REQUIRED, SIGN_IN_EXPIRED,
-            CHARACTER_CHANGED, TEMPLATE_CHANGED, ASSET_IN_USE,
+            CHARACTER_CHANGED, TEMPLATE_CHANGED, MAP_CHANGED, ASSET_IN_USE,
+            ASSET_CHANGED, MEMBERSHIP_CHANGED,
             UVTT_IMPORT_NEEDS_CONFIRMATION, CONFIRM_WITH_PROVIDER, MFA_PENDING,
             GAME_SYSTEM_CHANGED.
         validationErrors:
@@ -18835,17 +19473,20 @@ components:
             message: Something on this game system is being saved right now. Nothing was changed. Try again in a moment.
     StatBlockGameSystemChanged:
       description: >-
-        Conflict - The stat block is labelled with the campaign's installed
-        game system package, and was drawn with a definition the package no
-        longer has (`systemChecksum`), would lose a value the request does
-        not carry (see StatBlockSystemChecksum), or an administrator updated
-        or restored the package while the request was being saved
-        (`code: GAME_SYSTEM_CHANGED`): read the stat block again as it is
-        stored now, and make the change on it. Or a change of the package
-        being made held the write back for more than a few seconds, or the
-        database ended its wait as a deadlock (no `code`, "Something on this
-        game system is being saved right now. Nothing was changed. Try again
-        in a moment."): send it again in a moment. Nothing was written.
+        Conflict - Nothing was written, for one of two reasons. With `code`
+        GAME_SYSTEM_CHANGED, the stat block is labelled with the campaign's
+        installed game system package, and was drawn with a definition the
+        package no longer has (`systemChecksum`), would lose a value the
+        request does not carry (see StatBlockSystemChecksum), or an
+        administrator updated or restored the package while the request was
+        being saved: read the stat block again as it is stored now, and make
+        the change on it. With no `code`, and "Something on this game system
+        is being saved right now. Nothing was changed. Try again in a
+        moment.", a change of a package being made held the write back too
+        long, or the database ended its wait as a deadlock: send it again in
+        a moment. A change of a package holds the maps its creatures stand
+        on, so a write of a token is answered this way whatever its stat
+        block is, or with none.
       content:
         application/json:
           schema:

@@ -41,7 +41,7 @@ describe('a prepared map', () => {
     width: 20,
     height: 16,
     gridSize: 50,
-    annotations: [],
+    fogEnabled: false, annotations: [],
   });
   const aboleth = {
     id: 'aboleth', name: 'Aboleth', imageUrl: '', position: { x: 3, y: 3 }, size: { width: 2, height: 2 }, layer: 'token',

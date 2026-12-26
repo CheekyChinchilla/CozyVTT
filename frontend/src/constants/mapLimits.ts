@@ -6,6 +6,8 @@
  * frontend/src/constants/mapLimits.ts, and a test keeps the two copies
  * identical, so the dialogs never offer a size the server refuses.
  */
+import { WHOLE_SCALE_LIMITS } from '../utils/rules/mapGrid';
+
 export const MAP_LIMITS = {
   /** Width and height, in grid squares. */
   minSide: 1,
@@ -13,9 +15,15 @@ export const MAP_LIMITS = {
   /** Grid size: pixels per grid square. */
   minGridSize: 10,
   maxGridSize: 500,
-  /** Feet per grid square. */
-  minFeetPerSquare: 1,
-  maxFeetPerSquare: 100,
+  /** A map's scale as a whole number, for one grid square. */
+  minFeetPerSquare: WHOLE_SCALE_LIMITS.min,
+  maxFeetPerSquare: WHOLE_SCALE_LIMITS.max,
+  /** A map's scale for one cell in its own unit, kept to two decimal places. */
+  minDistancePerCell: 0.1,
+  maxDistancePerCell: 1000,
+  /** The size of one cell in a map picture's own pixels, kept to two decimal places. An offset is under one cell. */
+  minImageCellSize: 4,
+  maxImageCellSize: 2000,
   /** Tokens on one map. */
   maxTokens: 1000,
   /** Wall segments on one map, doors and windows included. */

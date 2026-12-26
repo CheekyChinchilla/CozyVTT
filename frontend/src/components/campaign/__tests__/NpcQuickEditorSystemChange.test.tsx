@@ -56,7 +56,7 @@ vi.mock('framer-motion', () => {
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket }) }));
 vi.mock('@/contexts/CampaignContext', () => ({
-  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: 'brine-and-bellows' }, currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 }, refreshCurrentMap }),
+  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: 'brine-and-bellows' }, currentMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, viewedMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, refreshCurrentMap }),
 }));
 vi.mock('@/hooks/queries', async (original) => ({ ...(await original<typeof import('@/hooks/queries')>()), refetchGameSystems }));
 vi.mock('@/services/api', () => {
@@ -201,9 +201,12 @@ it('names the definition a save was drawn with, and when a save already sent is 
 
   // The update lands while the save is on its way; the server refuses it, having written nothing.
   updateArrives();
+  // On the page before it says anything, which a screen reader needs to read it.
+  const places = screen.getAllByRole('status');
   await act(async () => { refuse(CHANGED); });
 
   expect(await screen.findByText(STAT_BLOCK_RELOADED)).toBeInTheDocument();
+  expect(places.filter((at) => at.textContent?.startsWith(STAT_BLOCK_RELOADED))).toHaveLength(1);
   expect(screen.getByRole('list', { name: 'Your unsaved changes' })).toHaveTextContent('Grit: 61');
   expect(showToast).not.toHaveBeenCalled();
   expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);

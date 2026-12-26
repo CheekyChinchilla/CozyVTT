@@ -596,8 +596,27 @@ model Map {
   width    Int // In grid units
   height   Int // In grid units
   gridSize      Int    @default(50) // Pixels per grid square
-  feetPerSquare Int    @default(5)  // Feet represented by one grid square
+  // How the picture lies under the grid. The size of one cell in the
+  // picture's own pixels, 4 to 2,000 to two decimal places; null for a
+  // picture stretched across the whole map. The offsets are where the first
+  // whole cell starts in the picture, in its pixels, from 0 to less than one
+  // cell, and 0 where the cell size is null.
+  imageCellSize Float?
+  imageOffsetX  Float  @default(0)
+  imageOffsetY  Float  @default(0)
+  feetPerSquare Int    @default(5)  // The map's scale as a whole number, in its unit (distanceUnit)
   diagonalRule  String @default("flat") // "flat" (5E: every diagonal one square) or "alternating" (Fantasy d20: 5 then 10 feet)
+  // How the map is laid out: "square" or "none" (GRID_TYPES in
+  // src/utils/rules/mapGrid.ts). On a map that is not square a token's
+  // position may hold a fraction of a cell.
+  gridType        String @default("square")
+  // The unit the map's distances are shown in: "ft", "m", "mi" or "km"
+  // (DISTANCE_UNITS there). A label only.
+  distanceUnit    String @default("ft")
+  // How far one cell is in that unit, 0.1 to 1,000 to two decimal places.
+  // Null on a map whose scale is feetPerSquare; where it is set it is the
+  // scale, and feetPerSquare holds the nearest whole number to it.
+  distancePerCell Float?
   // The colour a map drawn in CozyVTT was made in, as #rrggbb: what
   // Mapmaker's eraser paints. Null for a map made from a picture, and for one
   // drawn before this was kept.
@@ -836,7 +855,14 @@ model DiceRoll {
   outcome String?
 
   // Visibility
-  secret Boolean @default(false) // Secret rolls visible only to roller and GM
+  secret    Boolean  @default(false) // Secret rolls visible only to roller and GM
+  /// For a GM's roll for a creature that not every member was sent: the ids of
+  /// the other members who were told of it, which may be none. They and
+  /// whoever is the GM when the log is read may read it, and nobody else, and
+  /// `secret` is true on such a roll. Null on every other roll, which `secret`
+  /// alone decides. Prisma reads null and an empty list alike, as an empty
+  /// list, so a rule that tells them apart belongs in the query.
+  readerIds String[]
 
   // Metadata
   rolledAt DateTime @default(now())

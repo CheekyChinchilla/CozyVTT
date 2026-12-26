@@ -109,7 +109,7 @@ beforeAll(async () => {
       width: 20,
       height: 20,
       tokens: [token(OWNED_TOKEN, ownerId), token(GM_TOKEN, null)],
-      annotations: [],
+      fogEnabled: false, annotations: [],
     },
   });
   mapId = map.id;
@@ -142,6 +142,7 @@ describe('token.move, the per-frame event', () => {
     const watcher = await server.connectAndAuth(gmCookie, campaignId);
 
     const silence = expectNoEvent(watcher, 'token.moved', 500);
+    other.emit('token.move.start', { tokenId: OWNED_TOKEN, mapId });
     other.emit('token.move', { tokenId: OWNED_TOKEN, mapId, x: 9, y: 9 });
     await expect(silence).resolves.toBeUndefined();
 
@@ -154,6 +155,7 @@ describe('token.move, the per-frame event', () => {
     const watcher = await server.connectAndAuth(gmCookie, campaignId);
 
     const silence = expectNoEvent(watcher, 'token.moved', 500);
+    spectator.emit('token.move.start', { tokenId: GM_TOKEN, mapId });
     spectator.emit('token.move', { tokenId: GM_TOKEN, mapId, x: 8, y: 8 });
     await expect(silence).resolves.toBeUndefined();
 
@@ -166,6 +168,7 @@ describe('token.move, the per-frame event', () => {
     const watcher = await server.connectAndAuth(gmCookie, campaignId);
 
     const moved = waitForEvent(watcher, 'token.moved');
+    owner.emit('token.move.start', { tokenId: OWNED_TOKEN, mapId });
     owner.emit('token.move', { tokenId: OWNED_TOKEN, mapId, x: 5, y: 5 });
     await expect(moved).resolves.toMatchObject({ tokenId: OWNED_TOKEN, x: 5, y: 5 });
 
@@ -178,6 +181,7 @@ describe('token.move, the per-frame event', () => {
     const watcher = await server.connectAndAuth(ownerCookie, campaignId);
 
     const moved = waitForEvent(watcher, 'token.moved');
+    gm.emit('token.move.start', { tokenId: OWNED_TOKEN, mapId });
     gm.emit('token.move', { tokenId: OWNED_TOKEN, mapId, x: 6, y: 6 });
     await expect(moved).resolves.toMatchObject({ tokenId: OWNED_TOKEN, x: 6, y: 6 });
 

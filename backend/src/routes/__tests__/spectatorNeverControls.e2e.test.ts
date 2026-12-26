@@ -14,6 +14,7 @@
 
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
+import { backgroundWork } from '../../utils/backgroundWork';
 import { readTokens } from '../../utils/prisma-json';
 import {
   prisma,
@@ -82,7 +83,7 @@ describe('a spectator never controls a token', () => {
         width: 20,
         height: 16,
         gridSize: 50,
-        annotations: [],
+        fogEnabled: false, annotations: [],
         tokens: [
           // Still names the spectator from their time as a player.
           {
@@ -196,6 +197,7 @@ describe('a spectator never controls a token', () => {
     it('does not repaint a token in a campaign where they are a spectator when they change its picture', async () => {
       const res = await spectator.put(`/api/characters/${looseCharacterId}`).send({ tokenImageUrl: null });
       expect(res.status).toBe(200);
+      await backgroundWork.finished();
       expect((await storedToken('bound'))?.imageUrl).toBe(OLD_PICTURE);
     });
   });

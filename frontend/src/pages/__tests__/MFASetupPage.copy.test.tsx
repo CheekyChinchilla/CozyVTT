@@ -68,10 +68,13 @@ describe('Copy all on the backup codes', () => {
     setClipboard({ writeText: vi.fn().mockRejectedValue(new Error('Write permission denied')) });
     execCommand.mockReturnValue(false);
     await reachBackupCodes();
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = screen.getAllByRole('status');
 
     fireEvent.click(screen.getByRole('button', { name: /copy all/i }));
 
     expect(await screen.findByText('Copy failed. Select the codes and copy them by hand.')).toBeInTheDocument();
+    expect(places.filter((at) => at.textContent === 'Copy failed. Select the codes and copy them by hand.')).toHaveLength(1);
     expect(screen.queryByText('Copied!')).not.toBeInTheDocument();
   });
 
@@ -95,10 +98,13 @@ describe('Copy on the manual entry key', () => {
     fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'MyPassword123!' } });
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
     await screen.findByAltText('MFA QR Code');
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = screen.getAllByRole('status');
 
     fireEvent.click(screen.getByTitle('Copy secret'));
 
     expect(await screen.findByText('Copy failed. Select the key and copy it by hand.')).toBeInTheDocument();
+    expect(places.filter((at) => at.textContent === 'Copy failed. Select the key and copy it by hand.')).toHaveLength(1);
   });
 });
 
@@ -114,8 +120,11 @@ describe('Copy all on new backup codes from the Profile page', () => {
     fireEvent.change(screen.getByPlaceholderText('Enter your password'), { target: { value: 'MyPassword123!' } });
     fireEvent.click(screen.getByRole('button', { name: /^regenerate$/i }));
     await screen.findByText('WXYZ-2345');
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = screen.getAllByRole('status');
 
     fireEvent.click(screen.getByRole('button', { name: /copy all/i }));
     expect(await screen.findByText('Copy failed. Select the codes and copy them by hand.')).toBeInTheDocument();
+    expect(places.filter((at) => at.textContent === 'Copy failed. Select the codes and copy them by hand.')).toHaveLength(1);
   });
 });

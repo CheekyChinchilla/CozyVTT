@@ -1,6 +1,6 @@
 /**
  * While a token is held, the map's lower left shows how far it has come from
- * its own square to where it would be put down, in feet and squares, as the
+ * its own square to where it would be put down, in its unit and squares, as the
  * ruler measures (map/tokenHold.ts carriedDistance): beside the square under
  * the pointer, or above the details card when one shows there, and on the
  * compact layout in the dock at the map's foot.
@@ -127,6 +127,9 @@ function mapWith(extra: Partial<CampaignMap> = {}): CampaignMap {
     width: 20,
     height: 20,
     gridSize: 50,
+    gridType: 'square',
+    distanceUnit: 'ft',
+    distancePerCell: null,
     feetPerSquare: 5,
     diagonalRule: 'flat',
     tokens: [],
@@ -215,6 +218,17 @@ describe('with a mouse', () => {
     mouse.move(surface(), at(2, 17));
 
     expect(carried()).toBe('Carried 30 ft (2 sq)');
+  });
+
+  it("is in the map's own unit, by its decimal scale", () => {
+    h.set({ currentMap: mapWith({ distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 }) });
+    render(<MapCanvas />);
+    show(goblin());
+    click(at(0, 19));
+
+    mouse.move(surface(), at(3, 17));
+
+    expect(carried()).toBe('Carried 4.5 m (3 sq)');
   });
 
   // The card says who is already standing where the token would land.

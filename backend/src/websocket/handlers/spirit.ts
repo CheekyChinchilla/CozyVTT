@@ -8,13 +8,44 @@ import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import { sendSystemMessage } from '../utils';
 import logger from '../../utils/logger';
+import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { isValidSpiritStyle } from '../../utils/styleAllowlists';
-import { Token, broadcastMapData, withinCeiling } from '../shared';
-import { readTokens, toJson } from '../../utils/prisma-json';
-import { withMapsLocked } from '../../utils/mapTokens';
+import { Token, broadcastMapData, keepNews, tellMap, withinCeiling, type TokenNews } from '../shared';
+import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
+import { withMapLockedFor, type Refused } from '../mapAccess';
 import { getState as getCombatState } from '../initiativeState';
-import { resendInitiativeState } from './initiative';
-import { bestEffort, campaignSockets } from '../utils';
+import { orderFollows, resendInitiativeState } from './initiative';
+import { tokenNews } from '../fogTokens';
+import { noteSightChange } from '../sightChanges';
+import { bestEffort } from '../utils';
+
+const LAYER_GM_ONLY = 'Only the GM can toggle the spirit layer';
+const TOGGLE_GM_ONLY = 'Only the GM can toggle token visibility';
+
+/**
+ * Tell a campaign's table that its spirit layer was just shown or hidden, by
+ * the live switch or by the campaign's settings: the switch itself, then the
+ * map and the order again, as which plane a player sees decides the tokens and
+ * the combatants they are sent, and a notice in the chat. `currentMapId` is
+ * the table's map as the change was saved. It never fails: the change stands.
+ */
+export async function tellOfSpiritLayer(io: Server, campaignId: string, { visible, by, currentMapId }: { visible: boolean; by: string | undefined; currentMapId: string | null }): Promise<void> {
+  // First, so that no frame of a drag goes by the plane as it was.
+  if (currentMapId) noteSightChange(currentMapId);
+  // The sender included, as confirmation.
+  io.to(campaignId).emit('spirit_layer.toggled', { visible, toggledBy: by, timestamp: new Date().toISOString() });
+  await bestEffort('spirit layer re-send', async () => {
+    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
+    if (!campaign?.currentMapId) return;
+    await broadcastMapData(io, campaignId, campaign.currentMapId);
+    if (getCombatState(campaignId).combatants.length > 0) await resendInitiativeState(io, campaignId);
+  });
+  await sendSystemMessage(
+    campaignId,
+    visible ? 'The spirit layer has been revealed...' : 'The spirit layer has been hidden.',
+    { userId: by, action: 'spirit_layer.toggle', visible }
+  );
+}
 
 export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -30,7 +61,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
 
       // GM only
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only the GM can toggle the spirit layer' });
+        socket.emit('error', { message: LAYER_GM_ONLY });
         return;
       }
 
@@ -41,48 +72,19 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         return;
       }
 
-      // Update campaign in database
-      await prisma.campaign.update({
-        where: { id: socket.campaignId },
-        data: { spiritLayerEnabled: visible },
-      });
+      const { campaignId, userId, role } = socket;
 
-      // Broadcast to all campaign members (including sender for confirmation)
-      io.to(socket.campaignId).emit('spirit_layer.toggled', {
-        visible,
-        toggledBy: socket.userId,
-        timestamp: new Date().toISOString(),
-      });
+      const { currentMapId } = await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
+        tx.campaign.update({ where: { id: campaignId }, data: { spiritLayerEnabled: visible }, select: { currentMapId: true } }));
+      await tellOfSpiritLayer(io, campaignId, { visible, by: userId, currentMapId });
 
-      // Also broadcast updated filtered map data so clients update their spirit layer rendering.
-      // The change is saved by now: a failure to tell the table is logged,
-      // and the chat notice below still goes out.
-      const campaignId = socket.campaignId;
-      await bestEffort('spirit_layer.toggle re-send', async () => {
-        const campaignForMap = await prisma.campaign.findUnique({
-          where: { id: campaignId },
-          select: { currentMapId: true },
-        });
-        if (!campaignForMap?.currentMapId) return;
-        const currentMap = await prisma.map.findUnique({ where: { id: campaignForMap.currentMapId } });
-        if (currentMap) await broadcastMapData(io, campaignId, currentMap);
-        // Which plane a player sees decides which combatants they are sent
-        if (getCombatState(campaignId).combatants.length > 0) {
-          await resendInitiativeState(io, campaignId);
-        }
-      });
-
-      // Send system message
-      await sendSystemMessage(
-        socket.campaignId,
-        visible
-          ? 'The spirit layer has been revealed...'
-          : 'The spirit layer has been hidden.',
-        { userId: socket.userId, action: 'spirit_layer.toggle', visible }
-      );
-
-      logger.info('spirit_layer.toggle', { visible, userId: socket.userId, campaignId: socket.campaignId });
+      logger.info('spirit_layer.toggle', { visible, userId, campaignId });
     } catch (error) {
+      const refused = gmEventRefusal(error, LAYER_GM_ONLY);
+      if (refused) {
+        socket.emit('error', { message: refused });
+        return;
+      }
       logger.error('spirit_layer.toggle failed', { err: error });
       socket.emit('error', { message: 'Failed to toggle spirit layer' });
     }
@@ -122,7 +124,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
 
       // GM only
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only the GM can toggle token visibility' });
+        socket.emit('error', { message: TOGGLE_GM_ONLY });
         return;
       }
 
@@ -133,59 +135,52 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         return;
       }
 
-      // Whose map it is, and nothing else: what the table is sent is the
-      // row the locked write below returns.
-      const map = await prisma.map.findUnique({
-        where: { id: mapId },
-        select: { campaignId: true },
-      });
-
-      if (!map || map.campaignId !== socket.campaignId) {
-        socket.emit('error', { message: 'Map not found' });
-        return;
-      }
-
       // Find and update the token, in the list as it is under the map's
       // lock, like every other write to a map's tokens: a move or an add
       // landing meanwhile used to be written away.
-      const updated = await withMapsLocked([mapId], async (tx) => {
+      const campaignId = socket.campaignId;
+      const updated = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<{ token: Token; held: Token; lightingEnabled: boolean; news: TokenNews } | Refused> => {
         const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
-        const tokens = readTokens(fresh.tokens);
-        const index = tokens.findIndex((t) => t.id === tokenId);
-        if (index === -1) return null;
-        tokens[index] = { ...tokens[index], visible };
-        return { tokens, row: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(tokens) } }) };
+        const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
+        if (!held) return { refused: 'Token not found' };
+        const token: Token = { ...held, visible };
+        const row = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } });
+        return { token, held, lightingEnabled: row.lightingEnabled, news: tokenNews(row, [held]) };
+      }, {
+        gmOnly: TOGGLE_GM_ONLY,
+        // The GM's own clients get the toggle with the token. Then the GM and
+        // whoever was sent the token before, or is after, get the map again
+        // as they may see it (tokenNews): a player is sent the token only if
+        // the map fetch would send it (visible, on their plane, in their
+        // sight on a lit map), and never with the GM's notes. Nobody is, when
+        // this is not the map the table is on.
+        telling: (toggle) => {
+          if ('refused' in toggle) return null;
+          noteSightChange(mapId);
+          return {
+            tell: (turn) => tellMap(io, campaignId, mapId, turn, { map: toggle.news }, (members) => {
+              const toggled = { mapId, tokenId, visible, token: toggle.token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
+              for (const s of members) {
+                if ((s as unknown as AuthenticatedSocket).role === 'GM') s.emit('spirit_layer.token.toggled', toggled);
+              }
+            }),
+            missed: () => keepNews(io, campaignId, mapId, { map: toggle.news, tokens: [tokenId] }),
+          };
+        },
       });
-      const token: Token | undefined = updated?.tokens.find((t) => t.id === tokenId);
 
-      if (!updated || !token) {
-        socket.emit('error', { message: 'Token not found' });
+      if ('refused' in updated) {
+        socket.emit('error', { message: updated.refused });
         return;
       }
 
-      // The GM's own clients get the toggle with the token. Then everyone,
-      // the GM included, gets the map again as they may see it: a player is
-      // sent the token only if the map fetch would send it (visible, on
-      // their plane, in their sight on a lit map), and never with the GM's
-      // notes. This used to hand every player the whole token.
-      const toggled = { mapId, tokenId, visible, token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
-      const campaignId = socket.campaignId;
       // The token is saved by now: a failure to tell the table is logged,
       // not reported to the GM as a failed toggle.
       await bestEffort('spirit_layer.token.toggle re-send', async () => {
-        for (const s of await campaignSockets(io, campaignId)) {
-          if ((s as unknown as AuthenticatedSocket).role === 'GM') s.emit('spirit_layer.token.toggled', toggled);
-        }
-        // Only when this is the map the table is on: map.changed puts every
-        // client onto the map it carries.
-        const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-        if (campaign?.currentMapId === mapId) {
-          await broadcastMapData(io, campaignId, updated.row);
-        }
-        // Any token: revealing or hiding a player's own spirit-plane token
-        // moves them between planes, which changes what they are sent of the
-        // whole order, not only an entry of that token.
-        if (getCombatState(campaignId).combatants.length > 0) {
+        // A player's token too: revealing or hiding their own spirit-plane
+        // token moves them between planes, which changes what they are sent
+        // of the whole order, not only an entry of that token.
+        if (getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, updated, [updated.held, updated.token])) {
           await resendInitiativeState(io, campaignId);
         }
       });

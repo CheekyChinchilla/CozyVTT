@@ -61,14 +61,20 @@ it.each(['café.png', 'Höhle des Drachen 竜.png'])('stores an upload named %s 
   expect((await prisma.asset.findUniqueOrThrow({ where: { id: res.body.asset.id } })).originalName).toBe(filename);
 });
 
-it('names a map imported with no name given after its file, accents and all', async () => {
+it.each([
+  ['after its file, accents and all', 'Höhle.uvtt', 'Höhle'],
+  ['after its file, without the spaces round it', ' The Old Mill .uvtt', 'The Old Mill'],
+  ['after its file, cut to the length a name may be', `${'a'.repeat(199)} b.uvtt`, 'a'.repeat(199)],
+  ['Imported map where the file is named by spaces alone', '  .uvtt', 'Imported map'],
+])('names a map imported with no name given %s', async (_what, filename, name) => {
+  await prisma.map.deleteMany({ where: { campaignId } });
   const uvtt = Buffer.from(JSON.stringify({
     format: 0.3,
     resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: 10, y: 10 }, pixels_per_grid: 140 },
     line_of_sight: [], portals: [], lights: [],
     image: PNG.toString('base64'),
   }));
-  const res = await agent.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).attach('file', uvtt, 'Höhle.uvtt');
+  const res = await agent.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).attach('file', uvtt, filename);
   expect(res.status).toBe(201);
-  expect((await prisma.map.findFirstOrThrow({ where: { campaignId } })).name).toBe('Höhle');
+  expect((await prisma.map.findFirstOrThrow({ where: { campaignId } })).name).toBe(name);
 });

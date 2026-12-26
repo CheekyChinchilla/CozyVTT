@@ -29,6 +29,7 @@ import {
   cleanupCampaigns,
   TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
+import { backgroundWork } from '../../utils/backgroundWork';
 
 const app = createTestApp();
 
@@ -92,7 +93,9 @@ describe('character token image sync', () => {
     await prisma.map.update({ where: { id: mapBId }, data: { tokens: tokensFor('b') } });
   }
 
+  /** The tokens of a map, once a save has put its picture on them. */
   const tokensOf = async (mapId: string) => {
+    await backgroundWork.finished();
     const map = await prisma.map.findUnique({ where: { id: mapId }, select: { tokens: true } });
     return map!.tokens as unknown as Array<{ id: string; characterId: string; name: string; imageUrl: string }>;
   };
@@ -117,7 +120,7 @@ describe('character token image sync', () => {
       prisma.map.create({
         data: {
           campaignId, name, imageUrl: '/uploads/maps/m.png', baseLayerUrl: '/uploads/maps/m.png',
-          width: 20, height: 20, tokens: [], annotations: [],
+          width: 20, height: 20, tokens: [], fogEnabled: false, annotations: [],
         },
       });
     mapAId = (await mk('Map A')).id;
@@ -259,7 +262,8 @@ describe('character token image sync', () => {
  * campaign the player played before belong to that campaign: its own GM
  * placed them, and another GM's choice of picture is not theirs to make. A
  * GM's change now repaints tokens only in campaigns that GM runs; the
- * owner's own change still repaints every token bound to the character.
+ * owner's own change repaints every token of it in the campaigns they play in
+ * or run (websocket/__tests__/pictureAfterLeaving.integration.test.ts).
  */
 describe('a GM changing a player character\'s token picture', () => {
   const OLD_IMAGE = '/api/assets/tokens/00000000-0000-4000-8000-00000000c01d';
@@ -277,6 +281,7 @@ describe('a GM changing a player character\'s token picture', () => {
     controlledBy, rotation: 0, conditions: [], metadata: {}, type: 'player', disposition: null, hp: null, showHpBar: false, notes: '',
   });
   const imageOn = async (mapId: string) => {
+    await backgroundWork.finished();
     const map = await prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
     return (map.tokens as unknown as Array<{ characterId: string; imageUrl: string }>).find((t) => t.characterId === characterId)?.imageUrl;
   };
@@ -305,7 +310,7 @@ describe('a GM changing a player character\'s token picture', () => {
     const mapFor = (campaignId: string, name: string) => prisma.map.create({
       data: {
         campaignId, name, imageUrl: '/uploads/maps/m.png', baseLayerUrl: '/uploads/maps/m.png',
-        width: 20, height: 20, tokens: [boundToken(characterId, player.id)], annotations: [],
+        width: 20, height: 20, tokens: [boundToken(characterId, player.id)], fogEnabled: false, annotations: [],
       },
     });
     mapInA = (await mapFor(a.id, 'A map')).id;

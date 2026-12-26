@@ -78,19 +78,15 @@ async function storedBefore(content: string): Promise<string> {
   return filePath;
 }
 
-it('refuses when another request reads the handout between the first look at the uses and the reading', async () => {
+it('refuses when another request reads the handout between the look at the templates and the reading', async () => {
   const art = await picture();
   await storedBefore(`![Map](/api/assets/maps/${art.id})`);
 
-  const real = assetUsage.usedByOthersThan;
-  let first = true;
-  jest.spyOn(assetUsage, 'usedByOthersThan').mockImplementation(async (assetId, userId) => {
-    const verdict = await real(assetId, userId);
-    if (first) {
-      first = false;
-      // Another request's read of the campaign's documents finishes now.
-      await readSomeUnreadDocuments({ campaignIds: [campaignId] });
-    }
+  const real = assetUsage.usedByATemplate;
+  jest.spyOn(assetUsage, 'usedByATemplate').mockImplementation(async (assetId) => {
+    const verdict = await real(assetId);
+    // Another request's read of the campaign's documents finishes now.
+    await readSomeUnreadDocuments({ campaignIds: [campaignId] });
     return verdict;
   });
 

@@ -11,12 +11,13 @@ import { ImportVibeSettingsSchema } from './campaigns';
 import { SPIRIT_STYLE_PATTERN } from '../utils/styleAllowlists';
 import { NpcStatBlockSchema } from './statBlock';
 import { TokenHpSchema, TokenSightRadiusSchema, TokenSizeSchema, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES } from './tokens';
-import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, DrawnBackgroundSchema, MAP_LIMITS, MAX_FOG_CELLS } from './maps';
+import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, DrawnBackgroundSchema, MAP_LIMITS, MAX_FOG_CELLS } from './maps';
 import { TOKEN_LIMITS } from './tokenLimits';
 import { CAMPAIGN_LIMITS } from './campaignLimits';
 import { ASSET_LIMITS } from './assetLimits';
 import { tidyTags, isDrawnMapTag } from './assets';
 import { JSON_DEPTH_MAX } from '../utils/jsonDepth';
+import { sightRadiusInCells } from '../utils/storedGeometry';
 
 // ── Limits ──────────────────────────────────────────────────────────────────
 
@@ -150,7 +151,7 @@ export const CampaignSettingsSchema = z.object({
 // one the app cannot store costs only itself. Text over its limit is cut to
 // it by the importer and the import says so; that is why name and notes
 // have a limit here and no fallback. The importer gives every token a new
-// id, rounds its position to whole squares and keeps it on the map.
+// id and the position its map takes (utils/mapTokens.ts positionOnMap).
 export const ImportTokenSchema = z.object({
   // The token routes refuse a blank name; Duplicate and Edit Token send
   // an imported token through them.
@@ -170,7 +171,10 @@ export const ImportTokenSchema = z.object({
   showHpBar: z.boolean().optional().catch(undefined),
   notes: z.string().max(5000).nullable().optional(),
   initiative: z.number().nullable().optional().catch(null),
-  sightRadius: TokenSightRadiusSchema.nullable().optional().catch(null),
+  // Read as a map's own token's is, so one held as text keeps its darkvision.
+  sightRadius: z.unknown()
+    .transform((held) => (held === undefined || held === null ? null : sightRadiusInCells(held)))
+    .pipe(TokenSightRadiusSchema.nullable()).optional().catch(null),
   displayMode: TokenDisplayModeSchema.default('pog').catch('pog'),
   statBlock: StatBlockSchema.nullable().optional(),
   // A UUID, as the token routes require; anything else links to nothing.
@@ -219,6 +223,17 @@ export const ImportMapSchema = z.object({
   height: MapSideSchema('Map height'),
   gridSize: GridSizeSchema,
   feetPerSquare: FeetPerSquareSchema,
+  // Absent in archives from before 1.10.0, whose maps are square and in feet.
+  // One the map routes would refuse falls back to that too, and the import
+  // says so (services/campaignImportContent.ts).
+  gridType: GridTypeSchema.optional().catch(undefined),
+  distanceUnit: DistanceUnitSchema.optional().catch(undefined),
+  distancePerCell: DistancePerCellSchema.nullable().optional().catch(undefined),
+  // How the picture lies under the grid, absent in those archives too. The
+  // three are one fact, checked together against the kind of grid (prepareMap).
+  imageCellSize: z.unknown().optional(),
+  imageOffsetX: z.unknown().optional(),
+  imageOffsetY: z.unknown().optional(),
   diagonalRule: z.enum(['flat', 'alternating']).optional().catch(undefined),
   // Absent in archives from before 1.6.0, and from a map made from a picture.
   drawnBackground: DrawnBackgroundSchema.nullable().optional().catch(null),

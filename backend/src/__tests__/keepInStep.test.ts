@@ -104,6 +104,10 @@
  * fields to both. And the chat message the client sends, whose fields and
  * types are the ones ChatMessageSchema takes.
  *
+ * The dice roll the client sends. The server ignores a field it does not
+ * know, so the token a roll is made from, sent under another name, would put
+ * the roll of a creature under fog in everyone's dice log.
+ *
  * The campaign archive format version. The import window reads an archive's
  * manifest in the browser and shows it only for the version the server
  * imports; for any other it asks the server, sending the archive twice.
@@ -193,13 +197,25 @@
  * someone decides who may see it. The frontend's CampaignMap and the API
  * document's Map schema describe what the first two lists send, and the API
  * document's map list and campaign fetch what the first list selects.
+ * The grid types and units of distance those name are the lists in
+ * utils/rules/mapGrid.ts, and so are the ones a refusal names. The
+ * limits the document gives distancePerCell are those in MAP_LIMITS.
+ *
+ * Where a map's picture is drawn. The page draws it
+ * (frontend/src/components/campaign/map/picturePlacement.ts) and the server
+ * moves walls, lights and tokens with it (utils/picturePlacement.ts). Were
+ * the two to disagree, lining a grid up would take the walls off the picture.
+ * The page's module is compiled here and both are asked about the same maps.
+ * So is the page's rule for how many squares hold a picture (utils/mapSize.ts),
+ * which the Universal VTT import follows.
  *
  * The Universal VTT import's longest wait. An import waits for its turn and
  * then runs, each up to a limit (services/uvttImportQueue.ts), so the GM is
  * told why it failed before the bundled nginx gives up on the request and
  * shows a proxy error instead. Both limits together, and five seconds more,
  * stay within the proxy_read_timeout of the location in nginx/locations.conf
- * that serves the import, chosen as nginx chooses it.
+ * that serves the import, chosen as nginx chooses it. So does a save over a
+ * document or a drawn picture that the disk stops (services/fileSaves.ts).
  *
  * The password fields the U+0000 refusal leaves alone. The refusal
  * (middleware/nulCharacter.ts) lists each route that reads a password from
@@ -218,6 +234,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import vm from 'vm';
 import { RESTORE_TRAILER } from '../utils/pgRestore';
 import { sessionSecretProblem } from '../config/sessionSecret';
 import { OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
@@ -229,19 +246,24 @@ import { sheetTypeMismatches } from './helpers/sheetTypeParity';
 import ts from 'typescript';
 import { flexibleBasicTemplate } from '../utils/character-templates/flexible-templates';
 import { IMPORT_LIMITS } from '../validators/campaignImport';
-import { WallSegmentSchema, LightSourceSchema } from '../validators/walls';
+import { DistanceUnitSchema, GridTypeSchema, MAP_LIMITS, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, toHundredths, type PicturePlacement } from '../validators/maps';
+import { movedASquare, pictureMove, pictureStart, squaresToHold } from '../utils/picturePlacement';
+import { DrawnMapSchema, WallSegmentSchema, LightSourceSchema } from '../validators/walls';
 import { CHAT_TYPES, ChatMessageSchema } from '../validators/chat';
+import { DiceRollSchema } from '../validators/dice';
 import { DRAWING_AUDIENCES, DRAWING_KINDS, DRAWING_LAYERS } from '../validators/drawingLimits';
 import {
   NewDrawingSchema, DrawingPreviewSchema, DrawingAddEventSchema, DrawingRemoveEventSchema, DrawingClearMineEventSchema,
   DrawingClearEventSchema, DrawingPreviewEventSchema, DrawingsRequestEventSchema,
 } from '../validators/drawings';
+import { FILE_SAVE_LIMITS } from '../services/fileSaves';
 import { UVTT_IMPORT_MAX_WAIT_MS, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/uvttImportQueue';
 import { Prisma, type MapDrawing } from '@prisma/client';
 import { GameSystem, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
 import { BUILT_IN_SYSTEM_IDS } from '../utils/rules/systemRules';
+import { DISTANCE_UNITS, GRID_TYPES } from '../utils/rules/mapGrid';
 import { drawingForArchive } from '../services/mapDrawings';
-import { MAP_FIELDS_SENT_TO_EVERYONE, MAP_FIELDS_DECIDED_PER_RECIPIENT, MAP_FIELDS_NEVER_SENT } from '../utils/spirit-layer';
+import { MAP_FIELDS_SENT_TO_EVERYONE, MAP_FIELDS_FOR_THE_GM, MAP_FIELDS_DECIDED_PER_RECIPIENT, MAP_FIELDS_NEVER_SENT } from '../utils/spirit-layer';
 import { PASSWORD_FIELDS } from '../middleware/nulCharacter';
 import { PICTURE_LIMITS } from '../utils/pictureLimits';
 import { PICTURE_SIZE_LIMITS } from '../validators/pictureSizeLimits';
@@ -552,6 +574,13 @@ describe('gameSystem.changed, which the server sends and the client reads', () =
   });
 });
 
+describe('dice.roll, which the client sends and the server checks', () => {
+  it('names the fields DiceRollSchema takes, and no others', () => {
+    const declared = interfaceFields(read('frontend/src/types/index.ts'), 'DiceRollEvent').map((line) => /^(\w+)\??:/.exec(line)?.[1] ?? line);
+    expect(declared.sort()).toEqual(Object.keys(DiceRollSchema.shape).sort());
+  });
+});
+
 describe('chat.message, which the client sends and the server checks', () => {
   const fields = interfaceFields(read('frontend/src/types/index.ts'), 'ChatMessageEvent');
 
@@ -751,6 +780,10 @@ describe('sight on the map', () => {
   it('finds walls near a point with the same file in the browser and on the server', () => {
     expect(read('frontend/src/utils/spatialIndex.ts')).toBe(read('backend/src/utils/spatialIndex.ts'));
   });
+
+  it('reads where a stored wall or light is with the same file in the browser and on the server', () => {
+    expect(read('frontend/src/utils/storedGeometry.ts')).toBe(read('backend/src/utils/storedGeometry.ts'));
+  });
 });
 
 // A map drawn in CozyVTT is made no wider or taller than the server keeps,
@@ -824,7 +857,7 @@ describe('the creature and stat block limits', () => {
   });
 });
 
-describe('the limits on a token\'s conditions', () => {
+describe('the limits on a token\'s conditions and size', () => {
   it('are the same file in the browser and on the server', () => {
     expect(read('frontend/src/constants/tokenLimits.ts')).toBe(read('backend/src/validators/tokenLimits.ts'));
   });
@@ -1751,10 +1784,10 @@ describe('a game system is named only by its registry', () => {
 });
 
 describe('the columns of a map and who is sent them', () => {
-  const listed: string[] = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_DECIDED_PER_RECIPIENT, ...MAP_FIELDS_NEVER_SENT];
-  const sent: string[] = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_DECIDED_PER_RECIPIENT].sort();
+  const listed: string[] = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_FOR_THE_GM, ...MAP_FIELDS_DECIDED_PER_RECIPIENT, ...MAP_FIELDS_NEVER_SENT];
+  const sent: string[] = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_FOR_THE_GM, ...MAP_FIELDS_DECIDED_PER_RECIPIENT].sort();
 
-  it('are each in one of the three lists in utils/spirit-layer.ts, and the lists name nothing else', () => {
+  it('are each in one of the four lists in utils/spirit-layer.ts, and the lists name nothing else', () => {
     expect([...new Set(listed)].sort()).toEqual(Object.values(Prisma.MapScalarFieldEnum).sort());
   });
 
@@ -1787,7 +1820,38 @@ describe('the columns of a map and who is sent them', () => {
   }
 
   it.each(['listMaps', 'getCampaignById'])('are the fields the API document gives each map %s sends, with the spirit layer', (operationId) => {
-    expect(documentedMapItemFields(operationId)).toEqual([...MAP_FIELDS_SENT_TO_EVERYONE, 'spiritLayerUrl'].sort());
+    expect(documentedMapItemFields(operationId)).toEqual([...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_FOR_THE_GM, 'spiritLayerUrl'].sort());
+  });
+
+  // The grid type and the unit are each one list (utils/rules/mapGrid.ts).
+  // The API document writes it out for the map, both request bodies and both
+  // lists of maps, and the refusal names every value.
+  it.each([
+    ['gridType', GRID_TYPES, 'GridType', GridTypeSchema],
+    ['distanceUnit', DISTANCE_UNITS, 'DistanceUnit', DistanceUnitSchema],
+  ] as const)('take the same values of %s in the code, the API document, the page and the refusal', (field, values, type, schema) => {
+    const enums = [...read('backend/docs/API_DOCUMENTATION.yaml').matchAll(new RegExp(`\\b${field}:(?: \\{ type: string,|\\n +type: string\\n +)\\s*enum: \\[([^\\]]*)\\]`, 'g'))];
+    expect(enums.map((m) => m[1].split(', '))).toEqual(Array.from({ length: 5 }, () => [...values]));
+
+    const page = [...read('frontend/src/types/index.ts').matchAll(new RegExp(`^  ${field}\\??: (.+);$`, 'gm'))].map((m) => m[1]);
+    expect(page).toEqual([type, type, type]);
+
+    const refusal = schema.safeParse('').error?.issues[0].message ?? '';
+    expect(refusal.replace(/^.* must be /, '').split(/, | or /)).toEqual([...values]);
+  });
+
+  // The limits of the decimal scale and of a picture's cell size are
+  // validators/mapLimits.ts's. The API document writes them for the map and
+  // both request bodies.
+  it.each([
+    ['distancePerCell', MAP_LIMITS.minDistancePerCell, MAP_LIMITS.maxDistancePerCell],
+    ['imageCellSize', MAP_LIMITS.minImageCellSize, MAP_LIMITS.maxImageCellSize],
+  ] as const)('hold %s to the same limits in the code and the API document', (field, minimum, maximum) => {
+    const documented = [...read('backend/docs/API_DOCUMENTATION.yaml').matchAll(new RegExp(`\\n( +)${field}:\\n((?:\\1 +.*\\n)+)`, 'g'))].map(([, , schema]) => ({
+      minimum: Number(/^ +minimum: (.+)$/m.exec(schema)?.[1]),
+      maximum: Number(/^ +maximum: (.+)$/m.exec(schema)?.[1]),
+    }));
+    expect(documented).toEqual([{ minimum, maximum }, { minimum, maximum }, { minimum, maximum }]);
   });
 });
 
@@ -1909,6 +1973,14 @@ describe('the Universal VTT import\'s longest wait', () => {
     expect(proxyReadTimeoutMs(nginxLocationFor(withPattern, IMPORT))).toBe(120_000);
     const withPrefixFirst = `${withPattern}\nlocation ^~ /api/campaigns/ { proxy_read_timeout 45s; }`;
     expect(proxyReadTimeoutMs(nginxLocationFor(withPrefixFirst, IMPORT))).toBe(45_000);
+  });
+});
+
+describe('a save over a document or a drawn picture that the disk stops', () => {
+  it.each(['/api/assets/documents/d1/content', '/api/assets/a1/picture'])('%s is answered at least five seconds before nginx stops waiting', (route) => {
+    // The write, then what was written beside the file removed, then the upload.
+    const slowest = FILE_SAVE_LIMITS.writeMs + 2 * FILE_SAVE_LIMITS.tidyMs;
+    expect(slowest + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
   });
 });
 
@@ -2082,5 +2154,136 @@ describe('what a finished restore says of the session', () => {
   it('is one sentence in the API reply and on the Admin Panel', () => {
     const said = ['backend/src/routes/admin.ts', 'frontend/src/pages/AdminPage.tsx'].filter((rel) => read(rel).includes(SENTENCE));
     expect(said).toEqual(['backend/src/routes/admin.ts', 'frontend/src/pages/AdminPage.tsx']);
+  });
+});
+
+describe('where a map\'s picture is drawn', () => {
+  interface Area { x: number; y: number; w: number; h: number }
+  interface Lying { width: number; height: number; placement: unknown }
+  interface PageModule {
+    placementOf(map: Record<string, unknown>): unknown;
+    drawnMapOf(map: Record<string, unknown>): Record<string, unknown>;
+    movedASquare(before: Lying, after: Lying, picture: { width: number; height: number } | null): boolean;
+    pictureArea(map: { width: number; height: number; gridSize: number }, placement: unknown, picture: { width: number; height: number }): Area;
+  }
+
+  /** The page's module, compiled and run with the server's copy of the limits, which is identical. */
+  function pageModule(): PageModule {
+    const rel = 'frontend/src/components/campaign/map/picturePlacement.ts';
+    const { outputText } = ts.transpileModule(read(rel), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const page: Partial<PageModule> = {};
+    const load = (name: string) => {
+      if (name !== '@/constants/mapLimits') throw new Error(`${rel} now imports ${name}; give it to the module here`);
+      return { MAP_LIMITS };
+    };
+    vm.runInNewContext(outputText, { exports: page, require: load });
+    const { placementOf, pictureArea, drawnMapOf, movedASquare: moved } = page;
+    if (!placementOf || !pictureArea || !drawnMapOf || !moved) throw new Error(`${rel} no longer has placementOf, pictureArea, drawnMapOf and movedASquare; update this test with the file`);
+    return { placementOf, pictureArea, drawnMapOf, movedASquare: moved };
+  }
+  const page = pageModule();
+
+  // The Universal VTT import makes a map of the squares its picture needs, and
+  // the map forms work the same number out in the page.
+  it('takes the same number of squares for the page and the server', () => {
+    const rel = 'frontend/src/utils/mapSize.ts';
+    const { outputText } = ts.transpileModule(read(rel), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const forms: { squaresToHold?: typeof squaresToHold } = {};
+    const given: Record<string, unknown> = { '@/constants/mapLimits': { MAP_LIMITS }, '@/utils/distance': { toHundredths } };
+    vm.runInNewContext(outputText, {
+      exports: forms,
+      require: (name: string) => {
+        if (!(name in given)) throw new Error(`${rel} now imports ${name}; give it to the module here`);
+        return given[name];
+      },
+    });
+    if (!forms.squaresToHold) throw new Error(`${rel} no longer has squaresToHold; update this test with the file`);
+    for (const pixels of [1, 5, 582, 844, 845, 846, 1408, 1464, 2700, 3874, 16384]) {
+      for (const cell of [4, 10.2, 33.33, 70, 70.4, 112, 2000]) {
+        for (const offset of [0, 0.01, 1, 3.99]) {
+          expect({ pixels, cell, offset, squares: squaresToHold(pixels, cell, offset) }).toEqual({ pixels, cell, offset, squares: forms.squaresToHold(pixels, cell, offset) });
+        }
+      }
+    }
+  });
+
+  const placements: PicturePlacement[] = [
+    STRETCHED_PICTURE,
+    ...[4, 33.33, 63.7, 70, 70.4, 112, 299.99, 2000].flatMap((imageCellSize) =>
+      [0, 0.01, 1, imageCellSize / 3, imageCellSize - 0.01].map((offset) => ({
+        imageCellSize,
+        imageOffsetX: Math.round(offset * 100) / 100,
+        imageOffsetY: Math.round((imageCellSize - offset) * 100) / 100 % imageCellSize,
+      }))),
+  ];
+
+  const onEachGrid = GRID_TYPES.flatMap((gridType) => placements.filter((placement) => picturePlacementProblem(placement, gridType) === null).map((placement) => ({ gridType, ...placement })));
+
+  it('is compared on every kind of grid', () => {
+    expect([...new Set(onEachGrid.filter(({ imageCellSize }) => imageCellSize !== null).map(({ gridType }) => gridType))]).toEqual([...GRID_TYPES]);
+  });
+
+  it.each(onEachGrid)('is the same place for the page and the server: %o', (placement) => {
+    for (const [width, height, gridSize] of [[22, 12, 70], [36, 25, 112], [1, 500, 10], [500, 3, 500]]) {
+      for (const picture of [{ width: 1464, height: 845 }, { width: 16384, height: 1 }, { width: 3874, height: 2700 }]) {
+        const map = { width, height, gridSize, ...placement };
+        const area = page.pictureArea(map, page.placementOf(map), picture);
+        expect(area.x).toBe(pictureStart(map, 'x'));
+        expect(area.y).toBe(pictureStart(map, 'y'));
+        // The server's move from a map whose pixels are the picture's own.
+        const own = { ...picture, gridSize: 1, ...STRETCHED_PICTURE };
+        const { x, y } = pictureMove(own, map, picture);
+        const far = [x.plus + x.by * picture.width, y.plus + y.by * picture.height];
+        expect(Math.abs(area.x + area.w - far[0])).toBeLessThan(1e-6);
+        expect(Math.abs(area.y + area.h - far[1])).toBeLessThan(1e-6);
+      }
+    }
+  });
+
+  // A name only one of them knows would have every report taken, or dropped.
+  it('is told of in a report of explored ground by the names the server compares', () => {
+    const row = { width: 22, height: 12, gridSize: 70, ...STRETCHED_PICTURE, imageCellSize: 70.4 };
+    expect(page.drawnMapOf(row)).toEqual({ width: 22, height: 12, imageCellSize: 70.4, imageOffsetX: 0, imageOffsetY: 0 });
+    expect(Object.keys(page.drawnMapOf(row)).sort()).toEqual(Object.keys(DrawnMapSchema.shape).sort());
+  });
+
+  // The server starts the fog again on this answer, and Edit Map says so
+  // before it saves.
+  it('has moved by a square or more for the page wherever it has for the server', () => {
+    const answers = { yes: 0, no: 0 };
+    const agree = (sides: [number, number], from: PicturePlacement, to: PicturePlacement, picture: { width: number; height: number } | null) => {
+      const [width, height] = sides;
+      const server = movedASquare({ width, height, gridSize: 70, ...from }, { width, height, gridSize: 35, ...to }, picture);
+      const lying = (placement: PicturePlacement) => ({ width, height, placement: page.placementOf({ ...placement }) });
+      expect({ sides, from, to, picture, moved: page.movedASquare(lying(from), lying(to), picture) }).toEqual({ sides, from, to, picture, moved: server });
+      answers[server ? 'yes' : 'no'] += 1;
+    };
+    for (const sides of [[22, 12], [36, 25], [1, 500]] as [number, number][]) {
+      for (const picture of [{ width: 1464, height: 845 }, { width: 3874, height: 2700 }, { width: 5, height: 5 }, null]) {
+        for (const from of placements) for (const to of placements) agree(sides, from, to, picture);
+      }
+    }
+    expect(Math.min(answers.yes, answers.no)).toBeGreaterThan(1000);
+    // One square exactly, as it comes out: a hair less, and even.
+    const of = (imageCellSize: number): PicturePlacement => ({ imageCellSize, imageOffsetX: 0, imageOffsetY: 0 });
+    const before = answers.yes;
+    agree([33, 2], of(18), of(17.46), { width: 582, height: 20 });
+    agree([2, 1], of(1400), of(700), { width: 1400, height: 700 });
+    expect(answers.yes - before).toBe(2);
+  });
+
+  it('is at the picture\'s own shape for each placement the server takes, and stretched for each it refuses', () => {
+    const { minImageCellSize: least, maxImageCellSize: most } = MAP_LIMITS;
+    for (const imageCellSize of [null, 0, -70, least - 0.01, least, 70.4, most, most + 0.01, Infinity, '70']) {
+      for (const [imageOffsetX, imageOffsetY] of [[0, 0], [26, 0], [0, 3.99], [-0.01, 0], [0, 70.4], [70.39, 70.39], [NaN, 0], ['1', 0]]) {
+        const sent = { imageCellSize, imageOffsetX, imageOffsetY };
+        const parsed = PicturePlacementSentSchema.safeParse(sent);
+        const kept = parsed.success ? picturePlacementAfter(STRETCHED_PICTURE, parsed.data) : STRETCHED_PICTURE;
+        for (const gridType of GRID_TYPES) {
+          const taken = kept.imageCellSize !== null && picturePlacementProblem(kept, gridType) === null;
+          expect({ gridType, sent, linedUp: page.placementOf(sent) !== null }).toEqual({ gridType, sent, linedUp: taken });
+        }
+      }
+    }
   });
 });

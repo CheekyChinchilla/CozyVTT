@@ -103,3 +103,19 @@ describe('the version a save is made from', () => {
     expect(body).not.toHaveProperty('tokenImageUrl');
   });
 });
+
+describe('a character that cannot be edited here', () => {
+  it('has a failed load read out', async () => {
+    getCharacter.mockRejectedValue(new Error('Server unreachable'));
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable');
+  });
+
+  it('has a refusal of permission read out', async () => {
+    getCharacter.mockResolvedValue({ ...fantasyD20Character(), userId: 'someone-else', campaignId: null });
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Permission Denied');
+  });
+});

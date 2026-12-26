@@ -30,7 +30,10 @@ export interface PointerAt {
   screenY: number;
   /** Map pixels, top-left origin, not snapped. */
   mapPx: { x: number; y: number };
-  /** Grid squares, bottom-left origin, as `screenToGrid` gives them. */
+  /**
+   * Grid squares, bottom-left origin, as `screenToGrid` gives them: a whole
+   * square, or the exact point on a map with no grid (coords.ts `positionAt`).
+   */
   gridCoords: { x: number; y: number };
 }
 

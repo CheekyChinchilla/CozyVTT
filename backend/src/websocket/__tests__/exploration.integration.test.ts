@@ -18,6 +18,7 @@ import {
   waitForEvent,
   WsTestServer,
 } from '../../__tests__/helpers/websocket-test-server';
+import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(20000);
 
@@ -101,12 +102,70 @@ describe('exploration:reveal', () => {
     p1.disconnect();
   });
 
+  it('keeps memory whose sizes are stored as text, and remembers the squares stored as open', async () => {
+    const revealed = Array.from({ length: 100 }, (_, cell): unknown => cell === 6 || (cell === 7 ? 'false' : cell === 8 ? 1 : 0));
+    await prisma.mapExploration.create({ data: { mapId, userId: p1Id, explored: toJson({ fogCols: '10', fogRows: '10', cellPx: '50', revealed }) } });
+    const p1 = await server.connectAndAuth(p1Cookie, campaignId);
+    const state = waitForEvent<StateEvent>(p1, 'exploration:state');
+    p1.emit('exploration:reveal', { mapId, cells: [7] });
+    expect((await state).cells).toEqual([6, 7, 8]);
+    p1.disconnect();
+  });
+
   it('ignores cells outside the map', async () => {
     const p1 = await server.connectAndAuth(p1Cookie, campaignId);
     const state = waitForEvent<StateEvent>(p1, 'exploration:state');
     p1.emit('exploration:reveal', { mapId, cells: [3, 999999] });
     expect((await state).cells).toEqual([3]);
     p1.disconnect();
+  });
+
+  const DRAWN = { width: 10, height: 10, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 };
+
+  // A page from before the report said which map it was drawn from, still
+  // open through an upgrade, says none of it.
+  it('is taken of the map as it is, whether it says so or says nothing of it', async () => {
+    const p1 = await server.connectAndAuth(p1Cookie, campaignId);
+    for (const [cell, drawn] of [[1, DRAWN], [2, {}], [3, { width: 10 }]] as const) {
+      const state = waitForEvent<StateEvent>(p1, 'exploration:state');
+      p1.emit('exploration:reveal', { mapId, cells: [cell], ...drawn });
+      expect((await state).cells).toContain(cell);
+    }
+    p1.disconnect();
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['text', { width: '10' }],
+    ['a fraction of a square', { width: 10.5 }],
+    ['no side at all', { height: 0 }],
+    ['a side longer than any map', { height: 1e9 }],
+    ['an object', { imageCellSize: { valueOf: 'x' } }],
+    ['a cell size of nothing', { imageCellSize: 0 }],
+    ['an offset below 0', { imageOffsetX: -1 }],
+    ['a list', { imageOffsetY: [0] }],
+    ['null for a side', { width: null }],
+  ])('stores nothing of one that says something no map is: %s', async (_what, odd) => {
+    const p1 = await server.connectAndAuth(p1Cookie, campaignId);
+    const refused = waitForEvent(p1, 'error');
+    p1.emit('exploration:reveal', { mapId, cells: [1], ...DRAWN, ...odd });
+    await refused;
+    expect(await prisma.mapExploration.count({ where: { mapId } })).toBe(0);
+    p1.disconnect();
+  });
+
+  // One stored before the size limits: longer than a map can be made now, and still small enough to remember.
+  it('is taken of a map longer than one can be made', async () => {
+    const long = await prisma.map.create({ data: { campaignId, name: 'Long', imageUrl: '', baseLayerUrl: '', width: 600, height: 4, gridSize: 50, tokens: [], annotations: [], explorationEnabled: true } });
+    await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: long.id } });
+    try {
+      const p1 = await server.connectAndAuth(p1Cookie, campaignId);
+      const state = waitForEvent<StateEvent>(p1, 'exploration:state');
+      p1.emit('exploration:reveal', { mapId: long.id, cells: [599], ...DRAWN, width: 600, height: 4 });
+      expect((await state).cells).toEqual([599]);
+      p1.disconnect();
+    } finally {
+      await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
+    }
   });
 
   // The page reports on its own, and a report can cross the GM turning

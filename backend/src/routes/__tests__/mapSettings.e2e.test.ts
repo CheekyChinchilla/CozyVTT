@@ -239,13 +239,13 @@ describe('a change that alters what players can see', () => {
     gm.disconnect();
   });
 
-  it('a change that leaves sight alone sends the flags and nothing more', async () => {
+  it('a change that decides no token sends the flags and nothing more', async () => {
     const mapId = await createLitMap();
     const client = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
     const flags = waitForEvent(client, 'map:settings:updated');
     const quiet = expectNoEvent(client, 'map.changed', 500);
     // Global Illumination is already off, so naming it changes nothing.
-    expect((await agent.put(`/api/campaigns/${campaignId}/maps/${mapId}`).send({ fogEnabled: true, explorationEnabled: true, globalIllumination: false })).status).toBe(200);
+    expect((await agent.put(`/api/campaigns/${campaignId}/maps/${mapId}`).send({ explorationEnabled: true, globalIllumination: false })).status).toBe(200);
     await flags;
     await quiet;
     client.disconnect();

@@ -3,8 +3,9 @@
 // Manages zoom, pan, and coordinate conversions for map canvas
 // ============================================
 
-import { useState, useCallback, useRef } from 'react';
-import { flipGridY } from '@/components/campaign/map/coords';
+import { useState, useCallback, useMemo, useRef } from 'react';
+import type { GridType } from '@/utils/rules/mapGrid';
+import { gridExtentPx, gridSquaresToPx, mapGrid, positionAt, tokenRectPx } from '@/components/campaign/map/coords';
 
 interface MapControlsConfig {
   /** Grid size in pixels (e.g., 50 means each grid cell is 50x50 pixels at 1x zoom) */
@@ -13,6 +14,8 @@ interface MapControlsConfig {
   mapWidth: number;
   /** Map height in grid cells */
   mapHeight: number;
+  /** The map's kind of grid */
+  gridType: GridType;
   /** Minimum zoom level */
   minZoom?: number;
   /** Maximum zoom level */
@@ -48,9 +51,15 @@ export function useMapControls(config: MapControlsConfig) {
     gridSize,
     mapWidth,
     mapHeight,
+    gridType,
     minZoom = 0.5,
     maxZoom = 3,
   } = config;
+
+  const grid = useMemo(
+    () => mapGrid({ width: mapWidth, height: mapHeight, gridSize, gridType }),
+    [mapWidth, mapHeight, gridSize, gridType]
+  );
 
   // State
   const [zoom, setZoom] = useState<number>(1);
@@ -126,8 +135,7 @@ export function useMapControls(config: MapControlsConfig) {
     (canvasWidth: number, canvasHeight: number) => {
       if (!canvasWidth || !canvasHeight) return;
 
-      const mapWidthPx = mapWidth * gridSize;
-      const mapHeightPx = mapHeight * gridSize;
+      const { w: mapWidthPx, h: mapHeightPx } = gridExtentPx(grid);
       if (!mapWidthPx || !mapHeightPx) return;
 
       // Scale down to fit entirely inside the canvas with a 5% margin on each side
@@ -144,7 +152,7 @@ export function useMapControls(config: MapControlsConfig) {
 
       setView(fitZoom, { x: panX, y: panY });
     },
-    [mapWidth, mapHeight, gridSize, clampZoom, setView]
+    [grid, clampZoom, setView]
   );
 
   /**
@@ -238,24 +246,18 @@ export function useMapControls(config: MapControlsConfig) {
   /**
    * Convert screen coordinates to grid coordinates
    * Screen coords = mouse position on canvas
-   * Grid coords = grid cell position (0,0 = bottom-left, the usual VTT convention)
+   * Grid coords = grid cell position (0,0 = bottom-left, the usual VTT convention),
+   * or the exact point where the map has no grid
    */
   const screenToGrid = useCallback(
     (screen: ScreenCoordinates): GridCoordinates => {
-      // Remove pan offset and zoom to get world coordinates
-      const worldX = (screen.x - panOffset.x) / zoom;
-      const worldY = (screen.y - panOffset.y) / zoom;
-
-      // Convert world coordinates to grid coordinates (top-left based)
-      const gridX = Math.floor(worldX / gridSize);
-      const gridYFromTop = Math.floor(worldY / gridSize);
-
-      // Invert Y to use bottom-left origin (the usual VTT convention) — see map/coords.ts
-      const gridY = flipGridY(gridYFromTop, mapHeight);
-
-      return { x: gridX, y: gridY };
+      // Remove pan offset and zoom to get map pixels
+      return positionAt(grid, {
+        x: (screen.x - panOffset.x) / zoom,
+        y: (screen.y - panOffset.y) / zoom,
+      });
     },
-    [zoom, panOffset, gridSize, mapHeight]
+    [zoom, panOffset, grid]
   );
 
   /**
@@ -264,29 +266,21 @@ export function useMapControls(config: MapControlsConfig) {
    * Screen coords = top-left pixel position on canvas (accounting for zoom and pan)
    */
   const gridToScreen = useCallback(
-    (grid: GridCoordinates): ScreenCoordinates => {
-      // Convert bottom-left grid Y to top-left world Y (flipGridY is its own inverse)
-      const gridYFromTop = flipGridY(grid.y, mapHeight);
-
-      // Convert grid coordinates to world coordinates (top-left of cell)
-      const worldX = grid.x * gridSize;
-      const worldY = gridYFromTop * gridSize;
+    (cell: GridCoordinates): ScreenCoordinates => {
+      const corner = tokenRectPx(grid, cell, { width: 1, height: 1 });
 
       // Apply zoom and pan to get screen coordinates
-      const screenX = worldX * zoom + panOffset.x;
-      const screenY = worldY * zoom + panOffset.y;
-
-      return { x: screenX, y: screenY };
+      return { x: corner.x * zoom + panOffset.x, y: corner.y * zoom + panOffset.y };
     },
-    [zoom, panOffset, gridSize, mapHeight]
+    [zoom, panOffset, grid]
   );
 
   /**
    * Check if grid coordinates are within map bounds
    */
   const isWithinBounds = useCallback(
-    (grid: GridCoordinates): boolean => {
-      return grid.x >= 0 && grid.x < mapWidth && grid.y >= 0 && grid.y < mapHeight;
+    (cell: GridCoordinates): boolean => {
+      return cell.x >= 0 && cell.x < mapWidth && cell.y >= 0 && cell.y < mapHeight;
     },
     [mapWidth, mapHeight]
   );
@@ -295,7 +289,7 @@ export function useMapControls(config: MapControlsConfig) {
    * Get current scaled grid size (accounting for zoom)
    */
   const getScaledGridSize = useCallback((): number => {
-    return gridSize * zoom;
+    return gridSquaresToPx(1, gridSize) * zoom;
   }, [gridSize, zoom]);
 
   return {

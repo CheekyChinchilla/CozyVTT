@@ -230,7 +230,7 @@ export default function DashboardPage() {
 
             {/* Error Message */}
             {error && !loading && (
-              <div className="mb-6 bg-danger/10 border border-danger/20 rounded-lg p-4 flex items-start gap-3">
+              <div role="alert" className="mb-6 bg-danger/10 border border-danger/20 rounded-lg p-4 flex items-start gap-3">
                 <AlertCircle className="w-5 h-5 text-danger-ink shrink-0 mt-0.5" />
                 <div className="flex-1">
                   <p className="text-sm text-danger-ink font-medium">{error}</p>

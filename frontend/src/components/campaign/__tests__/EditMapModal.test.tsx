@@ -51,6 +51,9 @@ const listed = {
   width: 20,
   height: 15,
   gridSize: 50,
+  gridType: 'square',
+  distanceUnit: 'ft',
+  distancePerCell: null,
   feetPerSquare: 5,
   diagonalRule: 'flat',
   lightingEnabled: true,
@@ -134,7 +137,7 @@ describe('Edit Map and the spirit layer', () => {
     fireEvent.click(screen.getByText('Save Changes'));
 
     await waitFor(() => expect(updateMap).toHaveBeenCalled());
-    expect(sent()).toEqual({ fogEnabled: false, feetPerSquare: 10 });
+    expect(sent()).toEqual({ fogEnabled: false, distanceUnit: 'ft', distancePerCell: 10 });
   });
 });
 
@@ -208,9 +211,9 @@ describe('Edit Map and the diagonal rules', () => {
     expect(await screen.findByText('5E default')).toBeInTheDocument();
   });
 
-  it('names the game system whose default the alternating rule is by its short name', async () => {
+  it('names the game system whose default the alternating rule is by its name', async () => {
     open();
-    expect(await screen.findByText('ORC d20 default')).toBeInTheDocument();
+    expect(await screen.findByText('Fantasy d20 default')).toBeInTheDocument();
   });
 
   it('names each rule as the default of that one system and of no other', async () => {
@@ -218,7 +221,7 @@ describe('Edit Map and the diagonal rules', () => {
     await screen.findByText('5E default');
     const under = (value: string) => screen.getByDisplayValue(value).closest('label')?.querySelector('p')?.textContent;
     expect(under('flat')).toBe('5E default');
-    expect(under('alternating')).toBe('ORC d20 default');
-    expect(screen.getAllByText(/ default$/).map((line) => line.textContent)).toEqual(['5E default', 'ORC d20 default']);
+    expect(under('alternating')).toBe('Fantasy d20 default');
+    expect(screen.getAllByText(/ default$/).map((line) => line.textContent)).toEqual(['5E default', 'Fantasy d20 default']);
   });
 });

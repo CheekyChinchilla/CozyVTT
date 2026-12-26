@@ -87,7 +87,7 @@ beforeAll(async () => {
       width: 20,
       height: 20,
       tokens: [token(VEILED, ownerId, true), token(PLAIN, ownerId, false)],
-      annotations: [],
+      fogEnabled: false, annotations: [],
     },
   });
   mapId = map.id;
@@ -132,6 +132,7 @@ describe('the mover of an obscured token', () => {
 
     const toOther = waitForEvent<MoveEvent>(other, received);
     const toGm = waitForEvent<MoveEvent>(gm, received);
+    if (sent === 'token.move') owner.emit('token.move.start', { tokenId: VEILED, mapId });
     owner.emit(sent, { tokenId: VEILED, mapId, ...coords });
 
     const [seenByOther, seenByGm] = await Promise.all([toOther, toGm]);

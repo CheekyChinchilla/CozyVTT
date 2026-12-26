@@ -9,7 +9,7 @@
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Home, Plus, Search, X, Loader2, Pencil, Trash2, Copy, Upload, User as UserIcon } from 'lucide-react';
+import { Home, Plus, X, Loader2, Pencil, Trash2, Copy, Upload, User as UserIcon } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCharacterTemplatesQuery, refetchGameSystemsAfterRefusal, storeCharacterInList } from '@/hooks/queries';
@@ -22,6 +22,7 @@ import { FLEXIBLE_SYSTEM_LABEL, UNSUPPORTED_SYSTEM_LABEL, isSupportedOrNoSystem 
 import { isKnownSystem, offeredSystems, systemEntry } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import Button from '@/components/ui/Button';
+import SearchIcon from '@/components/ui/SearchIcon';
 import EmptyState from '@/components/common/EmptyState';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import NewCharacterTemplateModal from '@/components/character/NewCharacterTemplateModal';
@@ -163,7 +164,6 @@ export default function CharacterTemplatesPage() {
         <div className="bg-parchment/50 border border-moss-green/20 rounded-xl p-4 mb-6">
           <div className="flex flex-col lg:flex-row gap-4">
             <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-gray/60" />
               <input
                 type="text"
                 value={search}
@@ -172,6 +172,7 @@ export default function CharacterTemplatesPage() {
                 aria-label="Search templates"
                 className="input-cozy w-full pl-9 pr-9"
               />
+              <SearchIcon className="left-3" />
               {search && (
                 <button
                   onClick={() => setSearch('')}
@@ -217,11 +218,13 @@ export default function CharacterTemplatesPage() {
             Loading templates...
           </div>
         ) : templatesQuery.error ? (
-          <EmptyState
-            title="Failed to load templates"
-            description="Check your connection and try again."
-            action={<Button onClick={() => templatesQuery.refetch()}>Try Again</Button>}
-          />
+          <div role="alert">
+            <EmptyState
+              title="Failed to load templates"
+              description="Check your connection and try again."
+              action={<Button onClick={() => templatesQuery.refetch()}>Try Again</Button>}
+            />
+          </div>
         ) : templates.length === 0 ? (
           <EmptyState
             title={search || systemFilter || mineOnly ? 'No templates match your filters' : 'No templates yet'}

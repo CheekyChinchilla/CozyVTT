@@ -342,6 +342,14 @@ describe('drawing:add', () => {
       p1.disconnect();
     });
 
+    it('counts a drawing whose points are no list as holding none', async () => {
+      await many(playersShare.points / DRAWING_LIMITS.maxPoints, ids.p1);
+      await many(1, ids.p1, { points: { x: 1 } });
+      const p1 = await server.connectAndAuth(cookies.p1, campaignId);
+      expect((await ask(p1, 'drawing:add', { mapId: shownId, drawing: line() })).ok).toBe(true);
+      p1.disconnect();
+    });
+
     // Counting the points reads every drawing's points whole, and the map's
     // lock is held meanwhile. Below the fewest drawings that could reach a
     // share's budget they are not counted; at the budget they are.

@@ -195,6 +195,7 @@ describe('a player writing to a prepared map', () => {
     const player = await server.connectAndAuth(playerCookie, campaignId);
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const quiet = expectNoEvent(gm, 'token.moved', 800);
+    player.emit('token.move.start', { tokenId: SCOUT, mapId: preparedId });
     player.emit('token.move', { tokenId: SCOUT, mapId: preparedId, x: 4, y: 4 });
     await quiet;
     player.disconnect();

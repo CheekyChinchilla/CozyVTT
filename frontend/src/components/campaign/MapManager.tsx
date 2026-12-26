@@ -17,6 +17,7 @@ import {
   Upload,
   Download,
   Eye,
+  X,
 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useTableSwitch } from '@/hooks/useTableSwitch';
@@ -24,12 +25,14 @@ import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap } from '@/types';
 import CreateMapModal from './CreateMapModal';
+import { mapSizeLine } from './mapFormWords';
 import TokenTransferConfirmation from './TokenTransferConfirmation';
 import EditMapModal from './EditMapModal';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import { assetAddressVersion, extractAssetId } from '@/utils/assetUrl';
+import { newerMap } from '@/utils/newerMap';
 import { pictureIsDrawn, rememberPictureAsset } from './map/paint/mapPicture';
 import { usePaintStore } from '@/stores/paintStore';
 import { dropDrafts, paintDraftStore } from './map/paint/paintDrafts';
@@ -133,7 +136,7 @@ function MapCard({
       <div className="p-3">
         <h3 className="font-semibold text-brand-ink truncate text-sm mb-0.5">{map.name}</h3>
         <p className="text-xs text-stone-gray/60">
-          {map.width}×{map.height} grid · {map.gridSize}px/sq
+          {mapSizeLine(map)}
         </p>
 
         {/* Actions: the two that change what is on screen on a row of
@@ -218,6 +221,47 @@ function MapCard({
   );
 }
 
+/** As the server lists a campaign's maps. */
+const newestFirst = (maps: readonly CampaignMap[]): CampaignMap[] =>
+  [...maps].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+
+// ============================================
+// Notice
+// ============================================
+
+interface LibraryNotice {
+  text: string;
+  /** Something to look at, shown as a caution. */
+  caution: boolean;
+  /** The map it is about, while it is only true of that map as it was. */
+  mapId?: string;
+}
+
+/** What an action left to say. The place for it stays in the page, so that a screen reader reads what comes into it. */
+function Notice({ notice, onDismiss }: { notice: LibraryNotice | null; onDismiss: () => void }) {
+  const Icon = notice?.caution ? AlertTriangle : CheckCircle;
+  return (
+    <div role="status">
+      {notice && (
+        <div className={`mb-4 p-3 border rounded-lg text-sm flex items-start gap-2 ${
+          notice.caution ? 'bg-warning/10 border-warning/30 text-warning-ink' : 'bg-moss-green/10 border-moss-green/30 text-brand-ink'
+        }`}>
+          <Icon className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="flex-1 min-w-0 wrap-anywhere">{notice.text}</p>
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Dismiss"
+            className="touch-target inline-flex items-center justify-center shrink-0 p-1 -m-1 rounded-sm hover:bg-stone-gray/10 transition-colors"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ============================================
 // MapManager (main component)
 // ============================================
@@ -240,6 +284,9 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
     if (askedNow) setCreateModalOpen(true);
   }
   const [editingMap, setEditingMap] = useState<CampaignMap | null>(null);
+  // Edit Map follows the list, and keeps a map deleted elsewhere as it last was.
+  const editedNow = editingMap && maps.find((m) => m.id === editingMap.id);
+  if (editedNow && editedNow !== editingMap) setEditingMap(editedNow);
 
   // The map being opened to prepare, while it loads.
   const [openingId, setOpeningId] = useState<string | null>(null);
@@ -258,8 +305,16 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
    * (null while it is not a drawn map, or not yet known to be one).
    */
   const [deletePicture, setDeletePicture] = useState<boolean | null>(null);
-  /** What a delete left to say: a picture kept because it is in use. */
-  const [notice, setNotice] = useState<string | null>(null);
+  /** What a delete left to say, a picture kept because it is in use, or an import: why its picture is stretched. */
+  const [notice, setNotice] = useState<LibraryNotice | null>(null);
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    // One that comes while the Library is closed waits for it to open.
+    if (!isOpen) setNotice(null);
+  }
+  // Gone with its map, wherever that was deleted.
+  const shownNotice = notice?.mapId && !maps.some((m) => m.id === notice.mapId) ? null : notice;
   /** The map the question about its picture was asked for: a late answer about another map is dropped. */
   const askedAboutRef = useRef<string | null>(null);
 
@@ -278,13 +333,29 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
   } | null>(null);
   const [includeObjectWalls, setIncludeObjectWalls] = useState(false);
 
-  // Fetch maps when the panel opens
+  // The campaign's list follows what is done to its maps on the GM's other
+  // pages and by scripts (CampaignContext), and the open Library follows it.
+  const campaignMaps = campaign?.maps;
+  const campaignMapsRef = useRef(campaignMaps);
+  useEffect(() => {
+    if (campaignMapsRef.current === campaignMaps) return;
+    campaignMapsRef.current = campaignMaps;
+    if (campaignMaps) setMaps(newestFirst(campaignMaps));
+  }, [campaignMaps]);
+
+  // Fetch maps when the panel opens, again when the campaign's list changed
+  // meanwhile: the answer is older than the change.
   const fetchMaps = useCallback(async () => {
     if (!campaign?.id) return;
     setIsLoading(true);
     setError(null);
     try {
-      const fetched = await mapService.getMaps(campaign.id);
+      let followed: typeof campaignMapsRef.current;
+      let fetched: CampaignMap[];
+      do {
+        followed = campaignMapsRef.current;
+        fetched = await mapService.getMaps(campaign.id);
+      } while (followed !== campaignMapsRef.current);
       setMaps(fetched);
     } catch {
       setError('Failed to load maps.');
@@ -302,7 +373,8 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
   // ---- CRUD handlers ----
 
   const handleCreated = (map: CampaignMap, drawnPicture?: Asset) => {
-    setMaps((prev) => [map, ...prev]);
+    // The server may have told this page of it already.
+    setMaps((prev) => [map, ...prev.filter((m) => m.id !== map.id)]);
     upsertCampaignMap(map);
     // A drawn map opens on this screen with Paint on, the players staying
     // where they are; its picture is known to be drawn without asking.
@@ -318,11 +390,12 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
   };
 
   const handleUpdated = (updated: CampaignMap) => {
-    setMaps((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+    setMaps((prev) => prev.map((m) => (m.id === updated.id ? newerMap(m, updated) : m)));
+    setNotice((now) => (now?.mapId === updated.id ? null : now));
     upsertCampaignMap(updated);
-    // The table's map or the one being prepared, whichever this is. A map
-    // being prepared is told of its edit by nothing else: the server sends
-    // map.changed for the table's map alone.
+    // The table's map or the one being prepared, whichever this is, shown at
+    // once. The server tells the GM's other pages: map.changed for the
+    // table's map, map:settings:updated for one being prepared.
     updateMap(updated.id, updated);
   };
 
@@ -339,7 +412,8 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
   const handleDeleteClick = (map: CampaignMap) => {
     setMapToDelete(map);
     setDeletePicture(null);
-    setNotice(null);
+    // What an import said of a map still holds if the question is cancelled.
+    setNotice((now) => (now?.mapId ? now : null));
     askedAboutRef.current = map.id;
     // Only a picture Paint made is offered; the box starts unticked. The
     // answer counts only while the question is still about this map.
@@ -376,8 +450,8 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
       await api.deleteAsset(pictureId);
     } catch (err: unknown) {
       setNotice(apiErrorCode(err) === 'ASSET_IN_USE'
-        ? `${map.name} is deleted. Its picture is used elsewhere, so it stays in the Asset Library.`
-        : `${map.name} is deleted. Its picture could not be deleted; delete it in the Asset Library.`);
+        ? { text: `${map.name} is deleted. Its picture is used elsewhere, so it stays in the Asset Library.`, caution: false }
+        : { text: `${map.name} is deleted. Its picture could not be deleted; delete it in the Asset Library.`, caution: true });
     }
   };
 
@@ -390,16 +464,20 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
     if (!campaign?.id) return;
     setIsImportingUVTT(true);
     setError(null);
+    setNotice(null);
     setImportSuccess(null);
     try {
       const result = await mapService.importUVTT(campaign.id, file, undefined, undefined, opts);
-      setMaps((prev) => [result.map, ...prev]);
+      setMaps((prev) => [result.map, ...prev.filter((m) => m.id !== result.map.id)]);
       upsertCampaignMap(result.map);
       const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
       const parts = [count(result.totalSegments, 'wall segment')];
       if (result.portalCount > 0) parts.push(count(result.portalCount, 'door'));
       if (result.lightCount > 0) parts.push(count(result.lightCount, 'light'));
       setImportSuccess(`Imported "${result.map.name}" with ${parts.join(', ')}`);
+      if (result.warnings.length > 0) {
+        setNotice({ text: `${result.map.name}: ${result.warnings.join(' ')}`, caution: true, mapId: result.map.id });
+      }
       // Auto-clear success message after 5 seconds
       setTimeout(() => setImportSuccess(null), 5000);
     } catch (err: unknown) {
@@ -464,20 +542,22 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
       >
         {/* Header */}
         <div className="sticky top-0 z-10 bg-moss-green/10 backdrop-blur-xs border-b border-moss-green/20 px-6 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <MapPin className="w-6 h-6 text-brand-ink" />
-              <div>
+          {/* On a phone the title and Close have the first row, and the
+              two buttons a row under them: all four are wider than one. */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
+            <div className="flex flex-1 min-w-0 items-center gap-3">
+              <MapPin className="w-6 h-6 shrink-0 text-brand-ink" />
+              <div className="min-w-0">
                 <SlideOverTitle className="text-xl font-bold text-brand-ink">Map Library</SlideOverTitle>
-                <p className="text-xs text-stone-gray">{campaign.name}</p>
+                <p className="text-xs text-stone-gray wrap-anywhere">{campaign.name}</p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="order-last flex w-full items-center gap-2 sm:order-none sm:w-auto">
               <Button
                 type="button"
                 onClick={() => uvttInputRef.current?.click()}
                 disabled={isImportingUVTT}
-                variant="secondary" className="flex items-center gap-2 text-sm"
+                variant="secondary" className="flex flex-auto items-center justify-center gap-2 text-sm max-sm:px-3!"
                 title="Import a .uvtt or .dd2vtt file (Dungeondraft, DunGen, Dungeon Alchemist, etc.)"
               >
                 {isImportingUVTT ? (
@@ -497,41 +577,36 @@ export default function MapManager({ isOpen, onClose, createOnOpen = false }: Ma
               <Button
                 type="button"
                 onClick={() => setCreateModalOpen(true)}
-                className="flex items-center gap-2 text-sm"
+                className="flex flex-auto items-center justify-center gap-2 text-sm max-sm:px-3!"
               >
                 <Plus className="w-4 h-4" />
                 Create Map
               </Button>
-              <SlideOverClose
-                className="p-2 hover:bg-moss-green/10 rounded-lg transition-colors"
-                iconClassName="w-5 h-5 text-stone-gray"
-              />
             </div>
+            <SlideOverClose
+              className="p-2 hover:bg-moss-green/10 rounded-lg transition-colors"
+              iconClassName="w-5 h-5 text-stone-gray"
+            />
           </div>
         </div>
 
         {/* Content */}
         <div className="p-6">
           {(error ?? tableSwitch.error) && (
-            <div className="mb-4 p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm flex items-start gap-2">
+            <div role="alert" className="mb-4 p-3 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               {error ?? tableSwitch.error}
             </div>
           )}
 
-          {notice && (
-            <div role="status" className="mb-4 p-3 bg-moss-green/10 border border-moss-green/30 rounded-lg text-brand-ink text-sm flex items-start gap-2">
-              <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              {notice}
-            </div>
-          )}
+          <Notice notice={shownNotice} onDismiss={() => setNotice(null)} />
 
-          {importSuccess && (
+          <div aria-live="polite" aria-atomic="true">{importSuccess && (
             <div className="mb-4 p-3 bg-moss-green/10 border border-moss-green/30 rounded-lg text-brand-ink text-sm flex items-start gap-2">
               <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
               {importSuccess}
             </div>
-          )}
+          )}</div>
 
           {isLoading ? (
             <div className="flex items-center justify-center py-20">

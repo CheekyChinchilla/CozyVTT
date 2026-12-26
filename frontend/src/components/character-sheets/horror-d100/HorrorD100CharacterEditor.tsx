@@ -72,6 +72,7 @@ import { parsePossessions, formatPossessions } from './possessions';
 import { HORROR_D100_VALUE_MAX, SHEET_LIST_MAX, SHEET_LONG_TEXT_MAX, SHEET_NAME_MAX, SHEET_SHORT_TEXT_MAX } from '@/constants/sheetLimits';
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
+import PortraitPicker from '../PortraitPicker';
 import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { COLOR_PRESETS } from './colorPresets';
@@ -160,6 +161,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   // opening and saving a sheet leaves it alone.
   const [unlistedColor, setUnlistedColor] = useState<string | null>(null);
   const [showColorPicker, setShowColorPicker] = useState(false);
+  const colorPickerId = useId();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { data: serverConfig } = useServerConfigQuery();
 
@@ -411,13 +413,15 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           onClick={() => setShowColorPicker(!showColorPicker)}
           className={`absolute top-4 right-4 p-2 ${ink.button} rounded-lg transition-colors`}
           title="Change theme color"
+          aria-expanded={showColorPicker}
+          aria-controls={colorPickerId}
         >
           <Palette className="w-5 h-5" />
         </button>
 
         {/* Color Picker Dropdown */}
         {showColorPicker && (
-          <div className="absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
+          <div id={colorPickerId} className="absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
             <h4 className="font-semibold mb-3">Theme Color</h4>
 
             {/* Preset Colors */}
@@ -426,6 +430,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 <button
                   key={color.name}
                   onClick={() => handlePresetColorSelect(color)}
+                  aria-pressed={!isCustomColor && themeColor.name === color.name}
                   className={`px-2 py-2 rounded-lg text-sm font-medium transition-all ${
                     !isCustomColor && themeColor.name === color.name
                       ? 'ring-2 ring-brand bg-ink/10'
@@ -466,10 +471,12 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                     }}
                     placeholder="#14532d"
                     aria-label="Custom colour hex code"
+                    aria-invalid={!!errors.themeColor}
+                    aria-describedby={errors.themeColor ? `${colorPickerId}-error` : undefined}
                     className="w-full px-3 py-2 border border-ink/20 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
                   />
                   <div className="text-xs text-ink-muted mt-1">Enter hex code (e.g., #14532d)</div>
-                  {errors.themeColor && <div className="text-xs text-danger-ink mt-1">{errors.themeColor}</div>}
+                  {errors.themeColor && <div id={`${colorPickerId}-error`} role="alert" className="text-xs text-danger-ink mt-1">{errors.themeColor}</div>}
                 </div>
               </div>
 
@@ -518,7 +525,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             it. */}
         {allowTokenPicture && (
         <div className="shrink-0 relative w-24">
-          <label htmlFor="token-upload" className="cursor-pointer group">
+          <PortraitPicker inputId="token-upload" onChange={handleTokenImageChange} disabled={isSaving} labelClassName="cursor-pointer group">
             {tokenImagePreview ? (
               <img
                 src={tokenImagePreview}
@@ -530,14 +537,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 <Upload className="w-8 h-8 text-white/60" />
               </div>
             )}
-          </label>
-          <input
-            id="token-upload"
-            type="file"
-            accept="image/*"
-            onChange={handleTokenImageChange}
-            className="hidden"
-          />
+          </PortraitPicker>
           <PortraitNotes error={errors.tokenImage} personal={!character.campaignId} errorClassName={ink.soft} noteClassName={ink.soft} />
         </div>
         )}

@@ -23,7 +23,6 @@ import {
   Loader2,
   Trash2,
   RefreshCw,
-  Search,
   Shield,
   Database,
   FolderOpen,
@@ -86,6 +85,7 @@ import ThemePicker from '@/components/appearance/ThemePicker';
 import TableSkeleton from '@/components/skeletons/TableSkeleton';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Button from '@/components/ui/Button';
+import SearchIcon from '@/components/ui/SearchIcon';
 import Switch from '@/components/ui/Switch';
 import { apiErrorMessage, apiErrorStatus, apiDeletionBlockers } from '@/utils/errors';
 import Modal from '@/components/ui/Modal';
@@ -1123,7 +1123,7 @@ export default function AdminPage() {
             </div>
 
             {statsError && (
-              <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-6 text-sm">
+              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-6 text-sm">
                 {statsError}
               </div>
             )}
@@ -1304,14 +1304,13 @@ export default function AdminPage() {
             </div>
 
             {usersError && (
-              <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
+              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
                 {usersError}
               </div>
             )}
 
             {/* Search */}
             <div className="relative mb-4">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-warm-gray" />
               <input
                 type="text"
                 placeholder="Search by name or email..."
@@ -1319,6 +1318,7 @@ export default function AdminPage() {
                 onChange={e => setUserSearch(e.target.value)}
                 className="input-cozy pl-9 w-full max-w-sm"
               />
+              <SearchIcon className="left-3" />
             </div>
 
             {usersLoading && users.length === 0 ? (
@@ -1610,7 +1610,7 @@ export default function AdminPage() {
                                         This clears their authenticator app enrollment. They sign in with their password alone until they set it up again; an administrator is asked to set it up within 7 days.
                                       </p>
                                       {resetMfaError && (
-                                        <p className="text-xs text-danger-ink mb-2">{resetMfaError}</p>
+                                        <p role="alert" className="text-xs text-danger-ink mb-2">{resetMfaError}</p>
                                       )}
                                       <div className="flex items-center gap-2">
                                         <button
@@ -1679,7 +1679,7 @@ export default function AdminPage() {
                                           <div>
                                             <p className="text-xs text-warm-gray mb-1.5">Generate a temporary password to share with the user directly:</p>
                                             {resetError && (
-                                              <p className="text-xs text-danger-ink mb-1.5">{resetError}</p>
+                                              <p role="alert" className="text-xs text-danger-ink mb-1.5">{resetError}</p>
                                             )}
                                             <Button
                                               onClick={handleResetPassword}
@@ -1701,7 +1701,7 @@ export default function AdminPage() {
                                             ) : (
                                               <>
                                                 {resetLinkError && (
-                                                  <p className="text-xs text-danger-ink mb-1.5">{resetLinkError}</p>
+                                                  <p role="alert" className="text-xs text-danger-ink mb-1.5">{resetLinkError}</p>
                                                 )}
                                                 <Button
                                                   onClick={handleSendPasswordResetLink}
@@ -1750,7 +1750,7 @@ export default function AdminPage() {
                                         </div>
                                       )}
                                       {deleteError && (
-                                        <p className="text-xs text-danger-ink mb-2">{deleteError}</p>
+                                        <p role="alert" className="text-xs text-danger-ink mb-2">{deleteError}</p>
                                       )}
                                       {deleteBlockers.length > 0 && (
                                         <DeletionBlockers campaigns={deleteBlockers} onCleared={clearDeleteBlocker} onError={setDeleteError} />
@@ -1818,7 +1818,6 @@ export default function AdminPage() {
             <div className="flex flex-wrap items-center gap-3 mb-4">
               {/* Search */}
               <div className="relative flex-1 min-w-48">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-warm-gray" />
                 <input
                   type="text"
                   placeholder="Search by name…"
@@ -1826,6 +1825,7 @@ export default function AdminPage() {
                   onChange={e => setAdminAssetsSearch(e.target.value)}
                   className="input-cozy pl-9 w-full"
                 />
+                <SearchIcon className="left-3" />
                 {adminAssetsSearch && (
                   <button
                     onClick={() => setAdminAssetsSearch('')}
@@ -1877,7 +1877,7 @@ export default function AdminPage() {
             </div>
 
             {adminAssetsError && (
-              <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
+              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-4 text-sm">
                 {adminAssetsError}
               </div>
             )}
@@ -2171,7 +2171,7 @@ export default function AdminPage() {
 
                 <div className="pt-2 border-t border-warm-gray/20 flex items-center gap-3">
                   {settingsError && (
-                    <p className="text-sm text-danger-ink flex-1">{settingsError}</p>
+                    <p role="alert" className="text-sm text-danger-ink flex-1">{settingsError}</p>
                   )}
                   <Button
                     onClick={handleSaveSettings}
@@ -2246,9 +2246,13 @@ export default function AdminPage() {
                         }
                         Send Test Email
                       </button>
-                      {smtpTestResult && (
-                        <span className={`text-xs ${smtpTestResult.ok ? 'text-success-ink' : 'text-danger-ink'}`}>
-                          {smtpTestResult.ok ? '✓' : '✗'} {smtpTestResult.message}
+                      {/* It stays in the page, so that a screen reader reads what comes into it. */}
+                      <span role="status" className={smtpTestResult?.ok ? 'text-xs text-success-ink' : 'empty:no-room'}>
+                        {smtpTestResult?.ok && <>✓ {smtpTestResult.message}</>}
+                      </span>
+                      {smtpTestResult && !smtpTestResult.ok && (
+                        <span role="alert" className="text-xs text-danger-ink">
+                          ✗ {smtpTestResult.message}
                         </span>
                       )}
                     </div>
@@ -2395,7 +2399,7 @@ export default function AdminPage() {
                 {/* Save Appearance */}
                 <div className="flex items-center gap-3">
                   {appearanceError && (
-                    <p className="text-sm text-danger-ink flex-1">{appearanceError}</p>
+                    <p role="alert" className="text-sm text-danger-ink flex-1">{appearanceError}</p>
                   )}
                   <Button
                     onClick={async () => {
@@ -2480,14 +2484,14 @@ export default function AdminPage() {
             </div>
 
             {backupCreateError && (
-              <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm flex items-start gap-2">
+              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
                 <span>{backupCreateError}</span>
               </div>
             )}
 
             {backupsError && (
-              <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm">
+              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm">
                 {backupsError}
               </div>
             )}
@@ -2623,7 +2627,7 @@ export default function AdminPage() {
                     </div>
 
                     {restoreError && (
-                      <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-xs flex items-start gap-2">
+                      <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-xs flex items-start gap-2">
                         <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                         {restoreError}
                       </div>
@@ -2664,7 +2668,7 @@ export default function AdminPage() {
             </div>
 
             {activityError && (
-              <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-6 text-sm">
+              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 mb-6 text-sm">
                 {activityError}
               </div>
             )}
@@ -2938,7 +2942,7 @@ export default function AdminPage() {
             </p>
 
             {createUserError && (
-              <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
+              <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
                 {createUserError}
               </div>
             )}
@@ -3210,7 +3214,7 @@ function SettingSwitch({ id, label, description, checked, onChange }: {
 function SettingsLoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <section className="glass-panel p-6 space-y-3">
-      <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm flex items-start gap-2">
+      <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-4 text-sm flex items-start gap-2">
         <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
         <span>{message || 'The settings could not be loaded.'}</span>
       </div>

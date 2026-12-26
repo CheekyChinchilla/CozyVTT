@@ -30,7 +30,10 @@ vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: n
 vi.mock('@/components/assets/AssetPicker', () => ({ default: () => null }));
 
 const client = (api as unknown as { client: AxiosInstance }).client;
-const cave = { id: 'map-1', campaignId: 'campaign-1', name: 'Cave', imageUrl: '', width: 10, height: 10, gridSize: 50, tokens: [] };
+const cave = {
+  id: 'map-1', campaignId: 'campaign-1', name: 'Cave', imageUrl: '', width: 10, height: 10, gridSize: 50, tokens: [],
+  distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5,
+};
 
 const listMaps: AxiosAdapter = (config) =>
   Promise.resolve({ data: { maps: [cave] }, status: 200, statusText: '', headers: {}, config } as AxiosResponse);
@@ -76,6 +79,24 @@ it.each([
   expect(screen.getByRole('dialog', { name: 'Map Library' })).toBeInTheDocument();
 });
 
+// The Close button was past the edge of a screen 360 px wide, and part of
+// Create Map past one of 320.
+it('gives its two buttons a row of their own on a phone, under the title and Close', async () => {
+  render(<MapManager isOpen onClose={() => {}} />);
+  await screen.findByText('Cave');
+  const classes = (element: Element | null) => (element?.className ?? '').split(/\s+/);
+
+  const close = screen.getByRole('button', { name: 'Close' });
+  const buttons = screen.getAllByRole('button', { name: /Create Map/ })[0].parentElement;
+  expect(within(buttons as HTMLElement).getByRole('button', { name: /Import UVTT/ })).toBeInTheDocument();
+  expect(buttons).not.toContainElement(close);
+  expect(close.parentElement).toBe(buttons?.parentElement);
+  expect(classes(close.parentElement)).toContain('flex-wrap');
+  expect(classes(buttons)).toEqual(expect.arrayContaining(['order-last', 'w-full', 'sm:order-none', 'sm:w-auto']));
+  // The title gives way, so Close stays on its line.
+  expect(classes(close.parentElement?.firstElementChild ?? null)).toEqual(expect.arrayContaining(['flex-1', 'min-w-0']));
+});
+
 // They showed only an icon, with the name in a tooltip.
 it("names a map card's icon buttons as their tooltips do", async () => {
   render(<MapManager isOpen onClose={() => {}} />);
@@ -107,4 +128,16 @@ it('opens no Create Map of its own accord otherwise', async () => {
   render(<MapManager isOpen onClose={() => {}} />);
   await screen.findByText('Cave');
   expect(screen.queryByRole('dialog', { name: 'Create Map' })).toBeNull();
+});
+
+it("says each map's size by its kind of grid: in grid squares, or in squares of the scale where it has none", async () => {
+  const shore = { ...cave, id: 'map-2', name: 'Shore', width: 30, height: 20, gridType: 'none', feetPerSquare: 10, distancePerCell: null, distanceUnit: 'ft' };
+  const moor = { ...shore, id: 'map-3', name: 'Moor', feetPerSquare: 2, distancePerCell: 1.5, distanceUnit: 'm' };
+  client.defaults.adapter = (config) =>
+    Promise.resolve({ data: { maps: [{ ...cave, gridType: 'square' }, shore, moor] }, status: 200, statusText: '', headers: {}, config } as AxiosResponse);
+  render(<MapManager isOpen onClose={vi.fn()} />);
+  await screen.findByText('Shore');
+  expect(screen.getByText('10×10 grid · 50px/sq')).toBeInTheDocument();
+  expect(screen.getByText('30×20 squares of 10 ft · 50px per 10 ft')).toBeInTheDocument();
+  expect(screen.getByText('30×20 squares of 1.5 m · 50px per 1.5 m')).toBeInTheDocument();
 });

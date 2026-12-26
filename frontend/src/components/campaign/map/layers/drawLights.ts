@@ -11,11 +11,14 @@
 
 import type { Token } from '@/types';
 import type { LightSource } from '@/types/walls';
-import { gridYToCentrePx } from '../coords';
+import { gridSquaresToPx } from '../coords';
+import { sightRadiusInCells } from '@/utils/storedGeometry';
+import { ownReach, tokenCentre } from '@/utils/tokenCentre';
 import type { LightToolMode } from '@/components/campaign/GmLightControls';
+import { fogColour } from './drawFog';
 import { mapSizePx, type Viewport } from './types';
 import type { VisionSource } from '../vision';
-import { applyViewport, withinBackingLimit } from '../layerCanvas';
+import { applyViewport, wholePixelsIn, withinBackingLimit } from '../layerCanvas';
 import { BRIGHT, DIM } from '@/utils/visibilityRule';
 
 /** Mutable holder for a persistent offscreen canvas (a React ref works). */
@@ -105,7 +108,8 @@ export interface CompositeHolder {
  */
 const blanked = new WeakSet<HTMLCanvasElement>();
 
-function ensureCanvas(holder: CanvasHolder, w: number, h: number): HTMLCanvasElement {
+/** The holder's canvas at this size, made again when it is another. */
+export function ensureCanvas(holder: CanvasHolder, w: number, h: number): HTMLCanvasElement {
   if (!holder.current || holder.current.width !== w || holder.current.height !== h) {
     const canvas = document.createElement('canvas');
     canvas.width = w;
@@ -154,6 +158,9 @@ function sameComposite(a: LightingComposite | null, b: LightingComposite): boole
 /** How far the darkness's edge is softened, in CSS pixels. */
 const DARKNESS_BLUR_CSS_PX = 4;
 
+/** What a stored light glows in where its own colour cannot be read, which a canvas would refuse. */
+const UNREAD_LIGHT_COLOR = '#ffcc66';
+
 /**
  * Player-view darkness pass. Assumes the caller has already decided the
  * viewer should see fog (actual player, or GM in preview mode).
@@ -169,7 +176,7 @@ export function drawDynamicLighting(
     // Nobody on the map to look through: full darkness, whatever the lights.
     // A light is not a viewer, and the server sends this player nothing.
     ctx.save();
-    ctx.fillStyle = 'rgba(15, 12, 25, 1)';
+    ctx.fillStyle = fogColour(1);
     ctx.fillRect(0, 0, mapWidthPx, mapHeightPx);
     ctx.restore();
     return;
@@ -226,7 +233,7 @@ export function drawDynamicLighting(
     memCtx.fillStyle = '#808080';
     memCtx.fillRect(0, 0, sw, sh);
     memCtx.globalCompositeOperation = 'source-over';
-    memCtx.fillStyle = 'rgba(15, 12, 25, 0.65)';
+    memCtx.fillStyle = fogColour(0.65);
     memCtx.fillRect(0, 0, sw, sh);
     memCtx.globalCompositeOperation = 'destination-in';
     memCtx.drawImage(mask, 0, 0);
@@ -244,13 +251,18 @@ export function drawDynamicLighting(
   // showed a strip of the map's edge, so along the edges, as far as the blur
   // reaches (three of its lengths, in map pixels at this zoom), the darkness
   // is drawn unblurred instead. Each point is drawn once: drawn blurred and
-  // then sharp, half-dark ground was darker along the edges.
+  // then sharp, half-dark ground was darker along the edges. The two meet
+  // between whole canvas pixels: a pixel each part-painted let the map show
+  // through as a faint line.
   const band = (3 * DARKNESS_BLUR_CSS_PX) / viewport.zoom;
-  const innerWidth = Math.max(0, mapWidthPx - 2 * band);
-  const innerHeight = Math.max(0, mapHeightPx - 2 * band);
+  const inner = wholePixelsIn(
+    { x: band, y: band, w: mapWidthPx - 2 * band, h: mapHeightPx - 2 * band },
+    viewport,
+    state.dpr
+  );
   ctx.save();
   ctx.beginPath();
-  ctx.rect(band, band, innerWidth, innerHeight);
+  ctx.rect(inner.x, inner.y, inner.w, inner.h);
   ctx.clip();
   ctx.filter = `blur(${DARKNESS_BLUR_CSS_PX * state.dpr}px)`;
   ctx.drawImage(offscreen, 0, 0, mapWidthPx, mapHeightPx);
@@ -260,7 +272,7 @@ export function drawDynamicLighting(
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, mapWidthPx, mapHeightPx);
-  ctx.rect(band, band, innerWidth, innerHeight);
+  ctx.rect(inner.x, inner.y, inner.w, inner.h);
   ctx.clip('evenodd');
   ctx.drawImage(offscreen, 0, 0, mapWidthPx, mapHeightPx);
   ctx.restore();
@@ -268,11 +280,12 @@ export function drawDynamicLighting(
   // Cozy torch-glow: warm radial gradient around each controlled token
   ctx.save();
   for (const token of state.myTokens) {
-    const cx = (token.position.x + token.size.width / 2) * viewport.gridSize;
-    const cy = gridYToCentrePx(token.position.y, token.size.height, viewport.mapHeight, viewport.gridSize);
+    const centre = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
+    if (!centre) continue;
+    const { x: cx, y: cy } = centre;
     const glowR = Math.max(
-      viewport.gridSize * 2,
-      (token.sightRadius ?? 3) * viewport.gridSize * 0.25
+      gridSquaresToPx(2, viewport.gridSize),
+      gridSquaresToPx(sightRadiusInCells(token.sightRadius), viewport.gridSize) * 0.25
     );
     const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowR);
     glow.addColorStop(0, 'rgba(255, 200, 100, 0.10)');
@@ -309,11 +322,12 @@ export function drawDynamicLighting(
 
   ctx.globalCompositeOperation = 'lighter';
   for (const light of state.enabledLights) {
-    const brightPx = light.brightRadius * viewport.gridSize;
-    const dimPx = light.dimRadius * viewport.gridSize;
-    const r = parseInt(light.color.slice(1, 3), 16);
-    const g = parseInt(light.color.slice(3, 5), 16);
-    const b = parseInt(light.color.slice(5, 7), 16);
+    const brightPx = gridSquaresToPx(light.brightRadius, viewport.gridSize);
+    const dimPx = gridSquaresToPx(light.dimRadius, viewport.gridSize);
+    const color = /^#[0-9a-f]{6}$/i.test(light.color) ? light.color : UNREAD_LIGHT_COLOR;
+    const r = parseInt(color.slice(1, 3), 16);
+    const g = parseInt(color.slice(3, 5), 16);
+    const b = parseInt(color.slice(5, 7), 16);
 
     if (brightPx > 0) {
       const brightGlow = ctx.createRadialGradient(
@@ -405,8 +419,8 @@ function drawComposite(
     const poly = state.lightVision[li]?.poly;
     if (!poly || poly.points.length < 3) continue;
 
-    const dimRadiusPx = light.dimRadius * viewport.gridSize;
-    const brightRadiusPx = light.brightRadius * viewport.gridSize;
+    const dimRadiusPx = gridSquaresToPx(light.dimRadius, viewport.gridSize);
+    const brightRadiusPx = gridSquaresToPx(light.brightRadius, viewport.gridSize);
 
     lightCtx.save();
     tracePoly(lightCtx, poly);
@@ -418,7 +432,7 @@ function drawComposite(
     // Only the picture is feathered: which tokens are seen is decided by the
     // radii themselves (visibilityRule).
     const zone = (radiusPx: number) => {
-      const band = Math.min(viewport.gridSize * 0.6, radiusPx * 0.35);
+      const band = Math.min(gridSquaresToPx(0.6, viewport.gridSize), radiusPx * 0.35);
       const inner = radiusPx - band / 2;
       const outer = radiusPx + band / 2;
       const fade = lightCtx.createRadialGradient(light.x, light.y, inner, light.x, light.y, outer);
@@ -478,11 +492,11 @@ function drawComposite(
     // ...and a token always knows where it stands: its own square is dim
     // even with no darkvision and no light, so it can see and drag itself.
     for (const token of state.myTokens) {
-      const cx = (token.position.x + token.size.width / 2) * viewport.gridSize;
-      const cy = gridYToCentrePx(token.position.y, token.size.height, viewport.mapHeight, viewport.gridSize);
-      const selfPx = (Math.max(token.size.width, token.size.height) / 2) * viewport.gridSize;
+      const centre = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
+      if (!centre) continue;
+      const selfPx = gridSquaresToPx(ownReach(token.size), viewport.gridSize);
       covCtx.beginPath();
-      covCtx.arc(cx, cy, selfPx, 0, Math.PI * 2);
+      covCtx.arc(centre.x, centre.y, selfPx, 0, Math.PI * 2);
       covCtx.fill();
     }
   }
@@ -492,7 +506,7 @@ function drawComposite(
   covCtx.globalCompositeOperation = 'source-over';
 
   // ── Build fog with coverage subtracted ──────────────────────────
-  offCtx.fillStyle = 'rgba(15, 12, 25, 1)';
+  offCtx.fillStyle = fogColour(1);
   offCtx.fillRect(0, 0, mapWidthPx, mapHeightPx);
   offCtx.globalCompositeOperation = 'destination-out';
   offCtx.drawImage(coverage, 0, 0, mapWidthPx, mapHeightPx);
@@ -547,13 +561,13 @@ export function drawLightIcons(
       // Dim radius (outer, dashed)
       ctx.setLineDash([4 / viewport.zoom, 4 / viewport.zoom]);
       ctx.beginPath();
-      ctx.arc(light.x, light.y, light.dimRadius * viewport.gridSize, 0, Math.PI * 2);
+      ctx.arc(light.x, light.y, gridSquaresToPx(light.dimRadius, viewport.gridSize), 0, Math.PI * 2);
       ctx.strokeStyle = enabledColor ? light.color + '33' : 'rgba(100, 100, 100, 0.2)';
       ctx.stroke();
       // Bright radius (inner, solid)
       ctx.setLineDash([]);
       ctx.beginPath();
-      ctx.arc(light.x, light.y, light.brightRadius * viewport.gridSize, 0, Math.PI * 2);
+      ctx.arc(light.x, light.y, gridSquaresToPx(light.brightRadius, viewport.gridSize), 0, Math.PI * 2);
       ctx.strokeStyle = enabledColor ? light.color + '55' : 'rgba(100, 100, 100, 0.3)';
       ctx.stroke();
       ctx.restore();

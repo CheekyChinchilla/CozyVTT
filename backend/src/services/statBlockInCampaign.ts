@@ -54,6 +54,8 @@ import { isDeepStrictEqual } from 'util';
 import type { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { prisma } from '../config/database';
+import type { MapMember } from '../websocket/mapAccess';
+import { holdToGm, writeAsGm } from './gmNow';
 import { heldPackage, namesAnotherPackage, statBlockEntry } from '../game-systems/registry';
 import { droppedBy } from '../game-systems/creatureValues';
 import type { SystemPackage } from '../utils/rules/packageDefinition';
@@ -259,17 +261,20 @@ export async function holdToPackage(tx: Prisma.TransactionClient, hold: PackageH
 }
 
 /**
- * Runs `write` as a write of a stat block: where it is `labelled` with the
- * package of `hold` (the stat block sent, or the one stored), in a
- * transaction given GUARDED_TRANSACTION_MS that first holds to the package
- * (holdToPackage); otherwise as any other write, with no transaction, lock
- * or refusal of the package's.
+ * Runs `write` as a write of a stat block, for `sender`, who must still be
+ * the GM once it is written (writeAsGm, services/gmNow.ts). Where it is
+ * `labelled` with the package of `hold` (the stat block sent, or the one
+ * stored), its transaction is given GUARDED_TRANSACTION_MS and first holds
+ * to the package (holdToPackage); any other write meets no lock or refusal
+ * of the package's.
  */
-export function writeHolding<T>(hold: PackageHold | null, labelled: boolean, write: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  if (hold === null || !labelled) return write(prisma);
+export function writeHolding<T>(sender: MapMember, hold: PackageHold | null, labelled: boolean, write: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  if (hold === null || !labelled) return writeAsGm(sender, write);
   return untilPackageFree(() => prisma.$transaction(async (tx) => {
     await holdToPackage(tx, hold);
-    return write(tx);
+    const written = await write(tx);
+    await holdToGm(tx, sender);
+    return written;
   }, { timeout: GUARDED_TRANSACTION_MS }));
 }
 

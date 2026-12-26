@@ -106,6 +106,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
   const expiryId = useId();
   const passwordId = useId();
   const passwordHintId = useId();
+  const droppedId = useId();
   const [currentPassword, setCurrentPassword] = useState('');
   const [name, setName] = useState(editing?.name ?? '');
   const offeredIds = new Set([ALL_PERMISSIONS, ...permissions.map((p) => p.id)]);
@@ -175,6 +176,8 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
             <input
               id={nameId}
               data-autofocus
+              // The note below is there as the window opens, too late to be announced: the box it opens in says it.
+              aria-describedby={dropped > 0 ? droppedId : undefined}
               value={name}
               maxLength={NAME_MAX_LENGTH}
               onChange={(e) => setName(e.target.value)}
@@ -256,7 +259,7 @@ export default function ApiKeyEditor({ open, editing, permissions, saving, error
           ))}
 
           {dropped > 0 && (
-            <p role="status" className="text-xs text-accent-ink">
+            <p id={droppedId} role="status" className="text-xs text-accent-ink">
               This key holds {dropped === 1 ? 'a permission' : `${dropped} permissions`} your account can no longer use.
               Saving removes {dropped === 1 ? 'it' : 'them'}.
             </p>

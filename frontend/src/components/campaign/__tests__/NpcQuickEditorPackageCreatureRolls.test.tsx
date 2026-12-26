@@ -33,7 +33,7 @@ vi.mock('@/contexts/WebSocketContext', () => ({
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({
     campaign: { id: 'campaign-1', memberships: [], gameSystem: 'brine-and-bellows' },
-    currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 }, isPreparing: h.preparing,
+    currentMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, viewedMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, isPreparing: h.preparing,
   }),
 }));
 vi.mock('@/services/api', () => {
@@ -80,7 +80,7 @@ afterEach(() => {
 it("rolls a package creature's roll from its stat block under the token's name, with the target in the roll's name", async () => {
   open(crab());
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll Grit' })); });
-  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Grit - target: 60', characterName: 'Dock Crab' }]);
+  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Grit - target: 60', characterName: 'Dock Crab', tokenId: 'crab', mapId: 'map-1' }]);
 });
 
 it('shows the number of the token it is switched to, with no number held from the token before', async () => {
@@ -116,5 +116,5 @@ it('names an obscured creature as the table sees it, and rolls to the GM alone o
   h.preparing = true;
   open(crab({ obscured: true }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll Knack' })); });
-  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Knack - target: 45', characterName: 'Unknown creature', secret: true }]);
+  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Knack - target: 45', characterName: 'Unknown creature', secret: true, tokenId: 'crab', mapId: 'map-1' }]);
 });

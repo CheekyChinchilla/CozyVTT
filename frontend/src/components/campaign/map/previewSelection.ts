@@ -168,7 +168,7 @@ function ownByKind(selection: ResolvedPreviewSelection): (t: Token) => boolean {
 /**
  * The tokens a preview draws and lets the pointer find: the viewer's own,
  * plus whatever the visibility rule says the viewer can see, never one that
- * is hidden or off the viewer's plane. `canSee` is null when the map has no
+ * is hidden, off the viewer's plane, or with no place on the map. `canSee` is null when the map has no
  * dynamic lighting, in which case every such token shows. One function, so
  * the hover panel can never name a token the canvas does not draw.
  */
@@ -181,9 +181,8 @@ export function tokensShownInPreview(
 ): Token[] {
   return tokens.filter((t) => {
     if (!onViewersPlane(t, plane)) return false;
-    if (viewerOwn(t) || !canSee) return true;
     const centre = tokenCentre(t, viewport.gridSize, viewport.mapHeight);
-    return canSee(centre.x, centre.y);
+    return centre !== null && (viewerOwn(t) || !canSee || canSee(centre.x, centre.y));
   });
 }
 

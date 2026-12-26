@@ -68,7 +68,7 @@ describe('DiceRoller for a spectator', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Roll$/ }));
 
     expect(rollDice).not.toHaveBeenCalled();
-    expect(await screen.findByText(/Spectators watch the dice/)).toBeTruthy();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Spectators watch the dice/);
   });
 });
 
@@ -124,6 +124,20 @@ describe('DiceRoller for a screen reader', () => {
     expect(within(dialog).getByText('Sneaking')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: /^Close$/ }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('lists a roll of the GM\'s that some players heard, with no dialog saying it was hidden from them', async () => {
+    seat.role = 'GM';
+    render(<DiceRoller />);
+    await waitFor(() => expect(seat.onRolled).not.toBeNull());
+    act(() => seat.onRolled!({
+      id: 'r-10', userId: 'watcher', userName: 'Watcher', characterName: 'Bog lurker', expression: '1d20', result: 17,
+      breakdown: { expression: '1d20', rolls: [{ type: 'dice', notation: '1d20', count: 1, sides: 20, results: [17], total: 17 }], total: 17, formula: '17 = 17' },
+      purpose: 'Bite', timestamp: new Date().toISOString(), secret: true, heardBySome: true,
+    } as never));
+    expect(screen.getAllByText('Bite').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByTitle('Hidden from the players')).toBeNull();
   });
 });
 

@@ -85,4 +85,22 @@ describe('HeldTokenBar on a touch screen', () => {
 
     expect(screen.getByRole('button', { name: 'Put back' }).className.split(/\s+/)).toContain('touch-target');
   });
+
+  it('starts past the AoE panel where the two share a phone\'s height, as wide as the map has left', () => {
+    const { container } = render(<HeldTokenBar name="Goblin" onPutBack={() => undefined} besideAoe />);
+    const classes = (container.firstElementChild as HTMLElement).className.split(/\s+/);
+
+    expect(classes).toEqual(expect.arrayContaining(['left-(--beside-aoe)', 'w-max', 'max-w-[calc(100%-var(--beside-aoe)-max(0.5rem,env(safe-area-inset-right)))]']));
+    expect(classes).not.toContain('-translate-x-1/2');
+    expect(classes).not.toContain('max-w-[calc(100%-2rem)]');
+  });
+
+  it('is slimmer on a phone on its side', () => {
+    const { container, rerender } = render(<HeldTokenBar name="Goblin" onPutBack={() => undefined} />);
+    const classes = () => (container.firstElementChild as HTMLElement).className.split(/\s+/);
+    expect(classes()).toContain('py-2');
+    rerender(<HeldTokenBar name="Goblin" onPutBack={() => undefined} low />);
+    expect(classes()).toContain('py-1');
+    expect(classes()).not.toContain('py-2');
+  });
 });

@@ -155,6 +155,8 @@ function mapWith(extra: Partial<CampaignMap> = {}): CampaignMap {
     width: 20,
     height: 20,
     gridSize: 50,
+    distanceUnit: 'ft',
+    distancePerCell: null,
     feetPerSquare: 5,
     diagonalRule: 'flat',
     tokens: [],
@@ -2129,6 +2131,7 @@ describe('one finger', () => {
     expect(sentOf('fog:operation')).toEqual([{
       mapId: 'map-a',
       operation: { op: 'reveal', cells: expect.arrayContaining([21, 22, 23, 41, 42, 43]) },
+      width: 20, height: 20, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0,
     }]);
     expect((sentOf('fog:operation')[0] as { operation: { cells: number[] } }).operation.cells).toHaveLength(6);
   });
@@ -2146,7 +2149,7 @@ describe('one finger', () => {
 
     tap(1, px(60, 60));
 
-    expect(sentOf('fog:operation')).toEqual([{ mapId: 'map-a', operation: { op: 'reveal', cells: [21] } }]);
+    expect(sentOf('fog:operation')).toEqual([{ mapId: 'map-a', operation: { op: 'reveal', cells: [21] }, width: 20, height: 20, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 }]);
   });
 
   it('ends a wall line with a double tap', () => {

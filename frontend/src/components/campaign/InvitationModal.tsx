@@ -142,7 +142,7 @@ export default function InvitationModal({
                 <p className="text-sm text-warm-gray">Loading characters...</p>
               </div>
             ) : loadError ? (
-              <div className="text-center py-8 px-4 rounded-lg bg-parchment/50">
+              <div role="alert" className="text-center py-8 px-4 rounded-lg bg-parchment/50">
                 <p className="text-sm text-warm-gray mb-2">
                   Your characters could not be loaded: {loadError}
                 </p>

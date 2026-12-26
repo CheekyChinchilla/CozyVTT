@@ -752,9 +752,9 @@ Some of those deserve a note:
   (`backend/src/validators/statBlockLimits.ts`, copied as
   `frontend/src/constants/statBlockLimits.ts` for the Creature Library, Token
   Templates and stat block editor) differs between the two, when the token
-  condition limits file (`backend/src/validators/tokenLimits.ts`, copied as
+  limits file (`backend/src/validators/tokenLimits.ts`, copied as
   `frontend/src/constants/tokenLimits.ts` for the token editor's condition
-  box) differs between the two, when the campaign limits file
+  box and the size a token may be given) differs between the two, when the campaign limits file
   (`backend/src/validators/campaignLimits.ts`, copied as
   `frontend/src/constants/campaignLimits.ts` for the campaign dialogs)
   differs between the two, when the chat limit file
@@ -802,7 +802,7 @@ Some of those deserve a note:
   lists in `backend/src/utils/spirit-layer.ts` that decide who is sent it, or
   the frontend's `CampaignMap` or the API document's `Map` schema differ from
   what a member is sent,
-  when `tokenCentre.ts` differs between them, when a `SESSION_SECRET=`
+  when `tokenCentre.ts` or `storedGeometry.ts` differs between them, when a `SESSION_SECRET=`
   example in an example file or a guide would start a production server,
   when the themes and fonts the server accepts differ from those the app
   offers, when the `DATABASE_URL` block differs between

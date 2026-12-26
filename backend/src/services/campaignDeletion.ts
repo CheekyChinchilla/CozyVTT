@@ -29,6 +29,7 @@ import type { Asset, AssetType, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { findUses, type AssetUseKind } from './assetUsage';
 import { mayRemoveAsset } from './assetRemoval';
+import { isAdminNow } from './permissions';
 import { readSomeUnreadDocuments, readUnreadDocumentsBy } from './sharedDocumentPictures';
 import { deleteFile } from '../utils/fileUtils';
 import logger from '../utils/logger';
@@ -110,14 +111,31 @@ export async function campaignFilesOnDeletion(
 }
 
 /** How long the deletion may take: a large campaign's cascade is a long write. */
-const DELETION_TIMEOUT_MS = 120_000;
+export const CAMPAIGN_DELETION_TIMEOUT_MS = 120_000;
 const DELETION_MAX_WAIT_MS = 10_000;
+
+/** Thrown where the caller may not delete the campaign by the time the deletion has its row, or there is none any more. Nothing has changed. */
+export class NotDeleted extends Error {
+  constructor(readonly why: 'gone' | 'not-theirs') {
+    super('The campaign was not deleted');
+  }
+}
+
+/** What decides which of the campaign's files the caller may delete, beside the files themselves (mayRemoveAsset). */
+async function standingOf(db: Prisma.TransactionClient, campaignId: string, viewer: { userId: string; isAdmin: boolean }) {
+  const membership = await db.campaignMembership.findUnique({ where: { userId_campaignId: { userId: viewer.userId, campaignId } }, select: { role: true } });
+  return { isAdmin: await isAdminNow(db, viewer.userId, viewer.isAdmin), role: membership?.role };
+}
 
 /**
  * Delete the campaign. Of the files named in `deleteFiles`, those only it
  * uses and the caller may delete are deleted with it; every other file of
  * the campaign moves to its uploader's personal library. An id that is not
  * one of the campaign's files is ignored. Answers how many files went.
+ *
+ * It may wait a long time for the campaign's row. Throws NotDeleted where the
+ * caller is neither its owner nor an administrator by then. One who still is,
+ * but has lost a role that let them delete its files, deletes none.
  */
 export async function deleteCampaignAndFiles(
   campaignId: string,
@@ -128,17 +146,22 @@ export async function deleteCampaignAndFiles(
   // Decided before the transaction: it reads other tables and may read older
   // documents for the pictures they show, which is no work to hold a lock for.
   let mayGo = new Set<string>();
+  const judged = await standingOf(prisma, campaignId, viewer);
   if (asked.size > 0) {
     const files = await campaignFiles(campaignId);
     if (await documentsAllRead(campaignId, files, viewer.userId)) {
-      mayGo = new Set((await filesTheyMayRemove(files.filter((f) => asked.has(f.id)), viewer)).map((f) => f.id));
+      mayGo = new Set((await filesTheyMayRemove(files.filter((f) => asked.has(f.id)), { userId: viewer.userId, isAdmin: judged.isAdmin })).map((f) => f.id));
     }
   }
 
   const gone = await prisma.$transaction(async (tx) => {
     // An asset written into the campaign holds a share lock on this row
     // until it commits, so none lands between the reads and the delete.
-    await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
+    const [campaign] = await tx.$queryRaw<{ ownerId: string }[]>`SELECT "ownerId" FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
+    if (!campaign) throw new NotDeleted('gone');
+    const now = await standingOf(tx, campaignId, viewer);
+    if (campaign.ownerId !== viewer.userId && !now.isAdmin) throw new NotDeleted('not-theirs');
+    if (now.isAdmin !== judged.isAdmin || now.role !== judged.role) mayGo.clear();
     const doomed: Array<Pick<Asset, 'id' | 'filePath' | 'thumbnailPath'>> = [];
     if (mayGo.size > 0) {
       const candidates = await tx.asset.findMany({
@@ -153,7 +176,7 @@ export async function deleteCampaignAndFiles(
     await tx.asset.updateMany({ where: { campaignId, scope: 'CAMPAIGN' }, data: { scope: 'USER', campaignId: null } });
     await tx.campaign.delete({ where: { id: campaignId } });
     return doomed;
-  }, { timeout: DELETION_TIMEOUT_MS, maxWait: DELETION_MAX_WAIT_MS });
+  }, { timeout: CAMPAIGN_DELETION_TIMEOUT_MS, maxWait: DELETION_MAX_WAIT_MS });
 
   // The rows are gone; a file that cannot be removed is left for the Admin
   // Panel's leftover files check.

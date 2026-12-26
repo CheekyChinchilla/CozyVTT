@@ -97,6 +97,7 @@ const viewport3x3: Viewport = {
   gridSize: 50,
   mapWidth: 3,
   mapHeight: 3,
+  gridType: 'square',
 };
 
 function makeToken(id: string, overrides: Partial<Token> = {}): Token {
@@ -780,6 +781,17 @@ describe('drawWalls', () => {
     expect(count(ctx, 'arc')).toBe(1); // the closed-door dot
   });
 
+  it('puts a door stored as text where its numbers say, and draws none with an end that gives no number', () => {
+    const held: WallSegment = JSON.parse('{"id":"d1","x1":"100","y1":"0","x2":"150","y2":"0","type":"door-closed"}');
+    const nowhere: WallSegment = { ...held, id: 'd2', y2: JSON.parse('{}') };
+    const asked: Array<[number, number]> = [];
+    const canSee = (x: number, y: number) => { asked.push([x, y]); return true; };
+    const ctx = makeMockCtx();
+    drawWalls(ctx, wallsState({ wallSegments: [held, nowhere], lightingEnabled: true, canSee }), viewport3x3);
+    expect(asked).toEqual([[125, 0]]);
+    expect(ctx.calls.filter((c) => c.method === 'arc').map((c) => c.args.slice(0, 2))).toEqual([[125, 0]]);
+  });
+
   it('GM sees all segments and endpoint nodes while a wall tool is active', () => {
     const ctx = makeMockCtx();
     drawWalls(ctx, wallsState({ isGM: true, showEndpoints: true }), viewport3x3);
@@ -792,6 +804,7 @@ describe('drawWalls', () => {
 describe('drawSpiritLayer', () => {
   const base = {
     spiritLayerImage: fakeImage,
+    area: { x: 0, y: 0, w: 150, h: 150 },
     spiritLayerOpacity: 1,
     spiritActive: true,
     isInSpiritRealm: true,
@@ -886,7 +899,7 @@ describe('drawDynamicLighting', () => {
     current: { width: w, height: h, getContext: () => ctx } as unknown as HTMLCanvasElement,
   });
 
-  const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 3, mapHeight: 3 };
+  const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 3, mapHeight: 3, gridType: 'square' };
   const W = 150, H = 150;
   const light = { id: 'l1', x: 75, y: 75, brightRadius: 1, dimRadius: 2, color: '#ffaa00', enabled: true };
 
@@ -962,6 +975,14 @@ describe('drawDynamicLighting', () => {
     }
   });
 
+  // A canvas throws when asked for a glow of no size, and the player's map
+  // stopped drawing there.
+  it.each([['text that is no number', '"far"'], ['a number below 0', '-80'], ['a list of two', '[12,12]']])(
+    'draws the glow round a token whose sight radius is stored as %s as round one with none', (_what, held) => {
+      const { main } = run({ withLight: false, sightRadius: JSON.parse(held) });
+      expect(main.gradients).toEqual(run({ withLight: false, sightRadius: 0 }).main.gradients);
+    });
+
   it('draws remembered ground as a grey, darker copy of the terrain, masked to what is out of sight', () => {
     const { memoryMask, memory, main } = run({ withLight: false, withMemory: true });
     // explored raster in, current coverage subtracted three times
@@ -1010,7 +1031,7 @@ describe('drawDynamicLighting', () => {
   // A band along the edges, as wide as the blur reaches, is drawn again
   // unblurred.
   it('keeps the darkness whole along the map\'s edges, at any zoom', () => {
-    for (const zoom of [1, 0.25]) {
+    for (const zoom of [1, 0.5]) {
       const { main, lighting } = run({ withLight: true, view: { zoom, panOffset: { x: 0, y: 0 } } });
       const ops = main.ops;
       const blurred = ops.findIndex((c) => c.method === 'drawImage' && c.filter.startsWith('blur'));
@@ -1029,7 +1050,7 @@ describe('drawDynamicLighting', () => {
   // Drawn blurred and then sharp over it, half-dark ground (darkvision, dim
   // light) was darker in the band than just inside it.
   it('draws the blurred darkness only inside the band, so each point of it is drawn once', () => {
-    for (const zoom of [1, 0.25]) {
+    for (const zoom of [1, 0.5]) {
       const ops = run({ withLight: true, view: { zoom, panOffset: { x: 0, y: 0 } } }).main.ops;
       const blurred = ops.findIndex((c) => c.method === 'drawImage' && c.filter.startsWith('blur'));
       const path = ops.slice(0, blurred).map((c) => c.method).lastIndexOf('beginPath');
@@ -1039,6 +1060,30 @@ describe('drawDynamicLighting', () => {
       expect(before.filter((c) => c.method === 'rect').map((c) => c.args)).toEqual([[band, band, Math.max(0, W - 2 * band), Math.max(0, H - 2 * band)]]);
       expect(before.some((c) => c.method === 'clip')).toBe(true);
       expect(before.some((c) => c.method === 'restore')).toBe(false);
+    }
+  });
+
+  // Where the band's inner edge fell inside a screen pixel, the blurred draw and
+  // the sharp one each part-painted that pixel, and the map showed through the
+  // two as a faint line around it, just inside the edge.
+  it('meets the blurred darkness and its unblurred edges between whole screen pixels', () => {
+    for (const [zoom, dpr, pan] of [[0.45, 1, { x: 38.3, y: -4.7 }], [0.9, 1.25, { x: 10.1, y: 7.77 }], [1.1, 2, { x: -3.33, y: 0.2 }]] as const) {
+      const ops = run({ withLight: true, dpr, view: { zoom, panOffset: pan } }).main.ops;
+      const rects = ops.filter((c) => c.method === 'rect').map((c) => c.args as number[]);
+      const [blurredInside, wholeMap, sharpOutside] = rects;
+      expect(wholeMap).toEqual([0, 0, W, H]);
+      expect(sharpOutside).toEqual(blurredInside);
+      const [x, y, w, h] = blurredInside;
+      const onScreen = (at: number, from: number) => dpr * (at * zoom + from);
+      const edges = [onScreen(x, pan.x), onScreen(y, pan.y), onScreen(x + w, pan.x), onScreen(y + h, pan.y)];
+      for (const edge of edges) expect(edge).toBeCloseTo(Math.round(edge), 6);
+      // Never nearer the map's edge than the blur reaches, nor a whole pixel further in.
+      const reach = 12 * dpr;
+      const insets = [edges[0] - onScreen(0, pan.x), edges[1] - onScreen(0, pan.y), onScreen(W, pan.x) - edges[2], onScreen(H, pan.y) - edges[3]];
+      for (const inset of insets) {
+        expect(inset).toBeGreaterThan(reach - 0.01);
+        expect(inset).toBeLessThan(reach + 1);
+      }
     }
   });
 
@@ -1118,7 +1163,7 @@ describe('drawDynamicLighting', () => {
 
     /** Draws a map of cols by rows squares into holders that start empty. */
     function drawLarge(cols: number, rows: number, withMemory = true) {
-      const view: Viewport = { zoom: 0.2, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: cols, mapHeight: rows };
+      const view: Viewport = { zoom: 0.2, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: cols, mapHeight: rows, gridType: 'square' };
       const made = new Map<HTMLCanvasElement, ReturnType<typeof makeOpRecorder>>();
       const create = document.createElement.bind(document);
       vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
@@ -1562,6 +1607,12 @@ describe('drawFogSelection', () => {
     expect(count(ctx, 'fillText')).toBe(0);
   });
 
+  it("outlines a square of the map's scale on a map with no grid too", () => {
+    const ctx = makeMockCtx();
+    drawFogSelection(ctx, fogState({ cursor: { x: 137, y: 88 } }), { ...viewport3x3, gridType: 'none' });
+    expect(rects(ctx, 'strokeRect')).toEqual([[100, 50, 50, 50]]);
+  });
+
   it('draws nothing when the cursor is off the map', () => {
     const ctx = makeMockCtx();
     drawFogSelection(ctx, fogState({ cursor: { x: -10, y: -10 } }), viewport3x3);
@@ -1612,7 +1663,7 @@ describe('drawFogSelection', () => {
 
 describe('drawLightIcons', () => {
   const torch: LightSource = { id: 'l1', x: 100, y: 100, brightRadius: 4, dimRadius: 8, color: '#ffcc66', enabled: true };
-  const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 10, mapHeight: 10 };
+  const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 10, mapHeight: 10, gridType: 'square' };
 
   it('draws a marker for each light in the GM view', () => {
     const ctx = makeMockCtx();

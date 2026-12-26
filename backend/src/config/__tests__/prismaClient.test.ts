@@ -32,6 +32,13 @@ describe('databaseConnectionSettings', () => {
     expect(pool.connectionString).toBe(BASE);
   });
 
+  it.each([BASE, `${BASE}?connection_limit=5`, 'not an address'])('has the system ask after a silent database, and limits no query, for %s', (url) => {
+    const { pool } = databaseConnectionSettings(url);
+    expect(pool).toMatchObject({ keepAlive: true, keepAliveInitialDelayMillis: 30_000 });
+    expect(pool.query_timeout).toBeUndefined();
+    expect(pool.statement_timeout).toBeUndefined();
+  });
+
   it('leaves the pool size to pg when the limit is not a positive whole number', () => {
     expect(databaseConnectionSettings(`${BASE}?connection_limit=0`).pool.max).toBeUndefined();
     expect(databaseConnectionSettings(`${BASE}?connection_limit=lots`).pool.max).toBeUndefined();

@@ -1,197 +1,232 @@
 // ============================================
 // detectMapGrid
-// Client-side grid detection using autocorrelation on
-// grayscale projection profiles.
+// Finds the size of the squares printed on a map's picture.
 //
 // How it works:
-//   1. Downsample the image to at most 512px for performance.
-//   2. Convert to grayscale and compute column-sum and row-sum
-//      projection profiles (one brightness value per column/row).
-//   3. Run 1D autocorrelation on each profile.
-//      A regular grid of lines produces a strong periodic signal;
-//      the lag at the first autocorrelation peak = grid period in px.
-//   4. Scale the detected period back to the original image size.
-//   5. Derive width/height grid square counts from the period.
+//   1. The picture is drawn twice, once at its full width and once at its
+//      full height, the other side at most 512 px, so that no line is lost
+//      and a picture of 16,384 px a side stays small in memory.
+//   2. Each column (then each row) gets one number: how sharply it differs
+//      from the one before it. A printed line is a sharp edge along the whole
+//      picture whether it is lighter or darker than the ground.
+//   3. That list is slid over itself. It matches at one square's distance and
+//      at every multiple, and the longest distance that still matches gives
+//      the size to a small part of a pixel.
+//   4. Both directions have to give the same size.
 //
-// Works well on maps that have visible grid lines baked in.
-// Returns null (silently) when no clear grid is found.
+// It finds the size alone, not where the first line lies.
 // ============================================
 
-/** Maximum dimension to downsample to before analysis */
-const ANALYSIS_MAX_DIM = 512;
+import { toHundredths } from './distance';
 
-/** Grid squares smaller than this in original pixels are ignored */
-const MIN_GRID_PX = 15;
+/** How far the picture is drawn across the direction being measured. */
+const DEPTH_PX = 512;
 
-/** Grid squares larger than this in original pixels are ignored */
-const MAX_GRID_PX = 600;
+/** The most pixels read of a canvas at a time, so that the page can answer in between. */
+const PIXELS_AT_ONCE = 1024 * 1024;
 
-/** Autocorrelation peak must exceed this to be reported (0–1) */
+/** Squares smaller than this are not looked for. */
+const MIN_CELL_PX = 15;
+
+/** Squares larger than this are not looked for. */
+const MAX_CELL_PX = 600;
+
+/** How well the list has to match itself for a grid to be offered, 0 to 1. */
 const MIN_CONFIDENCE = 0.22;
 
-/** Need at least this many grid squares to confirm the pattern */
-const MIN_GRID_COUNT = 3;
+/** A pattern is a grid only where this many squares fit. */
+const MIN_CELLS = 3;
+
+/** A line stands out from the ground this many pixels to each side of it. */
+const LINE_REACH_PX = 12;
+
+/**
+ * The first match at least this share of the best one is taken for one square.
+ * A later one is several squares; an earlier, weaker one is a pattern inside
+ * the square.
+ */
+const FIRST_MATCH_SHARE = 0.6;
+
+/** How much better every second match has to be for two steps to be one square. */
+const PAIRED_MATCH = 1.2;
+
+/** How far apart the two directions' sizes may be, as a share of the size. */
+const AGREEMENT = 0.01;
+
+/** One direction may show only every second, third or fourth line of the other. */
+const MOST_LINES_MISSED = 4;
 
 export interface GridDetectionResult {
-  gridSize: number;    // px per square in the original image
-  width: number;       // estimated grid columns
-  height: number;      // estimated grid rows
-  confidence: number;  // 0–1, higher = more certain
+  /** Pixels of the picture to one square, to two decimals. */
+  cellSize: number;
+  /** 0 to 1, higher is more certain. */
+  confidence: number;
 }
 
+interface Period { size: number; confidence: number }
+
+/** The size of the squares printed on a loaded picture, or null where no grid is clear. */
+export async function detectMapGrid(picture: HTMLImageElement): Promise<GridDetectionResult | null> {
+  const { naturalWidth: width, naturalHeight: height } = picture;
+  if (!width || !height) return null;
+  // Unpacked away from the page where the browser can; drawing it does so otherwise.
+  if (typeof picture.decode === 'function') await picture.decode().catch(() => undefined);
+
+  const columns = await edgesAlong(picture, width, Math.min(height, DEPTH_PX), 'across');
+  const rows = columns && await edgesAlong(picture, height, Math.min(width, DEPTH_PX), 'down');
+  if (!columns || !rows) return null;
+
+  const across = findPeriod(columns);
+  const down = findPeriod(rows);
+  if (!across || !down) return null;
+  const cellSize = sizeBothGive(across, width, down, height);
+  if (cellSize === null) return null;
+  return {
+    cellSize: toHundredths(cellSize),
+    confidence: Math.min(1, (across.confidence + down.confidence) / 2),
+  };
+}
+
+/** Lets the page answer before the next part of the work. */
+const pause = () => new Promise<void>((resolve) => { window.setTimeout(resolve, 0); });
+
 /**
- * Analyse a map image URL and return the detected grid parameters,
- * or null if no confident grid pattern is found.
+ * How sharply each column of the picture ('across') or each row ('down')
+ * differs from the one before it, or null where there is no canvas to read.
  */
-export async function detectMapGrid(imageUrl: string): Promise<GridDetectionResult | null> {
-  const img = await loadImage(imageUrl);
-  if (!img.width || !img.height) return null;
-
-  // Downsample: keep aspect ratio, limit to ANALYSIS_MAX_DIM
-  const scale = Math.min(1, ANALYSIS_MAX_DIM / Math.max(img.width, img.height));
-  const w = Math.max(1, Math.round(img.width * scale));
-  const h = Math.max(1, Math.round(img.height * scale));
-
-  // Draw to offscreen canvas
+async function edgesAlong(
+  picture: HTMLImageElement,
+  length: number,
+  depth: number,
+  direction: 'across' | 'down',
+): Promise<Float64Array | null> {
+  const across = direction === 'across';
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
+  canvas.width = across ? length : depth;
+  canvas.height = across ? depth : length;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
-  ctx.drawImage(img, 0, 0, w, h);
+  // Under the clear parts of a picture, a ground as far from dark lines as from light ones.
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
 
-  const { data: pixels } = ctx.getImageData(0, 0, w, h);
-
-  // Build grayscale column-sum and row-sum projections
-  const colProj = new Float32Array(w);
-  const rowProj = new Float32Array(h);
-
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      // Weighted luminance (ITU-R BT.601)
-      const gray = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
-      colProj[x] += gray;
-      rowProj[y] += gray;
+  const edges = new Float64Array(length);
+  const step = Math.max(1, Math.floor(PIXELS_AT_ONCE / depth));
+  for (let start = 0; start < length; start += step) {
+    await pause();
+    // One more line before the part, for its first line to be compared with.
+    const from = Math.max(0, start - 1);
+    const count = Math.min(length, start + step) - from;
+    const { data } = across
+      ? ctx.getImageData(from, 0, count, depth)
+      : ctx.getImageData(0, from, depth, count);
+    const brightness = (line: number, at: number) => {
+      const i = (across ? at * count + line : line * depth + at) * 4;
+      return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    };
+    for (let at = 0; at < depth; at++) {
+      let before = brightness(0, at);
+      for (let line = 1; line < count; line++) {
+        const here = brightness(line, at);
+        edges[from + line] += Math.abs(here - before);
+        before = here;
+      }
     }
   }
-
-  // Normalise to average brightness per column / row
-  for (let x = 0; x < w; x++) colProj[x] /= h;
-  for (let y = 0; y < h; y++) rowProj[y] /= w;
-
-  // Period search range — converted to downsampled-pixel units
-  const minP = Math.max(3, Math.round(MIN_GRID_PX * scale));
-  const maxPCol = Math.min(Math.floor(w / MIN_GRID_COUNT), Math.round(MAX_GRID_PX * scale));
-  const maxPRow = Math.min(Math.floor(h / MIN_GRID_COUNT), Math.round(MAX_GRID_PX * scale));
-
-  const colResult = findPeriod(colProj, minP, maxPCol);
-  const rowResult = findPeriod(rowProj, minP, maxPRow);
-
-  // Require at least one axis to produce a confident result
-  if (!colResult && !rowResult) return null;
-
-  // Weighted average of the two axis periods (if both found)
-  let periodScaled: number;
-  let confidence: number;
-
-  if (colResult && rowResult) {
-    const totalConf = colResult.confidence + rowResult.confidence;
-    periodScaled = (colResult.period * colResult.confidence + rowResult.period * rowResult.confidence) / totalConf;
-    confidence = totalConf / 2;
-  } else {
-    const r = (colResult ?? rowResult)!;
-    periodScaled = r.period;
-    confidence = r.confidence;
-  }
-
-  if (confidence < MIN_CONFIDENCE) return null;
-
-  // Scale the detected period back to original-image pixels
-  const gridSizePx = periodScaled / scale;
-
-  // Snap to a whole number; bias toward multiples of 5
-  const gridSize = snapToNice(gridSizePx);
-  if (gridSize < MIN_GRID_PX) return null;
-
-  const width = Math.round(img.width / gridSizePx);
-  const height = Math.round(img.height / gridSizePx);
-
-  if (width < MIN_GRID_COUNT || height < MIN_GRID_COUNT) return null;
-
-  return { gridSize, width, height, confidence: Math.min(1, confidence) };
+  // Its memory is given back at once: a phone holds only a few canvases this size.
+  canvas.width = 0;
+  canvas.height = 0;
+  return edges;
 }
 
-// ── Helpers ─────────────────────────────────────────────────────────────────
-
-function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Image load failed'));
-    img.src = url;
+/** The list with the ground around each line taken away, and one pixel's jitter with it. */
+function linesIn(edges: Float64Array): Float64Array {
+  const n = edges.length;
+  const sums = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) sums[i + 1] = sums[i] + edges[i];
+  const apart = edges.map((edge, i) => {
+    const from = Math.max(0, i - LINE_REACH_PX);
+    const to = Math.min(n, i + LINE_REACH_PX + 1);
+    return edge - (sums[to] - sums[from]) / (to - from);
   });
+  return apart.map((_, i) => (apart[Math.max(0, i - 1)] + 2 * apart[i] + apart[Math.min(n - 1, i + 1)]) / 4);
 }
 
-/**
- * Find the dominant period in a 1D signal using normalized autocorrelation.
- * Returns the lag (in samples) of the first strong peak above MIN_CONFIDENCE,
- * along with its confidence value.
- */
-function findPeriod(
-  signal: Float32Array,
-  minLag: number,
-  maxLag: number
-): { period: number; confidence: number } | null {
-  const n = signal.length;
-  if (maxLag <= minLag || n < minLag * 2) return null;
-
-  // Centre the signal
-  const mean = signal.reduce((a, b) => a + b, 0) / n;
-  const c: number[] = Array.from(signal).map(v => v - mean);
-
-  // Zero-lag variance (normalisation factor)
-  const var0 = c.reduce((a, b) => a + b * b, 0);
-  if (var0 === 0) return null;
-
-  // Compute autocorrelation for each candidate lag
-  const acValues: number[] = [];
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    let sum = 0;
-    const count = n - lag;
-    for (let i = 0; i < count; i++) {
-      sum += c[i] * c[i + lag];
-    }
-    acValues.push(sum / var0);
+/** How alike the list and itself moved by `lag` are: 1 is the same, 0 nothing alike. */
+function likeness(lines: Float64Array, lag: number): number {
+  let both = 0;
+  let first = 0;
+  let second = 0;
+  for (let i = 0, j = lag; j < lines.length; i++, j++) {
+    both += lines[i] * lines[j];
+    first += lines[i] * lines[i];
+    second += lines[j] * lines[j];
   }
-
-  // Find the first local maximum that exceeds MIN_CONFIDENCE
-  // "First" matters because we want the fundamental period, not a harmonic.
-  let bestLag = -1;
-  let bestConf = MIN_CONFIDENCE;
-
-  for (let i = 1; i < acValues.length - 1; i++) {
-    const isLocalMax = acValues[i] > acValues[i - 1] && acValues[i] >= acValues[i + 1];
-    if (isLocalMax && acValues[i] > bestConf) {
-      // Accept the first qualifying peak; later peaks are likely harmonics.
-      bestConf = acValues[i];
-      bestLag = i + minLag;
-      break;
-    }
-  }
-
-  if (bestLag === -1) return null;
-  return { period: bestLag, confidence: bestConf };
+  return first > 0 && second > 0 ? both / Math.sqrt(first * second) : 0;
 }
 
-/**
- * Round a raw pixel period to the nearest integer,
- * then nudge toward the closest multiple of 5 if it's within 2px.
- * e.g. 48 → 50, 97 → 100, 53 → 53 (not close enough)
- */
-function snapToNice(px: number): number {
-  const rounded = Math.round(px);
-  const nearestFive = Math.round(rounded / 5) * 5;
-  return Math.abs(nearestFive - rounded) <= 2 ? nearestFive : rounded;
+/** Where the match is best between whole pixels, from the three around its top. */
+function topBetween(match: (lag: number) => number, lag: number): number {
+  const [before, top, after] = [match(lag - 1), match(lag), match(lag + 1)];
+  const bend = before - 2 * top + after;
+  return bend < 0 ? lag + (before - after) / (2 * bend) : lag;
+}
+
+/** How far apart the lines are along one direction, or null where they are not evenly spaced. */
+function findPeriod(edges: Float64Array): Period | null {
+  const n = edges.length;
+  const longest = Math.min(Math.floor(n / MIN_CELLS), MAX_CELL_PX);
+  if (longest < MIN_CELL_PX) return null;
+
+  const lines = linesIn(edges);
+  const known = new Map<number, number>();
+  const match = (lag: number) => {
+    const before = known.get(lag);
+    if (before !== undefined) return before;
+    const found = likeness(lines, lag);
+    known.set(lag, found);
+    return found;
+  };
+
+  // Looked for from below the smallest square, so that a finer pattern is
+  // known for one and its multiples are not taken for squares.
+  const tops: number[] = [];
+  for (let lag = 3; lag <= longest; lag++) {
+    if (match(lag) > MIN_CONFIDENCE && match(lag) > match(lag - 1) && match(lag) >= match(lag + 1)) tops.push(lag);
+  }
+  const best = Math.max(...tops.map(match));
+  const first = tops.find((lag) => match(lag) >= best * FIRST_MATCH_SHARE);
+  if (first === undefined || first < MIN_CELL_PX) return null;
+
+  let size = topBetween(match, first);
+  if (size * 2 <= longest && isHalfASquare(match, size, n)) size = topBetween(match, Math.round(size * 2));
+
+  // Twice as far each time: a peak read over many squares gives one square closer.
+  for (let squares = 2; squares * size + 1 < n / 2; squares *= 2) {
+    const about = Math.round(squares * size);
+    let top = about;
+    for (let lag = about - 2; lag <= about + 2; lag++) if (match(lag) > match(top)) top = lag;
+    if (match(top) < match(first) / 2) break;
+    size = topBetween(match, top) / squares;
+  }
+  return { size, confidence: match(first) };
+}
+
+/** Painted ground often repeats at half a square; the whole ones then match clearly better. */
+function isHalfASquare(match: (lag: number) => number, size: number, n: number): boolean {
+  const average = (steps: number[]) => {
+    const lags = steps.map((step) => Math.round(step * size)).filter((lag) => lag + 1 < n / 2);
+    return lags.reduce((sum, lag) => sum + Math.max(match(lag - 1), match(lag), match(lag + 1)), 0) / Math.max(1, lags.length);
+  };
+  return average([2, 4, 6]) > average([1, 3, 5]) * PAIRED_MATCH;
+}
+
+/** The size both directions give, the longer one counting for more, or null where they disagree. */
+function sizeBothGive(across: Period, width: number, down: Period, height: number): number | null {
+  const smaller = Math.min(across.size, down.size);
+  const larger = Math.max(across.size, down.size);
+  const times = Math.round(larger / smaller);
+  if (times > MOST_LINES_MISSED || Math.abs(larger / times - smaller) > smaller * AGREEMENT) return null;
+  return times > 1 ? smaller : (across.size * width + down.size * height) / (width + height);
 }

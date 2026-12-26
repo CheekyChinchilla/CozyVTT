@@ -433,6 +433,68 @@ describe('the selection and the map', () => {
   });
 });
 
+// The server sends a player only the creatures the fog has uncovered, and says
+// when one comes and goes, so the pointer can be on one that is no longer there.
+describe('a creature the fog uncovers and covers', () => {
+  /** The top left square, the goblin's, as the fog counts it. */
+  const GOBLIN_CELL = 0;
+  const SHEET = 'View Character Sheet';
+  const fog = (...revealedCells: number[]) => fire('fog:cells', { mapId: 'map-a', revealedCells });
+
+  beforeEach(() => {
+    h.set({ userRole: 'PLAYER', currentMap: mapNamed('map-a', { fogEnabled: true }) });
+    render(<MapCanvas />);
+    show(mine());
+    fog();
+  });
+
+  const uncover = () => {
+    fog(GOBLIN_CELL);
+    fire('token:appeared', { mapId: 'map-a', token: token('tok-goblin', 'Goblin', 0, 19, { characterId: 'char-goblin' }) });
+  };
+  const cover = () => {
+    fog();
+    fire('token:disappeared', { mapId: 'map-a', tokenId: 'tok-goblin' });
+  };
+
+  it('is there to point at and select once it is uncovered', () => {
+    mouse.move(surface(), at(0, 19));
+    expect(screen.queryByText('Goblin')).toBeNull();
+
+    uncover();
+    mouse.move(surface(), at(0, 19));
+    expect(screen.getByText('Goblin')).toBeInTheDocument();
+    click(at(0, 19));
+    expect(selected()).toBe('tok-goblin');
+  });
+
+  it('takes its details and the selection with it, under a pointer that has not moved', () => {
+    uncover();
+    click(at(0, 19));
+    mouse.move(surface(), at(0, 19));
+    expect(screen.getByText('Goblin')).toBeInTheDocument();
+
+    fire('token:disappeared', { mapId: 'map-a', tokenId: 'tok-goblin' });
+
+    expect(screen.queryByText('Goblin')).toBeNull();
+    expect(selected()).toBeNull();
+    expect(useGameStore.getState().tokens['tok-goblin']).toBeUndefined();
+  });
+
+  it('takes its menu with it, and the menu does not come back when it does', () => {
+    h.set({ characters: [{ id: 'char-goblin', userId: 'someone', name: 'Goblin' }] });
+    uncover();
+    fireEvent.contextMenu(surface(), at(0, 19));
+    expect(screen.getByText(SHEET)).toBeInTheDocument();
+
+    cover();
+    expect(screen.queryByText(SHEET)).toBeNull();
+
+    uncover();
+    expect(screen.queryByText(SHEET)).toBeNull();
+  });
+});
+
 describe('an Escape something else on the page used', () => {
   it('closes the creature roll picker and leaves the area template up', () => {
     render(<MapCanvas />);
@@ -510,6 +572,19 @@ describe('the arrow keys', () => {
     press('ArrowUp', { shiftKey: true });
 
     expect(sentOf('token.move.end')).toEqual([{ tokenId: 'tok-goblin', mapId: 'map-a', x: 5, y: 15 }]);
+  });
+
+  it.each(['{"x":null,"y":10}', '{"x":"5","y":"10"}', '{}', 'null'])('leave a token with no place on the map where it is stored, and say so (%s)', (position) => {
+    render(<MapCanvas />);
+    show({ ...token('tok-goblin', 'Goblin', 5, 10), position: JSON.parse(position) });
+    select('tok-goblin');
+
+    press('ArrowRight');
+
+    expect(sentOf('token.move.start')).toEqual([]);
+    expect(sentOf('token.move.end')).toEqual([]);
+    expect(positionOf('tok-goblin')).toEqual(JSON.parse(position));
+    expect(announced()).toBe('Selected Goblin, no place on the map');
   });
 
   it('end the hold of a token picked up by a click one square over from where it stood', () => {
@@ -988,6 +1063,16 @@ describe('Enter on a token out of sight', () => {
     const { left, top } = menuAt();
     expect(left).toBeLessThanOrEqual(page.left + page.width - 160);
     expect(top).toBeLessThanOrEqual(page.top + page.height - 240);
+  });
+
+  it('opens the menu of a token with no place on the map in the middle of the view', async () => {
+    render(<MapCanvas />);
+    show({ ...token('tok-goblin', 'Goblin', 0, 0), position: JSON.parse('{"x":null,"y":{}}') });
+    select('tok-goblin');
+
+    await act(async () => { press('Enter'); });
+
+    expect(menuAt()).toEqual({ left: page.left + page.width / 2, top: page.top + page.height / 2 });
   });
 
   it('pans a token an arrow walks out of the view back into it', () => {

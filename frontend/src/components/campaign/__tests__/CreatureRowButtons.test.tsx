@@ -93,7 +93,7 @@ it("names the form's button that removes a trait", async () => {
   await screen.findByText('Boss Bat');
   await userEvent.click(screen.getByRole('button', { name: /Create Custom/ }));
   await userEvent.click(screen.getByRole('button', { name: /Advanced Stats/ }));
-  const traits = screen.getByText('Traits', { selector: 'label' }).parentElement!;
+  const traits = screen.getByRole('group', { name: 'Traits' });
   await userEvent.click(within(traits).getByRole('button', { name: /Add/ }));
 
   expect(screen.getByTitle('Remove')).toHaveAttribute('aria-label', 'Remove');

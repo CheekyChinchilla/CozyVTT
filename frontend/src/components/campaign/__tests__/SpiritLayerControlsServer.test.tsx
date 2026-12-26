@@ -13,7 +13,7 @@ import { it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useGameStore } from '@/stores/gameStore';
-import { TokenLayer, type Token } from '@/types';
+import { TokenLayer, TokenType, type Token } from '@/types';
 
 vi.mock('framer-motion', () => {
   const MotionDiv = (props: Record<string, unknown>) => {
@@ -31,12 +31,15 @@ vi.mock('framer-motion', () => {
 
 const updateCampaignSpiritLayer = vi.fn();
 const veil = vi.hoisted(() => ({ open: false }));
+const shown = vi.hoisted(() => ({
+  map: { id: 'map-1', width: 30, height: 20, gridSize: 50, gridType: 'square', feetPerSquare: 5, distancePerCell: null, distanceUnit: 'ft' } as Record<string, unknown>,
+}));
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({
     campaign: { id: 'campaign-1', spiritLayerEnabled: veil.open, spiritLayerStyle: 'wispy' },
     // The table on another map than the one on screen.
     currentMap: { id: 'map-table' },
-    viewedMap: { id: 'map-1' },
+    viewedMap: shown.map,
     updateCampaignSpiritLayer,
     gmViewBothPlanes: true,
     setGmViewBothPlanes: vi.fn(),
@@ -56,6 +59,13 @@ import SpiritLayerControls from '../SpiritLayerControls';
 beforeEach(() => {
   vi.clearAllMocks();
   veil.open = false;
+  shown.map = { ...shown.map, gridType: 'square' };
+});
+
+const shade = (x: number, y: number): Token => ({
+  id: 'shade', name: 'Shade', characterId: null, imageUrl: '', position: { x, y }, size: { width: 1, height: 1 },
+  layer: TokenLayer.SPIRIT, visible: false, controlledBy: null, rotation: 0, conditions: [], metadata: {},
+  type: TokenType.NPC, disposition: null, hp: null, showHpBar: false, notes: '', initiative: null, obscured: false,
 });
 
 it('asks the server to open the veil and leaves the page as it is until the server says so', async () => {
@@ -73,7 +83,7 @@ it('puts the style back when the server refuses it', async () => {
   const shadow = screen.getByRole('button', { name: /Shadow/ });
   await userEvent.click(shadow);
 
-  expect(await screen.findByText('Invalid spirit layer style')).toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Invalid spirit layer style');
   await waitFor(() => expect(screen.getByRole('button', { name: /Wispy/ })).toHaveAttribute('aria-pressed', 'true'));
   expect(shadow).toHaveAttribute('aria-pressed', 'false');
   expect(emitSpiritLayerStyleChange).not.toHaveBeenCalled();
@@ -108,11 +118,47 @@ it('is announced by name, and Escape and its Close button close it', async () =>
 // A GM preparing a map shows or hides a spirit token of that map, not of the
 // table's.
 it("toggles a spirit token of the map on screen", async () => {
-  useGameStore.getState().setTokens([{
-    id: 'shade', name: 'Shade', imageUrl: '', position: { x: 1, y: 1 }, size: { width: 1, height: 1 },
-    layer: TokenLayer.SPIRIT, visible: false, controlledBy: null, rotation: 0, conditions: [], metadata: {},
-  } as unknown as Token], 'map-1');
+  useGameStore.getState().setTokens([shade(1, 1)], 'map-1');
   render(<SpiritLayerControls isOpen onClose={() => {}} />);
   await userEvent.click(screen.getByTitle('Show token'));
   expect(emitSpiritLayerTokenToggle).toHaveBeenCalledWith('map-1', 'shade', true);
+});
+
+// The map's cards name a square on a map of squares, and with no grid how far
+// a token is from the map's edges; the panel says the same of its spirits.
+it('says where a spirit token stands as the map does', () => {
+  useGameStore.getState().setTokens([shade(3, 4)], 'map-1');
+  const { unmount } = render(<SpiritLayerControls isOpen onClose={() => {}} />);
+  expect(screen.getByText('(3, 4)')).toBeInTheDocument();
+  unmount();
+
+  shown.map = { ...shown.map, gridType: 'none' };
+  useGameStore.getState().setTokens([shade(3.5, 4.25)], 'map-1');
+  render(<SpiritLayerControls isOpen onClose={() => {}} />);
+  expect(screen.getByText('20 ft across, 76 ft down')).toBeInTheDocument();
+});
+
+it('says a spirit token whose stored position cannot be read has no place', () => {
+  shown.map = { ...shown.map, gridType: 'square' };
+  useGameStore.getState().setTokens([{ ...shade(3, 4), position: JSON.parse('{"x":null}') }], 'map-1');
+  render(<SpiritLayerControls isOpen onClose={() => {}} />);
+  expect(screen.getByText('No place on the map')).toBeInTheDocument();
+});
+
+it('follows a spirit token that moves while the panel is open', () => {
+  useGameStore.getState().setTokens([shade(3, 4)], 'map-1');
+  render(<SpiritLayerControls isOpen onClose={() => {}} />);
+  act(() => { useGameStore.getState().patchToken('shade', { position: { x: 7, y: 2 } }); });
+  expect(screen.getByText('(7, 2)')).toBeInTheDocument();
+});
+
+// The sentence beside each switch filled its row up to the button, and the two
+// touched. jsdom lays nothing out, so the classes are what is checked.
+it('keeps a space between each switch and the words beside it', () => {
+  render(<SpiritLayerControls isOpen onClose={() => {}} />);
+  for (const title of ['Open the veil', 'Switch to single-plane view']) {
+    const button = screen.getByTitle(title);
+    expect(button.className.split(/\s+/)).toContain('shrink-0');
+    expect(button.parentElement?.className.split(/\s+/)).toContain('gap-4');
+  }
 });

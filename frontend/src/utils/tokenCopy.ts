@@ -1,5 +1,7 @@
-import { CampaignRole, type CampaignMembership, type CreateTokenRequest, type Position, type Size, type Token } from '@/types';
+import { CampaignRole, type CampaignMembership, type CreateTokenRequest, type Position, type Token } from '@/types';
 import { extractAssetId } from './assetUrl';
+import { besidePosition, mapCells, type CellsOfMap } from '@/components/campaign/map/coords';
+import { placeOf, sizeInCells, type CentredToken } from './tokenCentre';
 
 /**
  * The request that puts an existing token somewhere else.
@@ -26,6 +28,18 @@ export function tokenCopyRequest(token: Token, position: Position): CreateTokenR
     position,
   };
 }
+
+/**
+ * Where a duplicate of a token goes: beside it, by the map's kind of grid
+ * (besidePosition), with its whole footprint on the map. Null for a token with no place (placeOf),
+ * which has nothing beside it: no copy is made, and NO_PLACE_TO_COPY says so.
+ */
+export function copyPosition(token: CentredToken, map: CellsOfMap): Position | null {
+  const place = placeOf(token.position);
+  return place && besidePosition(mapCells(map), place, sizeInCells(token.size));
+}
+
+export const NO_PLACE_TO_COPY = 'This token has no place on the map, so it cannot be duplicated.';
 
 /**
  * Who controls a copy of a token: its controller, while they are still a
@@ -62,23 +76,4 @@ export function tokenControllerStanding(
   const member = memberships?.find((m) => m.userId === controlledBy);
   if (member?.role === CampaignRole.PLAYER) return { kind: 'player', name: member.user?.displayName ?? controlledBy };
   return { kind: 'not a player', name: member?.user?.displayName ?? null };
-}
-
-/**
- * A position that keeps the token's whole footprint on the map.
- *
- * The three move sites clamped differently: one to `width - 1`, which lets a
- * token wider than a square hang off the edge, and two to
- * `width - size.width`. Neither stopped a negative, which a token larger than
- * the destination map produces.
- */
-export function clampTokenPosition(
-  position: Position,
-  size: Size,
-  map: { width: number; height: number }
-): Position {
-  return {
-    x: Math.max(0, Math.min(position.x, map.width - size.width)),
-    y: Math.max(0, Math.min(position.y, map.height - size.height)),
-  };
 }

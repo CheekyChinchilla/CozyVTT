@@ -247,7 +247,7 @@ do not need to ask the GM.
 |---|---|
 | The campaign | You stop seeing it and playing in it straight away, in every tab you have it open in |
 | Your characters in it | On **My Characters**, yours as before, in no campaign |
-| Your tokens on its maps | They stay where they are; only the GM can move or remove them |
+| Your tokens on its maps | They stay where they are, with the picture they have; only the GM can move, change or remove them |
 | Your place in the initiative order | It stays until the GM removes it |
 | Your notes and saved rolls | Kept, and readable from your dashboard under **Notes From Campaigns You Have Left** (see [If you leave or are removed](#if-you-leave-or-are-removed)) |
 
@@ -351,9 +351,9 @@ and you can keep up to 50 per campaign. If an expression can't be rolled, CozyVT
 says so when you save it rather than letting you find out later with a button
 that never works.
 
-**Why everyone saw my roll:** Dice results are public by default — everyone sees what you rolled unless you tick **Secret Roll** first (see *Secret rolls* below). When your GM rolls secretly, nothing reaches you at all, not even a notice that they rolled.
+**Why everyone saw my roll:** Dice results are public by default — everyone sees what you rolled unless you tick **Secret Roll** first (see *Secret rolls* below). When your GM rolls secretly, or for a creature you can't see, nothing reaches you at all, not even a notice that they rolled. The exception is a creature in your initiative order: you see its rolls wherever it is.
 
-**Your roll history sticks around.** The panel reads like the chat beside it — a running list, oldest at the top, newest at the bottom — so you can see several rolls at once instead of stepping through them one at a time. It's kept on the server, so refreshing the page, closing the tab and coming back, or losing your connection for a minute won't wipe it. Only the GM can clear it.
+**Your roll history sticks around.** The panel reads like the chat beside it — a running list, oldest at the top, newest at the bottom — so you can see several rolls at once instead of stepping through them one at a time. It's kept on the server, so refreshing the page, closing the tab and coming back, or losing your connection for a minute won't wipe it. Only the GM can clear it. When your GM rolls for a creature that you can see and others can't, the roll is in your list and not in theirs, and it stays there.
 
 **Secret rolls.** Tick **Secret Roll** (on a phone, under **More**) and your result is hidden from the other players. It still appears in your own list, marked as secret, so you can look back at it. **Your GM can see it too** — that is deliberate, so they can settle a dispute about what was actually rolled. If you would rather not have your secret rolls cluttering the list, the **Secret** button at the top of the panel (on a phone, the eye under **More**), which appears once the list holds a secret roll, hides them; that only changes your own view, and nobody else's rolls are affected either way.
 
@@ -389,11 +389,13 @@ On a Fantasy d20 sheet the menu reads **Normal**, **Fortune** and **Misfortune**
 
 When the GM has placed your character's token on the map, you can move it: click the token to pick it up, move the pointer to where you want it, and click that square to put it down. Letting go of the mouse button does not put it down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. You can't move it while the session is paused or has ended.
 
-**How far it has come.** While you hold your token, the bottom left of the map shows how far it is from the square you picked it up from to the square it would land on, such as "Carried 15 ft (3 sq)". It is measured as the **Ruler** measures (see [Measuring and Spell Areas](#measuring-and-spell-areas)), by the map's grid scale and its rule for diagonals, and the squares count a diagonal as one. It sits beside the square under your pointer, or just above the token card when one shows there; on a phone it is at the foot of the map. It goes when you put the token down or back.
+**How far it has come.** While you hold your token, the bottom left of the map shows how far it is from the square you picked it up from to the square it would land on, such as "Carried 15 ft (3 sq)". It is measured as the **Ruler** measures (see [Measuring and Spell Areas](#measuring-and-spell-areas)), by the map's grid scale and its rule for diagonals, and the squares count a diagonal as one. It is in the unit your GM chose for the map, so it may read "Carried 4.5 m (3 sq)". On a map with no grid it is the straight line from where your token stood, with no squares: "Carried 17 ft". It sits beside the square under your pointer, or just above the token card when one shows there; on a phone it is at the foot of the map, inside the token card when the phone is on its side. It goes when you put the token down or back.
 
-**Selecting a token.** Clicking a token also selects it, and a dashed light-blue ring marks it until you click empty ground or select another; dragging the map leaves it selected. You can select any token you can see, yours or not, by clicking it; a right-click selects the token too when its menu opens for you. A token that isn't yours is only selected, never picked up. A screen reader says which token is selected and on which square.
+**Selecting a token.** Clicking a token also selects it, and a dashed light-blue ring marks it until you click empty ground or select another; dragging the map leaves it selected. You can select any token you can see, yours or not, by clicking it; a right-click selects the token too when its menu opens for you. A token that isn't yours is only selected, never picked up. A screen reader says which token is selected and on which square, or, on a map with no grid, how far it is from the map's left and top edges.
 
 **Moving from the keyboard.** Click the map first, so the keys go to it. With your token selected, the arrow keys move it one square, or five with **Shift**; if you're holding it, an arrow puts it down one square over from where it stood. **,** and **.** (or **<** and **>**) select your previous or next token, handy when you control more than one, and the map pans to keep it in sight, two squares in from the edge. **Enter** opens the selected token's menu, and **Esc** lets go of one thing at a time: the menu, then the **Ping** button if you pressed it, then a token you're holding, then the drawing tools, the ruler or the area template if you have one up, then the selection. The mouse's rules apply: no moving while the session is paused, and not onto a square someone else is standing on. The keys go to the map only while it has the keyboard: click anywhere else, such as on the chat, and they go there instead, and a window open over the map takes them too. Click the map again to take them back. A token you selected that the map no longer shows, because it has gone under fog, stays selected but the keys leave it alone. Every key is in [Keyboard Shortcuts](#keyboard-shortcuts).
+
+**On a map with no grid.** Some maps have no squares: your GM decides that for each map. There your token goes down exactly where you click, and the part of it you picked up stays under the pointer. An arrow key moves it as far as one square would be, 5 ft on most maps, or five times that with **Shift**, and it stops at the edge of the map.
 
 *GIF pending — Picking up a player token and placing it across the map.*
 
@@ -423,7 +425,7 @@ On a tablet or a phone your finger does what the mouse does, and a little more:
 | Move it in two taps | Tap your token, then tap the square. In between it stays in your hand, drawn faded on its own square with the selection ring, its hit-point bar and its conditions, so you can move the map with one finger, or pinch, and keep hold of it. Slide the token from its own square to carry it, or tap the square it came from to put it back. |
 | Put back a token you are holding | Tap **Put back** in the bar at the top of the map, which names the token. It does what **Esc** does. |
 | Move the map | Slide one finger anywhere but on a token you can move. Pinch two fingers to zoom, about your fingers. |
-| Read a token's details | Tap it. It is selected, and its card shows at the bottom left of the map (on a phone, across its foot), as hovering it with a mouse would (see [Pointing at a token](#pointing-at-a-token)). The card lets taps through to the map under it, except on its **✕**, which closes it until you next tap a token, the same one included. |
+| Read a token's details | Tap it. It is selected, and its card shows at the bottom left of the map (on a phone, across its foot), as hovering it with a mouse would (see [Pointing at a token](#pointing-at-a-token)). The card lets taps through to the map under it, except on its **✕**, which closes it until you next tap a token, the same one included. A small phone on its side leaves the card out while the map has no height for all of it. |
 | Open a token's menu | Press and hold the token for half a second: the menu a right-click opens there opens, with the same items, and the token is selected. Lift your finger and tap an item. |
 | Open a character's or a combatant's menu | Press and hold its row in the **Campaign Roster** or the initiative tracker for half a second: the menu a right-click opens there opens. A tap on a character still opens its sheet, and sliding your finger scrolls the panel. |
 | Roll from your sheet with advantage | Tap a stat to roll it. Press and hold it for half a second for **Normal**, **Advantage** and **Disadvantage** (**Fortune** and **Misfortune** in Fantasy d20), or set **Roll mode** in the sheet's header for a run of rolls. See [Rolling from your sheet](#rolling-from-your-sheet). |
@@ -433,13 +435,17 @@ On a tablet or a phone your finger does what the mouse does, and a little more:
 | Point at the map | Tap the spot twice, quickly, on empty ground: everyone sees your ping where the second tap lands, as with **Tab**. It works while no tool is up; two taps on a token do what they always do, and ping nothing. Or press and hold the spot for half a second, on empty ground or on a token that has no menu for you. Or tap **Ping** in the map's toolbar, then tap the spot; you can move the map first. Tap **Ping** again to put it away. |
 | Draw on the map | With **Draw** up, one finger draws and two fingers move and pinch the map; with the eraser, the text label or the polygon, one finger moves the map too, and a tap acts. Holding a finger still opens no menu (see [Drawing and pointing](#drawing-and-pointing)). |
 
+On a map with no grid, your token goes down exactly where you lift your finger, or where you tap. While you hold a token you tapped, a tap on the faded token puts it back; to move it only a little, slide it. The **Ruler** ends, and a spell area is placed, exactly where your finger is too, and there is no **Snap to grid** to untick.
+
 A stylus works as a mouse, and opens no menu by holding: use a finger for that. Tap your token with it to pick it up and tap the square to put it down. On a tablet that can tell a stylus hovering just above it, the token follows the stylus meanwhile; take the stylus away and the token waits, faded, on its own square.
 
 On a phone or a tablet some controls are bigger than on a computer, at least 44 pixels square, so a fingertip hits the one it means: the map's toolbar, **Put back**, the **AoE Shape** panel's buttons, the card's **✕**, the items of the token, door and character menus and of a character sheet's roll menu, the buttons of a sheet's **Roll mode**, the close buttons of messages, dialogs, side panels and the **Roll...** pickers, the icon buttons in the page's header, your character's hit point buttons in the party panel, and the names and your die in the initiative tracker. A menu taller than the screen scrolls. Where a row is too narrow for its buttons, they go onto a line of their own: in a narrow party panel your character's hit point buttons take two lines, **−5** and **−** beside the hit points and **+** and **+5** under them on the right. With a mouse they keep their usual size, and other controls keep the size they have on a computer.
 
 ### Two creatures can't stand in the same square
 
-Try to finish a move on a square somebody is already standing in and the move is refused, with a note saying who is in the way, or "Someone" for a creature hidden from you under fog. That matches the rules: you can move *past* another creature, but you can't end your move on top of one.
+Try to finish a move on a square somebody is already standing in and the move is refused, with a note saying who is in the way. That matches the rules: you can move *past* another creature, but you can't end your move on top of one. A creature hidden from you, in the dark or under fog, usually doesn't stop your move, because your browser isn't told it is there; where it does, the note says "Someone".
+
+On a map with no grid, the move is refused where your token would overlap another creature's. You can stand right beside it, and a very small overlap, up to a tenth of a square, is let through. If you are refused, put your token down a little further away.
 
 A creature at **zero hit points** is the exception. It's drawn faded to show it's down, and you can move onto its square — the body stays there marking where it fell without getting in the way of the fight. That only works when you can see its hit points: another player's character, or a creature whose HP bar the GM has turned on. A creature whose hit points the GM keeps hidden looks standing to you until the GM removes it.
 
@@ -447,7 +453,9 @@ If your token ends up underneath another one anyway — your GM can place tokens
 
 ### Pointing at a token
 
-Hover any token and a card appears in the bottom-left with a large view of its picture, its **HP**, any **conditions** it has, and its **Initiative** if it is in the current fight. It stays useful while you are holding a token: the card follows the square under your cursor, so you can see who is already standing where you are about to land. On a touch screen, which has no hover, tap a token instead: the card shows the token you selected, and taps on the map under it still reach the map. Close it with **✕**; it shows again the next time you tap a token.
+Hover any token and a card appears in the bottom-left with a large view of its picture, its name, on a map of squares the numbers of the square you are pointing at, such as (4, 7), its **HP**, any **conditions** it has, and its **Initiative** if it is in the current fight. It stays useful while you are holding a token: the card follows the square under your cursor, so you can see who is already standing where you are about to land. On a touch screen, which has no hover, tap a token instead: the card shows the token you selected, and taps on the map under it still reach the map. Close it with **✕**; it shows again the next time you tap a token.
+
+On a map with no grid, the card also says where the token stands: "20 ft across, 76 ft down" means its centre is 20 ft from the left edge of the map and 76 ft from the top. On a map in another unit it reads in that unit, such as "6 m across, 22.9 m down".
 
 You will only ever see what you are meant to. Another player's hit points come from their character sheet, which you can already read. A creature's are the GM's to reveal, and appear only once they turn its HP bar on. A grey token with a question mark is something you can see but cannot make out: the GM has obscured it, and your browser is not sent its name, picture, conditions, hit points or who controls it until they reveal it. And a token standing in unrevealed fog tells you nothing at all — no name, no picture, nothing.
 
@@ -467,7 +475,7 @@ Areas open up as you explore. If your GM is using **dynamic lighting** as well, 
 
 Things worth knowing:
 
-- **Creatures standing in hidden areas are invisible to you** — including their tokens, and including their turn marker during combat. If the initiative tracker shows a creature you can't find on the map, that's deliberate. Something is out there. A creature the GM has hidden is not listed at all until they reveal it, and neither is one on a map the GM hasn't switched to, or on the other plane when your GM uses the spirit realm.
+- **Creatures standing in hidden areas are invisible to you** — including their tokens, and including their turn marker during combat. If the initiative tracker shows a creature you can't find on the map, it is somewhere your character can't see, in the dark or behind a wall. A creature the GM has hidden, or one still under fog of war, is not listed at all until they reveal it, and neither is one on a map the GM hasn't switched to, or on the other plane when your GM uses the spirit realm.
 - **You can't reveal fog yourself.** Only the GM can, so there's nothing you can accidentally break by moving around.
 - **With dynamic lighting on, you see through the tokens you control.** If you control none on the map, the whole map is black and a line at its foot says **You have no token on this map to see through. Ask your GM for one.** Your GM can give you control of a token, and the line goes. In the spirit realm only a token there counts, so the line says the same about the spirit realm.
 - **You open and close the doors you can see.** Click a door to open or close it, or right-click it for **Open Door** or **Close Door**. With dynamic lighting on, that means a door your character can see: one in the dark, or behind a wall, can't be clicked until you can see it. With fog of war on, it means a door beside a square the GM has revealed to you. A locked door looks like any closed door until you try it, and then you are told it is locked.
@@ -508,15 +516,26 @@ If a session shows no notes, your GM simply didn't write any that night.
 
 Two tools in the toolbar above the map answer "can I actually reach that?" before you commit to a turn. Both are private — they draw on your screen only, so nobody sees you working out whether the fireball catches your own party.
 
-**Ruler** (the ruler icon) — measures from **your own token**, so there's nothing to click: turn it on and move the cursor, and the distance in feet follows, using the map's scale and its diagonal rule. If your GM hasn't placed your token on the map yet, the ruler has nothing to measure from and won't draw.
+Distances are in the unit your GM chose for the map: feet, metres, miles or kilometres. Your character sheet does not change with it: its speeds and ranges stay as they are written, in feet in 5E and Fantasy d20. On a map in metres, count in squares. At 1.5 m a square, one square is 5 ft on your sheet:
+
+| On your sheet | Squares | On a map at 1.5 m a square |
+|---|---|---|
+| 5 ft | 1 | 1.5 m |
+| 20 ft | 4 | 6 m |
+| 30 ft | 6 | 9 m |
+| 60 ft | 12 | 18 m |
+
+**Ruler** (the ruler icon): measures from **your own token**, so there's nothing to click: turn it on and move the cursor, and the distance follows, using the map's scale and its diagonal rule, such as "15 ft (3 sq)" or "4.5 m (3 sq)". On a map with no grid it is the straight line from the middle of your token to the cursor, with no squares: "17 ft". If your GM hasn't placed your token on the map yet, the ruler has nothing to measure from and won't draw.
 
 On a touch screen, which has no cursor, tap the square you want to measure to, or slide one finger to it: the line stays when you lift, and the next tap moves its end. While the ruler is up, one finger measures and two fingers move and zoom the map. A tap on your own token still picks it up and puts the ruler away, and while you hold it a tap puts it down, as it would with the ruler away. A stylus taps the same way.
 
-**AoE Shape** (the lightning icon) — draws a spell area. Pick **Circle**, **Cone**, **Line** or **Cube**, set the size in feet or use one of the presets, and move the cursor to position it. A cone has your game's shape: in 5E as wide at its far end as it is long, in Fantasy d20 a quarter circle.
+**AoE Shape** (the lightning icon): draws a spell area. Pick **Circle**, **Cone**, **Line** or **Cube**, set the size in the map's unit or use one of the presets, and move the cursor to position it. The size starts at 4 squares' worth, which is 20 ft at 5 ft a square. The smallest size is one square's worth, or 5 ft on a map in feet with larger squares. A size can hold a decimal, typed with a point or a comma. A cone has your game's shape: in 5E as wide at its far end as it is long, in Fantasy d20 a quarter circle.
 
 For a cone or a line, **click your own token first**. That square becomes the pivot, and moving the cursor swings the shape around it — the point it comes out of slides around the square's edge to follow your aim, so it always leaves on the side you're pointing and never cuts back across you. Keep turning until you can see what the attack catches.
 
 For something you cast at a distance rather than from yourself — a wall of fire, say — hold **Alt** while clicking, or untick **Snap to grid** in the AoE panel. That drops the grid snapping and pins the shape exactly where you clicked, and it turns about that point instead.
+
+On a map with no grid, every shape goes exactly where you click, so there is no **Snap to grid** and no need for **Alt**. A cone or a line starts at that point: click the edge of your token on the side you are aiming.
 
 On a touch screen, which has no cursor to aim with, put your finger on the square the cone or line comes from and slide it towards your target: the shape is pinned on that square and turns to follow your finger, and stays aimed when you lift. A tap moves a shape to the square you tap.
 
@@ -556,7 +575,7 @@ If you ping repeatedly in quick succession, some will be quietly ignored — tha
 | **Eraser** | Click or tap one of your own drawings to erase it. |
 | **Laser pointer** | Drag to point at something. Everyone sees the trail, which fades within 3 seconds; nothing is kept. With reduced motion turned on in your system the trail does not fade: it shows whole for 3 seconds, then goes. |
 
-Pick a colour, a width, and for shapes **Fill shapes** and **Snap to grid**. **Clear mine** erases every drawing of yours on the map. You can erase only your own drawings; the GM can erase anyone's.
+Pick a colour, a width, and for shapes **Fill shapes** and **Snap to grid**. **Snap to grid** is not offered on a map with no grid. **Clear mine** erases every drawing of yours on the map. You can erase only your own drawings; the GM can erase anyone's.
 
 While the tools are up, a click draws, so it does not pick up your token. Put them away to move it. With a mouse the right button moves the map; on a touch screen, two fingers do.
 
@@ -573,8 +592,8 @@ The **Initiative** tab in the right sidebar shows the turn order. As the GM adds
 *Screenshot pending — Initiative tracker during combat.*
 
 You'll see:
-- **The combatants in the fight**, in order, highest initiative first. A creature isn't listed while the GM has it hidden, while it stands on a map the GM hasn't switched to, or while it is on the other plane when your GM uses the spirit realm; one that is merely out of your sight, in the dark or under fog, is listed
-- **Current turn** highlighted
+- **The combatants in the fight**, in order, highest initiative first. A creature isn't listed while the GM has it hidden, while it is under fog of war, while it stands on a map the GM hasn't switched to, or while it is on the other plane when your GM uses the spirit realm; one that is merely out of your sight in the dark is listed. When the GM reveals one, it takes its place in the order
+- **Current turn** highlighted. While a creature that isn't listed takes its turn, the round shows and nobody is highlighted, until the turn comes to someone who is listed
 - **HP** for a creature once the GM has turned its HP bar on, and for any creature token you control; it follows the token as the GM changes it. Your own character's hit points are on your sheet and roster card, not in the tracker
 
 When it's your turn, your name is highlighted. Describe your actions in chat and move your token on the map.
@@ -592,7 +611,7 @@ The GM controls when initiative advances — after your turn, they'll click **Ne
 
 **Watch the map, too.** Whoever's turn it is gets a pulsing gold ring around their token. That's the fastest way to tell which creature is acting when the GM has several of the same monster on the board — three identical wolves look alike in the list, but only one is ringed on the map.
 
-If a creature is somewhere you haven't explored, you won't see a ring for it — the tracker will show its turn passing, but its position stays a mystery. A creature the GM has hidden isn't in your tracker at all, and neither is one on a map the GM hasn't switched to or on the other plane.
+If a creature is out of your sight in the dark, you won't see a ring for it — the tracker will show its turn passing, but its position stays a mystery. A creature the GM has hidden, or one still under fog of war, isn't in your tracker at all, and neither is one on a map the GM hasn't switched to or on the other plane. While such a creature takes its turn, the tracker shows nobody's turn, and the round stays as it was until the next turn you are shown: something out there is acting. If nobody in the fight is someone you are shown, the tracker shows no fight.
 
 **Not sure which wolf is which?** Hover a name in the tracker and that creature's token lights up on the map with a thin white outline. It works the other way too — hover a token on the map and its row in the turn order tints. Hovering only points; it never selects or moves anything.
 
@@ -838,8 +857,8 @@ On the map, once you've clicked it. Press `?` on the map, or click **Keyboard sh
 | Action | Shortcut |
 |--------|---------|
 | Select the previous or next token you can act on | `,` `.` (or `<` `>`) |
-| Move the selected token one square | `Arrow keys` |
-| Move the selected token five squares | `Shift + arrow keys` |
+| Move the selected token one square, or as far on a map with no grid | `Arrow keys` |
+| Move the selected token five squares, or as far on a map with no grid | `Shift + arrow keys` |
 | Turn the selected token 45 degrees anticlockwise or clockwise | `[` `]` |
 | Open the selected token's menu | `Enter` |
 | Let go of one thing: the menu, the armed **Ping**, a held token, the tool, then the selection | `Esc` |

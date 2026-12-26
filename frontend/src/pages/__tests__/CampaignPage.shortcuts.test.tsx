@@ -76,7 +76,7 @@ describe('the keyboard shortcuts window on the campaign page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
 
     expect(shortcutsWindow()).not.toBeNull();
-    expect(screen.getByText('Move the selected token one square')).toBeInTheDocument();
+    expect(screen.getByText('Move the selected token one square, or as far on a map with no grid')).toBeInTheDocument();
     expect(screen.queryByText('Undo the last wall change')).not.toBeInTheDocument();
   });
 

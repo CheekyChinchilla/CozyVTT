@@ -9,6 +9,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import NpcRollPicker from '../NpcRollPicker';
+import userEvent from '@testing-library/user-event';
+import { expectFolds } from '@/test/foldingHeading';
 import { anyMenuShown, menuOpened, whenMenuOpens } from '@/components/ui/openMenus';
 import type { NpcStatBlock, Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
@@ -110,7 +112,7 @@ describe('the roll mode', () => {
   function rollWithDisadvantage(option: RegExp) {
     const onRoll = vi.fn();
     render(<NpcRollPicker token={token({})} gameSystem="FIFTH_EDITION" onRoll={onRoll} onClose={() => undefined} anchorX={0} anchorY={0} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
     fireEvent.click(screen.getByRole('button', { name: option }));
     return onRoll.mock.calls[0] as [string, string, string | undefined];
@@ -201,4 +203,27 @@ describe('the order of the list', () => {
     const rolls = screen.getAllByRole('button').filter((b) => /Attack|Save|Stealth|STR/.test(b.textContent ?? ''));
     expect(rolls[0].textContent).toMatch(/^Handaxe \(Attack/);
   });
+});
+
+it('tells a screen reader whether the roll modes are open, and calls the list no menu', async () => {
+  render(<NpcRollPicker token={token({})} gameSystem="FIFTH_EDITION" onRoll={vi.fn()} onClose={vi.fn()} anchorX={0} anchorY={0} />);
+  const control = () => screen.getByRole('button', { name: 'Roll mode: Normal' });
+  // A menu would promise arrow keys, which these plain buttons do not have.
+  expect(control()).not.toHaveAttribute('aria-haspopup');
+  await expectFolds(control, () => screen.getByRole('button', { name: 'Advantage' }), false);
+});
+
+it('names the Roll mode button by what it is and its value, and marks the mode chosen', async () => {
+  render(<NpcRollPicker token={token({})} gameSystem="FIFTH_EDITION" onRoll={vi.fn()} onClose={vi.fn()} anchorX={0} anchorY={0} />);
+  const button = screen.getByRole('button', { name: 'Roll mode: Normal' });
+  // The words on the button stay the mode alone.
+  expect(button).toHaveTextContent(/^Normal$/);
+  await userEvent.click(button);
+  expect(screen.getByRole('button', { name: 'Normal' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Advantage' })).toHaveAttribute('aria-pressed', 'false');
+  await userEvent.click(screen.getByRole('button', { name: 'Advantage' }));
+  expect(button).toHaveAccessibleName('Roll mode: Advantage');
+  await userEvent.click(button);
+  expect(screen.getByRole('button', { name: 'Advantage' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Normal' })).toHaveAttribute('aria-pressed', 'false');
 });

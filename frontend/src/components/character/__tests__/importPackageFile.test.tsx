@@ -82,15 +82,22 @@ describe('a package character file in the import window', () => {
     const onImport = vi.fn().mockResolvedValue({ grit: 40, retired: { motto: kept, luck: { ...kept, label: 'luck', value: 2.5 } } });
     const onClose = vi.fn();
     render(<ImportCharacterModal onClose={onClose} onImport={onImport} existingCharacterNames={[]} />);
+    // The window takes the focus a frame after it opens; a focus checked below must come after that.
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     choose({ gameSystem: EXAMPLE_ID, systemPackage: systemPackage(), data: { grit: 40, motto: 'Read the water first.' } });
     expect(await screen.findByText('Character Loaded Successfully')).toBeInTheDocument();
+    screen.getByRole('button', { name: /^Import/ }).focus();
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = screen.getAllByRole('status');
     fireEvent.click(screen.getByRole('button', { name: /^Import/ }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      "2 values from the file have no place on this server's version of the sheet. They are kept under Values no longer on the sheet, at the foot of the sheet.",
-    );
+    const said = "2 values from the file have no place on this server's version of the sheet. They are kept under Values no longer on the sheet, at the foot of the sheet.";
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    expect(places.filter((at) => at.textContent?.includes(said))).toHaveLength(1);
     expect(onImport).toHaveBeenCalledWith({ name: 'Tamsin Reed', gameSystem: EXAMPLE_ID, data: { grit: 40, motto: 'Read the water first.' }, packageVersion: '1.0.0' });
     expect(onClose).not.toHaveBeenCalled();
+    // Import, which had the focus, has left the window with the preview.
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalled();
   });
@@ -103,6 +110,8 @@ describe('a package character file in the import window', () => {
     expect(await screen.findByText(
       `This character is for the game system package "${EXAMPLE_ID}", version 2.0.0, which is not installed on this server or is disabled.`,
     )).toBeInTheDocument();
+    // It stops the import, so a screen reader is interrupted with it.
+    expect(screen.getByRole('alert')).toHaveTextContent('Import Error');
     expect(screen.queryByText('Character Loaded Successfully')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Import/ })).toBeNull();
   });

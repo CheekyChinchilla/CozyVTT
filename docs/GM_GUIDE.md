@@ -115,11 +115,13 @@ The left sidebar's **Campaign Roster** shows all players currently in your campa
 
 **Hit points and the character menu.** A character with hit points on its sheet shows a bar on its roster card. You get **−5**, **−** (one down), **+** (one up) and **+5** buttons on every character; a player has them on their own character only. The minus buttons are damage: in 5E and Fantasy d20 they take temporary hit points first, as the rules do, and only what is left comes off the character's hit points, which stop at 0. A Horror d100 character's hit points go below 0 when the damage is more than is left, since its rules keep track of the number. A character of a game system your administrator installed has the hit points its game system names, whatever it calls them: the minus buttons take its temporary points first where it has them, and stop at 0 unless the game system lets its hit points go below 0. The plus buttons heal, up to the maximum, and never add temporary hit points. Under the buttons, a small box takes a whole number of hit points, such as 23, and **Damage** and **Heal** apply it the same way the buttons do: **Damage** takes it off as the minus buttons would, **Heal** adds it as the plus buttons would. The box empties once the change is sent, and the server refuses a number past 100,000. Click a character to read its sheet, or right-click it (on a touch screen, press and hold it) for **View Character Sheet**, **Roll...**, **Temporary HP...** (see [Granting Temporary Hit Points](#granting-temporary-hit-points)), **Edit Character Sheet**, **Add to Map** and **Remove from Campaign**. Remove from Campaign takes the character out of the campaign and leaves it with its owner; you can do it to any player's character, and the player can bring it back with **Assign to Campaign** on their Characters page.
 
-**Stacking tokens is a GM privilege.** Players are stopped from finishing a move on a square someone else is standing in — the rules say you cannot end your move in another creature's space, and the map now enforces it. You are exempt: place a rider on a mount, pile up a swarm or arrange scenery however you need to. A creature at zero hit points does not block anyone; it is drawn faded and can be stood on. Players only know a creature is down if they can see its hit points, so for them this applies to characters, their own tokens and creatures whose **Show HP bar** is on; a creature whose bar you keep off still looks standing to them, and still blocks its square, until you remove it. And if you do stack a token on top of a player's, they can still click the square and get their own token back.
+**Stacking tokens is a GM privilege.** Players are stopped from finishing a move on a square someone else is standing in, since the rules say you cannot end your move in another creature's space. You are exempt: place a rider on a mount, pile up a swarm or arrange scenery however you need to. A creature at zero hit points does not block anyone; it is drawn faded and can be stood on. Players only know a creature is down if they can see its hit points, so for them this applies to characters, their own tokens and creatures whose **Show HP bar** is on; a creature whose bar you keep off still looks standing to them, and still blocks its square, until you remove it. And if you do stack a token on top of a player's, they can still click the square and get their own token back.
+
+On a [map with no grid](#maps-with-no-grid) the same rule goes by the tokens themselves: a player's move is refused where their token would overlap another creature's. An overlap of up to a tenth of a square is let through, so tokens can stand shoulder to shoulder. You are exempt there too, and a creature at zero hit points blocks nobody.
 
 **Who's actually here.** A small dot on each person's icon shows whether they're connected right now — green for in session, grey for not. It updates as people arrive and leave, so you can tell at a glance whether the quiet player is thinking or has dropped off. Someone with the campaign open in two tabs stays green until they close the last one.
 
-This replaced the "X has joined the campaign" messages that used to appear in chat. Those fired on every page load and every momentary disconnect, so a player with a patchy connection could bury the conversation without saying a word. If your campaign still has a backlog of them, the **eraser button** at the top of the chat panel clears them for everyone — it only removes those notices, and leaves the rest of the conversation alone. Nothing was deleted automatically when you upgraded.
+Someone coming or going puts nothing in the chat. If your campaign's chat still holds messages that someone has joined or left, the **eraser button** at the top of the chat panel clears them for everyone. It removes only those, and leaves the rest of the conversation alone.
 
 ### Handing the game to someone else
 
@@ -193,8 +195,10 @@ Once your map is in the asset library:
 
 1. Inside your campaign, click **Map Library** (the map icon) in the header
 2. The Map Library panel opens
-3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
+3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)). If your picture has squares printed on it, tick **Line the grid up** to lay the grid over them (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)). **Distance Unit** and **Grid Scale** start at 5 ft a square; a map can also be in metres, miles or kilometres (see [A map's unit and scale](#a-maps-unit-and-scale)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
 4. The map is now available to switch to at any time
+
+With the campaign open in more than one tab or device, a map you create, import, rename or delete in one of them shows in the Map Library of the others at once. Your players are told nothing of it, unless it is the map they are on. An **Edit Map** window you have open follows along: a box you have not changed shows what was saved in the other tab, and one you have changed keeps what you entered, until the other tab saves the same value. If the map's picture, or how it lies on the map, was changed there while you have a change to it that is not saved, the window says so.
 
 **Where an Upload New picture goes.** The upload window offers two places for the map picture, and for the spirit layer picture, with a line under each saying what it means. **Personal** is selected at first.
 
@@ -205,7 +209,7 @@ Once your map is in the asset library:
 
 Handing the GM seat over and staying in the campaign as a player changes nothing: the new GM and the players still see your **Personal** pictures. A **Campaign** picture you uploaded becomes the new GM's to delete or move out of the campaign once anything there uses it, such as a map, a creature or a handout; you keep that only for pictures nothing but your own characters, the tokens you control and your own documents use. If you mean to leave, move the pictures your maps use to **Campaign** in the Asset Library first, while you are still the GM.
 
-You can change a map's **Width**, **Height** and **Grid Size** later with the **pencil** (Edit map) in the Map Library. Walls, doors and lights move with the picture, so they stay on it. Changing the **Width** or **Height** resets that map's fog of war to fully covered and forgets what every player has explored of it; changing only the **Grid Size** keeps both. Whatever you change on the map on screen, its picture and name included, reaches your players at once.
+You can change a map's **Width**, **Height** and **Grid Size** later with the **pencil** (Edit map) in the Map Library. Walls, doors and lights move with the picture, so they stay on it. A token keeps its square, unless the map is made smaller and the token would be past the new edge: it is then moved inside. A map whose grid is lined up with its picture, as most maps made from a Universal VTT file are, shows no **Width** and **Height** boxes: CozyVTT works its size out from **Square Size in Picture** and the two offsets. Change those, or untick **Line the grid up** to set the size yourself with the picture stretched. You can also line the grid up on a map you already use: its walls, lights, drawings and tokens then follow the picture (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)). Changing the **Width** or **Height** resets that map's fog of war to fully covered and forgets what every player has explored of it, and so does lining the grid up when it changes how many squares the map has or moves the picture by a square or more; changing only the **Grid Size** keeps both. **Edit Map** says so and asks before it saves, because putting the old numbers back later brings neither back. Whatever you change on the map on screen, its picture and name included, reaches your players at once.
 
 **Map size limits.** A map can be:
 
@@ -213,7 +217,8 @@ You can change a map's **Width**, **Height** and **Grid Size** later with the **
 |---|---|---|
 | Width and Height (grid squares) | 1 | 500 |
 | Grid Size (pixels per square) | 10 | 500 |
-| Feet per square (**Grid Scale**) | 1 | 100 |
+| Square Size in Picture (pixels), with **Line the grid up** ticked | 4 | 2,000 |
+| Distance per square (**Grid Scale**), in the map's unit | 0.1 | 1,000 |
 
 Create Map and Edit Map offer nothing outside these, and applying a **Grid detected** suggestion keeps it inside them. A Universal VTT file whose map is more than 500 squares on a side is refused when you import it. A map you draw in CozyVTT has a limit of its own besides (see [Drawing a map](#drawing-a-map)).
 
@@ -222,6 +227,91 @@ A map holds up to **1,000 tokens**. Adding one more, or moving tokens onto a map
 A map made before version 1.5.1 may be larger than this. It still opens, and Edit Map still saves changes that leave its size alone, but fog of war and explored areas cannot be turned on for a map with more than 250,000 squares (500 by 500). Turning either on there says so, and a map that already had fog on shows none. To use fog on it, make it 500 squares or fewer on each side in Edit Map.
 
 *Screenshot pending — Map Library panel with multiple maps.*
+
+### Lining the grid up with your picture
+
+Many map pictures come with squares already printed on them. CozyVTT normally stretches a picture to fill the map, so its printed squares and CozyVTT's own grid drift apart from one side to the other. **Line the grid up**, in **Create Map** and **Edit Map**, keeps the picture at its own shape and lays the grid over the printed squares.
+
+You need two things about the picture: how large one of its squares is, and where the first whole square starts. Both are in pixels, the dots the picture is made of.
+
+1. Open **Create Map** and pick your picture, or open **Edit Map** (the **pencil** in the Map Library) on a map you have
+2. Tick **Line the grid up**. The **Width** and **Height** boxes give way to three others, since CozyVTT now works out the map's size itself
+3. Set **Square Size in Picture**. If a **Grid detected** suggestion shows, click **Apply** to fill it in. **Apply** also ticks **Line the grid up** when it is not ticked yet, and in **Create Map** sets a matching **Grid Size**; in **Edit Map** it leaves **Grid Size** alone. Otherwise open the picture in any image program, measure across ten printed squares and divide by ten: that is closer than measuring one. The box takes decimals, such as 70.4
+4. Set **Offset from Left** and **Offset from Top**: how far the first whole square starts from the picture's left edge and from its top. Leave both at 0 when a square starts right in the corner
+5. Check it in the preview. Click **Top left**, zoom in, and use the **−** and **+** beside each box until CozyVTT's lines sit on the printed ones. Then click **Bottom right** and check there, where a small error in the size shows most
+6. Click **Create Map** or **Save Changes**
+
+You should see one set of lines on the map. If there are two, this table says what to change:
+
+| What you see | What to do |
+|---|---|
+| The lines are off by the same amount everywhere | Change the offset |
+| They fit on the left, and CozyVTT's lines run further and further ahead of the printed ones to the right | **Square Size in Picture** is too large: make it a little smaller |
+| They fit on the left, and CozyVTT's lines fall further and further behind to the right | It is too small: make it a little larger |
+
+**An example.** A picture is 1,464 by 845 pixels. Ten of its squares measure 704 pixels, so one is 70.4. The first whole square starts 26 pixels from the left, and at the very top. So **Square Size in Picture** is 70.4, **Offset from Left** 26 and **Offset from Top** 0. The form then says "Your picture is 20.8 squares across and 12 down. The map will be 22 by 12 squares.": 20 whole squares, and one more column on each side for the strips of picture left over.
+
+**The bare strip at the edge.** Nothing of your picture is cut off. Where it ends part of the way through a square, the rest of that square is bare, and shows the same plain background as the space round the map. Tokens can stand there, and fog covers it like any other square.
+
+**Grid Size still sets how large the map is drawn.** It does not have to match the picture. A picture with squares of 140 pixels can go on a map with a **Grid Size** of 70, and is drawn at half its size.
+
+**On a map you already use,** saving moves its walls, doors, lights and drawings with the picture. On a map with squares each token goes to the square nearest to where it stood on the picture, so two that were close together may land on the same one: look over the map afterwards. If the number of squares changes, or the picture moves by a square or more, the map's fog of war goes back to fully covered and what your players have explored is forgotten: the squares you had revealed would show other parts of the picture. Otherwise the revealed squares stay where they are in the grid, and the picture moves a little under them. The form says which, and asks before it saves, because putting the old numbers back later does not put everything back where it was.
+
+**When you choose another picture** in **Edit Map**, one of the same size in pixels keeps the grid lined up as it was. One of another size unticks **Line the grid up**, and the form says so. Walls, lights, drawings and tokens keep their squares when the picture changes. To have them stay on the same spot of a sharper copy of the same picture: on a map that is already lined up, choose the new picture, tick **Line the grid up** again with the new square size, and save once; on a map whose picture is stretched, save the new picture first, then open **Edit Map** again and line the grid up.
+
+**The spirit layer picture** is drawn over exactly the area the map's own picture covers, so make the two the same shape.
+
+**On a [map with no grid](#maps-with-no-grid)** there are no lines to line up, but the picture can still keep its shape. **Line the grid up** then reads **Set the picture's scale**, with one box, such as **Picture Pixels per 5 ft**. For a picture with a scale bar, measure the bar in pixels and work out how many of them are 5 ft.
+
+A map you drew in CozyVTT has no such setting: its picture is made on its own squares.
+
+### A map's unit and scale
+
+Each map has a unit its distances are shown in, and a scale that says how far one square is. Set them in **Create Map** or **Edit Map**, under **Grid Settings**. A new map is in feet, at 5 ft a square.
+
+| Distance Unit | What Grid Scale offers |
+|---|---|
+| **Feet** | **5 ft**, **10 ft** or **Custom** |
+| **Metres** | **1.5 m**, **2 m** or **Custom** |
+| **Miles** | **1 mi**, **6 mi** or **Custom** |
+| **Kilometres** | **1 km**, **10 km** or **Custom** |
+
+**Custom** opens a box for any other scale from 0.1 to 1,000, with up to two decimal places, such as 2.5 ft or 0.25 km. Type the decimal with a point or a comma, 2.5 or 2,5, whatever language your browser is in. Type a thousand as 1000: the box does not take 1,000, which some people read as 1, and goes back to the scale it had.
+
+**Changing the unit converts nothing.** When you choose another unit, **Grid Scale** goes to the first scale in that unit's row: a map at 5 ft a square becomes 1.5 m a square when you choose **Metres**. Check it before you save. Choosing the unit the map was saved in puts its saved scale back. Nothing on the map moves or changes size: tokens, walls, lights, fog and darkvision all count in squares.
+
+Everyone at the table then reads the map's distances in its unit: the **Ruler**, the distance shown while a token is carried, the sizes of spell areas and, on a [map with no grid](#maps-with-no-grid), where a token stands. So do the **Diagonal Movement** choices in the form and the hint under **Darkvision**.
+
+**Character sheets do not change.** Speeds and ranges stay as each sheet has them, in feet in 5E and Fantasy d20. For a table that plays in metres, 1.5 m a square is the scale to choose: one square is then 5 ft on a sheet and 1.5 m on the map, so a speed of 30 ft is 6 squares, or 9 m.
+
+### Maps with no grid
+
+A map does not need squares. Set **Grid** to **None** in **Create Map** or **Edit Map**, and tokens on that map go exactly where they are put. It suits a picture with no squares printed on it, such as a painted battlefield or a map of a whole region. Each map has its own setting, so one campaign can hold both kinds.
+
+| What | On a map with no grid |
+|---|---|
+| Grid lines | None are drawn, and **Toggle Grid** and **Grid Color** are not offered |
+| A grid found in the picture | The **Grid detected** suggestion is offered only while **Grid** is on **Square**. Choose **Square** again and it is back |
+| The picture's size | **Line the grid up** becomes **Set the picture's scale**, with one box for how many of the picture's pixels one square of the map's scale is (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)) |
+| Moving a token | It goes down exactly where you let it go, with a mouse or a finger |
+| The arrow keys | One press moves a token as far as one square of the map's scale, 5 ft at the usual setting, and five times that with **Shift**. It stops at the edge of the map |
+| Placing a token | A character dragged from the roster lands under the pointer, and a duplicate lands beside its original. Every other new token goes on the nearest free square of the map's scale, near the middle of what you are looking at |
+| Where a player may stop | Tokens can stand side by side, but a player's token cannot end its move over another creature's (see [The Campaign Roster](#the-campaign-roster)) |
+| Where a token stands | Its card says how far it is from the left and top edges of the map, such as "20 ft across, 76 ft down" |
+| Fog of war | You still paint it in squares of the map's scale. A token is under fog when the square its centre is in is under fog |
+| **Walls** and **Draw** | Points go exactly where you click, and **Snap to grid** is not offered. **Mapmaker** still has it, and still paints rooms and stamps on squares |
+| Measuring | The **Ruler** and the distance shown while you carry a token are a straight line from point to point, such as "17 ft", with no count of squares |
+| Spell areas | **AoE Shape** puts a shape exactly where you click, and **Snap to grid** is not offered |
+| **Diagonal Movement** | Not offered in **Create Map** or **Edit Map**, since a straight line has no diagonal steps. A map you change to **None** keeps its rule for when you change it back |
+
+**The map keeps its scale.** The squares are not drawn, but the map is still sized by them: a token's size, its darkvision, lights, fog and the arrow keys all count in squares. **Distance Unit** and **Grid Scale** say how far one is (see [A map's unit and scale](#a-maps-unit-and-scale)). The other boxes in the form are named after it: at 5 ft, **Grid Size** becomes **Pixels per 5 ft**, and the map's sides are in **squares of 5 ft**; at 1.5 m they are **Pixels per 1.5 m** and **squares of 1.5 m**. The [size limits](#adding-maps-to-your-campaign) are the same.
+
+**Changing a map later.** Open **Edit Map** (the **pencil** in the Map Library) and choose the other setting under **Grid**.
+
+- **From None to Square**, every token moves to the nearest whole square when you save. Two tokens that stood close together may land on the same square, so look over the map afterwards. The form tells you this before you save.
+- **From Square to None**, nothing moves.
+
+The map's walls, lights, drawings and fog stay as they are both ways. A token somebody is holding as you save goes back to its place, to be picked up again. A token you bring from a map with no grid to one with squares goes to the nearest whole square there.
 
 ### Drawing a map
 
@@ -365,7 +455,7 @@ While you prepare a map:
 | The initiative tracker | Shows the table's fight. **Add Combatant** lists the tokens of the map you are preparing; your players are not sent a combatant you add there until the table comes to that map |
 | The campaign's own controls | Still change every player's screen, as **What reaches the table?** on the banner says: the **Spirit Layer** (opening it, its style, who is in the realm), **Atmosphere**, the vibe and the session controls. Anything you do to the map itself (its walls, lights, fog, tokens, drawings and settings) is for the map you are preparing |
 | Reloading the page | Brings you back to the map you were preparing, in that tab only. Another tab of yours stays on the table's map, unless you made it by duplicating this one, which copies what it was showing |
-| Two of your tabs on one prepared map | Each shows the other's walls, lights, fog and drawings as you make them, but not an **Edit Map** save, a token's switches or a placement; open the map again in the other tab to see those |
+| Two of your tabs on one prepared map | Each shows what you do in the other as you do it: its walls, lights, fog and drawings, its tokens, and an **Edit Map** save |
 | Your phone's **Back** | Takes you back to the table, as **Back to the table** does, asking first about paint not saved (see [Drawing a map](#drawing-a-map)) |
 | Another tab, or a handover of the GM seat | Making the map you are preparing active from anywhere ends preparing and shows it with the table. If someone else becomes the GM, or the map is deleted, your screen goes back to the table's map and a message says why; paint not saved on it is offered to you as a picture to download |
 
@@ -378,7 +468,7 @@ A map picture you upload while preparing stays out of your players' Asset Librar
 - **Prepare ahead** — Load all maps you might need before the session starts so there's no fumbling during play, or prepare the next one during play with **Open to prepare** (see [Preparing a map while the table plays](#preparing-a-map-while-the-table-plays)). Players cannot see a map until you switch to it: its picture, walls, lights and tokens stay yours alone while you prepare it. A map picture stays out of your players' Asset Library until the table is on a map using it, whether it is in your **Personal** library or the campaign's, and leaves it again when the table moves on. **Upload New** in the Create Map window puts the map image, and the spirit layer image, in your **Personal** library unless you choose **Campaign** (see [Adding Maps to Your Campaign](#adding-maps-to-your-campaign) for what each choice means when you leave). Token images are not hidden: one uploaded into the campaign's library, for a creature you mean to bring in later, can be seen there at once, and neither is a picture in the **Global** library, which is everyone's. Your instance's administrators can open every picture on it, a prepared map's included
 - **Keep backups** — Export important maps so you can recover them if needed
 - **Your campaign's library** — In the Asset Library you can delete or move any asset in your campaign's library, the ones your players uploaded included. Only the player who uploaded one can move it to **Personal**, since that is their own library and would take it out of the campaign
-- **Deleting art a map uses** — Nothing deletes art without asking. Saving a drawn map writes over its picture, after asking (see [Drawing a map](#drawing-a-map)). Delete in the Asset Library asks first. If a map, a token, a character, a template, a creature, the campaign's ambient sound or the sound of one of its times of day still uses the file, or a document that someone in the campaign who can see the picture wrote shows it by its address, a second window lists them (you see names for the campaigns you run, your own characters, your own documents, global documents, the documents of the campaigns you run and shared character templates; anything else is only counted) and removes it only if you choose **Delete anyway**. A map whose picture you delete this way shows "Failed to load map image" until you choose another in **Edit Map**, and a deleted file cannot be brought back
+- **Deleting art a map uses** — Nothing deletes art without asking. Saving a drawn map writes over its picture, after asking (see [Drawing a map](#drawing-a-map)). Delete in the Asset Library asks first. If a map, a token, a character, a template, a creature, the campaign's ambient sound or the sound of one of its times of day still uses the file, or a document that someone in the campaign who can see the picture wrote shows it by its address, a second window lists them (you see names for the campaigns you run, your own characters, your own documents, global documents, the documents of the campaigns you run and shared character templates; when only something else uses it, the list says "Somewhere you cannot see") and removes it only if you choose **Delete anyway**. A player who deletes a picture of theirs sees only the uses they may see; what is left to find out is in [What players' browsers receive](#what-players-browsers-receive). A map whose picture you delete this way shows "Failed to load map image" until you choose another in **Edit Map**, and a deleted file cannot be brought back
 
 ---
 
@@ -404,14 +494,14 @@ The Token Manager opens on the form for a new token. Fill in what applies, then 
 - **Disposition** (Friendly, Neutral or Hostile), **HP Max** (0 means no HP bar; once it is above 0, **Show HP bar to players** appears, ticked by default) and **Initiative** — for creatures
 - **GM Notes** (never shown to players) and **Hidden from players on placement** — for creatures and objects
 - **Size (grid cells)** — Small/Med, Large or Huge
-- **Darkvision** — How far the token sees with no light, in grid squares (0 = none; at the usual 5 ft a square, 12 = 60 ft, and the hint works it out for the map's own scale); not offered for Objects
+- **Darkvision**: How far the token sees with no light, in grid squares (0 = none; at the usual 5 ft a square, 12 = 60 ft, and the hint works it out for the map's own scale and unit); not offered for Objects
 - **Controlled by** — Which player may move it
 
 *Screenshot pending — Token creation form.*
 
 ### Token Roster
 
-The **Token Roster** (visible only to you, in the left sidebar) lists all tokens on the current map. Point at a token in the list for its actions: edit it, hide or show it, obscure or reveal its identity, duplicate it, or remove it. The buttons stay visible on a touch screen and while you tab through them. On a phone or a tablet they are bigger, at least 44 pixels square, and go on a line under the token's name when the panel is narrow; so do a combatant's die and bin in the initiative tracker, whose grip and name are as big (see the player guide's [On a touch screen](PLAYER_GUIDE.md#on-a-touch-screen)). If an action fails, a message pops up saying what went wrong. Removing a token, here, in the Token Manager, in the quick editor or with **Remove from Map** in the token's right-click menu, asks first and names the token.
+The **Token Roster** (visible only to you, in the left sidebar) lists all tokens on the current map, each with its picture or, without one, its first letter in the colour the map gives it. Point at a token in the list for its actions: edit it, hide or show it, obscure or reveal its identity, duplicate it, or remove it. The buttons stay visible on a touch screen and while you tab through them. On a phone or a tablet they are bigger, at least 44 pixels square, and go on a line under the token's name when the panel is narrow; so do a combatant's die and bin in the initiative tracker, whose grip and name are as big (see the player guide's [On a touch screen](PLAYER_GUIDE.md#on-a-touch-screen)). If an action fails, a message pops up saying what went wrong. Removing a token, here, in the Token Manager, in the quick editor or with **Remove from Map** in the token's right-click menu, asks first and names the token.
 
 ### Placing Tokens on the Map
 
@@ -422,6 +512,8 @@ Tokens aren't automatically placed on the map. Where they come from depends on w
 - **Anything you built yourself** — **Place on Map** in the **Token Manager**.
 
 Everything except a character dragged from the roster lands near the middle of what you are looking at, as the map is panned and zoomed on your screen: on the nearest square that no other token on its layer covers, whatever its size, so tokens added one after another do not pile up. When the map has a token of the same name already, the new one is numbered, "Goblin 2", "Goblin 3", and so on; the creature or template it came from keeps its own name. If you add several at once from two screens, each still gets a square and a number of its own. Move it where it belongs the way you move any token: **click** it to pick it up, move the pointer to the square, and **click** that square to put it down. Letting go of the mouse button does not put a token down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. While you hold one, the bottom left of the map shows how far it has come from its square, such as "Carried 15 ft (3 sq)", measured as the ruler measures (the player guide's [Moving Your Token](PLAYER_GUIDE.md#moving-your-token) has it in full); in Player Preview it shows only for a token the preview draws. You can move any token at any time, a paused or ended session included. On a touch screen, put your finger on a token and slide it to the square, or tap it and then tap the square, as the player guide's [On a touch screen](PLAYER_GUIDE.md#on-a-touch-screen) describes; with a wall, fog or light tool or **Draw** up, your finger goes to the tool instead.
+
+**On a map with no grid**, click exactly where the token should go, and it is put down there. The part of the token you picked it up by stays under the pointer. While you hold it, the distance shown is the straight line from where it stood, such as "Carried 17 ft". A character you drag from the roster lands centred under the pointer, and a duplicate lands beside its original. Tokens placed with **Place on Map** or **Add to Map** still go on the nearest free square of the map's scale, so they do not pile up. The arrow keys move a token as far as one square, or five with **Shift**. See [Maps with no grid](#maps-with-no-grid).
 
 Clicking a token also selects it, with a dashed light-blue ring, and right-clicking a token selects the one whose menu opens. A click on empty ground clears the selection; dragging the map leaves it alone. While a wall, fog or light tool, **Draw**, the ruler or the area template is up, or **Ping** is pressed, a click goes to that tool, so the selection stays as it was. Switching maps starts with nothing selected.
 
@@ -439,7 +531,7 @@ Tokens support three display modes that control how they appear on the map:
 | **Top-Down** | Image rendered from above, no border | Overhead dungeon art, top-down tokens |
 | **Full-Art** | Full rectangular image shown at token size | Character portraits, scenic tokens |
 
-Choose the display mode in the Token Manager's **Add Token** section when you place a token. It can't be changed once the token is on the map.
+Choose the display mode in the Token Manager's **Add Token** section when you place a token. A token placed from the Creature Library or a token template takes the one set there. It can't be changed once the token is on the map.
 
 **Colored-Letter Placeholders:** Tokens without an image show a colored circle with the first letter of the token's name. Player tokens are blue; creatures are red when hostile, teal when friendly and amber when neutral; objects and creatures with no disposition are grey — making it easy to distinguish dispositions at a glance. An obscured token keeps its color and letter on your own map, with a small **?** badge as a reminder; players who do not control it, and **Preview Player View**, see a grey circle with a question mark whatever it is.
 
@@ -448,13 +540,22 @@ Choose the display mode in the Token Manager's **Add Token** section when you pl
 Right-click any token on the map and choose **Edit Token**, or click the pencil beside it in the Token Roster, to open the quick editor. It opens for player, NPC and object tokens; the HP, stat block and disposition sections are shown for NPCs. From here you can:
 
 - Update HP (current, max, and temporary). The minus buttons are damage and take temporary hit points first, and only what is left comes off the creature's hit points, as on a character's roster card; the plus buttons heal and never add temporary hit points. A box under the buttons takes a whole number, such as 23, and **Damage** and **Heal** apply it as the buttons would. The **Temp HP** box follows the game system the creature's stat block was made for, as its rolls do (see [Rolling for NPC Tokens](#rolling-for-npc-tokens)): there is none on a Horror d100 creature, which has no temporary hit points, in any campaign, while a 5E creature from **Import 5E SRD** keeps it in a Horror d100 campaign. There is none on a creature of a game system your administrator installed, whose creatures keep no temporary hit points, and none on a stat block that names no game system in a campaign whose game system's hit points have no temporary points. A creature that already has some shows the box, so you can take them off. A token template of such a creature, and a token placed from one or imported in a campaign archive, holds none
+- Start keeping hit points on a creature that has none, with **Enable HP tracking**, and choose whether players see its bar, with **Show HP bar to players**
 - Rename the token
+- Add a stat block to a creature that has none, or remove the one it has
+- Set a creature's disposition: **Friendly**, **Neutral** or **Hostile**
+- Type its **Initiative**
+- Set its **Darkvision**, in grid squares (not for objects; see [Darkvision](#darkvision))
+- Write **GM Notes**, which are never shown to players
+- Choose who it is **Controlled By**: a player, who can then move it, or nobody but you
+- **Remove** it from the map
 - View and edit the stat block (for NPC tokens with creature template data). An edit is saved a moment after you stop typing, or straight away when you click out of the stat block, switch it back to **View** or close the editor. **View** shows it as the game system it was made for shows one (see [Rolling for NPC Tokens](#rolling-for-npc-tokens)): a creature from **Import 5E SRD** shows its 5E stat block in any campaign, and one that names no game system is shown plainly in a campaign with none or of a game system your administrator installed. A creature of a game system your administrator installed shows what that game system describes: its sections, with a dice button on each roll, one for each where a table's row has several (the roll goes to the dice log as from **Roll...**), and a number for one roll drawn with its **−** and **+** buttons, which changes the next roll and is never saved (see [Rolling for NPC Tokens](#rolling-for-npc-tokens)), its hit points under the game system's name for them, the lists it uses under its titles, and the notes; no AC, speed or ability scores. One made for a game system that is not available here says so, with **Try again** when the game system could not be loaded, and shows its lists and notes; it shows the creature once the table has loaded that game system, if it can
 - **Change the token image** — click the token avatar in the editor's header to open the image picker
 - **Save the image back to the creature template** — so future placements of that creature reuse the same image
 - **Hide from Players** or **Show to Players**, the same switch as the eye in the roster and as **Hide from Players** / **Reveal to Players** on the right-click menu
 - **Obscure Identity** or **Reveal Identity**, the same switch as on the right-click menu, in the roster and in the Token Manager (see [Obscuring a Token's Identity](#obscuring-a-tokens-identity))
 - Set which way the token faces in **Facing**, in degrees clockwise (see [Turning a Token](#turning-a-token))
+- Change how many squares the token covers in **Size** (see [Changing a Token's Size](#changing-a-tokens-size))
 - Apply or remove conditions. A 5E campaign is offered all fifteen 5E conditions, the same set the character sheet uses, and a Horror d100 campaign the sheet's four: Major Wound, Dying, Unconscious and Temporary Insanity. A token that carries a condition offered before 1.7.0 keeps it, shown as one you typed. A campaign of a game system your administrator installed is offered the conditions that system lists, as soon as the table has loaded the system; until then, as in a campaign with no system, you type them. Its badges show the code the system gives each condition, of up to four characters; a long code's badge is up to twice as wide, and its letters are narrowed to fit. A condition the system doesn't list, one you typed or one a token kept after the system was updated, still shows, with its first two letters as its badge. Under the 5E conditions, an **Effects** group offers the states a spell, a class feature or an action leaves a creature in, which the rules do not count as conditions: **Baned**, **Blessed**, **Concentrating**, **Dodging**, **Hasted**, **Hunter's Mark**, **Raging** and **Slowed**. An effect goes on and comes off as a condition does. A token marked **Hexed** before 1.7.0 keeps it, shown as a condition of your own. In every game system you can also type a condition of your own, such as *Frightened 2* or *Marked*, and press Enter or **+** to add it; it can be up to 60 characters, and a token can carry up to 50 conditions and effects. At 50, the listed ones it doesn't carry and the **+** button are greyed out, with a note saying so, until you take one off. Typing a listed condition or effect adds the listed one, in any capitals and with a straight or a curly apostrophe, and one the token already has, spelled either way, is not added twice: a line under the box says it is already on this token, and **+** is greyed out. Click a condition above the list to take it off. Each one shows as a small amber badge above the token — a two-letter code, so **PA**ralyzed, **PO**isoned, **PE**trified and **PR**one stay distinguishable at a glance. The effects have codes of their own: **BA** Baned, **BS** Blessed, **CO** Concentrating, **DO** Dodging, **HA** Hasted, **HM** Hunter's Mark, **RG** Raging and **SL** Slowed. Past four, the rest collapse into a grey **+N** badge, which keeps the row short, though it can still reach past the sides of a small token. Anyone can hover a token to read its conditions in full, or tap it on a touch screen, players included — they can't act around a condition they can't identify
 
 If a change cannot be saved, for example while the connection is down, a message says why. A button or a list goes back to what it was; what you typed into a box (the name, initiative, notes or the stat block) stays there, so you can put it right and save it again. Changes made to the token elsewhere while the editor is open, by you in another tab or by a player on their own token, show as they arrive. If your administrator changes the campaign's game system while a stat block edit is still waiting to be saved, that edit is not saved, a message says so, the stat block shows what the change left (an update may have written some of its values into its notes), and the editor lists what you had typed until you dismiss it; check your edit there. A number still in its box is saved into the stat block as the change left it when you leave the box. **Hide from Players** and **Obscure Identity** change only once the change is saved, and always show the token as your players have it, however it was last changed.
@@ -483,6 +584,19 @@ A token can face any direction, to show which way a creature is looking or a car
 
 The token's picture turns, or its letter when it has no picture. Its rings, hit point bar and condition badges stay upright so they stay readable. Everyone at the table sees the turn at once. Quick turns are sent one after another, so the token ends facing the way it was turned last; a turn the server refuses goes back to the facing it last stored, with a message saying why. A player can turn a token they control the same way, from its right-click menu or with **[** and **]**, whenever they can move it; while the session is paused or has ended, as with moving, they can't. Players who don't control an obscured token see it facing straight up, since which way it faces could give it away. **Duplicate Token**, **Move to Map…** and a campaign export keep the facing; a token placed from a token template starts facing up.
 
+#### Changing a Token's Size
+
+For a creature that is enlarged, or a size picked wrong when the token was made, open **Edit Token** and choose another under **Size**: **Small/Med** covers 1×1 squares, **Large** 2×2 and **Huge** 3×3. The choice is saved at once and everyone at the table sees it. It works for creatures, players' characters and objects, and only you can do it.
+
+- **It grows up and to the right.** The square at the token's bottom left stays where it is. Near the top or right edge of the map, a token that would hang over is moved inside.
+- **Nothing else moves.** A larger token can cover one standing beside it, so move either of them afterwards if you need to.
+- **Sight and light follow the new middle.** A token sees, and is seen, from the middle of the squares it covers, so with dynamic lighting on, what its player can see may change a little. A token grown beside a wall may then see past it, because its middle can end up on the other side: check where it stands, and move it if it should not.
+- **Only this token changes.** The creature or token template it came from keeps its own size, and so does every other token of the same character.
+
+A token placed from a token template or the Creature Library can have a size of its own, up to 10×10. **Edit Token** then shows a fourth button, **Other**, with that size, so you can go back to it until you close the editor. A token larger than 10×10, left by an older version, shows its size there too, but once you choose another you cannot go back to it.
+
+On a [map with no grid](#maps-with-no-grid) the sizes are the same, counted in squares of the map's scale, and the token grows from its bottom left corner in the same way.
+
 #### Changing a Token's Image
 
 1. Right-click the token on the map and choose **Edit Token**
@@ -493,7 +607,7 @@ The token's picture turns, or its letter when it has no picture. Its rings, hit 
 
 The map updates immediately for everyone at the table — no one needs to refresh. This changes only that one token; to change the image every future placement uses, edit the creature template instead (see [Creature Token Images](#creature-token-images)).
 
-A player's character carries a token picture of its own, on its sheet. When its player changes it, every token of that character follows, except in a campaign where they are a spectator. When you change it, with **Edit Character Sheet** from the roster's right-click menu, only the character's tokens on the maps of campaigns you run change; tokens it left in a campaign someone else runs keep their picture.
+A player's character carries a token picture of its own, on its sheet. When its player changes it, every token of that character follows in the campaigns they play in or run. Tokens left in a campaign where they are a spectator, or which they have left or been removed from, keep their picture. When you change it, with **Edit Character Sheet** from the roster's right-click menu, only the character's tokens on the maps of campaigns you run change; tokens it left in a campaign someone else runs keep their picture.
 
 #### Saving an Image to a Creature Template
 
@@ -547,7 +661,7 @@ The picker also has a **Roll mode** list of **Normal**, **Advantage** and **Disa
 | Horror d100 | Each characteristic at five times its value, under its roll's name, such as "Effort (STR×5, target: 60%)", and each skill the stat block lists at its value, such as "Spot - target: 45%": 1d100 rolls named as a Horror d100 character's are, and you compare the total with the target. Then the damage its actions write as dice, such as `1D8` or `1D6+1D4` as one roll. A damage bonus written in words, such as `+DB` or `+dm`, is not added: the stat block has no SIZ to work it out from, so roll it yourself |
 | A game system your administrator installed | Where it describes its creatures, their rolls, as its characters' are: under the titles of the creature's sections, each with its dice and the number it is held against, such as "Grit (1d100, target: 60)", and a table row's several rolls one after another, each named by the roll and the row, such as "Attack: Adze (1d20 + 3)"; the dice log names the roll with its target. A roll that needs a number the stat block doesn't hold, or holds outside what the game system now allows, is left out. Nothing until the table has loaded the game system. One that does not describe its creatures: as 5E |
 
-A token with no stat block says "No stat block on this token.", and a stat block with nothing in it to roll says "Nothing on this stat block can be rolled.". Either way, and with any stat block, there's a custom roll box at the bottom of the picker — type any valid dice expression (e.g. `3d8+2`) and an optional label, then click **Roll**. The result appears in the **Dice** panel for everyone, with the token's name as context (e.g. *"Goblin: Scimitar Damage = 5"*); an obscured or hidden token, or one on the spirit layer, is named *Unknown creature* there, since the Dice panel reaches players who are not sent it.
+A token with no stat block says "No stat block on this token.", and a stat block with nothing in it to roll says "Nothing on this stat block can be rolled.". Either way, and with any stat block, there's a custom roll box at the bottom of the picker — type any valid dice expression (e.g. `3d8+2`) and an optional label, then click **Roll**. The result appears in the **Dice** panel for every player who is sent the token, with its name as context (e.g. *"Goblin: Scimitar Damage = 5"*); an obscured or hidden token, or one on the spirit layer, is named *Unknown creature* there. A roll from a token your players are not sent, such as a hidden one or one under fog of war, is a secret roll of yours (see [Fog and Tokens](#fog-and-tokens)).
 
 On a computer the picker takes the keyboard's focus as it opens, keeps **Tab** inside it, closes on **Esc**, and gives the focus back to where it was, as a player's **Roll...** window does (see [Rolling from your sheet](PLAYER_GUIDE.md#rolling-from-your-sheet)).
 
@@ -555,9 +669,9 @@ On a computer the picker takes the keyboard's focus as it opens, keeps **Tab** i
 
 ### Roll History
 
-The **Dice** tab keeps the rolls made in your campaign in a scrolling list, oldest at the top and newest at the bottom. It's stored on the server, so it survives a refresh, a navigation away and back, and a dropped connection — yours and your players'. Come back the next evening and last session's rolls are still there, initiative rolls included. An initiative roll for a token not every player can see (hidden, on the spirit layer, or on a map you have not switched to) is kept as a secret roll: you and whoever rolled it see it.
+The **Dice** tab keeps the rolls made in your campaign in a scrolling list, oldest at the top and newest at the bottom. It's stored on the server, so it survives a refresh, a navigation away and back, and a dropped connection — yours and your players'. Come back the next evening and last session's rolls are still there, initiative rolls included. An initiative roll for a token not every player has in their tracker (hidden, under fog of war, on the spirit layer, or on a map you have not switched to) is kept as a secret roll: you and whoever rolled it see it. So is any other roll you make from a token that not every player is sent. The players who do see the creature have your rolls for it too (see [Fog and Tokens](#fog-and-tokens)).
 
-**What each person sees.** Players see the open rolls plus their own secret ones. You see everything, including your players' secret rolls, marked as such — the same oversight you have live. That filtering happens on the server, so a player reloading the page never picks up a roll they weren't meant to see.
+**What each person sees.** Players see the open rolls, their own secret ones, and yours for a creature they saw when others didn't. You see everything, including your players' secret rolls, marked as such — the same oversight you have live. That filtering happens on the server, so a player reloading the page never picks up a roll they weren't meant to see.
 
 **Personal notes are the exception.** The **Notes** tab gives every member their own Markdown notes for the campaign, and those you cannot see — not through the interface, and not by any request the app will answer. It is the one place a player has that you have no window into, deliberately: unlike a secret roll, nothing about a player's private planning needs settling by you. You get the same tab for your own notes, equally private from them.
 
@@ -631,11 +745,12 @@ Click any creature in the library to expand its details, then click **Place on M
 - Its HP bar **shown to players**; untick **Show HP bar to players** in Edit Token to keep its hit points secret
 - Its image (if one has been associated)
 - Default disposition from the template (hostile, friendly, or neutral)
+- Size from the template, in grid squares
 - Display mode from the template (pog, top-down, or full-art)
 
 ### Creating Custom Creatures
 
-Click **Create Custom** at the top of the Creature Library to create a custom creature template. On a screen narrower than 1,024 pixels, such as a phone or most tablets held upright, the form opens in place of the list, and **Back to the list** at its top, **Cancel** or saving takes you back to the list; on a wider screen it opens under the list. **Edit** on a custom creature opens the same form. Fill in:
+Click **Create Custom** at the top of the Creature Library to create a custom creature template. On a screen narrower than 1,024 pixels, such as a phone or most tablets held upright, or in a window too low to show the list and the form together, the form opens in place of the list, and **Back to the list** at its top, **Cancel** or saving takes you back to the list; on a bigger screen it opens under the list. **Edit** on a custom creature opens the same form. If you leave the form with something typed and not saved, it asks before discarding it. Fill in:
 
 - **Name** — Required
 - **Stat Block** — The creature's combat stats (AC, speed, ability scores, attacks, etc.)
@@ -644,11 +759,11 @@ Click **Create Custom** at the top of the Creature Library to create a custom cr
 - **Saves & Skills** — Tick which ones the creature is proficient or expert in; the bonuses are worked out for you
 - **Creature Type** — Optional (e.g., beast, undead, fiend)
 - **Token Image** — Optional. Click **Browse Assets** to pick from token images already in your asset library, or **Upload New** to add one. See [Creature Token Images](#creature-token-images) below
-- **Size** — Grid size (default 1×1)
+- **Size**: How many squares its tokens cover: **Small/Med** (1×1, the default), **Large** (2×2) or **Huge** (3×3). A creature of any other size, such as a copy of a 4×4 SRD creature, shows it under a fourth button, **Other**
 - **Disposition** — Hostile, friendly, or neutral
-- **Display Mode** — Pog, top-down, or full-art
+- **Display Mode**: How its tokens are drawn: **Pog** (the default), **Top-Down** or **Full Art** (see [Token Display Modes](#token-display-modes))
 
-In a campaign on a game system your administrator installed that describes its own creatures, the form shows that game system's creature in place of the stat block boxes: see [Creatures of a game system your administrator installed](#creatures-of-a-game-system-your-administrator-installed).
+In a campaign on a game system your administrator installed that describes its own creatures, the form shows that game system's creature in place of the stat block boxes: see [Creatures of a game system your administrator installed](#creatures-of-a-game-system-your-administrator-installed). **Size**, **Disposition** and **Display Mode** are the same in every game system.
 
 Custom creatures are scoped to your campaign and fully editable. **Delete** on a custom creature asks first, naming it; tokens already on a map keep their own copy of its stats. A custom creature belongs to the campaign: if the account that made it is deleted, it stays in the campaign's library, and whoever runs the campaign can still edit or delete it.
 
@@ -737,7 +852,7 @@ EDU yet.
 
 ### Editing Custom Creatures
 
-Click the **pencil icon** (Edit creature) next to any custom creature in the library to open it for editing. You can update any field — name, stat block, saving throws and skills, image, disposition, display mode, and all advanced stats (traits, actions, legendary actions, etc.).
+Click the **pencil icon** (Edit creature) next to any custom creature in the library to open it for editing. You can update any field — name, stat block, saving throws and skills, image, size, disposition, display mode, and all advanced stats (traits, actions, legendary actions, etc.). A new size or display mode is for the tokens you place from then on; tokens already on a map keep theirs.
 
 SRD creatures cannot be edited directly. Duplicate them first, then edit the copy.
 
@@ -760,7 +875,7 @@ AC, speed, the six ability scores, Challenge Rating, creature type, alignment an
 - **If you were editing a creature when the update came**, in the Creature Library, a token template or **Edit Token**, saving it doesn't write over what the update wrote: the editor says "The game system was updated, so this creature was reloaded and your change to its stat block was not saved.", shows the creature as the update left it, and lists what you had changed, under the names the boxes had, so you can copy it back where it still belongs; the list stays until you press **Dismiss** or close the editor. A new creature you were making in the Creature Library is redrawn on the new version instead: what you typed is kept where the new version has a place for it, anything it has no place for is listed, and **Create Creature** makes it on the new version. In **Edit Token**, a number still in its box is saved into the creature as the update left it when you leave the box. The same holds for an edit you start in the moment between the update and your map being read again.
 - **If you place a creature or a token template on the map, or duplicate a token, from what your screen read before the update**, it isn't placed: the Creature Library or the token templates say "The game system was updated, so the list was refreshed. Place it again.", and a duplicate says "The game system was updated, so the map was read again. Duplicate the token again." Do it again: it goes on the map as the update left it. A Creature Library or token template list open when your screen hears of the update reads itself again. Hit points worked out from the creature's numbers show what the new version's formula comes to, and are stored the next time you change the creature; a token already on a map keeps its own. If the administrator goes back to the earlier version, the boxes come back empty and the values stay in the notes.
 - **A number outside what the game system allows now**, which a creature saved at the moment of an update can still hold, is shown with what the box takes, and kept until you change it. A note at the top of the stat block lists each one; the creature can't be saved until you change them.
-- **While the game system is loading**, a creature of it shows "Loading game system…" and can't be edited yet. A creature of a game system that isn't available to you, or of one that no longer describes creatures, says its stat block can't be edited here. (Removing a game system takes its creatures off it first: see [A game system your administrator removed](#a-game-system-your-administrator-removed).) Nothing is written over its numbers: in the Creature Library you can still change its name, picture and disposition, and its stat block is saved as it was.
+- **While the game system is loading**, a creature of it shows "Loading game system…" and can't be edited yet. A creature of a game system that isn't available to you, or of one that no longer describes creatures, says its stat block can't be edited here. (Removing a game system takes its creatures off it first: see [A game system your administrator removed](#a-game-system-your-administrator-removed).) Nothing is written over its numbers: in the Creature Library you can still change its name, picture, size, disposition and display mode, and its stat block is saved as it was.
 - **Before the table has loaded the game system, and on one that doesn't describe creatures**, creatures are made and edited with the 5E boxes, as in a campaign with no game system.
 
 Their rolls, their initiative and the stat block **Edit Token** shows when you're not editing follow the game system too: see [Rolling for NPC Tokens](#rolling-for-npc-tokens) and [Combat and Initiative](#combat-and-initiative).
@@ -801,7 +916,7 @@ Click **Token Templates** (the stamp icon) in the campaign header. The panel sli
 
 There are two ways to create a template:
 
-1. **From the library** — Click **New Template** and fill in the form: name, image, type (NPC/player/object), disposition, display mode, size, HP, notes, and optional stat block. On a screen less than 1,024 pixels wide the form, and the one **Edit template** opens, take the list's place, as in the Creature Library: **Back to the list**, **Cancel** or saving takes you back.
+1. **From the library** — Click **New Template** and fill in the form: name, image, type (NPC/player/object), disposition, display mode, size, HP, notes, and optional stat block. On a screen less than 1,024 pixels wide, or in a window too low for both, the form, and the one **Edit template** opens, take the list's place, as in the Creature Library: **Back to the list**, **Cancel** or saving takes you back. It too asks before discarding what you have not saved.
 2. **From the map** — Right-click any token on the map and select **Save as Template**. This captures the token's current image, type, disposition, display mode, size, HP, notes, and stat block.
 
 **Max HP** is the template's hit points. **Show HP Bar** only decides whether players see them, so a monster can have hit points with its bar hidden. Leave Max HP empty for something that has no hit points, such as a chest.
@@ -884,11 +999,17 @@ An archive exported by an older version of CozyVTT imports into a newer one, wit
 - **Creatures and token templates past 2,000:** an archive carries up to 2,000 of each. Any after the first 2,000 are left out and listed under **Left out** as one line. Exporting a campaign with more than 2,000 custom creatures or token templates says so instead of saving an archive.
 - **Shortened:** a map name over 200 characters, a token name over 200 characters, an asset's name over 200 characters or description over 1,000, token notes over 5,000 characters, and text or lists in a stat block longer than the creature editor allows (an action's description over 5,000 characters, say, or more than 50 actions). Older versions of CozyVTT stored some of these at any length, and an imported creature that kept them could not be placed on a map or saved.
 - **Game system:** a campaign or creature whose game system this server does not know, from a hand-edited archive for example, is imported with none. A campaign on a game system your administrator installed is described under [Campaigns on an installed game system](#campaigns-on-an-installed-game-system).
+- **A map's grid, unit and scale:** a map arrives with the grid, the unit of distance and the scale it was exported with, and its picture lies under the grid as it did. An archive from 1.9.0 or older holds none of this, so its maps arrive with squares and in feet, at the scale they had, with their pictures stretched across them. A hand-edited archive can hold a value CozyVTT cannot use. These do not keep the map out, and **Changed to fit** says which was changed:
+  - A grid this server does not know becomes squares. The map's fog of war starts fully covered, since what you had revealed was on the other grid.
+  - A unit this server does not know becomes feet. The number stays as it is: 1.5 of the unknown unit becomes 1.5 ft.
+  - A decimal scale outside 0.1 to 1,000, or one that is not a number, is dropped, and the map takes the whole number stored beside it, in the same unit. An archive holds both for every map with a decimal scale, since older versions of CozyVTT read only the whole one: a map at 1.5 m a square also has a 2, and would arrive at 2 m.
+  - A whole number that is not the one stored beside such a scale, as when only one of the two was changed by hand, is taken as the scale, and the decimal one is dropped: 1.5 with a 10 beside it arrives at 10.
+  - The way its picture was lined up with its grid, when a number in it is outside what CozyVTT takes, is dropped, and the picture is stretched across the map. Its walls, lights and tokens stay on their squares. Its fog of war starts fully covered, since the squares you had revealed would show other parts of the picture.
 - **Creatures of a game system your administrator installed:** a creature, token template or token whose stat block is that game system's keeps its numbers when the same game system is installed on this server and they fit it. When some fit, it keeps those and the game system, and only the rest are written into its **Notes** as below; when none fit, it keeps the game system with every number in its **Notes**, so it still opens in that game system's boxes. When the game system is not installed here, or the campaign is imported on another game system, its stat block arrives with no game system, its numbers are written into its **Notes** (under the names the archive's copy of the game system gives them, and as the archive stored them when it carries no copy), and what the notes' 5,000 characters cannot hold into further traits named **Values (part 2)** and on, and **Changed to fit** says so. A stat block names such a game system only in a campaign on it, and so does a creature in the library, which is otherwise imported with none, also listed.
-- **Moved:** a token that is not on a whole square, or that hangs off the edge of its map, is put on the nearest whole square inside it.
+- **Moved:** a token that hangs off the edge of its map is put inside it, and on a map with a square grid a token between squares is put on the nearest whole one.
 - **Left out on its own:** a token that CozyVTT cannot store (one with no position, for example), and any tokens past the first 1,000 on a map. The rest of the map is imported. A stat block that cannot be stored even when shortened is left off its token or template, which are kept; a creature, which needs one, is left out.
 - **Walls, doors and lights left behind:** a wall, door or light that CozyVTT cannot store, one more than 500 squares outside its map, and any past the first 5,000 walls and doors or the first 200 lights on a map are not imported. The rest of the map is. The window lists these under **Changed to fit**, as a note on the map they belonged to, and not under **Left out**.
-- **Left out whole:** a map larger than the map limits (more than 500 squares on a side, a grid size outside 10 to 500, or more than 100 feet per square). Make the map smaller on the server it came from, export again and import that.
+- **Left out whole:** a map of more than 500 squares on a side, or with a grid size outside 10 to 500. So is a map whose whole-number scale is missing or outside 1 to 100, even when its decimal scale is a good one. **Left out** gives the reason; for the scale it is "Scale per square must be a whole number from 1 to 100". On the server the map came from, open **Edit Map**, make the map smaller or choose another **Grid Scale**, then export again and import that.
 - **Files built too deeply:** a data file built far more deeply than any export writes, as a damaged or hand-made file can be, costs only what it holds. For a map, that map is left out; the creatures file leaves out every creature, and the token templates file every template, each listed under **Left out**. In the campaign's own files (its settings and the lists of what the archive holds) it stops the import, with a message naming the file.
 - **Pictures and sound** that are missing from the archive, larger than an upload of their kind may be, or not a format the upload window accepts, are left out, and whatever used them arrives without them. So is a picture over the size and frame limits an upload has (see [Asset Types](USER_GUIDE.md#asset-types) in the User Guide), with the limit it is over as the reason.
 
@@ -960,9 +1081,9 @@ dashboard. Deleting a campaign does the same for everyone at its table, with
 
 **Their characters leave with them.** Each of their characters is taken out of
 the campaign: it stays theirs, but you and the other players can no longer open
-or edit its sheet, and nothing they change on it reaches your table except its
-picture. A token on the map that was bound to one of those characters stays
-where it is, and follows the character's picture if they change it. Whether
+or edit its sheet, and nothing they change on it reaches your table. A token on
+the map that was bound to one of those characters stays where it is and keeps
+the picture it has, whatever picture they give the character later. Whether
 someone at your table can see that picture depends on which campaign the
 character was in when the picture was saved:
 
@@ -975,10 +1096,7 @@ character was in when the picture was saved:
   other campaign themselves.
 
 So once the player is out, the token shows its placeholder on every screen that
-can no longer see its picture. A picture they choose after they are out is
-saved the same way, as their own file while the character is in no campaign or
-as the other campaign's file while it is in one, so your table cannot see it
-either, apart from the cases above.
+can no longer see its picture. You can give it another in **Edit Token**.
 
 **Their personal notes and saved rolls stay theirs.** Nothing they wrote in the
 **Notes** tab or saved under **Saved** is deleted. They can still read it, and
@@ -1050,13 +1168,15 @@ Two tools in the map toolbar help you work out what a spell or a move actually r
 
 **Your players have both tools too**, working the same way on their own screens, so a player can check their own spell's reach without asking you to measure it for them. The one difference is the ruler, below.
 
-**Ruler** (the ruler icon) — click a start point, then move the cursor to measure the distance between two squares in feet, using the map's own scale and its diagonal rule. For a player there's nothing to click: their ruler always measures from their own token. On a touch screen, tap the start, which shows as a dot, and then the end, and the line stays; the third tap starts again. Or put your finger on the start and slide it to the end. While the ruler is up a finger measures and does not move the map; use two fingers for that. While you hold a token you tapped, a tap puts it down, as it would with the ruler away.
+**Ruler** (the ruler icon): click a start point, then move the cursor to measure the distance between two squares, in the map's unit, using its scale and its diagonal rule: "15 ft (3 sq)", or "4.5 m (3 sq)" on a map at 1.5 m a square. On a map with no grid it measures the straight line from the exact point you clicked to the cursor, and shows the distance alone, such as "17 ft". For a player there's nothing to click: their ruler always measures from their own token, and on a map with no grid from its middle. On a touch screen, tap the start, which shows as a dot, and then the end, and the line stays; the third tap starts again. Or put your finger on the start and slide it to the end. While the ruler is up a finger measures and does not move the map; use two fingers for that. While you hold a token you tapped, a tap puts it down, as it would with the ruler away.
 
-**AoE Shape** (the lightning icon) — overlays a spell area on the map. Pick **Circle**, **Cone**, **Line** or **Cube**, set the size in feet (or use a preset), and move the cursor to position it. Click the map to pin the shape in place; with a shape pinned, moving the cursor aims cone and line templates. Press **Esc** to drop the placement, and again to put the tool away.
+**AoE Shape** (the lightning icon): overlays a spell area on the map. Pick **Circle**, **Cone**, **Line** or **Cube**, set the size in the map's unit, and move the cursor to position it. The **Presets** are 2, 3, 4, 6 and 12 squares' worth: 10, 15, 20, 30 and 60 ft at 5 ft a square, or 3, 4.5, 6, 9 and 18 m at 1.5 m. The size starts at 4 squares' worth: 20 ft at 5 ft a square, 40 ft at 10 ft, 6 m at 1.5 m. The smallest size is one square's worth, or 5 ft on a map in feet with larger squares. A size can hold a decimal, typed with a point or a comma. Click the map to pin the shape in place; with a shape pinned, moving the cursor aims cone and line templates. Press **Esc** to drop the placement, and again to put the tool away.
 
 **Aiming a cone or line.** Click the square the effect comes from — usually the caster's token — and that square becomes the pivot. Moving the cursor then swings the shape around it, and the point it starts from slides around that square's edge to follow: straight out the middle of an edge when you aim along a row or column, out the corner when you aim diagonally. It always leaves on the side you're aiming at, so the shape sweeps *around* the token rather than back through it. The pivot stays put however far you swing, so you can keep turning until you've found what the attack actually catches.
 
 **Placing something away from the caster.** Some effects aren't measured from anyone — a wall of fire is a line you drop wherever you like within range. **Alt+click** places the shape freely: it ignores the grid and pins the origin exactly where you clicked, and the shape then turns about that point. Unticking **Snap to grid** in the AoE panel does the same for every click or tap until you tick it again, which is the way on a touch screen.
+
+**On a map with no grid** every shape is placed that way: it goes exactly where you click, with no need for **Alt**, and **Snap to grid** is not offered. A circle or a cube is centred on that point, and a cone or a line starts there and turns about it. To aim one from a creature, click the edge of its token on the side it is aiming.
 
 Otherwise templates snap to your map's grid, so a shape covers whole squares rather than straddling them:
 
@@ -1065,7 +1185,7 @@ Otherwise templates snap to your map's grid, so a shape covers whole squares rat
 - **Cone** — its point sits on the edge of the square you pinned, so the cone leaves that square evenly. Its shape follows your campaign's system: in 5E it is as wide at its far end as it is long, and in Fantasy d20 it is a quarter circle. The spreading edges are at an angle, so they'll still cut across squares — that's the shape, not a bug. Judge affected squares by how much of each is covered, as you would at the table
 - **Circle** — centred on the square under the cursor
 
-> Sizes use the map's **feet per square** setting (**Grid Scale** in Edit Map), which defaults to 5 ft. If your templates look twice or half the size you expect, check that value first.
+> Sizes use the map's **Distance Unit** and **Grid Scale**, both in Edit Map, which start at 5 ft a square. If your templates look twice or half the size you expect, check those first. A spell written in feet has to be converted on a map in another unit: at 1.5 m a square, 20 ft is 4 squares, or 6 m.
 
 ### Drawing on the map
 
@@ -1084,7 +1204,7 @@ Draw is for marking up any map with a picture, and the whole table sees it live;
 - **Colour**: one of the eight in the panel, or **Another colour** for any other.
 - **Width**: from 1 to 64, in the map's own pixels, so a stroke grows and shrinks with the zoom like the map does.
 - **Fill shapes**: fills a rectangle, an ellipse or a polygon with its colour, which the map shows through.
-- **Snap to grid**: puts the ends of lines and arrows, and the corners of shapes and polygons, on the nearest corner or middle of a square.
+- **Snap to grid**: puts the ends of lines and arrows, and the corners of shapes and polygons, on the nearest corner or middle of a square. It is not offered on a map with no grid.
 - **Only I can see this**: the drawing is yours alone. On your screen it is dashed and faded, so you can tell it from what the table sees; it never reaches a player's browser, and it is left out of **Preview Player View**. The box is not offered with the laser pointer, which goes to everyone.
 
 While the drawing tools are up a click draws: it picks up no token and opens no door. The right mouse button moves the map, and with a finger two fingers move and pinch it. One finger draws; for the eraser, the text label and the polygon a tap acts and a slide moves the map. A second finger, or **Esc**, drops a stroke you are drawing from every screen; the laser pointer's trail fades as it would.
@@ -1093,7 +1213,7 @@ Drawings are the topmost layer of the map: they show over the tokens, and over a
 
 Players can draw too, while **Players may draw** is on in Campaign Settings' **General** tab, except while the session is paused or has ended; a spectator cannot. The switch is on in every campaign until you turn it off. While a player may not draw, their **Draw** offers only the eraser and **Clear mine**, for drawings of their own on the map, and is gone when they have none. When you turn the switch off, a stroke a player is drawing fades from the other screens within about 4 seconds, and the drawings players made stay until erased. A player can erase only their own drawings, with the eraser or **Clear mine**, and you can erase anyone's. **Clear drawings** erases every drawing on the map, yours and the players', after asking. Under it, your **Draw** panel lists each other member with drawings on the map, with how many, as **Clear Mara's drawings (3)**: it erases that member's drawings alone, for everyone, after asking, and leaves everyone else's. Someone who has left the campaign is listed as **Clear the drawings of someone who has left**.
 
-A map's drawing is shared out: your drawings, and every drawing for you alone, have room of their own, and the players' drawings share the rest, so one player cannot fill the map and stop you drawing. Each share holds 1,000 drawings, and 100,000 points between them, so that a map always fits in a campaign export. Past either, a new drawing is refused, "Your share of this map's drawing is full. Erase some first." for you and "The players' share of this map's drawing is full. Erase some first." for a player, and the stroke goes from the map. The drawings for everyone of someone who has left the GM's seat, or the campaign, count to the players' share; their drawings for the GM alone stay in yours, so the players' share holds only drawings the players can see. A pen stroke keeps only the points it needs to follow its line to within 2 pixels on screen. A campaign export carries every drawing, yours alone among them, and an import brings them back; a Universal VTT export does not carry drawings. When **Edit Map** changes a map's size, its drawings are stretched with it, as its walls are.
+A map's drawing is shared out: your drawings, and every drawing for you alone, have room of their own, and the players' drawings share the rest, so one player cannot fill the map and stop you drawing. Each share holds 1,000 drawings, and 100,000 points between them, so that a map always fits in a campaign export. Past either, a new drawing is refused, "Your share of this map's drawing is full. Erase some first." for you and "The players' share of this map's drawing is full. Erase some first." for a player, and the stroke goes from the map. The drawings for everyone of someone who has left the GM's seat, or the campaign, count to the players' share; their drawings for the GM alone stay in yours, so the players' share holds only drawings the players can see. A pen stroke keeps only the points it needs to follow its line to within 2 pixels on screen. A campaign export carries every drawing, yours alone among them, and an import brings them back; a Universal VTT export does not carry drawings. When **Edit Map** changes a map's size or lines its grid up, its drawings move with the picture, as its walls do.
 
 ### Starting a Session
 
@@ -1176,7 +1296,7 @@ Every key in the player guide's [Keyboard Shortcuts](PLAYER_GUIDE.md#keyboard-sh
 | Action | Shortcut |
 |--------|---------|
 | Nudge the selected walls one pixel | `Arrow keys` |
-| Nudge the selected walls one square | `Shift + arrow keys` |
+| Nudge the selected walls one square, or as far on a map with no grid | `Shift + arrow keys` |
 | Select every wall, in **Select** mode | `Ctrl + A` |
 | Add a wall to the selection, or take it out | `Shift + click` |
 | Delete the selected walls | `Delete` `Backspace` |
@@ -1251,7 +1371,7 @@ A token's menu, a door's and a character's open as a list from the bottom of the
 
 ### Starting the Initiative Tracker
 
-The **Initiative** tab in the right sidebar is always there, for you and your players. Add the combatants (below), roll or set their initiative, then click **Start Combat**: round one begins with the first combatant in the order. Players see each combatant in their own tracker as you add it, apart from creatures you have hidden, ones on a map you have not switched to, and ones on the other plane from the player (see [The Spirit Layer](#the-spirit-layer)).
+The **Initiative** tab in the right sidebar is always there, for you and your players. Add the combatants (below), roll or set their initiative, then click **Start Combat**: round one begins with the first combatant in the order. Players see each combatant in their own tracker as you add it, apart from creatures you have hidden, ones under fog of war, ones on a map you have not switched to, and ones on the other plane from the player (see [The Spirit Layer](#the-spirit-layer)).
 
 *Screenshot pending — Initiative tracker with active combat.*
 
@@ -1262,7 +1382,7 @@ Combatants are the tokens already on your map — you don't type names in by han
 - Click **Add Combatant** in the Initiative tab and pick a token from the list. It lists only tokens players can see, so add a hidden creature the second way.
 - Right-click a token on the map and choose **Add to Initiative**.
 
-Each combatant shows its token's name, portrait and HP, and follows the token: change any of them on the token and every tracker updates. A player sees a creature's HP there only when its **Show HP bar** is on or they control the token (a character's token carries no HP of its own, so a player's own hit points stay on the sheet and roster card), and never sees a hidden creature listed at all, nor one standing on a map you have not switched to, nor one on the other plane from them, so an ambusher you add to the order before revealing it stays your secret; rolling its initiative shows in your Dice panel alone. A creature that is merely out of a player's sight, in the dark or under fog, is still listed, so hide a token to keep it out of the order. A combatant joins with its token's details but **not an initiative value** — a combatant joins the order showing **—** until something rolls for it. Joining the fight and having a place in it are separate steps, so a token added to tonight's fight never arrives carrying last week's result. Set a value by clicking the dash beside a combatant, or use the dice button on the row to roll one.
+Each combatant shows its token's name, portrait and HP, and follows the token: change any of them on the token and every tracker updates. A player sees a creature's HP there only when its **Show HP bar** is on or they control the token (a character's token carries no HP of its own, so a player's own hit points stay on the sheet and roster card), and never sees a hidden creature listed at all, nor one under fog of war, nor one standing on a map you have not switched to, nor one on the other plane from them, so an ambusher you add to the order before revealing it stays your secret; rolling its initiative shows in your Dice panel alone. Reveal the square it stands on, or show the token, and it takes its place in their order. Their own token is always listed for them, unless you hide it. A creature that is merely out of a player's sight in the dark is still listed, so hide a token to keep it out of the order. A combatant joins with its token's details but **not an initiative value** — a combatant joins the order showing **—** until something rolls for it. Joining the fight and having a place in it are separate steps, so a token added to tonight's fight never arrives carrying last week's result. Set a value by clicking the dash beside a combatant, or use the dice button on the row to roll one.
 
 **Players can roll their own.** Once you've added a player's token, a dice button appears for them too — but only on their own row, and only for a token they control. They can also right-click their token on the map and pick **Roll Initiative** from the **Roll...** menu. Either way it lands in your turn order and the roll shows in the **Dice** panel. They roll once, and only before you click **Start Combat**; a second roll is refused, and once combat has started the option is gone for them, so only you can change their initiative. Removing their token from the order and adding it again lets them roll again.
 
@@ -1318,6 +1438,8 @@ The active combatant is highlighted in two places, for everyone at the table:
 
 The ring uses a gold band edged in black so it stays visible over any map image, light or dark. It follows the normal visibility rules: if a token is hidden from players or sitting in unexplored fog, players see no ring — so an ambusher waiting in the dark stays secret even when their turn comes around. You'll still see the ring on your own screen.
 
+**When a creature your players are not shown has the turn**, one that is **hidden** or under fog of war, their tracker shows nobody's turn and stays on the round of the last turn they were shown, until you click **Next Turn** to someone they are shown. A pause like that tells them that something is acting and between whom it comes in the order, so roughly what it rolled; pauses in two places tell them there is more than one. It doesn't say what it is or where. While nobody in the fight is someone they are shown, their tracker shows no fight at all. Reveal the creature on its turn and it appears in their order with the turn marked and the fight's real round, so they can tell how long a fight they were not shown has been going. Your own tracker always shows everyone, and **Next Turn** goes through every combatant.
+
 Players who have the operating system's *reduce motion* setting turned on get the same ring without the pulse.
 
 ### Finding a Combatant on the Map
@@ -1369,7 +1491,7 @@ Click **End combat** (the circled ✕ beside **Next Turn**) and confirm with **E
 
 Fog of war covers your map and lets you reveal it a piece at a time, so players discover a dungeon room by room instead of seeing the whole floor plan at once. You control it by hand — nothing is revealed until you say so.
 
-**Under fog, players' screens show nothing at all**: not the map artwork, not the tokens standing there, not the walls, doors or light glows. The one exception is a player's own token, which is always drawn wherever it stands. You see fogged areas as a translucent tint instead, so you can keep working under it. Fog hides things on the screen; it does not keep them from the player's browser. [What players' browsers receive](#what-players-browsers-receive) below says exactly what does reach it.
+**Under fog, players' screens show nothing at all**: not the map artwork, not the tokens standing there, not the walls, doors or light glows. The one exception is a player's own token, which is always drawn wherever it stands. You see fogged areas as a translucent tint instead, so you can keep working under it. A token under fog stays out of their browsers too, with dynamic lighting or without, and a creature there is not in their initiative tracker. The rest is sent, and only not drawn. [What players' browsers receive](#what-players-browsers-receive) below says exactly what reaches them.
 
 > 💡 **Fog of war and dynamic lighting are two different things.** Fog is manual: you decide what has been revealed, and it stays revealed. Dynamic lighting (the next section) is automatic and depends on where each character is standing and what walls block their view. You can use either on its own, or both together.
 
@@ -1398,6 +1520,7 @@ Some details worth knowing:
 - **Cancel a drag** with **Esc**, or by right-dragging (which pans the map instead). On a touch screen, put a second finger down: the box is dropped and the two fingers zoom the map. None of these reveals anything.
 - **Dragging off the edge is fine** — the box clamps to the map.
 - Only the GM sees the fog controls and the selection box. Players just see areas appear.
+- **On a map with no grid** you still reveal and hide whole squares, of the map's scale. The square under your cursor is outlined as on any map.
 
 ### Revealing or Hiding Everything
 
@@ -1407,22 +1530,38 @@ The panel's **Reveal all** and **Hide all** buttons apply to the entire map. Bot
 
 A token standing in an unrevealed area is hidden from players entirely, even if the token itself is set to visible. That is what makes fog useful for staging: you can place a room full of monsters in advance and your players will not see them until you reveal the square they are standing in.
 
+On a map with no grid a token can stand across several squares. The one its centre is in decides: reveal that square and the whole token shows.
+
 **Entirely** means the details panel too. Pointing at an unrevealed square tells a player nothing — no name, no picture, no hit points, no conditions. A player's own token is the one exception, and is always shown to them wherever it stands.
 
-Worth knowing what fog does *not* do: it hides tokens from view, but the map still sends them to the player's browser, because revealing a square has to be instant. A token you want kept secret from a determined player should be set **hidden** rather than merely left in the dark — a hidden token is never sent at all.
+A token under fog also stays out of the players' browsers: it is sent when you reveal the square its centre is in, and taken back when you cover that square again. On a map with dynamic lighting too, it is sent only to a player whose character can see it as well.
+
+**Its rolls stay with you.** A creature under fog is missing from your players' initiative tracker, and what you roll for it is yours alone: its initiative, and any roll from **Roll...**, its sheet, its stat block or its row in the tracker. Your dice log marks such a roll **Secret**. It stays secret after you reveal the creature; the rolls you make from then on are in everyone's log. It works the same for a hidden creature.
+
+**When only some players see it.** A creature on the spirit layer, or one that only some characters can see on a map with dynamic lighting, shares its rolls with the players who see it, its initiative included. They stay in those players' dice logs, and nobody else gets them, not even once everyone sees the creature. In your log they are marked **Secret**. If someone else becomes the GM, these rolls and the ones for creatures no player saw are in the new GM's log and no longer in yours. A creature in the initiative order is listed for every player, in their sight or not, so its rolls go to all of them, unless it is hidden, under fog or on the spirit layer.
+
+**While you are alone in the campaign,** your rolls for a creature a player would see are in the log of everyone who joins later. For one they would not see, and for any creature on a map with dynamic lighting that is not in the initiative order, they stay yours.
+
+A roll from the **Campaign Roster** goes to everyone, wherever the character's token stands.
+
+A **hidden** token is never sent to anyone but you, whatever is revealed.
 
 ### What players' browsers receive
 
-Fog is drawn over the map in each player's browser, so everything under it has already arrived there. A determined player can read what their browser was sent, with the browser's developer tools, even where their screen shows nothing. For the map you are showing, each player and spectator receives:
+Fog is drawn over the map in each player's browser, so the picture, the walls, the lights and the drawings under it have already arrived there. A determined player can read what their browser was sent, with the browser's developer tools, even where their screen shows nothing. For the map you are showing, each player and spectator receives:
 
 | What | What they receive |
 |---|---|
 | **The map picture** | The whole picture, fogged areas included. |
-| **Tokens** | Every token on the plane they are on that is not **hidden**, fog or no fog. With dynamic lighting on, only the tokens their own characters can see. Never your token notes or stat blocks, a creature's hit points only when its HP bar is on, and an obscured token only as a shape. |
+| **Tokens** | Every token on the plane they are on that is not **hidden**. With fog of war on, only those whose centre is on a revealed square, and the player's own. With dynamic lighting on, only the tokens their own characters can see; with both on, only those that are in sight and out of the fog. Never your token notes or stat blocks, a creature's hit points only when its HP bar is on, and an obscured token only as a shape. |
+| **Token pictures** | The picture of each token they receive, and of each combatant in their initiative order. A character's picture reaches everyone in the campaign through the **Campaign Roster**, even while its token is hidden or under fog. A token picture in the campaign's own library is different: every member finds it in the Asset Library from the moment it is uploaded, so keep the picture of a surprise in your **Personal** library. |
+| **The initiative order** | Every combatant on this map and on the plane they are on that is not **hidden** or under fog, even one out of their sight in the dark: its name, picture, disposition and place in the order, and its hit points only when its HP bar is on. An obscured one is listed as an unknown creature. Their own token is always listed, unless you hide it. While nobody in the fight is listed for them, they receive no fight. |
+| **Your dice rolls** | Every roll you make in the **Dice** tab without **Secret Roll** ticked, and from the **Campaign Roster**. One you make from a token only while they receive that token, or it is listed in their initiative order. |
 | **Walls, windows and doors** | Every one, because their browser works out what their characters can see from them. Each door arrives open or closed. A **locked** door arrives as an ordinary closed door, so the lock is not given away, and locking or unlocking a closed door sends them nothing at all, whether you change one door or a whole selection with **Change type**; a player who tries it is told it is locked. |
 | **Lights** | Every light that is on: where it is, how far it reaches and its colour. A light you have switched off is not sent until you switch it on, and adding, moving or deleting one that is off sends them nothing at all, **Clear All** included when every light left is off. |
 | **Fog** | Only which squares are revealed to them. |
 | **Drawings** | Every drawing for everyone on the map, wherever it is, fog or no fog. A drawing made with **Only I can see this** is never sent. |
+| **Whether something uses a picture they uploaded** | A player who deletes a picture from their **Personal** library while nothing they can see uses it is told "Somewhere you cannot see" if something of yours does, never what or where. A picture they added to the campaign cannot be deleted or moved out by them while something of anyone else's uses it, and saying so tells them that something does. For a surprise, use a picture a player did not upload. |
 
 With dynamic lighting on, a change to a wall, door or light also sends each player the tokens their characters can now see. A change that sends them nothing in the table above, such as locking a closed door, does not, so nothing reaches their browser to say that anything happened.
 
@@ -1461,7 +1600,7 @@ Wall types are selected from the **Draw type** buttons in the Walls panel:
 | Locked (a locked door) | Red | Yes | Players cannot open it until you unlock it |
 | Window | Blue | No | Transparent to light |
 
-**Colour, snapping and clearing.** The **Wall color** swatches, and the colour box beside them, set the colour walls are drawn in on your screen. **Snap to grid** pulls new points onto the grid, and **Snap to endpoint** pulls them onto the nearest existing wall end; the second is available only while the first is off. **Clear all** deletes every wall on the map, after a second click on **Confirm clear all?**.
+**Colour, snapping and clearing.** The **Wall color** swatches, and the colour box beside them, set the colour walls are drawn in on your screen. **Snap to grid** pulls new points onto the grid, and **Snap to endpoint** pulls them onto the nearest existing wall end; the second is available only while the first is off. On a map with no grid **Snap to grid** is not offered, and **Snap to endpoint** is always available. **Clear all** deletes every wall on the map, after a second click on **Confirm clear all?**.
 
 **Locking and unlocking a door.** Right-click a door on the map, with no wall, fog or light tool in use, for its menu: **Open Door** or **Close Door**, and for you **Lock Door** or **Unlock Door**. **Change type** in the Walls panel's **Select** mode does the same for every wall selected. Players get the same menu for the doors they are offered, without the lock. A locked door reaches their browser as an ordinary closed door, so it looks like any other until they try to open it and are told it is locked.
 
@@ -1488,7 +1627,7 @@ The **Brush** tool lets you paint over the map to quickly trace walls:
 1. Select **Brush** mode from the Walls panel
 2. Adjust the **Brush size** slider as needed
 3. Click and drag over the map where walls should be
-4. On release, the brush stroke is simplified into straight wall segments using Douglas-Peucker line simplification
+4. When you let go, the stroke becomes a few straight walls that follow it. Small wobbles of your hand are left out
 
 **Tips for the brush tool:**
 - Enable **Snap to grid** for straight, grid-aligned walls (recommended for dungeon maps)
@@ -1569,6 +1708,8 @@ edit, and players see the change straight away without reloading.
 any lights, all placed for you. If the file brings lights, the map starts with
 dynamic lighting on; otherwise it starts off, like any new map.
 
+**The grid lines up by itself.** The file says how large its squares are in its picture, decimals included, so the picture keeps its shape and the grid sits on its printed squares. Some files give a size that does not fit their own picture, or none. Such a picture is stretched across the map instead, the Map Library says why at the top, and you can line it up in **Edit Map** (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)).
+
 **The picture goes into the campaign's library.** Import UVTT files the
 map's picture as a **Campaign** asset, with the map's name. Your players and
 spectators do not see it in the Asset Library until you switch to that map,
@@ -1612,6 +1753,8 @@ from can export that section on its own, or export the map as a PNG instead and
 ### Exporting a Universal VTT file
 
 Open the **Map Library** and click the **download** button (**Export as .uvtt file**) on the map's card, between the pencil and the bin. Your browser saves the map as a `.uvtt` file named after it once the whole file has arrived, which for a large map picture can take a few seconds. A script or a tool built on the unsupported HTTP surface can fetch the same file (`GET /api/campaigns/{campaignId}/maps/{id}/export-uvtt`, GM only). Importing that file back gives a map that sees and lights the same way, with the limits of the format: a window is written as an open doorway, because the format has no windows and a wall in its place would block sight, so it comes back as an open door; a locked door comes back as an ordinary closed door; and a switched-off light is kept and comes back switched off, though other tools may show it lit. Tokens, fog and the spirit layer are not included.
+
+A map whose grid you lined up is exported with its picture's own square size, so the walls sit on the picture when you import it here again. The map that comes back is as large as the whole picture, whatever part of it your map shows. A map can be at most 500 squares on each side, so a picture that is 500.5 or more of its squares across or down is exported, but importing that file here is refused. One that needs only a little more than 500 comes back with its picture stretched, and the Map Library says so. To bring such a map to another CozyVTT server, [export the campaign](#exporting-a-campaign) instead.
 
 A map whose picture is not a PNG, JPEG, WebP or GIF image, such as a map picture an older version of CozyVTT stored as a PDF, cannot be exported: the Map Library says so, and nothing is saved. Choose a map picture for it in **Edit Map**, then export it again.
 
@@ -1659,7 +1802,7 @@ On a map with dynamic lighting, the places a player's tokens have seen stay on t
 
 ### Darkvision
 
-Each token has a **Darkvision** value, in grid squares: how far it makes things out with no light at all. **0 means none**, which is what a new token starts with; 12 squares is 60 ft at the usual 5 ft a square, the common darkvision, and the field's hint works the feet out for the map's own scale. It never limits how far a lit thing can be noticed.
+Each token has a **Darkvision** value, in grid squares: how far it makes things out with no light at all. **0 means none**, which is what a new token starts with; 12 squares is 60 ft at the usual 5 ft a square, the common darkvision, and the field's hint works the distance out for the map's own scale, in its unit. It never limits how far a lit thing can be noticed.
 
 Set it in the **Token Manager** when placing a token, or afterwards from **Edit Token** (right-click the token, or the pencil in the Token Roster), which opens for player tokens too. Only you can change it: it decides what the server sends that token's player.
 

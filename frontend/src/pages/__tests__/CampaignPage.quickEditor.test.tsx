@@ -14,8 +14,8 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import type { Token } from '@/types';
 
 const editor = vi.hoisted(() => ({ onTokenUpdate: null as ((t: Token) => void) | null, mapId: null as string | null }));
-/** The map on screen, which the table moving from elsewhere changes. */
-const view = vi.hoisted(() => ({ mapId: 'map-1' }));
+/** The map on screen, which the table moving from elsewhere changes, and who is looking. */
+const view = vi.hoisted(() => ({ mapId: 'map-1', role: 'GM' }));
 // The page subscribes to many socket events; each method is a harmless stub.
 const anySocket = vi.hoisted(() => new Proxy({}, { get: () => () => undefined }));
 const tokens = vi.hoisted(() => ({
@@ -44,7 +44,7 @@ vi.mock('@/contexts/CampaignContext', () => ({
     viewedMap: { id: view.mapId, name: 'Map', tokens: [] },
     loading: false,
     error: null,
-    userRole: 'GM',
+    userRole: view.role,
     updateCampaignStatus: vi.fn(),
     setActiveSession: vi.fn(),
     refreshCurrentMap: vi.fn(),
@@ -108,12 +108,23 @@ import CampaignPage from '../CampaignPage';
 beforeEach(() => {
   editor.onTokenUpdate = null;
   view.mapId = 'map-1';
+  view.role = 'GM';
 });
 
 const open = (name: string) => fireEvent.click(screen.getByRole('button', { name: `Edit ${name}` }));
 const editorFor = (name: string) => screen.queryByRole('dialog', { name: `Quick edit ${name}` });
 
 describe('the token quick editor', () => {
+  it('is the GM\'s alone, and goes when they are a player', () => {
+    const { rerender } = render(<CampaignPage />);
+    open('Goblin A');
+    expect(editorFor('Goblin A')).not.toBeNull();
+    view.role = 'PLAYER';
+    rerender(<CampaignPage />);
+    expect(editorFor('Goblin A')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit Goblin A' })).toBeNull();
+  });
+
   it('saves to the map on screen', () => {
     render(<CampaignPage />);
     open('Goblin A');

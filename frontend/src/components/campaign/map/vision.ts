@@ -9,8 +9,10 @@
 import type { Token } from '@/types';
 import type { LightSource, WallSegment } from '@/types/walls';
 import { computeVisibility, type VisibilityPolygon } from '@/utils/raycasting';
+import { gridSquaresToPx } from './coords';
 import { mapSizePx, type Viewport } from './layers/types';
 import { tokenCentre } from '@/utils/tokenCentre';
+import { sightRadiusInCells } from '@/utils/storedGeometry';
 
 /**
  * A visibility polygon plus its source center. The center is kept so
@@ -57,11 +59,12 @@ const NO_REACH: VisibilityPolygon = { points: [] };
 /**
  * Token center (canvas px) + sight radius (px) for a viewer token. The centre
  * is the one the server judges sight from, so what is sent and what is drawn
- * start from the same point.
+ * start from the same point. A token with no place on the map (placeOf) has
+ * no centre, and computeVisibility sees nothing from one that is no number.
  */
 function tokenSource(token: Token, viewport: Viewport): { cx: number; cy: number; r: number } {
-  const { x, y } = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
-  return { cx: x, cy: y, r: (token.sightRadius ?? 0) * viewport.gridSize };
+  const centre = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
+  return { cx: centre?.x ?? NaN, cy: centre?.y ?? NaN, r: gridSquaresToPx(sightRadiusInCells(token.sightRadius), viewport.gridSize) };
 }
 
 /**
@@ -96,7 +99,7 @@ export function computeVisionState(
   });
 
   const lightVision: VisionSource[] = enabledLights.map((light) => {
-    const dimRadiusPx = light.dimRadius * viewport.gridSize;
+    const dimRadiusPx = gridSquaresToPx(light.dimRadius, viewport.gridSize);
     const poly = computeVisibility({ x: light.x, y: light.y }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, dimRadiusPx);
     return { poly, cx: light.x, cy: light.y };
   });
@@ -188,7 +191,7 @@ export function createVisionCache(): VisionCache {
 
       const seenLights = new Set<string>();
       const lightVision: VisionSource[] = enabledLights.map((light) => {
-        const r = light.dimRadius * viewport.gridSize;
+        const r = gridSquaresToPx(light.dimRadius, viewport.gridSize);
         seenLights.add(light.id);
         const hit = lightCache.get(light.id);
         if (hit && hit.x === light.x && hit.y === light.y && hit.r === r) return hit.src;

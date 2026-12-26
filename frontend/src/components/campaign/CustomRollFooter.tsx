@@ -73,7 +73,7 @@ export default function CustomRollFooter({ onRoll, compact = false }: CustomRoll
         placeholder="Label (optional, e.g. Fireball Damage)"
         className={`input-cozy w-full text-xs py-1${tall}`}
       />
-      {error && <div className="text-[10px] text-danger-ink ligatures-none">{error}</div>}
+      {error && <div role="alert" className="text-[10px] text-danger-ink ligatures-none">{error}</div>}
     </div>
   );
 }

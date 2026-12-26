@@ -5,7 +5,7 @@
 // Shows MFA status and provides enable/disable/regenerate actions.
 // ============================================
 
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -35,6 +35,8 @@ function DisableForm({ onClose }: { onClose: () => void }) {
   const { disableMFA, user } = useAuth();
   const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
+  // Each label names its box by an id made from this.
+  const fieldId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
@@ -83,13 +85,14 @@ function DisableForm({ onClose }: { onClose: () => void }) {
   return (
     <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-moss-green/10 pt-4">
       {error && (
-        <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
+        <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">
           {error}
         </div>
       )}
       <div>
-        <CurrentPasswordLabel className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
+        <CurrentPasswordLabel htmlFor={`${fieldId}-password`} className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
         <CurrentPasswordInput
+          id={`${fieldId}-password`}
           value={password}
           onValue={setPassword}
           disabled={submitting}
@@ -98,10 +101,11 @@ function DisableForm({ onClose }: { onClose: () => void }) {
         />
       </div>
       <div>
-        <label className="block text-xs font-medium text-stone-gray mb-1">
+        <label htmlFor={`${fieldId}-code`} className="block text-xs font-medium text-stone-gray mb-1">
           Authentication Code
         </label>
         <input
+          id={`${fieldId}-code`}
           type="text"
           inputMode="numeric"
           pattern="[0-9]*"
@@ -138,6 +142,7 @@ function DisableForm({ onClose }: { onClose: () => void }) {
 function RegenerateForm({ onClose }: { onClose: () => void }) {
   const { refreshUser } = useAuth();
   const [password, setPassword] = useState('');
+  const passwordId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [newCodes, setNewCodes] = useState<string[]>([]);
@@ -189,11 +194,14 @@ function RegenerateForm({ onClose }: { onClose: () => void }) {
               {copyState === 'copied' ? 'Copied!' : 'Copy all'}
             </button>
           </div>
-          {copyState === 'failed' && (
-            <p role="status" className="mb-2 text-xs text-danger-ink">
-              Copy failed. Select the codes and copy them by hand.
-            </p>
-          )}
+          {/* It stays in the page, so that a screen reader reads what comes into it. */}
+          <div role="status" className="empty:no-room">
+            {copyState === 'failed' && (
+              <p className="mb-2 text-xs text-danger-ink">
+                Copy failed. Select the codes and copy them by hand.
+              </p>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-1.5 p-3 rounded-lg bg-parchment/60 border border-moss-green/15">
             {newCodes.map((code, i) => (
               <code key={i} className="text-xs font-mono text-brand-ink text-center py-1 px-1.5 rounded-sm bg-paper/60 border border-moss-green/10">
@@ -210,11 +218,12 @@ function RegenerateForm({ onClose }: { onClose: () => void }) {
   return (
     <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-moss-green/10 pt-4">
       {error && (
-        <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}</div>
+        <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}</div>
       )}
       <div>
-        <CurrentPasswordLabel className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
+        <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
         <CurrentPasswordInput
+          id={passwordId}
           value={password}
           onValue={setPassword}
           disabled={submitting}
@@ -247,6 +256,8 @@ export default function MFASection() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [activeForm, setActiveForm] = useState<'disable' | 'regenerate' | null>(null);
+  // Each of the two buttons names the form it opens by an id made from this.
+  const formId = useId();
 
   const isEnabled = user?.mfaEnabled ?? false;
   const isAdmin = user?.platformRole === 'ADMIN';
@@ -300,6 +311,8 @@ export default function MFASection() {
               <Button
                 onClick={() => setActiveForm(activeForm === 'regenerate' ? null : 'regenerate')}
                 variant="secondary" className="text-sm py-1.5 px-3 flex items-center gap-1.5"
+                aria-expanded={activeForm === 'regenerate'}
+                aria-controls={`${formId}-regenerate`}
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Backup Codes
@@ -308,6 +321,8 @@ export default function MFASection() {
               {!isAdmin && (
                 <button
                   onClick={() => setActiveForm(activeForm === 'disable' ? null : 'disable')}
+                  aria-expanded={activeForm === 'disable'}
+                  aria-controls={`${formId}-disable`}
                   className="text-sm py-1.5 px-3 rounded-lg border border-danger/30 text-danger-ink hover:bg-danger/10 transition-colors font-medium flex items-center gap-1.5"
                 >
                   <ShieldOff className="w-3.5 h-3.5" />
@@ -330,8 +345,8 @@ export default function MFASection() {
       )}
 
       {/* Expanded forms */}
-      {activeForm === 'disable' && <DisableForm onClose={closeForm} />}
-      {activeForm === 'regenerate' && <RegenerateForm onClose={closeForm} />}
+      {activeForm === 'disable' && <div id={`${formId}-disable`}><DisableForm onClose={closeForm} /></div>}
+      {activeForm === 'regenerate' && <div id={`${formId}-regenerate`}><RegenerateForm onClose={closeForm} /></div>}
     </div>
   );
 }

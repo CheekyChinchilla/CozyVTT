@@ -85,7 +85,7 @@ const network: AxiosAdapter = (config) => {
   if (config.method === 'delete' && config.url === `/api/assets/${picture}`) {
     return assetDeleteStatus === 409
       ? answer({ code: 'ASSET_IN_USE', message: 'This asset is in use.' }, 409)
-      : answer({ message: 'deleted' });
+      : answer({ message: 'deleted' }, assetDeleteStatus);
   }
   return answer({ message: 'ok' });
 };
@@ -145,8 +145,22 @@ describe('deleting a drawn map', () => {
     assetDeleteStatus = 409;
     const dialog = await askToDeleteCrypt();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Also delete its picture from the Asset Library' }));
+    // On the page before it says anything, which a screen reader needs to read it.
+    // The question is over the library, so its places are read as hidden.
+    const places = screen.getAllByRole('status', { hidden: true });
     await confirm(dialog);
-    expect(await screen.findByText('Crypt is deleted. Its picture is used elsewhere, so it stays in the Asset Library.')).toBeInTheDocument();
+    const said = 'Crypt is deleted. Its picture is used elsewhere, so it stays in the Asset Library.';
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    expect(places.filter((at) => at.textContent === said)).toHaveLength(1);
+  });
+
+  it('says as a caution that the picture could not be deleted', async () => {
+    assetDeleteStatus = 500;
+    const dialog = await askToDeleteCrypt();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Also delete its picture from the Asset Library' }));
+    await confirm(dialog);
+    const said = await screen.findByText('Crypt is deleted. Its picture could not be deleted; delete it in the Asset Library.');
+    expect(said.closest('.text-warning-ink')).not.toBeNull();
   });
 
   it('offers no such box for a map whose picture was uploaded', async () => {

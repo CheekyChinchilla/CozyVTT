@@ -79,7 +79,7 @@ describe('ApiKeysSection', () => {
 
     listApiKeys.mockRejectedValueOnce({ response: { data: { message: 'Server unreachable' } } });
     render(<ApiKeysSection />);
-    expect(await screen.findByText('Server unreachable')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable');
     expect(screen.getByRole('button', { name: 'New key' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Party dashboard')).toBeInTheDocument();
@@ -137,8 +137,11 @@ describe('ApiKeysSection', () => {
     const reveal = await screen.findByRole('dialog', { name: 'Your new key' });
     expect(regenerateApiKey).toHaveBeenCalledWith('k1', 'my password');
     expect(within(reveal).getByText(/the key it replaces has stopped working/)).toBeInTheDocument();
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = within(reveal).getAllByRole('status');
     fireEvent.click(within(reveal).getByRole('button', { name: 'Copy' }));
     expect(await within(reveal).findByText(/Copy failed/)).toBeInTheDocument();
+    expect(places.filter((at) => /^Copy failed/.test(at.textContent ?? ''))).toHaveLength(1);
   });
 
   it('asks for the password to regenerate, and keeps the question open after a wrong one', async () => {
@@ -261,6 +264,10 @@ describe('ApiKeysSection', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Party dashboard' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit API key' });
     expect(within(dialog).getByText(/a permission your account can no longer use/)).toBeInTheDocument();
+    // There as the window opens, too late for a place that is listened at: the box the window opens in says it.
+    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription(
+      'This key holds a permission your account can no longer use. Saving removes it.'
+    );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateApiKey).toHaveBeenCalled());
     expect(updateApiKey.mock.calls[0][1].permissions).toEqual({ campaigns: 'read' });

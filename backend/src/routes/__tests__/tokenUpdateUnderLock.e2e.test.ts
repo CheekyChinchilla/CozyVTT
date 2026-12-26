@@ -179,6 +179,22 @@ describe('a move to the last column while the GM grows the token', () => {
   });
 });
 
+describe('a new size for a token, sent with no position', () => {
+  const grow = () => gm.put(tokenUrl()).send({ size: { width: 3, height: 3 } }).then((r) => r);
+
+  it('is fitted where a move that landed meanwhile put it', async () => {
+    const res = await changeTokenWhileWaiting(grow, (t) => ({ ...t, position: { x: 9, y: 8 } }));
+    expect(res.status).toBe(200);
+    expect(await storedHero()).toMatchObject({ position: { x: 7, y: 7 }, size: { width: 3, height: 3 } });
+  });
+
+  it('is fitted on the map a resize left meanwhile', async () => {
+    const res = await whileWriteWaits(grow, (tx) => tx.map.update({ where: { id: mapId }, data: { width: 3, height: 10 } }));
+    expect(res.status).toBe(200);
+    expect(await storedHero()).toMatchObject({ position: { x: 0, y: 1 }, size: { width: 3, height: 3 } });
+  });
+});
+
 describe('a drop while the GM hides the token', () => {
   it('is not sent to another player, and the GM is still told', async () => {
     const page = await server.connectAndAuth(await server.loginAs(playerId), campaignId);

@@ -18,6 +18,13 @@ import request from 'supertest';
 const UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-uvtt-picture-limits-'));
 process.env.UPLOAD_DIR = UPLOAD_DIR;
 
+// The real one, counted.
+jest.mock('../../utils/sharpInput', () => {
+  const actual = jest.requireActual<typeof import('../../utils/sharpInput')>('../../utils/sharpInput');
+  return { ...actual, openPicture: jest.fn(actual.openPicture) };
+});
+
+import { openPicture } from '../../utils/sharpInput';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import {
   prisma,
@@ -27,17 +34,17 @@ import {
   cleanupCampaigns,
   TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
-import { craftedAnimatedWebp, plainPng } from '../../__tests__/helpers/animatedPictures';
+import { craftedAnimatedWebp, craftedGif, plainPng } from '../../__tests__/helpers/animatedPictures';
 
 const app = createTestApp();
 
 /** A map file of 10 by 10 squares whose picture is whatever bytes you give it. */
-function uvttWithImage(image: Buffer): Buffer {
+function uvttWithImage(image: Buffer, walls: { x: number; y: number }[][] = []): Buffer {
   return Buffer.from(
     JSON.stringify({
       format: 0.3,
       resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: 10, y: 10 }, pixels_per_grid: 140 },
-      line_of_sight: [],
+      line_of_sight: walls,
       portals: [],
       lights: [],
       image: image.toString('base64'),
@@ -105,6 +112,30 @@ describe('a UVTT whose picture is over the limits', () => {
     expect(await prisma.map.count({ where: { campaignId } })).toBe(0);
     expect(await prisma.asset.count({ where: { uploadedById: gmId } })).toBe(0);
     expect(filesOnDisk()).toEqual(files);
+  });
+});
+
+describe('the picture in a UVTT', () => {
+  /** How often the import opened the file's own bytes; the thumbnail is made from the stored file. */
+  const opened = () => jest.mocked(openPicture).mock.calls.filter(([input]) => Buffer.isBuffer(input)).length;
+  beforeEach(() => jest.mocked(openPicture).mockClear());
+
+  it('is opened once', async () => {
+    const res = await importUvtt(uvttWithImage(await craftedAnimatedWebp({ width: 40, height: 40, frames: 3 })), 'once');
+    expect(res.status).toBe(201);
+    expect(opened()).toBe(1);
+  });
+
+  it('is refused unopened when a map cannot be one of its kind', async () => {
+    const res = await importUvtt(uvttWithImage(craftedGif({ width: 40, height: 40, frames: 1 })), 'gif');
+    expect([res.status, res.body.message]).toEqual([400, 'The picture inside this file is not an image CozyVTT can use. Maps must be one of: .png, .jpg, .jpeg, .webp.']);
+    expect(opened()).toBe(0);
+  });
+
+  it('is refused before anything is asked of the GM', async () => {
+    const outside = [[{ x: 20, y: 2 }, { x: 22, y: 2 }]];
+    const res = await importUvtt(uvttWithImage(await plainPng(16_385, 1), outside), 'asked');
+    expect(res.status).toBe(400);
   });
 });
 

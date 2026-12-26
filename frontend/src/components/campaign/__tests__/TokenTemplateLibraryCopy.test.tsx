@@ -28,6 +28,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/services/api', () => ({ api, default: api }));
 
 import TokenTemplateLibrary from '../TokenTemplateLibrary';
+import { expectFolds } from '@/test/foldingHeading';
 
 const goblin: TokenTemplate = {
   id: 'template-1', name: 'Goblin', imageUrl: null, type: TokenType.NPC, disposition: TokenDisposition.HOSTILE,
@@ -51,8 +52,12 @@ async function openCopyMenu() {
 }
 
 it('names the campaign the template was copied to', async () => {
-  await userEvent.click(await openCopyMenu());
+  const target = await openCopyMenu();
+  // On the page before it says anything, which a screen reader needs to read it.
+  const places = screen.getAllByRole('status');
+  await userEvent.click(target);
   expect(await screen.findByText('Copied "Goblin" to Curse of the Crow.')).toBeInTheDocument();
+  expect(places.filter((at) => at.textContent === 'Copied "Goblin" to Curse of the Crow.')).toHaveLength(1);
   expect(api.copyTokenTemplateToCampaign).toHaveBeenCalledWith('campaign-1', 'template-1', 'campaign-2');
   expect(screen.queryByRole('button', { name: 'Curse of the Crow' })).not.toBeInTheDocument();
 });
@@ -87,4 +92,13 @@ it('sends one copy at a time', async () => {
 
   finish({ ...goblin, id: 'copy-1', campaignId: 'campaign-2' });
   await waitFor(() => expect(screen.getByText('Copied "Goblin" to Curse of the Crow.')).toBeInTheDocument());
+});
+
+it('tells a screen reader whether Copy\'s list is open, and calls it no menu', async () => {
+  render(<TokenTemplateLibrary isOpen onClose={() => {}} />);
+  await userEvent.click(await screen.findByText('Goblin'));
+  await waitFor(() => expect(api.listCampaigns).toHaveBeenCalled());
+  // A menu would promise arrow keys, which these plain buttons do not have.
+  expect(screen.getByRole('button', { name: 'Copy' })).not.toHaveAttribute('aria-haspopup');
+  await expectFolds('Copy', () => screen.getByRole('button', { name: 'Curse of the Crow' }), false);
 });

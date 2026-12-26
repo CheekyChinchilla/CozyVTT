@@ -79,7 +79,7 @@ vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => 
 vi.mock('@/contexts/CampaignContext', async () => {
   const { useSyncExternalStore } = await import('react');
   const noop = () => undefined;
-  const campaign = { id: 'campaign-1', name: 'Test', status: 'ACTIVE', spiritLayerEnabled: false, memberships: [], characters: [], gameSystem: 'FIFTH_EDITION' };
+  const campaign = { id: 'campaign-1', name: 'Test', status: 'ACTIVE', spiritLayerEnabled: false, memberships: [{ userId: 'me', role: 'GM', characterIds: [] }], characters: [{ id: 'char-lich', userId: 'me', name: 'Lich' }], gameSystem: 'FIFTH_EDITION' };
   return {
     useCampaign: () => {
       useSyncExternalStore(h.subscribe, h.snapshot);
@@ -152,10 +152,19 @@ vi.mock('@/services/api', () => {
       prop === 'updateToken' ? h.updateToken
       : prop === 'deleteToken' ? h.deleteToken
       : prop === 'addToken' ? h.addToken
+      : prop === 'getCharacter' ? vi.fn().mockResolvedValue({ character: { id: 'char-lich', userId: 'me', name: 'Lich', campaignId: 'campaign-1', gameSystem: 'FIFTH_EDITION', data: {} } })
       : vi.fn().mockResolvedValue({}),
   });
   return { api: client, default: client };
 });
+
+// A character's sheet and its Roll... are drawn apart; what a roll of theirs is sent with is the map's.
+vi.mock('@/components/character/CharacterSheetViewerModal', () => ({
+  default: ({ rolledFrom }: { rolledFrom?: unknown }) => <div role="dialog" aria-label="Sheet">{JSON.stringify(rolledFrom)}</div>,
+}));
+vi.mock('../CharacterRollPicker', () => ({
+  default: ({ onRoll }: { onRoll: (expression: string, purpose: string) => void }) => <button type="button" onClick={() => onRoll('1d20', 'Stealth')}>Stealth</button>,
+}));
 
 import MapCanvas from '../MapCanvas';
 import { useGameStore } from '@/stores/gameStore';
@@ -386,6 +395,63 @@ describe('on a map being prepared', () => {
     expect(useGameStore.getState().tokens['tok-lich'].visible).toBe(false);
   });
 
+  // Another page of the GM's, or a script, changed the map this page has open.
+  // The server tells the GM's pages alone, token by token.
+  it('takes a token changed elsewhere whole, in its place in the list', () => {
+    render(<MapCanvas />);
+    show(token('tok-lich', 0, 19), token('tok-owl', 4, 4));
+    const changed = token('tok-lich', 2, 3, { name: 'Lich, awake', size: { width: 2, height: 2 }, hp: { current: 4, max: 9, temp: 0 }, visible: false });
+    fire('token:appeared', { mapId: 'map-prepared', token: changed });
+    const { tokens, tokenOrder } = useGameStore.getState();
+    expect(tokens['tok-lich']).toEqual(changed);
+    expect(tokenOrder).toEqual(['tok-lich', 'tok-owl']);
+  });
+
+  it('takes a token added elsewhere, and lets go of one deleted or sent away', () => {
+    render(<MapCanvas />);
+    show(token('tok-lich', 0, 19));
+    fire('token:appeared', { mapId: 'map-prepared', token: token('tok-owl', 4, 4) });
+    expect(useGameStore.getState().tokenOrder).toEqual(['tok-lich', 'tok-owl']);
+    fire('token:disappeared', { mapId: 'map-prepared', tokenId: 'tok-lich' });
+    expect(useGameStore.getState().tokenOrder).toEqual(['tok-owl']);
+  });
+
+  it('takes neither from another prepared map', () => {
+    render(<MapCanvas />);
+    show(token('tok-lich', 0, 19));
+    fire('token:appeared', { mapId: 'map-other', token: token('tok-owl', 4, 4) });
+    fire('token:disappeared', { mapId: 'map-other', tokenId: 'tok-lich' });
+    expect(useGameStore.getState().tokenOrder).toEqual(['tok-lich']);
+  });
+
+  it("keeps a turn of its own that is still on its way over the facing stored before it", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    h.updateToken.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    render(<MapCanvas />);
+    show(token('tok-lich', 0, 19, { rotation: 0 }));
+    fireEvent.contextMenu(surface(), square(0, 19));
+    fireEvent.click(screen.getByText('Rotate Right'));
+    const shown = useGameStore.getState().tokens['tok-lich'].rotation;
+    expect(shown).not.toBe(0);
+    fire('token:appeared', { mapId: 'map-prepared', token: token('tok-lich', 0, 19, { rotation: 0, name: 'Lich, awake' }) });
+    expect(useGameStore.getState().tokens['tok-lich']).toMatchObject({ name: 'Lich, awake', rotation: shown });
+    await act(async () => { answer({}); });
+    fire('token:appeared', { mapId: 'map-prepared', token: token('tok-lich', 0, 19, { rotation: 180 }) });
+    expect(useGameStore.getState().tokens['tok-lich'].rotation).toBe(180);
+  });
+
+  it("takes the map's new size, type, scale and name, and leaves the table's map", () => {
+    render(<MapCanvas />);
+    const changed = {
+      name: 'Prepared, renamed', imageUrl: '/api/assets/maps/y', baseLayerUrl: '/api/assets/maps/y', spiritLayerUrl: null, width: 12, height: 9, gridSize: 70,
+      gridType: 'none', distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2, diagonalRule: 'flat',
+      lightingEnabled: false, fogEnabled: true, globalIllumination: false, explorationEnabled: true,
+    };
+    fire('map:settings:updated', { mapId: 'map-prepared', ...changed });
+    expect(h.state.viewedMap).toEqual({ ...PREPARED, ...changed });
+    expect(h.state.tableMap).toBe(TABLE);
+  });
+
   it("hands a map.changed to the context, and keeps its own map's tokens", () => {
     render(<MapCanvas />);
     show(token('tok-lich', 1, 1));
@@ -411,7 +477,7 @@ describe('on a map being prepared', () => {
     fireEvent.click(screen.getByText('Roll...'));
     fireEvent.change(screen.getByPlaceholderText('e.g. 2d6+3'), { target: { value: '1d20' } });
     await act(async () => { fireEvent.click(screen.getByTitle('Roll')); });
-    expect(sentOf('dice.roll')).toEqual([expect.objectContaining({ expression: '1d20', secret: true })]);
+    expect(sentOf('dice.roll')).toEqual([expect.objectContaining({ expression: '1d20', secret: true, tokenId: 'tok-lich', mapId: PREPARED.id })]);
   });
 });
 
@@ -427,6 +493,20 @@ describe("on the table's map", () => {
     await act(async () => { fireEvent.click(screen.getByTitle('Roll')); });
     const [roll] = sentOf('dice.roll') as Array<{ secret?: boolean }>;
     expect(roll.secret).toBeUndefined();
+    expect(roll).toMatchObject({ tokenId: 'tok-lich', mapId: TABLE.id });
+  });
+
+  it("names a character's token in its rolls, from Roll... and from its sheet", async () => {
+    render(<MapCanvas />);
+    show({ ...token('tok-lich', 0, 19), characterId: 'char-lich' });
+    fireEvent.contextMenu(surface(), square(0, 19));
+    fireEvent.click(screen.getByText('Roll...'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stealth' })); });
+    expect(sentOf('dice.roll')).toEqual([{ expression: '1d20', purpose: 'Stealth', tokenId: 'tok-lich', mapId: TABLE.id }]);
+
+    fireEvent.contextMenu(surface(), square(0, 19));
+    await act(async () => { fireEvent.click(screen.getByText('View Character Sheet')); });
+    expect(await screen.findByRole('dialog', { name: 'Sheet' })).toHaveTextContent(JSON.stringify({ tokenId: 'tok-lich', mapId: TABLE.id }));
   });
 
   it('offers Player Preview', () => {

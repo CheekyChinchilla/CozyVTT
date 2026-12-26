@@ -3,7 +3,7 @@
 // Protected route - requires authentication
 // ============================================
 
-import { useState, useRef, useCallback, useEffect, useId } from 'react';
+import { useState, useRef, useCallback, useEffect, useId, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -316,13 +316,20 @@ function SaveBar({
 }) {
   return (
     <div className="flex items-center gap-3 pt-4 border-t border-moss-green/10 mt-4">
-      {error && <p className="text-xs text-danger-ink flex-1">{error}</p>}
-      {success && (
-        <p className="text-xs text-brand-ink flex items-center gap-1 flex-1">
-          <CheckCircle className="w-3.5 h-3.5" /> {success}
-        </p>
-      )}
-      {!error && !success && <span className="flex-1" />}
+      {error && <p role="alert" className="text-xs text-danger-ink flex-1">{error}</p>}
+      {/* It stays in the page, so that a screen reader reads what comes into it.
+          With nothing to say it holds the buttons to the right. */}
+      <p
+        aria-live="polite"
+        aria-atomic="true"
+        className={success ? 'text-xs text-brand-ink flex items-center gap-1 flex-1' : error ? 'empty:no-room' : 'flex-1'}
+      >
+        {success ? (
+          <>
+            <CheckCircle className="w-3.5 h-3.5" /> {success}
+          </>
+        ) : null}
+      </p>
       <Button type="button" onClick={onCancel} disabled={saving} variant="secondary" className="text-sm py-1.5 px-3">
         Cancel
       </Button>
@@ -338,12 +345,23 @@ function SaveBar({
 // Main Page
 // ============================================
 
+/** The caption over a profile field: a label while there is a box for it to name, plain text while the value is only shown. */
+function FieldCaption({ boxId, children }: { boxId?: string; children: ReactNode }) {
+  const className = 'block text-xs font-medium text-stone-gray mb-1';
+  return boxId
+    ? <label htmlFor={boxId} className={className}>{children}</label>
+    : <span className={className}>{children}</span>;
+}
+
 export default function ProfilePage() {
   const { user, logout, refreshUser, changePassword } = useAuth();
   const { data: serverConfig } = useServerConfigQuery();
   const { appearance: systemAppearance, applyUserPreferences } = useTheme();
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // The labels below name their boxes by ids made from this.
+  const fieldId = useId();
 
   // ── Profile info edit ──
   const [editingProfile, setEditingProfile] = useState(false);
@@ -779,19 +797,21 @@ export default function ProfilePage() {
                   Remove Avatar
                 </button>
               )}
-              {avatarError && <p className="mt-1 text-xs text-danger-ink max-w-20">{avatarError}</p>}
-              {avatarSuccess && (
-                <p className="mt-1 text-xs text-brand-ink flex items-center gap-1">
-                  <CheckCircle className="w-3 h-3" /> {avatarSuccess}
-                </p>
-              )}
+              {avatarError && <p role="alert" className="mt-1 text-xs text-danger-ink max-w-20">{avatarError}</p>}
+              <p aria-live="polite" aria-atomic="true" className={avatarSuccess ? 'mt-1 text-xs text-brand-ink flex items-center gap-1' : 'empty:no-room'}>
+                {avatarSuccess ? (
+                  <>
+                    <CheckCircle className="w-3 h-3" /> {avatarSuccess}
+                  </>
+                ) : null}
+              </p>
             </div>
 
             {/* Fields */}
             <div className="flex-1 space-y-4">
               {/* Display name */}
               <div>
-                <label htmlFor="profile-display-name" className="block text-xs font-medium text-stone-gray mb-1">Display Name</label>
+                <FieldCaption boxId={editingProfile ? 'profile-display-name' : undefined}>Display Name</FieldCaption>
                 {editingProfile ? (
                   <>
                     <input
@@ -812,7 +832,7 @@ export default function ProfilePage() {
 
               {/* Email */}
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Email</label>
+                <FieldCaption>Email</FieldCaption>
                 <p className="text-brand-ink break-all">{user?.email}</p>
                 {user && (
                   <ChangeEmailForm
@@ -827,7 +847,7 @@ export default function ProfilePage() {
 
               {/* Role (read-only) */}
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Platform Role</label>
+                <FieldCaption>Platform Role</FieldCaption>
                 <span className="inline-block px-2 py-0.5 rounded-sm text-xs font-medium bg-moss-green/10 text-brand-ink border border-moss-green/20">
                   {user?.platformRole}
                 </span>
@@ -835,12 +855,13 @@ export default function ProfilePage() {
 
               {/* Bio */}
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">
+                <FieldCaption boxId={editingProfile ? `${fieldId}-bio` : undefined}>
                   Bio <span className="font-normal text-warm-gray">(optional)</span>
-                </label>
+                </FieldCaption>
                 {editingProfile ? (
                   <>
                     <textarea
+                      id={`${fieldId}-bio`}
                       value={bio}
                       onChange={(e) => setBio(e.target.value)}
                       maxLength={500}
@@ -895,18 +916,25 @@ export default function ProfilePage() {
             <h3 className="text-sm font-semibold text-brand-ink mb-4">Change Password</h3>
             <form onSubmit={handleChangePassword} className="space-y-3 max-w-sm">
               {pwError && (
-                <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}</div>
+                <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}</div>
               )}
-              {pwSuccess && (
-                <div className="p-3 rounded-lg bg-success/10 border border-success/30 text-sm text-success-ink flex items-center gap-2">
-                  <CheckCircle className="w-4 h-4" /> {pwSuccess}
-                </div>
-              )}
+              <div
+                aria-live="polite"
+                aria-atomic="true"
+                className={pwSuccess ? 'p-3 rounded-lg bg-success/10 border border-success/30 text-sm text-success-ink flex items-center gap-2' : 'empty:no-room'}
+              >
+                {pwSuccess ? (
+                  <>
+                    <CheckCircle className="w-4 h-4" /> {pwSuccess}
+                  </>
+                ) : null}
+              </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
+                <label htmlFor={`${fieldId}-current-password`} className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
                 <div className="relative">
                   <input
+                    id={`${fieldId}-current-password`}
                     type={showPwCurrent ? 'text' : 'password'}
                     value={pwCurrent}
                     onChange={(e) => setPwCurrent(e.target.value)}
@@ -926,9 +954,10 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">New Password</label>
+                <label htmlFor={`${fieldId}-new-password`} className="block text-xs font-medium text-stone-gray mb-1">New Password</label>
                 <div className="relative">
                   <input
+                    id={`${fieldId}-new-password`}
                     type={showPwNew ? 'text' : 'password'}
                     value={pwNew}
                     onChange={(e) => setPwNew(e.target.value)}
@@ -948,17 +977,20 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Confirm New Password</label>
+                <label htmlFor={`${fieldId}-confirm-password`} className="block text-xs font-medium text-stone-gray mb-1">Confirm New Password</label>
                 <input
+                  id={`${fieldId}-confirm-password`}
                   type="password"
                   value={pwConfirm}
                   onChange={(e) => setPwConfirm(e.target.value)}
                   className={`input-cozy w-full ${pwConfirm && pwNew !== pwConfirm ? 'border-danger/60' : ''}`}
                   placeholder="Repeat new password"
                   autoComplete="new-password"
+                  aria-invalid={!!pwConfirm && pwNew !== pwConfirm}
+                  aria-describedby={pwConfirm && pwNew !== pwConfirm ? `${fieldId}-confirm-error` : undefined}
                 />
                 {pwConfirm && pwNew !== pwConfirm && (
-                  <p className="text-xs text-danger-ink mt-0.5">Passwords do not match</p>
+                  <p id={`${fieldId}-confirm-error`} className="text-xs text-danger-ink mt-0.5">Passwords do not match</p>
                 )}
               </div>
 
@@ -985,16 +1017,18 @@ export default function ProfilePage() {
             </div>
             <div className="flex items-center gap-2">
               {prefsSaving && <Loader2 className="w-3.5 h-3.5 animate-spin text-warm-gray" />}
-              {prefsSaved && !prefsSaving && (
-                <p className="text-xs text-brand-ink flex items-center gap-1">
-                  <CheckCircle className="w-3.5 h-3.5" /> Saved
-                </p>
-              )}
+              <p aria-live="polite" aria-atomic="true" className={prefsSaved && !prefsSaving ? 'text-xs text-brand-ink flex items-center gap-1' : 'empty:no-room'}>
+                {prefsSaved && !prefsSaving ? (
+                  <>
+                    <CheckCircle className="w-3.5 h-3.5" /> Saved
+                  </>
+                ) : null}
+              </p>
             </div>
           </div>
 
           {prefsError && (
-            <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
+            <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
               {prefsError}
             </div>
           )}
@@ -1089,14 +1123,15 @@ export default function ProfilePage() {
                 </div>
 
                 {deleteError && (
-                  <p className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-2">{deleteError}</p>
+                  <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-2">{deleteError}</p>
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-danger-ink mb-1">
+                  <label htmlFor={`${fieldId}-delete-word`} className="block text-xs font-medium text-danger-ink mb-1">
                     Type <strong>DELETE</strong> to confirm
                   </label>
                   <input
+                    id={`${fieldId}-delete-word`}
                     type="text"
                     aria-label="Type DELETE to confirm"
                     value={deleteConfirmText}
@@ -1108,8 +1143,9 @@ export default function ProfilePage() {
                 </div>
 
                 <div>
-                  <CurrentPasswordLabel className="block text-xs font-medium text-danger-ink mb-1">Your Password</CurrentPasswordLabel>
+                  <CurrentPasswordLabel htmlFor={`${fieldId}-delete-password`} className="block text-xs font-medium text-danger-ink mb-1">Your Password</CurrentPasswordLabel>
                   <CurrentPasswordInput
+                    id={`${fieldId}-delete-password`}
                     value={deletePassword}
                     onValue={setDeletePassword}
                     className="input-cozy w-full border-danger/30 focus:ring-danger"

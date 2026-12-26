@@ -38,7 +38,7 @@ import { useTokenListIgnoringMovement, useCombatState, usePeekTokenId, useGameSt
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
-import { secretRoll } from '@/utils/secretRolls';
+import { fromToken, secretRoll } from '@/utils/secretRolls';
 import { useCoarsePointer } from '@/hooks/useMediaQuery';
 import { useLongPress } from '@/hooks/useLongPress';
 import { showRowWhileDraggedByGrip } from '@/utils/rowDrag';
@@ -563,6 +563,7 @@ export default function InitiativeTracker() {
   const refocusAfterMove = useRef<{ tokenId: string; from: MoveControl } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const reorderHintId = useId();
+  const bodyId = useId();
 
   const isGM = userRole === 'GM';
   // The table's map, where a combatant is unless its entry says otherwise,
@@ -697,10 +698,11 @@ export default function InitiativeTracker() {
   /**
    * The rolls of a combatant on a map the table is not on go to the GM
    * alone: its name, or what it rolls, would tell the players of a map
-   * being prepared. As the server does with its initiative roll.
+   * being prepared. As the server does with its initiative roll, and with
+   * these by the token they name.
    */
   const rollFor = (tokenId: string) => (expression: string, purpose: string, characterName?: string, secret?: boolean) =>
-    tableRoll({ expression, purpose, characterName, ...secretRoll(mapOf(tokenId) !== mapId, secret) });
+    tableRoll({ expression, purpose, characterName, ...fromToken(tokenId, mapOf(tokenId)), ...secretRoll(mapOf(tokenId) !== mapId, secret) });
 
   const handleSetInitiative = useCallback((tokenId: string, value: number | null) => {
     const onMap = mapOf(tokenId);
@@ -858,7 +860,10 @@ export default function InitiativeTracker() {
           )
         ) : (
         <button
+          type="button"
           onClick={() => setCollapsed((c) => !c)}
+          aria-expanded={!collapsed}
+          aria-controls={bodyId}
           className="w-full flex items-center justify-between px-4 py-3 bg-parchment/40 hover:bg-parchment/60 transition-colors"
         >
           <div className="flex items-center gap-2">
@@ -875,7 +880,7 @@ export default function InitiativeTracker() {
         )}
 
         {(compact || !collapsed) && (
-          <div className="p-3 space-y-3">
+          <div id={bodyId} className="p-3 space-y-3">
             {/* Active turn banner */}
             {combatState.active && currentCombatant && (
               <div className="flex items-center gap-2 px-3 py-2 bg-warm-amber/10 border border-warm-amber/30 rounded-lg">
@@ -1032,12 +1037,14 @@ export default function InitiativeTracker() {
           character={sheet.character}
           campaignId={campaign.id}
           membership={membership}
-          // Rolls from it reach the whole table, as from Roll... below,
-          // or the GM alone for a combatant on a map the table is not on.
+          // Rolls from it reach the players who are sent the token, as from
+          // Roll... below, or the GM alone for a combatant on a map the
+          // table is not on.
           // Named as the map names the token, read from the table's map
           // when the GM has another on screen.
           publicName={characterRollPublicName(tokenOf(sheet.tokenId) ?? tableTokenOf(sheet.tokenId), user?.id)}
           secretRolls={mapOf(sheet.tokenId) !== mapId}
+          rolledFrom={fromToken(sheet.tokenId, mapOf(sheet.tokenId))}
           onClose={() => setSheet(null)}
         />
       )}

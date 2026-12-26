@@ -1337,7 +1337,7 @@ class ApiClient {
     name?: string,
     gridSize?: number,
     options?: { confirm?: boolean; includeObjectWalls?: boolean },
-  ): Promise<{ map: CampaignMap; wallCount: number; portalCount: number; totalSegments: number; lightCount: number }> {
+  ): Promise<{ map: CampaignMap; wallCount: number; portalCount: number; totalSegments: number; lightCount: number; warnings: string[] }> {
     const formData = new FormData();
     formData.append('file', file);
     if (name) formData.append('name', name);

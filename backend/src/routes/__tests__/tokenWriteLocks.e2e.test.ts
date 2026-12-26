@@ -23,6 +23,7 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { backgroundWork } from '../../utils/backgroundWork';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { clearState } from '../../websocket/initiativeState';
@@ -128,6 +129,7 @@ async function raceAgainstLockedAdd(write: () => Promise<unknown> | void) {
   const writing = Promise.resolve(write());
   await holder;
   await writing;
+  await backgroundWork.finished();
   // A writer that waited for the lock finishes just after it is released.
   await new Promise((resolve) => setTimeout(resolve, 500));
   const tokens = readTokens((await prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } })).tokens);

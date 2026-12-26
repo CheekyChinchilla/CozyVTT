@@ -26,7 +26,8 @@ const atSomeWidth = (list: string[], utility: string) => list.some((c) => c === 
 describe('the notes under a portrait', () => {
   it('stand one under the other in one box under the portrait', () => {
     render(<PortraitNotes error="That picture is not a token picture." personal errorClassName="text-danger-ink" noteClassName="text-warning-ink" />);
-    const error = screen.getByText('That picture is not a token picture.');
+    const error = screen.getByRole('alert');
+    expect(error).toHaveTextContent('That picture is not a token picture.');
     const note = screen.getByText('Saves as personal token');
     const box = error.parentElement!;
     expect(note.parentElement).toBe(box);

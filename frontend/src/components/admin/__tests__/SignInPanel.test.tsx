@@ -40,8 +40,11 @@ it('sends only what changed, with the password', async () => {
   fireEvent.click(screen.getByLabelText(/Make accounts/));
   expect(save()).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } });
+  // On the page before it says anything, which a screen reader needs to read it.
+  const places = screen.getAllByRole('status');
   fireEvent.click(save());
   expect(await screen.findByText('Sign-in settings saved.')).toBeInTheDocument();
+  expect(places.filter((at) => at.textContent === 'Sign-in settings saved.')).toHaveLength(1);
   expect(api.updateAdminSignIn).toHaveBeenCalledWith({ autoRegister: true, currentPassword: 'secret' });
 });
 
@@ -114,10 +117,12 @@ it('says beside Autopopulate what it filled in, and opens Endpoints to show it',
   const endpoints = (await screen.findByText('Endpoints')).closest('details');
   if (!endpoints) throw new Error('Endpoints is not a details element');
   expect(endpoints.open).toBe(false);
+  // On the page before it says anything, which a screen reader needs to read it.
+  const places = screen.getAllByRole('status');
   fireEvent.click(screen.getByRole('button', { name: 'Autopopulate' }));
-  expect(await screen.findByRole('status')).toHaveTextContent(
-    'Filled in from your provider: Token issuer, Authorization endpoint, Token endpoint. Check them, then save to keep them.'
-  );
+  const said = 'Filled in from your provider: Token issuer, Authorization endpoint, Token endpoint. Check them, then save to keep them.';
+  expect(await screen.findByText(said)).toBeInTheDocument();
+  expect(places.filter((at) => at.textContent === said)).toHaveLength(1);
   expect(endpoints.open).toBe(true);
   expect(screen.getByLabelText('Token issuer')).toHaveValue('https://id.example.com/realms/cozy');
 });
@@ -126,7 +131,8 @@ it('says so when the provider gives nothing new', async () => {
   api.discoverSignInProvider.mockResolvedValue({ issuerUrl: 'https://id.example.com' });
   render(<SignInPanel />);
   fireEvent.click(await screen.findByRole('button', { name: 'Autopopulate' }));
-  expect(await screen.findByRole('status')).toHaveTextContent('Your provider gave nothing that is not already filled in.');
+  const said = await screen.findByText('Your provider gave nothing that is not already filled in.');
+  expect(said).toHaveAttribute('role', 'status');
 });
 
 it('shows a failed Autopopulate beside the button', async () => {
@@ -144,7 +150,8 @@ it('leaves Endpoints closed when only the issuer URL was corrected, and drops th
   api.discoverSignInProvider.mockResolvedValue({ issuerUrl: 'https://id.example.com/realms/cozy' });
   render(<SignInPanel />);
   fireEvent.click(await screen.findByRole('button', { name: 'Autopopulate' }));
-  expect(await screen.findByRole('status')).toHaveTextContent('Filled in from your provider: Issuer URL. Check them, then save to keep them.');
+  const filled = await screen.findByText('Filled in from your provider: Issuer URL. Check them, then save to keep them.');
+  expect(filled).toHaveAttribute('role', 'status');
   expect(screen.getByText('Endpoints').closest('details')?.open).toBe(false);
   fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret' } });
   fireEvent.click(save());

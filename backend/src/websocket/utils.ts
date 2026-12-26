@@ -10,8 +10,8 @@ import type { AuthenticatedFields } from './auth';
 import { emitNewestState } from './outgoingQueue';
 import { NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 
-/** The events that carry a map's whole list of walls, lights or drawings. */
-const WHOLE_LIST_EVENTS: ReadonlySet<string> = new Set(['walls:replaced', 'lights:replaced', 'drawings:state']);
+/** The events that carry a map's whole list of walls, lights or drawings, or its whole fog. */
+const WHOLE_LIST_EVENTS: ReadonlySet<string> = new Set(['walls:replaced', 'lights:replaced', 'drawings:state', 'fog:updated', 'fog:cells']);
 
 /**
  * WebSocket Utility Functions
@@ -35,6 +35,11 @@ export function getSocketInstance(): Server {
     throw new Error('Socket.io instance not initialized');
   }
   return ioInstance;
+}
+
+/** Whether there is a socket server to tell anyone through: some tests run the routes without one. */
+export function hasSocketInstance(): boolean {
+  return ioInstance !== null;
 }
 
 /**
@@ -68,18 +73,32 @@ export function announceRosterChange(userId: string, campaignIds: string[], acti
 /**
  * `character.updated` to a campaign's room with the sheet in it, as each
  * member may read it: the GM's Notes go to the campaign's GM alone
- * (utils/gmNotes.ts). `fields` are the rest of the payload, the same for
- * everyone.
+ * (utils/gmNotes.ts). `fields` are the rest of the payload. `tokensChanged`
+ * is false here: that the character's tokens took its new picture is told on
+ * its own, to the GM (emitTokenPicturesChanged).
  */
 export async function emitCharacterUpdated<C extends { gameSystem: string | null; data: Prisma.JsonValue }>(
   campaignId: string,
   character: C,
-  fields: Record<string, unknown>
+  fields: { characterId: string; userId: string | undefined }
 ): Promise<void> {
   const io = getSocketInstance();
   for (const s of await campaignSockets(io, campaignId)) {
     const isGm = (s as unknown as AuthenticatedFields).role === 'GM';
-    s.emit('character.updated', { ...fields, character: characterForReader(character, isGm) });
+    s.emit('character.updated', { ...fields, tokensChanged: false, character: characterForReader(character, isGm) });
+  }
+}
+
+/**
+ * `character.updated` to the GM of a campaign whose maps hold tokens of a
+ * character that took its new picture. Without the sheet: the campaign may
+ * not be the character's, and then it is not theirs to read. To nobody else,
+ * who would learn that it has a token they may not be sent. Those who are sent
+ * it have the map with the new picture (tokenNews).
+ */
+export async function emitTokenPicturesChanged(campaignId: string, characterId: string): Promise<void> {
+  for (const s of await campaignSockets(getSocketInstance(), campaignId)) {
+    if ((s as unknown as AuthenticatedFields).role === 'GM') s.emit('character.updated', { characterId, tokensChanged: true });
   }
 }
 
@@ -140,11 +159,11 @@ export function stillInCampaign<T>(sockets: readonly T[], campaignId: string): T
 }
 
 /**
- * Send one of a map's live edits (its walls, lights, fog, settings, pings,
- * the explored-memory reset) to everyone who may read that map
- * (canReadMap): the whole campaign while it is the map on screen, the GM's
+ * Send an event of a map that is stored nowhere, a ping, to everyone who may
+ * read that map (canReadMap): the whole campaign while it is the map on screen, the GM's
  * sockets for any other. A prepared map's layout is the GM's until they
- * switch to it, on the live connection as on its fetch.
+ * switch to it, on the live connection as on its fetch. What a change of the
+ * map tells goes in the map's turn (tellMap and tellingChange in shared.ts).
  * `exceptSocketId` leaves out the sender where the event is not echoed.
  * Best-effort: a failure is logged and goes no further.
  */
@@ -175,34 +194,59 @@ export async function emitToMapReaders(
   }
 }
 
+/** An event, with its data, one reader of a map is sent. */
+export interface MapReaderEvent { event: string; data: unknown }
+
 /**
- * emitToMapReaders, with the event and its data decided per reader from
+ * What a reader of a map is sent, from their role, or null for nothing.
+ * `onTable` says whether the map is the campaign's current one: a change
+ * `map.changed` carries to the table is told apart only for any other map.
+ */
+export type SendForReader = (role: string | undefined, onTable: boolean) => MapReaderEvent | MapReaderEvent[] | null;
+
+/**
+ * As emitToMapReaders, with the event and its data decided per reader from
  * their role: what a player may be sent of a map's walls and lights differs
  * from what the GM is. `sendFor` returns null for a reader who is told
- * nothing.
+ * nothing, and a list for one who is told several things at once. Among
+ * sockets the caller has found (campaignSockets), all in one step; what a role
+ * is sent is worked out once, however many connections have it.
  */
-export async function emitToMapReadersAs(
-  io: Server,
-  campaignId: string,
+export function sendToReadersAmong(
+  sockets: readonly CampaignSocket[],
   mapId: string,
-  what: string,
-  sendFor: (role: string | undefined) => { event: string; data: unknown } | null
-): Promise<void> {
-  try {
-    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-    const currentMapId = campaign?.currentMapId ?? null;
-    for (const s of await campaignSockets(io, campaignId)) {
-      const role = (s as unknown as AuthenticatedFields).role;
-      if (!canReadMap(role, mapId, currentMapId)) continue;
-      const send = sendFor(role);
-      if (!send) continue;
-      // A whole list of the map's walls, lights or drawings: the newest is all a reader needs.
+  currentMapId: string | null,
+  sendFor: SendForReader
+): void {
+  const byRole = new Map<string | undefined, MapReaderEvent[]>();
+  for (const s of sockets) {
+    const role = (s as unknown as AuthenticatedFields).role;
+    if (!canReadMap(role, mapId, currentMapId)) continue;
+    const sent = byRole.get(role) ?? [sendFor(role, currentMapId === mapId) ?? []].flat();
+    byRole.set(role, sent);
+    for (const send of sent) {
+      // A whole list of the map's walls, lights or drawings, or its fog: the newest is all a reader needs.
       if (WHOLE_LIST_EVENTS.has(send.event)) emitNewestState(s, send.event, send.data, mapId);
       else s.emit(send.event, send.data);
     }
-  } catch (error) {
-    logger.warn(`${what} not broadcast; the change stands`, { err: error, mapId });
   }
+}
+
+/**
+ * `work`, done once for each member it is asked for: in one pass over a
+ * campaign's connections, of which one member may have many. What a member is
+ * sent of a lit map takes a cast of rays from each of their tokens, and is
+ * the same on every one of their pages.
+ */
+export function oncePerMember<V>(work: (role: string | undefined, userId: string | undefined) => V): (socket: unknown) => V {
+  const done = new Map<string, { made: V }>();
+  return (socket) => {
+    const { role, userId } = socket as AuthenticatedFields;
+    const key = `${role}:${userId}`;
+    const held = done.get(key) ?? { made: work(role, userId) };
+    done.set(key, held);
+    return held.made;
+  };
 }
 
 /**
@@ -531,6 +575,9 @@ export async function clearDeletedCampaignFromLiveSockets(campaignId: string): P
     const authed = socket as unknown as AuthenticatedFields;
     socket.leave(campaignId);
     if (authed.campaignId === campaignId) {
+      // Its maps are gone, so there is nothing to put back: this ends the
+      // drags, or they would go on in the next campaign the socket joins.
+      authed.releaseHeldTokens?.(campaignId);
       authed.campaignId = undefined;
       authed.role = undefined;
     }

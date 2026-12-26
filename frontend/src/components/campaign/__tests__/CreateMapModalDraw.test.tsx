@@ -118,9 +118,12 @@ describe('Draw a map', () => {
   it('refuses a map too large to draw even at the smallest grid size', () => {
     open();
     name('Sprawl');
+    // In the page before there is anything to say, so a screen reader reads it.
+    const regions = screen.queryAllByRole('status');
     setSlider('Width (grid squares) slider', 410);
     setSlider('Height (grid squares) slider', 410);
-    expect(screen.getByText('A drawn map can have at most 167,772 squares, such as 409 by 409. Choose fewer squares.')).toBeInTheDocument();
+    const why = screen.getByText('A drawn map can have at most 167,772 squares, such as 409 by 409. Choose fewer squares.');
+    expect(regions.some((region) => region.contains(why))).toBe(true);
     expect(screen.getByRole('button', { name: 'Create Map' })).toBeDisabled();
   });
 
@@ -157,7 +160,7 @@ describe('Draw a map', () => {
     expect((file as File).type).toBe('image/png');
 
     expect(h.createMap).toHaveBeenCalledWith('campaign-1', expect.objectContaining({
-      name: 'The Crypt', imageUrl: 'drawn-1', width: 100, height: 50, gridSize: 57, feetPerSquare: 5, diagonalRule: 'flat', drawnBackground: '#9b958a',
+      name: 'The Crypt', imageUrl: 'drawn-1', width: 100, height: 50, gridSize: 57, distanceUnit: 'ft', distancePerCell: 5, diagonalRule: 'flat', drawnBackground: '#9b958a',
     }));
     expect(h.createMap.mock.calls[0][1]).not.toHaveProperty('spiritLayerUrl');
     expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: 'map-new' }), picture);

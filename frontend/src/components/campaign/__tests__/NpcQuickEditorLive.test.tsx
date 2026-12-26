@@ -37,7 +37,7 @@ vi.mock('framer-motion', () => {
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: null }) }));
 vi.mock('@/contexts/CampaignContext', () => ({
-  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: 'FIFTH_EDITION' }, currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 } }),
+  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: 'FIFTH_EDITION' }, currentMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, viewedMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 } }),
 }));
 vi.mock('@/services/api', () => {
   const client = { updateToken: (...args: unknown[]) => updateToken(...args), listAssets: vi.fn().mockResolvedValue({ assets: [], pagination: {} }) };
@@ -126,6 +126,21 @@ it('keeps what the GM is typing over a change made elsewhere, until it is saved'
   expect(notes).toHaveValue('Carries the key');
   changedElsewhere({ notes: 'Changed again' });
   expect(notes).toHaveValue('Changed again');
+});
+
+it.each([
+  ['name', () => screen.getByRole('textbox', { name: 'Token name' }), 'Acolyte', { name: 'Acolyte' }, { name: 'High Priest' }, 'High Priest'],
+  ['initiative', () => screen.getByRole('spinbutton', { name: /^Initiative/ }), '14', { initiative: 14 }, { initiative: 9 }, 9],
+  ['notes', () => screen.getByPlaceholderText('Guard post, special abilities, loot…'), 'Carries the key', { notes: 'Carries the key' }, { notes: 'Lost the key' }, 'Lost the key'],
+] as const)('shows the %s changed again elsewhere, once it was saved there as typed here', async (_field, box, typed, saved, later, shown) => {
+  open();
+  await waitForDialogFocus();
+  fireEvent.change(box(), { target: { value: typed } });
+  changedElsewhere(saved);
+  changedElsewhere(later);
+  expect(box()).toHaveValue(shown);
+  fireEvent.blur(box());
+  expect(updateToken).not.toHaveBeenCalled();
 });
 
 it('keeps showing the newest quick change while an older one is still answered', async () => {

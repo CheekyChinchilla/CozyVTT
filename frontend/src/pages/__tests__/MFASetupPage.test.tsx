@@ -119,8 +119,39 @@ describe('MFASetupPage', () => {
     fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'wrong' } });
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 
-    await waitFor(() => expect(screen.getByText('Incorrect password')).toBeInTheDocument());
-    expect(screen.getByLabelText('Current password')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect password');
+    const box = screen.getByLabelText('Current password');
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(box).toHaveAccessibleDescription('Incorrect password');
     expect(screen.queryByAltText('MFA QR Code')).not.toBeInTheDocument();
+  });
+});
+
+describe('the code box of MFA setup', () => {
+  it('has a refused code read out, and is described by the refusal', async () => {
+    const setupMFA = vi.fn().mockResolvedValue({ message: 'ok', qrCodeUrl: 'data:image/png;base64,AA', secret: 'SECRETKEY' });
+    const completeMFASetup = vi.fn().mockRejectedValue(apiError(400, 'That code is not right'));
+    mockUseAuth.mockReturnValue(authState({ setupMFA, completeMFASetup }));
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'MyPassword123!' } });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+    const box = await screen.findByRole('textbox', { name: 'Verification Code' });
+    expect(box).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(box, { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /verify & enable/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('That code is not right');
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(box).toHaveAccessibleDescription('That code is not right');
+  });
+
+  it('is named by the label over it', async () => {
+    const setupMFA = vi.fn().mockResolvedValue({ message: 'ok', qrCodeUrl: 'data:image/png;base64,AA', secret: 'SECRETKEY' });
+    mockUseAuth.mockReturnValue(authState({ setupMFA }));
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'MyPassword123!' } });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
+    expect(await screen.findByRole('textbox', { name: 'Verification Code' })).toHaveValue('');
   });
 });

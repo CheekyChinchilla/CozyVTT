@@ -91,7 +91,7 @@ export type AccountDeletion =
  * sessions) are not bounded, and a deletion that ran out of time answered
  * 500 and changed nothing, so the account could not be deleted at all.
  */
-const DELETION_TIMEOUT_MS = 30_000;
+export const ACCOUNT_DELETION_TIMEOUT_MS = 30_000;
 const DELETION_MAX_WAIT_MS = 10_000;
 
 /** The uses of a personal upload that count at deletion: their own characters go with them. */
@@ -227,7 +227,7 @@ export async function deleteAccount(userId: string): Promise<AccountDeletion> {
     await destroyUserLoginSessions(userId, undefined, tx);
     await tx.user.delete({ where: { id: userId } });
     return { deleted: true, campaignIds, personal, leftPersonal, email: account?.email ?? '' };
-  }, { timeout: DELETION_TIMEOUT_MS, maxWait: DELETION_MAX_WAIT_MS }).then(async (result) => {
+  }, { timeout: ACCOUNT_DELETION_TIMEOUT_MS, maxWait: DELETION_MAX_WAIT_MS }).then(async (result) => {
     if (!result.deleted) return result;
     // Written once the deletion has committed: a retried transaction would
     // otherwise write each line again.

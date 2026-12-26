@@ -89,18 +89,18 @@ afterAll(async () => {
 const tokens = (mapId: string) => `/api/campaigns/${campaignId}/maps/${mapId}/tokens`;
 const names = (event: MapChanged) => event.mapData.tokens.map((t) => t.name).sort();
 
-it('sends a created token to the table, as each member may see it', async () => {
+it('sends a created token to the table, and a hidden one to the GM alone', async () => {
   const toPlayer = waitForEvent<MapChanged>(player, 'map.changed');
   const toGm = waitForEvent<MapChanged>(gm, 'map.changed');
   expect((await gmRest.post(tokens(shownId)).send({ name: 'Goblin', position: { x: 2, y: 2 } })).status).toBe(201);
   expect(names(await toPlayer)).toEqual(['Goblin']);
   expect(names(await toGm)).toEqual(['Goblin']);
 
-  const hiddenToPlayer = waitForEvent<MapChanged>(player, 'map.changed');
+  const hiddenToPlayer = expectNoEvent(player, 'map.changed', 500);
   const hiddenToGm = waitForEvent<MapChanged>(gm, 'map.changed');
   expect((await gmRest.post(tokens(shownId)).send({ name: 'Assassin', position: { x: 3, y: 3 }, visible: false })).status).toBe(201);
-  expect(names(await hiddenToPlayer)).toEqual(['Goblin']);
   expect(names(await hiddenToGm)).toEqual(['Assassin', 'Goblin']);
+  await hiddenToPlayer;
 });
 
 it('sends a changed token to the table, a player\'s change to their own included', async () => {

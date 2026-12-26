@@ -14,6 +14,7 @@ import type { CharacterHpInfo } from '@/utils/characterHp';
 import { GameSystem } from './gameSystem';
 import type { SystemPackage } from '@/utils/rules/packageDefinition';
 import type { RollResult } from '@/utils/dice-parser';
+import type { DistanceUnit, GridType } from '@/utils/rules/mapGrid';
 
 export { GameSystem };
 
@@ -1012,6 +1013,18 @@ export interface CampaignMap {
   width: number;
   height: number;
   gridSize: number;
+  /** The size of one cell in the picture's own pixels; null for a picture stretched across the whole map. */
+  imageCellSize: number | null;
+  /** Where the first whole cell starts in the picture, from its left and its top, in its own pixels. */
+  imageOffsetX: number;
+  imageOffsetY: number;
+  /** How the map is laid out: a grid of squares, or no grid. */
+  gridType: GridType;
+  /** The unit its distances are shown in. mapScale (utils/rules/mapGrid.ts) reads it with the two scales below. */
+  distanceUnit: DistanceUnit;
+  /** How far one cell is, in that unit; null on a map whose scale is feetPerSquare. */
+  distancePerCell: number | null;
+  /** The scale as a whole number, in the map's unit whatever its name says. */
   feetPerSquare: number;
   diagonalRule: 'flat' | 'alternating';
   /** The colour a map drawn in CozyVTT was made in, as #rrggbb; null for one made from a picture. */
@@ -1029,7 +1042,8 @@ export interface CampaignMap {
   explorationEnabled?: boolean;
   lights?: import('./walls').LightSource[];
   createdAt: string;
-  updatedAt: string;
+  /** When the map was last changed. The GM's alone, so absent for anyone else. */
+  updatedAt?: string;
 }
 
 export interface Token {
@@ -1170,17 +1184,17 @@ export type AssetUseKind =
   | 'document';
 
 /**
- * One place an asset is used, from the server's refusal to delete it. `name`
- * and the campaign are null where the viewer may not see the record, and then
- * `count` is how many of that kind are folded into the entry. For a map's
- * tokens `count` is how many tokens carry the picture.
+ * One place an asset is used, from the server's refusal to delete it. A map's
+ * tokens are one entry, and `count` is how many of them carry the picture.
+ * Every field is null in the one entry of a list that says only that
+ * something the viewer cannot see uses it.
  */
 export interface AssetUse {
-  kind: AssetUseKind;
+  kind: AssetUseKind | null;
   name: string | null;
   campaignId: string | null;
   campaignName: string | null;
-  count: number;
+  count: number | null;
 }
 
 export interface AssetListResponse {
@@ -1396,6 +1410,15 @@ export interface CreateMapRequest {
   width: number;
   height: number;
   gridSize?: number;
+  /** How the picture lies under the grid. An offset is less than the cell size, and 0 without one. */
+  imageCellSize?: number | null;
+  imageOffsetX?: number;
+  imageOffsetY?: number;
+  gridType?: GridType;
+  distanceUnit?: DistanceUnit;
+  /** The map's scale. Sent, it is the scale, and the server writes feetPerSquare from it. */
+  distancePerCell?: number | null;
+  /** Sent without distancePerCell, it is the scale and clears that one. */
   feetPerSquare?: number;
   diagonalRule?: 'flat' | 'alternating';
   /** For a map drawn in CozyVTT: the colour it is made in, as #rrggbb. */
@@ -1408,6 +1431,15 @@ export interface UpdateMapRequest {
   width?: number;
   height?: number;
   gridSize?: number;
+  /** How the picture lies under the grid. An offset is less than the cell size the map then has; null stretches the picture and clears both. */
+  imageCellSize?: number | null;
+  imageOffsetX?: number;
+  imageOffsetY?: number;
+  gridType?: GridType;
+  distanceUnit?: DistanceUnit;
+  /** The map's scale. Sent, it is the scale, and the server writes feetPerSquare from it. */
+  distancePerCell?: number | null;
+  /** Sent without distancePerCell, it is the scale and clears that one. */
   feetPerSquare?: number;
   diagonalRule?: 'flat' | 'alternating';
   imageUrl?: string;
@@ -1555,6 +1587,9 @@ export interface DiceRollEvent {
   characterName?: string;
   purpose?: string;
   secret?: boolean;
+  /** The token it is made from and the map that is on, both or neither: the server lets only the players who are sent that token hear the GM's roll. */
+  tokenId?: string;
+  mapId?: string;
 }
 
 /** The server's answer to a `dice.roll` sent with an acknowledgement: the stored roll's id, or why not. */
@@ -1582,6 +1617,8 @@ export interface DiceRolledEvent {
   purpose: string | null;
   timestamp: string;
   secret?: boolean;
+  /** On the GM's copy of a secret roll made from a token only some players are sent: they heard it as it was made, and have it in their history too. */
+  heardBySome?: true;
 }
 
 export interface DiceRolledSecretEvent extends DiceRolledEvent {
@@ -1752,6 +1789,15 @@ export interface SpiritLayerTokenToggledBroadcast {
   toggledBy: string;
   timestamp: string;
 }
+
+/**
+ * `map:settings:updated`: a map's four flags, and to the GM when it was last
+ * changed. On a map the table is not on, the GM's pages are sent the columns
+ * the map is drawn from beside them, when it is made and after an edit.
+ */
+export type MapSettingsBroadcast = { mapId: string }
+  & Required<Pick<CampaignMap, 'lightingEnabled' | 'fogEnabled' | 'globalIllumination' | 'explorationEnabled'>>
+  & Partial<Omit<CampaignMap, 'id' | 'campaignId' | 'tokens'>>;
 
 // ============================================
 // Character HP Events

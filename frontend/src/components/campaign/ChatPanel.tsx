@@ -922,7 +922,7 @@ export default function ChatPanel() {
 
       {/* Error Display */}
       {error && (
-        <div className="mx-4 mt-4 p-3 bg-danger/10 border border-danger/30 rounded-lg flex items-center gap-2">
+        <div role="alert" className="mx-4 mt-4 p-3 bg-danger/10 border border-danger/30 rounded-lg flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-danger-ink shrink-0" />
           <p className="text-sm text-danger-ink flex-1">{error}</p>
           <button

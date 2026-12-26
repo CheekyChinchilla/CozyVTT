@@ -7,7 +7,7 @@
  * Saves to PUT /api/campaigns/:id/vibe — backend validates and persists.
  */
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useId } from 'react';
 import { Plus, Trash2, RotateCcw, Music } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -83,6 +83,8 @@ interface PeriodEditorProps {
 
 function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onChange, onDelete }: PeriodEditorProps) {
   const filterVals = parseFilter(period.filter ?? '');
+  // Each label names its control by an id made from this, one set per period.
+  const fieldId = useId();
 
   const updateFilterVal = (key: keyof FilterValues, val: number) => {
     const updated = { ...filterVals, [key]: val };
@@ -94,8 +96,9 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
       {/* Period name + delete */}
       <div className="flex items-center gap-3">
         <div className="flex-1">
-          <label className="block text-xs font-medium text-stone-gray mb-1">Period Name</label>
+          <label htmlFor={`${fieldId}-name`} className="block text-xs font-medium text-stone-gray mb-1">Period Name</label>
           <input
+            id={`${fieldId}-name`}
             type="text"
             value={period.name}
             maxLength={CAMPAIGN_LIMITS.maxVibePeriodNameLength}
@@ -116,15 +119,17 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
 
       {/* Hue color + preview */}
       <div>
-        <label className="block text-xs font-medium text-stone-gray mb-2">Hue Color</label>
-        <div className="flex items-center gap-3">
+        <span id={`${fieldId}-hue`} className="block text-xs font-medium text-stone-gray mb-2">Hue Color</span>
+        <div role="group" aria-labelledby={`${fieldId}-hue`} className="flex items-center gap-3">
           <input
+            aria-label="Color picker"
             type="color"
             value={period.hue}
             onChange={(e) => onChange(index, { ...period, hue: e.target.value })}
             className="w-10 h-10 rounded-lg border border-moss-green/20 cursor-pointer bg-transparent"
           />
           <input
+            aria-label="Hex code"
             type="text"
             value={period.hue}
             maxLength={7}
@@ -151,10 +156,11 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
           {/* Brightness */}
           <div>
             <div className="flex justify-between text-xs text-warm-gray mb-1">
-              <span>Brightness</span>
+              <label htmlFor={`${fieldId}-brightness`}>Brightness</label>
               <span>{filterVals.brightness.toFixed(2)}</span>
             </div>
             <input
+              id={`${fieldId}-brightness`}
               type="range"
               min={0.3} max={1.5} step={0.05}
               value={filterVals.brightness}
@@ -166,10 +172,11 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
           {/* Saturation */}
           <div>
             <div className="flex justify-between text-xs text-warm-gray mb-1">
-              <span>Saturation</span>
+              <label htmlFor={`${fieldId}-saturation`}>Saturation</label>
               <span>{filterVals.saturate.toFixed(2)}</span>
             </div>
             <input
+              id={`${fieldId}-saturation`}
               type="range"
               min={0} max={2} step={0.05}
               value={filterVals.saturate}
@@ -181,10 +188,11 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
           {/* Contrast */}
           <div>
             <div className="flex justify-between text-xs text-warm-gray mb-1">
-              <span>Contrast</span>
+              <label htmlFor={`${fieldId}-contrast`}>Contrast</label>
               <span>{filterVals.contrast.toFixed(2)}</span>
             </div>
             <input
+              id={`${fieldId}-contrast`}
               type="range"
               min={0.5} max={1.5} step={0.05}
               value={filterVals.contrast}
@@ -196,10 +204,11 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
           {/* Hue rotate */}
           <div>
             <div className="flex justify-between text-xs text-warm-gray mb-1">
-              <span>Hue Shift</span>
+              <label htmlFor={`${fieldId}-hue-shift`}>Hue Shift</label>
               <span>{Math.round(filterVals.hueRotate)}°</span>
             </div>
             <input
+              id={`${fieldId}-hue-shift`}
               type="range"
               min={-90} max={90} step={5}
               value={filterVals.hueRotate}
@@ -237,11 +246,12 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
 
       {/* Audio track */}
       <div>
-        <label className="block text-xs font-medium text-stone-gray mb-1">
+        <label htmlFor={`${fieldId}-audio`} className="block text-xs font-medium text-stone-gray mb-1">
           <Music className="w-3 h-3 inline mr-1" />
           Audio Track (optional)
         </label>
         <select
+          id={`${fieldId}-audio`}
           value={(() => {
             const id = vibePeriodAudioAssetId(period.audio);
             return id && audioAssets.some((a) => a.id === id) ? id : '';

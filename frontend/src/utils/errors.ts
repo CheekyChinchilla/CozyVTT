@@ -155,6 +155,10 @@ export function apiAssetInUse(err: unknown): { usage: AssetUse[]; omitted: numbe
     for (const entry of body.usage) {
       if (!entry || typeof entry !== 'object') continue;
       const record = entry as Record<string, unknown>;
+      if (record.kind === null) {
+        usage.push({ kind: null, name: null, campaignId: null, campaignName: null, count: null });
+        continue;
+      }
       const kind = ASSET_USE_KINDS.find((k) => k === record.kind);
       if (!kind) continue;
       usage.push({

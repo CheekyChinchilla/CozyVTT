@@ -8,6 +8,7 @@
 
 import { buildUVTT } from './uvttExporter';
 import type { WallSegment, LightSource } from '../types/walls';
+import { STRETCHED_PICTURE } from '../validators/maps';
 import { timeBudget } from '../__tests__/helpers/timeBudget';
 
 const GRID = 70;
@@ -46,6 +47,8 @@ function exportOf(wallSegments: WallSegment[], lights: LightSource[] = []): Expo
     wallSegments,
     lights,
     imageBuffer: Buffer.from('x'),
+    picture: { width: 5000 * GRID, height: 5000 * GRID },
+    placement: STRETCHED_PICTURE,
   });
   return JSON.parse(out.toString('utf-8')) as Exported;
 }
@@ -99,14 +102,43 @@ describe('buildUVTT windows, doors and lights', () => {
   });
 
   it('keeps a switched-off light, marked as off', () => {
-    const { lights } = exportOf([], [light({ enabled: false }), light({ id: 'l2' })]);
-    expect(lights).toHaveLength(2);
+    const { lights } = exportOf([], [light({ enabled: false }), light({ id: 'l2' }), { ...light(), enabled: JSON.parse('"false"') }]);
+    expect(lights).toHaveLength(3);
     expect(lights[0]).toMatchObject({ enabled: false, intensity: 0 });
     expect(lights[1]).toMatchObject({ enabled: true, intensity: 1 });
+    expect(lights[2]).toMatchObject({ enabled: false, intensity: 0 });
   });
 
   it('writes the bright radius as well as the range', () => {
     const { lights } = exportOf([], [light()]);
     expect(lights[0]).toMatchObject({ range: 6, bright_range: 3 });
+  });
+});
+
+describe('buildUVTT with a stored wall or light that has no place', () => {
+  it('writes the others alone', () => {
+    const odd = (entry: string) => JSON.parse(entry);
+    const out = exportOf(
+      [seg(0, 0, 1, 0), odd('{"type":"wall","x1":"a","y1":null}'), odd('{"type":"door-closed","x1":70,"y1":70}')],
+      [light(), odd('{"enabled":true,"dimRadius":5}')],
+    );
+    expect(out.line_of_sight).toEqual([[{ x: 0, y: 0 }, { x: 1, y: 0 }]]);
+    expect(out.portals).toEqual([]);
+    expect(out.lights).toHaveLength(1);
+  });
+
+  it('writes a light stored as text as the numbers it is read as', () => {
+    const { lights } = exportOf([], [JSON.parse('{"enabled":true,"x":"70","y":null,"brightRadius":"2","dimRadius":"5"}'), JSON.parse('{"enabled":true,"x":70,"y":70}')]);
+    expect(lights).toMatchObject([
+      { position: { x: 1, y: 0 }, range: 5, bright_range: 2 },
+      { position: { x: 1, y: 1 }, range: 3, bright_range: 0 },
+    ]);
+  });
+
+  it('writes a wall whose ends are text or null where they are read as', () => {
+    const odd = (entry: string) => JSON.parse(entry);
+    const out = exportOf([odd('{"type":"wall","x1":"70","y1":null,"x2":"140","y2":"0"}'), odd('{"type":"door-closed","x1":70,"y1":"70","x2":"140","y2":70}')]);
+    expect(out.line_of_sight).toEqual([[{ x: 1, y: 0 }, { x: 2, y: 0 }]]);
+    expect(out.portals[0].bounds).toEqual([{ x: 1, y: 1 }, { x: 2, y: 1 }]);
   });
 });

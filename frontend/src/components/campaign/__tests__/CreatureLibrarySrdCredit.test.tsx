@@ -95,6 +95,31 @@ describe('the SRD credit in the Creature Library', () => {
     expect(screen.getByText(CREDIT).textContent).toBe(SRD_ATTRIBUTION);
   });
 
+  // At 320 by 568 the search, the favourites and the credit took the whole
+  // height between them, and the creatures found were in a list 0 px tall.
+  it('stays in view while the favourites and the creatures scroll together, with the search on a phone', async () => {
+    api.listCreatures.mockResolvedValue({ creatures: [creature({ id: 'srd2', name: 'Goblin', source: 'srd' })], total: 1 });
+    api.listCreatureFavorites.mockResolvedValue({
+      favoriteIds: ['srd1'], creatures: [creature({ id: 'srd1', name: 'Aboleth', source: 'srd' })],
+    });
+    api.getSeedStatus.mockResolvedValue({ srdCount: 320, customCount: 0, seedInProgress: false, canSeed: false });
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    const found = await screen.findByText('Goblin');
+    const favourite = await screen.findByText('Aboleth');
+
+    const list = found.closest('.overflow-y-auto');
+    expect(list).toHaveClass('flex-1', 'phone:flex-none', 'phone:overflow-visible');
+    expect(list).toContainElement(favourite);
+    const search = screen.getByRole('textbox', { name: 'Search creatures' });
+    expect(list).not.toContainElement(search);
+
+    const onAPhone = found.closest('.phone\\:overflow-y-auto');
+    expect(onAPhone).toHaveClass('contents', 'phone:flex', 'phone:flex-1', 'phone:min-h-0');
+    expect(onAPhone).toContainElement(search);
+    expect(onAPhone).toContainElement(favourite);
+    expect(onAPhone).not.toContainElement(screen.getByText(CREDIT));
+  });
+
   // The SRD asks that a work say when it changed the material.
   it('says CozyVTT reformatted and reworded the material, at a size and colour that can be read', async () => {
     api.listCreatures.mockResolvedValue({ creatures: [creature({ id: 'srd1', name: 'Goblin', source: 'srd' })], total: 1 });
@@ -125,6 +150,17 @@ describe('the SRD credit in the Creature Library', () => {
 
     expect(await screen.findByRole('button', { name: 'Import 5E SRD Creatures' })).toBeInTheDocument();
     expect(screen.getByText(CREDIT).textContent).toBe(SRD_ATTRIBUTION);
+  });
+
+  // Beside a long type on a phone, "CR 1/4" broke at its space onto two lines.
+  it('keeps a creature\'s CR on one line, the type giving way', async () => {
+    api.listCreatures.mockResolvedValue({
+      creatures: [creature({ challengeRating: '1/4', statBlock: { ...statBlock, creatureType: 'Medium Humanoid (any race)' } } as Partial<CreatureTemplate>)], total: 1,
+    });
+    api.getSeedStatus.mockResolvedValue({ srdCount: 0, customCount: 1, seedInProgress: false, canSeed: false });
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    expect(await screen.findByText('CR 1/4')).toHaveClass('shrink-0', 'whitespace-nowrap');
+    expect(screen.getByText('Medium Humanoid (any race)')).toHaveClass('truncate');
   });
 
   it('names the search box for a screen reader', async () => {

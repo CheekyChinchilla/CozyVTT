@@ -8,7 +8,7 @@
 // directly, because they supply their own surrounding layout.
 // ============================================
 
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { assetDirectory } from '@/utils/assetUrl';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Search, Upload } from 'lucide-react';
@@ -55,6 +55,8 @@ export default function AssetPicker({
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState('');
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  // The heading names the picker as a group: its buttons, preview and search.
+  const labelId = useId();
   // Every asset AssetGrid has fetched, kept across searches, so the
   // selected-asset preview can name it without a second fetch while the grid
   // shows something else; and what was uploaded here, which the grid shows
@@ -74,12 +76,12 @@ export default function AssetPicker({
   const dir = assetDirectory(type);
 
   return (
-    <div className="space-y-2">
+    <div role="group" aria-labelledby={labelId} className="space-y-2">
       <div className="flex items-center justify-between">
-        <label className="block text-sm font-medium text-stone-gray">
+        <span id={labelId} className="block text-sm font-medium text-stone-gray">
           {label}
           {required && <span className="text-danger-ink ml-1">*</span>}
-        </label>
+        </span>
         <div className="flex gap-2">
           {selectedAssetId && (
             <button
@@ -157,6 +159,8 @@ export default function AssetPicker({
                 <input
                   type="text"
                   placeholder={searchPlaceholder}
+                  // The placeholder's words, without the dots after them.
+                  aria-label={searchPlaceholder.replace(/\.+$/, '')}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="w-full pl-8 pr-3 py-1.5 text-sm bg-paper-white border border-moss-green/20 rounded-sm focus:outline-hidden focus:ring-1 focus:ring-moss-green text-stone-gray"

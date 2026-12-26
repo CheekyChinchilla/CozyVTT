@@ -11,11 +11,12 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { AxiosError } from 'axios';
 import type { AxiosAdapter, AxiosInstance, AxiosResponse } from 'axios';
 import MapManager from '../MapManager';
 import { api } from '@/services/api';
+import type { CampaignMap } from '@/types';
 
 vi.mock('framer-motion', () => {
   const MotionDiv = (props: Record<string, unknown>) => {
@@ -44,6 +45,12 @@ vi.mock('@/contexts/CampaignContext', () => ({
     upsertCampaignMap: () => {},
     removeCampaignMap: () => {},
   }),
+}));
+// Edit Map has its own tests; here it saves the map as it is.
+vi.mock('../EditMapModal', () => ({
+  default: ({ map, onUpdated }: { map: CampaignMap; onUpdated: (saved: CampaignMap) => void }) => (
+    <button type="button" onClick={() => onUpdated(map)}>Save map</button>
+  ),
 }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: null }) }));
 
@@ -91,7 +98,7 @@ afterEach(() => {
 });
 
 /** Open the Map Library, choose a .uvtt file, and wait `ms` for the answer. */
-async function importAndWait(ms: number): Promise<void> {
+async function importAndWait(ms: number): Promise<HTMLInputElement> {
   render(<MapManager isOpen onClose={() => {}} />);
   await act(() => vi.advanceTimersByTimeAsync(0));
   const input = screen.getByRole('dialog', { name: 'Map Library' }).querySelector<HTMLInputElement>('input[type="file"]');
@@ -99,9 +106,22 @@ async function importAndWait(ms: number): Promise<void> {
   fireEvent.change(input, { target: { files: [new File(['{}'], 'cave.uvtt')] } });
   await act(() => vi.advanceTimersByTimeAsync(0));
   await act(() => vi.advanceTimersByTimeAsync(ms));
+  return input;
 }
 
 describe('importing a Universal VTT file in the Map Library', () => {
+  it('says what was imported in a place that is on the page already', async () => {
+    const map = { id: 'map-9', name: 'Cave', width: 20, height: 20, gridSize: 70, imageUrl: null };
+    reply = { afterMs: 100, status: 201, data: { map, wallCount: 3, portalCount: 0, totalSegments: 12, lightCount: 0, warnings: [] } };
+
+    await importAndWait(0);
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = [...document.querySelectorAll('[aria-live="polite"]')];
+    await act(() => vi.advanceTimersByTimeAsync(100));
+
+    expect(places.filter((at) => at.textContent === 'Imported "Cave" with 12 wall segments')).toHaveLength(1);
+  });
+
   // The busy answer comes 20 seconds after the upload, here a 25-second
   // upload; the time-limit answer up to 50 seconds after it, here a 5-second
   // upload, a full wait and a full run.
@@ -119,11 +139,99 @@ describe('importing a Universal VTT file in the Map Library', () => {
 
   it('shows the imported map when the answer comes after 30 seconds', async () => {
     const map = { id: 'map-9', name: 'Cave', width: 20, height: 20, gridSize: 70, imageUrl: null };
-    reply = { afterMs: 40_000, status: 201, data: { map, wallCount: 3, portalCount: 0, totalSegments: 12, lightCount: 0 } };
+    reply = { afterMs: 40_000, status: 201, data: { map, wallCount: 3, portalCount: 0, totalSegments: 12, lightCount: 0, warnings: [] } };
 
     await importAndWait(40_000);
 
     expect(screen.getByText('Imported "Cave" with 12 wall segments')).toBeInTheDocument();
     expect(screen.queryByText('Failed to import UVTT file.')).not.toBeInTheDocument();
+  });
+
+  // The line saying what was imported goes after five seconds; why the picture
+  // is stretched is something to act on, so it stays until the next import.
+  it('says why the picture is stretched, until another file is imported', async () => {
+    const map = { id: 'map-9', name: 'Cave', width: 20, height: 20, gridSize: 70, imageUrl: null };
+    const why = 'The square size this file gives does not fit its picture, so the picture is stretched across the map. You can line the grid up in Edit Map.';
+    const counts = { wallCount: 3, portalCount: 0, totalSegments: 12, lightCount: 0 };
+    reply = { afterMs: 100, status: 201, data: { map, ...counts, warnings: [why] } };
+
+    const input = await importAndWait(100);
+    expect(screen.getByRole('status')).toHaveTextContent(why);
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(screen.queryByText('Imported "Cave" with 12 wall segments')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(why);
+
+    reply = { afterMs: 100, status: 201, data: { map, ...counts, warnings: [] } };
+    fireEvent.change(input, { target: { files: [new File(['{}'], 'hall.uvtt')] } });
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByText('Imported "Cave" with 12 wall segments')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  describe('the note on why the picture is stretched', () => {
+    const WHY = 'The square size this file gives does not fit its picture, so the picture is stretched across the map. You can line the grid up in Edit Map.';
+    const imported = (id: string, name: string, warnings: string[]) => {
+      const map = { id, name, width: 20, height: 20, gridSize: 70, imageUrl: null };
+      reply = { afterMs: 100, status: 201, data: { map, wallCount: 0, portalCount: 0, totalSegments: 0, lightCount: 0, warnings } };
+    };
+    const status = () => screen.getByRole('status');
+    const press = (name: string, inside: HTMLElement = document.body) => act(async () => {
+      fireEvent.click(within(inside).getByRole('button', { name }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    beforeEach(() => imported('map-9', 'Cave', [WHY]));
+
+    it('names the map, and is marked as a caution', async () => {
+      await importAndWait(100);
+      expect(status()).toHaveTextContent(`Cave: ${WHY}`);
+      expect(status().querySelector('.text-warning-ink')).toHaveTextContent(WHY);
+      expect(status().querySelector('.text-brand-ink')).toBeNull();
+    });
+
+    it('comes into a place that is there before it, so a screen reader reads it', async () => {
+      render(<MapManager isOpen onClose={() => {}} />);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it('goes when it is dismissed', async () => {
+      await importAndWait(100);
+      await press('Dismiss', status());
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it('goes when the Library closes', async () => {
+      const { rerender } = render(<MapManager isOpen onClose={() => {}} />);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      const input = screen.getByRole('dialog', { name: 'Map Library' }).querySelector('input[type="file"]');
+      if (!input) throw new Error('The Map Library has no file input');
+      fireEvent.change(input, { target: { files: [new File(['{}'], 'cave.uvtt')] } });
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(status()).toHaveTextContent(WHY);
+      rerender(<MapManager isOpen={false} onClose={() => {}} />);
+      rerender(<MapManager isOpen onClose={() => {}} />);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it('goes when the map is saved in Edit Map', async () => {
+      await importAndWait(100);
+      await press('Edit map');
+      await press('Save map');
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it('goes with the map when it is deleted, and stays when the question is cancelled', async () => {
+      await importAndWait(100);
+      await press('Delete map');
+      await press('Cancel', screen.getByRole('dialog', { name: 'Delete Map' }));
+      expect(status()).toHaveTextContent(WHY);
+      reply = { afterMs: 0, status: 200, data: {} };
+      await press('Delete map');
+      await press('Delete', screen.getByRole('dialog', { name: 'Delete Map' }));
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(status()).toBeEmptyDOMElement();
+    });
   });
 });

@@ -38,7 +38,7 @@ vi.mock('framer-motion', () => {
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: null }) }));
 vi.mock('@/contexts/CampaignContext', () => ({
-  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: campaign.gameSystem }, currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 } }),
+  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: campaign.gameSystem }, currentMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, viewedMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 } }),
 }));
 vi.mock('@/services/api', () => {
   const client = { updateToken: (...args: unknown[]) => updateToken(...args), listAssets: vi.fn().mockResolvedValue({ assets: [], pagination: {} }) };
@@ -169,12 +169,12 @@ it('says the token is full in a live region that is there before it fills', asyn
   // words already in it.
   campaign.gameSystem = 'FIFTH_EDITION';
   open({ ...cultist, conditions: Array.from({ length: TOKEN_LIMITS.maxConditions - 1 }, (_, i) => `Mark ${i}`) });
-  const live = screen.getByRole('status');
-  expect(live).toBeEmptyDOMElement();
+  const places = screen.getAllByRole('status');
+  const saying = () => places.filter((at) => at.textContent === fullNote);
+  expect(saying()).toHaveLength(0);
 
   await userEvent.click(within(screen.getByRole('group', { name: 'Conditions' })).getByRole('button', { name: 'Grappled' }));
-  await waitFor(() => expect(live).toHaveTextContent(fullNote));
-  expect(screen.getByRole('status')).toBe(live);
+  await waitFor(() => expect(saying()).toHaveLength(1));
 });
 
 it('turns off the listed conditions and effects a full token does not carry, and keeps the ones it does', async () => {

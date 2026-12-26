@@ -12,9 +12,62 @@ Game systems and the game master's role are called by their current names throug
 
 ## [Unreleased]
 
+### Upgrading from 1.9.0
+
+**This release changes your database.** The change is made on its own the first time the new version starts, and nothing you have is removed. A backup before any upgrade is still wise: see [Database Backups](docs/DEPLOYMENT.md#database-backups).
+
+```bash
+git pull origin main
+docker compose up -d --build
+```
+
+Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
+
+On the first start four database migrations run before CozyVTT answers anyone. Two give every map six new fields: the kind of grid it has, the unit its distances are in, a scale that can be a decimal number, and three that say how its picture lies under its grid. Every map you have stays a map of squares measured in feet, at the scale it has now, with its picture and its tokens where they are. The third takes a character out of any campaign its player is no longer a member of, as leaving a campaign does. The character stays with its player, and its tokens stay on your maps, where they now roll a plain d20 for initiative, or roll by their stat block where they have one. You can type the number in yourself, which a Horror d100 table will want to do: the character's sheet gave its DEX before. The fourth gives each dice roll a list of the players who may read it, for a roll the GM makes for a creature that only some of them see. The rolls you have get no list, and everyone who can read one now still can. If any part of a migration fails, all of that migration is undone. To see how it went:
+
+```bash
+docker compose logs backend | grep -i migrat
+```
+
+You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
+
+There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all four.
+
+Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
+
+To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, or `docker compose pull` and `docker compose up -d` with the published images. No backup needs restoring: 1.9.0 does not read the new fields, and going back changes nothing that is stored. A character taken out of a campaign stays out of it there too, and its player can put it in again once they are a member. The parts of its sheet only a GM sees, such as **GM's Notes** on a Horror d100 sheet, are left behind then, as for any character that enters a campaign. To upgrade again later, run `git checkout main` before `git pull origin main`.
+
+**If you gave a map no grid, another unit or a decimal scale and then go back,** 1.9.0 shows it as a map of squares, in feet, with its scale as the nearest whole number from 1 to 100. A token standing between squares stays there until someone drags it, which puts it on a whole square; the arrow keys may not move it before that. Upgrading again brings back the map's grid and unit. Its scale comes back too, decimals included, unless you changed **Grid Scale** on 1.9.0. The one you chose there is then kept, in the map's own unit: 10 ft chosen for a map in metres becomes 10 m.
+
+**If you lined a map's grid up with its picture, or imported a Universal VTT file, and then go back,** 1.9.0 stretches the picture across the map again, so the walls, lights and tokens may no longer sit on it. Leave that map's **Width**, **Height** and picture alone there, and upgrading again puts everything back. If you do change one of them, change it back on 1.9.0 before you upgrade again. If you upgrade without that, the walls and lights stay off the picture, and you have to place them again by hand. Fog you reveal on 1.9.0 keeps its squares, which lie over other parts of the picture once you upgrade: cover that map's fog again before your players open it.
+
+**If you rolled for a creature that only some of your players saw and then go back,** 1.9.0 shows that roll to you alone. Those players have it in their dice log again once you upgrade.
+
+### Added
+
+- **A map can have no grid.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Set **Grid** to **None** in **Create Map** or **Edit Map**, and tokens go exactly where they are put, by mouse, finger or arrow key. Every map you have keeps its squares. See [Maps with no grid](docs/GM_GUIDE.md#maps-with-no-grid).
+
+- **A grid can be lined up with the squares printed on a map's picture.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Tick **Line the grid up** in **Create Map** or **Edit Map**, or click **Apply** on a detected grid. What is on the map follows the picture, and fog of war and explored areas start again when it moves by a square or more. See [Lining the grid up with your picture](docs/GM_GUIDE.md#lining-the-grid-up-with-your-picture).
+
+- **A map can be in feet, metres, miles or kilometres.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Choose its **Distance Unit** and **Grid Scale**, now with decimals too, in **Create Map** or **Edit Map**. The ruler, carried tokens and spell areas read in that unit, and every map you have stays in feet. See [A map's unit and scale](docs/GM_GUIDE.md#a-maps-unit-and-scale).
+
+- **On a map with no grid, distances are a straight line, and spell areas go exactly where you click.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) The **Ruler** and the distance shown while you carry a token read "17 ft", with no count of squares. A player's ruler starts at the middle of their token. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
+
+- **Edit Token changes a token's size.** Choose another under **Size**, for a creature that is enlarged or a size picked wrong when the token was made. The token grows from its bottom left corner and is kept inside the map. See [Changing a Token's Size](docs/GM_GUIDE.md#changing-a-tokens-size).
+
+- **You choose a custom creature's size and display mode.** The Creature Library's form has **Size** and **Display Mode**, which tokens placed from the creature take. One made from scratch was always 1×1 and Pog before. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
+
 ### Changed
 
 - **Changes for scripts and integrations.** See [API changes in the next release](docs/api-changes/unreleased.md).
+
+- **A Universal VTT map arrives with its grid lined up.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) The import uses the square size the file gives, decimals included, where it fits the file's picture. The picture was always stretched to whole squares before, and still is where the size does not fit; the Map Library then says so. See [Importing a Universal VTT file](docs/GM_GUIDE.md#importing-a-universal-vtt-file).
+
+- **The spell area presets follow the map's scale.** At 10 ft a square they are 20 to 120 ft, where they were 10 to 60 ft, and the tool starts at 40 ft instead of 20 ft; at 5 ft a square nothing changes. A size can now hold a decimal, such as 7.5 ft. See [Measuring and Area Templates](docs/GM_GUIDE.md#measuring-and-area-templates).
+
+- **Two of your tabs on one map you are preparing show the same thing.** An **Edit Map** save, and a token placed, changed or removed, shows in the other tab at once. You had to open the map again there before. See [Preparing a map while the table plays](docs/GM_GUIDE.md#preparing-a-map-while-the-table-plays).
+
+- **The Map Library and Edit Map keep up with your other tabs.** A map you create, import, rename or delete in one tab shows at once in the others, in an open Map Library too. An open **Edit Map** shows what was saved elsewhere and keeps what you have changed in it. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
 - **The library behind the backend's security headers moved to a new major version.** The headers sent are the same.
 
@@ -24,13 +77,167 @@ Game systems and the game master's role are called by their current names throug
 
 ### Fixed
 
+- **Fog no longer cuts a creature that is partly in the open.** A player sees all of a large creature once the square its centre is in is revealed, and the map around it stays covered. See [Fog and Tokens](docs/GM_GUIDE.md#fog-and-tokens).
+
+- **A token moved again straight away keeps up with you.** A second arrow key or drop within a moment of the first could leave the token drawn on its earlier square, before it jumped to the new one. See [Moving Your Token](docs/PLAYER_GUIDE.md#moving-your-token).
+
+- **The arrow keys move a token that stands between two squares.** One left there by an older version or a script stayed where it was at every press, until it was dragged. A press now puts it on a whole square.
+
+- **A double click on the button that answers a question counts once.** The second click could do the same thing again as the question closed, so **Import** could make two copies of a Universal VTT map, and **Delete** could report an error for a map already gone.
+
+- **Quick presses in Edit Token are saved in the order you made them.** Two a moment apart, such as damage taken off twice or one **Disposition** and then another, could reach the server the other way round, and the first was then the one kept.
+
+- **A Darkvision or Facing you are typing in Edit Token stays as you type it.** It was replaced when the same number was changed on another screen before you left the box. A name, an initiative or notes that another screen saved just as you typed them no longer go over a later change there when you leave their box.
+
+- **The Lights panel's sliders follow a light that is changed on another screen.** Once you had moved one it kept its own number, and moving the other could put that number back on the light. A screen reader now names both sliders.
+
 - **The map can no longer be narrowed to a sliver on a computer.** It now keeps at least 30% of the width. Double-clicking a divider, which could hide the party panel or squeeze the map, now puts a column back to its usual width.
 
+- **The Map Library's Close button is on the screen on a phone.** It was past the right edge, and part of **Create Map** too on the narrowest phones. **Import UVTT** and **Create Map** now have a row of their own under the title.
+
+- **The Creature Library's results can be reached whatever is above them.** **Favorites** and the SRD credit could fill a phone's screen, or **Favorites** and the creature form a computer's, and leave the results no room. Favorites and results now scroll together, and in a low window the form takes the list's place.
+
+- **Token Templates keeps at least two templates in sight beside its form.** In a low window the form left the list room for one. Where the two do not fit together, the form takes the list's place.
+
+- **The creature and token template forms ask before throwing away what you typed.** **Cancel**, the ✕, closing the panel, **Edit** on another row and the button for a new one each dropped it at once. A slow save no longer closes the form opened after it. See [Creating Custom Creatures](docs/GM_GUIDE.md#creating-custom-creatures).
+
+- **Closing a creature or token template form takes you back to where you were.** Keyboard focus was lost; it now returns to the button that opened the form. A panel closed with its form up opens on its list the next time, where it showed the form again.
+
+- **The Creature Library's CR filter shows the whole rating.** It was too narrow, so **All CR** read "All C".
+
+- **A creature's CR stays on one line on a phone.** Beside a long creature type in the **Creature Library**, a rating such as "CR 1/4" broke onto two lines.
+
+- **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.
+
+- **The AoE Shape panel leaves a phone's map in view.** It covered more than half its width, and a selected token's details lay over its foot. It now sits across the top, or at the left on a phone turned sideways, clear of the details, and folds to its row of shapes. See [The campaign page on a phone or tablet](docs/USER_GUIDE.md#the-campaign-page-on-a-phone-or-tablet).
+
+- **Holding a token on a phone turned sideways no longer covers the map's controls.** On a small one **Put back** lay over **Preview Player View** and the distance carried. That distance is now in the token's details, which are left out where they do not fit. See [On a touch screen](docs/PLAYER_GUIDE.md#on-a-touch-screen).
+
+- **The magnifying glass in a search box can be seen.** It was a pale smudge in the **Creature Library**, **Token Templates**, the Character Templates page and the Admin Panel, because the box blurred it.
+
+- **Create Map and Edit Map call Fantasy d20 by its name.** The **Alternating** choice under **Diagonal Movement** read "ORC d20 default", and now reads "Fantasy d20 default".
+
+- **Grid detected gives the size a picture's squares really are.** It gave every size as a multiple of 5, so squares of 64 pixels were offered as 65, and it could be several pixels out on a large picture.
+
+- **The wall brush follows the lines of the picture on every map.** With **Snap to grid** off it looked in the wrong place wherever the picture was not exactly the map's size in pixels.
+
+- **Darkness on a lit map no longer has a thin line round it.** Where a player could see nothing, the map showed through as a faint line just inside its edges.
+
+- **The Token Roster tells tokens without a picture apart.** Each was the same plain grey circle. It now shows the token's first letter in the colour the map gives it. See [Token Roster](docs/GM_GUIDE.md#token-roster).
+
+- **The Spirit Layer panel follows a spirit token that moves.** It went on naming the square the token stood on before. The words beside its two switches also no longer touch the buttons.
+
+- **A spirit layer shown or hidden by a script changes the table at once.** Players' maps kept its tokens, or went without them, until something else on the map changed. A program that sets it over the API now does what the GM's switch does.
+
+- **A new width or height covers the map again on every screen at once.** A page already on the map kept the squares that were revealed and explored before, so players could see parts you had not revealed until they reloaded it. **Edit Map** now says that both start again, and asks first. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
+- **A fog box drawn just as the map's size is saved in another tab no longer reveals the wrong squares.** The box is left out, and the fog on your screen is put right.
+
+- **Reset explored areas reaches every player's screen.** Ground a player was uncovering at that moment could stay on their map, and when the server's database was busy all of it stayed until they reloaded it.
+
+- **Two quick edits of a map leave every screen on the later one.** The earlier map, or its walls and lights, could arrive last and stay until a reload. When the server's database was busy for a moment, an edit, a wall or a dropped token could also reach nobody's screen; CozyVTT now tries until it does.
+
+- **Making a map smaller keeps its tokens on it.** When you save **Edit Map**, a token past the new edge moves inside, and everyone sees it there. It used to stay outside the map. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
+
+- **A screen reader says which choice is picked in the Token Manager, the creature form and the asset screens.** **Token Type**, **Disposition**, **Place on Layer**, an asset's type, where to save or move it and the tag filters showed it by colour alone. A tag's remove button now has a name.
+
+- **A file to upload, a character's portrait and a character file to import can be chosen with the keyboard.** The drop box in **Upload Asset**, the portrait in a sheet editor and **Choose File** took no focus or key press. Tab now reaches them, and Enter or Space opens the file picker.
+
+- **A click in the drop box of Import Character or Import Template opens the file picker.** It read "or click to browse", and only **Choose File** did anything.
+
+- **A screen reader says whether a folding heading is open.** **Filters**, **Favorites** and **Advanced Stats** in the Creature Library, a row and **Stat Block** in Token Templates, the headings of a creature's stat block, the Token Roster and the Initiative Tracker showed it by an arrow alone.
+
+- **A screen reader says whether more menus and sections are open, and which roll mode or theme colour is picked.** This covers **Backup Codes**, **Disable**, **Roll mode**, **Copy** in Token Templates, **Character actions**, **Add Section** and **Change theme color**. A Flexible sheet's section buttons now name their sections.
+
+- **A screen reader reads more notices as they come up.** A failed **Copy**, what **Profile** or the sign-in settings saved, a moved asset, a full list on a sheet, a drawn map too large to make and the outcome of importing a map, creatures or a character file were often passed over. A moved asset's note could also disappear unseen.
+
+- **A screen reader reads an error as it comes up.** A failed save, a refused form or a page that did not load showed its message and said nothing, and a refused box was not read with its message.
+
+- **A second press of Add Section closes its list.** On a Flexible sheet, pressing **Add Section** with a mouse or finger while the list was open left it open.
+
+- **A screen reader names the boxes of the token template form, the creature form and Add Token.** The same goes for the asset screens, vibe periods, **End Session**, two-factor setup, **Profile** and **Edit Token**. Boxes, lists and rows of buttons there had no name or were read by their example, and clicking a label now goes to its box.
+
+- **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
+
+- **Opening and closing a door again and again no longer keeps the map from everyone.** On a map with dynamic lighting, what players see is sent a moment after a door, wall or light changes. Each change started that wait again, so a creature could stay unseen, or in view, for as long as someone went on.
+
+- **The GM's secret rolls show in every window the GM has open.** On a second screen or device, one appeared only after loading the page again. An initiative roll for a hidden creature no longer opens the **Secret Roll** window on each of them.
+
+- **Another GM's secret roll no longer says that a player made it.** Pointing at its **Secret** mark in your dice log now says who it is hidden from.
+
+- **A player whose initiative roll could not be saved can roll again.** It counted as their one roll for the fight, and only the GM could give them a number.
+
+- **A token put down stays where it was put on everyone's screen.** After a quick move, other people at the table could go on seeing it where it had been carried, until it next moved.
+
+- **A token's details and menu close when it leaves your map.** After the GM removed or hid the token, or it went out of sight, its details stayed until you moved the pointer, and its menu until you clicked.
+
+- **A map with a damaged entry among its tokens, walls or lights opens, and all three can be used.** Players could not open such a map, and nobody could change the list the entry was in. CozyVTT now passes over it, and it stays stored until an edit replaces all the map's walls or lights at once.
+
+- **A Universal VTT file gives its picture's square size with decimals.** It was rounded to a whole number, and a photo taken with the camera on its side was measured before it was turned upright, so another program's grid did not fit the picture. See [Exporting a Universal VTT file](docs/GM_GUIDE.md#exporting-a-universal-vtt-file).
+
+- **A damaged Universal VTT file is refused with a reason that can be read.** The Map Library showed an internal error text for one that holds only `null`, and for some with a map height that is not a number. Others of those were imported at a height guessed from it.
+
+- **A map imported from a file with only spaces for a name is called "Imported map".** Its name was blank in the Map Library, and **Edit Map** could not save it.
+
+- **A token whose stored position is damaged no longer sees from the wrong spot.** On a lit map its player could be shown what can be seen from a corner. Until the GM puts it down, only the GM is sent it, its details say **No place on the map**, and it cannot be duplicated.
+
+- **A damaged wall no longer shows players what stands behind the others.** With lighting on, one stored without readable ends could open a gap in every other wall for a player's token. CozyVTT now passes over it when it works out sight.
+
+- **A door or light stored in a damaged form works where it is drawn.** Players could not open such a door on a map with lighting or fog, and a light could show nothing on the map while players saw by it. Exporting and importing the campaign now keeps such doors, walls and lights.
+
+- **A map with a damaged drawing on it can be resized again.** **Edit Map** could not save a new size, and near the drawing limit nobody could draw. What can be read of the drawing is now shown and moves with the map.
+
+- **Making a map much larger keeps its walls and lights within reach.** One reaching far past the map's edge could be moved millions of pixels away, and importing an archive of the campaign then left it out. A wall now ends 500 squares from the map, along the same line, and a light stops there.
+
+- **Changing the size of a very large older map keeps its drawings in place.** On the largest maps made before version 1.5.1, drawings near the far edge were pushed together on one line.
+
+- **Importing a campaign keeps the fog of a map whose Grid Size was changed.** Such a map came in with every square hidden.
+
+- **Damaged fog no longer shows players a square the GM did not reveal.** A square stored as anything but revealed or hidden counted as revealed. It now counts as hidden, and so do explored areas stored that way.
+
+- **A token whose stored size is damaged counts as one square everywhere.** The map's tokens could fail to draw, or a player's token could see from the wrong spot.
+
+- **A token whose stored darkvision is damaged counts as having none.** Its player's map could stop drawing on a map with lighting.
+
+- **A new campaign always has its GM.** If the server stopped in the moment between storing the two, a campaign was left that nobody could open, not even whoever made it.
+
+- **A character sheet that was saved no longer says it was not.** When the server's database stopped answering just after the save, the page showed an error, the table was not told, and saving again was refused because the character had changed.
+
+- **A save the server's disk never finishes no longer blocks the next one.** With the uploads folder on a network drive that had stopped answering, a document or drawn map being saved then could not be saved again until the backend was restarted. The stuck save is now given up, and the next one goes ahead.
+
+- **A chat message that cannot be stored no longer stops the server.** If the database was away for a moment, one message sent then was enough, and every table was disconnected until the backend had started again. The message is now answered as not sent, and can be sent again.
+
 ### Security
+
+- **Your creatures' tokens under fog of war stay out of players' browsers until you reveal them.** They were sent before and left undrawn. On a map with dynamic lighting, a player is sent one once it is revealed and in their character's sight. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
+
+- **A creature under fog of war stays out of your players' initiative tracker until you reveal it.** It was listed for them with its name and picture, and its initiative roll was in their dice log. While it takes its turn, they see nobody's turn, and while they see nobody in the fight, no fight. See [Managing Turn Order](docs/GM_GUIDE.md#managing-turn-order).
+
+- **A roll you make for a creature your players do not see no longer reaches them.** An attack from **Roll...** was in everyone's dice log, with the creature's name while it stood under fog of war. Only the players who see the creature, or have it in their initiative order, now get the roll, and revealing it later gives it to nobody else. See [Fog and Tokens](docs/GM_GUIDE.md#fog-and-tokens).
+
+- **Changing a token your players do not see no longer tells their browsers that something changed.** Editing, adding or deleting a hidden creature, or one out of a player's sight on a lit map, sent them the whole map again, without it, and so did changing the notes of one they see. Giving a character a new token picture told them it had a token, even a hidden one.
+
+- **How long a player's own change takes no longer hints at what you keep from them.** Moving their token or giving their character a new picture took a little longer during a fight they were not shown, and a new picture also while the character had a token hidden from them. Both are now answered first.
+
+- **On a map with dynamic lighting, players no longer hear of a move they do not see.** Putting down a creature out of a player's sight told their browser that it had gone, though it had never been there, and moving their own token named every creature out of its sight.
+
+- **A creature that goes out of your players' sight while it is being dragged is gone for them at once.** For up to a second they could still be sent where it was carried, after you hid the spirit layer, closed a door on it, or put out the light it was in.
+
+- **The picture of a creature your players do not see is kept from them too.** A picture from your **Personal** library opened for anyone at the table who had its address, while a token had it or it was in the **Creature Library**. It now opens for a player once they are shown a token with it, or it is listed in their initiative order. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
+
+- **The warning before a player deletes a picture no longer counts the creatures they do not see.** It counted every token, creature and template with the picture, hidden ones too. It now lists what they can see, and says "Somewhere you cannot see" when only something else uses it. See [Viewing and Managing Assets](docs/USER_GUIDE.md#viewing-and-managing-assets).
 
 - **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.
 
 - **An email address written to look like one domain while being delivered to another is no longer sent to.** The mail library read some malformed addresses differently from other mail software. Such an address now gets no email.
+
+- **Nobody outside a campaign can hold up its table.** Someone running a campaign of their own on the same server could send changes naming your map, and yours waited behind them. They were always refused, and are now refused before they wait.
+
+- **A change is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM, was removed from the campaign or lost their right to the token, file or campaign it changed or deleted went through all the same. It is now refused, and nothing is changed.
+
+- **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.
+
+- **What someone does at one table cannot land in another.** A connection that joined a second campaign while its last action was still waiting could put a roll, a combatant or a change of vibe in that campaign, without being its GM. Every action now stays in the campaign it was made in.
 
 - **The live table's connection now sends the same security headers as the rest of the backend.** Among other things, they tell a browser to stay on HTTPS once it has used it, and to treat each answer only as the kind of content it is sent as.
 

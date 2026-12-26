@@ -7,7 +7,8 @@
  * the sessions the test's own transaction is blocking.
  */
 
-import type { Prisma } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { withMapsLocked } from '../../utils/mapTokens';
 
 type Reader = { $queryRaw: Prisma.TransactionClient['$queryRaw'] };
 
@@ -30,4 +31,41 @@ export async function untilBlockedBy(db: Reader, pid: number, what: string): Pro
     await new Promise((resolve) => { setTimeout(resolve, 25); });
   }
   throw new Error(`${what} never waited on the lock this test holds`);
+}
+
+/** Ask for something while the rows `lock` takes are held, make a change once what was asked waits for them, and let them go: what it came to. */
+export async function askedWhileHeld<T>(
+  db: PrismaClient,
+  { lock, ask, meanwhile }: { lock: (tx: Prisma.TransactionClient) => Promise<unknown>; ask: () => PromiseLike<T>; meanwhile: () => Promise<unknown> },
+): Promise<T> {
+  let letGo!: () => void;
+  const free = new Promise<void>((resolve) => { letGo = resolve; });
+  let held!: (session: number) => void;
+  const session = new Promise<number>((resolve) => { held = resolve; });
+  const holding = db.$transaction(async (tx) => {
+    await lock(tx);
+    held(await sessionOf(tx));
+    await free;
+  }, { timeout: 15_000 });
+  try {
+    const pid = await session;
+    // `then` is what sends a supertest request.
+    const answer = ask().then((given) => given);
+    await untilBlockedBy(db, pid, 'what was asked');
+    await meanwhile();
+    letGo();
+    return await answer;
+  } finally {
+    letGo();
+    await holding;
+  }
+}
+
+/** Hold the turn of a map until `letGo`. */
+export async function mapHeld(mapId: string): Promise<{ letGo: () => Promise<void> }> {
+  let free!: () => void;
+  const freed = new Promise<void>((resolve) => { free = resolve; });
+  let holding!: Promise<void>;
+  await new Promise<void>((resolve) => { holding = withMapsLocked([mapId], () => { resolve(); return freed; }); });
+  return { letGo: () => { free(); return holding; } };
 }

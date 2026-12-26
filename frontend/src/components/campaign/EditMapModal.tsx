@@ -3,22 +3,32 @@
 // Modal for GMs to edit an existing campaign map
 // ============================================
 
-import { useState, useEffect, useCallback, useId, useRef } from 'react';
-import { MapPin, Loader2, ZoomIn, ZoomOut, Sparkles } from 'lucide-react';
+import { useState, useCallback, useId, useMemo, type ReactNode } from 'react';
+import { MapPin, Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
 import mapService from '@/services/map.service';
 import type { Asset, CampaignMap, UpdateMapRequest } from '@/types';
 import { AssetType } from '@/types';
-import { diagonalRuleNote } from '@/constants/game-systems';
+import { gridTypeOf, mapScale, type GridType, type MapScale } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
-import { detectMapGrid, type GridDetectionResult } from '@/utils/detectMapGrid';
 import { MAP_LIMITS } from '@/constants/mapLimits';
-import { withinMapLimits, feetPerSquareWithinLimits } from '@/utils/mapSize';
-import { diagonalStepCosts } from '@/utils/geometry';
+import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button, Modal } from '@/components/ui';
 import { extractAssetId } from '@/utils/assetUrl';
-import MapGridPreview from './MapGridPreview';
+import { hasGridLines } from './map/coords';
+import { isDrawnPicture, usePictureIsDrawn } from './map/paint/mapPicture';
+import { movedASquare, placementFields, placementOf, type PicturePlacement } from './map/picturePlacement';
+import MapPreviewPanel from './MapPreviewPanel';
+import MapLineUpField from './MapLineUpField';
+import { useGridDetection } from './useGridDetection';
+import { useLineUp } from './useLineUp';
+import { useMapPicture } from './useMapPicture';
 import MapDimensionField from './MapDimensionField';
+import MapGridTypeField from './MapGridTypeField';
+import MapScaleField from './MapScaleField';
+import MapDiagonalRuleField from './MapDiagonalRuleField';
+import { CHANGED_ELSEWHERE, GRID_SIZE_HINT, mapFormWords, mapSizeNotice, mapSizeQuestion, newPictureNotice, pictureMovesNotice, pictureMovesQuestion, sameSquares } from './mapFormWords';
+import { scaleChoice, type ScaleChoice } from './mapScaleChoice';
 
 interface EditMapModalProps {
   isOpen: boolean;
@@ -32,35 +42,45 @@ interface EditMapModalProps {
 // EditMapModal
 // ============================================
 
-/** The fields the form edits, as it shows them. */
-interface OpenedValues {
+/** The fields the form edits, and how the map's picture lies under its grid. */
+interface MapValues {
   name: string;
   imageUrl: string | null;
   width: number;
   height: number;
   gridSize: number;
-  feetPerSquare: number;
+  imageCellSize: number | null;
+  imageOffsetX: number;
+  imageOffsetY: number;
+  /** One choice, stored in more than one field, which only mapScale reads. */
+  scale: MapScale;
   diagonalRule: 'flat' | 'alternating';
+  gridType: GridType;
   lightingEnabled: boolean;
   fogEnabled: boolean;
   globalIllumination: boolean;
   explorationEnabled: boolean;
 }
 
-/** The line under each diagonal rule: the game systems whose default it is. */
-const FLAT_RULE_NOTE = diagonalRuleNote('flat');
-const ALTERNATING_RULE_NOTE = diagonalRuleNote('alternating');
+/** How the picture lies under the grid, and how many squares the map has: each is worked out from the others. */
+const PLACEMENT = ['imageCellSize', 'imageOffsetX', 'imageOffsetY'] as const satisfies readonly (keyof MapValues)[];
+const LAID_TOGETHER = ['width', 'height', ...PLACEMENT] as const satisfies readonly (keyof MapValues)[];
 
-/** The form's values for a map, with the same defaults the form fills in. */
-function openedValues(map: CampaignMap): OpenedValues {
+/** What the GM changed in the form's own boxes. How the picture lies is useLineUp's. */
+type Edits = Partial<Omit<MapValues, (typeof PLACEMENT)[number]>>;
+
+/** What a map is saved with, and a default for what it was sent without. */
+function savedValues(map: CampaignMap): MapValues {
   return {
-    name: map.name.trim(),
+    name: map.name,
     imageUrl: extractAssetId(map.imageUrl),
     width: map.width,
     height: map.height,
     gridSize: map.gridSize,
-    feetPerSquare: map.feetPerSquare ?? 5,
+    ...placementFields(placementOf(map)),
+    scale: mapScale(map),
     diagonalRule: (map.diagonalRule as 'flat' | 'alternating') ?? 'flat',
+    gridType: gridTypeOf(map.gridType),
     lightingEnabled: map.lightingEnabled ?? false,
     fogEnabled: map.fogEnabled ?? true,
     globalIllumination: map.globalIllumination ?? true,
@@ -68,149 +88,221 @@ function openedValues(map: CampaignMap): OpenedValues {
   };
 }
 
-/** The fields whose value differs from what the form opened with; all of them if that is unknown. */
-function changedFields(opened: OpenedValues | null, current: OpenedValues): UpdateMapRequest {
-  const changed: UpdateMapRequest = {};
-  for (const key of Object.keys(current) as (keyof OpenedValues)[]) {
-    if (!opened || opened[key] !== current[key]) Object.assign(changed, { [key]: current[key] });
+/** Whether two sets of the form's values hold the same in one field. */
+const sameIn = (key: keyof MapValues, a: Partial<MapValues>, b: Partial<MapValues>): boolean =>
+  key === 'scale' ? a.scale?.perCell === b.scale?.perCell && a.scale?.unit === b.scale?.unit : a[key] === b[key];
+
+/** The edits the map is not saved with. One that says what the map is saved with is no change, and its field follows the map again. */
+const unsavedEdits = (edits: Edits, saved: MapValues): Edits => {
+  const left = { ...edits };
+  for (const key of Object.keys(edits) as (keyof Edits)[]) {
+    if (sameIn(key, edits, saved)) delete left[key];
   }
-  return changed;
+  return left;
+};
+
+/**
+ * The fields whose value differs from what the map is saved with. The unit
+ * and the scale go together when either is changed. One alone would be stored
+ * beside the other as the server has it, which another tab may have saved a
+ * moment ago: 10 ft picked here on a map now in metres would be 10 m.
+ */
+function changedFields(saved: MapValues, current: MapValues): UpdateMapRequest {
+  const { scale, ...fields } = current;
+  const changed: UpdateMapRequest = {};
+  for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
+    if (!sameIn(key, saved, current)) Object.assign(changed, { [key]: fields[key] });
+  }
+  return sameIn('scale', saved, current) ? changed : { ...changed, distanceUnit: scale.unit, distancePerCell: scale.perCell };
 }
 
-export default function EditMapModal({
-  isOpen,
-  map,
-  campaignId,
-  onClose,
-  onUpdated,
-}: EditMapModalProps) {
-  const [mapAssetId, setMapAssetId] = useState<string | null>(null);
-  const [spiritAssetId, setSpiritAssetId] = useState<string | null>(null);
+/** What a save does, before it is made. The place for it stays in the page, so that a screen reader reads what comes into it. */
+function Notice({ children }: { children: ReactNode }) {
+  return (
+    <div role="status">
+      {children && <div className="mt-3 p-2.5 space-y-2 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning-ink">{children}</div>}
+    </div>
+  );
+}
+
+/** Edit Map, for as long as it is open on one map. */
+export default function EditMapModal({ isOpen, ...form }: EditMapModalProps) {
+  return isOpen ? <EditMapForm key={form.map.id} {...form} /> : null;
+}
+
+/**
+ * The form holds only what the GM changed in it. Everything else it shows,
+ * and all it compares a save with, is the map as it now is, which another of
+ * the GM's screens or a script may change while it is open: a value sent from
+ * an older copy would undo what they saved.
+ */
+function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalProps, 'isOpen'>) {
+  const saved = useMemo(() => savedValues(map), [map]);
+  const [edits, setEdits] = useState<Edits>({});
+  const edit = (changed: Edits) => setEdits((before) => unsavedEdits({ ...before, ...changed }, saved));
+  const {
+    name, imageUrl: mapAssetId, width, height, gridSize, scale: chosenScale, diagonalRule, gridType,
+    lightingEnabled, fogEnabled, globalIllumination, explorationEnabled,
+  } = { ...saved, ...edits };
+
+  // The Custom box was asked for, which shows it for a usual scale too.
+  const [customScale, setCustomScale] = useState(false);
+  const usual = scaleChoice(chosenScale);
+  const scale: ScaleChoice = { ...usual, custom: customScale || usual.custom };
+  const changeScale = ({ perCell, unit, custom }: ScaleChoice) => {
+    setCustomScale(custom);
+    edit({ scale: { perCell, unit } });
+  };
+
+  // The spirit layer picture the GM picked, sent only once its picker was
+  // used: a map listed without one may have it all the same.
+  const [spiritPicked, setSpiritPicked] = useState<{ id: string | null } | null>(null);
+  const savedSpirit = extractAssetId(map.spiritLayerUrl);
+  const spiritAssetId = spiritPicked ? spiritPicked.id : savedSpirit;
+
+  // The picture picked in this window, which says itself whether it was drawn in CozyVTT.
+  const [picked, setPicked] = useState<Asset | null>(null);
+  const [picks, setPicks] = useState(0);
+  // Line the grid up was ticked here, which starts the search for a grid.
+  const [ticked, setTicked] = useState(false);
+  const [asking, setAsking] = useState(false);
   const nameId = useId();
-  const [name, setName] = useState('');
-  const [width, setWidth] = useState(20);
-  const [height, setHeight] = useState(20);
-  const [gridSize, setGridSize] = useState(50);
-  const [feetPreset, setFeetPreset] = useState<'5' | '10' | 'custom'>('5');
-  const [feetCustom, setFeetCustom] = useState(5);
-  const [diagonalRule, setDiagonalRule] = useState<'flat' | 'alternating'>('flat');
-  const [lightingEnabled, setLightingEnabled] = useState(false);
-  const [fogEnabled, setFogEnabled] = useState(true);
-  const [globalIllumination, setGlobalIllumination] = useState(true);
-  const [explorationEnabled, setExplorationEnabled] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Preview zoom (1 = fit-to-preview, higher zooms in)
-  const [previewZoom, setPreviewZoom] = useState(1);
+  const words = mapFormWords(gridType, scale);
 
-  // Auto-detected grid suggestion (only offered when the GM switches to a different image)
-  const [detectedGrid, setDetectedGrid] = useState<GridDetectionResult | null>(null);
-  const [isDetecting, setIsDetecting] = useState(false);
+  // The picture under the grid. One drawn in CozyVTT is on its own squares
+  // already, so lining it up is not offered; the picture the map is saved
+  // with is asked about, and until that is known only a map that is lined up
+  // shows the choice.
+  const picture = useMapPicture(mapAssetId ? api.getAssetUrl(mapAssetId, 'maps') : null, picks);
+  const savedDrawn = usePictureIsDrawn(map.imageUrl, campaignId);
+  const newPicture = mapAssetId !== null && mapAssetId !== saved.imageUrl;
+  const drawn = newPicture ? isDrawnPicture(picked, campaignId) : savedDrawn;
+  const savedLie = useMemo(() => ({
+    placement: placementOf(map), pictureId: saved.imageUrl, mapSize: { width: saved.width, height: saved.height },
+  }), [map, saved]);
+  const lineUp = useLineUp({ picture, pictureId: mapAssetId, squaresAcross: width, drawn: drawn === true, saved: savedLie });
+  const offersLineUp = mapAssetId !== null && (drawn === null ? lineUp.on : !drawn);
+  const liningUp = offersLineUp && lineUp.on;
+  const detection = useGridDetection(picture, offersLineUp && (newPicture || ticked));
 
-  const feetPerSquare = feetPreset === 'custom' ? feetCustom : parseInt(feetPreset);
+  /** The GM changed the picture, or how it lies, from what a map saved like this has. */
+  const lieChanged = (from: MapValues, placement: PicturePlacement) =>
+    (edits.imageUrl !== undefined && edits.imageUrl !== from.imageUrl)
+    || lineUp.differsFrom(placement)
+    || (!liningUp && (['width', 'height'] as const).some((key) => edits[key] !== undefined && edits[key] !== from[key]));
 
-  // What the form opened with, so a save sends only what the GM changed: a
-  // field sent unchanged from a list entry that lacks it, or from an older
-  // copy of the map, would overwrite the stored value.
-  const opened = useRef<OpenedValues | null>(null);
-  // The spirit layer picture is sent only once the GM has touched its picker.
-  const spiritTouched = useRef(false);
-
-  // Pre-fill fields from map prop whenever the modal opens
-  useEffect(() => {
-    if (isOpen && map) {
-      opened.current = openedValues(map);
-      spiritTouched.current = false;
-      setName(map.name);
-      setWidth(map.width);
-      setHeight(map.height);
-      setGridSize(map.gridSize);
-      setMapAssetId(extractAssetId(map.imageUrl));
-      setSpiritAssetId(extractAssetId(map.spiritLayerUrl));
-      const fps = map.feetPerSquare ?? 5;
-      if (fps === 5) setFeetPreset('5');
-      else if (fps === 10) setFeetPreset('10');
-      else { setFeetPreset('custom'); setFeetCustom(fps); }
-      setDiagonalRule((map.diagonalRule as 'flat' | 'alternating') ?? 'flat');
-      setLightingEnabled(map.lightingEnabled ?? false);
-      setFogEnabled(map.fogEnabled ?? true);
-      setGlobalIllumination(map.globalIllumination ?? true);
-      setExplorationEnabled(map.explorationEnabled ?? true);
-      setPreviewZoom(1);
-      setDetectedGrid(null);
-      setIsDetecting(false);
-      setError(null);
+  // The map was changed elsewhere. What was saved there as the GM has it here
+  // is theirs no longer: sent, it would undo a later change to the same field.
+  // Where the picture, the size or the placement is another, what the GM
+  // changed of them here stays and they are told; else the form follows.
+  const [followed, setFollowed] = useState({ map, saved, savedLie });
+  const [elsewhere, setElsewhere] = useState<keyof typeof CHANGED_ELSEWHERE | null>(null);
+  if (map !== followed.map) {
+    setFollowed({ map, saved, savedLie });
+    setEdits(unsavedEdits(edits, saved));
+    if (spiritPicked?.id && spiritPicked.id === savedSpirit) setSpiritPicked(null);
+    if ((['imageUrl', ...LAID_TOGETHER] as const).some((key) => !Object.is(saved[key], followed.saved[key]))) {
+      setAsking(false);
+      if (!lieChanged(followed.saved, followed.savedLie.placement)) lineUp.reset(savedLie);
+      else if (lieChanged(saved, savedLie.placement)) {
+        setElsewhere(saved.imageUrl !== followed.saved.imageUrl && edits.imageUrl === undefined ? 'picture' : 'lie');
+      }
     }
-  }, [isOpen, map]);
+  }
+  const told = elsewhere === 'picture' ? !newPicture : elsewhere === 'lie' && lieChanged(saved, savedLie.placement);
 
-  // When the map image is swapped to a different one, attempt auto-detection
-  // (Don't run on initial open — the existing settings are already correct)
-  const initialAssetId = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isOpen) { initialAssetId.current = null; return; }
-    if (initialAssetId.current === null) {
-      initialAssetId.current = mapAssetId; // record the pre-filled ID
-      return;
-    }
-    if (!mapAssetId || mapAssetId === initialAssetId.current) {
-      setDetectedGrid(null);
-      return;
-    }
-    let cancelled = false;
-    setIsDetecting(true);
-    setDetectedGrid(null);
-    detectMapGrid(api.getAssetUrl(mapAssetId, 'maps'))
-      .then((result) => { if (!cancelled) setDetectedGrid(result); })
-      .catch(() => { /* non-fatal */ })
-      .finally(() => { if (!cancelled) setIsDetecting(false); });
-    return () => { cancelled = true; };
-  }, [mapAssetId, isOpen]);
+  // The size of the map, which a lined-up picture says. A map whose picture
+  // is left as it was saved keeps the size it was saved with.
+  const laid = placementFields(lineUp.placement);
+  const moved = PLACEMENT.some((key) => laid[key] !== saved[key]);
+  const asSaved = lineUp.placement !== null && !newPicture && !moved;
+  const size = !liningUp ? { width, height }
+    : asSaved ? { width: saved.width, height: saved.height }
+      : lineUp.squares ?? { width, height };
+  const tooLarge = lineUp.tooLarge && !asSaved;
+  const laidOut = !liningUp || asSaved || (lineUp.squares !== null && !tooLarge && !lineUp.reading);
 
   const handleMapAssetSelect = (asset: Asset | null) => {
-    setMapAssetId(asset?.id ?? null);
-    setPreviewZoom(1); // reset zoom when switching images
+    edit({ imageUrl: asset?.id ?? null });
+    setPicked(asset);
+    if (picture.state === 'failed') setPicks((n) => n + 1); // the same picture again: ask for it again
   };
 
-  const applyDetectedGrid = () => {
-    if (!detectedGrid) return;
-    const fitted = withinMapLimits(detectedGrid);
-    setWidth(fitted.width);
-    setHeight(fitted.height);
-    setGridSize(fitted.gridSize);
-    setDetectedGrid(null);
+  const handleTick = () => {
+    const found = hasGridLines(gridType) && !detection.settled ? detection.grid : null;
+    lineUp.tick(found?.cellSize ?? null);
+    setTicked(true);
+  };
+
+  const applyDetectedGrid = (cellSize: number) => {
+    lineUp.apply(cellSize);
+    detection.settle();
   };
 
   const handleSpiritAssetSelect = (asset: Asset | null) => {
-    spiritTouched.current = true;
-    setSpiritAssetId(asset?.id ?? null);
+    setSpiritPicked(asset && asset.id === savedSpirit ? null : { id: asset?.id ?? null });
   };
 
-  const canSubmit = !!mapAssetId && name.trim().length > 0 && !isSubmitting;
+  const canSubmit = !!mapAssetId && name.trim().length > 0 && !isSubmitting && laidOut;
+
+  // What the save does to the map. The same picture lying otherwise takes
+  // everything on the map with it, and another size covers the map with fog
+  // again and forgets what was explored. Both are asked about first, the size
+  // on every map: the form is not told what was revealed or explored.
+  const wasLinedUp = saved.imageCellSize !== null;
+  const from = { width: saved.width, height: saved.height };
+  const bySquare = movedASquare(
+    { ...from, placement: savedLie.placement }, { ...size, placement: lineUp.placement }, picture.state === 'ready' ? picture : null,
+  );
+  const moves = { gridType, scale, from, to: size, bySquare };
+  const movesContent = moved && !newPicture;
+  const resized = !sameSquares(moves);
+  const notices = !mapAssetId || !laidOut ? []
+    : movesContent ? pictureMovesNotice(moves)
+      : newPicture && (wasLinedUp || laid.imageCellSize !== null) ? newPictureNotice(moves, wasLinedUp)
+        : resized ? [mapSizeNotice(moves)] : [];
+  const question = movesContent ? pictureMovesQuestion(moves) : mapSizeQuestion(moves);
 
   const handleClose = useCallback(() => onClose(), [onClose]);
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
+    if (!canSubmit) return;
+    if (movesContent || resized) setAsking(true);
+    else void save();
+  };
+
+  const save = async () => {
     if (!canSubmit || !mapAssetId) return;
+    setAsking(false);
     setIsSubmitting(true);
     setError(null);
 
     try {
-      const current: OpenedValues = {
+      const current: MapValues = {
         name: name.trim(),
         imageUrl: mapAssetId,
-        width,
-        height,
+        ...size,
         gridSize,
-        feetPerSquare,
+        ...laid,
+        scale: chosenScale,
         diagonalRule,
+        gridType,
         lightingEnabled,
         fogEnabled,
         globalIllumination,
         explorationEnabled,
       };
-      const data: UpdateMapRequest = changedFields(opened.current, current);
-      if (spiritTouched.current) data.spiritLayerUrl = spiritAssetId ?? null;
+      const data: UpdateMapRequest = changedFields({ ...saved, name: saved.name.trim() }, current);
+      // The map's size and how its picture lies under its grid go together,
+      // as the unit and the scale do and for the same reason; and with a new picture on a map lined up before or now,
+      // which the server then changes in one go.
+      if (LAID_TOGETHER.some((key) => key in data) || ('imageUrl' in data && (wasLinedUp || laid.imageCellSize !== null))) {
+        Object.assign(data, size, laid);
+      }
+      if (spiritPicked) data.spiritLayerUrl = spiritPicked.id;
       const updatedMap = await mapService.updateMap(campaignId, map.id, data);
       onUpdated(updatedMap);
       onClose();
@@ -223,11 +315,6 @@ export default function EditMapModal({
       setIsSubmitting(false);
     }
   };
-
-  // URL for the preview canvas — derived from the selected asset ID
-  const previewImageUrl = mapAssetId ? api.getAssetUrl(mapAssetId, 'maps') : null;
-
-  if (!isOpen) return null;
 
   // Cancel and the submit button, in the Modal's footer under the scrolling body.
   const footer = (
@@ -253,7 +340,8 @@ export default function EditMapModal({
   );
 
   return (
-    <Modal open={isOpen} onClose={handleClose} title="Edit Map" icon={MapPin} size="xl" closeDisabled={isSubmitting} fitViewport footer={footer}>
+    <>
+    <Modal open onClose={handleClose} title="Edit Map" icon={MapPin} size="xl" closeDisabled={isSubmitting} fitViewport footer={footer}>
             {/* Body: it scrolls, between the header and the Modal's footer */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-6">
               <p className="text-xs text-ink-muted -mt-4 truncate">{map.name}</p>
@@ -292,7 +380,7 @@ export default function EditMapModal({
                   id={nameId}
                   type="text"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => edit({ name: e.target.value })}
                   placeholder="Map name..."
                   className="input-cozy"
                   maxLength={100}
@@ -311,199 +399,85 @@ export default function EditMapModal({
                       Map Dimensions
                     </label>
                     <div className="space-y-3">
+                      {offersLineUp && (
+                        <MapLineUpField
+                          lineUp={lineUp}
+                          picture={picture}
+                          map={size}
+                          gridType={gridType}
+                          scale={scale}
+                          tooLarge={tooLarge}
+                          onTick={handleTick}
+                        />
+                      )}
+                      {!liningUp && (
+                        <>
+                          <MapDimensionField
+                            label={words.width}
+                            value={width}
+                            onChange={(typed) => edit({ width: typed })}
+                            min={MAP_LIMITS.minSide}
+                            max={MAP_LIMITS.maxSide}
+                          />
+                          <MapDimensionField
+                            label={words.height}
+                            value={height}
+                            onChange={(typed) => edit({ height: typed })}
+                            min={MAP_LIMITS.minSide}
+                            max={MAP_LIMITS.maxSide}
+                          />
+                        </>
+                      )}
                       <MapDimensionField
-                        label="Width (grid squares)"
-                        value={width}
-                        onChange={setWidth}
-                        min={MAP_LIMITS.minSide}
-                        max={MAP_LIMITS.maxSide}
-                      />
-                      <MapDimensionField
-                        label="Height (grid squares)"
-                        value={height}
-                        onChange={setHeight}
-                        min={MAP_LIMITS.minSide}
-                        max={MAP_LIMITS.maxSide}
-                      />
-                      <MapDimensionField
-                        label="Grid Size (px/square)"
+                        label={words.cellSize}
                         value={gridSize}
-                        onChange={setGridSize}
+                        onChange={(typed) => edit({ gridSize: typed })}
                         min={MAP_LIMITS.minGridSize}
                         max={MAP_LIMITS.maxGridSize}
                       />
                     </div>
-                    <p className="text-xs text-stone-gray/50 mt-2">
-                      Canvas will be {width * gridSize}×{height * gridSize}px
-                    </p>
+                    {liningUp && hasGridLines(gridType) && <p className="text-xs text-stone-gray/50 mt-1">{GRID_SIZE_HINT}</p>}
+                    {laidOut && (
+                      <p className="text-xs text-stone-gray/50 mt-2">
+                        Canvas will be {size.width * gridSize}×{size.height * gridSize}px
+                      </p>
+                    )}
+                    <Notice>{elsewhere && told && CHANGED_ELSEWHERE[elsewhere]}</Notice>
+                    {/* The server moves what is on the map as it is saved. */}
+                    <Notice>{notices.length > 0 && notices.map((notice) => <p key={notice}>{notice}</p>)}</Notice>
                   </div>
 
                   {/* Grid Settings */}
                   <div className="border border-moss-green/20 rounded-lg p-4 space-y-4 bg-moss-green/5">
                     <h3 className="text-sm font-medium text-brand-ink">Grid Settings</h3>
 
-                    {/* Grid Scale */}
                     <div>
-                      <label className="block text-xs font-medium text-stone-gray mb-2">Grid Scale</label>
-                      <div className="flex gap-2 flex-wrap">
-                        {(['5', '10'] as const).map((v) => (
-                          <button
-                            key={v}
-                            type="button"
-                            onClick={() => setFeetPreset(v)}
-                            className={`px-3 py-1.5 rounded-lg text-sm transition-colors border ${
-                              feetPreset === v
-                                ? 'bg-moss-green text-brand-text border-moss-green'
-                                : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60'
-                            }`}
-                          >
-                            {v} ft
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => setFeetPreset('custom')}
-                          className={`px-3 py-1.5 rounded-lg text-sm transition-colors border ${
-                            feetPreset === 'custom'
-                              ? 'bg-moss-green text-brand-text border-moss-green'
-                              : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60'
-                          }`}
-                        >
-                          Custom
-                        </button>
-                        {feetPreset === 'custom' && (
-                          <input
-                            type="number"
-                            value={feetCustom}
-                            onChange={(e) => setFeetCustom(feetPerSquareWithinLimits(e.target.value))}
-                            min={MAP_LIMITS.minFeetPerSquare}
-                            max={MAP_LIMITS.maxFeetPerSquare}
-                            className="input-cozy w-20"
-                            placeholder="ft"
-                          />
-                        )}
-                      </div>
-                      <p className="text-xs text-stone-gray/50 mt-1">How many feet each grid square represents.</p>
+                      <MapGridTypeField value={gridType} onChange={(chosen) => edit({ gridType: chosen })} />
+                      {/* The server moves the tokens as the map is saved. */}
+                      <Notice>
+                        {gridType === 'square' && saved.gridType !== 'square'
+                          && 'Saving moves every token on this map to the nearest whole square. Two tokens that are close together may land on the same square.'}
+                      </Notice>
                     </div>
 
-                    {/* Diagonal Movement */}
-                    <div>
-                      <label className="block text-xs font-medium text-stone-gray mb-2">Diagonal Movement</label>
-                      <div className="space-y-2">
-                        <label className="flex items-start gap-3 cursor-pointer group">
-                          <input
-                            type="radio"
-                            name="diagonalRule-edit"
-                            value="flat"
-                            checked={diagonalRule === 'flat'}
-                            onChange={() => setDiagonalRule('flat')}
-                            className="mt-0.5 accent-moss-green"
-                          />
-                          <div>
-                            <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
-                              Flat - every square costs the same
-                            </span>
-                            {FLAT_RULE_NOTE && <p className="text-xs text-stone-gray/50">{FLAT_RULE_NOTE}</p>}
-                          </div>
-                        </label>
-                        <label className="flex items-start gap-3 cursor-pointer group">
-                          <input
-                            type="radio"
-                            name="diagonalRule-edit"
-                            value="alternating"
-                            checked={diagonalRule === 'alternating'}
-                            onChange={() => setDiagonalRule('alternating')}
-                            className="mt-0.5 accent-moss-green"
-                          />
-                          <div>
-                            {/* At the Grid Scale chosen: 10/20/10/20 ft on 10 ft squares. */}
-                            <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">
-                              Alternating - {diagonalStepCosts(feetPerSquare, 'alternating').join('/')} ft diagonals
-                            </span>
-                            {ALTERNATING_RULE_NOTE && <p className="text-xs text-stone-gray/50">{ALTERNATING_RULE_NOTE}</p>}
-                          </div>
-                        </label>
-                      </div>
-                    </div>
+                    <MapScaleField value={scale} onChange={changeScale} saved={saved.scale} hint={words.scaleHint} />
+
+                    {gridType === 'square' && <MapDiagonalRuleField value={diagonalRule} onChange={(chosen) => edit({ diagonalRule: chosen })} scale={scale} />}
                   </div>
                 </div>
 
                 {/* ── Right: Grid Preview + Zoom ── */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-sm font-medium text-stone-gray">Grid Preview</label>
-                    <div className="flex items-center gap-2">
-                      {isDetecting && (
-                        <span className="flex items-center gap-1 text-xs text-stone-gray/50">
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                          Analysing…
-                        </span>
-                      )}
-                      <span className="text-xs text-stone-gray/50 tabular-nums">{previewZoom.toFixed(2)}×</span>
-                    </div>
-                  </div>
-
-                  <MapGridPreview
-                    imageUrl={previewImageUrl}
-                    width={width}
-                    height={height}
-                    gridSize={gridSize}
-                    zoom={previewZoom}
-                  />
-
-                  {/* Zoom control */}
-                  <div className="flex items-center gap-2">
-                    <ZoomOut className="w-4 h-4 text-stone-gray/50 shrink-0" />
-                    <input
-                      type="range"
-                      min="0.1"
-                      max="4"
-                      step="0.05"
-                      value={previewZoom}
-                      onChange={(e) => setPreviewZoom(parseFloat(e.target.value))}
-                      className="flex-1 accent-moss-green cursor-pointer"
-                      aria-label="Preview zoom level"
-                    />
-                    <ZoomIn className="w-4 h-4 text-stone-gray/50 shrink-0" />
-                  </div>
-
-                  {/* Auto-detect suggestion banner — only shown when image is changed */}
-                  {detectedGrid && (
-                    <div className="flex items-start gap-2 p-2.5 bg-warning/10 border border-warning/30 rounded-lg">
-                      <Sparkles className="w-4 h-4 text-warning-ink shrink-0 mt-0.5" />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium text-warning-ink">Grid detected</p>
-                        <p className="text-xs text-warning-ink mt-0.5">
-                          {detectedGrid.width}×{detectedGrid.height} squares · {detectedGrid.gridSize}px/sq
-                          <span className="text-warning-ink ml-1">
-                            ({Math.round(detectedGrid.confidence * 100)}% confidence)
-                          </span>
-                        </p>
-                      </div>
-                      <div className="flex gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={applyDetectedGrid}
-                          className="text-xs px-2 py-1 bg-warning/15 border border-warning/30 text-warning-ink rounded-sm hover:bg-warning/25 transition-colors"
-                        >
-                          Apply
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDetectedGrid(null)}
-                          className="text-xs px-2 py-1 text-warning-ink hover:text-warning-ink transition-colors"
-                          aria-label="Dismiss suggestion"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  <p className="text-xs text-stone-gray/50 text-center leading-relaxed">
-                    Zoom in to verify the grid aligns<br />with the lines on your map image.
-                  </p>
-                </div>
+                <MapPreviewPanel
+                  key={mapAssetId}
+                  title={words.preview}
+                  picture={picture}
+                  {...size}
+                  gridType={gridType}
+                  placement={lineUp.placement}
+                  liningUp={liningUp}
+                  detection={detection}
+                  onApply={applyDetectedGrid}
+                />
               </div>
 
               {/* Lighting and fog: their own section under the grid and its
@@ -518,7 +492,7 @@ export default function EditMapModal({
                         <input
                           type="checkbox"
                           checked={lightingEnabled}
-                          onChange={(e) => setLightingEnabled(e.target.checked)}
+                          onChange={(e) => edit({ lightingEnabled: e.target.checked })}
                           className="w-4 h-4 accent-moss-green"
                           aria-label="Enable dynamic lighting"
                         />
@@ -537,7 +511,7 @@ export default function EditMapModal({
                           type="checkbox"
                           checked={globalIllumination}
                           disabled={!lightingEnabled}
-                          onChange={(e) => setGlobalIllumination(e.target.checked)}
+                          onChange={(e) => edit({ globalIllumination: e.target.checked })}
                           className="w-4 h-4 accent-moss-green"
                           aria-label="Global Illumination"
                         />
@@ -556,7 +530,7 @@ export default function EditMapModal({
                           type="checkbox"
                           checked={explorationEnabled}
                           disabled={!lightingEnabled}
-                          onChange={(e) => setExplorationEnabled(e.target.checked)}
+                          onChange={(e) => edit({ explorationEnabled: e.target.checked })}
                           className="w-4 h-4 accent-moss-green"
                           aria-label="Remember explored areas"
                         />
@@ -576,7 +550,7 @@ export default function EditMapModal({
                         <input
                           type="checkbox"
                           checked={fogEnabled}
-                          onChange={(e) => setFogEnabled(e.target.checked)}
+                          onChange={(e) => edit({ fogEnabled: e.target.checked })}
                           className="w-4 h-4 accent-moss-green"
                           aria-label="Fog of war on this map"
                         />
@@ -594,5 +568,15 @@ export default function EditMapModal({
             </div>
 
     </Modal>
+    <ConfirmDialog
+      isOpen={asking}
+      title={question.title}
+      message={question.message}
+      confirmLabel={question.confirm}
+      variant="warning"
+      onConfirm={() => void save()}
+      onCancel={() => setAsking(false)}
+    />
+    </>
   );
 }

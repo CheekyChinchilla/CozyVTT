@@ -14,21 +14,25 @@
 // ============================================
 
 import { Server } from 'socket.io';
+import type { Prisma } from '@prisma/client';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
-import { ExplorationRevealSchema } from '../../validators/walls';
+import { ExplorationRevealSchema, isOfMapAsItIs, type DrawnMap } from '../../validators/walls';
 import { MAX_EXPLORATION_REPORT_CELLS, MAX_FOG_CELLS } from '../../validators/mapLimits';
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
-import { emitToMapReaders } from '../utils';
-import { explorationRevealLimiter, limiterKey, stateRequestAllowed, withinCeiling, loadFogState, applyWsFogOperation, revealedCellIndices, broadcastExplorationState, fogFits, FogTooLargeError } from '../shared';
+import { exploredOf, sendAsRead } from '../readAgain';
+import { explorationRevealLimiter, limiterKey, stateRequestAllowed, withinCeiling, loadFogState, applyWsFogOperation, revealedCellIndices, broadcastExplorationState, fogFits, FogTooLargeError, tellNews } from '../shared';
 import { emitNewestState } from '../outgoingQueue';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
+import { roleIn, roleSince } from '../mapAccess';
+import { gmEventRefusal, holdToGm, WAITING_TRANSACTION } from '../../services/gmNow';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
 
 const MAP_SELECT = {
   campaignId: true, explorationEnabled: true, width: true, height: true, gridSize: true,
+  imageCellSize: true, imageOffsetX: true, imageOffsetY: true,
   campaign: { select: { currentMapId: true } },
 } as const;
 
@@ -57,23 +61,31 @@ const REVEAL_WRITE_MS = 1000;
  * of the reports that arrive within a second are written together.
  */
 interface QueuedReveal {
+  io: Server;
   campaignId: string;
   mapId: string;
   userId: string;
   cells: Set<number>;
   lastWrite: number;
+  /** The map the cells were seen on: they name other places of another. */
+  seenOn: DrawnMap;
   timer: WaitingWork | null;
-  writing: boolean;
+  /** The cells of the write under way, which are no longer among `cells`. */
+  writing: readonly number[] | null;
+  /** How many times the map's memory was forgotten since this was made: a write under way then writes nothing. */
+  forgotten: number;
 }
 const queuedReveals = new Map<string, QueuedReveal>();
 
-function queueReveal(io: Server, campaignId: string, mapId: string, userId: string, cells: number[]): void {
+function queueReveal(io: Server, campaignId: string, mapId: string, userId: string, cells: Iterable<number>, seenOn: DrawnMap): void {
   const key = `${mapId}:${userId}`;
   let queued = queuedReveals.get(key);
   if (!queued) {
-    queued = { campaignId, mapId, userId, cells: new Set(), lastWrite: 0, timer: null, writing: false };
+    queued = { io, campaignId, mapId, userId, cells: new Set(), lastWrite: 0, seenOn, timer: null, writing: null, forgotten: 0 };
     queuedReveals.set(key, queued);
   }
+  if (!isOfMapAsItIs(queued.seenOn, seenOn)) queued.cells.clear();
+  queued.seenOn = seenOn;
   for (const cell of cells) queued.cells.add(cell);
   scheduleRevealWrite(io, key, queued);
 }
@@ -86,31 +98,36 @@ function scheduleRevealWrite(io: Server, key: string, queued: QueuedReveal): voi
 
 async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal): Promise<void> {
   queued.timer = null;
-  queued.writing = true;
   queued.lastWrite = Date.now();
   const cells = [...queued.cells];
+  queued.writing = cells;
   queued.cells.clear();
-  const { campaignId, mapId, userId } = queued;
+  const { campaignId, mapId, userId, forgotten, seenOn } = queued;
+  const isForgotten = () => queued.forgotten !== forgotten;
   try {
     // Read again: memory can be turned off, or the map moved or resized past
     // what memory can hold, within the second.
-    const map = await prisma.map.findUnique({ where: { id: mapId }, select: MAP_SELECT });
-    if (!map || map.campaignId !== campaignId || !map.explorationEnabled || !fogFits(map)) return;
+    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: MAP_SELECT });
+    if (!map || !map.explorationEnabled || !fogFits(map) || !isOfMapAsItIs(seenOn, map)) return;
     // Cells already remembered, which is what the page reports most of the
     // time it moves about known ground, are not worth a lock or a write.
     const held = await prisma.mapExploration.findUnique({ where: { mapId_userId: { mapId, userId } }, select: { explored: true } });
-    const known = loadFogState(map, (held?.explored as FogState | null) ?? null);
+    const known = loadFogState(map, held?.explored);
     if (cells.every((cell) => cell >= known.revealed.length || known.revealed[cell])) return;
     // One writer per (map, user) at a time. Two tabs, or two reports in
     // flight, would each read the row and write back only their own cells;
     // the lock is released when the transaction ends.
     const cellsNow = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${userId}))`;
+      if (isForgotten()) return null;
+      // An edit that moves the squares holds this lock until it is saved.
+      const drawn = await tx.map.findUnique({ where: { id: mapId }, select: MAP_SELECT });
+      if (!drawn || !isOfMapAsItIs(seenOn, drawn)) return null;
       const row = await tx.mapExploration.findUnique({
         where: { mapId_userId: { mapId, userId } },
         select: { explored: true },
       });
-      const explored: FogState = loadFogState(map, (row?.explored as FogState | null) ?? null);
+      const explored: FogState = loadFogState(map, row?.explored);
       const before = revealedCellIndices(explored).length;
       applyWsFogOperation(explored, { op: 'reveal', cells });
       const after = revealedCellIndices(explored);
@@ -123,11 +140,11 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
       });
       return after;
     });
-    if (cellsNow) await broadcastExplorationState(io, campaignId, mapId, userId, cellsNow);
+    if (cellsNow) await broadcastExplorationState(io, campaignId, mapId, userId, cellsNow, () => !isForgotten());
   } catch (error) {
     logger.error('exploration:reveal failed', { err: error });
   } finally {
-    queued.writing = false;
+    queued.writing = null;
     if (queued.cells.size > 0) {
       scheduleRevealWrite(io, key, queued);
     } else {
@@ -140,16 +157,86 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
   }
 }
 
-/** Drop what is waiting to be written for a map, when the GM forgets its memory. */
-function forgetQueuedReveals(mapId: string): void {
+/**
+ * Drop what is waiting to be written for a map whose memory is being deleted,
+ * and what a write under way holds of it. Answers what puts it back, for a
+ * deletion that was undone.
+ */
+function forgetQueuedReveals(mapId: string): () => void {
+  const dropped: Array<Pick<QueuedReveal, 'io' | 'campaignId' | 'userId' | 'seenOn'> & { cells: number[] }> = [];
   for (const [key, queued] of queuedReveals) {
     if (queued.mapId !== mapId) continue;
+    const { io, campaignId, userId, seenOn } = queued;
+    dropped.push({ io, campaignId, userId, seenOn, cells: [...queued.cells, ...(queued.writing ?? [])] });
     queued.timer?.cancel();
     queued.timer = null;
     queued.cells.clear();
+    queued.forgotten += 1;
     if (!queued.writing) queuedReveals.delete(key);
   }
+  return () => {
+    for (const { io, campaignId, userId, seenOn, cells } of dropped) {
+      // What was seen since is of the map as it is by now.
+      const since = queuedReveals.get(`${mapId}:${userId}`);
+      if (cells.length > 0 && (!since || isOfMapAsItIs(since.seenOn, seenOn))) queueReveal(io, campaignId, mapId, userId, cells, seenOn);
+    }
+  };
 }
+
+/**
+ * Delete what every player has explored of a map. Each player's memory goes
+ * under that player's lock, the one a write of it holds: a write that had
+ * read the old row before the delete wrote it back after, and the player kept
+ * what was cleared. A player whose first memory of the map is being written
+ * has no row yet, so theirs is waited for too. In a fixed order, so two of
+ * these cannot wait on each other. What is reported and not yet written goes
+ * with it, at once, so a write that waits for the lock writes nothing; a
+ * caller whose transaction then fails calls the answer, which puts it back.
+ */
+export async function deleteExplored(tx: Prisma.TransactionClient, mapId: string): Promise<() => void> {
+  const putBack = forgetQueuedReveals(mapId);
+  try {
+    const rows = await tx.mapExploration.findMany({ where: { mapId }, select: { userId: true } });
+    const beingWritten = [...queuedReveals.values()].filter((queued) => queued.mapId === mapId && queued.writing);
+    for (const userId of [...new Set([...rows, ...beingWritten].map((held) => held.userId))].sort()) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${userId}))`;
+    }
+    await tx.mapExploration.deleteMany({ where: { mapId } });
+  } catch (error) {
+    putBack();
+    throw error;
+  }
+  return putBack;
+}
+
+/**
+ * deleteExplored in a transaction of its own, which is undone where `isWanted`
+ * says no, or throws, by the time it would be saved. It is asked before
+ * anything is forgotten too. `limits` are the transaction's, where Prisma's
+ * own are too short.
+ */
+export async function deleteExploredNow(
+  mapId: string,
+  isWanted: (tx: Prisma.TransactionClient) => boolean | Promise<boolean> = () => true,
+  limits: { maxWait?: number; timeout?: number } = {},
+): Promise<void> {
+  const askWanted = async (tx: Prisma.TransactionClient) => {
+    if (!(await isWanted(tx))) throw new Error('The explored areas are no longer to be deleted');
+  };
+  let putBack: (() => void) | undefined;
+  try {
+    await prisma.$transaction(async (tx) => {
+      await askWanted(tx);
+      putBack = await deleteExplored(tx, mapId);
+      await askWanted(tx);
+    }, limits);
+  } catch (error) {
+    putBack?.();
+    throw error;
+  }
+}
+
+const RESET_GM_ONLY = 'Only GMs can reset explored areas';
 
 export function registerExplorationHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -172,35 +259,39 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid exploration data' });
         return;
       }
-      const { mapId, cells, userId: named } = parsed.data;
-      const isGM = socket.role === 'GM';
+      const { mapId, cells, userId: named, ...seen } = parsed.data;
+      const { campaignId, userId: senderId, role } = socket;
+      const isGM = role === 'GM';
       // The page reports as the GM only for the player Player Preview shows,
       // so a report of the GM's own memory comes from no page; each would
       // write, and send back, the whole map's memory. Dropped without an
       // answer, before anything is read.
-      if (isGM && (named === undefined || named === socket.userId)) return;
+      if (isGM && (named === undefined || named === senderId)) return;
 
       // A prepared map is the GM's until they switch to it, for writes as
       // for reads (canReadMap). A report is sent by the page on its own and
       // can cross a map switch, or memory being turned off, in flight, so
       // one that no longer applies is dropped without an error: the page
       // shows socket errors in the dice panel.
-      const map = await prisma.map.findUnique({ where: { id: mapId }, select: MAP_SELECT });
-      if (!map || map.campaignId !== socket.campaignId || !canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: MAP_SELECT });
+      if (!map || map.campaignId !== campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) return;
       if (!map.explorationEnabled) return;
       // A map stored before the size limits can be too large to remember.
       // exploration:request says so; this one is sent by the page as vision
       // moves, so it is dropped without a word.
       if (!fogFits(map)) return;
+      // Its cells are numbered as on the map the page drew. A page that has
+      // not heard of an edit yet, or slept through it, names other places.
+      if (!isOfMapAsItIs(seen, map)) return;
 
-      let userId = socket.userId;
-      if (named !== undefined && named !== socket.userId) {
+      let userId = senderId;
+      if (named !== undefined && named !== senderId) {
         if (!isGM) {
           socket.emit('error', { message: 'You can only record your own explored memory' });
           return;
         }
         const member = await prisma.campaignMembership.findUnique({
-          where: { userId_campaignId: { userId: named, campaignId: socket.campaignId } },
+          where: { userId_campaignId: { userId: named, campaignId } },
           select: { userId: true },
         });
         if (!member) {
@@ -214,7 +305,10 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         if (map.campaign.currentMapId !== mapId) return;
         userId = named;
       }
-      queueReveal(io, socket.campaignId, mapId, userId, cells);
+      // Asked again of a member whose role or campaign changed meanwhile.
+      const roleByNow = await roleSince(socket, { campaignId, userId: senderId, role });
+      if (roleByNow === undefined || (isGM && roleByNow !== 'GM')) return;
+      queueReveal(io, campaignId, mapId, userId, cells, map);
     } catch (error) {
       logger.error('exploration:reveal failed', { err: error });
     }
@@ -237,19 +331,26 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
       const mapId = typeof data?.mapId === 'string' ? data.mapId : null;
       if (!mapId) return;
 
-      const map = await prisma.map.findUnique({ where: { id: mapId }, select: MAP_SELECT });
-      if (!map || map.campaignId !== socket.campaignId) return;
+      const { campaignId } = socket;
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: MAP_SELECT });
+      if (!map || map.campaignId !== campaignId) return;
       // A prepared map is the GM's alone; a player is answered only about
-      // the map the campaign is showing.
-      if (!canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
-      if (!map.explorationEnabled) return;
+      // the map the campaign is showing, and only a GM about someone else.
+      // Asked before the read and again before the answer.
+      const mayHave = (): boolean => {
+        const role = roleIn(socket, campaignId);
+        return role !== undefined && canReadMap(role, mapId, map.campaign.currentMapId) && (role === 'GM' || userId === socket.userId);
+      };
+      if (!mayHave() || !map.explorationEnabled) return;
 
-      const row = await prisma.mapExploration.findUnique({
+      await sendAsRead([exploredOf(mapId)], () => prisma.mapExploration.findUnique({
         where: { mapId_userId: { mapId, userId } },
         select: { explored: true },
+      }), (row) => {
+        if (!mayHave()) return;
+        const explored: FogState = loadFogState(map, row?.explored);
+        emitNewestState(socket, 'exploration:state', { mapId, userId, cells: revealedCellIndices(explored) }, `${mapId}:${userId}`);
       });
-      const explored: FogState = loadFogState(map, (row?.explored as FogState | null) ?? null);
-      emitNewestState(socket, 'exploration:state', { mapId, userId, cells: revealedCellIndices(explored) }, `${mapId}:${userId}`);
     } catch (error) {
       if (error instanceof FogTooLargeError) {
         socket.emit('error', { message: error.message });
@@ -267,7 +368,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
       if (!socket.campaignId) return;
       if (!withinCeiling(socket, 'exploration:reset')) return;
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only GMs can reset explored areas' });
+        socket.emit('error', { message: RESET_GM_ONLY });
         return;
       }
       const mapId = typeof data?.mapId === 'string' ? data.mapId : null;
@@ -275,25 +376,25 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         socket.emit('error', { message: 'mapId required' });
         return;
       }
-      const map = await prisma.map.findUnique({ where: { id: mapId }, select: { campaignId: true } });
-      if (!map || map.campaignId !== socket.campaignId) {
+      const { campaignId, userId, role } = socket;
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { campaignId: true } });
+      if (!map || map.campaignId !== campaignId) {
         socket.emit('error', { message: 'Map not found' });
         return;
       }
-      forgetQueuedReveals(mapId);
-      // Each player's memory under that player's lock, the one a write of it
-      // holds: a write that had read the old row before the delete wrote it
-      // back after, and the player kept what the GM cleared. In a fixed
-      // order, so two resets cannot wait on each other.
-      await prisma.$transaction(async (tx) => {
-        const rows = await tx.mapExploration.findMany({ where: { mapId }, select: { userId: true }, orderBy: { userId: 'asc' } });
-        for (const { userId } of rows) {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${userId}))`;
-        }
-        await tx.mapExploration.deleteMany({ where: { mapId } });
-      });
-      await emitToMapReaders(io, socket.campaignId, mapId, 'exploration:state', { mapId, userId: null, cells: [] });
+      // It waits for the reports being written (deleteExplored).
+      await deleteExploredNow(mapId, async (tx) => {
+        await holdToGm(tx, { campaignId, userId, role });
+        return true;
+      }, WAITING_TRANSACTION);
+      // In the map's turn, after any telling that read them before this.
+      await tellNews(io, campaignId, mapId, { explored: true });
     } catch (error) {
+      const refused = gmEventRefusal(error, RESET_GM_ONLY);
+      if (refused) {
+        socket.emit('error', { message: refused });
+        return;
+      }
       logger.error('exploration:reset failed', { err: error });
       socket.emit('error', { message: 'Failed to reset explored areas' });
     }

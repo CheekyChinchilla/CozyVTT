@@ -9,7 +9,7 @@
  */
 
 import { it, expect, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 
 // The page subscribes to many socket events; each method is a harmless stub.
 const anySocket = vi.hoisted(() => new Proxy({}, { get: () => () => undefined }));
@@ -33,7 +33,7 @@ vi.mock('@/contexts/CampaignContext', () => ({
     currentMap: { id: 'map-1', name: 'Map', tokens: [] },
     viewedMap: { id: 'map-1', name: 'Map', tokens: [] },
     loading: false,
-    error: null,
+    error: failure.error,
     userRole: 'GM',
     updateCampaignStatus: vi.fn(),
     setActiveSession: vi.fn(),
@@ -52,6 +52,7 @@ vi.mock('@/hooks/useCampaignSystem', () => ({ useCampaignSystem: () => undefined
 const endTable = vi.hoisted(() => vi.fn());
 vi.mock('@/hooks/useAccessRevoked', () => ({ useAccessRevoked: () => endTable }));
 
+const failure = vi.hoisted(() => ({ error: null as string | null }));
 const nothing = vi.hoisted(() => () => ({ default: () => null }));
 // The banner over a map being prepared: none here, no map is.
 vi.mock('@/components/campaign/PreparingBanner', nothing);
@@ -85,4 +86,12 @@ it("gives the Campaign Info panel the page's own end-of-table handler", () => {
 
   expect(infoProps.length).toBeGreaterThan(0);
   expect(infoProps.every((props) => props.onLeft === endTable)).toBe(true);
+});
+
+it('has a campaign that does not load read out', () => {
+  failure.error = 'Failed to load the campaign';
+  render(<CampaignPage />);
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Failed to load the campaign');
+  failure.error = null;
 });

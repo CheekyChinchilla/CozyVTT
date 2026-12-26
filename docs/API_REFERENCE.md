@@ -80,6 +80,8 @@ A sign-in that is still waiting for its two-factor code gets the same body with 
 ```
 HTTP status: `403 Forbidden`. `message` says what was missing, for example `This action requires the GM role`.
 
+A change can wait for another being made: of the same map, the campaign's own settings, a session, or an update of the campaign's game system. Your role is read again once the wait is over. A GM who handed the role over meanwhile, or a member who has left, is answered as they would be any day, and nothing is changed.
+
 ---
 
 ## Scope of this document
@@ -496,7 +498,7 @@ Get a single campaign's details. The embedded `maps` and `characters` arrays con
 
 ### `PUT /api/campaigns/:id`
 
-Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found. Most name the field; a value of the wrong type for `name` or `description`, a `spiritLayerStyle` over 100 characters and most `vibeSettings` problems get a generic message such as "Invalid input: expected string, received number".
+Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found. Most name the field; a value of the wrong type for `name` or `description`, a `spiritLayerStyle` over 100 characters and most `vibeSettings` problems get a generic message such as "Invalid input: expected string, received number". A `spiritLayerEnabled` that changes what is stored is told to the live table as the GM's own switch is: `spirit_layer.toggled`, `map.changed` with the tokens each member is sent now, and their `initiative.state` where it changed.
 
 A `gameSystem` that would change the campaign to or from an installed game system package answers `400` with "A campaign cannot be changed to or from a game system an administrator installed. Make a new campaign instead."; changes between the three systems CozyVTT ships and none work.
 
@@ -740,11 +742,11 @@ Roll history for a campaign, newest first; rolls with the same timestamp are ord
 - `limit` — rolls to return (default: 50, max: 100)
 - `offset` — rolls to skip (default: 0)
 
-**Response `200`:** `{ rolls, pagination }`, each roll `{ id, userId, userName, characterName, expression, result, breakdown, purpose, secret, timestamp }`.
+**Response `200`:** `{ rolls, pagination }`, each roll `{ id, userId, userName, characterName, expression, result, breakdown, purpose, secret, timestamp }`, with `heardBySome: true` on some of a GM's (below).
 
 `breakdown` is what the dice parser gave when the roll was made: `{ expression, rolls, total, formula }`, with one entry in `rolls` for each dice term or number, in the order written. A dice term's entry has `notation`, `count`, `sides`, `results` (every die, in the order rolled), `kept` and `total`, and `modifier` and `modifierCount` for a keep or drop. A term that counts successes (`6d6>=5`, `6d6<=2`, `10d6=2,4,6x2`) has `compare` (`>=`, `<=` or `=`), `threshold` for `>=` and `<=`, and `faces` for `=`, a list of `{ face, counts }` with `counts` 2 for a face written with `x2`. Its `kept` is each die that counted, once each, in the order rolled, and its `total` the count, a face with `x2` counting two. A row written by an older version may lack any of these.
 
-**Visibility is enforced here, not in the client.** A GM receives every roll in the campaign. Anyone else receives public rolls plus their *own* secret rolls, and never another user's — matching what the live `dice.rolled` socket event delivers. Filtering client-side would still have put the rolls on the wire, so the rule lives in the query.
+**Visibility is enforced here, not in the client.** A GM receives every roll in the campaign. Anyone else receives public rolls plus their *own* secret rolls, and never another user's — matching what the live `dice.rolled` socket event delivers. Filtering client-side would still have put the rolls on the wire, so the rule lives in the query. A roll the GM made for a creature that some player or spectator was not sent at the time, or did not have in their initiative order, goes by who was told of it as it was made. Those members receive it, with `secret` false as it was then. So does whoever is a GM when the history is asked for, with `secret` true, and with `heardBySome: true` where any member was told of it. Nobody else does: not one who is sent the creature or joins the campaign later, nor the GM who made the roll once they are no longer a GM. No answer says who was told. One made while the campaign had no player or spectator is a public roll where one with no token there would have been told of it, and otherwise the GM's alone.
 
 Rolls made before the GM last cleared the history are excluded (see `Campaign.rollHistoryClearedAt`). They remain in the table: clearing hides rolls from this endpoint rather than deleting them, so the secret-roll audit trail survives an accidental Clear.
 
@@ -943,6 +945,8 @@ Parts the package marks for the GM only are stored only when you are the GM of t
 
 A `tokenImageUrl` naming an existing asset must name one uploaded as a token picture (type `TOKEN`), whatever folder the address gives, or the request answers `400` with `The token image must be a token picture from the asset library.` `PUT` checks a new one the same way, and accepts the address already stored, sent back unchanged.
 
+With a `campaignId`, the character joins that campaign. One you are not in answers `404` with `Campaign not found`, as one that does not exist does. Your membership and role are asked again as the character is stored: if you have been taken out by then the answer is that `404`, and if you are no longer the GM, nothing that is the GM's alone is stored. Where they have changed each of the five times it is about to be stored, the answer is `409` with `code: "MEMBERSHIP_CHANGED"` and nothing is created; send the request again.
+
 ---
 
 ### `GET /api/characters/:id`
@@ -958,6 +962,10 @@ Save a character. Every field is optional, but `data` is the **whole sheet**: it
 A character that had the value of an unreleased game system before 1.7.0 now has no game system, so it saves as a Flexible sheet like any other with none.
 
 Send `updatedAt` exactly as `GET /api/characters/:id` gave it, and the save is refused with **409 Conflict** if the character has changed since (another save, or hit points changed at the table). Nothing is written; load the character again and make the change on the new version. Leave `updatedAt` out and the save is made whatever changed in between. A successful save returns the character with its new `updatedAt`.
+
+A save waits for another change of the same character. Where the campaign's GM has handed the role over by then, or the character has left the campaign, it is answered as if it had come then. The same goes for discarding a kept value and for assigning a character. One whose campaign has changed each of the five times it is about to be made is answered `409` with `code: "CHARACTER_CHANGED"`, and nothing is changed.
+
+A new `tokenImageUrl` is also put on the character's tokens, in every campaign the caller is a player or the GM of; for a GM saving a player's character, only in campaigns that GM runs. The tokens take it a moment after the answer, which does not wait for them or mention them. Tokens left in a campaign the owner is no longer in keep their picture.
 
 Send `gameSystem` as the sheet was loaded, and for a character on an installed game system `systemChecksum`, the `checksum` `GET /api/game-systems` lists it by, and a sheet loaded before an administrator removed or updated the system is refused with **409 Conflict**, `code` `GAME_SYSTEM_CHANGED`, before `updatedAt` is compared: removing a system turns its characters into Flexible sheets, and an update may take away a field the sheet still holds. Nothing is written; load the character again. A `gameSystem` the character was never on answers `400`, since a character keeps the system it was made with.
 
@@ -1061,6 +1069,8 @@ An id that is not installed, a system CozyVTT ships (it has no definition) and a
 
 List the campaign's maps. The GM gets every map. Anyone else gets only the map the campaign is currently showing, or an empty list when it is showing none: a map the GM has prepared stays theirs until they switch the table to it.
 
+`updatedAt`, when a map was last changed, is sent to the GM alone, here and wherever else a map is sent; for anyone else the field is absent.
+
 ---
 
 ### `POST /api/campaigns/:id/maps`
@@ -1079,6 +1089,76 @@ Create a new map (GM only).
 ```
 
 `width` and `height` are in grid squares, each a whole number from 1 to 500; anything else answers `400`. `name` may be at most 200 characters once trimmed, or the request answers `400`. `gridSize` (pixels per square, 10 to 500) and `feetPerSquare` (1 to 100) are optional, and a value outside those ranges is replaced with the default (50 and 5). `PUT /api/campaigns/:id/maps/:mapId` applies the same limits but answers `400` instead of using a default; a name or size equal to the one already stored is accepted as it is.
+
+Three more fields say how the map is laid out and measured. Each may be left out, and a value outside its list or limits answers `400` on both routes.
+
+| Field | Values | Left out on create | A refused value's `message` |
+|---|---|---|---|
+| `gridType` | `square` (a grid of squares) or `none` (no grid) | `square` | `Grid type must be square or none` |
+| `distanceUnit` | `ft`, `m`, `mi` or `km`: the unit the map's distances are shown in, a label only | `ft` | `Distance unit must be ft, m, mi or km` |
+| `distancePerCell` | How far one cell is in that unit: a number from 0.1 to 1,000, rounded to two decimal places, or `null` | `null` | `Distance per cell must be a number from 0.1 to 1000` |
+
+`distancePerCell` and `feetPerSquare` are one scale in two fields. Where `distancePerCell` is a number it is the map's scale, and `feetPerSquare` holds the nearest whole number to it from 1 to 100, for programs written before 1.10.0. A request that sends `feetPerSquare` alone sets the scale to it and clears `distancePerCell`; one that sends both sets the scale to `distancePerCell`, and the `feetPerSquare` sent is ignored. `distancePerCell: null` on an update clears it and leaves `feetPerSquare` as it is.
+
+A server before 1.10.0 changes `feetPerSquare` and leaves `distancePerCell` as it was. Where the two are stored so, `feetPerSquare` not the whole number that goes with `distancePerCell`, the whole number is the scale: every answer and event carries the map with `distancePerCell` `null`, and the next update of the map stores it so.
+
+Three more fields place the map's picture under its grid. Each may be left out, and a value outside its limits answers `400` on both routes.
+
+| Field | Values | Left out on create | A refused value's `message` |
+|---|---|---|---|
+| `imageCellSize` | The size of one cell in the picture's own pixels: a number from 4 to 2,000, rounded to two decimal places, or `null` for a picture stretched across the whole map | `null` | `Image cell size must be a number from 4 to 2000 pixels` |
+| `imageOffsetX` | Where the first whole cell starts in the picture, from its left, in its own pixels: from 0 to less than `imageCellSize` | `0` | `Image offset (x) must be a number from 0 to less than the image cell size` |
+| `imageOffsetY` | The same, from the picture's top | `0` | `Image offset (y) must be a number from 0 to less than the image cell size` |
+
+An offset above 0 on a map with no `imageCellSize` answers `400` with `An image offset needs an image cell size`. `imageCellSize: null` on an update sets both offsets to 0. `gridSize` stays the size a cell is drawn at, so a picture whose cells are 70.4 pixels on a map with a `gridSize` of 70 is drawn at 70 / 70.4 of its size.
+
+`width` and `height` are stored as sent. To hold a whole picture, a map needs its width divided by `imageCellSize`, plus `1 - imageOffsetX / imageCellSize` when `imageOffsetX` is above 0, rounded up; and the same down. A map smaller than that shows the part of the picture that fits.
+
+A Universal VTT import (`POST /api/campaigns/:id/maps/import-uvtt`) works out the three, and `width` and `height`, from the file. Where the file's square size does not fit its picture, `imageCellSize` is `null` and the answer's `warnings` says why.
+
+An update that lines up a stretched map reads the size of its picture from the stored file. Where it cannot, it answers `400` with `The map's picture could not be read, so its grid cannot be lined up with it.` One that changes `imageUrl` as well reads no picture, and is not refused for it.
+
+When an update moves the picture under the grid, walls, lights and drawings move with it, and each token goes to where it stood on the picture: the nearest whole square on a `square` map, that exact place on any other. Fog and explored areas stay on their cells while `width` and `height` stay and no corner of the picture moves by a whole cell, across or down. Where either side changes, or a corner moves that far, the map's fog is fully covered again and what every player explored of it is forgotten. An update that changes `imageUrl` keeps both while `width` and `height` stay, wherever the new picture lies.
+
+Fog cells are numbered row by row, so the same numbers are other squares once the map changes. `POST /api/campaigns/:id/maps/:mapId/fog/operation` can carry, beside `op` and `cells`, the `width`, `height`, `imageCellSize`, `imageOffsetX` and `imageOffsetY` you read with the map, each of them optional. Where the map no longer has one of them, nothing is stored and it answers `409` with `code: "MAP_CHANGED"`: read the map and its fog again, and send the operation for the map as it is. `hide_all` is applied whatever map it says, as it hides every square of any.
+
+An update that changes `imageUrl` on a map lined up before or after it leaves walls, lights, drawings and tokens on their cells. To swap a picture for a copy of it at another size and keep them on the same spot:
+
+- On a map that is lined up, send the new `imageUrl` with its `imageCellSize` and offsets in one update. In two updates, the second moves them off that spot.
+- On a map whose picture is stretched, send the new `imageUrl` alone, then line the map up in a second update. In one update, they keep their cells and the picture moves away under them.
+
+A token's `position` is in cells from the map's bottom-left corner. On a `square` map the server accepts and stores only whole numbers for `x` and `y`. On a map of any other type they may hold a fraction, kept to a thousandth of a cell (3.12345 is stored as 3.123). On every map the whole footprint is kept inside the map: an update that sends a `size` and no `position` moves the token back from the far edge until it fits, and on a `square` map puts one that stood on a fraction on the nearest whole square. This holds for a token added, updated or moved to another map, and for a drop at the live table (`token.move.end`). `Invalid token position (x): must be a whole number of squares` answers a fraction on a `square` map, and `Invalid token position (x): must be a number` anything that is not a finite number, on any map; both are `400`, naming the side.
+
+An entry of the stored token list that is no token (null, text, a number, a list, or an object with no `id` or no `position`) is left out of every answer, and stays stored as it is through every change of the map and its tokens. A side of a stored token's `size` that is not a number above 0 counts as one cell wherever the token is seen from, seen or placed; the answers carry it as it is stored. A stored `sightRadius` is read as a number by the rule for a wall's ends below; one that gives none, or is below 0, is 0, no darkvision. The answers carry it as it is stored too.
+
+A stored token whose `position` has a side that is not a finite number has no place on the map. The GM is sent it as it is stored, and no player or spectator is, its own controller included; it sees nothing on a lit map, and takes no square from a token placed at the nearest free one. A change of the map or a move to another keeps its `position` as it is stored; a `position` sent for it, or a `token.move.end`, puts it down like any other.
+
+An entry of the stored wall or light list that is no object (null, text, a number, a list) is no wall and no light: it is left out of every answer and event, is not counted in a `total` or towards a limit, and stays stored as it is through every change of a single wall or light and of the map. A whole list sent (`PUT .../walls`, `PUT .../lights`, `walls:replace`, `lights:replace`) takes the place of everything stored.
+
+A stored wall's `x1`, `y1`, `x2` and `y2` are read as numbers where they give one, as arithmetic reads them, and sent as those numbers. Text that is a number is that number (`"400"` is 400 and `"0x10"` is 16); null, `false`, blank text and an empty list are 0; `true` is 1; a list of one value is read as that value. A wall with an end that gives none (other text, a longer list, an object, or the field missing) has no place: that end is sent as it is stored, the wall blocks no sight and is left out of a Universal VTT export, and a door like it is opened or closed by nobody but the GM.
+
+A stored light's `x`, `y`, `brightRadius` and `dimRadius` are read as numbers by the same rule, and sent as the numbers they are read as. With no `dimRadius` stored, or null, a light reaches as far as its `brightRadius`, and 3 cells with neither; with no `brightRadius` it is 0. A radius that gives no number, or is below 0, is 0. A light whose `x` or `y` gives no number has no place: that side is sent as it is stored, and the light is left out of a Universal VTT export. Such a light lights nothing, and nor does one whose radii are both 0 or whose `enabled` is not `true`. An `enabled` stored as anything but `true` or `false` is sent as `false`, and the light goes into a Universal VTT export as switched off.
+
+Changing `gridType` from `none` to `square` moves every token on the map to the nearest whole square inside the map, in the same write. Changing it from `square` to `none` moves nothing. A smaller `width` or `height` moves every token past the new edge inside it, in the same write.
+
+The answer's `map` carries the new positions. Who else is told depends on the map. If it is the one the table is on, every member is sent the map again, once (`map.changed`), and no `token.moved`. If it is any other, players are told nothing, and each of the GM's open pages is sent one `token.moved` for each token that moved, with its new `x` and `y` and `movedBy` null.
+
+The GM is sent every token of a map. A player or a spectator is sent only tokens that have a place on the map, are on the plane they are on and are not hidden, a player's own among them. Of these, a map with `fogEnabled` on leaves them the ones whose centre is on a revealed square, and one with `lightingEnabled` on the ones in sight of a token the player controls; with both on, a token must be both. The player's own stay in every case. A spectator controls none, so on a lit map they are sent no token. The same goes for the map fetch, the answer to a token update, and `map.changed`, `token.move.start`, `token.moved` and `token:appeared`.
+
+A combatant whose centre is on a covered square of a map with `fogEnabled` on, lit or not, is left off the `initiative.state` of everyone but the GM and its controller, as a hidden one is. While it has the turn, their `currentTokenId` is null. A roll the GM makes for its initiative is a secret roll, told to those whose order lists it. A player or a spectator is not sent the same order twice, unless they ask with `initiative.request_state`.
+
+Two things name a token that light or sight keeps from a player or a spectator, never one that is hidden, on the other plane or under the fog:
+
+- `initiative.state` lists every other combatant on the map the campaign is showing, with its `tokenId`, name, picture, type, disposition, initiative, and hit points where its `showHpBar` is on; its `characterId` is `null`. An obscured one is `Unknown creature`, as on the map.
+- The dice log's entry for an initiative roll carries the token's name (`Unknown creature` too), as any roll carries the `characterName` it was sent with.
+
+A change of a token on the map the table is on sends that map again (`map.changed`) to the GM and to each member to whom what they are sent of the token is not what it was. Nobody else is sent anything for it: not a member who is not sent the token, nor one when only a field they are not sent changed, such as its notes.
+
+A change of a map, its tokens, walls, lights and fog included, waits for the changes of that map ahead of it, and its sender's role is read again when it is made. A GM who handed the role over meanwhile, or a member who has left, is answered `403` as they would be any day, and nothing is changed. A player's change of a token is judged again too, by whether the token is one they are sent, who controls it, whether the session is paused and which map the table is on by then.
+
+The live table is told of changes in the order they are stored. A request that changes the map itself, its walls, lights or fog is answered once it has been told, once a first try to tell it has failed, or a second after the change is stored, whichever comes first; one that adds, changes or deletes a token is answered at once, and told up to 100 ms later. So the answer can come before the event. What the server cannot tell in two tries reaches the table later as the map then stands: `walls:replaced` or `lights:replaced` with the whole list, `drawings:state`, the whole fog, `map.changed` or `map:settings:updated` (`token:appeared` or `token:disappeared` to the GM for a map the table is not on), `map.deleted`. A client that keeps a copy of a map takes these at any time.
+
+A map the table is not on is the GM's alone, and so is what is said of it. When it is made, here or by a Universal VTT import, and after an edit of its name, picture, where that lies under the grid, size, type or scale, each of the GM's connections is sent `map:settings:updated`, with the map's four flags, everything it is drawn from as it now is, and `updatedAt`, when it was last changed. For the map the table is on, a request that carries a flag sends every member the same event with the four flags alone, and the GM `updatedAt` too. An answer with an earlier `updatedAt` than an event's is of an older map. After a token is added, changed, deleted, or sent there from another map or away from it, each is sent `token:appeared` with the whole token as it is stored, or `token:disappeared` with its `tokenId`, up to 100 ms later. Each says how the map or the token stands when it is sent, so older news never follows a later change. Players are sent none of these, a token's own controller included.
 
 `imageUrl` and the optional `spiritLayerUrl` may not name an asset of another kind: one that is not a map picture (type `MAP`), whatever folder an address gives, answers `400` with `The map image must be a map picture from the asset library.` or `The spirit layer image must be a map picture from the asset library.` An address naming no existing asset is stored as sent. An asset the caller may not read answers `403` first. `PUT /api/campaigns/:id/maps/:mapId` checks a new picture or spirit layer the same way, and accepts the address already stored, sent back unchanged. A map picture's address may carry a version, `/api/assets/maps/:id?v=<digits>` (up to 16 digits), as a drawn map's picture does after **Save** in Mapmaker; it is stored as sent and names the same asset. Any other query answers `403`.
 
@@ -1424,6 +1504,8 @@ SRD creatures stored before hit points were tracked are updated in place with `h
 
 List assets accessible to the authenticated user (Global + their own User scope + Campaign scope for their campaigns). In a campaign where you are a player or a spectator, its map pictures are left out except those you uploaded, those embedded in a plain text or Markdown handout the campaign's GM wrote or uploaded and shared with the campaign, and those the current map of a table you sit at shows you: this campaign's, or another of your campaigns' while the picture's uploader is a member of it too. The same pictures answer `404` when read.
 
+A personal picture of someone else's that a campaign of yours uses is not listed, but `GET /api/assets/maps/:id` and `GET /api/assets/tokens/:id` serve it to you while you may see it there. For a player or a spectator that is a picture of the map the table is on, a character's, or a token's while they are sent the token, with the map or in the initiative order. The picture of a token they are not sent answers `404`.
+
 **Query params:**
 - `type` — filter by `MAP`, `TOKEN`, `AUDIO`, `AVATAR`, `DOCUMENT`. With no `type`, documents are left out: they have their own page in the app, and a rulebook does not belong among map thumbnails
 - `scope` — filter by `GLOBAL`, `USER`, `CAMPAIGN`
@@ -1487,6 +1569,8 @@ Upload a new asset. Uses `multipart/form-data`.
 - `tags` — comma-separated list of tags, at most 50 of at most 50 characters each (optional)
 
 A `name`, `description` or `tags` over its limit, or sent more than once, is refused with `400` and a message naming the field, and the file is not kept.
+
+Whether you may place a file at that scope is asked again once it is stored. A GM who handed the role over while their file was on its way is answered `403`, and the file is not kept.
 
 A request may carry at most 100 text fields. A field name is at most 100 bytes, a field's value at most 16 KB, and a name written like `a[b][c]` may go no more than five levels deep, with no number above 1000 between the brackets. The other upload routes share these limits: the campaign import and its preview, the Universal VTT import and a backup restore. A body that breaks them is refused with `400` and `error: "Upload Error"` (`"Invalid Backup"` on a restore), and so is one that is cut off or malformed, on every route but the restore.
 
@@ -1586,7 +1670,13 @@ its uploader while they still manage global assets; for a personal document,
 its uploader or a platform admin. Anyone else gets `404`. A PDF answers `400`: only text and
 Markdown can be edited in place. Takes `{ content }` under the same limits as
 creation. Readers see the new text the next time they open it; there is no
-live refresh.
+live refresh. A document that changed hands while the save waited is judged as
+it is by then. Saves of one document run one at a time, and one whose file the
+server's disk has not written 45 seconds after its turn came answers `500`. The
+bundled proxy answers `504` itself after 60 seconds, the wait for the turn
+included; another proxy may give up sooner. A `500` leaves the old text, unless
+the database failed once the new one was in place: read the document again
+before you send it again.
 
 ---
 
@@ -1604,7 +1694,11 @@ limits), and of the same format as the picture it replaces. A refused save
 leaves the old picture as it was. Answers `{ asset, imageUrl }`, where
 `imageUrl` is `/api/assets/maps/:id?v=<n>`, a version that changes on every
 save: give it to the map with `PUT /api/campaigns/:id/maps/:mapId` so open
-tables load the new picture. Counted against the upload rate limit.
+tables load the new picture. Counted against the upload rate limit. A picture
+that was moved, or whose campaign has another GM, once the saves ahead of this
+one are done is judged as it is by then. One whose file the server's disk has
+not written 45 seconds after its turn came answers `500`, and a proxy may give
+up first, as for a document's text above.
 
 ---
 
@@ -1618,7 +1712,7 @@ Who may delete depends on the asset's scope:
 |---|---|
 | `GLOBAL` | A platform admin, or the uploader if they hold `globalAssetManager`. The permission covers your own global uploads — it does not let you remove another manager's |
 | `USER` | The owner, or a platform admin |
-| `CAMPAIGN` | Its GM, a platform admin, or the uploader while still a member of that campaign and while nothing but their own characters, the tokens they control and the documents they wrote uses it (otherwise 403, "Others in the campaign use this asset, so only the campaign's GM can delete it", or "A character template uses this asset, so only the campaign's GM can delete it" when a character template, which everyone on the instance is offered, is the only other use) |
+| `CAMPAIGN` | Its GM, a platform admin, or the uploader while still a member of that campaign and while nothing but their own characters, the tokens they control and the documents they wrote uses it (otherwise 403: "A character template uses this asset, so only the campaign's GM can delete it" while a character template, which everyone on the instance is offered, uses it, whatever else does, and "Others in the campaign use this asset, so only the campaign's GM can delete it" for anything else) |
 
 `globalAssetManager` is read from the database on each request rather than the
 session, so revoking it takes effect immediately.
@@ -1629,11 +1723,22 @@ times of day still uses the asset, or a text or Markdown document names it by
 its address and its writer, the asset's uploader or a member of its campaign,
 can read the asset now, the route
 answers `409` with `code: "ASSET_IN_USE"` and a `usage` list, and deletes
-nothing. Send `?force=true` to delete it anyway. Names in the list are limited to
-what the caller may see: an admin sees everything, anyone else sees only the
-campaigns they are the GM of, their own characters and shared character
+nothing. Send `?force=true` to delete it anyway. The list holds what the caller
+may see: an admin sees everything, anyone else sees only the
+campaigns they are the GM of, their own characters, the tokens they control on
+the map their table is on, shared character
 templates, and documents of their own, global ones and those of campaigns they
-run, and the rest is counted without names.
+run. Where something else uses the asset too, the answer does not say so. Where
+only something else does, the list is one entry whose every field is null.
+
+An uploader who does not run the campaign is answered with this `409` for what
+is their own before the 403 above, which they get once they send `force=true`.
+
+A delete that waited for another change of the asset is judged again by the
+asset and your roles as they are by then, with `?force=true` too. A move
+(`PATCH /api/assets/:id/scope`) and the two saves above are judged the same
+way. One that found them changed five times in a row answers `409` with
+`code: "ASSET_CHANGED"`, and changes nothing.
 
 ---
 

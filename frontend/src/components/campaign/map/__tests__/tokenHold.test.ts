@@ -9,7 +9,7 @@ describe('releaseHeldToken', () => {
 });
 
 describe('where a held token is drawn', () => {
-  const map = { width: 10, height: 8 };
+  const map = { width: 10, height: 8, gridType: 'square' as const };
   const one = { position: { x: 3, y: 4 }, size: { width: 1, height: 1 } };
   const big = { position: { x: 3, y: 4 }, size: { width: 2, height: 2 } };
 
@@ -43,27 +43,27 @@ describe('where a held token is drawn', () => {
 // The readout in the map's lower left while a token is held: from the square
 // it was picked up from to the square it would be put down on.
 describe('how far a held token has come', () => {
-  const map = { width: 10, height: 8, feetPerSquare: 5, diagonalRule: 'flat' as const };
+  const map = { width: 10, height: 8, feetPerSquare: 5, distancePerCell: null, distanceUnit: 'ft' as const, diagonalRule: 'flat' as const, gridType: 'square' as const };
   const one = { position: { x: 3, y: 4 }, size: { width: 1, height: 1 } };
   const big = { position: { x: 3, y: 4 }, size: { width: 2, height: 2 } };
 
   it('is nothing while no pointer carries it, as after a tap that took it up', () => {
-    expect(carriedDistance(one, null, map)).toEqual({ squares: 0, feet: 0 });
+    expect(carriedDistance(one, null, map)).toEqual({ squares: 0, distance: 0, unit: 'ft' });
   });
 
   it('runs from its own square to where it would be put down', () => {
-    expect(carriedDistance(one, { square: { x: 6, y: 2 }, offset: { x: 0, y: 0 } }, map)).toEqual({ squares: 3, feet: 15 });
+    expect(carriedDistance(one, { square: { x: 6, y: 2 }, offset: { x: 0, y: 0 } }, map)).toEqual({ squares: 3, distance: 15, unit: 'ft' });
     // Taken by its top-right square and carried to (7, 2): it would stand on (6, 1).
-    expect(carriedDistance(big, { square: { x: 7, y: 2 }, offset: { x: 1, y: 1 } }, map)).toEqual({ squares: 3, feet: 15 });
+    expect(carriedDistance(big, { square: { x: 7, y: 2 }, offset: { x: 1, y: 1 } }, map)).toEqual({ squares: 3, distance: 15, unit: 'ft' });
   });
 
   it("prices diagonals by the map's rule and its Grid Scale", () => {
     const carrier = { square: { x: 6, y: 1 }, offset: { x: 0, y: 0 } };
-    expect(carriedDistance(one, carrier, { ...map, diagonalRule: 'alternating' })).toEqual({ squares: 3, feet: 20 });
-    expect(carriedDistance(one, carrier, { ...map, feetPerSquare: 10, diagonalRule: 'alternating' })).toEqual({ squares: 3, feet: 40 });
+    expect(carriedDistance(one, carrier, { ...map, diagonalRule: 'alternating' })).toEqual({ squares: 3, distance: 20, unit: 'ft' });
+    expect(carriedDistance(one, carrier, { ...map, feetPerSquare: 10, diagonalRule: 'alternating' })).toEqual({ squares: 3, distance: 40, unit: 'ft' });
   });
 
   it('stops where the token is kept whole on the map', () => {
-    expect(carriedDistance(big, { square: { x: 9, y: 4 }, offset: { x: 0, y: 0 } }, map)).toEqual({ squares: 5, feet: 25 });
+    expect(carriedDistance(big, { square: { x: 9, y: 4 }, offset: { x: 0, y: 0 } }, map)).toEqual({ squares: 5, distance: 25, unit: 'ft' });
   });
 });

@@ -44,7 +44,7 @@ beforeAll(async () => {
     ],
   });
   const mapData = (name: string) => ({
-    campaignId, name, imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none', width: 10, height: 10, gridSize: 50, annotations: [], tokens: [],
+    campaignId, name, imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none', width: 10, height: 10, gridSize: 50, fogEnabled: false, annotations: [], tokens: [],
   });
   shownId = (await prisma.map.create({ data: mapData('Shown') })).id;
   otherId = (await prisma.map.create({ data: mapData('Other') })).id;

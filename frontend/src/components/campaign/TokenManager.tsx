@@ -4,7 +4,7 @@
 // ============================================
 
 import { DISPOSITION_PICKED } from '@/utils/tokenColours';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import {
   Swords,
   Loader2,
@@ -28,7 +28,11 @@ import { apiErrorMessage } from '@/utils/errors';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import AssetGrid from '@/components/assets/AssetGrid';
+import TokenDisplayModeField from './TokenDisplayModeField';
+import TokenSizeField from './TokenSizeField';
 import TokenVisionField from './TokenVisionField';
+import { STARTING_SCALE } from '@/utils/distance';
+import { mapScale } from '@/utils/rules/mapGrid';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import { setTokenFlag } from '@/utils/tokenFlags';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
@@ -36,16 +40,6 @@ import { assetNameFrom } from '@/utils/assetName';
 import { autoPlacement } from './map/viewCentre';
 import { creatureHitPointWords, tokenHitPointWords } from '@/game-systems/hitPointWords';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
-
-// ============================================
-// Constants
-// ============================================
-
-const SIZE_OPTIONS = [
-  { label: 'Small/Med', sublabel: '1×1', value: { width: 1, height: 1 } },
-  { label: 'Large',     sublabel: '2×2', value: { width: 2, height: 2 } },
-  { label: 'Huge',      sublabel: '3×3', value: { width: 3, height: 3 } },
-];
 
 // ============================================
 // Props
@@ -82,6 +76,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
   // ── Add-token form state ──
   const [tokenName, setTokenName] = useState('');
   const [tokenSize, setTokenSize] = useState({ width: 1, height: 1 });
+  const sizeLabelId = useId();
   const [tokenLayer, setTokenLayer] = useState<TokenLayer>(TokenLayer.TOKEN);
   const [assignTo, setAssignTo] = useState<string>('none');
   // The character a Player token stands for; empty for none.
@@ -91,6 +86,14 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
   // ── Token type fields ──
   const [tokenType, setTokenType] = useState<TokenType>(TokenType.NPC);
   const [displayMode, setDisplayMode] = useState<TokenDisplayMode>('pog');
+  const displayModeLabelId = useId();
+  const typeLabelId = useId();
+  const dispositionLabelId = useId();
+  const layerLabelId = useId();
+  const nameBoxId = useId();
+  const hpMaxBoxId = useId();
+  const initiativeBoxId = useId();
+  const notesBoxId = useId();
   const [disposition, setDisposition] = useState<TokenDisposition>(TokenDisposition.HOSTILE);
   const [hpMax, setHpMax] = useState<number>(0);
   const [tokenNotes, setTokenNotes] = useState('');
@@ -371,7 +374,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
       <div className="flex-1 overflow-y-auto p-5 space-y-6">
         {/* Error */}
         {error && (
-          <div className="px-4 py-3 bg-danger/10 border border-danger/20 text-danger-ink text-sm rounded-cozy">
+          <div role="alert" className="px-4 py-3 bg-danger/10 border border-danger/20 text-danger-ink text-sm rounded-cozy">
             {error}
           </div>
         )}
@@ -384,10 +387,10 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
           {/* Token Type Selector */}
           <div className="mb-3">
-            <label className="text-xs text-stone-gray font-medium block mb-1">
+            <span id={typeLabelId} className="text-xs text-stone-gray font-medium block mb-1">
               Token Type
-            </label>
-            <div className="flex gap-2">
+            </span>
+            <div role="group" aria-labelledby={typeLabelId} className="flex gap-2">
               {([
                 { type: TokenType.PLAYER, label: 'Player' },
                 { type: TokenType.NPC,    label: 'NPC / Creature' },
@@ -395,6 +398,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
               ] as const).map(({ type, label }) => (
                 <button
                   key={type}
+                  aria-pressed={tokenType === type}
                   onClick={() => { setTokenType(type); setPlaceHidden(type === TokenType.OBJECT); }}
                   className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                     tokenType === type
@@ -471,7 +475,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
               </button>
             </div>
             {uploadError && (
-              <p className="text-[11px] text-danger-ink mb-1.5">{uploadError}</p>
+              <p role="alert" className="text-[11px] text-danger-ink mb-1.5">{uploadError}</p>
             )}
             <input
               type="search"
@@ -511,10 +515,11 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
           {/* Token Name */}
           <div className="mb-3">
-            <label className="text-xs text-stone-gray font-medium block mb-1">
+            <label htmlFor={nameBoxId} className="text-xs text-stone-gray font-medium block mb-1">
               Token Name
             </label>
             <input
+              id={nameBoxId}
               type="text"
               value={tokenName}
               onChange={(e) => setTokenName(e.target.value)}
@@ -525,34 +530,10 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
           {/* Display Mode Selector — all token types */}
           <div className="mb-3">
-            <label className="text-xs text-stone-gray font-medium block mb-1">
+            <span id={displayModeLabelId} className="text-xs text-stone-gray font-medium block mb-1">
               Display Mode
-            </label>
-            <div className="flex gap-2">
-              {([
-                { mode: 'pog' as TokenDisplayMode,      label: 'Pog',      desc: 'Circular with border' },
-                { mode: 'top-down' as TokenDisplayMode,  label: 'Top-Down', desc: 'Circular, no border' },
-                { mode: 'full-art' as TokenDisplayMode,  label: 'Full Art', desc: 'Rectangular with alpha' },
-              ] as const).map(({ mode, label, desc }) => (
-                <button
-                  key={mode}
-                  onClick={() => setDisplayMode(mode)}
-                  title={desc}
-                  className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
-                    displayMode === mode
-                      ? 'border-moss-green bg-moss-green/10 text-brand-ink font-semibold'
-                      : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <p className="text-[10px] text-stone-gray/50 mt-1">
-              {displayMode === 'pog' && 'Classic round token with a colored disposition ring.'}
-              {displayMode === 'top-down' && 'Circular crop, ideal for overhead/bird\u2019s-eye art.'}
-              {displayMode === 'full-art' && 'Shows full image including transparency - great for standees and monsters.'}
-            </p>
+            </span>
+            <TokenDisplayModeField value={displayMode} onChange={setDisplayMode} labelledBy={displayModeLabelId} />
           </div>
 
           {/* NPC-specific fields */}
@@ -560,10 +541,10 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
             <>
               {/* Disposition */}
               <div className="mb-3">
-                <label className="text-xs text-stone-gray font-medium block mb-1">
+                <span id={dispositionLabelId} className="text-xs text-stone-gray font-medium block mb-1">
                   Disposition
-                </label>
-                <div className="flex gap-2">
+                </span>
+                <div role="group" aria-labelledby={dispositionLabelId} className="flex gap-2">
                   {([
                     { d: TokenDisposition.FRIENDLY, label: 'Friendly', color: 'teal' },
                     { d: TokenDisposition.NEUTRAL,  label: 'Neutral',  color: 'amber' },
@@ -571,6 +552,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                   ] as const).map(({ d, label, color }) => (
                     <button
                       key={d}
+                      aria-pressed={disposition === d}
                       onClick={() => setDisposition(d)}
                       className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                         disposition === d
@@ -588,10 +570,11 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
               {/* Hit points' maximum */}
               <div className="mb-3">
-                <label className="text-xs text-stone-gray font-medium block mb-1 wrap-anywhere">
+                <label htmlFor={hpMaxBoxId} className="text-xs text-stone-gray font-medium block mb-1 wrap-anywhere">
                   {hpWords.short} Max <span className="font-normal opacity-60">(0 = no {hpWords.short} bar)</span>
                 </label>
                 <input
+                  id={hpMaxBoxId}
                   type="number"
                   min={0}
                   value={hpMax}
@@ -613,10 +596,11 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
               {/* Initiative */}
               <div className="mb-3">
-                <label className="text-xs text-stone-gray font-medium block mb-1">
+                <label htmlFor={initiativeBoxId} className="text-xs text-stone-gray font-medium block mb-1">
                   Initiative <span className="font-normal opacity-60">(optional)</span>
                 </label>
                 <input
+                  id={initiativeBoxId}
                   type="number"
                   value={initiative}
                   onChange={(e) => setInitiative(e.target.value)}
@@ -627,10 +611,11 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
               {/* GM Notes */}
               <div className="mb-3">
-                <label className="text-xs text-stone-gray font-medium block mb-1">
+                <label htmlFor={notesBoxId} className="text-xs text-stone-gray font-medium block mb-1">
                   GM Notes <span className="font-normal opacity-60">(not shown to players)</span>
                 </label>
                 <textarea
+                  id={notesBoxId}
                   value={tokenNotes}
                   onChange={(e) => setTokenNotes(e.target.value)}
                   placeholder="Guard post, key holder…"
@@ -664,10 +649,11 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
             <>
               {/* GM Notes */}
               <div className="mb-3">
-                <label className="text-xs text-stone-gray font-medium block mb-1">
+                <label htmlFor={notesBoxId} className="text-xs text-stone-gray font-medium block mb-1">
                   GM Notes <span className="font-normal opacity-60">(not shown to players)</span>
                 </label>
                 <textarea
+                  id={notesBoxId}
                   value={tokenNotes}
                   onChange={(e) => setTokenNotes(e.target.value)}
                   placeholder="Locked with iron key…"
@@ -680,38 +666,21 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
           {/* Size */}
           <div className="mb-3">
-            <label className="text-xs text-stone-gray font-medium block mb-1">
+            <span id={sizeLabelId} className="text-xs text-stone-gray font-medium block mb-1">
               Size (grid cells)
-            </label>
-            <div className="flex gap-2">
-              {SIZE_OPTIONS.map((opt) => {
-                const isSelected = tokenSize.width === opt.value.width;
-                return (
-                  <button
-                    key={opt.label}
-                    onClick={() => setTokenSize(opt.value)}
-                    className={`flex-1 py-1.5 text-center text-xs rounded-cozy border transition-all ${
-                      isSelected
-                        ? 'border-moss-green bg-moss-green/10 text-brand-ink font-semibold'
-                        : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
-                    }`}
-                  >
-                    <span className="block">{opt.label}</span>
-                    <span className="block text-[10px] opacity-60">{opt.sublabel}</span>
-                  </button>
-                );
-              })}
-            </div>
+            </span>
+            <TokenSizeField value={tokenSize} onChange={setTokenSize} labelledBy={sizeLabelId} />
           </div>
 
           {/* Layer (not shown for Object — always placed on material plane) */}
           {tokenType !== TokenType.OBJECT && (
             <div className="mb-3">
-              <label className="text-xs text-stone-gray font-medium block mb-1">
+              <span id={layerLabelId} className="text-xs text-stone-gray font-medium block mb-1">
                 Place on Layer
-              </label>
-              <div className="flex gap-2">
+              </span>
+              <div role="group" aria-labelledby={layerLabelId} className="flex gap-2">
                 <button
+                  aria-pressed={tokenLayer === TokenLayer.TOKEN}
                   onClick={() => setTokenLayer(TokenLayer.TOKEN)}
                   className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                     tokenLayer === TokenLayer.TOKEN
@@ -722,6 +691,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
                   Material Plane
                 </button>
                 <button
+                  aria-pressed={tokenLayer === TokenLayer.SPIRIT}
                   onClick={() => setTokenLayer(TokenLayer.SPIRIT)}
                   className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                     tokenLayer === TokenLayer.SPIRIT
@@ -737,7 +707,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
 
           {/* Darkvision (NPC and Player only; objects do not see) */}
           {tokenType !== TokenType.OBJECT && (
-            <TokenVisionField value={sightRadius} onChange={setSightRadius} feetPerSquare={viewedMap?.feetPerSquare ?? 5} />
+            <TokenVisionField value={sightRadius} onChange={setSightRadius} scale={viewedMap ? mapScale(viewedMap) : STARTING_SCALE} />
           )}
 
           {/* Assign to player (NPC and Player only) */}

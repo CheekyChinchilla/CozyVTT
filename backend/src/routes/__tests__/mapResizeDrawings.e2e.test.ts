@@ -16,13 +16,15 @@
  */
 
 import request from 'supertest';
+import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
-import { resendDrawings } from '../../services/mapDrawings';
+import { resendDrawings } from '../../websocket/shared';
 import { DRAWING_LIMITS } from '../../validators/drawings';
+import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(60000);
 
@@ -114,6 +116,58 @@ it('brings a point the stretch takes too far out back to the edge of the region'
   const drawing = await draw([[25500, -25000], [0, 0]]);
   expect((await resize({ width: 20 })).status).toBe(200);
   expect((await stored(drawing.id)).points).toEqual([[26000, -25000], [0, 0]]);
+});
+
+// A map from before the limit of 500 squares can be wider than the furthest
+// a drawing may be sent from its corner, 250,000 pixels.
+it('takes a drawing as far as the edge of a map larger than one may be now', async () => {
+  await prisma.map.update({ where: { id: mapId }, data: { width: 2500, height: 600, gridSize: 120 } });
+  const drawing = await draw([[240000, 60000], [100, -100]]);
+  expect((await resize({ gridSize: 150 })).status).toBe(200);
+  expect((await stored(drawing.id)).points).toEqual([[300000, 75000], [125, -125]]);
+});
+
+it('leaves a side that keeps its size as it is, however far out a point is', async () => {
+  const drawing = await draw([[40000, 50], [-40000.5, 25500]]);
+  expect((await resize({ height: 20 })).status).toBe(200);
+  expect((await stored(drawing.id)).points).toEqual([[40000, 100], [-40000.5, 26000]]);
+});
+
+// The points are JSON nothing checks as they are read: a side may be text or
+// null, or give no number at all, and one of those must not stop the resize.
+it('scales a point held as text or null by the numbers it is read as, and keeps what gives none, or does not move, as it is stored', async () => {
+  const held: Array<[unknown, unknown]> = [
+    [[['100', 50], ['200', '150']], [[200, 50], [400, '150']]],
+    [[[null, 499], [10, null]], [[0, 499], [20, null]]],
+    [[['a', 20], [100, 50], [{}, null]], [['a', 20], [200, 50], [{}, null]]],
+    [[7, [1, 2, 3], null, 'line', [30, 40]], [7, [1, 2, 3], null, 'line', [60, 40]]],
+    [[['1e9', 5]], [[26000, 5]]],
+    [{ x: 1 }, { x: 1 }],
+    ['points', 'points'],
+    [null, null],
+    [[], []],
+  ];
+  const plain = await draw([[100, 50], [200, 150]]);
+  const drawings = [];
+  for (const [points] of held) drawings.push(await prisma.mapDrawing.create({ data: { mapId, authorId: gmId, kind: 'pen', color: '#3d8bd9', width: 4, points: points === null ? Prisma.JsonNull : toJson(points) } }));
+  expect((await resize({ width: 20 })).status).toBe(200);
+  expect(await stored(plain.id)).toMatchObject({ points: [[200, 50], [400, 150]], width: 6 });
+  for (const [i, [, points]] of held.entries()) {
+    const after = await stored(drawings[i].id);
+    expect(after.points).toEqual(points);
+    expect(after.width).toBe(6);
+  }
+});
+
+// PostgreSQL refuses a sum whose result is too large, or too near 0, for a
+// number, and with it the whole resize.
+it.each([
+  ['larger', { width: 20, height: 20 }, [[26000, -25000], [0, 200]]],
+  ['smaller', { width: 1, height: 1 }, [[25050, -25000], [0, 10]]],
+])('brings a point held as a number near the largest there is back to the edge of the region, on a map made %s', async (_what, body, points) => {
+  const drawing = await draw([[1e308, -1.7e308], [5e-324, 100]]);
+  expect((await resize(body)).status).toBe(200);
+  expect((await stored(drawing.id)).points).toEqual(points);
 });
 
 it('leaves the drawings alone when the size stays the same', async () => {

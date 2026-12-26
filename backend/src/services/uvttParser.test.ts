@@ -12,7 +12,10 @@
  */
 
 import { randomUUID } from 'crypto';
-import { parseUVTT } from './uvttParser';
+import {
+  LINED_UP_TOO_LARGE_WARNING, NO_SQUARE_SIZE_WARNING, SQUARE_SIZE_DOES_NOT_FIT_WARNING, mapFromUVTT, readUVTT, type UVTTParseOptions,
+} from './uvttParser';
+import { STRETCHED_PICTURE } from '../validators/maps';
 import { timeBudget } from '../__tests__/helpers/timeBudget';
 
 // Wrapped so a test can see whether the parser made an id for anything.
@@ -25,6 +28,12 @@ const uuidMock = randomUUID as unknown as jest.Mock;
 /** A 1x1 PNG, enough for the parser to decode and sniff. */
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+/** A file read and made into a map in one go, its picture as small as PNG_BASE64 is. */
+function parseUVTT(file: Buffer, gridSizePx = 70, options: UVTTParseOptions = {}) {
+  const contents = readUVTT(file, options);
+  return { ...mapFromUVTT(contents, gridSizePx, { width: 1, height: 1 }), imageBuffer: contents.imageBuffer };
+}
 
 type Point = { x: number; y: number };
 
@@ -135,11 +144,10 @@ describe('parseUVTT', () => {
       expect(result.wallSegments[0]).toMatchObject({ x1: 70, y1: 140, x2: 210, y2: 280 });
     });
 
-    it('reads the map size and the source resolution', () => {
+    it('reads the map size', () => {
       const result = parseUVTT(uvtt({ mapSize: { x: 24, y: 33 } }));
       expect(result.mapWidth).toBe(24);
       expect(result.mapHeight).toBe(33);
-      expect(result.sourcePixelsPerGrid).toBe(140);
     });
   });
 
@@ -254,6 +262,7 @@ describe('parseUVTT', () => {
   describe('files it refuses', () => {
     it.each([
       ['not JSON at all', Buffer.from('this is not json')],
+      ['null, which is JSON', Buffer.from('null')],
       ['no resolution', Buffer.from(JSON.stringify({ image: PNG_BASE64 }))],
       ['no image', Buffer.from(JSON.stringify({ resolution: { map_size: { x: 1, y: 1 } }, line_of_sight: [] }))],
     ])('%s', (_label, buffer) => {
@@ -361,6 +370,130 @@ describe('parseUVTT', () => {
       expect(clamped).toMatchObject({ brightRadius: 8, enabled: true });
       expect(plain).toMatchObject({ brightRadius: 4, enabled: true });
     });
+  });
+});
+
+/**
+ * Whether the grid is lined up with the picture is decided from numbers the
+ * file states and the size the picture really has. The file can state
+ * anything, so each number is written into it here as JSON text.
+ */
+describe('lining the grid up with the picture', () => {
+  const PICTURE = { width: 1408, height: 704 };
+  interface Stated { size?: string; perGrid?: string | null; origin?: string | null; wall?: string }
+
+  function made({ size = '{"x":20,"y":10}', perGrid = '70.4', origin = '{"x":0,"y":0}', wall }: Stated, picture = PICTURE) {
+    const resolution = [`"map_size":${size}`];
+    if (perGrid !== null) resolution.push(`"pixels_per_grid":${perGrid}`);
+    if (origin !== null) resolution.push(`"map_origin":${origin}`);
+    const file = `{"resolution":{${resolution.join(',')}},"line_of_sight":[${wall ?? ''}],"image":"${PNG_BASE64}"}`;
+    const { mapWidth, mapHeight, placement, stretchedBecause, wallSegments, outOfBounds } = mapFromUVTT(readUVTT(Buffer.from(file)), 70, picture);
+    return { size: [mapWidth, mapHeight], placement, stretchedBecause, wallSegments, outOfBounds };
+  }
+  const linedUp = (imageCellSize: number, size = [20, 10], imageOffsetX = 0, imageOffsetY = 0) =>
+    ({ size, placement: { imageCellSize, imageOffsetX, imageOffsetY }, stretchedBecause: null });
+  const stretched = (stretchedBecause: string, size = [20, 10]) => ({ size, placement: STRETCHED_PICTURE, stretchedBecause });
+
+  it('takes the square size the file gives, to two decimal places', () => {
+    expect(made({})).toMatchObject(linedUp(70.4));
+    expect(made({ perGrid: '70.40004' })).toMatchObject(linedUp(70.4));
+    expect(made({ perGrid: '4' }, { width: 80, height: 40 })).toMatchObject(linedUp(4));
+    expect(made({ perGrid: '2000', size: '{"x":2,"y":1}' }, { width: 4000, height: 2000 })).toMatchObject(linedUp(2000, [2, 1]));
+  });
+
+  it.each([null, 'null', '0', '-70.4', '3.99', '2000.01', '1e308', '1e999', '-1e999', '"70.4"', '""', 'true', '[70.4]', '{"x":70.4}', '{"valueOf":70.4}'])(
+    'stretches the picture where the square size is %s', (perGrid) => {
+      expect(made({ perGrid })).toMatchObject(stretched(NO_SQUARE_SIZE_WARNING));
+    });
+
+  it.each([
+    ['two pixels over', { width: 1410, height: 702 }, true],
+    ['two pixels under', { width: 1406, height: 706 }, true],
+    ['three pixels wider', { width: 1411, height: 704 }, false],
+    ['three pixels lower', { width: 1408, height: 701 }, false],
+    ['at half the resolution', { width: 704, height: 352 }, false],
+    ['at twice the resolution', { width: 2816, height: 1408 }, false],
+    ['on its side', { width: 704, height: 1408 }, false],
+  ])('believes the file only where the picture has the size its numbers come to: %s', (_what, picture, believed) => {
+    expect(made({}, picture)).toMatchObject(believed ? linedUp(70.4) : stretched(SQUARE_SIZE_DOES_NOT_FIT_WARNING));
+  });
+
+  // Two pixels are half of a square of 4: the grid would be that far off at the picture's far edge.
+  it.each([
+    [4, 80, true],
+    [4, 81, false],
+    [4, 82, false],
+    [10, 201, true],
+    [10, 202, false],
+    [20, 402, true],
+    [20, 403, false],
+    [200, 4002, true],
+    [200, 4003, false],
+  ])('believes squares of %d px over a picture %d px wide only within a tenth of a square: %s', (cell, width, believed) => {
+    expect(made({ perGrid: String(cell) }, { width, height: 10 * cell }))
+      .toMatchObject(believed ? linedUp(cell) : stretched(SQUARE_SIZE_DOES_NOT_FIT_WARNING));
+  });
+
+  // The size kept has two decimals, so over many squares it can leave the
+  // picture although the size stated does not.
+  it('compares the size it keeps', () => {
+    expect(made({ perGrid: '32.0049', size: '{"x":500,"y":10}' }, { width: 16002, height: 320 })).toMatchObject(linedUp(32, [500, 10]));
+    expect(made({ perGrid: '32.0074', size: '{"x":500,"y":10}' }, { width: 16003, height: 320 }))
+      .toMatchObject(linedUp(32.01, [500, 10]));
+    expect(made({ perGrid: '30.0049', size: '{"x":500,"y":10}' }, { width: 15003, height: 300 }))
+      .toMatchObject(stretched(SQUARE_SIZE_DOES_NOT_FIT_WARNING, [500, 10]));
+  });
+
+  it('gives what is left of a picture past its last whole square a square of its own', () => {
+    expect(made({ size: '{"x":20.5,"y":10}' }, { width: 1443, height: 704 })).toMatchObject(linedUp(70.4, [21, 10]));
+    // A fifth of a pixel over 12 squares is none, as in the map forms.
+    expect(made({ size: '{"x":20,"y":12.0028}' }, { width: 1408, height: 845 })).toMatchObject(linedUp(70.4, [20, 12]));
+  });
+
+  it('stretches the picture where that would make the map too large', () => {
+    expect(made({ perGrid: '10', size: '{"x":500,"y":10}' }, { width: 5000, height: 100 })).toMatchObject(linedUp(10, [500, 10]));
+    expect(made({ perGrid: '10', size: '{"x":500.3,"y":10}' }, { width: 5003, height: 100 })).toMatchObject(stretched(LINED_UP_TOO_LARGE_WARNING, [500, 10]));
+  });
+
+  const WALL = '[{"x":6,"y":3},{"x":8,"y":3}]';
+  it.each([
+    ['a whole number of squares', '{"x":5,"y":1}', linedUp(70.4), [70, 140, 210, 140]],
+    ['part of the way through a square', '{"x":5.25,"y":1.5}', linedUp(70.4, [21, 11], 52.8, 35.2), [70, 140, 210, 140]],
+    ['left of the corner and above it', '{"x":-0.25,"y":-2}', linedUp(70.4, [21, 10], 17.6), [490, 350, 630, 350]],
+    ['a hair past a line', '{"x":5.00001,"y":1}', linedUp(70.4), [70, 140, 210, 140]],
+    ['a hair before a line', '{"x":4.99999,"y":1}', linedUp(70.4), [70, 140, 210, 140]],
+    ['at text, read as 0', '{"x":"5","y":null}', linedUp(70.4), [420, 210, 560, 210]],
+    ['nowhere', null, linedUp(70.4), [420, 210, 560, 210]],
+    ['at null', 'null', linedUp(70.4), [420, 210, 560, 210]],
+  ])('keeps walls on the picture where its corner stands %s', (_what, origin, map, [x1, y1, x2, y2]) => {
+    expect(made({ origin, wall: WALL })).toMatchObject({ ...map, wallSegments: [{ x1, y1, x2, y2 }] });
+  });
+
+  // The offset is kept to hundredths, and a last strip of under a pixel gets
+  // no square: neither may put a wall on the picture's edge outside the map.
+  it.each([
+    ['right', { origin: '{"x":30.34,"y":0}', size: '{"x":20.66,"y":10}', wall: '[{"x":51,"y":0},{"x":51,"y":10}]' }, { width: 1454, height: 704 }, [1470, 0, 1470, 700]],
+    ['bottom', { size: '{"x":20,"y":12.0028}', wall: '[{"x":0,"y":12.0028},{"x":20,"y":12.0028}]' }, { width: 1408, height: 845 }, [0, 840, 1400, 840]],
+    ['left', { origin: '{"x":4.99999,"y":0}', wall: '[{"x":4.99999,"y":0},{"x":4.99999,"y":10}]' }, PICTURE, [-0, 0, -0, 700]],
+  ])('counts a wall along the picture\'s %s edge as inside it', (_edge, stated, picture, [x1, y1, x2, y2]) => {
+    expect(made(stated, picture)).toMatchObject({ stretchedBecause: null, outOfBounds: { walls: 0 }, wallSegments: [{ x1, y1, x2, y2 }] });
+  });
+
+  it.each(['{"x":1e999,"y":0}', '{"x":0,"y":-1e999}'])('stretches the picture where its corner is at %s', (origin) => {
+    expect(made({ origin })).toMatchObject(stretched(SQUARE_SIZE_DOES_NOT_FIT_WARNING));
+  });
+
+  // The route refuses a map with no such size, or one of none.
+  it.each([
+    ...['"10"', 'true', '[10]', 'null', '{"valueOf":1,"toString":1}'].map((y): [string, number[]] => [`{"x":20,"y":${y}}`, [20, NaN]]),
+    ['{"x":20}', [20, NaN]],
+    ['{"x":1e999,"y":10}', [Infinity, 10]],
+    ['{"x":0,"y":0}', [0, 0]],
+    ['{"x":-20,"y":-10}', [-20, -10]],
+  ])('makes no lined-up map of the size %s', (size, squares) => {
+    for (const picture of [PICTURE, { width: 1, height: 1 }]) {
+      expect(made({ size }, picture)).toMatchObject(stretched(SQUARE_SIZE_DOES_NOT_FIT_WARNING, squares));
+    }
   });
 });
 

@@ -106,8 +106,9 @@ function CampaignPageContent() {
 
   // A player changing their character's token image rewrites the image on every
   // token bound to that character, server-side — tokens hold their own copy. The
-  // map has to refetch to show it, but only when tokens really changed: this
-  // event also fires for every HP tweak and sheet save.
+  // GM's map has to refetch to show it, but only when tokens really changed:
+  // this event also fires for every HP tweak and sheet save. Only the GM is
+  // told so here. A player who is sent such a token gets the map with it.
   useEffect(() => {
     if (!socket) return;
     const handleCharacterUpdated = (data: { tokensChanged?: boolean }) => {
@@ -220,7 +221,7 @@ function CampaignPageContent() {
     return (
       <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
         <div className="card-cozy max-w-md text-center space-y-4">
-          <p className="text-danger-ink font-medium">{error}</p>
+          <p role="alert" className="text-danger-ink font-medium">{error}</p>
           <Button onClick={() => navigate('/dashboard')}>
             <ArrowLeft className="w-4 h-4 inline mr-2" />
             Back to Dashboard
@@ -377,12 +378,12 @@ function CampaignPageContent() {
           campaignId={campaign.id}
           mapId={quickEdit.mapId}
           onClose={() => setQuickEdit(null)}
-          onTokenUpdate={(updated) => {
+          onTokenUpdate={(updated, mapId) => {
             // A stat block saves when the editor closes, so its answer often
             // arrives after the GM closed the editor or opened another token.
             // Update the editor only while it still shows this token.
             setQuickEdit((open) => (open?.token.id === updated.id ? { ...open, token: updated } : open));
-            useGameStore.getState().replaceToken(updated, quickEdit.mapId);
+            useGameStore.getState().replaceToken(updated, mapId);
           }}
         />
       )}

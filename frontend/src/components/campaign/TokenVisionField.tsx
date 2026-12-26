@@ -9,15 +9,17 @@
  * the final value, so typing "12" is one save, not one per digit.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { distanceText } from '@/utils/distance';
+import type { MapScale } from '@/utils/rules/mapGrid';
 
 export const MAX_SIGHT_RADIUS = 200;
 
 interface TokenVisionFieldProps {
   /** Darkvision in grid squares; 0 = none. */
   value: number;
-  /** The map's scale, so the hint's feet are right for it (12 squares is 60 ft only at 5). */
-  feetPerSquare: number;
+  /** The map's scale, so the hint is right for it (12 squares is 60 ft only at 5 ft a square). */
+  scale: MapScale;
   onChange?: (squares: number) => void;
   onCommit?: (squares: number) => void;
   disabled?: boolean;
@@ -30,11 +32,20 @@ function squaresFrom(raw: string): number | null {
   return Math.max(0, Math.min(MAX_SIGHT_RADIUS, n));
 }
 
-export default function TokenVisionField({ value, feetPerSquare, onChange, onCommit, disabled }: TokenVisionFieldProps) {
+export default function TokenVisionField({ value, scale, onChange, onCommit, disabled }: TokenVisionFieldProps) {
+  const boxId = useId();
   const [draft, setDraft] = useState(String(value));
-  useEffect(() => { setDraft(String(value)); }, [value]);
+  // What is being typed stays when the token is changed on another screen,
+  // until it says what the token has, which is no change to it.
+  const typing = useRef<string | null>(null);
+  useEffect(() => {
+    if (typing.current !== null && typing.current !== String(value)) return;
+    typing.current = null;
+    setDraft(String(value));
+  }, [value]);
 
   const commit = () => {
+    typing.current = null;
     const squares = squaresFrom(draft);
     if (squares === null) { setDraft(String(value)); return; }
     setDraft(String(squares));
@@ -43,10 +54,11 @@ export default function TokenVisionField({ value, feetPerSquare, onChange, onCom
 
   return (
     <div className="mb-3">
-      <label className="text-xs text-stone-gray font-medium block mb-1">
+      <label htmlFor={boxId} className="text-xs text-stone-gray font-medium block mb-1">
         Darkvision <span className="font-normal opacity-60">(squares)</span>
       </label>
       <input
+        id={boxId}
         type="number"
         min={0}
         max={MAX_SIGHT_RADIUS}
@@ -54,6 +66,7 @@ export default function TokenVisionField({ value, feetPerSquare, onChange, onCom
         value={draft}
         disabled={disabled}
         onChange={(e) => {
+          typing.current = e.target.value === String(value) ? null : e.target.value;
           setDraft(e.target.value);
           const squares = squaresFrom(e.target.value);
           if (squares !== null) onChange?.(squares);
@@ -64,7 +77,7 @@ export default function TokenVisionField({ value, feetPerSquare, onChange, onCom
         className="input-cozy input-cozy-number w-full text-sm"
       />
       <p className="text-[10px] text-stone-gray/60 mt-1">
-        How far this token makes things out with no light. 0 = none, 12 = {12 * feetPerSquare} ft on this map. Lit things are seen at any distance.
+        How far this token makes things out with no light. 0 = none, 12 = {distanceText(12 * scale.perCell, scale.unit)} on this map. Lit things are seen at any distance.
       </p>
     </div>
   );

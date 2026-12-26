@@ -1,0 +1,126 @@
+// ============================================
+// Whether a member may act on the map a socket event names, asked before the
+// event waits for that map.
+// ============================================
+
+import type { Prisma } from '@prisma/client';
+import { prisma } from '../config/database';
+import { canReadMap } from '../services/permissions';
+import { MAP_TURN_LIMITS, within, withMapsLocked, type MapChange } from '../utils/mapTokens';
+import { SERIALIZABLE_ATTEMPTS } from '../utils/serializable';
+import { createTurnQueue } from '../utils/turnQueue';
+import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
+
+/** Who names a map: the campaign, the user and the role their connection has. */
+export type MapMember = { campaignId: string } & Pick<AuthenticatedFields, 'userId' | 'role'>;
+
+/** Why a member's event changed nothing. */
+export interface Refused { refused: string }
+
+/** The answer to an event that names a map withMapLockedFor turns away: the one a map that does not exist has. */
+export const NOT_THEIR_MAP: Refused = { refused: 'Map not found' };
+
+/** Whether a map is one of this member's campaign that they may read now: the GM any, anyone else the one the table is on (canReadMap). */
+export async function mayActOnMap(mapId: string, { campaignId, role }: MapMember): Promise<boolean> {
+  const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { campaign: { select: { currentMapId: true } } } });
+  return map !== null && canReadMap(role, mapId, map.campaign.currentMapId);
+}
+
+/** What each role may do, least first. */
+const ROLES_BY_REACH: readonly (string | undefined)[] = ['SPECTATOR', 'PLAYER', 'GM'];
+
+/**
+ * The role a member's event is judged by, asked under the lock of what it
+ * changes: `role`, the one it was sent with, or the one their membership says
+ * now where that may do less. The seat may have been handed over, or the
+ * member taken out (undefined), while the event waited. One who may do more by
+ * now is judged as they were when they sent it.
+ */
+export async function roleNow(tx: Prisma.TransactionClient, { campaignId, userId, role }: MapMember): Promise<string | undefined> {
+  if (userId === undefined) return undefined;
+  const membership = await tx.campaignMembership.findUnique({ where: { userId_campaignId: { userId, campaignId } }, select: { role: true } });
+  if (!membership) return undefined;
+  return ROLES_BY_REACH.indexOf(membership.role) < ROLES_BY_REACH.indexOf(role) ? membership.role : role;
+}
+
+/** What an event is answered on a connection that is in no campaign, and what one is whose sender has left it, or been taken out, while it waited. */
+export const NOT_IN_CAMPAIGN = 'Not authenticated to a campaign';
+
+/** The refusal of a sender whose role is `role` by now: `refusal`, or that they are not in the campaign any more. */
+export const refusalFor = (role: string | undefined, refusal: string): string => (role === undefined ? NOT_IN_CAMPAIGN : refusal);
+
+/**
+ * The role a connection has in a campaign now, undefined once it has left it
+ * or joined another. A handler asks this where it answers the connection after
+ * a wait: what `socket.role` says by then may be of another campaign
+ * (askedBeforeTheWait.test.ts).
+ */
+export function roleIn(socket: Pick<AuthenticatedFields, 'campaignId' | 'role'>, campaignId: string): string | undefined {
+  return socket.campaignId === campaignId ? socket.role : undefined;
+}
+
+/**
+ * How many times a change is judged again where what it was judged by is not
+ * so any more once it is to be made, as a transaction refused for overlapping
+ * another is run again (utils/serializable.ts). Someone changing it back and
+ * forth would otherwise keep the change going round.
+ */
+export const JUDGED_AGAIN_AT_MOST = SERIALIZABLE_ATTEMPTS;
+
+/**
+ * The role an event sent as `sent` is judged by after a wait, where nothing
+ * is locked: roleNow, asked of the database only where the connection says
+ * something has changed.
+ */
+export async function roleSince(socket: AuthenticatedSocket, sent: MapMember): Promise<string | undefined> {
+  return roleIn(socket, sent.campaignId) === sent.role ? sent.role : roleNow(prisma, sent);
+}
+
+/**
+ * The line for the question of whose map it is, for each map as one campaign's
+ * members name it. Events sent together ask it one after another, so they go
+ * on to the map's own line in the order they came. A member of another
+ * campaign waits in a line of their own campaign's, and holds up nobody here.
+ */
+const asking = createTurnQueue();
+
+/** How withMapLockedFor makes a change. */
+export interface MemberChange<T> extends MapChange<T> {
+  /** For an event only the GM may send: what any other member is answered, a GM who is not one any more by the time the change is made included. */
+  gmOnly?: string;
+}
+
+/**
+ * withMapsLocked, for the one map a member's event names. A map that is not
+ * theirs to act on is refused as one that does not exist is, before the event
+ * joins the map's line: a member of any campaign can name any map, and one
+ * that waited there held up the table it belongs to. `fn` asks that again
+ * under the lock, and is given the member's role as it is by then (roleNow).
+ */
+export async function withMapLockedFor<T>(
+  mapId: string,
+  member: MapMember,
+  fn: (tx: Prisma.TransactionClient, role: string | undefined) => Promise<T>,
+  { gmOnly, saved, telling, ...change }: MemberChange<T> = {},
+): Promise<T | Refused> {
+  const next = await asking.turnFor(`${member.campaignId}:${mapId}`);
+  let changing: Promise<{ made: T } | Refused>;
+  try {
+    if (!(await within(MAP_TURN_LIMITS.tellMs, 'Asking whose map it is', mayActOnMap(mapId, member)))) return NOT_THEIR_MAP;
+    // Takes its place in the map's line as it is called, before the next event asks.
+    changing = withMapsLocked<{ made: T } | Refused>([mapId], async (tx) => {
+      const role = await roleNow(tx, member);
+      if (role === undefined) return { refused: NOT_IN_CAMPAIGN };
+      if (gmOnly !== undefined && role !== 'GM') return { refused: gmOnly };
+      return { made: await fn(tx, role) };
+    }, {
+      ...change,
+      saved: (outcome) => { if ('made' in outcome) saved?.(outcome.made); },
+      telling: (outcome) => ('made' in outcome ? telling?.(outcome.made) ?? null : null),
+    });
+  } finally {
+    next();
+  }
+  const outcome = await changing;
+  return 'made' in outcome ? outcome.made : outcome;
+}

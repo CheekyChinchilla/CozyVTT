@@ -1,7 +1,7 @@
 // ============================================
 // A token's details, in the card at the bottom-left of the map (on the
 // compact layout, docked across the map's foot): a large view
-// of its picture, its name and square, the hit points this viewer may see,
+// of its picture, its name and where it stands, the hit points this viewer may see,
 // its conditions in full, its initiative while it is in the turn order, and
 // whether the viewer may move it.
 //
@@ -22,8 +22,14 @@ import { placeholderColor } from './map/layers/drawTokens';
 
 interface TokenDetailsCardProps {
   token: Token;
-  /** The square named beside the token's name. */
+  /** The square named beside the token's name, on a map of squares. */
   square: Position;
+  /**
+   * On a map with no grid, how far the token stands from the map's edges
+   * (map/standing.ts), on a line of its own under the name in the square's
+   * place.
+   */
+  standing?: string | null;
   /**
    * The hit points this viewer may see, as `visibleTokenHp` decides: a
    * character's from its sheet, a creature's own only for the GM or once its
@@ -54,11 +60,29 @@ interface TokenDetailsCardProps {
    * dock's column; in the corner, over the card's top edge.
    */
   above?: ReactNode;
+  /**
+   * In the dock on a phone on its side, where there is little height: the
+   * name has a line of its own, and the picture is small unless the dock is
+   * wide.
+   */
+  low?: boolean;
+  /**
+   * `low` only: how far a held token has come, under its name and in place of
+   * where it stands, which it is leaving. The picture stays small, and in a
+   * narrow dock it goes, so the line fits.
+   */
+  carried?: ReactNode;
 }
 
 /** The card's box in the map's bottom left corner, and in the compact layout's dock. */
 const CORNER_BOX = 'absolute bottom-4 left-4 glass-panel px-4 py-3 bg-parchment/95 backdrop-blur-xs w-88 max-w-[calc(100%-2rem)] shadow-lg';
-const DOCKED_BOX = 'relative glass-panel px-4 py-3 bg-parchment/95 backdrop-blur-xs w-full sm:w-88 shadow-lg';
+const DOCKED_BOX = 'relative glass-panel px-4 py-3 bg-parchment/95 backdrop-blur-xs w-full sm:w-88 max-w-full shadow-lg';
+const LOW_BOX = 'relative glass-panel px-4 py-1.5 bg-parchment/95 backdrop-blur-xs w-full sm:w-88 max-w-full shadow-lg';
+
+/** The picture: large; in a low dock, small until the dock is wide; and while a token is held there, small or gone. */
+const PICTURE = 'flex w-18 h-18';
+const PICTURE_LOW = 'flex w-10 h-10 @min-[20rem]/dock:w-18 @min-[20rem]/dock:h-18';
+const PICTURE_HELD = 'hidden @min-[20rem]/dock:flex w-10 h-10';
 
 /** One labelled row. The labels line up, so the panel reads as a list. */
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -72,17 +96,23 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export default function TokenDetailsCard({ token, square, hp, hpLabel = HIT_POINT_WORDS.short, imageSrc, mayMove, onClose, docked = false, above }: TokenDetailsCardProps) {
+export default function TokenDetailsCard({ token, square, standing, hp, hpLabel = HIT_POINT_WORDS.short, imageSrc, mayMove, onClose, docked = false, above, low = false, carried }: TokenDetailsCardProps) {
   // `undefined` means "not in the turn order": the row is left out rather
   // than shown blank. `null` means it is, but nothing has rolled.
   const initiative = useTokenInitiative(token.id);
   const inTurnOrder = initiative !== undefined;
   const conditions = token.conditions ?? [];
+  const picture = !low ? PICTURE : carried ? PICTURE_HELD : PICTURE_LOW;
+  const place = !standing && (
+    <span className="text-xs text-stone-gray font-mono shrink-0">
+      ({square.x}, {square.y})
+    </span>
+  );
 
   return (
     <>
       {above && docked && <div className="self-start">{above}</div>}
-      <div className={`${docked ? DOCKED_BOX : CORNER_BOX}${onClose ? ' pointer-events-none' : ''}`}>
+      <div className={`${low ? LOW_BOX : docked ? DOCKED_BOX : CORNER_BOX}${onClose ? ' pointer-events-none' : ''}`}>
         {above && !docked && <div className="absolute bottom-full left-0 mb-2 pointer-events-none">{above}</div>}
         <div className="flex items-start gap-3.5">
           {/* Large enough to actually recognise the art. On the map a token
@@ -92,11 +122,11 @@ export default function TokenDetailsCard({ token, square, hp, hpLabel = HIT_POIN
             <img
               src={imageSrc}
               alt=""
-              className="w-18 h-18 rounded-cozy object-cover border-2 border-warm-amber/50 shrink-0"
+              className={`${picture} rounded-cozy object-cover border-2 border-warm-amber/50 shrink-0`}
             />
           ) : (
             <div
-              className="w-18 h-18 rounded-cozy border-2 border-warm-amber/50 shrink-0 flex items-center justify-center text-2xl font-semibold text-white"
+              className={`${picture} rounded-cozy border-2 border-warm-amber/50 shrink-0 items-center justify-center text-2xl font-semibold text-white`}
               style={{ backgroundColor: placeholderColor(token) }}
               aria-hidden="true"
             >
@@ -105,14 +135,15 @@ export default function TokenDetailsCard({ token, square, hp, hpLabel = HIT_POIN
           )}
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-baseline justify-between gap-2 mb-1.5">
+            <div className={`flex items-baseline justify-between gap-2${low ? '' : ' mb-1.5'}`}>
               <span className="text-sm font-semibold text-brand-ink truncate">
                 {tokenDisplayName(token)}
               </span>
-              <span className="text-xs text-stone-gray font-mono shrink-0">
-                ({square.x}, {square.y})
-              </span>
+              {!low && place}
             </div>
+            {low && carried && <div className="mb-1 truncate leading-4">{carried}</div>}
+            {low && !carried && place && <div className="flex mb-0.5">{place}</div>}
+            {standing && !(low && carried) && <div className="text-xs text-stone-gray font-mono mb-1.5">{standing}</div>}
 
             <div className="space-y-1">
               {hp && (

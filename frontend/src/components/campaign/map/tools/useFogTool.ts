@@ -11,10 +11,11 @@ import { fogRectFromDrag, fogCellsInRect, type FogRect } from '../fogSelection';
 import { fogOperationsForBox } from '../fogSends';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapControls, MapTool, PointerAt, ToolSocketSource } from './types';
+import { drawnMapOf, type DrawnMap } from '../picturePlacement';
 
 interface UseFogToolArgs {
   isGM: boolean;
-  mapId: string | undefined;
+  map: ({ id: string } & DrawnMap) | null | undefined;
   fogMode: FogToolMode;
   fogState: FogState | null;
   setFogState: Dispatch<SetStateAction<FogState | null>>;
@@ -25,7 +26,8 @@ interface UseFogToolArgs {
   markDirty: (...layers: MapLayer[]) => void;
 }
 
-export function useFogTool({ isGM, mapId, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty }: UseFogToolArgs) {
+export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty }: UseFogToolArgs) {
+  const mapId = map?.id;
   // Fog selection drag: anchor is fixed on mousedown, current follows the
   // cursor. Both in map pixels — the fog raster is top-left origin like map
   // pixels, so the box never touches the bottom-left grid convention.
@@ -50,7 +52,7 @@ export function useFogTool({ isGM, mapId, fogMode, fogState, setFogState, socket
    * only to batch the continuous stream a brush stroke produced.
    */
   const applyFogBox = useCallback((fog: FogState, rect: FogRect) => {
-    if (!mapId || !fogMode) return;
+    if (!map || !fogMode) return;
 
     const reveal = fogMode === 'fog-reveal';
     const cells = fogCellsInRect(fog, rect);
@@ -65,10 +67,13 @@ export function useFogTool({ isGM, mapId, fogMode, fogState, setFogState, socket
     });
 
     const sock = socket?.getSocket();
+    // The squares are numbered on the grid held here. The server drops them
+    // when the map has another, or its picture has moved, since.
+    const drawn = { ...drawnMapOf(map), width: fog.fogCols, height: fog.fogRows };
     for (const operation of fogOperationsForBox(fog, rect, reveal)) {
-      sock?.emit('fog:operation', { mapId, operation });
+      sock?.emit('fog:operation', { mapId: map.id, operation, ...drawn });
     }
-  }, [mapId, fogMode, socket, setFogState]);
+  }, [map, fogMode, socket, setFogState]);
 
   /** Finish a fog drag: compute the snapped rectangle once and apply it. */
   const commitFogDrag = useCallback((endX: number, endY: number) => {

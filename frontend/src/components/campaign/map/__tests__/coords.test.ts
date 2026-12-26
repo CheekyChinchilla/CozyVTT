@@ -13,12 +13,15 @@ import {
   flipGridY,
   gridYToTopPx,
   gridYToCentrePx,
-  gridYToFogRow,
-  gridXToFogCol,
   fogCellIndex,
   mapPxToFogCell,
+  tokenFogCell,
+  carriedPosition,
+  keptOnMap,
+  stepFrom,
 } from '../coords';
 import type { FogState } from '@/types/walls';
+import { clampTokenPosition } from '@/utils/tokenCentre';
 
 /** 20 cols × 15 rows at 50px, a common map's shape. */
 const fog: FogState = {
@@ -74,23 +77,29 @@ describe('gridYToCentrePx', () => {
 });
 
 describe('fog cell lookup', () => {
-  it('gridYToFogRow agrees with mapPxToFogCell for the same token', () => {
+  const MAP = { cols: fog.fogCols, rows: fog.fogRows };
+
+  it('tokenFogCell agrees with mapPxToFogCell for the same token', () => {
     // Both routes must land on the same fog cell: one goes via grid coords
-    // (the token visibility guard in drawTokens), the other via map pixels
-    // (the fog selection tool). If they ever disagree, a token can be drawn
-    // in a cell the player has not revealed.
+    // (which tokens a player is shown), the other via map pixels (the fog
+    // selection tool). If they ever disagree, a token can be drawn in a cell
+    // the player has not revealed.
     for (const gridY of [0, 1, 7, 13, 14]) {
-      const row = gridYToFogRow(gridY, 1, MAP_HEIGHT);
       const centrePx = gridYToCentrePx(gridY, 1, MAP_HEIGHT, GRID);
-      expect(mapPxToFogCell(25, centrePx, fog)?.row).toBe(row);
+      expect(tokenFogCell(MAP, { x: 0, y: gridY }, { width: 1, height: 1 })).toBe(mapPxToFogCell(25, centrePx, fog)?.index);
     }
   });
 
-  it('gridXToFogCol needs no flip', () => {
-    expect(gridXToFogCol(0, 1)).toBe(0);
-    expect(gridXToFogCol(19, 1)).toBe(19);
+  it('counts a column from the left, as a position does', () => {
+    const column = (x: number, width: number) => (tokenFogCell(MAP, { x, y: 14 }, { width, height: 1 }) ?? NaN) % MAP.cols;
+    expect(column(0, 1)).toBe(0);
+    expect(column(19, 1)).toBe(19);
     // A 2-wide token at col 4 covers 4 and 5; its centre resolves to 4.
-    expect(gridXToFogCol(4, 2)).toBe(4);
+    expect(column(4, 2)).toBe(4);
+  });
+
+  it('gives a token with no place on the map no cell', () => {
+    expect(tokenFogCell(MAP, { x: NaN, y: 3 }, { width: 1, height: 1 })).toBeNull();
   });
 
   it('fogCellIndex is row-major', () => {
@@ -122,5 +131,38 @@ describe('mapPxToFogCell', () => {
 
   it('accepts the last pixel inside the map', () => {
     expect(mapPxToFogCell(999, 749, fog)).toEqual({ col: 19, row: 14, index: 299 });
+  });
+});
+
+// The server counts a part of a cell as the whole of it (footprintOf), and
+// refuses a fraction on a map of squares.
+describe('where a token whose stored size is a part of a cell may stand', () => {
+  const cells = { type: 'square' as const, cols: 10, rows: 8 };
+
+  it.each([
+    [0.5, { x: 9, y: 7 }],
+    [1.5, { x: 8, y: 6 }],
+    [2.25, { x: 7, y: 5 }],
+  ])('is as far in as the whole cells it covers: %s cells', (side, furthest) => {
+    const size = { width: side, height: side };
+    expect(keptOnMap(cells, { x: 20, y: 20 }, size)).toEqual(furthest);
+    expect(clampTokenPosition({ x: 20, y: 20 }, size, { width: 10, height: 8 })).toEqual(furthest);
+    expect(stepFrom(cells, furthest, 'ArrowRight', 1, size)).toEqual(furthest);
+    expect(stepFrom(cells, furthest, 'ArrowUp', 5, size)).toEqual(furthest);
+    expect(carriedPosition(cells, { x: 30.4, y: 30.4 }, { x: 0.2, y: 0.2 }, size)).toEqual(furthest);
+  });
+});
+
+// A token left between squares by an older version or a script. The server
+// takes whole ones only, so a step that kept the fraction was refused at
+// every press, and so was a copy put beside such a token.
+describe('a step on a map of squares', () => {
+  it.each([
+    [{ x: 3.4, y: 5.6 }, 'ArrowRight', { x: 4, y: 6 }],
+    [{ x: 3.4, y: 5.6 }, 'ArrowUp', { x: 3, y: 7 }],
+    [{ x: 3.5, y: 5.5 }, 'ArrowLeft', { x: 3, y: 6 }],
+    [{ x: 9.7, y: 0.2 }, 'ArrowRight', { x: 9, y: 0 }],
+  ] as const)('steps a token at %o onto a whole square (%s)', (from, key, to) => {
+    expect(stepFrom({ type: 'square', cols: 10, rows: 8 }, from, key, 1, { width: 1, height: 1 })).toEqual(to);
   });
 });

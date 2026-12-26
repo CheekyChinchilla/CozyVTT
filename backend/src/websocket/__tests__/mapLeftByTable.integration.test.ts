@@ -135,10 +135,9 @@ describe('a map resent after the table has left it', () => {
   it('reaches nobody, the GM included', async () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(playerCookie, campaignId);
-    const village = await prisma.map.findUniqueOrThrow({ where: { id: villageId } });
     await tableGoesToTheCrypt();
     const quiet = Promise.all([expectNoEvent(gm, 'map.changed', 500), expectNoEvent(player, 'map.changed', 500)]);
-    await broadcastMapData(server.io, campaignId, village);
+    await broadcastMapData(server.io, campaignId, villageId);
     await quiet;
     gm.disconnect();
     player.disconnect();
@@ -147,9 +146,8 @@ describe('a map resent after the table has left it', () => {
   it('reaches everyone for the map the table is on', async () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(playerCookie, campaignId);
-    const village = await prisma.map.findUniqueOrThrow({ where: { id: villageId } });
     const heard = Promise.all([waitForEvent<{ mapId: string }>(gm, 'map.changed'), waitForEvent<{ mapId: string }>(player, 'map.changed')]);
-    await broadcastMapData(server.io, campaignId, village);
+    await broadcastMapData(server.io, campaignId, villageId);
     expect((await heard).map((e) => e.mapId)).toEqual([villageId, villageId]);
     gm.disconnect();
     player.disconnect();

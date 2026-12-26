@@ -53,11 +53,24 @@ beforeEach(() => {
 describe('Remove Avatar', () => {
   it('clears the avatar and reloads the profile', async () => {
     renderPage();
+    const regions = Array.from(document.querySelectorAll('[aria-live="polite"]'));
     await userEvent.click(screen.getByRole('button', { name: 'Remove Avatar' }));
 
     expect(removeAvatar).toHaveBeenCalledWith('u-1');
     await vi.waitFor(() => expect(refreshUser).toHaveBeenCalled());
-    expect(await screen.findByText('Avatar removed')).toBeInTheDocument();
+    const note = await screen.findByText('Avatar removed');
+    expect(regions.some((region) => region.contains(note))).toBe(true);
+  });
+
+  it('has a refusal read out', async () => {
+    removeAvatar.mockRejectedValue(new Error('refused'));
+    renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Avatar' }));
+
+    // Other sections may hold an alert of their own, with no server to answer them.
+    await vi.waitFor(() =>
+      expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContain('Failed to remove avatar')
+    );
   });
 
   it('is not offered without an avatar', () => {

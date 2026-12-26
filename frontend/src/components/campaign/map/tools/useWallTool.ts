@@ -11,10 +11,12 @@ import type { WallSegment, WallType } from '@/types/walls';
 import type { WallToolMode, GmWallControlsProps } from '@/components/campaign/GmWallControls';
 import { douglasPeucker, edgeSnapPoints } from '@/utils/geometry';
 import { randomId } from '@/utils/uuid';
-import { TOO_MANY_WALLS_MESSAGE } from '@/constants/mapLimits';
+import { MAP_LIMITS, TOO_MANY_WALLS_MESSAGE } from '@/constants/mapLimits';
 import { carryChange } from '@/hooks/useWallHistory';
 import { rectFromDrag, segmentsInRect } from '../mapSelection';
 import { useWallSelection } from '../useWallSelection';
+import { gridExtentPx, hasGridLines, mapGrid, snapPx } from '../coords';
+import { pictureArea, sizeOfPicture, type PicturePlacement } from '../picturePlacement';
 import { distToSegment, translateWallSegments, gridSquaresToPx } from '../mapGeometry';
 import type { OwnEdits } from '../ownEdits';
 import { answeredWithin, pastWallCap, refusalIn, WallSendLog, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
@@ -46,6 +48,8 @@ interface UseWallToolArgs {
   rightPanActiveRef: RefObject<boolean>;
   /** The map picture, which the brush snaps to edges in when grid snap is off. */
   mapImage: HTMLImageElement | null;
+  /** How that picture lies under the grid. */
+  picturePlacement: PicturePlacement;
   markDirty: (...layers: MapLayer[]) => void;
   /** Tell the GM why a wall was not drawn, or was taken back. */
   refuse: (message: string) => void;
@@ -87,12 +91,18 @@ function withEndpointsAt(
 export function useWallTool({
   isGM, currentMap, wallMode, setWallMode, wallSegments,
   pushWallHistory, replaceWallHistory, carryWallHistory, undoWalls, redoWalls, wallHistoryIndex, stepWallHistoryBack, canUndoWalls, canRedoWalls,
-  socket, ownEdits, mapControls, rightPanActiveRef, mapImage, markDirty, refuse,
+  socket, ownEdits, mapControls, rightPanActiveRef, mapImage, picturePlacement, markDirty, refuse,
 }: UseWallToolArgs) {
   // Wall tool state (GM only)
   const [wallType, setWallType] = useState<WallType>('wall');
-  const [snapToGrid, setSnapToGrid] = useState(true);
-  const [snapToEndpoint, setSnapToEndpoint] = useState(false);
+  // On a map with no grid Snap to grid is not offered and is off, whatever
+  // it was set to: a switch nobody sees must not move a point. It is off
+  // that lets Snap to endpoint work.
+  const canSnapToGrid = !currentMap || hasGridLines(currentMap.gridType);
+  const [snapToGridSet, setSnapToGrid] = useState(true);
+  const snapToGrid = canSnapToGrid && snapToGridSet;
+  const [snapToEndpointSet, setSnapToEndpoint] = useState(false);
+  const snapToEndpoint = snapToEndpointSet && !snapToGrid;
   const [wallInProgress, setWallInProgress] = useState<{ x: number; y: number }[]>([]); // current polyline points
   const [hoveredWallId, setHoveredWallId] = useState<string | null>(null);
   const [wallColor, setWallColor] = useState('#f97316'); // default orange
@@ -285,11 +295,7 @@ export function useWallTool({
    */
   const snapPoint = useCallback((mapPx: { x: number; y: number }): { x: number; y: number } => {
     if (currentMap && snapToGrid) {
-      const gs = currentMap.gridSize;
-      return {
-        x: Math.round(mapPx.x / gs) * gs,
-        y: Math.round(mapPx.y / gs) * gs,
-      };
+      return snapPx(mapGrid(currentMap), mapPx, 'line');
     }
     if (snapToEndpoint) {
       // Find the nearest existing segment endpoint within the snap radius.
@@ -420,7 +426,7 @@ export function useWallTool({
     if (e.detail <= doubleTapAtRef.current) doubleTapAtRef.current = 0;
     if (e.detail - doubleTapAtRef.current < 2) return false;
     const ends = e.kind === 'mouse' || !snapToGrid
-      || (currentMap !== null && currentMap.gridSize * mapControls.zoom < DOUBLE_TAP_PX)
+      || (currentMap !== null && mapControls.getScaledGridSize() < DOUBLE_TAP_PX)
       || (last !== undefined && last.x === snapped.x && last.y === snapped.y);
     if (ends) doubleTapAtRef.current = e.detail;
     return ends;
@@ -836,11 +842,14 @@ export function useWallTool({
         wallBrushPointsRef.current = [];
 
         if (rawPoints.length >= 2 && currentMap) {
-          const gridPx = currentMap.gridSize ?? 50;
+          const gridPx = gridSquaresToPx(1, currentMap.gridSize ?? 50);
           const epsilon = gridPx * 0.4;
           let simplified = douglasPeucker(rawPoints, epsilon);
           if (!snapToGrid && mapImage && simplified.length >= 2) {
-            simplified = edgeSnapPoints(simplified, mapImage, gridPx * 0.6);
+            const area = pictureArea(currentMap, picturePlacement, sizeOfPicture(mapImage));
+            // No further than on the largest grid a map may have, which bounds what is read.
+            const reach = Math.min(gridPx, MAP_LIMITS.maxGridSize) * 0.6;
+            simplified = edgeSnapPoints(simplified, { image: mapImage, area }, gridExtentPx(mapGrid(currentMap)), reach);
           }
           if (simplified.length >= 2) {
             const newSegs: WallSegment[] = [];
@@ -983,6 +992,7 @@ export function useWallTool({
     },
     wallType,
     onWallTypeChange: setWallType,
+    canSnapToGrid,
     snapToGrid,
     onSnapToGridChange: (v) => { setSnapToGrid(v); if (v) setSnapToEndpoint(false); },
     snapToEndpoint,

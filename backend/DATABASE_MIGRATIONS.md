@@ -412,6 +412,151 @@ about; the list is not exhaustive.
   migrations with `schema.prisma`, and
   `src/__tests__/migrationsUndoneAsWhole.test.ts` checks the file's shape.
 
+- `20261224223123_add_map_grid_type_and_distance` - How a map is laid out, and the
+  unit and scale of its distances: `Map.gridType` (`square` or `none`),
+  `Map.distanceUnit` (`ft`, `m`, `mi` or `km`) and `Map.distancePerCell`, how
+  far one cell is in that unit. One `ALTER TABLE ... ADD COLUMN` for the
+  three. The first two are `TEXT NOT NULL` with a constant default, `square`
+  and `ft`, and the third is `DOUBLE PRECISION` with no default, so every
+  existing map is a square map measured in feet whose scale is
+  `feetPerSquare`, which is how it was drawn and measured before. Purely
+  additive: no existing row or column is changed, and PostgreSQL adds a
+  column with a constant default without writing the table again. The lists
+  of values and the limits of the scale are the validators'
+  (`validators/maps.ts`), as with the other text columns. The statement is in
+  one `DO` block, so a failure leaves none of the three behind, and the
+  recovery is the one under
+  [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data).
+  **Going back.** No reverse script is needed: the version before reads none
+  of the three, its `migrate deploy` reports nothing to apply, and a map it
+  makes takes the defaults. It reads the scale from `feetPerSquare`, which
+  holds the nearest whole number wherever a decimal scale is set, and shows
+  it in feet whatever `distanceUnit` holds. After a later upgrade each map has
+  the `gridType` and `distanceUnit` it had. Its scale is the decimal one it
+  had, unless the scale was changed while the version before ran: that is
+  kept. The version before writes the new whole number and leaves
+  `distancePerCell` as it was, so the two no longer go together, and where
+  they do not the whole number is the scale (`scaleInStep` in
+  `src/utils/rules/mapGrid.ts`). A map at 5 set to 10 there is 10 again after
+  the upgrade, and one in metres set to 10 there is 10 m. The server sends and
+  exports the map so from its first start, and the next edit of the map
+  stores `distancePerCell` as NULL. No migration does it. A scale set there
+  to the whole number already stored, 2 on a map at 1.5, is no change, and
+  the map is at 1.5 after the upgrade.
+
+  1.9.0 reads every map as one of squares, a map with no grid included,
+  whose tokens may stand on a fraction of a cell. It moves none of them on
+  its own: it sends, draws and works out sight from the position as stored,
+  and an update of a token that sends no `position` keeps the fraction. It
+  accepts only whole squares in a drop or an update, so until such a token
+  stands on one:
+  - Dragged on the map, it lands on a whole square, which is stored.
+  - Moved by an arrow key, it is sent whole steps from its fraction, which
+    1.9.0 refuses (`Invalid token move data`), and it goes back to where it
+    stood. It has to be dragged once first, unless the step is cut short at
+    the map's edge, which is a whole number, and its other side is whole too.
+  - Placing at the nearest free square does not count it, so a new token can
+    be put over it.
+  - Sent to another map, it keeps its fraction there, on a map of squares
+    too.
+
+  A later upgrade finds `gridType` as it was, so a map with no grid is one
+  again and takes the fractions its tokens still have. A token that 1.9.0
+  sent to a map of squares stays on its fraction there until it is dragged,
+  its size is changed, it is sent to another map of squares, or an edit makes
+  its map smaller. Each of these puts it on a whole square.
+
+  `src/__tests__/mapGridTypeColumns.test.ts` checks the defaults and that the
+  file only adds.
+- `20261225112551_add_map_picture_placement` - How a map's picture lies under
+  its grid: `Map.imageCellSize`, the size of one cell in the picture's own
+  pixels, and `Map.imageOffsetX` and `Map.imageOffsetY`, where the first whole
+  cell starts in it. One `ALTER TABLE ... ADD COLUMN` for the three. The first
+  is `DOUBLE PRECISION` with no default, and the offsets are `DOUBLE PRECISION
+  NOT NULL` with a constant default of 0, so every existing map has its
+  picture stretched across it, which is how it was drawn before. Purely
+  additive: no existing row or column is changed, and PostgreSQL adds a
+  column with a constant default without writing the table again. The limits
+  are the validators' (`validators/maps.ts`). The statement is in one `DO`
+  block, so a failure leaves none of the three behind, and the recovery is
+  the one under
+  [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data).
+  **Going back.** No reverse script is needed: the version before reads none
+  of the three, its `migrate deploy` reports nothing to apply, and a map it
+  makes takes the defaults. It stretches every picture across its map, so on
+  a map lined up here, by its GM or by a Universal VTT import, the picture
+  sits differently under the walls, lights, drawings and tokens, which stay
+  stored where they are. Fog revealed on 1.9.0 is stored by square, and those
+  squares lie over other parts of the picture after the upgrade: the GM covers
+  them again. A later upgrade
+  finds the three as they were, and the picture is back under them, unless
+  the map was edited in between. 1.9.0 scales walls, lights and drawings when
+  it changes a map's `width` or `height`, and leaves the three as they are.
+  Setting both back while 1.9.0 still runs scales them back, to within a
+  pixel. After the upgrade it no longer does: on a map with an
+  `imageCellSize` a new `width` or `height` moves nothing on the picture, and
+  a change of the three moves walls and lights with the picture, so those
+  that are off it stay off it and are placed again by hand. An `imageUrl`
+  changed on 1.9.0 moves nothing, and can be set back before the upgrade or
+  after it. A changed `gridSize` needs nothing: it scales the picture and
+  what is on it alike.
+
+  `src/__tests__/mapPicturePlacementColumns.test.ts` checks the defaults and
+  that the file only adds.
+- `20261226024835_clear_campaign_of_former_members_characters` - Sets
+  `Character.campaignId` to NULL for each character that names a campaign its
+  owner has no membership in. This one changes rows and no table: taking a
+  member out does the same to their characters (`takeMemberOut` in
+  `src/services/campaignMembers.ts`). A member is anyone with a
+  `CampaignMembership` row, a spectator included, and every way a character is
+  put in a campaign needs one, so the characters of players, GMs, owners and
+  spectators stay. The character keeps its owner, its sheet and its
+  `updatedAt`. A token that names it keeps its `characterId` and
+  `controlledBy` and stays on its map, where it loads and is moved; no new
+  token can be given that character. Its initiative is a plain d20, or what
+  its stat block gives where it has one. On Horror d100 the sheet gave the
+  character's DEX with no roll, so there the GM types the number in. One
+  `UPDATE` in one `DO` block: a failure leaves every row as it was, with the
+  recovery under
+  [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data),
+  and a second run finds nothing to change. A backup from before it that is
+  restored gets it with the other pending migrations.
+  **Going back.** No reverse script is needed: the version before reads the
+  column as it does for any character in no campaign. What was cleared stays
+  cleared. The character's owner can assign it again once they are a member,
+  and the parts of its sheet only a GM sees, such as **GM's Notes** on a
+  Horror d100 sheet, are cleared then (`clearGmNotes`), as for any character
+  that enters a campaign.
+
+  `src/__tests__/formerMembersCharactersMigration.test.ts` runs it on a copy of
+  rows that `takeMemberOut` is run on too, and compares the two.
+  `src/websocket/__tests__/tokenOfClearedCharacter.integration.test.ts` checks
+  the tokens.
+- `20261226050706_add_dice_roll_readers` - Who may read a GM's roll for a
+  creature that not every member was sent: `DiceRoll.readerIds`, the user ids
+  of the other members who were told of it. An array, `TEXT[]`, as
+  `CampaignMembership.characterIds` is: the list is written once, with its roll,
+  holds at most one id for each member, and the history asks for the rolls
+  whose list has the reader in the query that already picks the campaign's
+  rolls by `(campaignId, rolledAt)`. One `ALTER TABLE ... ADD COLUMN`, nullable with no
+  default, in one `DO` block. Purely additive: no existing row is changed or
+  written again, every roll stored before it has NULL, and NULL means that
+  `secret` alone decides who reads the roll, as it did. An empty list is
+  another thing: a roll no player was told of. Prisma gives both as `[]`, so
+  the history tells them apart in the query. The recovery from a failure is
+  the one under
+  [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data).
+  **Going back.** No reverse script is needed: the version before does not
+  read the column, its `migrate deploy` reports nothing to apply, and a roll it
+  stores has NULL. Every roll with readers has `secret` true, so there it is
+  the GM's, and its roller's, alone. A later upgrade finds the lists as they
+  were, and those players have the rolls again. The ids are not a foreign key:
+  a member who leaves is refused the history itself, and the id of a deleted
+  account stays in the list and matches nobody.
+
+  `src/__tests__/diceRollReadersColumn.test.ts` checks the empty list and that
+  the file only adds.
+
 ## Data migrations (one-off scripts)
 
 Some changes move data around inside the JSON columns rather than altering the
@@ -419,7 +564,8 @@ schema. Prisma does not run these — they are scripts you run once, by hand, an
 they are safe to run again. Each ends with exit status 0 when it succeeds and 1
 when it fails, so a wrapper can tell the two apart. (A data change that is small
 and safe to repeat is sometimes a SQL migration instead, and then it runs by
-itself like any other: see `20260417000000_migrate_light_bright_dim` above.)
+itself like any other: see `20260417000000_migrate_light_bright_dim` and
+`20261226024835_clear_campaign_of_former_members_characters` above.)
 
 | Script | What it does | In the production image |
 |---|---|---|

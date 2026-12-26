@@ -41,6 +41,7 @@ import NumberField from '../../ui/NumberField';
 import ListField, { parseCommaList, formatCommaList } from '../../ui/ListField';
 import ListLimitNote, { listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
+import PortraitPicker from '../PortraitPicker';
 import { fantasyD20InitiativeBonus } from '@/utils/rules/initiative';
 import {
   fantasyD20ArmorClass,
@@ -397,6 +398,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
   const sheetTabsId = useId();
   const [isSaving, setIsSaving] = useState(false);
   const [showColorPicker, setShowColorPicker] = useState(false);
+  const colorPickerId = useId();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { data: serverConfig } = useServerConfigQuery();
 
@@ -1022,16 +1024,16 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
           </button>
         </div>
 
-        <button onClick={() => setShowColorPicker(!showColorPicker)} className={`absolute top-4 right-4 p-2 ${ink.button} rounded-lg transition-colors`} title="Change theme color">
+        <button onClick={() => setShowColorPicker(!showColorPicker)} className={`absolute top-4 right-4 p-2 ${ink.button} rounded-lg transition-colors`} title="Change theme color" aria-expanded={showColorPicker} aria-controls={colorPickerId}>
           <Palette className="w-5 h-5" />
         </button>
 
         {showColorPicker && (
-          <div className="absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
+          <div id={colorPickerId} className="absolute top-16 right-4 bg-paper text-ink rounded-lg shadow-xl p-4 z-10 border-2 border-ink/10 max-w-md">
             <h4 className="font-semibold mb-3">Theme Color</h4>
             <div className="grid grid-cols-3 gap-2 mb-4">
               {COLOR_PRESETS.map((color) => (
-                <button key={color.name} onClick={() => handlePresetColorSelect(color)} className={`px-2 py-2 rounded-lg text-sm font-medium transition-all ${!isCustomColor && selectedColor.name === color.name ? 'ring-2 ring-brand bg-ink/10' : 'hover:bg-ink/5'}`}>
+                <button key={color.name} onClick={() => handlePresetColorSelect(color)} aria-pressed={!isCustomColor && selectedColor.name === color.name} className={`px-2 py-2 rounded-lg text-sm font-medium transition-all ${!isCustomColor && selectedColor.name === color.name ? 'ring-2 ring-brand bg-ink/10' : 'hover:bg-ink/5'}`}>
                   <div className={`w-full h-6 rounded-sm mb-1 bg-linear-to-r/srgb ${color.from} ${color.to}`} />
                   <div className="text-xs">{color.name}</div>
                 </button>
@@ -1042,9 +1044,9 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
               <div className="flex items-center space-x-2">
                 <input type="color" value={customColorHex || '#1d4ed8'} onChange={(e) => handleCustomColorChange(e.target.value)} className="w-12 h-12 rounded-sm cursor-pointer border-2 border-ink/20" title="Pick a custom color" />
                 <div className="flex-1">
-                  <input type="text" value={customColorHex} onChange={(e) => { const hex = e.target.value; if (hex === '' || /^#[0-9A-Fa-f]{0,6}$/.test(hex)) handleCustomColorChange(hex); }} placeholder="#1d4ed8" aria-label="Custom colour hex code" className="w-full px-3 py-2 border border-ink/20 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
+                  <input type="text" value={customColorHex} onChange={(e) => { const hex = e.target.value; if (hex === '' || /^#[0-9A-Fa-f]{0,6}$/.test(hex)) handleCustomColorChange(hex); }} placeholder="#1d4ed8" aria-label="Custom colour hex code" aria-invalid={!!errors.themeColor} aria-describedby={errors.themeColor ? `${colorPickerId}-error` : undefined} className="w-full px-3 py-2 border border-ink/20 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-brand" />
                   <div className="text-xs text-ink-muted mt-1">Enter hex code</div>
-                  {errors.themeColor && <div className="text-xs text-danger-ink mt-1">{errors.themeColor}</div>}
+                  {errors.themeColor && <div id={`${colorPickerId}-error`} role="alert" className="text-xs text-danger-ink mt-1">{errors.themeColor}</div>}
                 </div>
               </div>
             </div>
@@ -1065,8 +1067,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
             {/* As wide as the portrait, so its caption wraps under it. */}
             {allowTokenPicture && (
             <div className="shrink-0 relative group w-24 sm:w-40">
-              <input type="file" id="token-upload" accept="image/*" onChange={handleTokenImageChange} className="hidden" />
-              <label htmlFor="token-upload" className="cursor-pointer block relative">
+              <PortraitPicker inputId="token-upload" onChange={handleTokenImageChange} disabled={isSaving} labelClassName="cursor-pointer block relative">
                 {tokenImagePreview ? (
                   <img src={tokenImagePreview} alt={formData.characterName || 'Character'} className="w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 border-white/20 object-cover" />
                 ) : (
@@ -1077,7 +1078,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
                 <div className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                   <Upload className="w-8 h-8 sm:w-12 sm:h-12 text-white" />
                 </div>
-              </label>
+              </PortraitPicker>
               <PortraitNotes error={errors.tokenImage} personal={!character.campaignId} errorClassName={headerHintColor} noteClassName={headerHintColor} />
             </div>
             )}

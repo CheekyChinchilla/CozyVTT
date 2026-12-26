@@ -105,7 +105,7 @@ beforeAll(async () => {
   mapId = (await prisma.map.create({
     data: {
       campaignId, name: 'Drop after pick-up', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-      width: 20, height: 20, annotations: [], lightingEnabled: false, tokens: [],
+      width: 20, height: 20, fogEnabled: false, annotations: [], lightingEnabled: false, tokens: [],
     },
   })).id;
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });

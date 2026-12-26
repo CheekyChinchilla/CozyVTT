@@ -28,6 +28,19 @@ export const PRISMA_ONLY_PARAMETERS: readonly string[] = [
 /** How long a new database connection may take before the query fails. */
 export const CONNECT_TIMEOUT_MS = 5000;
 
+/**
+ * What every connection is given beside its address. After 30 seconds without
+ * a word from the database the system asks whether it is still there, so a
+ * query that reached a database which then vanished without closing the
+ * connection (a machine that lost power, a network that dropped) fails within
+ * a minute instead of waiting for as long as the server runs. One that never
+ * reached it fails when the system stops sending it again, some 15 minutes on
+ * Linux. There is no limit on how long a query may take: a campaign imported
+ * or deleted, or an update of a game system, is given minutes by its own
+ * transaction.
+ */
+const CONNECTION = { connectionTimeoutMillis: CONNECT_TIMEOUT_MS, keepAlive: true, keepAliveInitialDelayMillis: 30_000 };
+
 export interface DatabaseConnectionSettings {
   /** What the pg pool is given. */
   pool: PoolConfig;
@@ -53,7 +66,7 @@ export function databaseConnectionSettings(url: string): DatabaseConnectionSetti
   } catch {
     // Not something URL can read; pg gets it as written, and says what is wrong.
     return {
-      pool: { connectionString: url, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, options: '-c search_path="public"' },
+      pool: { connectionString: url, ...CONNECTION, options: '-c search_path="public"' },
       schema: 'public',
     };
   }
@@ -70,7 +83,7 @@ export function databaseConnectionSettings(url: string): DatabaseConnectionSetti
     pool: {
       // An address with nothing to remove reaches pg exactly as written.
       connectionString: hadPrismaParameters ? address.toString() : url,
-      connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+      ...CONNECTION,
       options: `-c search_path=${quoted}`,
       ...(Number.isInteger(limit) && limit > 0 ? { max: limit } : {}),
     },

@@ -75,7 +75,7 @@ describe('a move the server refuses', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Personal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Move to Personal' }));
 
-    expect(await screen.findByText('Only the asset owner or campaign GM can move this asset')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only the asset owner or campaign GM can move this asset');
     expect(screen.queryByText('Forbidden')).not.toBeInTheDocument();
   });
 });
@@ -172,5 +172,53 @@ describe('the asset details panel as a dialog', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the campaign list under Move to', () => {
+  it('is named by the label over it', async () => {
+    const art = { ...asset, type: AssetType.TOKEN, canChange: true } as unknown as Asset;
+    myCampaigns.list = [{ id: 'c1', name: 'Friday', userRole: 'GM' }];
+    render(<AssetDetailPanel asset={art} onClose={vi.fn()} onDelete={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Campaign' }));
+    expect(screen.getByRole('combobox', { name: 'Select campaign' })).toHaveValue('');
+  });
+
+  // The picked place showed by its colour alone.
+  it('is under a group of places that says which one is picked', async () => {
+    const art = { ...asset, type: AssetType.TOKEN, scope: AssetScope.GLOBAL, canChange: true } as unknown as Asset;
+    myCampaigns.list = [{ id: 'c1', name: 'Friday', userRole: 'GM' }];
+    render(<AssetDetailPanel asset={art} onClose={vi.fn()} onDelete={vi.fn()} />);
+    const campaignChoice = await screen.findByRole('button', { name: 'Campaign' });
+    const places = within(screen.getByRole('group', { name: 'Move to\u2026' }));
+    const personal = places.getByRole('button', { name: 'Personal' });
+    expect(personal).toHaveAttribute('aria-pressed', 'false');
+    expect(campaignChoice).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(campaignChoice);
+
+    expect(campaignChoice).toHaveAttribute('aria-pressed', 'true');
+    expect(personal).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
+describe('a move that goes through', () => {
+  // With nowhere left to move it, the Move to part goes, and the note stays.
+  it.each([
+    ['somewhere else to move it', [{ id: 'c2', name: 'The Table', userRole: 'GM' }]],
+    ['nowhere left to move it', []],
+  ])('is said in a region already in the page, with %s', async (_case, campaigns) => {
+    myCampaigns.list = campaigns;
+    const art = { ...asset, type: AssetType.TOKEN, scope: AssetScope.CAMPAIGN, campaignId: 'c1', canChange: true } as unknown as Asset;
+    patchAssetScope.mockResolvedValue({ asset: { ...art, scope: AssetScope.USER, campaignId: null } });
+    render(<AssetDetailPanel asset={art} onClose={vi.fn()} onDelete={vi.fn()} />);
+    const regions = screen.getAllByRole('status');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Personal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move to Personal' }));
+
+    const note = await screen.findByText('Asset moved successfully.');
+    expect(regions.some((region) => region.contains(note))).toBe(true);
   });
 });

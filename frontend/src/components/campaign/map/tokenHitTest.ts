@@ -7,10 +7,15 @@
 import type { Token } from '@/types';
 import { TokenLayer } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
-import { gridYToFogRow, gridXToFogCol, fogCellIndex } from './coords';
+import type { GridType } from '@/utils/rules/mapGrid';
+import { footprintsOverlap, tokenFogCell } from './coords';
 
-/** Whether a grid cell falls inside a token's footprint. */
-export function tokenCoversCell(token: Token, gridX: number, gridY: number): boolean {
+/**
+ * Whether a position falls inside a token's footprint: a whole square on a
+ * map of squares, and the point itself on one with no grid, as `positionAt`
+ * (coords.ts) gives them.
+ */
+export function tokenCoversCell(token: Pick<Token, 'position' | 'size'>, gridX: number, gridY: number): boolean {
   return (
     gridX >= token.position.x &&
     gridX < token.position.x + token.size.width &&
@@ -73,9 +78,9 @@ export interface TokenVisibility {
  * Written out here because the draw loop and the hover panel both need it and
  * used to disagree. Drawing skipped fogged tokens; hit testing did not, so the
  * lower-left panel happily named a creature standing in unrevealed dark that
- * the player could not see and had been given no other hint about. Fog is a
- * *rendering* filter — the token really is in the client's data, unlike a
- * GM-hidden one, which the server never sends at all.
+ * the player could not see and had been given no other hint about. The
+ * server leaves a token under fog out by the same square (centreCell), on a
+ * lit map as well, so for a player this is the second layer.
  *
  * Deliberately excludes the dragged-token skip: that is a drawing concern (it
  * is drawn as a ghost instead), and a dragged token must stay hit-testable.
@@ -90,12 +95,8 @@ export function isTokenVisibleTo(token: Token, view: TokenVisibility): boolean {
   }
 
   if (view.revealedCells && !view.isOwnToken(token)) {
-    // Token grid Y is bottom-left origin; fog rows are top-left. See coords.ts.
-    const fogRow = gridYToFogRow(token.position.y, token.size.height, view.mapHeight);
-    const fogCol = gridXToFogCol(token.position.x, token.size.width);
-    if (!view.revealedCells.has(fogCellIndex(fogCol, fogRow, { fogCols: view.mapWidth }))) {
-      return false;
-    }
+    const cell = tokenFogCell({ cols: view.mapWidth, rows: view.mapHeight }, token.position, token.size);
+    if (cell === null || !view.revealedCells.has(cell)) return false;
   }
 
   return true;
@@ -127,7 +128,7 @@ export function visibleTokenHp(
 }
 
 /**
- * The token a click at this cell should act on: the topmost drawn there.
+ * The token a click at this position should act on: the topmost drawn there.
  *
  * Array order is z-order, so this walks backwards. `view` filters to what the
  * caller can actually see; omit it only where visibility has already been
@@ -148,7 +149,7 @@ export function pickTokenAt(
 }
 
 /**
- * The topmost token at this cell that `canMove` accepts.
+ * The topmost token at this position that `canMove` accepts.
  *
  * Taking the topmost token outright is what lost players their tokens: an NPC
  * standing on the same square is drawn later, so the hit test returned the NPC,
@@ -172,19 +173,6 @@ export function pickMovableTokenAt(
   return null;
 }
 
-/** Whether two footprints overlap on any cell. */
-function footprintsOverlap(
-  a: { x: number; y: number; width: number; height: number },
-  b: { x: number; y: number; width: number; height: number }
-): boolean {
-  return (
-    a.x < b.x + b.width &&
-    a.x + a.width > b.x &&
-    a.y < b.y + b.height &&
-    a.y + a.height > b.y
-  );
-}
-
 /**
  * Tokens standing where `moving` is trying to end up.
  *
@@ -193,6 +181,13 @@ function footprintsOverlap(
  * end your move in its space." A token at zero hit points is treated as no
  * longer holding its space, so a body can be stood on — that part is a house
  * choice rather than something the rules spell out.
+ *
+ * The GM is exempt. Stacking tokens on purpose (a rider on a mount, a swarm,
+ * scenery being arranged) is ordinary GM work, so nothing blocks them.
+ *
+ * What counts as in its space is the map's to say (`footprintsOverlap` in
+ * coords.ts): sharing a square on a map of squares, and overlapping by more
+ * than a little on one with no grid.
  *
  * Only the same layer counts: a spirit-realm token does not block a token on
  * the material one. Hidden tokens are skipped as well, and deliberately so —
@@ -205,25 +200,17 @@ export function blockingTokensAt(
   tokens: readonly Token[],
   moving: Token,
   target: { x: number; y: number },
-  characterHpCache: Record<string, CharacterHpInfo>
+  characterHpCache: Record<string, CharacterHpInfo>,
+  { isGM, gridType }: { isGM: boolean; gridType: GridType }
 ): Token[] {
-  const footprint = {
-    x: target.x,
-    y: target.y,
-    width: moving.size.width,
-    height: moving.size.height,
-  };
+  if (isGM) return [];
+  const footprint = { position: target, size: moving.size };
 
   return tokens.filter((token) => {
     if (token.id === moving.id) return false;
     if (!token.visible) return false;
     if (token.layer !== moving.layer) return false;
     if (isTokenDowned(token, characterHpCache)) return false;
-    return footprintsOverlap(footprint, {
-      x: token.position.x,
-      y: token.position.y,
-      width: token.size.width,
-      height: token.size.height,
-    });
+    return footprintsOverlap(gridType, footprint, token);
   });
 }

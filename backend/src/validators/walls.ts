@@ -115,11 +115,50 @@ export const FogOperationSchema = z.discriminatedUnion('op', [
 
 // ── Explored memory ──────────────────────────────────────────────────────────
 
+/** A side of a map explored ground is kept for: one stored before the size limits may be longer than a map can be made now. */
+const ExploredSideSchema = z.number().int().min(MAP_LIMITS.minSide).max(MAX_FOG_CELLS);
+const PictureOffsetSchema = z.number().min(0).max(MAP_LIMITS.maxImageCellSize);
+
+/**
+ * What decides which place a numbered cell of a map is, and which part of
+ * its picture that place shows. The page says it as `drawnMapOf` in its
+ * map/picturePlacement.ts.
+ */
+export const DrawnMapSchema = z.object({
+  width: ExploredSideSchema,
+  height: ExploredSideSchema,
+  imageCellSize: z.number().min(MAP_LIMITS.minImageCellSize).max(MAP_LIMITS.maxImageCellSize).nullable(),
+  imageOffsetX: PictureOffsetSchema,
+  imageOffsetY: PictureOffsetSchema,
+});
+export type DrawnMap = z.output<typeof DrawnMapSchema>;
+
+/**
+ * What a message naming a map's cells by number may say of the map its page
+ * drew. A page from before 1.10.0, or a script, says none of it.
+ */
+export const SeenMapSchema = DrawnMapSchema.partial();
+
+/** Whether what a message says of the map it was drawn from is what the map is now. One that says nothing is taken as it is. */
+export function isOfMapAsItIs(seen: z.output<typeof SeenMapSchema>, map: DrawnMap): boolean {
+  return (Object.keys(DrawnMapSchema.shape) as (keyof DrawnMap)[]).every((key) => seen[key] === undefined || seen[key] === map[key]);
+}
+
+/**
+ * Whether a fog operation may be applied to the map as it is now, from what
+ * it says of the map it was drawn from. Hiding everything is right on any
+ * map, and left undone it would leave players seeing what the GM covered.
+ */
+export function fogOperationFits(op: z.output<typeof FogOperationSchema>, seen: z.output<typeof SeenMapSchema>, map: DrawnMap): boolean {
+  return op.op === 'hide_all' || isOfMapAsItIs(seen, map);
+}
+
 /**
  * A player's vision covered these fog cells. Bounded so a client cannot push
  * a whole large map every frame; the handler unions it with what is stored.
+ * With them, the map the page drew as it saw them.
  */
-export const ExplorationRevealSchema = z.object({
+export const ExplorationRevealSchema = SeenMapSchema.extend({
   mapId: z.string().uuid(),
   cells: z.array(z.number().int().nonnegative()).max(MAX_EXPLORATION_REPORT_CELLS),
   /** Whose memory to write. Only a GM may name someone else (Player Preview). */

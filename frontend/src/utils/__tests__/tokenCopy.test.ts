@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { tokenCopyRequest, clampTokenPosition, copyController, tokenControllerStanding } from '../tokenCopy';
+import { tokenCopyRequest, copyController, copyPosition, tokenControllerStanding } from '../tokenCopy';
 import type { Token } from '@/types';
 import { CampaignRole, TokenLayer, TokenType, TokenDisposition } from '@/types';
 
@@ -62,20 +62,37 @@ describe('tokenCopyRequest', () => {
   });
 });
 
-describe('clampTokenPosition', () => {
-  const map = { width: 10, height: 8 };
+describe('copyPosition', () => {
+  const map = { width: 20, height: 10, gridType: 'square' } as const;
+  const size = { width: 2, height: 2 };
 
-  it('keeps the whole footprint on the map, not just its corner', () => {
-    // A 2x3 token on a 10x8 map can start at x=8 and y=5 at the furthest.
-    expect(clampTokenPosition({ x: 20, y: 20 }, { width: 2, height: 3 }, map)).toEqual({ x: 8, y: 5 });
+  it('is one cell along and one up, with the whole footprint on the map', () => {
+    expect(copyPosition({ position: { x: 3, y: 4 }, size }, map)).toEqual({ x: 4, y: 5 });
+    expect(copyPosition({ position: { x: 18, y: 8 }, size }, map)).toEqual({ x: 18, y: 8 });
   });
 
-  it('leaves a position that already fits alone', () => {
-    expect(clampTokenPosition({ x: 3, y: 4 }, { width: 1, height: 1 }, map)).toEqual({ x: 3, y: 4 });
+  it('is a whole square on a map of squares, also beside a token that stands between them', () => {
+    expect(copyPosition({ position: { x: 3.4, y: 4.6 }, size }, map)).toEqual({ x: 4, y: 6 });
+    expect(copyPosition({ position: { x: 18.3, y: 7.8 }, size }, map)).toEqual({ x: 18, y: 8 });
   });
 
-  it('never goes negative, however small the map', () => {
-    expect(clampTokenPosition({ x: 5, y: 5 }, { width: 4, height: 4 }, { width: 2, height: 2 })).toEqual({ x: 0, y: 0 });
+  // One across and one up would put the copy of a large token over it.
+  it('is to the right, edge to edge, on a map with no grid, and to the left where there is no room', () => {
+    const open = { ...map, gridType: 'none' } as const;
+    expect(copyPosition({ position: { x: 3.337, y: 4.5 }, size }, open)).toEqual({ x: 5.337, y: 4.5 });
+    expect(copyPosition({ position: { x: 16, y: 4.5 }, size }, open)).toEqual({ x: 18, y: 4.5 });
+    expect(copyPosition({ position: { x: 16.001, y: 4.5 }, size }, open)).toEqual({ x: 14.001, y: 4.5 });
+  });
+
+  it('stays whole on a map with no grid that has room on neither side', () => {
+    expect(copyPosition({ position: { x: 1, y: 0 }, size }, { width: 3, height: 3, gridType: 'none' })).toEqual({ x: 1, y: 0 });
+  });
+
+  it('is none for a token with no place', () => {
+    for (const position of [{ x: null, y: 1 }, { x: '3', y: '1' }, null]) {
+      expect(copyPosition({ position, size }, map)).toBeNull();
+      expect(copyPosition({ position, size }, { ...map, gridType: 'none' })).toBeNull();
+    }
   });
 });
 

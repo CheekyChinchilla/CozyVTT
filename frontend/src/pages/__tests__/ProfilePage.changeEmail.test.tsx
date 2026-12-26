@@ -284,7 +284,7 @@ describe('Change Email on the Profile page', () => {
       config.method === 'put' ? new Promise(() => undefined) : Promise.resolve({ data: { preferences: {} }, status: 200, statusText: 'OK', headers: {}, config });
     renderPage();
     await fillAndSubmit(NEW, 'My-current-password1!');
-    await userEvent.click(screen.getByLabelText('Current Password'));
+    await userEvent.click(within(emailForm()).getByLabelText('Current Password'));
     await userEvent.keyboard('{Escape}');
     expect(screen.getByLabelText('New Email Address')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();

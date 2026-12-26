@@ -140,6 +140,24 @@ describe('chat.message with an acknowledgement', () => {
     expect(fromPlayer.ok && fromGm.ok && fromPlayer.id !== fromGm.id).toBe(true);
     expect((await messages()).map((m) => m.content)).toEqual(['Mine', 'Yours']);
   });
+
+  it('is not the end of the server where a message with a clientId cannot be stored, and the message may be sent again', async () => {
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    const send = (): Promise<Answer> => player.timeout(3000).emitWithAck('chat.message', { content: 'Twice', clientId: 'c-lost' });
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    const failing = jest.spyOn(prisma.message, 'create').mockRejectedValueOnce(new Error('the database went away'));
+    try {
+      expect(await send()).toEqual({ ok: false, error: 'Failed to send chat message' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      failing.mockRestore();
+      process.removeListener('unhandledRejection', unhandled);
+    }
+    expect(await send()).toMatchObject({ ok: true });
+    expect(await messages()).toHaveLength(1);
+  });
 });
 
 describe('chat.message without an acknowledgement', () => {

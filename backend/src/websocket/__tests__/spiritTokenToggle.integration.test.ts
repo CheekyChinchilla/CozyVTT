@@ -97,7 +97,7 @@ beforeAll(async () => {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Toggle Map', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-      width: 20, height: 20, tokens: [], annotations: [], lightingEnabled: true,
+      width: 20, height: 20, tokens: [], fogEnabled: false, annotations: [], lightingEnabled: true,
     },
   });
   mapId = map.id;
@@ -121,12 +121,13 @@ describe('spirit_layer.token.toggle', () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(playerCookie, campaignId);
 
-    const quiet = expectNoEvent(player, 'spirit_layer.token.toggled', 600);
-    const resync = waitForEvent<MapChanged>(player, 'map.changed');
+    // In the dark one square away with no light and no darkvision: not sent,
+    // nor the map without it, which would say that something had changed.
+    const quiet = ['spirit_layer.token.toggled', 'map.changed'].map((event) => expectNoEvent(player, event, 600));
+    const resync = waitForEvent<MapChanged>(gm, 'map.changed');
     gm.emit('spirit_layer.token.toggle', { mapId, tokenId: TARGET, visible: true });
-    await quiet;
-    // In the dark one square away with no light and no darkvision: not sent.
-    expect((await resync).mapData.tokens.map((t) => t.id)).toEqual([OWN]);
+    expect((await resync).mapData.tokens.map((t) => t.id)).toEqual([OWN, TARGET]);
+    await Promise.all(quiet);
 
     gm.disconnect();
     player.disconnect();
@@ -162,7 +163,7 @@ describe('spirit_layer.token.toggle', () => {
     player.disconnect();
   });
 
-  it('sends players the map as it is under the lock, with a lighting change made meanwhile', async () => {
+  it('goes by the map as it is under the lock, with a lighting change made meanwhile', async () => {
     await resetMap(false);
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(playerCookie, campaignId);
@@ -178,13 +179,17 @@ describe('spirit_layer.token.toggle', () => {
     });
     await holding;
 
-    const resync = waitForEvent<MapChanged>(player, 'map.changed', 5000);
+    const heard: string[] = [];
+    player.onAny((event: string) => { heard.push(event); });
+    const resync = waitForEvent<MapChanged>(gm, 'map.changed', 5000);
     gm.emit('spirit_layer.token.toggle', { mapId, tokenId: TARGET, visible: true });
     await toggleWaitingForLock();
     release();
     await holder;
-    // Lit by then: in the dark one square away, the revealed token is not sent.
-    expect((await resync).mapData.tokens.map((t) => t.id)).toEqual([OWN]);
+    // Lit by then: in the dark one square away, the player is told nothing of the revealed token.
+    expect((await resync).mapData.tokens.map((t) => t.id)).toEqual([OWN, TARGET]);
+    await pause(300);
+    expect(heard).toEqual([]);
 
     gm.disconnect();
     player.disconnect();
@@ -210,7 +215,7 @@ describe('spirit_layer.token.toggle on a map the table is not on', () => {
     const prepared = await prisma.map.create({
       data: {
         campaignId, name: 'Prepared Toggle Map', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-        width: 20, height: 20, annotations: [], lightingEnabled: false,
+        width: 20, height: 20, fogEnabled: false, annotations: [], lightingEnabled: false,
         tokens: [token(OWN, 5, playerId, true), token(TARGET, 6, null, false, 'dm eyes only')],
       },
     });

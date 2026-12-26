@@ -151,9 +151,12 @@ and spectators may send it, whispers included (see
 `character.hitdice.spend` and `PUT /api/characters/:id` refuse a spectator outright, even for a
 character they own, because a token bound to it follows the sheet on every
 screen. The token-image sync that route runs repaints tokens only where the
-editor may: the owner's change reaches every campaign bound to the character
-except one where the owner is a spectator, and a GM's change to a player's
-character reaches only the campaigns that GM runs. `controlledBy` may only name a player
+editor may: the owner's change reaches the tokens of the character in every
+campaign the owner is a player or the GM of, and a GM's change to a player's
+character reaches only the campaigns that GM runs. An owner who has left a
+campaign, or was removed from it, changes nothing there: the save succeeds, and
+the tokens left on its maps keep their picture. This is asked again once the save
+has each map's lock. `controlledBy` may only name a player
 (`canHoldTokens`): a token cannot be created for or handed to a spectator, a
 spectator's character is placed with no controller, and what a spectator is
 sent never treats a token as theirs (`viewerIdFor` in `utils/spirit-layer.ts`),
@@ -209,9 +212,22 @@ if (!canControlToken(role, token.controlledBy, userId)) {
 `canMoveTokensNow(role, campaign.status)` holds a player's move while the
 session is paused or has ended (`PAUSED`, `INACTIVE`), on the same four paths,
 and their turn (`rotation`) on the REST one; the GM moves and turns tokens at
-any time. A player's `conditions` are not held. The spectator
-clause matters: `controlledBy` is set once and is not cleared when someone is
-demoted, so a spectator can still hold a token from their time as a player.
+any time. A player's `conditions` are not held.
+
+Find the token a request names with `tokenNamed(map, role, userId, tokenId)`
+(`utils/spirit-layer.ts`) first. It gives a player or a spectator only a token
+they control or are sent, so a hidden one, or one under the fog, answers as an
+id that names nothing (404, or `error` with "Token not found").
+`canControlToken` then refuses one they are sent and do not control.
+
+A change of a map waits for the ones ahead of it, so the role read as it
+arrived is read again under the map's lock (`roleNow` in
+`websocket/mapAccess.ts`), and the lower of the two decides. A new write of a
+map gets this by going through `withMapLockedFor` (a socket event) or
+`withMapsLockedForGm` (a route in `routes/maps.ts`).
+
+The spectator clause matters: `controlledBy` is set once and is not cleared when
+someone is demoted, so a spectator can still hold a token from their time as a player.
 Such a token is nobody's for what the spectator is sent, too: the
 per-recipient filters ask `viewerIdFor(role, userId)`, which is undefined for
 anyone but a player, so they get no hit points, darkvision or obscured
@@ -330,10 +346,39 @@ since whatever reaches the browser can be read there.
 | `hp` | the player controls the token, or its `showHpBar` is on |
 | `sightRadius`, `creatureTemplateId` | the player controls the token |
 | the identity of an `obscured` token: name, picture, conditions, metadata, HP, disposition, character and template links, controller, kind, facing, initiative and display mode (`utils/tokenMask.ts` builds the masked token from a list of what may be known) | the player controls the token |
+| any of a token's fields, on a map with fog of war on | the square its centre is in is revealed, or the player controls it |
+| any of a token's fields, on a map with lighting on | it is in the sight of a token the player controls, or the player controls it (with fog on too, both rows must allow it) |
 | everything else on a token they may see at all | always |
-| a token's move events (`token.move.start`, `token.moved`, `token:appeared`) | the map fetch would send them the token (visible, on a plane they can see), and on a lit map they could see it when the drag began |
+| a token's move events (`token.move.start`, `token.moved`, `token:appeared`) | the map fetch would send them the token where the event puts it (visible, on a plane they can see, in their sight and out of the fog) |
 
-`fogData` on a map is GM-only likewise (`filterMapData`); `spiritLayerUrl` goes
+The initiative order goes by the fog and not by the light.
+`initiative.state` lists every combatant on the map the campaign is showing
+that is neither hidden, on the other plane nor under the fog, the player's own
+apart, one out of the player's sight on a lit map too, with its id, name,
+picture, type, disposition, initiative and hit points as the other rows allow
+them; only its `characterId` is `null` there. The dice log's entry for an
+initiative roll names such a one as well. A roll for a combatant some member's
+order leaves off is secret: the GM's goes to those whose order has it too, and a
+player's to the player and the GM. A member whose order lists nobody is sent the
+state of no fight.
+
+Any other roll the GM makes from a token (`dice.roll` with its `tokenId` and
+`mapId`) reaches the members who are sent the token, or whose order lists it
+(`playersToldOfRoll` in `websocket/tokenRolls.ts`). It is stored as an open roll
+only where that is all of them, or, in a campaign with no player or spectator,
+where one with no token there would hear it. The page's own `secret` adds to
+this and never replaces it.
+
+A roll the GM makes for a creature that is not told to all of them, an
+initiative roll included, is stored with the ids of those who are
+(`storedForTold`, `DiceRoll.readerIds`).
+`GET /api/campaigns/:campaignId/dice-rolls` gives it to them and to whoever has
+the GM role when it is asked: not to someone shown the creature later, nor to
+its roller once they are no longer the GM. Every other roll goes by `secret`
+alone. No answer holds the ids.
+
+`fogData` on a map is GM-only likewise (`filterMapData`), and so is `updatedAt`,
+which moves with every change of what a player is not sent; `spiritLayerUrl` goes
 to a player only while they can see the spirit layer (crossed over, or the GM
 has revealed it to everyone), and the campaign overview blanks it on the same
 rule. **A new token field a player must not read goes into
@@ -341,13 +386,14 @@ rule. **A new token field a player must not read goes into
 write goes into `restrictedFields`.
 
 The map itself is built from lists the same way. `filterMapData` sends each
-member the columns in `MAP_FIELDS_SENT_TO_EVERYONE` as stored, decides each
-column in `MAP_FIELDS_DECIDED_PER_RECIPIENT` for them (tokens, walls, lights,
-fog, the spirit layer, and the annotations, which members get as an empty
-list), and sends nothing else. Four replies only the GM receives return the
+member the columns in `MAP_FIELDS_SENT_TO_EVERYONE` as stored, sends the GM
+those in `MAP_FIELDS_FOR_THE_GM` too, decides each column in
+`MAP_FIELDS_DECIDED_PER_RECIPIENT` for them (tokens, walls, lights, fog, the
+spirit layer, and the annotations, which members get as an empty list), and
+sends nothing else. Four replies only the GM receives return the
 stored row whole: `POST /maps`, `POST /maps/import-uvtt`, `PUT /maps/:id` and
-`POST /maps/:id/tokens`. **A new map column goes into one of the three lists in
-`spirit-layer.ts`**, `MAP_FIELDS_NEVER_SENT` being the third; the suite fails
+`POST /maps/:id/tokens`. **A new map column goes into one of the four lists in
+`spirit-layer.ts`**, `MAP_FIELDS_NEVER_SENT` being the fourth; the suite fails
 until it is in one (`keepInStep.test.ts`).
 
 #### Check Campaign Deletion Permission
@@ -479,8 +525,9 @@ carries its owner's grants, including ones given after it was made. A key for
 a bot on an account with `templateEditor` can rewrite or delete shared
 templates, and an administrator granting either gives it to that account's
 existing keys; `apiKeys.e2e.test.ts` pins this. Code that decides an administrator's power reads the role from the
-session, never from the database (`canPlaceAssetAtScope` takes it from its
-caller). On top of that, the route gate in
+session (`canPlaceAssetAtScope` takes it from its caller). A change of a file
+reads the account's own role as well and needs both (`isAdminNow` in
+`services/gmNow.ts`), so a key gains nothing there. On top of that, the route gate in
 `middleware/apiKeys.ts` places each route under one permission
 (`ROUTE_RULES` in `services/apiKeyPermissions.ts`) and refuses a key without
 the level it needs (Read for `GET` and for the two import checks marked
@@ -535,9 +582,10 @@ too: a player's `PUT .../maps/:id/tokens/:tokenId`
 toggled with `wall:update`, `exploration:reveal`, `initiative.roll` and the
 drawing events (answered with `error`, frames dropped) all refuse
 any map but the current one, even a token the player controls on it. And it
-gates what is broadcast: a map's live wall, light, fog, settings, ping,
-drawing and explored-memory-reset events go through `emitToMapReaders` in
-`websocket/utils.ts`, or its per-role form `emitToMapReadersAs`, which send
+gates what is broadcast: a map's live wall, light, fog, settings, drawing and
+explored-memory-reset events go through `tellingChange` and `tellMap` in
+`websocket/shared.ts`, and its pings through `emitToMapReaders` in
+`websocket/utils.ts`, which send
 them to the whole campaign for the current map and to the GM's sockets for any
 other (`drawing:previewed` applies the same rule in its own loop, which skips
 the sender's socket). A map the GM has prepared but not
@@ -606,6 +654,14 @@ differently by the exports. The campaign export and a map's UVTT export
 include only the asset files their caller may read. A map's use counts
 for a player only while it is the campaign's current map (`canReadMap`): the
 artwork and token art of a prepared map stay the GM's until they switch to it.
+On the current map a token's picture counts for a player or a spectator only
+while they are sent a token that has it (`tokensSentTo`), or their initiative
+order lists one (`listedInOrder`); one a drag's frame has just given them may
+be fetched for ten minutes more (`utils/carriedPictures.ts`), since the token
+is stored where it was picked up until it is put down. So asking for a picture
+never tells them that a creature they are not sent is on the map. The Creature
+Library's and the token templates' pictures count for the campaign's GM alone,
+who alone may read either.
 
 ### Saving over a drawn picture
 
@@ -666,8 +722,10 @@ unless one of these shows it to them:
   by the requests that ask, five at a time, until none is left.
 
 An asset they uploaded themselves is never kept from them. Token art, audio,
-documents and every other asset are left alone, even on a prepared map: a
-token picture uploaded for the next scene is listed to players at once.
+documents and every other asset are left alone, even on a prepared map or on a
+token they are not sent: a token picture in the campaign's own library is
+listed to players at once, and theirs to read. One the GM keeps in their
+**Personal** library is not.
 
 The rule is final for a member: when it keeps an asset, nothing else a member
 can point at opens it (a character's picture, a token, a template). A
@@ -712,7 +770,8 @@ route and `/:id/download` through one `canReadAssetFile`, which is
 questions: `assetUsedInUserCampaign(assetId, userId)`, true when a map layer, a
 token placed on a map, a character, a creature template, a token template, or
 the track recorded in a campaign's `atmosphereAudio` setting, in one of the
-caller's campaigns, points at that asset; and `documentSharedWithUser`, true
+caller's campaigns, points at that asset (of these, a player's use of tokens
+and templates is narrower, as above); and `documentSharedWithUser`, true
 when a GM has linked the document to a campaign the caller belongs to
 (`CampaignDocument`). The linking route runs the same `canReadAsset` against
 the GM first, so a link can only ever grant what the GM could already read,
@@ -1341,7 +1400,34 @@ router.get('/', campaignMember, handler);
 router.post('/notes', campaignMember, handler); // always 400
 ```
 
-### 4. TypeScript Types
+### 4. A Change That Waits Asks the Role Again
+A guard reads the role as the request arrives. A change that then waits, for a
+lock, a queue or a package's row, asks it again in the transaction that makes
+it, and the refusal undoes the transaction. A map's change goes through
+`withMapsLockedForGm` (routes) or `withMapLockedFor` (events); a change of the
+campaign's own row through `changeCampaignAsGm`, and any other write of the
+GM's through `writeAsGm`, which asks once it is written (`services/gmNow.ts`);
+a transaction of its own calls `holdToGm`. Placing a file asks
+`canPlaceAssetAtScope` again (`placeAsset` in `routes/assets.ts`). A
+character's owner may also change it, and a file has a rule for each scope, so
+those routes run again from the start where what they were judged by has
+changed (`judgedAsItIsNow` in `services/judgedAgain.ts`; `changeAsJudged` in
+`services/assetGrounds.ts` for a delete, a move or a save of a file). The
+deletion of a campaign asks for its owner and for `isAdminNow`
+(`services/permissions.ts`) once it has the row (`deleteCampaignAndFiles`).
+
+```typescript
+// ✅ CORRECT - the role is asked once the campaign's row is held
+try {
+  await changeCampaignAsGm(senderOf(req), (tx) => tx.campaign.update({ where: { id }, data }));
+} catch (error) {
+  const refused = gmRefusal(error);
+  if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+  throw error;
+}
+```
+
+### 5. TypeScript Types
 ```typescript
 // ✅ CORRECT - Use AuthenticatedRequest
 router.get('/', campaignMember, async (req: AuthenticatedRequest, res: Response) => {

@@ -66,10 +66,14 @@ describe('OrphanedFilesPanel', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Delete Leftover Files' });
     expect(within(dialog).getByText(/cannot be brought back/)).toBeInTheDocument();
     expect(deleteOrphanedFiles).not.toHaveBeenCalled();
+    // On the page before it says anything, which a screen reader needs to read it.
+    // The question is over the panel, so its places are read as hidden.
+    const places = screen.getAllByRole('status', { hidden: true });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete Files' }));
 
     await waitFor(() => expect(deleteOrphanedFiles).toHaveBeenCalledWith(['documents/global/a.md', 'maps/global/thumb_b.png']));
     expect(await screen.findByText(/Deleted 1 file\. 1 was kept because it is no longer a leftover file\./)).toBeInTheDocument();
+    expect(places.filter((at) => /^Deleted 1 file\./.test(at.textContent ?? ''))).toHaveLength(1);
     expect(screen.queryByText('documents/global/a.md')).not.toBeInTheDocument();
   });
 

@@ -84,7 +84,7 @@ export const VibePeriodSchema = z.object({
 
 /**
  * A campaign's atmosphere settings, as both settings routes save them
- * (`PUT /campaigns/:id/vibe` and `PUT /campaigns/:id`, through saveVibeSettings
+ * (`PUT /campaigns/:id/vibe` and `PUT /campaigns/:id`, through storeVibeSettings
  * in services/vibeSave.ts). `periods` is the part with a fixed shape; other
  * keys are stored as sent, which is why they pass through here, except
  * atmosphere audio, which the save keeps as stored.

@@ -6,6 +6,7 @@
  * move to the next, and each light's reach used to be raycast again every
  * time. It is kept now, by what the walls and the light are, so a changed
  * wall or a moved light is worked out afresh and never answered from before.
+ * What each player's token looks out on is kept with it.
  */
 
 import * as raycasting from '../raycasting';
@@ -106,6 +107,33 @@ describe('a light\'s reach across reads of the map', () => {
   });
 });
 
+describe('what a player\'s token looks out on, across reads of the map', () => {
+  /** How many tokens' line of sight was raycast: a token's has no radius. */
+  const tokensRaycast = () => reaches.mock.calls.filter((call) => (call[4] ?? 0) === 0).length;
+  const seenFrom = (x: number, walls: WallSegment[]) => {
+    const read = JSON.parse(JSON.stringify({ walls, tokens: [token('me', x, 4, 'p1'), token('npc', 14, 4)] })) as { walls: unknown; tokens: Token[] };
+    return filterTokensByLighting(read.tokens, 'p1', read.walls, SIZE, SIZE, GRID, true, [], true).map((t) => t.id);
+  };
+  /** A wall across the row the two stand on. */
+  const across: WallSegment = { id: 'w3', x1: 800, y1: 1400, x2: 800, y2: 1700, type: 'wall' };
+
+  it('is raycast once while the walls and its place stay as they are', () => {
+    seenFrom(3, [across]);
+    const first = tokensRaycast();
+    expect(seenFrom(3, [across])).toEqual(['me']);
+    expect(tokensRaycast()).toBe(first);
+  });
+
+  it('is raycast again once it moves or a wall changes, and never answers from before', () => {
+    expect(seenFrom(4, [across])).toEqual(['me']);
+    const before = tokensRaycast();
+    expect(seenFrom(4, [{ ...across, type: 'door-open' }])).toEqual(['me', 'npc']);
+    expect(seenFrom(10, [across])).toEqual(['me', 'npc']);
+    expect(seenFrom(4, [across])).toEqual(['me']);
+    expect(tokensRaycast()).toBe(before + 2);
+  });
+});
+
 describe('what is kept of the lights\' reach', () => {
   // A light at an x listed in `sizes` reaches a polygon of that many points,
   // all at the light: it lights nothing, and only its size matters here.
@@ -124,7 +152,8 @@ describe('what is kept of the lights\' reach', () => {
   const raycastAt = (x: number) => reaches.mock.calls.filter((call) => call[0].x === x && (call[4] ?? 0) > 0).length;
 
   it('lets the oldest go once the points kept pass the bound', () => {
-    const half = LIGHT_REACH_POINTS_KEPT / 2;
+    // Short of a half, which leaves room for what the player's token looks out on.
+    const half = LIGHT_REACH_POINTS_KEPT / 2 - 1000;
     sizes.set(501, half).set(502, half).set(503, half);
     sent([], [light('a', 501)]);
     sent([], [light('b', 502)]);

@@ -22,7 +22,7 @@ interface DiceResultProps {
  * Display a single dice roll result with breakdown and animations
  */
 export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = false }: DiceResultProps) {
-  const { userName, characterName, expression, result, breakdown, purpose, timestamp, secret } = roll;
+  const { userName, characterName, expression, result, breakdown, purpose, timestamp, secret, heardBySome } = roll;
 
   /**
    * A roll is about a character or a creature; the person who pressed the
@@ -98,12 +98,14 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
   };
 
   // A secret roll's mark. The wording differs because the cases mean
-  // different things: yours is hidden from the other players (from the
-  // players, when you are the GM, who has no GM to see it), and the one you
-  // are reading as GM is somebody else's.
-  const secretTitle = isCurrentUser
-    ? rollerIsGM ? 'Hidden from the players' : 'Hidden from the other players - your GM can still see it'
-    : 'A player rolled this secretly; you see it as GM';
+  // different things. One a GM made from a creature some players saw was shown
+  // to those, and any other of a GM's is hidden from the players, whichever GM
+  // reads it. A player's own is hidden from the other players. Somebody else's
+  // is read by a GM alone: a player's, or a former GM's, which nothing sent
+  // with it tells apart.
+  const others = isCurrentUser ? 'Hidden from the other players - your GM can still see it' : 'Rolled secretly; you see it as GM';
+  const ofGm = rollerIsGM ? 'Hidden from the players' : others;
+  const secretTitle = heardBySome ? 'Shown only to the players who could see this creature' : ofGm;
   const secretWhose = isCurrentUser ? '' : ' (GM view)';
 
   // Format timestamp

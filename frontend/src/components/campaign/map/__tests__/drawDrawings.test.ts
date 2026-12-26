@@ -61,7 +61,7 @@ function recorder(measure: (text: string) => number = (text) => text.length * 10
   return { ctx: ctx as unknown as CanvasRenderingContext2D, calls };
 }
 
-const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 20, mapHeight: 20 };
+const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 20, mapHeight: 20, gridType: 'square' };
 
 let made = 0;
 function drawing(extra: Partial<Drawing> = {}): Drawing {

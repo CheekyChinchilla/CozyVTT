@@ -94,6 +94,40 @@ describe('the picture Paint opens on', () => {
   });
 });
 
+describe('a map whose picture is lined up with its grid', () => {
+  const lined = { ...map, imageUrl: '/api/assets/maps/new', drawnBackground: '#2b3a4c', imageCellSize: 100, imageOffsetX: 40, imageOffsetY: 0 } as CampaignMap;
+
+  /** What Mapmaker drew on its canvas as it opened: its fills in their colour, and where the picture went. */
+  function opening(on: CampaignMap) {
+    const image = document.createElement('img');
+    Object.defineProperties(image, { naturalWidth: { value: 1700 }, naturalHeight: { value: 2500 } });
+    const drawn: unknown[][] = [];
+    const make = () => {
+      const canvas = makeCanvas();
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('makeCanvas gives a context');
+      ctx.fillRect = (...at) => { drawn.push(['fill', ctx.fillStyle, ...at]); };
+      ctx.drawImage = (...args: unknown[]) => { drawn.push(['picture', ...args.slice(1)]); };
+      return canvas;
+    };
+    let paint: PaintSurface | null = null;
+    render(<Harness onPaint={(p) => { paint = p; }} seen={[]} on={on} picture={{ image, url: '/api/assets/maps/new' }} make={make} />);
+    act(() => { paint!.open(); });
+    return drawn;
+  }
+
+  it('is painted from where the map shows it, cut at the edge, over the map\'s own colour', () => {
+    expect(opening(lined)).toEqual([
+      ['fill', '#2b3a4c', 0, 0, 1000, 1000],
+      ['picture', 0, 0, 1700, 2000, 30, 0, 850, 1000],
+    ]);
+  });
+
+  it('is stretched over the canvas on any other map, with nothing under it', () => {
+    expect(opening({ ...lined, imageCellSize: null, imageOffsetX: 0 })).toEqual([['picture', 0, 0, 1000, 1000]]);
+  });
+});
+
 vi.mock('@/services/map.service', () => ({ default: { updateMap: vi.fn(), getMap: vi.fn() } }));
 vi.mock('@/services/api', () => ({ api: { deleteAsset: vi.fn(), getAsset: vi.fn(), getServerConfig: vi.fn(), uploadAsset: vi.fn() } }));
 

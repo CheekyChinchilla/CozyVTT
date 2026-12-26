@@ -11,7 +11,9 @@
  */
 
 import { z } from 'zod';
+import { DISTANCE_UNITS, GRID_TYPES, type GridType } from '../utils/rules/mapGrid';
 import { MAP_LIMITS, MAX_COORDINATE, MAX_FOG_CELLS } from './mapLimits';
+import { readLights, readWalls } from '../utils/prisma-json';
 
 export { MAP_LIMITS, MAX_COORDINATE, MAX_FOG_CELLS };
 
@@ -34,13 +36,101 @@ export const GridSizeSchema = z
   .min(MAP_LIMITS.minGridSize, GRID_SIZE_MESSAGE)
   .max(MAP_LIMITS.maxGridSize, GRID_SIZE_MESSAGE);
 
-const FEET_MESSAGE = between('Feet per square', MAP_LIMITS.minFeetPerSquare, MAP_LIMITS.maxFeetPerSquare, '');
-/** Feet per grid square. */
+const FEET_MESSAGE = between('Scale per square', MAP_LIMITS.minFeetPerSquare, MAP_LIMITS.maxFeetPerSquare, '');
+/** A map's scale as a whole number, in the map's unit; the field's name is from when every map was in feet. */
 export const FeetPerSquareSchema = z
   .number(FEET_MESSAGE)
   .int(FEET_MESSAGE)
   .min(MAP_LIMITS.minFeetPerSquare, FEET_MESSAGE)
   .max(MAP_LIMITS.maxFeetPerSquare, FEET_MESSAGE);
+
+/** How a map is laid out: one of GRID_TYPES (utils/rules/mapGrid.ts). */
+export const GridTypeSchema = z.enum(GRID_TYPES, 'Grid type must be square or none');
+
+/** The unit a map's distances are shown in: one of DISTANCE_UNITS. */
+export const DistanceUnitSchema = z.enum(DISTANCE_UNITS, 'Distance unit must be ft, m, mi or km');
+
+/** To two decimal places, as a map's scale and its picture's placement are kept. */
+export const toHundredths = (value: number): number => Math.round(value * 100) / 100;
+
+const DISTANCE_MESSAGE = `Distance per cell must be a number from ${MAP_LIMITS.minDistancePerCell} to ${MAP_LIMITS.maxDistancePerCell}`;
+/**
+ * How far one cell is, in the map's unit. A value inside the limits is kept
+ * to two decimal places; the limits are asked first, so rounding never brings
+ * a value from outside them in.
+ */
+export const DistancePerCellSchema = z
+  .number(DISTANCE_MESSAGE)
+  .min(MAP_LIMITS.minDistancePerCell, DISTANCE_MESSAGE)
+  .max(MAP_LIMITS.maxDistancePerCell, DISTANCE_MESSAGE)
+  .transform(toHundredths);
+
+// ── How a map's picture lies under its grid ─────────────────────────────────
+
+/**
+ * The three columns that say it. `imageCellSize` is the size of one cell in
+ * the picture's own pixels, null for a picture stretched across the whole
+ * map; the offsets are where the first whole cell starts in the picture, in
+ * those pixels.
+ */
+export interface PicturePlacement {
+  imageCellSize: number | null;
+  imageOffsetX: number;
+  imageOffsetY: number;
+}
+
+/** A picture stretched across its map, as on every map from before the columns. */
+export const STRETCHED_PICTURE: PicturePlacement = { imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 };
+
+export const IMAGE_CELL_SIZE_MESSAGE = `Image cell size must be a number from ${MAP_LIMITS.minImageCellSize} to ${MAP_LIMITS.maxImageCellSize} pixels`;
+export const imageOffsetMessage = (side: 'x' | 'y') => `Image offset (${side}) must be a number from 0 to less than the image cell size`;
+export const IMAGE_OFFSET_ALONE_MESSAGE = 'An image offset needs an image cell size';
+
+/** Kept as DistancePerCellSchema keeps a scale: the limits first, then two decimal places. */
+const ImageCellSizeSchema = z
+  .number(IMAGE_CELL_SIZE_MESSAGE)
+  .min(MAP_LIMITS.minImageCellSize, IMAGE_CELL_SIZE_MESSAGE)
+  .max(MAP_LIMITS.maxImageCellSize, IMAGE_CELL_SIZE_MESSAGE)
+  .transform(toHundredths);
+
+const ImageOffsetSchema = (side: 'x' | 'y') =>
+  z.number(imageOffsetMessage(side)).min(0, imageOffsetMessage(side)).transform(toHundredths);
+
+/**
+ * What a request sends of the three, each checked on its own and left out
+ * where the request leaves it out. Whether the offsets fit the cell size is
+ * picturePlacementProblem's question, once the request is put on what the
+ * map has (picturePlacementAfter).
+ */
+export const PicturePlacementSentSchema = z.object({
+  imageCellSize: ImageCellSizeSchema.nullable().optional(),
+  imageOffsetX: ImageOffsetSchema('x').optional(),
+  imageOffsetY: ImageOffsetSchema('y').optional(),
+});
+export type PicturePlacementSent = z.output<typeof PicturePlacementSentSchema>;
+
+/** The placement a map stored as `stored` has once `sent` is applied: a cell size of null takes both offsets with it. */
+export function picturePlacementAfter(stored: PicturePlacement, sent: PicturePlacementSent): PicturePlacement {
+  const imageCellSize = sent.imageCellSize === undefined ? stored.imageCellSize : sent.imageCellSize;
+  const kept = imageCellSize === null ? STRETCHED_PICTURE : stored;
+  return {
+    imageCellSize,
+    imageOffsetX: sent.imageOffsetX ?? kept.imageOffsetX,
+    imageOffsetY: sent.imageOffsetY ?? kept.imageOffsetY,
+  };
+}
+
+/** How many cells an offset must stay under, by how the map is laid out. */
+const IMAGE_OFFSET_UNDER_CELLS: Record<GridType, number> = { square: 1, none: 1 };
+
+/** Why a map laid out as `gridType` cannot have this placement, as the routes answer it, or null. */
+export function picturePlacementProblem(placement: PicturePlacement, gridType: GridType): string | null {
+  const { imageCellSize, imageOffsetX, imageOffsetY } = placement;
+  if (imageCellSize === null) return imageOffsetX > 0 || imageOffsetY > 0 ? IMAGE_OFFSET_ALONE_MESSAGE : null;
+  const end = imageCellSize * IMAGE_OFFSET_UNDER_CELLS[gridType];
+  if (!(imageOffsetX < end)) return imageOffsetMessage('x');
+  return imageOffsetY < end ? null : imageOffsetMessage('y');
+}
 
 /** The colour a map drawn in CozyVTT was made in, as #rrggbb. */
 export const DrawnBackgroundSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
@@ -102,18 +192,38 @@ export interface MapExtent { width: number; height: number; gridSize: number }
 interface WallLike { id: string; x1: number; y1: number; x2: number; y2: number }
 interface LightLike { id: string; x: number; y: number }
 
-/** The box, in map pixels, that a map's walls and lights must lie in. */
-export function geometryRegion(map: MapExtent): { minX: number; minY: number; maxX: number; maxY: number } {
+/** A box in map pixels. */
+export interface Region { minX: number; minY: number; maxX: number; maxY: number }
+
+/**
+ * The box that ends GEOMETRY_MARGIN_SQUARES past each of a map's edges, which
+ * an edit that moves its walls and lights keeps them in. The whole map is in
+ * it whatever its size, which geometryRegion cannot say of a map stored
+ * before the size limits.
+ */
+export function aroundMap(map: MapExtent): Region {
   const margin = GEOMETRY_MARGIN_SQUARES * map.gridSize;
+  return { minX: -margin, minY: -margin, maxX: map.width * map.gridSize + margin, maxY: map.height * map.gridSize + margin };
+}
+
+/** The box that a map's walls and lights must lie in when they are sent: aroundMap, no further out than MAX_COORDINATE. */
+export function geometryRegion(map: MapExtent): Region {
+  const { minX, minY, maxX, maxY } = aroundMap(map);
   return {
-    minX: Math.max(-MAX_COORDINATE, -margin),
-    minY: Math.max(-MAX_COORDINATE, -margin),
-    maxX: Math.min(MAX_COORDINATE, map.width * map.gridSize + margin),
-    maxY: Math.min(MAX_COORDINATE, map.height * map.gridSize + margin),
+    minX: Math.max(-MAX_COORDINATE, minX),
+    minY: Math.max(-MAX_COORDINATE, minY),
+    maxX: Math.min(MAX_COORDINATE, maxX),
+    maxY: Math.min(MAX_COORDINATE, maxY),
   };
 }
 
-function pointInRegion(x: number, y: number, r: ReturnType<typeof geometryRegion>): boolean {
+/** The box an edit keeps a map's drawings in: geometryRegion, and all of a map stored larger than that is. */
+export function drawingRegion(map: MapExtent): Region {
+  const region = geometryRegion(map);
+  return { ...region, maxX: Math.max(region.maxX, map.width * map.gridSize), maxY: Math.max(region.maxY, map.height * map.gridSize) };
+}
+
+function pointInRegion(x: number, y: number, r: Region): boolean {
   return x >= r.minX && x <= r.maxX && y >= r.minY && y <= r.maxY;
 }
 
@@ -138,7 +248,7 @@ const lightKey = (l: LightLike) => `${l.id}|${l.x}|${l.y}`;
  */
 export function wallOutsideMap(walls: WallLike[], map: MapExtent, stored: unknown = []): WallLike | undefined {
   const region = geometryRegion(map);
-  const kept = new Set((Array.isArray(stored) ? (stored as WallLike[]) : []).map(wallKey));
+  const kept = new Set(readWalls(stored).map(wallKey));
   return walls.find((w) =>
     !(pointInRegion(w.x1, w.y1, region) && pointInRegion(w.x2, w.y2, region)) && !kept.has(wallKey(w))
   );
@@ -147,7 +257,7 @@ export function wallOutsideMap(walls: WallLike[], map: MapExtent, stored: unknow
 /** The first light outside the map's region, or undefined; as wallOutsideMap. */
 export function lightOutsideMap(lights: LightLike[], map: MapExtent, stored: unknown = []): LightLike | undefined {
   const region = geometryRegion(map);
-  const kept = new Set((Array.isArray(stored) ? (stored as LightLike[]) : []).map(lightKey));
+  const kept = new Set(readLights(stored).map(lightKey));
   return lights.find((l) => !pointInRegion(l.x, l.y, region) && !kept.has(lightKey(l)));
 }
 

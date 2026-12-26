@@ -12,10 +12,17 @@
  *
  * All CozyVTT coordinates are in pixels. We convert to grid-square units
  * by dividing by gridSizePx.
+ *
+ * A file's grid starts at 0, 0 and its picture at map_origin. A picture
+ * stretched across its map starts with the grid; one lined up with the grid
+ * can start part of a cell in (utils/picturePlacement.ts).
  */
 
 import type { WallSegment, LightSource } from '../types/walls';
 import logger from '../utils/logger';
+import { pictureStart, type PictureSize } from '../utils/picturePlacement';
+import { lightAsRead, lightHasPlace, wallEnds } from '../utils/storedGeometry';
+import { toHundredths, type PicturePlacement } from '../validators/maps';
 
 // ── UVTT output types ─────────────────────────────────────────────────────────
 
@@ -64,8 +71,10 @@ export interface UVTTExportInput {
   wallSegments: WallSegment[];
   lights: LightSource[];
   imageBuffer: Buffer;     // raw image file bytes
-  /** Original image width in pixels — used to calculate pixels_per_grid */
-  imageWidthPx?: number;
+  /** The picture's size as it is shown, in its own pixels */
+  picture: PictureSize;
+  /** How the picture lies under the grid */
+  placement: PicturePlacement;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -147,6 +156,31 @@ function mergeWallPolylines(segments: WallSegment[]): UVTTPoint[][] {
   return polys;
 }
 
+/**
+ * Where the picture is on the file's grid. One lined up with the grid is
+ * given by its own cells, and unrounded, since its size in them is seldom
+ * whole. A stretched one's squares are seldom a whole number of its pixels
+ * either: to the nearest one, the grid of a 1,408 pixel picture of 20 squares
+ * would end 8 pixels short of its edge.
+ */
+function resolutionOf({ mapWidth, mapHeight, gridSizePx, picture, placement }: UVTTExportInput): UVTTOutput['resolution'] {
+  const cell = placement.imageCellSize;
+  if (cell !== null) {
+    // With a grid size of 1, lengths are in cells.
+    const inCells = { ...placement, width: mapWidth, height: mapHeight, gridSize: 1 };
+    return {
+      map_origin: { x: pictureStart(inCells, 'x'), y: pictureStart(inCells, 'y') },
+      map_size: { x: picture.width / cell, y: picture.height / cell },
+      pixels_per_grid: cell,
+    };
+  }
+  return {
+    map_origin: { x: 0, y: 0 },
+    map_size: { x: mapWidth, y: mapHeight },
+    pixels_per_grid: mapWidth > 0 ? toHundredths(picture.width / mapWidth) : gridSizePx,
+  };
+}
+
 // ── Exporter ──────────────────────────────────────────────────────────────────
 
 /**
@@ -155,12 +189,14 @@ function mergeWallPolylines(segments: WallSegment[]): UVTTPoint[][] {
  * @returns Buffer containing the JSON UVTT file content
  */
 export function buildUVTT(input: UVTTExportInput): Buffer {
-  const { mapWidth, mapHeight, gridSizePx, wallSegments, lights, imageBuffer, imageWidthPx } = input;
-
-  // Calculate pixels_per_grid from actual image dimensions if available
-  const ppg = imageWidthPx && mapWidth > 0
-    ? Math.round(imageWidthPx / mapWidth)
-    : gridSizePx;
+  const { mapWidth, mapHeight, gridSizePx, imageBuffer } = input;
+  // A wall or a light with no place has none to write, and would go out as
+  // null, which another program may read as the map's corner.
+  const wallSegments = input.wallSegments.flatMap((wall) => {
+    const ends = wallEnds(wall);
+    return ends ? [{ ...wall, ...ends }] : [];
+  });
+  const lights = input.lights.map(lightAsRead).filter(lightHasPlace);
 
   // Separate walls from doors/portals. A window does not block sight, so it
   // goes out as an open portal: written into line_of_sight it would come back
@@ -219,11 +255,7 @@ export function buildUVTT(input: UVTTExportInput): Buffer {
 
   const output: UVTTOutput = {
     format: 0.3,
-    resolution: {
-      map_origin: { x: 0, y: 0 },
-      map_size: { x: mapWidth, y: mapHeight },
-      pixels_per_grid: ppg,
-    },
+    resolution: resolutionOf(input),
     line_of_sight: lineOfSight,
     portals,
     lights: uvttLights,
@@ -231,7 +263,7 @@ export function buildUVTT(input: UVTTExportInput): Buffer {
   };
 
   logger.info(
-    `[uvtt-export] Exporting: ${mapWidth}×${mapHeight} grid, ${ppg} ppg, ` +
+    `[uvtt-export] Exporting: ${mapWidth}×${mapHeight} grid, ${output.resolution.pixels_per_grid} ppg, ` +
     `${lineOfSight.length} polylines, ${portals.length} portals, ${uvttLights.length} lights`
   );
 

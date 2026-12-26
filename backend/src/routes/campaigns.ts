@@ -4,17 +4,20 @@ import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { authenticated, campaignMember, campaignGM, adminOnly } from '../middleware/compose';
 import { prisma } from '../config/database';
 import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permissions';
-import { getSpiritVisibility, MAP_SELECT_SENT_TO_EVERYONE } from '../utils/spirit-layer';
+import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
+import { scaleInStep } from '../utils/rules/mapGrid';
+import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf, WAITING_TRANSACTION, writeAsGm } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiative } from '../websocket/handlers/initiative';
+import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance, LEFT_MESSAGE } from '../websocket/utils';
 import { takeMemberOut, tellTableMemberLeft, type TakeOutRefusal } from '../services/campaignMembers';
-import { broadcastMapData } from '../websocket/shared';
+import { broadcastMapData, resendDrawings } from '../websocket/shared';
 import { clearState as clearCombatState } from '../websocket/initiativeState';
 import { isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email';
 import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
 import { issueMessages } from '../validators/issueMessages';
-import { saveVibeSettings, vibeAudioRefusal } from '../services/vibeSave';
+import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal } from '../services/vibeSave';
 import { prepareCampaignExport, ExportTooLargeError, type PreparedExport } from '../services/campaignExporter';
 import { CAMPAIGN_ARCHIVE_MAX_BYTES, megabytes } from '../utils/campaignArchiveSize';
 import { previewCampaignImport, importCampaign, importTempDirectory, packageFileOfArchive, CampaignSystemChangedError, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
@@ -24,7 +27,7 @@ import { ArchiveRefusedError } from '../utils/archive';
 import { packageUnavailableMessage } from '../services/archiveSystemPackage';
 import { ImportSystemCheckSchema } from '../validators/gameSystem';
 import { CreateCampaignSchema, UpdateCampaignSchema, TransferGMSchema, CampaignInviteSchema, VibeSettingsSchema, DeleteCampaignSchema } from '../validators/campaigns';
-import { campaignFilesOnDeletion, deleteCampaignAndFiles } from '../services/campaignDeletion';
+import { campaignFilesOnDeletion, deleteCampaignAndFiles, NotDeleted } from '../services/campaignDeletion';
 import { CreatePersonalNoteSchema, UpdatePersonalNoteSchema, MAX_NOTES_PER_CAMPAIGN } from '../validators/personalNotes';
 import { UpdateSessionNotesSchema, EndSessionSchema } from '../validators/sessionNotes';
 import { listLeftCampaigns, getLeftCampaign, getLeftCampaignNote, getLeftCampaignNotes } from './leftCampaigns';
@@ -59,7 +62,6 @@ import {
 import { randomUUID } from 'crypto';
 import path from 'path';
 import fsp from 'fs/promises';
-import { resendDrawings } from '../services/mapDrawings';
 const router = Router();
 
 /**
@@ -241,44 +243,30 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
     }
 
-    // Create campaign with default vibe settings and optional gameSystem
-    const campaign = await prisma.campaign.create({
-      data: {
-        name,
-        description: description || '',
-        ownerId: userId,
-        vibeSettings: toJson(DEFAULT_VIBE_SETTINGS),
-        gameSystem: gameSystem || null,
-      },
-    });
-
-    // Automatically add creator as GM
-    await prisma.campaignMembership.create({
-      data: {
-        userId,
-        campaignId: campaign.id,
-        role: 'GM',
-        characterIds: [],
-      },
-    });
-
-    // Fetch campaign with memberships to return complete data.
-    // SECURITY: see note in GET /api/campaigns — never embed `email` in
-    // member-facing payloads.
-    const campaignWithMemberships = await prisma.campaign.findUnique({
-      where: { id: campaign.id },
-      include: {
-        memberships: {
-          include: {
-            user: { select: MEMBER_USER_SELECT },
-          },
+    // The campaign and its creator's membership as its GM together: without
+    // the membership nobody could open it. What is answered is read with them.
+    const campaign = await prisma.$transaction(async (tx) => {
+      const { id } = await tx.campaign.create({
+        data: {
+          name,
+          description: description || '',
+          ownerId: userId,
+          vibeSettings: toJson(DEFAULT_VIBE_SETTINGS),
+          gameSystem: gameSystem || null,
         },
-      },
-    });
+      });
+      await tx.campaignMembership.create({ data: { userId, campaignId: id, role: 'GM', characterIds: [] } });
+      // SECURITY: see note in GET /api/campaigns — never embed `email` in
+      // member-facing payloads.
+      return tx.campaign.findUniqueOrThrow({
+        where: { id },
+        include: { memberships: { include: { user: { select: MEMBER_USER_SELECT } } } },
+      });
+    }, WAITING_TRANSACTION);
 
     return res.status(201).json({
       message: 'Campaign created successfully',
-      campaign: campaignWithMemberships,
+      campaign,
     });
   } catch (error) {
     const unknownSystem = unknownGameSystemRefusal(error);
@@ -299,6 +287,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
 router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId } = req.params;
+    const role = req.campaignMembership!.role;
 
     const campaign = await prisma.campaign.findUnique({
       where: { id: campaignId },
@@ -323,9 +312,9 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
         // GET /api/campaigns/:campaignId/maps/:id (spirit-filtered) and character
         // sheets via GET /api/characters/:id. Frontend only reads ids + a few
         // metadata fields from these arrays (map move-to-map, token ownership).
-        // The fields everyone is sent of a map, and the spirit layer address,
-        // blanked below for a member who may not have it.
-        maps: { select: { ...MAP_SELECT_SENT_TO_EVERYONE, spiritLayerUrl: true } },
+        // The fields this member is sent of a map, and the spirit layer
+        // address, blanked below for a member who may not have it.
+        maps: { select: { ...mapSelectFor(role), spiritLayerUrl: true } },
         characters: {
           select: {
             id: true,
@@ -361,11 +350,10 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
     // A map's spirit layer is for the GM and for a player who has crossed
     // over. The map fetch hides its address from everyone else, and so must
     // this list: any member can fetch the image by the address alone.
-    const role = req.campaignMembership!.role;
     const spiritVisible = role === 'GM' || (await getSpiritVisibility(campaignId, req.session.userId!));
     // A player is told about the map the campaign is showing and no other;
     // the rest are the GM's until they switch to them (canReadMap).
-    const shown = campaignRest.maps.filter((m) => canReadMap(role, m.id, campaignRest.currentMapId));
+    const shown = campaignRest.maps.filter((m) => canReadMap(role, m.id, campaignRest.currentMapId)).map(scaleInStep);
     const maps = spiritVisible
       ? shown
       : shown.map((m) => ({ ...m, spiritLayerUrl: null }));
@@ -505,7 +493,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     if (name !== undefined) updateData.name = name;
     if (description !== undefined) updateData.description = description;
     if (status !== undefined) updateData.status = status;
-    // Vibe settings are saved after the rest, as PUT .../vibe saves them;
+    // Vibe settings are saved with the rest, as PUT .../vibe saves them;
     // a track the GM may not play to the table refuses the whole request
     // before anything is written.
     if (vibeSettings !== undefined) {
@@ -548,17 +536,36 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
       updateData.gameSystem = gameSystem;
     }
 
+    const save = async (tx: Prisma.TransactionClient) => ({
+      before: await tx.campaign.findUniqueOrThrow({ where: { id: campaignId }, select: { spiritLayerEnabled: true } }),
+      campaign: await tx.campaign.update({ where: { id: campaignId }, data: updateData }),
+      vibe: vibeSettings === undefined ? null : await storeVibeSettings(tx, campaignId, vibeSettings),
+    });
     // A status is set between sessions only, under the same hold as the
     // session steps, so a Start cannot slip in beside it.
     const outcome = status === undefined
-      ? { campaign: await prisma.campaign.update({ where: { id: campaignId }, data: updateData }) }
-      : await withSessionsHeld(campaignId, async (tx) => (await openSession(tx, campaignId))
-        ? sessionRefusal(400, 'End the session before changing the campaign status')
-        : { campaign: await tx.campaign.update({ where: { id: campaignId }, data: updateData }) });
+      ? await changeCampaignAsGm(senderOf(req), save)
+      : await withSessionsHeld(campaignId, async (tx) => {
+        await holdToGm(tx, senderOf(req));
+        return (await openSession(tx, campaignId))
+          ? sessionRefusal(400, 'End the session before changing the campaign status')
+          : save(tx);
+      });
     if ('refused' in outcome) return sendSessionRefusal(res, outcome);
-    const campaign = vibeSettings === undefined
-      ? outcome.campaign
-      : { ...outcome.campaign, ...(await saveVibeSettings(campaignId, req.session.userId!, vibeSettings)) };
+    const campaign = { ...outcome.campaign, ...outcome.vibe?.saved };
+    if (outcome.vibe) await tellOfVibeSave(campaignId, req.session.userId!, outcome.vibe);
+
+    // As the live switch tells it, where it was changed: players are sent
+    // other tokens for it, and a page that only had the setting would go on
+    // holding those it is no longer sent.
+    const visible = campaign.spiritLayerEnabled;
+    if (visible !== outcome.before.spiritLayerEnabled) {
+      try {
+        await tellOfSpiritLayer(getSocketInstance(), campaignId, { visible, by: req.session.userId, currentMapId: campaign.currentMapId });
+      } catch (error) {
+        logger.error('Spirit layer saved but the table not told', { err: error, campaignId });
+      }
+    }
 
     // Every member's page shows these, so a player at the table follows them
     // without a reload: the chat box's cooldown, the campaign's name, whether
@@ -590,6 +597,8 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
   } catch (error) {
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -617,9 +626,13 @@ router.put('/:campaignId/vibe', campaignGM, async (req: AuthenticatedRequest, re
     const refusal = await vibeAudioRefusal(campaignId, req.session.userId!, parsed.data);
     if (refusal) return res.status(400).json({ error: 'Validation Error', message: refusal });
 
-    const saved = await saveVibeSettings(campaignId, req.session.userId!, parsed.data);
+    const stored = await changeCampaignAsGm(senderOf(req), (tx) => storeVibeSettings(tx, campaignId, parsed.data));
+    await tellOfVibeSave(campaignId, req.session.userId!, stored);
+    const { saved } = stored;
     return res.status(200).json({ message: 'Vibe settings updated successfully', ...saved });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating vibe settings', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -655,11 +668,13 @@ router.get('/:campaignId/deletion-files', authenticated, async (req: Authenticat
   }
 });
 
+const NOT_THEIRS_TO_DELETE = { error: 'Forbidden', message: 'Only the campaign owner or admin can delete this campaign' };
+
 /**
  * DELETE /api/campaigns/:campaignId
  * Delete a campaign. With `deleteFiles`, the files named there that only the
  * campaign uses, and the caller may delete, go with it.
- * Requires: Campaign owner or Admin
+ * Requires: Campaign owner or Admin, as they are once nothing else holds the campaign
  */
 router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -671,10 +686,7 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
     const hasPermission = await canDeleteCampaign(userId, campaignId, platformRole);
 
     if (!hasPermission) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'Only the campaign owner or admin can delete this campaign',
-      });
+      return res.status(403).json(NOT_THEIRS_TO_DELETE);
     }
 
     const parsed = DeleteCampaignSchema.safeParse(req.body);
@@ -711,6 +723,11 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
       deletedFiles,
     });
   } catch (error) {
+    if (error instanceof NotDeleted) {
+      return error.why === 'gone'
+        ? res.status(404).json({ error: 'Not Found', message: 'Campaign not found' })
+        : res.status(403).json(NOT_THEIRS_TO_DELETE);
+    }
     logger.error('Error deleting campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -902,7 +919,7 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
     ]);
 
     // Create or update invitation
-    const invitation = await prisma.campaignInvitation.upsert({
+    const invitation = await writeAsGm(senderOf(req), (tx) => tx.campaignInvitation.upsert({
       where: {
         userId_campaignId: {
           userId,
@@ -928,7 +945,7 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
           },
         },
       },
-    });
+    }));
 
     // Broadcast invitation.received to the invited user (WebSocket, if online)
     try {
@@ -991,6 +1008,8 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
       emailSent,
     });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error inviting user to campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1030,14 +1049,16 @@ router.get('/:campaignId/invitations', campaignGM, async (req: AuthenticatedRequ
 router.delete('/:campaignId/invitations/:invitationId', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, invitationId } = req.params;
-    const { count } = await prisma.campaignInvitation.deleteMany({
+    const { count } = await writeAsGm(senderOf(req), (tx) => tx.campaignInvitation.deleteMany({
       where: { id: invitationId, campaignId, status: 'PENDING' },
-    });
+    }));
     if (count === 0) {
       return res.status(404).json({ error: 'Not Found', message: 'Invitation not found' });
     }
     return res.json({ message: 'Invitation withdrawn' });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error withdrawing invitation', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to withdraw invitation' });
   }
@@ -1060,7 +1081,7 @@ router.delete('/:campaignId/members/:userId', campaignGM, async (req: Authentica
   try {
     const { campaignId, userId } = req.params;
 
-    const refusal = await takeMemberOut(campaignId, userId, 'removed');
+    const refusal = await takeMemberOut(campaignId, userId, 'removed', senderOf(req));
     if (refusal) {
       const refused = REMOVAL_REFUSED[refusal];
       return res.status(refused.status).json({ error: refused.error, message: refused.message });
@@ -1071,6 +1092,8 @@ router.delete('/:campaignId/members/:userId', campaignGM, async (req: Authentica
       message: 'Member removed successfully',
     });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error removing member from campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1141,12 +1164,11 @@ async function followNewRoles(campaignId: string, userIds: string[]): Promise<vo
   for (const userId of userIds) announceRosterChange(userId, [campaignId], 'member.role');
   await resendInitiative(campaignId);
   const shown = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-  const map = shown?.currentMapId ? await prisma.map.findUnique({ where: { id: shown.currentMapId } }) : null;
-  if (!map) return;
-  await broadcastMapData(getSocketInstance(), campaignId, map);
+  if (!shown?.currentMapId) return;
+  await broadcastMapData(getSocketInstance(), campaignId, shown.currentMapId);
   // A drawing for the GM alone goes with the seat: the new GM's page is sent
   // it, and the old GM's page is sent the list without it.
-  await resendDrawings(campaignId, map.id);
+  await resendDrawings(campaignId, shown.currentMapId);
 }
 
 /**
@@ -1175,6 +1197,7 @@ router.put('/:campaignId/members/:userId/role', campaignGM, async (req: Authenti
     // otherwise give this member the seat just before this took it away,
     // leaving the campaign with no GM, or a second GM could be made.
     const outcome = await inSerializableTransaction(async (tx) => {
+      await holdToGm(tx, senderOf(req));
       const membership = await tx.campaignMembership.findUnique({
         where: { userId_campaignId: { userId, campaignId } },
         select: { role: true },
@@ -1232,6 +1255,8 @@ router.put('/:campaignId/members/:userId/role', campaignGM, async (req: Authenti
       membership: updatedMembership,
     });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating member role', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1573,7 +1598,7 @@ router.delete('/:campaignId/messages/join-leave', campaignGM, async (req: Authen
   try {
     const { campaignId } = req.params;
 
-    const result = await prisma.message.deleteMany({
+    const result = await writeAsGm(senderOf(req), (tx) => tx.message.deleteMany({
       where: {
         campaignId,
         type: 'SYSTEM',
@@ -1582,7 +1607,7 @@ router.delete('/:campaignId/messages/join-leave', campaignGM, async (req: Authen
           { metadata: { path: ['action'], equals: 'user.left' } },
         ],
       },
-    });
+    }));
 
     logger.info('Cleared join/leave messages', { campaignId, count: result.count });
 
@@ -1594,6 +1619,8 @@ router.delete('/:campaignId/messages/join-leave', campaignGM, async (req: Authen
       deleted: result.count,
     });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error clearing join/leave messages', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1612,7 +1639,9 @@ router.delete('/:campaignId/messages/join-leave', campaignGM, async (req: Authen
  *
  * SECURITY: secret rolls are the reason this endpoint cannot be a plain
  * "last N rolls for this campaign". The live socket path sends a secret roll
- * only to the person who made it and to GMs; replaying history without the same
+ * to the person who made it and to GMs, and one the GM made from a token that
+ * some members were not sent to GMs and to the members who were, whose ids it
+ * is stored with (`readerIds`); replaying history without the same
  * restriction would hand every player the GM's hidden rolls the moment they
  * pressed refresh — a worse bug than the one being fixed. The visibility filter
  * is applied in the query below, server-side, and must stay there: filtering in
@@ -1664,9 +1693,11 @@ router.get('/:campaignId/dice-rolls', campaignMember, async (req: AuthenticatedR
       ...(campaign.rollHistoryClearedAt
         ? { rolledAt: { gt: campaign.rollHistoryClearedAt } }
         : {}),
-      // A GM sees everything. Everyone else sees public rolls plus their own
-      // secret ones — never someone else's.
-      ...(isGM ? {} : { OR: [{ secret: false }, { secret: true, userId }] }),
+      // A GM sees everything. Everyone else sees public rolls, their own
+      // secret ones, and those the GM made for a creature they were sent when
+      // others were not (storedForTold in websocket/tokenRolls.ts). Such a
+      // roll goes by its readers alone, so a former GM's own is not theirs.
+      ...(isGM ? {} : { OR: [{ secret: false }, { secret: true, userId, readerIds: { equals: null } }, { readerIds: { has: userId } }] }),
     };
 
     const [totalCount, rolls] = await Promise.all([
@@ -1694,8 +1725,11 @@ router.get('/:campaignId/dice-rolls', campaignMember, async (req: AuthenticatedR
       result: roll.result,
       breakdown: roll.breakdown,
       purpose: roll.purpose,
-      secret: roll.secret,
+      // To one of its readers it is an open roll, as it was when it was made.
+      // A GM is told that some have it, and not who.
+      secret: roll.secret && (isGM || !roll.readerIds.includes(userId)),
       timestamp: roll.rolledAt.toISOString(),
+      ...(isGM && roll.readerIds.length > 0 && { heardBySome: true }),
     }));
 
     return res.status(200).json({
@@ -1972,11 +2006,11 @@ router.put('/:campaignId/sessions/:sessionId/notes', campaignGM, async (req: Aut
     // the caller runs *this* campaign, and looking the session up separately
     // would leave a window between the check and the write. A session belonging
     // to someone else's campaign matches nothing and answers 404 — a 403 would
-    // confirm the id exists.
-    const updated = await prisma.session.updateMany({
+    // confirm the id exists. A pause or an end of the session under way holds it.
+    const updated = await writeAsGm(senderOf(req), (tx) => tx.session.updateMany({
       where: { id: sessionId, campaignId },
       data: { notes: trimmed.length > 0 ? trimmed : null },
-    });
+    }));
 
     if (updated.count === 0) {
       return res.status(404).json({ error: 'Not Found', message: 'Session not found' });
@@ -1989,6 +2023,8 @@ router.put('/:campaignId/sessions/:sessionId/notes', campaignGM, async (req: Aut
 
     return res.status(200).json({ session });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating session notes', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2012,6 +2048,7 @@ router.post('/:campaignId/sessions', campaignGM, async (req: AuthenticatedReques
     // The campaign's status is not consulted, so a campaign an older version
     // left marked ACTIVE or PAUSED with no session open can start again.
     const outcome = await withSessionsHeld(campaignId, async (tx, campaign) => {
+      await holdToGm(tx, senderOf(req));
       if (!campaign) return sessionRefusal(404, 'Campaign not found');
       if (await openSession(tx, campaignId)) {
         return sessionRefusal(400, 'A session is already active or paused. Resume or end it first.');
@@ -2051,6 +2088,8 @@ router.post('/:campaignId/sessions', campaignGM, async (req: AuthenticatedReques
       },
     });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error starting session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2072,6 +2111,7 @@ router.put('/:campaignId/sessions/:sessionId/pause', campaignGM, async (req: Aut
     // The snapshot is taken under the hold, so an End sent at the same moment
     // waits, and then ends the session this left paused.
     const outcome = await withSessionsHeld(campaignId, async (tx, campaign) => {
+      await holdToGm(tx, senderOf(req));
       const session = await tx.session.findFirst({ where: { id: sessionId, campaignId } });
       if (!campaign || !session) return sessionRefusal(404, 'Session not found');
       if (session.endedAt) return sessionRefusal(400, 'Session has already ended');
@@ -2103,6 +2143,8 @@ router.put('/:campaignId/sessions/:sessionId/pause', campaignGM, async (req: Aut
       stateSaved: true,
     });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error pausing session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2131,6 +2173,7 @@ router.put('/:campaignId/sessions/:sessionId/end', campaignGM, async (req: Authe
     const notes = parsed.data.notes?.trim();
 
     const outcome = await withSessionsHeld(campaignId, async (tx, campaign) => {
+      await holdToGm(tx, senderOf(req));
       const session = await tx.session.findFirst({ where: { id: sessionId, campaignId } });
       if (!campaign || !session) return sessionRefusal(404, 'Session not found');
       if (session.endedAt) return sessionRefusal(400, 'Session has already ended');
@@ -2175,6 +2218,8 @@ router.put('/:campaignId/sessions/:sessionId/end', campaignGM, async (req: Authe
       stateSaved: saveState,
     });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error ending session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2199,6 +2244,7 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
     // break, silently: a token hidden then was shown to players again, a
     // moved one jumped back, an added one vanished, a map switch reverted.
     const outcome = await withSessionsHeld(campaignId, async (tx, campaign) => {
+      await holdToGm(tx, senderOf(req));
       const session = await openSession(tx, campaignId);
       if (!campaign || !session) return sessionRefusal(400, 'There is no paused session to resume');
       if (campaign.status !== 'PAUSED') return sessionRefusal(400, 'The session is not paused');
@@ -2238,6 +2284,8 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
       },
     });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error resuming session', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

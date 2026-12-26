@@ -1092,6 +1092,9 @@ describe('the Game Systems tab for a screen reader and a finger', () => {
     await rowOf('Brine & Bellows');
     const panel = importPanel();
     expect(within(panel).getByRole('status')).toBeEmptyDOMElement();
+    // Empty, it takes no room and is still on the page: a hidden one is not listened at.
+    expect(within(panel).getByRole('status')).toHaveClass('empty:no-room');
+    expect(within(panel).getByRole('status')).not.toHaveClass('empty:hidden');
     choose(panel, packageFile());
     await userEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
     expect(within(panel).getByRole('status')).toHaveTextContent('Reading the file.');

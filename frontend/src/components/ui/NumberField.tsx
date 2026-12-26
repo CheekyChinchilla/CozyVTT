@@ -48,6 +48,8 @@ interface NumberFieldProps {
   'aria-label'?: string;
   /** Marks the box as holding a value the form refused, or none where one is needed. */
   'aria-invalid'?: boolean;
+  /** The id of the message that says why. */
+  'aria-describedby'?: string;
   title?: string;
 }
 
@@ -65,6 +67,7 @@ export default function NumberField({
   id,
   'aria-label': ariaLabel,
   'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
   title,
 }: NumberFieldProps) {
   // What the box shows. Tracks `value` except while the user is mid-edit, which
@@ -128,6 +131,7 @@ export default function NumberField({
       id={id}
       aria-label={ariaLabel}
       aria-invalid={ariaInvalid || undefined}
+      aria-describedby={ariaDescribedBy}
       title={title}
       value={text}
       min={min}

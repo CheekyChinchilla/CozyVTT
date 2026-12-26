@@ -24,7 +24,7 @@ import { InstalledSystemSheet } from '../character-sheets/InstalledSystemSheet';
 import { CharacterSheetErrorBoundary } from '../character-sheets/ErrorBoundary';
 import { RollModeControl } from '../character-sheets/RollModeControl';
 import { systemSupportsAdvantage, type RollMode } from '@/utils/rollModes';
-import { secretRoll } from '@/utils/secretRolls';
+import { secretRoll, type RolledFrom } from '@/utils/secretRolls';
 
 // Import editor modal
 import CharacterSheetEditorModal from './CharacterSheetEditorModal';
@@ -67,6 +67,8 @@ interface CharacterSheetViewerModalProps {
    * a map the table is not on.
    */
   secretRolls?: boolean;
+  /** The token the sheet was opened from, which each roll from it names (fromToken). */
+  rolledFrom?: RolledFrom;
   onClose: () => void;
   /**
    * Called with the character as stored, each time the sheet loads it again
@@ -84,6 +86,7 @@ export default function CharacterSheetViewerModal({
   campaign,
   publicName,
   secretRolls = false,
+  rolledFrom,
   onClose,
   onCharacterChanged,
 }: CharacterSheetViewerModalProps) {
@@ -240,7 +243,7 @@ export default function CharacterSheetViewerModal({
   const handleRoll = (expression: string, purpose: string, secret?: boolean) => {
     rollFeedback.sent();
     return tableRoll(
-      { expression, purpose, characterName: publicName ?? character.name, ...secretRoll(secretRolls, secret) },
+      { expression, purpose, characterName: publicName ?? character.name, ...rolledFrom, ...secretRoll(secretRolls, secret) },
       (id) => rollFeedback.made(id, purpose || expression),
     );
   };

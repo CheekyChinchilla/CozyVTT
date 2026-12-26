@@ -93,7 +93,7 @@ async function resetGameState() {
       tokens: toJson(seedTokens()),
       wallSegments: toJson(seedWalls()),
       fogData: Prisma.JsonNull,
-      fogEnabled: true,
+      fogEnabled: false,
       lights: toJson([]),
     },
   });
@@ -278,6 +278,9 @@ describe('token movement', () => {
   // knows what a frame gets back.
   it('answers a drag frame off the map with an error, even from a player who may not move the token', async () => {
     const player = await server.connectAndAuth(player1Cookie, campaignId);
+    const refused = waitForEvent<{ message: string }>(player, 'error');
+    player.emit('token.move.start', { tokenId: GM_TOKEN_ID, mapId });
+    expect((await refused).message).toMatch(/permission/);
     const denial = waitForEvent<{ message: string }>(player, 'error');
     player.emit('token.move', { tokenId: GM_TOKEN_ID, mapId, x: 999, y: 5 });
     expect((await denial).message).toBe('Token position out of bounds');
@@ -287,6 +290,9 @@ describe('token movement', () => {
   it('drops a drag frame on the map from a player who may not move the token, without an answer', async () => {
     const player = await server.connectAndAuth(player1Cookie, campaignId);
     const gm = await server.connectAndAuth(gmCookie, campaignId);
+    const refused = waitForEvent<{ message: string }>(player, 'error');
+    player.emit('token.move.start', { tokenId: GM_TOKEN_ID, mapId });
+    expect((await refused).message).toMatch(/permission/);
     const noAnswer = expectNoEvent(player, 'error');
     const nothingSent = expectNoEvent(gm, 'token.moved');
     player.emit('token.move', { tokenId: GM_TOKEN_ID, mapId, x: 12, y: 12 });
@@ -301,11 +307,7 @@ describe('token movement', () => {
 
 describe('walls & doors', () => {
   // These are about who may toggle what; a door under manual fog is refused
-  // for its own reason (doorSight.integration.test.ts), so fog is off here.
-  beforeEach(async () => {
-    await prisma.map.update({ where: { id: mapId }, data: { fogEnabled: false } });
-  });
-
+  // for its own reason (doorSight.integration.test.ts).
   it('GM can add a wall segment: broadcast + persisted', async () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(player1Cookie, campaignId);
@@ -417,6 +419,10 @@ describe('walls & doors', () => {
 // ── 4. Fog of war ────────────────────────────────────────────────────────────
 
 describe('fog of war', () => {
+  beforeEach(async () => {
+    await prisma.map.update({ where: { id: mapId }, data: { fogEnabled: true } });
+  });
+
   it('GM fog reveal: GM gets full state, player gets revealed cells, state persists', async () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(player1Cookie, campaignId);
@@ -1207,6 +1213,7 @@ describe('spirit layer filtering', () => {
     const player = await server.connectAndAuth(player1Cookie, campaignId);
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const quiet = expectNoEvent(gm, 'token.moved', 800);
+    player.emit('token.move.start', { tokenId: SPIRIT_TOKEN_ID, mapId });
     player.emit('token.move', { tokenId: SPIRIT_TOKEN_ID, mapId, x: 16, y: 16 });
     await expect(quiet).resolves.toBeUndefined();
 

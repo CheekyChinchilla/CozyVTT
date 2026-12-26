@@ -77,6 +77,34 @@ describe('useTokenImages', () => {
     expect(result.current.has('a')).toBe(false);
   });
 
+  // Its picture is refused a player while they are not sent the token, so one
+  // that comes and goes at the edge of their sight may be refused once.
+  it.each([
+    ['is back before', ['away', 'back', 'fail']],
+    ['comes back after', ['away', 'fail', 'back']],
+  ])('asks once more for a picture refused as its token left, where the token %s that', (_when, steps) => {
+    const { result, rerender } = renderHook(({ list }) => useTokenImages(list), { initialProps: { list: [token('a', '/p/1')] } });
+    for (const step of steps) {
+      if (step === 'fail') requested[0].fail();
+      else rerender({ list: step === 'back' ? [token('a', '/p/1')] : [] });
+    }
+
+    expect(requested).toHaveLength(2);
+    requested[1].load();
+    expect(result.current.get('a')).toBe(requested[1]);
+  });
+
+  it('asks no more for one refused again after that', () => {
+    const { rerender } = renderHook(({ list }) => useTokenImages(list), { initialProps: { list: [token('a', '/p/1')] } });
+    rerender({ list: [] });
+    rerender({ list: [token('a', '/p/1')] });
+    requested[0].fail();
+    requested[1].fail();
+    rerender({ list: [token('a', '/p/1', 3)] });
+
+    expect(requested).toHaveLength(2);
+  });
+
   it('shows a token its new picture once that loads, whatever finishes first', () => {
     const { result, rerender } = renderHook(({ list }) => useTokenImages(list), { initialProps: { list: [token('a', '/p/old')] } });
     rerender({ list: [token('a', '/p/new')] });

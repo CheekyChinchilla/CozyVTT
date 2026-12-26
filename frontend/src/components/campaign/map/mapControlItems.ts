@@ -4,13 +4,13 @@
 // On the compact layout the band across the top of the map is one row: the
 // zoom buttons and their readout, Ping, Draw and Map controls. Map controls
 // opens the rest of what the toolbar holds for the viewer as an action
-// sheet: Fit to Screen, the grid and its colour, and on a map the ruler and
-// its colour and the AoE shape; for the GM also, on a map, Paint where it is
-// offered (on a map drawn in CozyVTT or one with no picture), Tools, which
-// shows and hides the GM's tool stack (Fog, Walls and Lights), and the spirit
-// tokens. Each row says what pressing it does now, since a row has no
-// pressed state to show. A colour's row keeps the sheet open, so presses go
-// round the colours; the others close it.
+// sheet: Fit to Screen, the grid and its colour (on a map that has one), and
+// on a map the ruler and its colour and the AoE shape; for the GM also, on a
+// map, Paint where it is offered (on a map drawn in CozyVTT or one with no
+// picture), Tools, which shows and hides the GM's tool stack (Fog, Walls and
+// Lights), and the spirit tokens. Each row says what pressing it does now,
+// since a row has no pressed state to show. A colour's row keeps the sheet
+// open, so presses go round the colours; the others close it.
 //
 // The colours' names are the desktop toolbar's too, written once here. Map
 // controls' tooltip is made from the rows (mapControlsTitle), so it names
@@ -37,6 +37,8 @@ export interface MapControlsView {
   isGM: boolean;
   /** A map is open, which the ruler and the AoE shape measure on. */
   hasMap: boolean;
+  /** The map has a grid to show, hide and colour. True with no map open too. */
+  hasGrid: boolean;
   showGrid: boolean;
   gridColor: GridColor;
   showRuler: boolean;
@@ -71,9 +73,9 @@ const row = (id: string, label: string, icon: MenuAction['icon'], run: () => voi
 export function mapControlItems(view: MapControlsView, actions: MapControlsActions): MenuItem[] {
   const items: MenuItem[] = [
     row('fit', 'Fit to Screen', Maximize2, actions.fit),
-    row('grid', view.showGrid ? 'Hide grid' : 'Show grid', Grid3x3, actions.toggleGrid),
   ];
-  if (view.showGrid) items.push(row('grid-color', gridColorLabel(view.gridColor), Palette, actions.nextGridColor, { keepsOpen: true }));
+  if (view.hasGrid) items.push(row('grid', view.showGrid ? 'Hide grid' : 'Show grid', Grid3x3, actions.toggleGrid));
+  if (view.hasGrid && view.showGrid) items.push(row('grid-color', gridColorLabel(view.gridColor), Palette, actions.nextGridColor, { keepsOpen: true }));
 
   if (view.hasMap) {
     items.push({ kind: 'separator', id: 'measuring' });

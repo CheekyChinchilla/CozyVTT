@@ -6,7 +6,7 @@
  * cannot take the same square or the same number.
  */
 
-import { clampTokenPosition } from './mapTokens';
+import { clampTokenPosition, footprintOf, placeOf } from './tokenCentre';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -28,6 +28,9 @@ const NAME_MAX = 200;
  * tie going to the lower row and then the lower column. `start` is pulled
  * back onto the map first, as any placement is. With no free square left
  * the token is put at `start`, as a placement always was.
+ *
+ * The answer is a whole square on every map. On a map with no grid `start`
+ * may be a fraction, and a token standing across two squares covers both.
  */
 export function nearestFreePosition(
   start: Point,
@@ -46,12 +49,14 @@ export function nearestFreePosition(
   const covered = new Uint8Array(cols * rows);
   for (const other of others) {
     if ((other.layer ?? 'token') !== layer) continue;
-    const width = other.size?.width ?? 1;
-    const height = other.size?.height ?? 1;
-    const x0 = Math.max(0, other.position.x);
-    const y0 = Math.max(0, other.position.y);
-    const x1 = Math.min(cols, other.position.x + width);
-    const y1 = Math.min(rows, other.position.y + height);
+    // One with no place on the map covers none of it.
+    const place = placeOf(other.position);
+    if (!place) continue;
+    const { width, height } = footprintOf(other.size);
+    const x0 = Math.max(0, Math.floor(place.x));
+    const y0 = Math.max(0, Math.floor(place.y));
+    const x1 = Math.min(cols, Math.ceil(place.x + width));
+    const y1 = Math.min(rows, Math.ceil(place.y + height));
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) covered[y * cols + x] = 1;
   }
   const stride = cols + 1;
@@ -76,7 +81,7 @@ export function nearestFreePosition(
       bestDistance = distance;
     }
   }
-  return best ?? from;
+  return best ?? clampTokenPosition({ x: Math.round(from.x), y: Math.round(from.y) }, size, map);
 }
 
 const sameName = (a: string): string => a.trim().toLowerCase();
@@ -89,8 +94,8 @@ const sameName = (a: string): string => a.trim().toLowerCase();
  * whatever their case and the spaces around them. The stored creature's own
  * name is never changed: this names the token alone.
  */
-export function numberedName(name: string, onMap: readonly string[]): string {
-  const taken = new Set(onMap.map(sameName));
+export function numberedName(name: string, onMap: readonly unknown[]): string {
+  const taken = new Set(onMap.filter((held) => typeof held === 'string').map(sameName));
   if (!taken.has(sameName(name))) return name;
   const root = name.trim().replace(/\s+\d+$/, '') || name.trim();
   for (let n = 2; ; n++) {

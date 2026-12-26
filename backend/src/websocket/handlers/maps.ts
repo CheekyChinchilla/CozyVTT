@@ -32,9 +32,11 @@ export function registerMapHandlers(io: Server, socket: AuthenticatedSocket): vo
         return;
       }
 
+      const { campaignId, userId } = socket;
+
       // Verify map belongs to this campaign
-      const map = await prisma.map.findUnique({ where: { id: mapId } });
-      if (!map || map.campaignId !== socket.campaignId) {
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { campaignId: true } });
+      if (!map || map.campaignId !== campaignId) {
         socket.emit('error', { message: 'Map not found' });
         return;
       }
@@ -42,7 +44,7 @@ export function registerMapHandlers(io: Server, socket: AuthenticatedSocket): vo
       // map.changed puts every client onto the map it carries, so only the
       // map the campaign is showing may be sent: a token moved to another
       // map used to switch the whole table onto that map.
-      const campaign = await prisma.campaign.findUnique({ where: { id: socket.campaignId }, select: { currentMapId: true } });
+      const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
       if (campaign?.currentMapId !== mapId) {
         socket.emit('error', { message: 'Only the current map can be sent to the table; set it current first' });
         return;
@@ -50,14 +52,14 @@ export function registerMapHandlers(io: Server, socket: AuthenticatedSocket): vo
 
       // Each member gets the map as they may see it; the payload says whether
       // the spirit overlay applies to that viewer.
-      await broadcastMapData(io, socket.campaignId, map);
+      await broadcastMapData(io, campaignId, mapId);
       // The plane each player is on follows the current map, and with it
       // which combatants they are sent.
-      if (getCombatState(socket.campaignId).combatants.length > 0) {
-        await resendInitiativeState(io, socket.campaignId);
+      if (getCombatState(campaignId).combatants.length > 0) {
+        await resendInitiativeState(io, campaignId);
       }
 
-      logger.info('map.change', { mapId, userId: socket.userId, campaignId: socket.campaignId });
+      logger.info('map.change', { mapId, userId, campaignId });
     } catch (error) {
       logger.error('map.change failed', { err: error });
       socket.emit('error', { message: 'Failed to broadcast map change' });
