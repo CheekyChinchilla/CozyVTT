@@ -1617,7 +1617,7 @@ export interface DiceRolledEvent {
   purpose: string | null;
   timestamp: string;
   secret?: boolean;
-  /** On the GM's copy of a secret roll made from a token only some players are sent: they heard it as it was made. The dice history does not carry it. */
+  /** On the GM's copy of a secret roll made from a token only some players are sent: they heard it as it was made, and have it in their history too. */
   heardBySome?: true;
 }
 

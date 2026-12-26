@@ -14,7 +14,7 @@ import { campaignSockets } from '../utils';
 import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { DiceRollSchema } from '../../validators/dice';
 import { ackFrom, refuseRequest } from '../ack';
-import { playersToldOfRoll } from '../tokenRolls';
+import { playersToldOfRoll, storedForTold } from '../tokenRolls';
 import { NOT_IN_CAMPAIGN, refusalFor, roleIn, roleSince } from '../mapAccess';
 
 const CLEAR_GM_ONLY = 'Only the GM can clear roll history';
@@ -86,8 +86,8 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
 
       // SECURITY: a roll the GM makes from a token names a creature, so it goes
       // to the players who are sent that token. Where one is not, the roll is
-      // stored as a secret one: the history has no more to go by. What the
-      // page asks for only adds to this. A player rolls from their own token
+      // a secret one, stored with who was told of it. What the page asks for
+      // only adds to this. A player rolls from their own token
       // and the log names whoever rolled, so theirs is as they send it, and
       // the token it names is not looked at: no answer can tell it is there.
       //
@@ -97,7 +97,8 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       const fromToken = role === 'GM' && !asksSecret && tokenId !== undefined && mapId !== undefined
         ? await playersToldOfRoll(campaignId, mapId, tokenId)
         : null;
-      const secret = asksSecret || (fromToken !== null && !fromToken.everyone);
+      const visibility = fromToken ? storedForTold(fromToken) : { secret: asksSecret };
+      const { secret } = visibility;
 
       // Asked again of a member whose role or campaign changed meanwhile.
       const roleByNow = await roleSince(socket, { campaignId, userId, role });
@@ -117,7 +118,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
           breakdown: toJson(rollResult), // Store full RollResult
           characterName: characterName || null,
           purpose: purpose || null,
-          secret, // Mark as secret for visibility filtering
+          ...visibility, // What the history goes by
         },
       });
 

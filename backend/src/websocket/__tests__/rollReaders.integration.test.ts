@@ -1,0 +1,225 @@
+/**
+ * Who has a roll the GM made for a creature only some members see, once the
+ * page is loaded again: those who were told of it as it was made, and whoever
+ * is the GM when the log is read. A creature shown later, a member who comes
+ * later and a GM who has given up the seat change nothing for anyone else.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { foggedTable, token, type FoggedTable, type StoredToken } from '../../__tests__/helpers/foggedTable';
+import { prisma } from '../../__tests__/helpers/db';
+import { clearState } from '../initiativeState';
+import { applyRoleToLiveSockets } from '../utils';
+
+jest.setTimeout(30000);
+
+const GOBLIN = 'goblin';
+const NAME = 'Bog lurker';
+/** A wall from top to bottom of the map, between columns 9 and 10. */
+const WALL = { id: 'wall-1', x1: 500, y1: 0, x2: 500, y2: 500, type: 'wall' };
+const LIT = { fogEnabled: false, lightingEnabled: true, globalIllumination: true, wallSegments: [WALL] };
+const ROLES = { gm: 'GM', player: 'PLAYER', other: 'PLAYER', spectator: 'SPECTATOR' } as const;
+
+type Who = keyof typeof ROLES;
+type Roll = Record<string, unknown> & { id: string; secret: boolean };
+const EVERYONE: Who[] = ['gm', 'player', 'other', 'spectator'];
+
+let table: FoggedTable;
+beforeAll(async () => { table = await foggedTable('roll-readers'); });
+afterEach(async () => {
+  clearState(table.campaignId);
+  await prisma.diceRoll.deleteMany({ where: { campaignId: table.campaignId } });
+});
+afterAll(async () => { await table?.close(); });
+
+const goblin = (x: number, y: number, over: Record<string, unknown> = {}): StoredToken => token(GOBLIN, x, y, { name: NAME, ...over });
+/** A token of a player's, on the left of the wall. */
+const of = (who: Who, over: Record<string, unknown> = {}) => token(`${who}-token`, 3, 3, { controlledBy: table.ids[who], ...over });
+
+/** The dice log as a member's page loads it. */
+async function log(who: Who): Promise<Roll[]> {
+  const res = await table.rest[who].get(`/api/campaigns/${table.campaignId}/dice-rolls`);
+  expect(res.status).toBe(200);
+  // No list of readers in any answer, and a count of what is in it alone.
+  expect(JSON.stringify(res.body)).not.toContain('readerIds');
+  expect(res.body.pagination.total).toBe(res.body.rolls.length);
+  return res.body.rolls;
+}
+/** Whose log holds a roll that names the creature. */
+async function logged(): Promise<Who[]> {
+  const logs = await Promise.all(EVERYONE.map(async (who) => ({ who, rolls: await log(who) })));
+  return logs.filter(({ rolls }) => JSON.stringify(rolls).includes(NAME)).map(({ who }) => who);
+}
+const heard = () => EVERYONE.filter((who) => table[who].events('dice.rolled', 'dice.rolled.secret').length > 0);
+
+async function roll(over: Record<string, unknown> = {}): Promise<void> {
+  const answer = await table.gm.client.timeout(3000).emitWithAck('dice.roll', { expression: '1d20+4', characterName: NAME, purpose: 'Bite', tokenId: GOBLIN, mapId: table.mapId, ...over });
+  expect(answer).toMatchObject({ ok: true });
+  await table.settled();
+}
+async function initiative(who: Who, tokenId: string): Promise<void> {
+  table[who].client.emit('initiative.roll', { tokenId, mapId: table.mapId });
+  await table.settled();
+}
+/** The lit map, the creature and the first player's token on one side of its wall. */
+const seenByOne = () => table.set({ tokens: [of('player'), goblin(5, 5)], ...LIT });
+/** The rolls whose list of readers is null: those `secret` alone decides. */
+const withoutReaders = () => prisma.diceRoll.count({ where: { campaignId: table.campaignId, readerIds: { equals: null } } });
+
+describe('a roll some members were told of', () => {
+  it('is in their log and the GM’s as it was told, and in nobody else’s', async () => {
+    await seenByOne();
+    await roll();
+    expect(heard()).toEqual(['gm', 'player']);
+    expect(await logged()).toEqual(['gm', 'player']);
+    // As it was told, field for field, each to their own.
+    const [[toPlayer]] = [table.player.events('dice.rolled')];
+    expect(await log('player')).toEqual([toPlayer.data]);
+    expect(toPlayer.data).toMatchObject({ secret: false });
+    expect(await log('gm')).toEqual([table.gm.events('dice.rolled')[0].data]);
+    expect(await log('gm')).toMatchObject([{ secret: true, heardBySome: true }]);
+  });
+
+  it('is in every player’s log who saw the creature, with a spectator there who did not', async () => {
+    await table.set({ tokens: [of('player'), of('other', { position: { x: 4, y: 6 } }), goblin(5, 5)], ...LIT });
+    await roll();
+    expect(heard()).toEqual(['gm', 'player', 'other']);
+    expect(await logged()).toEqual(['gm', 'player', 'other']);
+    expect(await log('spectator')).toEqual([]);
+  });
+
+  it('stays out of everyone else’s log once the creature is shown to them', async () => {
+    await seenByOne();
+    await roll();
+    expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${table.mapId}`).send({ lightingEnabled: false })).status).toBe(200);
+    await table.settled();
+    expect(table.other.holds(GOBLIN)).toBe(true);
+    expect(await logged()).toEqual(['gm', 'player']);
+    await roll({ purpose: 'Claw' });
+    expect((await log('other')).map((r) => r.purpose)).toEqual(['Claw']);
+  });
+
+  it('stays in the log of one who no longer sees the creature', async () => {
+    await seenByOne();
+    await roll();
+    await table.set({ tokens: [of('player'), goblin(15, 5)], ...LIT });
+    expect(await logged()).toEqual(['gm', 'player']);
+  });
+
+  it('is not read by one who comes to the table later', async () => {
+    const seat = { userId: table.ids.other, campaignId: table.campaignId };
+    await prisma.campaignMembership.delete({ where: { userId_campaignId: seat } });
+    try {
+      // Nobody but the first player and a spectator was there.
+      await seenByOne();
+      await roll();
+    } finally {
+      await prisma.campaignMembership.create({ data: { ...seat, role: 'PLAYER', characterIds: [] } });
+    }
+    expect(await logged()).toEqual(['gm', 'player']);
+  });
+
+  it('is not read by one who has been removed from the campaign', async () => {
+    const seat = { userId: table.ids.player, campaignId: table.campaignId };
+    await seenByOne();
+    await roll();
+    await prisma.campaignMembership.delete({ where: { userId_campaignId: seat } });
+    try {
+      const { status, body } = await table.rest.player.get(`/api/campaigns/${table.campaignId}/dice-rolls`);
+      expect([403, 404]).toContain(status);
+      expect(JSON.stringify(body)).not.toContain(NAME);
+    } finally {
+      await prisma.campaignMembership.create({ data: { ...seat, role: 'PLAYER', characterIds: [] } });
+    }
+  });
+
+  it('keeps to the GM and its roller on 1.9.0, which does not read who else may', async () => {
+    await seenByOne();
+    await roll();
+    const in190 = (userId: string) => prisma.diceRoll.count({ where: { campaignId: table.campaignId, OR: [{ secret: false }, { secret: true, userId }] } });
+    expect(await Promise.all(EVERYONE.map((who) => in190(table.ids[who])))).toEqual([1, 0, 0, 0]);
+  });
+});
+
+describe('when the GM’s seat goes to another member', () => {
+  const seat = (userId: string) => table.rest.gm.put(`/api/campaigns/${table.campaignId}/gm`).send({ userId });
+  afterEach(async () => {
+    for (const who of EVERYONE) {
+      await prisma.campaignMembership.update({ where: { userId_campaignId: { userId: table.ids[who], campaignId: table.campaignId } }, data: { role: ROLES[who] } });
+      await applyRoleToLiveSockets(table.ids[who], table.campaignId, ROLES[who]);
+    }
+  });
+
+  it.each<[string, () => Promise<void>, Who[]]>([
+    ['a creature no player saw', () => table.set({ tokens: [of('player'), goblin(5, 5)] }), ['other']],
+    ['one some of them saw', () => seenByOne(), ['player', 'other']],
+  ])('a roll for %s is the new GM’s, and no longer the one’s who made it', async (_what, set, readers) => {
+    await set();
+    await roll();
+    expect((await seat(table.ids.other)).status).toBe(200);
+    expect(await logged()).toEqual(readers);
+    expect(await log('gm')).toEqual([]);
+    expect(await log('other')).toMatchObject([{ secret: true }]);
+  });
+
+  it('a roll they asked to be secret stays theirs, as any secret roll does', async () => {
+    await table.set({ tokens: [of('player'), goblin(5, 5)], fogEnabled: false });
+    await roll({ secret: true });
+    expect((await seat(table.ids.other)).status).toBe(200);
+    expect(await logged()).toEqual(['gm', 'other']);
+  });
+});
+
+describe('an initiative roll', () => {
+  const spirits = (): Promise<void> => table.set({ tokens: [of('player', { layer: 'spirit' }), goblin(5, 5, { layer: 'spirit' })], fogEnabled: false });
+
+  it('the GM makes for a creature some orders list is told to those, and kept for them', async () => {
+    await spirits();
+    await initiative('gm', GOBLIN);
+    expect(heard()).toEqual(['gm', 'player']);
+    expect(table.player.events('dice.rolled')).toEqual([{ event: 'dice.rolled', data: expect.objectContaining({ characterName: NAME, secret: false }) }]);
+    expect(table.player.heardOf('heardBySome')).toBe(false);
+    expect(table.gm.events('dice.rolled')).toEqual([{ event: 'dice.rolled', data: expect.objectContaining({ secret: true, heardBySome: true }) }]);
+    expect(await logged()).toEqual(['gm', 'player']);
+    expect(await log('player')).toEqual([table.player.events('dice.rolled')[0].data]);
+  });
+
+  it('the GM makes for one no order lists is the GM’s alone', async () => {
+    await table.set({ tokens: [of('player'), goblin(5, 5)] });
+    await initiative('gm', GOBLIN);
+    expect(heard()).toEqual(['gm']);
+    expect(table.gm.heardOf('heardBySome')).toBe(false);
+    expect(await logged()).toEqual(['gm']);
+    expect(await withoutReaders()).toBe(0);
+  });
+
+  it('names an obscured creature to nobody but the GM who rolls it', async () => {
+    await table.set({ tokens: [of('player', { layer: 'spirit' }), goblin(5, 5, { layer: 'spirit', obscured: true })], fogEnabled: false });
+    await initiative('gm', GOBLIN);
+    expect(heard()).toEqual(['gm', 'player']);
+    expect(table.player.heardOf(NAME)).toBe(false);
+    expect(await log('player')).toMatchObject([{ characterName: 'Unknown creature' }]);
+  });
+
+  it('a player makes for their own under the fog is theirs and the GM’s, as before', async () => {
+    await table.set({ tokens: [of('player', { name: NAME }), goblin(5, 5)] });
+    table.gm.client.emit('initiative.add', { tokenId: 'player-token', mapId: table.mapId });
+    await table.settled();
+    await initiative('player', 'player-token');
+    expect(heard()).toEqual(['gm', 'player']);
+    expect(table.player.events('dice.rolled')).toEqual([{ event: 'dice.rolled', data: expect.objectContaining({ secret: true }) }]);
+    expect(await logged()).toEqual(['gm', 'player']);
+    expect(await log('player')).toMatchObject([{ secret: true }]);
+    expect(await withoutReaders()).toBe(1);
+  });
+});
+
+it('a roll everyone is told of, one asked to be secret and a player’s are stored without readers', async () => {
+  await table.set({ tokens: [of('player'), goblin(5, 5)], fogEnabled: false });
+  await roll();
+  await roll({ secret: true });
+  await table.player.client.timeout(3000).emitWithAck('dice.roll', { expression: '1d4', secret: true });
+  await table.player.client.timeout(3000).emitWithAck('dice.roll', { expression: '1d4' });
+  expect(await withoutReaders()).toBe(4);
+});

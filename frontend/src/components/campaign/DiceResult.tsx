@@ -101,10 +101,10 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
   // different things: yours is hidden from the other players (from the
   // players, when you are the GM, who has no GM to see it), and the one you
   // are reading as GM is somebody else's. One you made as GM from a creature
-  // some players see was shown to those.
+  // some players saw was shown to those.
   const own = rollerIsGM ? 'Hidden from the players' : 'Hidden from the other players - your GM can still see it';
   const secretTitle = isCurrentUser
-    ? heardBySome ? 'Shown only to the players who can see this creature' : own
+    ? heardBySome ? 'Shown only to the players who could see this creature' : own
     : 'A player rolled this secretly; you see it as GM';
   const secretWhose = isCurrentUser ? '' : ' (GM view)';
 

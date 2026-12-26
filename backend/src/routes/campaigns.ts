@@ -1701,9 +1701,11 @@ router.get('/:campaignId/dice-rolls', campaignMember, async (req: AuthenticatedR
       ...(campaign.rollHistoryClearedAt
         ? { rolledAt: { gt: campaign.rollHistoryClearedAt } }
         : {}),
-      // A GM sees everything. Everyone else sees public rolls plus their own
-      // secret ones — never someone else's.
-      ...(isGM ? {} : { OR: [{ secret: false }, { secret: true, userId }] }),
+      // A GM sees everything. Everyone else sees public rolls, their own
+      // secret ones, and those the GM made for a creature they were sent when
+      // others were not (storedForTold in websocket/tokenRolls.ts). Such a
+      // roll goes by its readers alone, so a former GM's own is not theirs.
+      ...(isGM ? {} : { OR: [{ secret: false }, { secret: true, userId, readerIds: { equals: null } }, { readerIds: { has: userId } }] }),
     };
 
     const [totalCount, rolls] = await Promise.all([
@@ -1731,8 +1733,11 @@ router.get('/:campaignId/dice-rolls', campaignMember, async (req: AuthenticatedR
       result: roll.result,
       breakdown: roll.breakdown,
       purpose: roll.purpose,
-      secret: roll.secret,
+      // To one of its readers it is an open roll, as it was when it was made.
+      // A GM is told that some have it, and not who.
+      secret: roll.secret && (isGM || !roll.readerIds.includes(userId)),
       timestamp: roll.rolledAt.toISOString(),
+      ...(isGM && roll.readerIds.length > 0 && { heardBySome: true }),
     }));
 
     return res.status(200).json({

@@ -358,14 +358,23 @@ apart, one out of the player's sight on a lit map too, with its id, name,
 picture, type, disposition, initiative and hit points as the other rows allow
 them; only its `characterId` is `null` there. The dice log's entry for an
 initiative roll names such a one as well. A roll for a combatant some member's
-order leaves off is secret. A member whose order lists nobody is sent the state
-of no fight.
+order leaves off is secret: the GM's goes to those whose order has it too, and a
+player's to the player and the GM. A member whose order lists nobody is sent the
+state of no fight.
 
 Any other roll the GM makes from a token (`dice.roll` with its `tokenId` and
 `mapId`) reaches the members who are sent the token, or whose order lists it
 (`playersToldOfRoll` in `websocket/tokenRolls.ts`). It is stored as an open roll
 only where that is all of them. The page's own `secret` adds to this and never
 replaces it.
+
+A roll the GM makes for a creature that is not told to all of them, an
+initiative roll included, is stored with the ids of those who are
+(`storedForTold`, `DiceRoll.readerIds`).
+`GET /api/campaigns/:campaignId/dice-rolls` gives it to them and to whoever has
+the GM role when it is asked: not to someone shown the creature later, nor to
+its roller once they are no longer the GM. Every other roll goes by `secret`
+alone. No answer holds the ids.
 
 `fogData` on a map is GM-only likewise (`filterMapData`), and so is `updatedAt`,
 which moves with every change of what a player is not sent; `spiritLayerUrl` goes

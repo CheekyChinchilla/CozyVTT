@@ -15632,12 +15632,20 @@ paths:
         ordered by id, so the order is the same on every request and page.
         Secret rolls are filtered server-side before anything is
         sent: a player receives public rolls plus their own secret ones, a GM
-        receives everything. Initiative rolls that threw dice are included,
-        as a secret roll when the token was not sent to every player, and so
-        is any other roll the GM made from such a token. A roll stored secret
-        stays secret when the token is shown later. Rolls
-        older than the last history clear are omitted; the rows themselves
-        are kept, so a GM can still audit them.
+        receives everything. Initiative rolls that threw dice are included.
+
+
+        A roll the GM made for a creature that not every player and spectator
+        was sent, or had in their initiative order, is given to whoever is a
+        GM when the history is asked for, and to those members who were told
+        of it as it was made, whose `secret` is false as it was then. Nobody
+        else is given it: not a member who is shown the creature or joins
+        later, nor the GM who made it once they no longer are one. A GM's
+        entry has `heardBySome` where there are such members.
+
+
+        Rolls older than the last history clear are omitted; the rows
+        themselves are kept, so a GM can still audit them.
       operationId: getCampaignDiceRolls
       security:
         - cookieAuth: []
@@ -15705,6 +15713,10 @@ paths:
                         purpose: { type: string, nullable: true }
                         secret: { type: boolean }
                         timestamp: { type: string, format: date-time }
+                        heardBySome:
+                          type: boolean
+                          enum: [true]
+                          description: Only in a GM's answer, and only on a secret roll for a creature that some of the others were told of.
                   pagination:
                     type: object
                     properties:

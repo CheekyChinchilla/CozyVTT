@@ -18,7 +18,7 @@ import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
-import { getSpiritVisibilityBatch, listedInOrder, planesOn, tokenNamed, tokensSentTo, TOKEN_SIGHT_SELECT, type MapSeen, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
+import { getSpiritVisibilityBatch, listedInOrder, tokenNamed, tokensSentTo, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
   getState as getCombatState,
@@ -38,6 +38,7 @@ import {
 } from '../initiativeState';
 import { bestEffort, campaignSockets, getSocketInstance, stillInCampaign } from '../utils';
 import { stateRequestAllowed, withinCeiling } from '../shared';
+import { playersToldOfRoll, storedForTold } from '../tokenRolls';
 import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
@@ -45,20 +46,6 @@ type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
   emit(event: 'initiative.state', state: CombatState): unknown;
   emit(event: 'dice.rolled' | 'dice.rolled.secret', roll: Record<string, unknown>): unknown;
 };
-
-/**
- * Who is told of a roll for a token, by its map as it is now: every GM, and
- * anyone else whose order would list it, which is nobody where it stands on a
- * map the table is not on. A combatant the order keeps from them is not
- * announced to them by its roll.
- */
-function toldOfRoll(map: MapSeen | null, tokenId: string): (member: Pick<AuthenticatedFields, 'role' | 'userId'>) => boolean {
-  const token = map?.campaign.currentMapId === map?.id ? readTokens(map?.tokens).filter((t) => t.id === tokenId) : [];
-  const seesSpirits = map ? planesOn(map.tokens, map.campaign) : () => false;
-  return ({ role = 'PLAYER', userId }) => role === 'GM' || (
-    map !== null && userId !== undefined && listedInOrder(map, token, role, seesSpirits(userId), userId).length > 0
-  );
-}
 
 /**
  * The combatants' tokens as a player's or a spectator's order names them
@@ -668,10 +655,14 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       // to the player who rolled for it, who knows it.
       const publicName = token.obscured === true ? 'Unknown creature' : token.name;
       // A token some member's order would not list, online or not, makes a
-      // secret roll: the roller and the GM see it, in the history too.
-      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
-      const isTold = toldOfRoll(map, tokenId);
-      const secret = !map?.campaign.memberships.every(isTold);
+      // secret roll, so a combatant the order keeps from someone is not
+      // announced to them by its roll. A GM's goes to those whose order has
+      // it, and stays in their history. A player's is theirs and the GM's.
+      const audience = await playersToldOfRoll(campaignId, mapId, tokenId, { byOrder: true });
+      const { told } = audience;
+      const byGm = role === 'GM';
+      const visibility = byGm ? storedForTold(audience) : { secret: !audience.everyone };
+      const { secret } = visibility;
       const stored = await prisma.diceRoll.create({
         data: {
           campaignId,
@@ -681,7 +672,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
           breakdown: toJson(roll),
           characterName: publicName,
           purpose: `${publicName} Initiative`,
-          secret,
+          ...visibility,
         },
       });
       const rollData = {
@@ -694,20 +685,19 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         breakdown: roll,
         purpose: `${publicName} Initiative`,
         timestamp: stored.rolledAt.toISOString(),
-        secret,
+        secret: false,
       };
-      const named = { ...rollData, characterName: token.name, purpose: `${token.name} Initiative` };
+      // The GM's copies of a secret roll, and the roller's.
+      const kept = { ...rollData, secret, ...(secret && byGm && told.size > 0 && { heardBySome: true }) };
+      const named = { ...kept, characterName: token.name, purpose: `${token.name} Initiative` };
       const recipients = (await campaignSockets(io, campaignId)).map((s) => s as unknown as Recipient);
       for (const r of stillInCampaign(recipients, campaignId)) {
-        const isRoller = r.userId === userId;
         // The roller is told of their own, wherever its token stands.
-        if (!isRoller && !isTold(r)) continue;
-        if (secret && !isRoller && r.role !== 'GM') continue;
-        if (secret && !isRoller) {
-          r.emit('dice.rolled.secret', { ...rollData, originalRoller: userId, isAuditView: true });
-        } else {
-          r.emit('dice.rolled', isRoller ? named : rollData);
-        }
+        if (r.userId === userId) r.emit('dice.rolled', named);
+        else if (r.role === 'GM') {
+          if (secret) r.emit('dice.rolled.secret', { ...kept, originalRoller: userId, isAuditView: true });
+          else r.emit('dice.rolled', rollData);
+        } else if (r.userId && told.has(r.userId) && (byGm || !secret)) r.emit('dice.rolled', rollData);
       }
     });
 

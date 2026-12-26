@@ -1,5 +1,5 @@
 /**
- * Who a roll made from a token is for, for the dice log.
+ * Who a roll made from a token is for: as it is made, and in the dice log.
  */
 
 import { prisma } from '../config/database';
@@ -7,18 +7,35 @@ import { listedInOrder, planesOn, tokensSentTo, TOKEN_SIGHT_SELECT } from '../ut
 import { readTokens } from '../utils/prisma-json';
 import { getState as getCombatState } from './initiativeState';
 
+/** The members but the GM who are told of a roll, and whether that is every one of them. */
+export interface ToldOfRoll { told: ReadonlySet<string>; everyone: boolean }
+
+/**
+ * How a roll the GM makes for a creature is stored. One that not everyone is
+ * told of keeps the ids of those who are, who may be none, and is secret.
+ * They have it in their dice log for good, and so has whoever is the GM when
+ * the log is read (GET /api/campaigns/:campaignId/dice-rolls); a GM is not in
+ * the list, so one who gives up the seat no longer has it.
+ */
+export function storedForTold({ told, everyone }: ToldOfRoll): { secret: boolean; readerIds?: string[] } {
+  return everyone ? { secret: false } : { secret: true, readerIds: [...told] };
+}
+
 /**
  * The players and spectators a roll the GM makes from a token is told to:
  * those sent the token as it stands (tokensSentTo), and of a combatant those
  * whose order lists it (listedInOrder), which names it to them in the dark of
  * a lit map too. `everyone` is whether that is all of them. Nobody is told of
  * one on a map the table is not on, or of one that is not there.
+ *
+ * An initiative roll, a player's too, goes by the order whether or not the
+ * token is still in it (`byOrder`).
  */
-export async function playersToldOfRoll(campaignId: string, mapId: string, tokenId: string): Promise<{ told: ReadonlySet<string>; everyone: boolean }> {
+export async function playersToldOfRoll(campaignId: string, mapId: string, tokenId: string, { byOrder = false } = {}): Promise<ToldOfRoll> {
   const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
   if (!map || map.campaign.currentMapId !== map.id) return { told: new Set(), everyone: false };
   const seesSpirits = planesOn(map.tokens, map.campaign);
-  const fighting = getCombatState(campaignId).combatants.some((c) => c.tokenId === tokenId && c.mapId === mapId);
+  const fighting = byOrder || getCombatState(campaignId).combatants.some((c) => c.tokenId === tokenId && c.mapId === mapId);
   const token = readTokens(map.tokens).filter((t) => t.id === tokenId);
   const players = map.campaign.memberships.filter((m) => m.role !== 'GM');
   const told = players.filter(({ role, userId }) => {

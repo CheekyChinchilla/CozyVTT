@@ -164,7 +164,7 @@ describe('a roll from a creature every player is sent', () => {
 });
 
 describe('a roll from a creature some players are sent', () => {
-  it('goes to those who see it, and is kept for the GM alone', async () => {
+  it('goes to those who see it, and is kept for them and the GM', async () => {
     await table.set({ tokens: [scout(), goblin(5, 5)], ...LIT });
     await bite();
     expect(heard()).toEqual(['gm', 'player']);
@@ -172,14 +172,14 @@ describe('a roll from a creature some players are sent', () => {
     // The GM is told that some heard it, and the players nothing of the others.
     expect(table.gm.events('dice.rolled')).toEqual([{ event: 'dice.rolled', data: expect.objectContaining({ secret: true, heardBySome: true }) }]);
     expect(table.player.heardOf('heardBySome')).toBe(false);
-    expect(await logged()).toEqual(['gm']);
+    expect(await logged()).toEqual(['gm', 'player']);
   });
 
   it('goes to those on the spirit plane, of a spirit', async () => {
     await table.set({ tokens: [scout({ layer: 'spirit' }), goblin(5, 5, { layer: 'spirit' })], fogEnabled: false });
     await bite();
     expect(heard()).toEqual(['gm', 'player']);
-    expect(await logged()).toEqual(['gm']);
+    expect(await logged()).toEqual(['gm', 'player']);
   });
 });
 
@@ -214,7 +214,8 @@ describe('a roll whose GM hands the seat over while it waits', () => {
     expect(rolls('gm')).toEqual(['dice.rolled']);
     expect(rolls('other')).toEqual(['dice.rolled.secret']);
     for (const who of ['player', 'spectator'] as const) expect(table[who].heardOf(NAME)).toBe(false);
-    expect(await logged()).toEqual(['gm', 'other']);
+    // It is on the page it was made on until that is loaded again: the log is the GM's by now.
+    expect(await logged()).toEqual(['other']);
   });
 
   it.each(['user', 'map'] as const)('goes to the players who see the creature, for one some of them are sent (at the read of the %s)', async (from) => {
@@ -226,7 +227,8 @@ describe('a roll whose GM hands the seat over while it waits', () => {
     expect(rolls('player')).toEqual(['dice.rolled']);
     expect(rolls('other')).toEqual(['dice.rolled.secret']);
     expect(table.spectator.heardOf(NAME)).toBe(false);
-    expect(await logged()).toEqual(['gm', 'other']);
+    // The old GM's token sees the creature: they read it as a player once they are one when it is decided.
+    expect(await logged()).toEqual(from === 'user' ? ['gm', 'player', 'other'] : ['player', 'other']);
   });
 
   it('is a secret roll to a player who has the seat by then, though they were sent the creature', async () => {
@@ -234,7 +236,7 @@ describe('a roll whose GM hands the seat over while it waits', () => {
     await biteAsTheSeatGoesTo('player', 'map');
     expect(heard()).toEqual(['gm', 'player']);
     expect(rolls('player')).toEqual(['dice.rolled.secret']);
-    expect(await logged()).toEqual(['gm', 'player']);
+    expect(await logged()).toEqual(['player']);
   });
 });
 

@@ -90,7 +90,7 @@ describe('DiceResult', () => {
 
   it('says that the players who are sent the token heard the GM\'s roll from it, where only some are', () => {
     render(<DiceResult roll={{ ...wellFormed(), secret: true, heardBySome: true }} isCurrentUser rollerIsGM />);
-    expect(screen.getByTitle('Shown only to the players who can see this creature')).toBeInTheDocument();
+    expect(screen.getByTitle('Shown only to the players who could see this creature')).toBeInTheDocument();
     expect(screen.queryByTitle('Hidden from the players')).toBeNull();
   });
 
