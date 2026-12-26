@@ -110,6 +110,37 @@ it('frames sent while their pick-ups wait their turn end the drag at the first r
   }
 });
 
+describe('a token a player was sent as they tried to pick it up, and is not any more', () => {
+  /** What the player hears of frames sent after a refused pick-up, once the GM has hidden the token and done `then`. */
+  const heardAfter = async (then: () => PromiseLike<unknown>, frames: Array<{ x: number; y: number }>) => {
+    await fogged();
+    await new Promise((resolve) => { setTimeout(resolve, 1000); });
+    expect(await answers(table.player, 'token.move.start', ALLY)).toEqual([{ event: 'error', data: { message: 'You do not have permission to move this token' } }]);
+    const at = `/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/${ALLY}`;
+    await table.rest.gm.put(at).send({ visible: false, controlledBy: null });
+    await then();
+    await table.settled();
+    table.player.clear();
+    for (const { x, y } of frames) {
+      table.player.client.emit('token.move', { mapId: table.mapId, tokenId: ALLY, x, y });
+      await new Promise((resolve) => { setTimeout(resolve, 60); });
+    }
+    await table.settled();
+    return table.player.events();
+  };
+  const at = (id: string) => `/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/${id}`;
+
+  it.each([
+    ['on the map, then off it', [{ x: 0, y: 0 }, { x: -1, y: 0 }, { x: -1, y: 0 }], 0],
+    ['off the map, then on it, then off it', [{ x: -1, y: 0 }, { x: 0, y: 0 }, { x: -1, y: 0 }], 1],
+  ])('answers frames %s as one that was deleted does', async (_what, frames, errors) => {
+    const there = await heardAfter(() => Promise.resolve(), frames);
+    const deleted = await heardAfter(() => table.rest.gm.delete(at(ALLY)).then((res) => { expect(res.status).toBe(200); }), frames);
+    expect(there).toEqual(deleted);
+    expect(there).toHaveLength(errors);
+  });
+});
+
 it('a token a player is sent but does not control is refused as theirs to leave', async () => {
   await fogged();
   expect(await answers(table.player, 'token.move.start', ALLY)).toEqual([{ event: 'error', data: { message: 'You do not have permission to move this token' } }]);

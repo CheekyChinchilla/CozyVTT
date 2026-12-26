@@ -682,7 +682,8 @@ event, since control can be taken away during a drag.
 Once the position is on the map (see Validation), a move the sender is not
 allowed to make is dropped without an `error`, because this fires up to 60 times
 a second and one error per frame would be its own problem. `token.move.end`
-answers properly.
+answers properly. One that names a token the sender does not control ends the
+drag, as one that names no token does: the frames after it are outside a drag.
 
 **Validation:**
 - Coordinates must be finite numbers, counted in grid squares. A fraction is passed on as it is sent, on a map of any type: the drop decides what is stored

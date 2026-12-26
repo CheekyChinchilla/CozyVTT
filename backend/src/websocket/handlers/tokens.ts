@@ -704,10 +704,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       }
 
       if (!canControlToken(role, movingToken.controlledBy, socket.userId)) {
-        // Until its pick-up is judged (drag.named), the sender may not be
-        // sent this token at all: the drag ends as one of no token does, or
-        // the frames that go on taking from their allowance would tell.
-        if (!drag.named && carrying.get(tokenId) === drag) carrying.delete(tokenId);
+        // The sender may not be sent this token at all, or not any more: the
+        // drag ends as one of no token does, or the answer to a later frame,
+        // and what each takes from their allowance, would tell the two apart.
+        if (carrying.get(tokenId) === drag) carrying.delete(tokenId);
         return;
       }
 
