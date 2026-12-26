@@ -17,7 +17,7 @@ import { canReadMap } from '../services/permissions';
 import { readTokens } from '../utils/prisma-json';
 import { prisma } from '../config/database';
 import type { MapTelling } from '../utils/mapTokens';
-import { fogFits, keepNews, loadFogState, sendFogTo, tellingFog, tellingOr, type MapAudience } from './shared';
+import { fogFits, keepNews, loadFogState, sendFogTo, tellingFog, tellingOr, type TokenNews } from './shared';
 import { campaignSockets, stillInCampaign } from './utils';
 import { sendAsRead, tableOf } from './readAgain';
 import { getState as getCombatState } from './initiativeState';
@@ -53,16 +53,21 @@ export function noteSightChange(mapId: string): void {
 }
 
 /**
- * Whom a change of a map's tokens is told to. `versions` are the tokens it
- * touched, each as it was before and as it is after, where it was there. While
- * all of them are under the fog of a map with fog alone, players are not to
- * hear even that something changed: the GM is told, and a player who is sent
- * one of them as their own, before the change or after it (wasSentAsTheirs).
- * Any other change is told to everyone, each as they may see it.
+ * Whom a change of a map's tokens is told to: the GM, and each member who was
+ * sent one of `versions`, the tokens it touched, each as it was before and as
+ * it is after, where it was there. Nobody else is to hear even that something
+ * changed. Whether the fog covered one is noted now, since by the time it is
+ * told the fog may have changed, which players are told of by itself.
  */
-export function tokenNews(map: Pick<MapRow, 'lightingEnabled' | 'fogEnabled' | 'fogData' | 'width' | 'height'>, versions: readonly TokenAsItStood[]): Exclude<MapAudience, 'players'> {
-  if (!fogHidesTokens(map) || versions.some(outOfFog(map))) return 'everyone';
-  return versions.filter(({ controlledBy }) => controlledBy);
+export function tokenNews(map: Pick<MapRow, 'fogEnabled' | 'fogData' | 'width' | 'height'>, versions: readonly TokenAsItStood[]): TokenNews {
+  const isClear = map.fogEnabled ? outOfFog(map) : () => true;
+  return {
+    gm: true,
+    tokens: versions.filter(({ visible }) => visible).map((token) => {
+      const { id, position, size, controlledBy, layer, visible } = token;
+      return { id, position, size, controlledBy, layer, visible, clear: isClear(token) };
+    }),
+  };
 }
 
 /**
@@ -70,7 +75,7 @@ export function tokenNews(map: Pick<MapRow, 'lightingEnabled' | 'fogEnabled' | '
  * about to be sent to again for them (tellOfTokensSoon). Until it is, players
  * may not have one of them that now stands in the clear.
  */
-export const tokensToTell = new Map<string, { changed: Set<string>; news: ReturnType<typeof tokenNews> }>();
+export const tokensToTell = new Map<string, { changed: Set<string>; news: TokenNews }>();
 
 /** The tokens a change of a map's fog uncovers and covers, by id, where fog decides who is sent a token. */
 export interface FogCrossings {
@@ -170,9 +175,9 @@ function tellCrossings(member: AuthenticatedSocket, map: MapSeen, { uncovered, c
   const role = member.role ?? 'PLAYER';
   const viewer = viewerIdFor(role, member.userId);
   const sent = new Map(tokensSentTo(map, role, spiritVisible, member.userId).map((t) => [t.id, t]));
-  // The map on its way to everyone for one of these leaves it out.
-  const due = tokensToTell.get(map.id);
-  const leftToMap = (id: string) => due?.news === 'everyone' && due.changed.has(id);
+  // The map on its way to those who were sent one of these leaves it out.
+  const due = tokensToTell.get(map.id)?.news.tokens ?? [];
+  const leftToMap = (id: string) => due.some((version) => version.id === id && version.clear);
   // Only tokens the role filter keeps for them: no word names a hidden one,
   // or one on the other plane. Their own they had all along.
   for (const { id, controlledBy } of filterTokensByRole(map.tokens, role, spiritVisible, member.userId)) {

@@ -63,7 +63,7 @@ import {
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client';
-import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap, tellNews, keepNews, type MapNews, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
+import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap, tellNews, keepNews, bothTokenNews, type MapNews, type TokenNews, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
 import { fogCrossings, noteSightChange, orderCrosses, tellingFogChange, tokenNews, tokensToTell, TOKEN_SIGHT_SELECT, type FogCrossings } from '../websocket/fogTokens';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
@@ -277,11 +277,11 @@ function temporaryHitPointsRefused(hp: { temp: number } | null | undefined, stat
  */
 const TOKEN_RESEND_MS = 100;
 
-function tellOfTokensSoon(campaignId: string, mapId: string, tokenIds: readonly string[], news: ReturnType<typeof tokenNews>): void {
+function tellOfTokensSoon(campaignId: string, mapId: string, tokenIds: readonly string[], news: TokenNews): void {
   const waiting = tokensToTell.get(mapId);
   if (waiting) {
     for (const id of tokenIds) waiting.changed.add(id);
-    waiting.news = waiting.news === 'everyone' || news === 'everyone' ? 'everyone' : [...waiting.news, ...news];
+    waiting.news = bothTokenNews(waiting.news, news);
     return;
   }
   const told = { changed: new Set(tokenIds), news };
@@ -1529,15 +1529,14 @@ router.put('/:id/set-current', campaignGM, async (req: AuthenticatedRequest, res
 // TOKEN MANIPULATION ENDPOINTS
 // ============================================
 
-// Every route here that changes a map's tokens sends the map again to the
-// table, as each member may see it, when it is the map the campaign is
-// showing (tellOfTokensSoon, a moment later), and the initiative order as
-// before: the same `map.changed` the GM's `map.change` sends. A change on any
-// other map goes to the GM's connections alone, token by token. The web app
-// used to follow each call with that emit itself, so a change from a script,
-// a second tab or a player's edit to their own token reached nobody. A change
-// to a token under the fog, before and after, goes to the GM and the player
-// who is sent it as their own (tokenNews).
+// Every route here that changes a map's tokens sends the map again, when it
+// is the map the campaign is showing, to the GM and to each member who was
+// sent one of them before or is after, as they may see it (tokenNews and
+// tellOfTokensSoon, a moment later), and the initiative order as before: the
+// same `map.changed` the GM's `map.change` sends. A change on any other map
+// goes to the GM's connections alone, token by token. The web app used to
+// follow each call with that emit itself, so a change from a script, a second
+// tab or a player's edit to their own token reached nobody.
 
 /**
  * POST /api/campaigns/:campaignId/maps/:id/tokens

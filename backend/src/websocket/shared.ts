@@ -10,7 +10,7 @@ import type { FogState, FogOperation } from '../types/walls';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
-import { filterMapData, lightListChangeReachesPlayers, lightsReplacedSentTo, lightsSentTo, planesOn, PLANES_SELECT, wallListChangeReachesPlayers, wallsReplacedSentTo, wallsSentTo, wasSentAsTheirs, type TokenAsItStood } from '../utils/spirit-layer';
+import { filterMapChange, filterMapData, lightListChangeReachesPlayers, lightsReplacedSentTo, lightsSentTo, planesOn, PLANES_SELECT, wallListChangeReachesPlayers, wallsReplacedSentTo, wallsSentTo, type TokenVersion } from '../utils/spirit-layer';
 import { isGridOf, readFog, readTokens } from '../utils/prisma-json';
 import { drawingSentTo } from '../utils/drawingRules';
 import { drawingsFor, type DrawingsStateBroadcast } from '../services/mapDrawings';
@@ -604,10 +604,16 @@ function bothLists(older: ReplacedList | undefined, news: ReplacedList | undefin
   return older.apart || news.apart || reachesPlayers(older.before, news.before) ? { ...older, apart: true } : older;
 }
 
-/** Whom a map is sent to where it was to go to `older` and to `news`: a list of tokens has the GM in it, whom `players` leaves out. */
+/** Whom a map is sent to where it was to go to `older` and to `news`. */
 function bothAudiences(older: MapAudience | undefined, news: MapAudience | undefined): MapAudience | undefined {
   if (older === undefined || news === undefined || older === news) return older ?? news;
-  return typeof older === 'string' || typeof news === 'string' ? 'everyone' : [...older, ...news];
+  if (typeof older === 'string' || typeof news === 'string') return 'everyone';
+  return bothTokenNews(older, news);
+}
+
+/** Whom two changes of a map's tokens are told to, as one. */
+export function bothTokenNews(older: TokenNews, news: TokenNews): TokenNews {
+  return { gm: older.gm || news.gm, tokens: [...older.tokens, ...news.tokens], pages: new Set([...(older.pages ?? []), ...(news.pages ?? [])]) };
 }
 
 /** Two pieces of news of one map, as one: whoever was to be told of either is. */
@@ -838,17 +844,19 @@ function sendToPages(
   own?.(here);
   if (onTable && news.map) {
     const seesSpirits = planesOn(map.tokens, campaign);
-    const sentTo = oncePerMember((role, userId) => {
+    const mapFor = (changed: readonly TokenVersion[] | null) => oncePerMember((role = 'PLAYER', userId) => {
       const spiritVisible = role === 'GM' || seesSpirits(userId);
-      return { mapId, mapData: filterMapData(map, role || 'PLAYER', spiritVisible, userId), spiritVisible };
+      const mapData = changed ? filterMapChange(map, role, spiritVisible, userId, changed) : filterMapData(map, role, spiritVisible, userId);
+      return mapData && { mapId, mapData, spiritVisible };
     });
     const audience = news.map;
-    const hears = oncePerMember((role, userId) => {
-      if (typeof audience === 'string') return audience === 'everyone' || role !== 'GM';
-      return role === 'GM' || wasSentAsTheirs(audience, role, seesSpirits(userId), userId);
-    });
+    const [whole, forChange] = [mapFor(null), mapFor(typeof audience === 'string' ? null : audience.tokens)];
     for (const s of here) {
-      if (hears(s)) attempt('map.changed', () => s.emit('map.changed', sentTo(s)));
+      if ((s as unknown as AuthenticatedSocket).role === 'GM' && (typeof audience === 'string' ? audience === 'players' : !audience.gm)) continue;
+      attempt('map.changed', () => {
+        const sent = typeof audience !== 'string' && audience.pages?.has(s.id) ? whole(s) : forChange(s);
+        if (sent) s.emit('map.changed', sent);
+      });
     }
   } else if (!onTable) {
     const tokens = new Map(readTokens(map.tokens).map((token) => [token.id, token]));
@@ -873,10 +881,15 @@ function sendToPages(
 }
 
 /**
- * Whom a map is sent to: everyone at its table, everyone but the GM, or the
- * GM and the players who are sent one of these tokens as their own.
+ * Whom a change of some of a map's tokens is told to: a member who was sent
+ * one of `tokens` before the change or is after it (filterMapChange), the GM
+ * unless they were told already, and `pages`, the connections whose pages a
+ * drag may have left the token on.
  */
-export type MapAudience = 'everyone' | 'players' | readonly TokenAsItStood[];
+export interface TokenNews { gm: boolean; tokens: readonly TokenVersion[]; pages?: ReadonlySet<string> }
+
+/** Whom a map is sent to: everyone at its table, everyone but the GM, or whoever a change of its tokens is told to. */
+export type MapAudience = 'everyone' | 'players' | TokenNews;
 
 /**
  * Send every connected member the map as they are allowed to see it: the GM
@@ -885,9 +898,9 @@ export type MapAudience = 'everyone' | 'players' | readonly TokenAsItStood[];
  * Global Illumination change, and a light, wall or door change on a lit map,
  * so a player is never left holding a token the server would no longer send
  * them, or missing one it now would. `players` leaves out the GM, who is
- * sent everything whatever the light; a list of tokens is for a change that
- * only those who are sent one of them are to hear of (tokenNews). Only the
- * table's map is sent.
+ * sent everything whatever the light; TokenNews is for a change that only those
+ * who are sent one of its tokens are to hear of (tokenNews). Only the table's
+ * map is sent.
  *
  * It sends the map as it stands, read and sent in the map's turn (tellNews),
  * after everything an edit ahead of it had to tell, so no page is sent an

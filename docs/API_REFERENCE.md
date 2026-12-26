@@ -1143,6 +1143,8 @@ Three things name a token that light, sight or fog keeps from a player or a spec
 - The dice log's entry for an initiative roll carries the token's name (`Unknown creature` too), as any roll carries the `characterName` it was sent with.
 - On a lit map, a drop (`token.move.end`) sends `token:disappeared` with the `tokenId` of a token out of their sight, whether or not they had it: the one dropped and, to the player whose own token was dropped, each other one.
 
+A change of a token on the map the table is on sends that map again (`map.changed`) to the GM and to each member who was sent the token before the change or is sent it after. Nobody else is sent anything for it.
+
 A change of a map, its tokens, walls, lights and fog included, waits for the changes of that map ahead of it, and its sender's role is read again when it is made. A GM who handed the role over meanwhile, or a member who has left, is answered `403` as they would be any day, and nothing is changed.
 
 The live table is told of changes in the order they are stored. A request that changes the map itself, its walls, lights or fog is answered once it has been told, once a first try to tell it has failed, or a second after the change is stored, whichever comes first; one that adds, changes or deletes a token is answered at once, and told up to 100 ms later. So the answer can come before the event. What the server cannot tell in two tries reaches the table later as the map then stands: `walls:replaced` or `lights:replaced` with the whole list, `drawings:state`, the whole fog, `map.changed` or `map:settings:updated` (`token:appeared` or `token:disappeared` to the GM for a map the table is not on), `map.deleted`. A client that keeps a copy of a map takes these at any time.

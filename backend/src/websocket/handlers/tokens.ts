@@ -12,7 +12,7 @@ import {
   tokenForRecipient, tokenKnownTo, tokenNamed, tokenSight, viewerIdFor,
 } from '../../utils/spirit-layer';
 import logger from '../../utils/logger';
-import { broadcastMapData, tellingOr, type MapAudience, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
+import { broadcastMapData, tellingOr, type TokenNews, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { tellInMapTurn, withMapsLocked, positionOnMap, type MapTurn } from '../../utils/mapTokens';
 import { placeOf } from '../../utils/tokenCentre';
@@ -48,6 +48,8 @@ interface DragAudience {
   holding: Set<string>;
   unsure: Set<string>;
   changes: number;
+  /** Whom the map is sent to where the token can only be put back later, by it: whoever is sent the token where it stands. */
+  stands: TokenNews;
 }
 
 /** One drag's frames, counted as they are taken up, and the last one sent on. */
@@ -158,7 +160,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     return deciding;
   }
   async function decideDragAudience(mapId: string, tokenId: string, changes: number): Promise<DragAudience> {
-    const audience: DragAudience = { recipients: new Map(), holding: new Set(), unsure: new Set(), changes };
+    const audience: DragAudience = { recipients: new Map(), holding: new Set(), unsure: new Set(), changes, stands: { gm: true, tokens: [] } };
     const campaignId = socket.campaignId;
     if (!campaignId) return audience;
     const members = await campaignSockets(io, campaignId);
@@ -170,6 +172,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const tokens = readTokens(map.tokens);
     const token = tokens.find((t) => t.id === tokenId);
     if (!token) return audience;
+    audience.stands = tokenNews(map, [token]);
     const recipientFor = frameRecipients(map, tokens, tokenId);
     for (const s of stillInCampaign(members, campaignId)) {
       if (s.id === socket.id) continue;
@@ -318,9 +321,6 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     });
   }
 
-  /** Whether a drag's frames may have drawn the token on anyone's page but the GM's. */
-  const reachedPlayers = (audience: DragAudience): boolean => [...audience.holding].some((id) => audience.recipients.get(id)?.role !== 'GM');
-
   /**
    * What was decided for a member of the drag, while their connection still
    * has the role it was decided for. Someone who was a GM then and is a
@@ -434,7 +434,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const audience = await drag.deciding;
     const { mapId } = drag;
     // Read and sent in the map's turn, so an edit that moves the token is not told in between.
-    await tellInMapTurn(mapId, tellingOr(io, campaignId, mapId, { map: reachedPlayers(audience) ? 'everyone' : [], tokens: [tokenId] }, async (turn) => {
+    await tellInMapTurn(mapId, tellingOr(io, campaignId, mapId, { map: { ...audience.stands, pages: audience.holding }, tokens: [tokenId] }, async (turn) => {
       const members = await campaignSockets(io, campaignId);
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
       const tokens = readTokens(map?.tokens);
@@ -769,9 +769,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       const sawTheDrag = (await drags.get(tokenId)?.deciding.catch(() => null)) ?? null;
       drags.delete(tokenId);
       const campaignId = socket.campaignId;
-      /** Whom this is told to where it can only be told later, by the map: everyone, if a player's page drew the drag. */
-      const toldLater = (on: Parameters<typeof tokenNews>[0], versions: readonly Token[]): MapAudience =>
-        sawTheDrag && reachedPlayers(sawTheDrag) ? 'everyone' : tokenNews(on, versions);
+      /** Whom this is told to where it can only be told later, by the map: with whoever is sent the token, those whose pages the drag left it on. */
+      const toldLater = (on: Parameters<typeof tokenNews>[0], versions: readonly Token[]): TokenNews => ({ ...tokenNews(on, versions), pages: sawTheDrag?.holding });
 
       /**
        * A refused drop: the mover's screen has already drawn it, and if the
@@ -907,12 +906,11 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         return;
       }
       // A token that had no place was the GM's alone, and what it sees
-      // begins here: players are sent the map, which is read after the telling
-      // above, so a token hidden meanwhile is not among what they get. Under
-      // the fog only the player whose own it is.
+      // begins here: the players who are sent it are sent the map, which is
+      // read after the telling above, so a token hidden meanwhile is not among
+      // what they get.
       if (!placeOf(dropped.was.position)) {
-        const news = tokenNews(dropped.stored, [dropped.written]);
-        await broadcastMapData(io, campaignId, mapId, news === 'everyone' ? 'players' : news);
+        await broadcastMapData(io, campaignId, mapId, { ...tokenNews(dropped.stored, [dropped.written]), gm: false });
       }
 
       logger.debug('token.move.end', { tokenId, ...dropped.written.position, userId: socket.userId });

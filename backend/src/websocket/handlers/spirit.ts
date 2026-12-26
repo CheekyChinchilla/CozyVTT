@@ -9,7 +9,7 @@ import { prisma } from '../../config/database';
 import { sendSystemMessage } from '../utils';
 import logger from '../../utils/logger';
 import { isValidSpiritStyle } from '../../utils/styleAllowlists';
-import { Token, broadcastMapData, keepNews, tellMap, withinCeiling, type MapAudience } from '../shared';
+import { Token, broadcastMapData, keepNews, tellMap, withinCeiling, type TokenNews } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapLockedFor, type Refused } from '../mapAccess';
 import { getState as getCombatState } from '../initiativeState';
@@ -139,7 +139,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
       // lock, like every other write to a map's tokens: a move or an add
       // landing meanwhile used to be written away.
       const campaignId = socket.campaignId;
-      const updated = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<{ token: Token; held: Token; lightingEnabled: boolean; news: MapAudience } | Refused> => {
+      const updated = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<{ token: Token; held: Token; lightingEnabled: boolean; news: TokenNews } | Refused> => {
         const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
         const held = readTokens(fresh.tokens).find((t) => t.id === tokenId);
         if (!held) return { refused: 'Token not found' };
@@ -148,12 +148,12 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         return { token, held, lightingEnabled: row.lightingEnabled, news: tokenNews(row, [held, token]) };
       }, {
         gmOnly: TOGGLE_GM_ONLY,
-        // The GM's own clients get the toggle with the token. Then everyone,
-        // the GM included, gets the map again as they may see it: a player is
-        // sent the token only if the map fetch would send it (visible, on
-        // their plane, in their sight on a lit map), and never with the GM's
-        // notes. Nobody is, when this is not the map the table is on, and
-        // under the fog only the player whose own it is (tokenNews).
+        // The GM's own clients get the toggle with the token. Then the GM and
+        // whoever was sent the token before, or is after, get the map again
+        // as they may see it (tokenNews): a player is sent the token only if
+        // the map fetch would send it (visible, on their plane, in their
+        // sight on a lit map), and never with the GM's notes. Nobody is, when
+        // this is not the map the table is on.
         telling: (toggle) => 'refused' in toggle ? null : {
           tell: (turn) => tellMap(io, campaignId, mapId, turn, { map: toggle.news }, (members) => {
             const toggled = { mapId, tokenId, visible, token: toggle.token, toggledBy: socket.userId, timestamp: new Date().toISOString() };

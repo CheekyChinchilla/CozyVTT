@@ -909,26 +909,44 @@ export function tokensSentTo(
   spiritVisible: boolean,
   userId: string | undefined
 ): Token[] {
-  const forRole = filterTokensByRole(map.tokens, userRole, spiritVisible, userId);
-  return userRole === 'GM' ? forRole : forRole.filter(tokenSight(map, forRole, viewerIdFor(userRole, userId)));
+  return tokensAndSight(map, userRole, spiritVisible, userId).sent;
 }
 
-/** What decides whether a token was its controller's to see, as it stood at some moment. */
+/** tokensSentTo, with what it was decided by, to ask of a token as it stood before. */
+function tokensAndSight(map: MapTokenSight, userRole: string, spiritVisible: boolean, userId: string | undefined): { sent: Token[]; sees: ReturnType<typeof tokenSight> } {
+  const forRole = filterTokensByRole(map.tokens, userRole, spiritVisible, userId);
+  if (userRole === 'GM') return { sent: forRole, sees: () => true };
+  const sees = tokenSight(map, forRole, viewerIdFor(userRole, userId));
+  return { sent: forRole.filter(sees), sees };
+}
+
+/** What decides whether a token was a member's to see, as it stood at some moment. */
 export type TokenAsItStood = Pick<Token, 'id' | 'position' | 'size' | 'controlledBy' | 'layer' | 'visible'>;
 
+/** A token as it stood on the table's map before a change of it, or after. `clear` is whether the map's fog, if it has any, left it uncovered there and then. */
+export type TokenVersion = TokenAsItStood & { clear: boolean };
+
 /**
- * Whether one of these tokens, each as it stood on the table's map at some
- * moment, is a player's own and was sent to them then. The one place fog has
- * no say, so what the GM hid, what has no place and what is on the other
- * plane is not sent to them here either. A shown token of theirs on the
- * spirit plane puts them there (seesSpiritPlane), so it reached them whatever
- * plane they are on by now, which its own change may have decided.
+ * Whether a member had, or has, one of these tokens where it stood, so that
+ * they are told of a change that touched it: what they are sent by the map
+ * fetch, asked of each version by itself. On a lit map it goes by what they
+ * see of the map as it stands, and with fog alone by the fog as it was.
+ *
+ * A player's own token is theirs under the fog too. A shown one on the spirit
+ * plane puts them there (seesSpiritPlane), so it reached them whatever plane
+ * they are on by now, which its own change may have decided.
  */
-export function wasSentAsTheirs(tokens: readonly TokenAsItStood[], userRole: string | undefined, spiritVisible: boolean, userId: string | undefined): boolean {
+function hadOneOf(
+  versions: readonly TokenVersion[], lit: boolean, sees: ReturnType<typeof tokenSight>,
+  userRole: string, spiritVisible: boolean, userId: string | undefined
+): boolean {
   const viewer = viewerIdFor(userRole, userId);
-  return viewer !== undefined && tokens.some((token) => (
-    token.controlledBy === viewer && filterTokensByRole([token], 'PLAYER', spiritVisible || token.layer === 'spirit', viewer).length > 0
-  ));
+  return versions.some((token) => {
+    if (viewer !== undefined && token.controlledBy === viewer) {
+      return filterTokensByRole([token], 'PLAYER', spiritVisible || token.layer === 'spirit', viewer).length > 0;
+    }
+    return filterTokensByRole([token], userRole, spiritVisible, userId).length > 0 && (lit ? sees(token) : token.clear);
+  });
 }
 
 /**
@@ -988,8 +1006,26 @@ export function filterMapData(
    */
   userId: string | undefined
 ): MapSent {
+  return mapWithTokens(mapData, userRole, spiritVisible, tokensSentTo(mapData, userRole, spiritVisible, userId));
+}
+
+/**
+ * filterMapData for a member who is sent the map because these tokens
+ * changed, or null where they were sent none of them before the change and are
+ * sent none after it: the map arriving would tell them that something they
+ * are not sent had changed. Their sight on a lit map is worked out once for
+ * both.
+ */
+export function filterMapChange(mapData: MapRow, userRole: string, spiritVisible: boolean, userId: string | undefined, changed: readonly TokenVersion[]): MapSent | null {
+  const { sent, sees } = tokensAndSight(mapData, userRole, spiritVisible, userId);
+  if (userRole !== 'GM' && !hadOneOf(changed, mapData.lightingEnabled, sees, userRole, spiritVisible, userId)) return null;
+  return mapWithTokens(mapData, userRole, spiritVisible, sent);
+}
+
+/** The map a member is sent, given which of its tokens they are. */
+function mapWithTokens(mapData: MapRow, userRole: string, spiritVisible: boolean, tokens: Token[]): MapSent {
   const decided: DecidedForRecipient = {
-    tokens: tokensSentTo(mapData, userRole, spiritVisible, userId),
+    tokens,
     // Remove spirit layer URL if user shouldn't see it
     spiritLayerUrl: (userRole === 'GM' || spiritVisible) ? mapData.spiritLayerUrl : null,
     // Wall segments are sent to all roles (players need them for visibility

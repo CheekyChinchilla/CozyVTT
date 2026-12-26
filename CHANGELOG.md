@@ -189,6 +189,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **On a map without dynamic lighting, your creatures' tokens under fog of war stay out of players' browsers until you reveal them.** They were sent before and left undrawn. A creature in the initiative order is still listed for players, with its name and picture, unless you set it **hidden**. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
 
+- **Changing a token your players do not see no longer tells their browsers that something changed.** Editing, adding or deleting a creature that is hidden, or out of a player's sight on a lit map, sent them the whole map again, without the creature in it.
+
 - **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.
 
 - **An email address written to look like one domain while being delivered to another is no longer sent to.** The mail library read some malformed addresses differently from other mail software. Such an address now gets no email.

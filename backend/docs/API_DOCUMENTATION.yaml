@@ -9277,12 +9277,11 @@ paths:
       summary: Add token to map
       description: |
         Add a new token to the map (GM only). When the map is the one the
-        campaign is showing, every connected member is then sent
-        `map.changed` with the map as they may see it, as `map.change` sends
-        it; for a token whose centre is under the fog of a map with
-        `fogEnabled` on and `lightingEnabled` off, only the GM is, and the
-        player who controls it, where the map sends it to them (it is neither
-        hidden nor on the other plane). When it is any other map, players are
+        campaign is showing, the GM and every other member the map sends the
+        token to are then sent `map.changed` with the map as they may see it,
+        as `map.change` sends it; anyone else (it is hidden, on the other
+        plane, out of their sight on a lit map or under the fog) is sent
+        nothing. When it is any other map, players are
         told nothing, and each of the GM's connections is sent `token:appeared`
         with the token as it is stored. Either goes up to 100 ms later, at most
         once in that time for each map, as it stands then, so a burst of token
@@ -9399,13 +9398,12 @@ paths:
         - Maps
       summary: Update token
       description: |
-        Update a token. When the map is the one the campaign is showing, every
-        connected member is then sent `map.changed` with the map as they may
-        see it, a player's own change included, up to 100 ms later and at most
-        once in that time for each map (as for adding a token). A change to a
-        token that is under the fog before and after it is told to the GM and
-        to a player the map sends it to as their own, before or after, and to
-        nobody else, as for one added there. When it is any other map, the GM's
+        Update a token. When the map is the one the campaign is showing, the
+        GM and every other member the map sent the token to before the change,
+        or sends it to after, are then sent `map.changed` with the map as they
+        may see it, a player's own change included, up to 100 ms later and at
+        most once in that time for each map (as for adding a token). Nobody
+        else is sent anything. When it is any other map, the GM's
         connections alone are sent `token:appeared` with the whole token as it
         is now stored, to take the place of the one they hold. The GM may update
         any token and any field. A player may
@@ -9657,9 +9655,8 @@ paths:
       summary: Delete token
       description: >-
         Remove a token from the map (GM only). When the map is the one the
-        campaign is showing, every connected member is then sent
-        `map.changed` without it (up to 100 ms later; for one under the fog,
-        only the GM is, and the player who was sent it as their own);
+        campaign is showing, the GM and every other member the map sent it to
+        are then sent `map.changed` without it (up to 100 ms later);
         when it is any other, the GM's connections alone are sent
         `token:disappeared`.
         If it is a combatant, it
@@ -9731,10 +9728,9 @@ paths:
         `targetMapId` naming the source map itself answers 400, and so does a
         move that would leave the target map with more than 1,000 tokens
         (`error: Limit Exceeded`), with nothing moved. Whichever of
-        the two maps the campaign is showing is then sent again to every
-        member as `map.changed`, as each may see it, or, where every token
-        moved is under that map's fog, only to the GM and to each player one of
-        them is sent to as their own. For a map it is not showing, the GM's
+        the two maps the campaign is showing is then sent again as
+        `map.changed`, as each may see it, to the GM and to every other member
+        one of the tokens moved was sent to there, or is. For a map it is not showing, the GM's
         connections alone are sent `token:disappeared` for each token that left
         it, or `token:appeared` for each that came to it, up to 100 ms later.
         While anything is in the initiative order it is
