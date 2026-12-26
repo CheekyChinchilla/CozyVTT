@@ -127,7 +127,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A fog box drawn just as the map's size is saved in another tab no longer reveals the wrong squares.** The box is left out, and the fog on your screen is put right.
 
-- **Reset explored areas reaches every player's screen.** Ground a player was uncovering at that moment could stay on their map until they reloaded it, and all of it did when the server's database was busy.
+- **Reset explored areas reaches every player's screen.** Ground a player was uncovering at that moment could stay on their map, and when the server's database was busy all of it stayed until they reloaded it.
 
 - **Two quick edits of a map leave every screen on the later one.** The earlier map, or its walls and lights, could arrive last and stay until a reload. When the server's database was busy for a moment, an edit, a wall or a dropped token could also reach nobody's screen; CozyVTT now tries until it does.
 

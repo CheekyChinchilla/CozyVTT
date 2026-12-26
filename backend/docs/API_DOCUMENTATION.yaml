@@ -19256,17 +19256,20 @@ components:
             message: Something on this game system is being saved right now. Nothing was changed. Try again in a moment.
     StatBlockGameSystemChanged:
       description: >-
-        Conflict - The stat block is labelled with the campaign's installed
-        game system package, and was drawn with a definition the package no
-        longer has (`systemChecksum`), would lose a value the request does
-        not carry (see StatBlockSystemChecksum), or an administrator updated
-        or restored the package while the request was being saved
-        (`code: GAME_SYSTEM_CHANGED`): read the stat block again as it is
-        stored now, and make the change on it. Or a change of the package
-        being made held the write back for more than a few seconds, or the
-        database ended its wait as a deadlock (no `code`, "Something on this
-        game system is being saved right now. Nothing was changed. Try again
-        in a moment."): send it again in a moment. Nothing was written.
+        Conflict - Nothing was written, for one of two reasons. With `code`
+        GAME_SYSTEM_CHANGED, the stat block is labelled with the campaign's
+        installed game system package, and was drawn with a definition the
+        package no longer has (`systemChecksum`), would lose a value the
+        request does not carry (see StatBlockSystemChecksum), or an
+        administrator updated or restored the package while the request was
+        being saved: read the stat block again as it is stored now, and make
+        the change on it. With no `code`, and "Something on this game system
+        is being saved right now. Nothing was changed. Try again in a
+        moment.", a change of a package being made held the write back too
+        long, or the database ended its wait as a deadlock: send it again in
+        a moment. A change of a package holds the maps its creatures stand
+        on, so a write of a token is answered this way whatever its stat
+        block is, or with none.
       content:
         application/json:
           schema:

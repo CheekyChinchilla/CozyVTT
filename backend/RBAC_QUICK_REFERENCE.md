@@ -542,9 +542,10 @@ too: a player's `PUT .../maps/:id/tokens/:tokenId`
 toggled with `wall:update`, `exploration:reveal`, `initiative.roll` and the
 drawing events (answered with `error`, frames dropped) all refuse
 any map but the current one, even a token the player controls on it. And it
-gates what is broadcast: a map's live wall, light, fog, settings, ping,
-drawing and explored-memory-reset events go through `emitToMapReaders` in
-`websocket/utils.ts`, or its per-role form `emitToMapReadersAs`, which send
+gates what is broadcast: a map's live wall, light, fog, settings, drawing and
+explored-memory-reset events go through `tellingChange` and `tellMap` in
+`websocket/shared.ts`, and its pings through `emitToMapReaders` in
+`websocket/utils.ts`, which send
 them to the whole campaign for the current map and to the GM's sockets for any
 other (`drawing:previewed` applies the same rule in its own loop, which skips
 the sender's socket). A map the GM has prepared but not
