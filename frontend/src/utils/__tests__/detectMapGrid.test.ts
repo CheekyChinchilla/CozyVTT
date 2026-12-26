@@ -197,6 +197,25 @@ describe('where the first line of the grid lies', () => {
     expect((await detect(1200, 900, 20, { offset: [1, 19] }))?.firstLine).toEqual({ x: 0, y: 0 });
   });
 
+  // On large squares a share of one is many pixels, and a strip left out would show.
+  it.each<[number, number, number, number]>([
+    [3000, 2400, 300, 8],
+    [3000, 2400, 300, 5],
+    [2100, 1680, 140, 4],
+    [5800, 4800, 580, 12],
+  ])('is not called the edge where it is a few pixels in, %i by %i with squares of %d and lines %d px in', async (width, height, cell, inside) => {
+    expect((await detect(width, height, cell, { offset: [inside, inside], noise: 10 }))?.firstLine).toEqual({ x: inside, y: inside });
+    expect((await detect(width, height, cell, { offset: [cell - inside, cell - inside], noise: 10 }))?.firstLine).toEqual({ x: cell - inside, y: cell - inside });
+  });
+
+  it.each([1, 2, 2.5, 3, 3.5, 4, 4.5])('is on the edge both ways or neither where the lines are as far in both ways, %d px', async (inside) => {
+    for (const cell of [70, 100, 140, 300]) {
+      const firstLine = (await detect(cell * 11, cell * 8, cell, { offset: [inside, inside], noise: 10 }))?.firstLine;
+      expect(firstLine).toBeTruthy();
+      expect(firstLine?.x === 0).toBe(firstLine?.y === 0);
+    }
+  });
+
   it('is the middle of a wide line', async () => {
     expect((await detect(1464, 1000, 70.4, { offset: [26, 60], line: 8 }))?.firstLine).toEqual({ x: 26, y: 60 });
   });
@@ -217,6 +236,36 @@ describe('where the first line of the grid lies', () => {
 
   it('is found where the picture has a margin with no lines', async () => {
     expect((await detect(1464, 1000, 70.4, { offset: [26, 9], shown: [0.06, 0.94] }))?.firstLine).toEqual({ x: 26, y: 9 });
+  });
+
+  // One size cannot fit both directions there: the lines are further from its squares with each one.
+  it.each<[number, number, number, number]>([
+    [1400, 1412, 20, 20],
+    [1400, 1408, 20, 20],
+    [2800, 2814, 40, 40],
+    [2800, 2109, 40, 30],
+    [2109, 2800, 30, 40],
+    [4000, 4012, 40, 40],
+  ])('is not said where the squares are taller than they are wide, or wider, and the size still is, %i by %i with %i by %i', async (width, height, across, down) => {
+    const cell: [number, number] = [width / across, height / down];
+    const found = await detect(width, height, cell);
+    expect(found?.cellSize).toBeGreaterThan(Math.min(...cell));
+    expect(found?.cellSize).toBeLessThan(Math.max(...cell));
+    expect(found?.firstLine).toBeNull();
+  });
+
+  it('is not said where every second line of one direction is not two squares of the other', async () => {
+    const found = await detect(2000, 2016, [50, 100.8]);
+    expect(found?.cellSize).toBeCloseTo(50, 1);
+    expect(found?.firstLine).toBeNull();
+  });
+
+  // A picture made smaller is cut to whole pixels, and its squares are a hair out of square.
+  it.each<[number, number, number, number]>([
+    [1000, 773, 22, 17],
+    [1024, 1366, 30, 40],
+  ])('is still said where they are the same to a pixel of the whole picture, %i by %i with %i by %i', async (width, height, across, down) => {
+    expect((await detect(width, height, [width / across, height / down]))?.firstLine).toEqual({ x: 0, y: 0 });
   });
 
   // Walls repeat at a square's distance too, on whichever part of the square they stand.

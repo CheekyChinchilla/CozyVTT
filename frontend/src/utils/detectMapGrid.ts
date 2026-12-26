@@ -16,8 +16,9 @@
 //   4. Both directions have to give the same size.
 //   5. The list is laid over itself a square at a time. The lines then pile
 //      up at one place in the square, whose distance from the picture's edge
-//      is the offset. Where they pile up at more than one, or are missing from
-//      a good part of the picture, the size is given without the offsets.
+//      is the offset. Where they pile up at more than one, are missing from a
+//      good part of the picture, or run out of step with the size given, the
+//      size is given without the offsets.
 // ============================================
 
 import { toHundredths } from './distance';
@@ -82,8 +83,19 @@ const LINE_SHARE = 0.4;
  */
 const ON_THE_EDGE = 0.03;
 
-/** The same in pixels, where that is more. */
-const ON_THE_EDGE_PX = 1.5;
+/** The least and the most that comes to, in pixels. On large squares the lines are not as much wider. */
+const ON_THE_EDGE_PX = { least: 1.5, most: 3 };
+
+/** How far apart the first lines across and down may be read where they are as far in as each other, in pixels. */
+const READ_ALIKE_PX = 1;
+
+/**
+ * How far the lines of one direction may be from the squares of the size
+ * given at the far side of the picture, in pixels. Squares a little taller
+ * than they are wide have no one size: each line is further out than the one
+ * before it, and where they pile up is no first line.
+ */
+const MOST_DRIFT_PX = 2;
 
 export interface GridDetectionResult {
   /** Pixels of the picture to one square, to two decimals. */
@@ -114,17 +126,18 @@ export async function detectMapGrid(picture: HTMLImageElement): Promise<GridDete
   if (size === null) return null;
   // Looked for with the size as it is given, so that the two fit the whole picture together.
   const cellSize = toHundredths(size);
-  // One direction may show only every second line: its own are looked for.
   const firstIn = (edges: Float64Array, { size: apart }: Period) => {
-    const first = firstLineIn(edges, cellSize * Math.round(apart / cellSize));
-    return first === null ? null : firstOfSquares(first, cellSize);
+    // One direction may show only every second line: its own are looked for.
+    const squares = Math.round(apart / cellSize);
+    const drift = Math.abs(apart / squares - cellSize) * (edges.length / cellSize);
+    return drift > MOST_DRIFT_PX ? null : firstLineIn(edges, cellSize * squares);
   };
   const x = firstIn(columns, across);
   const y = firstIn(rows, down);
   return {
     cellSize,
     confidence: Math.min(1, (across.confidence + down.confidence) / 2),
-    firstLine: x === null || y === null ? null : { x, y },
+    firstLine: x === null || y === null ? null : firstOfSquares(x, y, cellSize),
   };
 }
 
@@ -299,11 +312,21 @@ function firstLineIn(edges: Float64Array, apart: number): number | null {
   return isAtEverySquare(lines, first, apart) ? first : null;
 }
 
-/** The first of the squares' lines in the picture, in whole pixels, from where one of them lies. */
-function firstOfSquares(line: number, cellSize: number): number {
-  const past = line - Math.round(line / cellSize) * cellSize;
-  if (Math.abs(past) <= Math.max(ON_THE_EDGE_PX, cellSize * ON_THE_EDGE)) return 0;
-  return Math.round(past < 0 ? past + cellSize : past);
+/**
+ * The first of the squares' lines in the picture across and down, in whole
+ * pixels, from where one of them lies each way. Lines as far in both ways are
+ * both on the picture's edge or both not, however each was read.
+ */
+function firstOfSquares(lineX: number, lineY: number, cellSize: number): { x: number; y: number } {
+  const pastEdge = (line: number) => line - Math.round(line / cellSize) * cellSize;
+  const [x, y] = [pastEdge(lineX), pastEdge(lineY)];
+  const alike = Math.abs(x - y) <= READ_ALIKE_PX;
+  const near = Math.min(ON_THE_EDGE_PX.most, Math.max(ON_THE_EDGE_PX.least, cellSize * ON_THE_EDGE));
+  const first = (past: number) => {
+    if (Math.abs(alike ? (x + y) / 2 : past) <= near) return 0;
+    return Math.round(past < 0 ? past + cellSize : past);
+  };
+  return { x: first(x), y: first(y) };
 }
 
 /** How strong the lines are at each of these places, a square or more apart, with a few pixels to each side for one a little out. */
