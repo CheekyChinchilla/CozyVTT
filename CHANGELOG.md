@@ -97,7 +97,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The Map Library's Close button is on the screen on a phone.** It was past the right edge, and part of **Create Map** too on the narrowest phones. **Import UVTT** and **Create Map** now have a row of their own under the title.
 
-- **The choices in Create Map and Edit Map are big enough for a finger.** On a touch screen the **Grid Scale** buttons, the **Grid** and **Diagonal Movement** choices and the tick boxes are at least 44 pixels tall, as the other buttons there are.
+- **The choices in Create Map and Edit Map are big enough for a finger.** On a touch screen the **Grid Scale** buttons, the **Diagonal Movement** choices, the tick boxes and the **Clear** beside a picture are at least 44 pixels tall, as the other buttons there are.
 
 - **The Creature Library's results can be reached whatever is above them.** **Favorites** and the SRD credit could fill a phone's screen, or **Favorites** and the creature form a computer's, and leave the results no room. Favorites and results now scroll together, and in a low window the form takes the list's place.
 
