@@ -64,6 +64,17 @@ async function holdToJudgement(tx: Prisma.TransactionClient, { id, campaignId }:
 }
 
 /**
+ * A character as its change leaves it, and the campaign that is told of it:
+ * its own, while its owner is a member there. Read in the change's
+ * transaction. A read that failed after it answered that nothing was saved,
+ * left the table untold, and had a second try refused as out of date.
+ */
+async function asSaved(tx: Prisma.TransactionClient, id: string) {
+  const saved = await tx.character.findUniqueOrThrow({ where: { id }, include: { campaign: { select: { id: true, name: true } } } });
+  return { saved, tableId: saved.campaignId && (await ownerStillIn(saved.userId, saved.campaignId, tx)) ? saved.campaignId : null };
+}
+
+/**
  * Tell a campaign's open pages that one of its characters came, went or was
  * deleted; they refetch the roster. A character whose owner, `userId`, is not
  * in the campaign was not on its roster and is not told of: that is read in
@@ -877,7 +888,6 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
       updateData.tokenImageUrl = normalizedTokenImageUrl;
     }
 
-    const withCampaign = { campaign: { select: { id: true, name: true } } } as const;
     // Each write is made only while the character is on the game system its
     // sheet was checked against: an administrator removing the system
     // converts it to a Flexible sheet, and a save of the old sheet that
@@ -885,49 +895,48 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     // while the character is in the campaign, and the sender has the role
     // there, that the request was judged by (holdToJudgement).
     const stillOnSystem = { id, gameSystem: character.gameSystem };
-    let updatedCharacter;
+    let change: Awaited<ReturnType<typeof asSaved>> | null;
     if (loadedAt !== undefined) {
       // Saved only if the character is still the version the caller loaded.
       // Checked in the write itself, so a change landing after the read above
       // is caught too. Without it, a sheet open while the GM took hit points
       // put the old number back on its next save.
-      const count = await prisma.$transaction(async (tx) => {
+      change = await prisma.$transaction(async (tx) => {
         const written = await tx.character.updateMany({
           where: { ...stillOnSystem, updatedAt: new Date(loadedAt) },
           data: updateData,
         });
         await holdToJudgement(tx, character, userId, membership?.role);
-        if (written.count > 0 && isPackageSheet) await holdToLoadedPackage(tx, entry);
-        return written.count;
+        if (written.count === 0) return null;
+        if (isPackageSheet) await holdToLoadedPackage(tx, entry);
+        return asSaved(tx, id);
       });
-      updatedCharacter = count === 0 ? null : await prisma.character.findUniqueOrThrow({ where: { id }, include: withCampaign });
     } else if (keepsGmNotes || isPackageSheet || (data !== undefined && conversion !== null)) {
       // Saved whatever changed in between, so the GM's notes and the records
       // kept are the ones stored at the moment of the write, under the row's
       // lock: a GM's edit, the conversion of the stored sheet or an update of
       // its package landing after the read above is not put back.
-      updatedCharacter = await prisma.$transaction(async (tx) => {
+      change = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
         await holdToJudgement(tx, character, userId, membership?.role);
         const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
         if (fresh.gameSystem !== character.gameSystem) return null;
-        const written = await tx.character.update({
+        await tx.character.update({
           where: { id },
           data: data === undefined ? updateData : { ...updateData, data: toJson(sheetToStore(fresh.data)) },
-          include: withCampaign,
         });
         if (isPackageSheet) await holdToLoadedPackage(tx, entry);
-        return written;
+        return asSaved(tx, id);
       });
     } else {
-      const { count } = await prisma.$transaction(async (tx) => {
-        const written = await tx.character.updateMany({ where: stillOnSystem, data: updateData });
+      change = await prisma.$transaction(async (tx) => {
+        const { count } = await tx.character.updateMany({ where: stillOnSystem, data: updateData });
         await holdToJudgement(tx, character, userId, membership?.role);
-        return written;
+        return count === 0 ? null : asSaved(tx, id);
       }, WAITING_TRANSACTION);
-      updatedCharacter = count === 0 ? null : await prisma.character.findUniqueOrThrow({ where: { id }, include: withCampaign });
     }
-    if (updatedCharacter === null) return characterChanged(res);
+    if (change === null) return characterChanged(res);
+    const { saved: updatedCharacter, tableId: sheetCampaignId } = change;
 
     // A map token stores its own COPY of the character's image, taken when it
     // was placed — there is no Token table, tokens live as JSON on the map. So
@@ -1026,11 +1035,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
 
     // Broadcast character update to campaign if character is in a campaign,
     // and its owner is still a member there: a character a removal left
-    // naming the campaign is not that table's to read.
-    const sheetCampaignId =
-      updatedCharacter.campaignId && (await ownerStillIn(updatedCharacter.userId, updatedCharacter.campaignId))
-        ? updatedCharacter.campaignId
-        : null;
+    // naming the campaign is not that table's to read (asSaved).
     if (sheetCampaignId) {
       try {
         await emitCharacterUpdated(sheetCampaignId, updatedCharacter, {
@@ -1144,8 +1149,7 @@ router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req,
     // same name as a key of its own, which is not discarded here.
     if (systemEntry(character.gameSystem).kind !== 'package') return res.status(404).json(RETIRED_NOT_KEPT);
 
-    const withCampaign = { campaign: { select: { id: true, name: true } } } as const;
-    const updated = await prisma.$transaction(async (tx) => {
+    const change = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
       await holdToJudgement(tx, character, userId, membership?.role);
       const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
@@ -1153,13 +1157,15 @@ router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req,
       if (fresh.gameSystem !== character.gameSystem) return null;
       const discarded = sheetWithoutRetiredEntry(fresh.data, partId, isGm);
       if (!discarded.found) return null;
-      return tx.character.update({ where: { id }, data: { data: toJson(discarded.sheet) }, include: withCampaign });
+      await tx.character.update({ where: { id }, data: { data: toJson(discarded.sheet) } });
+      return asSaved(tx, id);
     });
-    if (updated === null) return res.status(404).json(RETIRED_NOT_KEPT);
+    if (change === null) return res.status(404).json(RETIRED_NOT_KEPT);
 
-    if (updated.campaignId && (await ownerStillIn(updated.userId, updated.campaignId))) {
+    const { saved: updated, tableId } = change;
+    if (tableId) {
       try {
-        await emitCharacterUpdated(updated.campaignId, updated, { characterId: updated.id, userId, tokensChanged: false });
+        await emitCharacterUpdated(tableId, updated, { characterId: updated.id, userId, tokensChanged: false });
       } catch (error) {
         logger.error('Failed to broadcast character update', { err: error });
       }

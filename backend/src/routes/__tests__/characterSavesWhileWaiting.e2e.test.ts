@@ -19,6 +19,7 @@ import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { holdOwnerCreates } from '../../utils/ownerLimit';
 import { toJson } from '../../utils/prisma-json';
 import { prisma as appPrisma } from '../../config/database';
+import * as tables from '../../websocket/utils';
 
 jest.setTimeout(30_000);
 
@@ -217,6 +218,41 @@ describe('a new picture, which the tokens of the character are to show', () => {
       await holding;
       await prisma.map.delete({ where: { id: mapId } });
     }
+  });
+});
+
+describe('a change of a character that is saved as the database stops answering', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it.each(CHANGES.slice(0, 4))('%s is answered as saved, and the table is told', async (...[, change, made]) => {
+    const character = await made();
+    const told = jest.spyOn(tables, 'emitCharacterUpdated').mockResolvedValue(undefined);
+    let saved = false;
+    const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+    jest.spyOn(appPrisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+      const result = await real(...args);
+      saved = true;
+      return result;
+    }) as never);
+    // Every read of a character or a membership after the change is made fails.
+    const reads: [object, string][] = [
+      [appPrisma.character, 'findUnique'], [appPrisma.character, 'findUniqueOrThrow'], [appPrisma.campaignMembership, 'findUnique'],
+    ];
+    for (const [model, name] of reads) {
+      const read = (Reflect.get(model, name) as (...args: unknown[]) => unknown).bind(model);
+      jest.spyOn(model as Record<string, () => unknown>, name).mockImplementation(((...args: unknown[]) => {
+        if (saved) return Promise.reject(new Error('Connection terminated unexpectedly'));
+        return read(...args);
+      }) as never);
+    }
+
+    const { status, body } = await change(owner.agent, character);
+    const tellings = told.mock.calls.map(([campaign]) => campaign);
+    jest.restoreAllMocks();
+    const { updatedAt } = await prisma.character.findUniqueOrThrow({ where: { id: character.id } });
+    expect({ status, updatedAt: (body as { character?: { updatedAt: string } }).character?.updatedAt }).toEqual({ status: 200, updatedAt: updatedAt.toISOString() });
+    expect(updatedAt).not.toEqual(character.updatedAt);
+    expect(tellings).toEqual([campaignId]);
   });
 });
 
