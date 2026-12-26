@@ -7680,7 +7680,9 @@ paths:
             them, which names nothing) that have not yet been read for the
             assets they name, newest first, at most 100 of them a request;
             while any is still unread (more were waiting, another request is
-            reading it, or its file could not be read) that uploader is told
+            reading it, someone else kept changing it or an asset it names for
+            the quarter of a second the route asks for it, or its file could
+            not be read) that uploader is told
             "Some older documents have not yet been checked for the pictures
             they show, so for now only the campaign's GM can delete this
             asset. Try again later.", with or without `force`. A later
@@ -8255,7 +8257,12 @@ paths:
         once the later one wins; one whose file the disk has not written 45
         seconds after its turn came answers 500, and the next has its turn.
         The bundled proxy answers 504 itself after 60 seconds, the wait for
-        the turn included; another proxy may give up sooner. A document
+        the turn included; another proxy may give up sooner. A save makes two
+        changes of the document, the first of which takes the pictures the new
+        text does not name from the players it shows them to. For each it waits
+        two and a half minutes at most, three and a half in all, for whoever
+        else is changing the document, such as the deletion of its campaign,
+        and then answers 500 with the previous text kept. A document
         deleted while it is being saved answers 404, and nothing of it is kept.
       operationId: updateDocumentContent
       security:

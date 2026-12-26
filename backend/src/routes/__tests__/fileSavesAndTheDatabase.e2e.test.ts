@@ -206,8 +206,11 @@ describe.each(SAVES)('a save of %s whose change cannot be stored once its file i
     const its = await file(type);
     const shown = await file('MAP');
     const real = appPrisma.$transaction.bind(appPrisma) as (work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => Promise<unknown>;
-    jest.spyOn(appPrisma, '$transaction').mockImplementationOnce(((work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => real(async (tx) => {
-      await work(tx);
+    let lost = false;
+    jest.spyOn(appPrisma, '$transaction').mockImplementation(((work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => real(async (tx) => {
+      const made = await work(tx);
+      if (lost || text(its) === 'as it was') return made;
+      lost = true;
       throw new Error('Connection terminated unexpectedly');
     }, options)) as never);
 
@@ -248,26 +251,40 @@ it('a change of a file gives its connection back where the row is held for longe
   }
 });
 
-it('a save the database never answers gives the document up too, and writes nothing over the next one', async () => {
+// A save makes two changes: what the document shows no more, and then its new text.
+it.each([1, 2])('a save whose change %i the database never answers gives the document up too, and writes nothing over the next one', async (stuckAt) => {
   const its = await file('DOCUMENT');
   const limits = [jest.replaceProperty(FILE_SAVE_LIMITS, 'writeMs', 1_000), jest.replaceProperty(FILE_SAVE_LIMITS, 'changeMs', 1_000)];
   let free!: () => void;
   const freed = new Promise<void>((resolve) => { free = resolve; });
   const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
   let late: Promise<unknown> | undefined;
-  jest.spyOn(appPrisma, '$transaction').mockImplementationOnce(((...args: unknown[]) => {
+  let change = 0;
+  jest.spyOn(appPrisma, '$transaction').mockImplementation(((...args: unknown[]) => {
+    change += 1;
+    if (change !== stuckAt) return real(...args);
     late = freed.then(() => real(...args));
     return late;
   }) as never);
+  const shown = await file('MAP');
+  const second = `Second, and longer: /api/assets/maps/${shown.id}`;
 
   const stuck = saveText(its, 'First.');
-  await until(() => late !== undefined, 'the first change');
+  await until(() => late !== undefined, 'the change that is never answered');
   for (const limit of limits) limit.restore();
-  expect((await saveText(its, 'Second, and longer.')).status).toBe(200);
+  expect((await saveText(its, second)).status).toBe(200);
   expect((await stuck).status).toBe(500);
   free();
-  await expect(late).rejects.toThrow();
-  expect(text(its)).toBe('Second, and longer.');
-  expect((await prisma.asset.findUniqueOrThrow({ where: { id: its.id } })).fileSize).toBe('Second, and longer.'.length);
+  // The first undoes nothing of the next save's text; the second is refused its place.
+  expect(await Promise.resolve(late).then(() => 'made', () => 'refused')).toBe(stuckAt === 1 ? 'made' : 'refused');
   await until(() => leftBeside().length === 0, 'the removal of what was not wanted');
+  expect(text(its)).toBe(second);
+  expect((await prisma.asset.findUniqueOrThrow({ where: { id: its.id } })).fileSize).toBe(second.length);
+  await until(() => change >= 4, 'the last change of the save that was given up');
+  const shows = async () => (await prisma.documentPicture.findMany({ where: { documentId: its.id }, select: { pictureId: true } })).map(({ pictureId }) => pictureId);
+  for (let tries = 0; tries < 100 && (await shows()).length === 0; tries += 1) {
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await readSomeUnreadDocuments({ ownerId: gmId, campaignIds: [] });
+  }
+  expect(await shows()).toEqual([shown.id]);
 });

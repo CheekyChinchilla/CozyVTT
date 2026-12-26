@@ -55,6 +55,20 @@ export async function holdToGm(tx: Prisma.TransactionClient, sender: MapMember):
 export const WAITING_TRANSACTION = { maxWait: 10_000, timeout: CAMPAIGN_DELETION_TIMEOUT_MS + 30_000 };
 
 /**
+ * Make a change that waits for each lock as long as WAITING_TRANSACTION says,
+ * and no longer. The client gives up on a transaction that has run out of
+ * time, but the database would go on waiting for the lock in it, on a
+ * connection nobody else can use until the lock is let go.
+ */
+export function changeThatWaits<T>(change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  const { timeout } = WAITING_TRANSACTION;
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${timeout}ms'`);
+    return change(tx);
+  }, WAITING_TRANSACTION);
+}
+
+/**
  * How long a change of a campaign's row may keep the campaign's turn, so that
  * a query that never comes back holds up one campaign for a while and not for
  * all the time WAITING_TRANSACTION leaves for the wait.
@@ -89,17 +103,14 @@ export async function changeCampaignAsGm<T>(sender: MapMember, change: (tx: Pris
   const { workMs, endMs } = CAMPAIGN_TURN_LIMITS;
   let hasRow!: () => void;
   const rowHeld = new Promise<void>((resolve) => { hasRow = resolve; });
-  const making = prisma.$transaction(async (tx) => {
-    // The client gives up on a transaction that has run out of time, but the
-    // database goes on waiting for the row in it, on a connection nobody else can use.
-    await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${timeout}ms'`);
+  const making = changeThatWaits(async (tx) => {
     // The lock an update of the row takes: a new row that names the campaign does not wait for it.
     await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${sender.campaignId} FOR NO KEY UPDATE`;
     hasRow();
     await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${workMs}ms'`);
     // Failing in here, a change that takes too long is undone.
     return within(workMs, 'Making a change of a campaign', holdToGm(tx, sender).then(() => change(tx)));
-  }, WAITING_TRANSACTION);
+  });
   try {
     await within(maxWait + timeout + endMs, 'Waiting for a campaign', Promise.race([rowHeld, making]));
     return await within(workMs + endMs, 'Changing a campaign', making);

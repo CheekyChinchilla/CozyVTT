@@ -157,7 +157,7 @@ describe('at every address a picture is served from', () => {
       const { status, body, headers: sent } = await table.rest.player.get(url).set(headers);
       return {
         status, body, etag: sent.etag, cache: sent['cache-control'], length: sent['content-length'],
-        statements: statements.filter((sql) => !/picturesReadAt|DocumentPicture|^(BEGIN|COMMIT)/.test(sql)).sort(),
+        statements: statements.filter((sql) => !/picturesReadAt|DocumentPicture|SKIP LOCKED|^(BEGIN|COMMIT)/.test(sql)).sort(),
       };
     } finally {
       spy.mockRestore();

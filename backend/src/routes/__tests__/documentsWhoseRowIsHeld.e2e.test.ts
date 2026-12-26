@@ -1,0 +1,329 @@
+/**
+ * What becomes of a request that keeps what a document names while someone
+ * else has the document's row, as the deletion of a campaign has every file
+ * of it for as long as that takes.
+ *
+ * What a document names was written by itself, after the document was stored,
+ * and that write waited for the row with no limit: a save was answered only
+ * once the row was free, and the delete of any file, which reads five
+ * documents from before, kept five connections at once until then. While it
+ * waited, players could still open a picture the new text no longer showed.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+const UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-held-documents-'));
+process.env.UPLOAD_DIR = UPLOAD_DIR;
+
+import { randomUUID } from 'crypto';
+import type { AssetType, Prisma } from '@prisma/client';
+import request from 'supertest';
+import { createTestApp } from '../../__tests__/helpers/test-app';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { takeFiles, waitingFor, type RowsTaken } from '../../__tests__/helpers/lockWaits';
+import { prisma as appPrisma } from '../../config/database';
+import { WAITING_TRANSACTION } from '../../services/gmNow';
+import { getFilePath } from '../../utils/fileUtils';
+import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
+
+jest.setTimeout(30_000);
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+/** What a change here may wait, for these tests. */
+const LIMIT_MS = 1_500;
+/** Longer than a request may take that waits that long once for each of its two changes. */
+const ANSWERED_WITHIN_MS = 8_000;
+
+type Agent = ReturnType<typeof request.agent>;
+type Work = (tx: Prisma.TransactionClient) => Promise<unknown>;
+
+const app = createTestApp();
+let gm: Agent;
+let player: Agent;
+let gmId = '';
+let playerId = '';
+let campaignId = '';
+
+async function signedIn(displayName: string): Promise<{ id: string; agent: Agent }> {
+  const { id, email } = await createTestUser({ displayName });
+  const agent = request.agent(app);
+  expect((await agent.post('/api/auth/login').send({ email, password: TEST_PASSWORD })).status).toBe(200);
+  return { id, agent };
+}
+
+beforeAll(async () => {
+  ({ id: gmId, agent: gm } = await signedIn('Keeper'));
+  ({ id: playerId, agent: player } = await signedIn('Guest'));
+  campaignId = (await createTestCampaign(gmId, { name: 'Held documents' })).id;
+  await prisma.campaignMembership.createMany({
+    data: [{ userId: gmId, campaignId, role: 'GM', characterIds: [] }, { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] }],
+  });
+});
+
+beforeEach(() => {
+  jest.replaceProperty(WAITING_TRANSACTION, 'timeout', LIMIT_MS);
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+afterAll(async () => {
+  await prisma.asset.deleteMany({ where: { uploadedById: gmId } });
+  await cleanupCampaigns([campaignId]);
+  await cleanupUsers([gmId, playerId]);
+  await prisma.$disconnect();
+  fs.rmSync(UPLOAD_DIR, { recursive: true, force: true });
+});
+
+const showing = (...ids: string[]) => ids.map((id) => `![Seen](/api/assets/maps/${id})`).join('\n');
+
+/** A file of the campaign's on disk, and its row. A document's says it was read, and what it names is kept. */
+async function file(type: AssetType, names: string[] = []) {
+  const folder = getFilePath(type, 'CAMPAIGN', campaignId);
+  const name = `${randomUUID()}.${type === 'DOCUMENT' ? 'md' : 'png'}`;
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(`${folder}/${name}`, type === 'DOCUMENT' ? showing(...names) : PNG);
+  return prisma.asset.create({
+    data: {
+      type, scope: 'CAMPAIGN', campaignId, uploadedById: gmId, filename: name, originalName: name, fileSize: 9, filePath: `${folder}/${name}`, name: 'Cellar',
+      mimeType: type === 'DOCUMENT' ? 'text/markdown' : 'image/png', tags: type === 'MAP' ? [DRAWN_MAP_TAG] : [],
+      picturesReadAt: type === 'DOCUMENT' ? new Date() : null,
+      picturesNamed: { create: names.map((pictureId) => ({ pictureId })) },
+    },
+  });
+}
+
+/** Map pictures of the campaign's, which no map shows the player. */
+const pictures = (count: number): Promise<string[]> => Promise.all(Array.from({ length: count }, async () => (await file('MAP')).id));
+
+const seenByPlayer = async (id: string): Promise<boolean> => (await player.get(`/api/assets/maps/${id}`)).status === 200;
+const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
+const readAt = async (id: string) => (await prisma.asset.findUniqueOrThrow({ where: { id }, select: { picturesReadAt: true } })).picturesReadAt;
+/** Until a document has been read, by whichever request does: another test file's may have it just now. */
+async function read(id: string): Promise<void> {
+  for (let tries = 0; tries < 100 && (await readAt(id)) === null; tries += 1) {
+    await player.get('/api/assets').query({ campaignId });
+    await pause(20);
+  }
+}
+const save = (id: string, content: string) => gm.put(`/api/assets/documents/${id}/content`).send({ content }).then((res) => res);
+const take = (ids: string[]) => takeFiles(prisma, ids);
+
+const STILL_WAITING = 'still waiting';
+const answeredInTime = <T>(answer: Promise<T>): Promise<T | typeof STILL_WAITING> =>
+  Promise.race([answer, pause(ANSWERED_WITHIN_MS).then(() => STILL_WAITING as typeof STILL_WAITING)]);
+
+/** The app's transactions as they are, but for what `instead` does about one of them, by its number. */
+function transactions(instead: (nth: number, run: () => Promise<unknown>, work: Work, rerun: (work: Work) => Promise<unknown>) => Promise<unknown>) {
+  const real = appPrisma.$transaction.bind(appPrisma) as (work: Work, options?: object) => Promise<unknown>;
+  let nth = 0;
+  jest.spyOn(appPrisma, '$transaction').mockImplementation(((work: Work, options?: object) => {
+    nth += 1;
+    return instead(nth, () => real(work, options), work, (other) => real(other, options));
+  }) as never);
+}
+
+describe('a save of a document', () => {
+  it('waits for nobody once its text is stored, and shows players what that names', async () => {
+    const [before, after] = await pictures(2);
+    const doc = await file('DOCUMENT', [before]);
+    let hold: RowsTaken | undefined;
+    const rename = fs.promises.rename.bind(fs.promises);
+    jest.spyOn(fs.promises, 'rename').mockImplementationOnce(async (from, to) => {
+      // In line behind the save, so it has the row as soon as the text is stored.
+      hold = take([doc.id]);
+      await hold.asked();
+      return rename(from, to);
+    });
+    const saving = save(doc.id, showing(after));
+    try {
+      const answer = await answeredInTime(saving);
+      expect(answer).toMatchObject({ status: 200 });
+      const pid = await hold!.taken();
+      expect(await waitingFor(prisma, pid)).toEqual([]);
+      expect([await seenByPlayer(before), await seenByPlayer(after)]).toEqual([false, true]);
+    } finally {
+      await hold?.letGo();
+      await saving;
+    }
+  });
+
+  it('gives up where its row is taken before the text is stored, and shows players nothing the new text does not', async () => {
+    const [goes, stays, comes] = await pictures(3);
+    const doc = await file('DOCUMENT', [goes, stays]);
+    let hold: RowsTaken | undefined;
+    transactions(async (nth, run, work, rerun) => {
+      if (nth === 2) await hold!.taken();
+      if (nth !== 1) return run();
+      return rerun(async (tx) => {
+        await work(tx);
+        // In line behind the first change, so nobody else has the row in between.
+        hold = take([doc.id]);
+        await hold.asked();
+      });
+    });
+    const saving = save(doc.id, showing(stays, comes));
+    try {
+      const answer = await answeredInTime(saving);
+      expect(answer).toMatchObject({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save document' } });
+      expect(await waitingFor(prisma, await hold!.taken())).toEqual([]);
+      expect(await readAt(doc.id)).toBeNull();
+      expect([await seenByPlayer(goes), await seenByPlayer(stays), await seenByPlayer(comes)]).toEqual([false, true, false]);
+    } finally {
+      await hold?.letGo();
+      await saving;
+    }
+    // Its text is as it was, and is read again by whoever asks next.
+    await read(doc.id);
+    expect(fs.readFileSync(doc.filePath, 'utf8')).toBe(showing(goes, stays));
+    expect([await seenByPlayer(goes), await seenByPlayer(stays), await seenByPlayer(comes)]).toEqual([true, true, false]);
+  });
+
+  it('starts again where another server read the text before in the middle of it', async () => {
+    const [goes, comes] = await pictures(2);
+    const doc = await file('DOCUMENT', [goes]);
+    transactions(async (nth, run) => {
+      if (nth === 2) {
+        await prisma.asset.update({ where: { id: doc.id }, data: { picturesReadAt: new Date() } });
+        await prisma.documentPicture.createMany({ data: { documentId: doc.id, pictureId: goes }, skipDuplicates: true });
+      }
+      return run();
+    });
+    expect(await save(doc.id, showing(comes))).toMatchObject({ status: 200 });
+    expect(fs.readFileSync(doc.filePath, 'utf8')).toBe(showing(comes));
+    expect([await seenByPlayer(goes), await seenByPlayer(comes)]).toEqual([false, true]);
+  });
+
+  it('whose text is there and whose change was lost gives up on a row that is taken, and shows players nothing the text does not', async () => {
+    const [goes, stays, comes] = await pictures(3);
+    const doc = await file('DOCUMENT', [goes, stays]);
+    const words = showing(stays, comes);
+    let hold: RowsTaken | undefined;
+    transactions((_nth, run, work, rerun) => {
+      if (hold) return run();
+      return rerun(async (tx) => {
+        const made = await work(tx);
+        if (fs.readFileSync(doc.filePath, 'utf8') !== words) return made;
+        hold = take([doc.id]);
+        await hold.asked();
+        throw new Error('Connection terminated unexpectedly');
+      });
+    });
+    const saving = save(doc.id, words);
+    try {
+      const answer = await answeredInTime(saving);
+      expect(answer).toMatchObject({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save document' } });
+      expect(await waitingFor(prisma, await hold!.taken())).toEqual([]);
+      expect(await readAt(doc.id)).toBeNull();
+      expect([await seenByPlayer(goes), await seenByPlayer(stays), await seenByPlayer(comes)]).toEqual([false, true, false]);
+    } finally {
+      await hold?.letGo();
+      await saving;
+    }
+    await read(doc.id);
+    expect([await seenByPlayer(goes), await seenByPlayer(stays), await seenByPlayer(comes)]).toEqual([false, true, true]);
+  });
+});
+
+it('a save of a picture whose change was lost gives up on a row that is taken', async () => {
+  const picture = await file('MAP');
+  const old = fs.statSync(picture.filePath).ino;
+  let hold: RowsTaken | undefined;
+  transactions((_nth, run, work, rerun) => {
+    if (hold) return run();
+    return rerun(async (tx) => {
+      await work(tx);
+      expect(fs.statSync(picture.filePath).ino).not.toBe(old);
+      hold = take([picture.id]);
+      await hold.asked();
+      throw new Error('Connection terminated unexpectedly');
+    });
+  });
+  const saving = gm.put(`/api/assets/${picture.id}/picture`).attach('file', PNG, 'cellar.png').then((res) => res);
+  try {
+    const answer = await answeredInTime(saving);
+    expect(answer).toMatchObject({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save the picture' } });
+    expect(await waitingFor(prisma, await hold!.taken())).toEqual([]);
+  } finally {
+    await hold?.letGo();
+    await saving;
+  }
+});
+
+const NEW: [how: string, send: (words: string) => Promise<request.Response>][] = [
+  ['written', (content) => gm.post('/api/assets/documents').send({ name: 'Handout', format: 'md', content, scope: 'CAMPAIGN', campaignId }).then((res) => res)],
+  ['uploaded', (words) => gm.post('/api/assets/upload').field({ type: 'DOCUMENT', scope: 'CAMPAIGN', campaignId })
+    .attach('file', Buffer.from(words), { filename: 'handout.md', contentType: 'text/markdown' }).then((res) => res)],
+];
+
+describe.each(NEW)('a document that is %s', (_how, send) => {
+  it('is stored with what it names, and waits for nobody who takes its row after that', async () => {
+    const [shown] = await pictures(1);
+    let hold: RowsTaken | undefined;
+    transactions(async (nth, run) => {
+      const made = await run();
+      if (nth === 1) {
+        const [{ id }] = await prisma.asset.findMany({ where: { campaignId, type: 'DOCUMENT' }, orderBy: { createdAt: 'desc' }, take: 1, select: { id: true } });
+        hold = take([id]);
+        await hold.taken();
+      }
+      return made;
+    });
+    const sending = send(showing(shown));
+    try {
+      const answer = await answeredInTime(sending);
+      expect(answer).toMatchObject({ status: 201 });
+      expect(await seenByPlayer(shown)).toBe(true);
+    } finally {
+      await hold?.letGo();
+      await sending;
+    }
+  });
+});
+
+describe('the delete of a file while five documents not read yet are held', () => {
+  /** Hold five documents that are not read. Another test file's request may read them before they are held, so they are made unread until none has. */
+  async function fiveUnreadHeld(): Promise<RowsTaken> {
+    const ids = (await Promise.all(Array.from({ length: 5 }, () => file('DOCUMENT')))).map((doc) => doc.id);
+    for (;;) {
+      await prisma.asset.updateMany({ where: { id: { in: ids } }, data: { picturesReadAt: null } });
+      const hold = take(ids);
+      await hold.taken();
+      if ((await prisma.asset.count({ where: { id: { in: ids }, picturesReadAt: null } })) === ids.length) return hold;
+      await hold.letGo();
+    }
+  }
+
+  it('takes one connection at most, is answered, and leaves the rest to everyone else', async () => {
+    const other = await file('MAP');
+    const hold = await fiveUnreadHeld();
+    const pid = await hold.taken();
+    let waited = 0;
+    let over = false;
+    const watching = (async () => {
+      while (!over) {
+        waited = Math.max(waited, (await waitingFor(prisma, pid)).length);
+        await pause(20);
+      }
+    })();
+    const deleting = gm.delete(`/api/assets/${other.id}`).then((res) => res);
+    try {
+      await pause(300);
+      const started = Date.now();
+      const { status } = await gm.get(`/api/campaigns/${campaignId}`);
+      expect({ status, soon: Date.now() - started < 3_000 }).toEqual({ status: 200, soon: true });
+      expect(await answeredInTime(deleting)).toMatchObject({ status: 200 });
+    } finally {
+      over = true;
+      await watching;
+      await hold.letGo();
+      await deleting;
+    }
+    expect(waited).toBeLessThanOrEqual(1);
+  });
+});

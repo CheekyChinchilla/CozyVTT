@@ -17,9 +17,10 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { extractAssetId } from '../utils/asset-urls';
+import logger from '../utils/logger';
 import { tokenPictures } from '../utils/prisma-json';
 import { documentsThatMayShow, findUses, usedByATemplate } from './assetUsage';
-import { WAITING_TRANSACTION } from './gmNow';
+import { changeThatWaits } from './gmNow';
 import { JudgedByWhatWas } from './judgedAgain';
 import { isAdminNow } from './permissions';
 
@@ -82,10 +83,7 @@ export async function noteOthersUses(judged: AssetGrounds): Promise<void> {
  * so any more.
  */
 export function changeAsJudged<T>({ change, read, uses }: AssetGrounds, make: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  const { timeout } = WAITING_TRANSACTION;
-  return prisma.$transaction(async (tx) => {
-    // The database would go on waiting for the row after the client has given up on it, on a connection nobody else can use.
-    await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${timeout}ms'`);
+  return changeThatWaits(async (tx) => {
     // The campaign it goes to first, which the write would wait for otherwise, and in the order the deletion of a campaign takes the two.
     if (change.into !== undefined) {
       const campaign = await tx.$queryRaw<unknown[]>`SELECT id FROM "Campaign" WHERE id = ${change.into} FOR KEY SHARE`;
@@ -95,5 +93,12 @@ export function changeAsJudged<T>({ change, read, uses }: AssetGrounds, make: (t
     if ((await readGrounds(tx, change)) !== read) throw new JudgedByWhatWas();
     if (uses !== null && (await usesOf(tx, change.assetId)) !== uses) throw new JudgedByWhatWas();
     return make(tx);
-  }, WAITING_TRANSACTION);
+  });
+}
+
+/** Write the row of a file whose new contents are in place, though the change that put them there was not stored. Never throws. */
+export async function keepWhatIsThere(assetId: string, write: (tx: Prisma.TransactionClient) => Promise<unknown>): Promise<void> {
+  await changeThatWaits(write).catch((error: unknown) => {
+    logger.error('A file was replaced and its row still says what was there before', { err: error, assetId });
+  });
 }

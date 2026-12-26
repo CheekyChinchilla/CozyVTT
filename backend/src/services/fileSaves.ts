@@ -23,9 +23,10 @@ import { WAITING_TRANSACTION } from './gmNow';
  * size the upload limits hold down, and a picture's thumbnail. A save the
  * disk stops is answered inside the 60 seconds the bundled proxy waits for an
  * answer (keepInStep.test.ts), unless it waited for its turn as well.
- * `changeMs`: for everything else, which is the change's transaction at its
- * longest and a little more, for it to be undone and say so: long past what
- * the proxy waits, as every change that waits for a lock may be. `tidyMs`:
+ * `changeMs`: for everything else, which is one transaction at its longest and
+ * a little more, for it to be undone and say so: long past what the proxy
+ * waits, as every change that waits for a lock may be. A document's save makes
+ * two (savingText), which have this long between them. `tidyMs`:
  * what the answer waits for each removal of what was not wanted.
  */
 export const FILE_SAVE_LIMITS = {

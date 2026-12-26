@@ -29,16 +29,26 @@
 // Markdown documents hold addresses; a PDF names nothing.
 //
 // What a document names is read from its text when it is uploaded, written
-// or saved, and kept (DocumentPicture), so a request reads the database and
-// never a file: its work does not grow with the files of a campaign. Only
-// the first MAX_SCANNED_BYTES of a text are read, and at most
-// MAX_IDS_PER_DOCUMENT addresses kept from it, each naming an asset that
-// exists. A document stored before this was kept (Asset.picturesReadAt
-// null) is read by the requests that ask, DOCUMENTS_READ_PER_REQUEST at a
-// time, until none is left: a player's request, the documents of the
-// campaigns it asks about; the list of an asset's uses, any. A read that
-// fails leaves the document unread, to be read again DOCUMENT_READ_RETRY_MS
-// later. The check that keeps an uploader who does not run a campaign from
+// or saved, and kept (DocumentPicture) in the change that stores the
+// document or its new text, so a request reads the database and never a
+// file: its work does not grow with the files of a campaign. Only the first
+// MAX_SCANNED_BYTES of a text are read, and at most MAX_IDS_PER_DOCUMENT
+// addresses kept from it, each naming an asset that exists. A document not
+// read (Asset.picturesReadAt null), as one stored before this was kept, is
+// read by the requests that ask, DOCUMENTS_READ_PER_REQUEST at a time, until
+// none is left: a player's request, the documents of the campaigns it asks
+// about; the list of an asset's uses, any. A read that fails leaves the
+// document unread, to be read again DOCUMENT_READ_RETRY_MS later.
+//
+// Someone else may have the document's row, or that of a picture it names,
+// for as long as the deletion of a campaign takes. No request here waits in
+// the database for them (keepNames): it asks a few times (ROWS_ASKED_FOR)
+// and leaves the document unread, for a later one. What is
+// kept of a document is never more than its text names, so nobody is shown a
+// picture meanwhile that was taken out of it: a save takes such a picture off
+// before its text is there (savingText), and one not kept yet shows nothing.
+//
+// The check that keeps an uploader who does not run a campaign from
 // deleting a picture others there use cannot wait for that: it reads the
 // campaign's other members' unread documents at once, up to
 // MAX_UNREAD_DOCUMENTS_READ_FOR_REMOVAL, and refuses while any is left
@@ -47,11 +57,10 @@
 
 import fs from 'fs/promises';
 import path from 'path';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { storedFilePath } from '../utils/storedPath';
-import { errorCode } from '../utils/errors';
 
 /** How much of a document is read for addresses: far more than any handout, so a picture's address past it does not count. */
 export const MAX_SCANNED_BYTES = 1024 * 1024;
@@ -61,6 +70,13 @@ export const MAX_IDS_PER_DOCUMENT = 200;
 export const DOCUMENTS_READ_PER_REQUEST = 5;
 /** How long a document whose file could not be read waits before it is read again. */
 export const DOCUMENT_READ_RETRY_MS = 10 * 60 * 1000;
+/**
+ * How often one request asks for the rows it needs while someone else has
+ * them, in all, and how long it waits in between, on no connection: enough
+ * for a row someone is changing, as a rename does, and no wait to speak of
+ * for one that is held for longer.
+ */
+export const ROWS_ASKED_FOR = { times: 5, everyMs: 50 };
 /** The most documents not read yet that one delete's or move's check reads (readUnreadDocumentsBy); any left past it refuse the uploader. */
 export const MAX_UNREAD_DOCUMENTS_READ_FOR_REMOVAL = 100;
 
@@ -110,7 +126,7 @@ const reportedUnreadable = new Set<string>();
  * The asset ids a stored document's file names: none for a PDF, which names
  * nothing, and null for a file that could not be read, logged once for each
  * document, so the document is read again later rather than kept as naming
- * nothing. Until then it shows nothing and grants nothing.
+ * nothing. Until then it shows and grants nothing more than was kept of it.
  */
 export async function assetIdsNamedInFile(documentId: string, storedPath: string): Promise<Set<string> | null> {
   const ext = path.extname(storedPath).toLowerCase();
@@ -129,52 +145,72 @@ export async function assetIdsNamedInFile(documentId: string, storedPath: string
 
 /**
  * Keep what a document names, in place of what it named before, and that it
- * has been read. Only assets that exist are kept, the document itself left
- * out. The document's row is written first, which holds back any other
- * record of the same document until this one is done. `onlyIfUnread` leaves
- * a document someone has recorded meanwhile alone, as the reading of one
- * stored before must: a save since has the newer text. Never throws: a
- * record that fails leaves the document unread, for a later request to read
- * again. Answers whether it was recorded.
+ * has been read, in a transaction that has the document's row. Only assets
+ * that exist are kept, the document itself left out. It waits for nobody:
+ * where someone is changing or deleting an asset the document names or named,
+ * it changes nothing, the document stays as it was, and it answers false.
  */
-export async function recordDocumentPictures(
-  documentId: string,
-  named: ReadonlySet<string>,
-  options: { onlyIfUnread?: boolean } = {}
-): Promise<boolean> {
+export async function keepNames(tx: Prisma.TransactionClient, documentId: string, named: ReadonlySet<string>): Promise<boolean> {
   const ids = [...named].filter((id) => id !== documentId);
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await prisma.$transaction(async (tx) => {
-        const marked = await tx.asset.updateMany({
-          where: { id: documentId, type: 'DOCUMENT', ...(options.onlyIfUnread ? { picturesReadAt: null } : {}) },
-          data: { picturesReadAt: new Date() },
-        });
-        if (marked.count === 0) return false;
-        await tx.documentPicture.deleteMany({ where: { documentId } });
-        if (ids.length > 0) {
-          const existing = await tx.asset.findMany({ where: { id: { in: ids } }, select: { id: true } });
-          await tx.documentPicture.createMany({
-            data: existing.map((asset) => ({ documentId, pictureId: asset.id })),
-            skipDuplicates: true,
-          });
-        }
+  // Each has a row here that goes with the asset, and a new row would wait for whoever has the asset.
+  const before = await tx.$queryRaw<unknown[]>`SELECT "pictureId" FROM "DocumentPicture" WHERE "documentId" = ${documentId} FOR UPDATE SKIP LOCKED`;
+  const pictures = ids.length === 0 ? [] : await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Asset" WHERE id IN (${Prisma.join(ids)}) FOR KEY SHARE SKIP LOCKED`;
+  if (before.length < (await tx.documentPicture.count({ where: { documentId } }))) return false;
+  if (pictures.length < ids.length && pictures.length < (await tx.asset.count({ where: { id: { in: ids } } }))) return false;
+  await tx.documentPicture.deleteMany({ where: { documentId, pictureId: { notIn: pictures.map(({ id }) => id) } } });
+  await tx.documentPicture.createMany({ data: pictures.map(({ id }) => ({ documentId, pictureId: id })), skipDuplicates: true });
+  await tx.asset.updateMany({ where: { id: documentId }, data: { picturesReadAt: new Date() } });
+  return true;
+}
+
+/**
+ * The saves of documents under way in this process. Each leaves its document
+ * unread for a moment (savingText): no request reads it then, and one that
+ * `wasRead` before counts as read, since what is kept of it is still so.
+ */
+const saves = new Set<{ readonly documentId: string; wasRead: boolean }>();
+
+/** What a save of a document does about what the document names. Both are given a transaction that has its row. */
+export interface NamesOfNewText {
+  /**
+   * Leave the document unread, and take off what its new text does not name.
+   * Stored before the new text is in place, so that whatever becomes of the
+   * change that puts it there, or of the server, no more is kept than the
+   * text there names, and nobody has to write that it is to be read.
+   */
+  leaveUnread(tx: Prisma.TransactionClient): Promise<void>;
+  /** Keep what the new text names. False where the document was read since it was left unread, by another process: from its text before, so it is to be left unread again. */
+  keep(tx: Prisma.TransactionClient): Promise<boolean>;
+}
+
+/** Run `save`, which puts a text that names `named` in a document's place. */
+export async function savingText<T>(documentId: string, named: ReadonlySet<string>, save: (names: NamesOfNewText) => Promise<T>): Promise<T> {
+  const mine = { documentId, wasRead: false };
+  const isRead = async (tx: Prisma.TransactionClient): Promise<boolean> =>
+    (await tx.asset.findUnique({ where: { id: documentId }, select: { picturesReadAt: true } }))?.picturesReadAt != null;
+  try {
+    return await save({
+      async leaveUnread(tx) {
+        mine.wasRead ||= await isRead(tx);
+        saves.add(mine);
+        await tx.asset.updateMany({ where: { id: documentId }, data: { picturesReadAt: null } });
+        await tx.documentPicture.deleteMany({ where: { documentId, pictureId: { notIn: [...named] } } });
+      },
+      async keep(tx) {
+        if (await isRead(tx)) return false;
+        await keepNames(tx, documentId, named);
         return true;
-      });
-    } catch (error) {
-      // An asset it names deleted between the two reads: once more, without it.
-      if (errorCode(error) === 'P2003' && attempt < 2) continue;
-      logger.warn('What a document shows could not be kept; it will be read again', { err: error, documentId });
-      await prisma.asset
-        .updateMany({ where: { id: documentId }, data: { picturesReadAt: null } })
-        .catch((markError: unknown) => logger.warn('A document could not be marked to be read again', { err: markError, documentId }));
-      return false;
-    }
+      },
+    });
+  } finally {
+    saves.delete(mine);
   }
 }
 
 /** Documents this process is reading now, so requests that come together read different ones. */
 const reading = new Set<string>();
+/** Those, and the ones whose new text is being saved, which the save reads. */
+const beingRead = (): string[] => [...reading, ...[...saves].map((save) => save.documentId)];
 /**
  * Documents whose file could not be read, with when each may be tried
  * again, so a file that is missing is not read on every request. At most
@@ -203,7 +239,7 @@ export async function readSomeUnreadDocuments(of: {
 }): Promise<void> {
   const now = of.now ?? Date.now();
   for (const [id, at] of readAgainAt) if (at <= now) readAgainAt.delete(id);
-  const busy = [...reading, ...readAgainAt.keys()];
+  const busy = [...beingRead(), ...readAgainAt.keys()];
   const unread = (skip: readonly string[]): Prisma.AssetWhereInput => ({
     type: 'DOCUMENT', picturesReadAt: null, ...(skip.length > 0 ? { id: { notIn: [...skip] } } : {}),
   });
@@ -229,25 +265,75 @@ export async function readSomeUnreadDocuments(of: {
     }
   }
   if (of.othersToo) await more({});
-  await readDocuments(picked, now);
+  await readDocuments(picked, now, { left: ROWS_ASKED_FOR.times - 1 });
+}
+
+type StoredDocument = Readonly<{ id: string; filePath: string }>;
+
+/**
+ * Read each of `docs` and keep what it names, asking again for a row someone
+ * else has as often as `asks` has left for the request (ROWS_ASKED_FOR). One
+ * whose file could not be read waits DOCUMENT_READ_RETRY_MS before a request
+ * that reads a few picks it again.
+ */
+async function readDocuments(docs: readonly StoredDocument[], now: number, asks: { left: number }): Promise<void> {
+  for (const doc of docs) reading.add(doc.id);
+  try {
+    let left = await readOnce(docs, now);
+    for (; left.length > 0 && asks.left > 0; asks.left -= 1) {
+      await new Promise((resolve) => { setTimeout(resolve, ROWS_ASKED_FOR.everyMs); });
+      left = await readOnce(left, now);
+    }
+  } finally {
+    for (const doc of docs) reading.delete(doc.id);
+  }
 }
 
 /**
- * Read each of `docs` and keep what it names, all at once; one whose file
- * could not be read waits DOCUMENT_READ_RETRY_MS before a request that
- * reads a few picks it again.
+ * Read each of `docs`, and answer those whose rows someone else has or has
+ * just changed. The files are read all at once, and what they name is kept
+ * one after another, so a request has one connection for it at most.
  */
-async function readDocuments(docs: ReadonlyArray<{ id: string; filePath: string }>, now: number): Promise<void> {
-  for (const doc of docs) reading.add(doc.id);
+async function readOnce(docs: readonly StoredDocument[], now: number): Promise<StoredDocument[]> {
+  if (docs.length === 0) return [];
+  // PostgreSQL's own mark of who wrote a row last, asked before the file is read.
+  const rows = await prisma.$queryRaw<{ id: string; writtenBy: string }[]>`
+    SELECT id, xmin::text AS "writtenBy" FROM "Asset" WHERE "picturesReadAt" IS NULL AND id IN (${Prisma.join(docs.map((doc) => doc.id))})`;
+  // One being saved by now is the save's: its text may be about to change with no other mark of it.
+  const saved = new Set([...saves].map((save) => save.documentId));
+  const writtenBy = new Map(rows.filter((row) => !saved.has(row.id)).map((row) => [row.id, row.writtenBy]));
+  const again: StoredDocument[] = [];
+  let line = Promise.resolve();
   await Promise.all(docs.map(async (doc) => {
-    try {
-      const named = await assetIdsNamedInFile(doc.id, doc.filePath);
-      if (named) await recordDocumentPictures(doc.id, named, { onlyIfUnread: true });
-      else if (readAgainAt.size < MAX_WAITING_TO_READ_AGAIN) readAgainAt.set(doc.id, now + DOCUMENT_READ_RETRY_MS);
-    } finally {
-      reading.delete(doc.id);
-    }
+    const row = writtenBy.get(doc.id);
+    if (row === undefined) return;
+    const named = await assetIdsNamedInFile(doc.id, doc.filePath);
+    if (named) {
+      line = line.then(async () => { if (!(await keepWhatWasRead(doc.id, row, named))) again.push(doc); });
+      await line;
+    } else if (readAgainAt.size < MAX_WAITING_TO_READ_AGAIN) readAgainAt.set(doc.id, now + DOCUMENT_READ_RETRY_MS);
   }));
+  return again;
+}
+
+/**
+ * Keep what the file of a document not read yet names, where its row is as
+ * `writtenBy` left it: a save since has a newer text, whether or not what that
+ * names is kept yet. Answers false where it is not, or where someone has a
+ * row this needs. Never throws: where it fails, which it logs, the document
+ * is left to a later request.
+ */
+async function keepWhatWasRead(documentId: string, writtenBy: string, named: ReadonlySet<string>): Promise<boolean> {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const mine = await tx.$queryRaw<unknown[]>`
+        SELECT id FROM "Asset" WHERE id = ${documentId} AND "picturesReadAt" IS NULL AND xmin::text = ${writtenBy} FOR NO KEY UPDATE SKIP LOCKED`;
+      return mine.length > 0 && keepNames(tx, documentId, named);
+    });
+  } catch (error) {
+    logger.warn('What a document shows could not be kept; it will be read again', { err: error, documentId });
+    return true;
+  }
 }
 
 /**
@@ -258,17 +344,18 @@ async function readDocuments(docs: ReadonlyArray<{ id: string; filePath: string 
  * could not be read before is tried again, in its turn by age, so when the
  * newest cap's worth all have files that cannot be read, the older ones are
  * never reached. Answers whether any of theirs is still not read afterwards: one past
- * the cap, one another request in this process is reading, or one whose
- * file could not be read. Once none is left, it is two queries that find
- * none.
+ * the cap, one another request is reading, one whose row, or that of a
+ * picture it names, someone else kept (ROWS_ASKED_FOR), or one whose file
+ * could not be read. Once none is left, it is two queries that find none.
  */
 export async function readUnreadDocumentsBy(writerIds: readonly string[], now = Date.now()): Promise<'all-read' | 'some-unread'> {
   const writers = [...new Set(writerIds)];
   if (writers.length === 0) return 'all-read';
   const theirs: Prisma.AssetWhereInput = { type: 'DOCUMENT', picturesReadAt: null, uploadedById: { in: writers } };
   const tried = new Set<string>();
+  const asks = { left: ROWS_ASKED_FOR.times - 1 };
   while (tried.size < MAX_UNREAD_DOCUMENTS_READ_FOR_REMOVAL) {
-    const skip = [...tried, ...reading];
+    const skip = [...tried, ...beingRead()];
     const batch = await prisma.asset.findMany({
       where: { AND: [theirs, skip.length > 0 ? { id: { notIn: skip } } : {}] },
       select: { id: true, filePath: true },
@@ -277,9 +364,10 @@ export async function readUnreadDocumentsBy(writerIds: readonly string[], now = 
     });
     if (batch.length === 0) break;
     for (const doc of batch) tried.add(doc.id);
-    await readDocuments(batch.filter((doc) => !reading.has(doc.id)), now);
+    await readDocuments(batch.filter((doc) => !reading.has(doc.id)), now, asks);
   }
-  const left = await prisma.asset.findFirst({ where: theirs, select: { id: true } });
+  const readBefore = [...saves].filter((save) => save.wasRead).map((save) => save.documentId);
+  const left = await prisma.asset.findFirst({ where: { AND: [theirs, { id: { notIn: readBefore } }] }, select: { id: true } });
   return left ? 'some-unread' : 'all-read';
 }
 

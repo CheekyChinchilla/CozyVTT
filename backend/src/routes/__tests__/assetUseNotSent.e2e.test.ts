@@ -78,7 +78,7 @@ const NAMELESS = { kind: null, name: null, campaignId: null, campaignName: null,
 const askedToDelete = (id: string) => asked(() => table.rest.player.delete(`/api/assets/${id}`));
 async function asked(request: () => PromiseLike<{ status: number; body: unknown }>): Promise<{ status: number; body: unknown; statements: string[] }> {
   const { result: { status, body }, statements } = await statementsDuring(request);
-  return { status, body, statements: statements.filter((sql) => !/picturesReadAt|DocumentPicture|^(BEGIN|COMMIT)/.test(sql)).sort() };
+  return { status, body, statements: statements.filter((sql) => !/picturesReadAt|DocumentPicture|SKIP LOCKED|^(BEGIN|COMMIT)/.test(sql)).sort() };
 }
 
 describe.each<[string, Scope]>([['personal', 'USER'], ['campaign', 'CAMPAIGN']])('a %s picture their own character uses', (_which, scope) => {

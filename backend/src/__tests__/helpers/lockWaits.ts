@@ -70,6 +70,42 @@ export async function askedWhileHeld<T>(
   }
 }
 
+/** Rows a test takes as soon as nobody has them, and keeps until `letGo`. */
+export interface RowsTaken {
+  /** The session that takes them, once it has them or waits in line for them: whoever has them by then lets them go to it. */
+  asked(): Promise<number>;
+  /** That session, once it has them. */
+  taken(): Promise<number>;
+  letGo(): Promise<void>;
+}
+
+/** Take the rows of files, as a change of them does, and keep them. */
+export function takeFiles(db: PrismaClient, ids: string[]): RowsTaken {
+  let free!: () => void;
+  const freed = new Promise<void>((resolve) => { free = resolve; });
+  let started!: (pid: number) => void;
+  const session = new Promise<number>((resolve) => { started = resolve; });
+  let has = false;
+  const holding = db.$transaction(async (tx) => {
+    started(await sessionOf(tx));
+    await tx.asset.updateMany({ where: { id: { in: ids } }, data: { description: 'Held' } });
+    has = true;
+    await freed;
+  }, { timeout: 25_000 });
+  const inLine = async (pid: number): Promise<boolean> =>
+    (await db.$queryRaw<{ waits: boolean }[]>`SELECT cardinality(pg_blocking_pids(${pid}::int)) > 0 AS waits`)[0].waits;
+  const once = async (so: (pid: number) => boolean | Promise<boolean>): Promise<number> => {
+    const pid = await session;
+    while (!(await so(pid))) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    return pid;
+  };
+  return {
+    asked: () => once((pid) => has || inLine(pid)),
+    taken: () => once(() => has),
+    letGo: () => { free(); return holding; },
+  };
+}
+
 /** Hold the turn of a map until `letGo`. */
 export async function mapHeld(mapId: string): Promise<{ letGo: () => Promise<void> }> {
   let free!: () => void;

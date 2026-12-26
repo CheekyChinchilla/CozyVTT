@@ -33,17 +33,18 @@ import {
 } from '../services/permissions';
 import { within } from '../utils/mapTokens';
 import { FILE_SAVE_LIMITS, saveInTurn } from '../services/fileSaves';
-import { WAITING_TRANSACTION } from '../services/gmNow';
-import { changeAsJudged, groundsFor, noteOthersUses } from '../services/assetGrounds';
+import { changeThatWaits } from '../services/gmNow';
+import { changeAsJudged, groundsFor, keepWhatIsThere, noteOthersUses } from '../services/assetGrounds';
 import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
 import { JUDGED_AGAIN_AT_MOST } from '../websocket/mapAccess';
 import { assetUsageFor, isUsedAnywhere, USED_OUT_OF_SIGHT, type AssetUsageView } from '../services/assetUsage';
 import { mayRemoveAsset } from '../services/assetRemoval';
-import { recordDocumentPictures, assetIdsNamedInBytes, assetIdsNamedInFile } from '../services/sharedDocumentPictures';
+import { assetIdsNamedInBytes, assetIdsNamedInFile, keepNames, savingText } from '../services/sharedDocumentPictures';
 import { UpdateAssetScopeSchema } from '../validators/assetScope';
 import { removeAvatars, clearAvatarIfNoneLeft } from '../services/avatars';
 import path from 'path';
 import fs from 'fs';
+import { randomUUID } from 'crypto';
 import { pipeline } from 'stream';
 import { generateThumbnail } from '../utils/thumbnails';
 import logger from '../utils/logger';
@@ -118,12 +119,12 @@ function placeAsset<T>(
   { userId, type, scope, campaignId, isAdmin }: { userId: string; type: AssetTypes; scope: AssetScopes; campaignId: string | null | undefined; isAdmin: boolean },
   place: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
-  return prisma.$transaction(async (tx) => {
+  return changeThatWaits(async (tx) => {
     const placed = await place(tx);
     const decision = await canPlaceAssetAtScope(userId, type, scope, campaignId ?? undefined, await isAdminNow(tx, userId, isAdmin), tx);
     if (!decision.allowed) throw new PlacedByWhoMayNot(decision);
     return placed;
-  }, WAITING_TRANSACTION);
+  });
 }
 
 /**
@@ -595,33 +596,35 @@ router.post(
       // Create asset record in database
       // Normalize paths: convert Windows backslashes to forward slashes so
       // paths stored during local dev also work in Linux Docker containers.
+      const id = randomUUID();
       const placing = { userId, type: req.assetType!, scope: req.assetScope!, campaignId: req.campaignId, isAdmin: req.session.platformRole === 'ADMIN' };
-      const asset = await placeAsset(placing, (tx) => tx.asset.create({
-        data: {
-          type: req.assetType!,
-          scope: req.assetScope!,
-          uploadedById: userId,
-          campaignId: req.campaignId || null,
-          filename: file.filename,
-          originalName,
-          mimeType,
-          fileSize: file.size,
-          filePath: file.path.replace(/\\/g, '/'),
-          thumbnailPath,
-          name: name || shortenFileName(originalName, MAX_ASSET_NAME_LENGTH),
-          description,
-          tags,
-        },
-        select: ASSET_PUBLIC_SELECT,
-      }));
-
       // What a document names is kept as it is stored, for the handouts'
       // pictures and the delete's check; a PDF names nothing.
       // One that cannot be read now is left to be read later.
-      if (asset.type === 'DOCUMENT') {
-        const named = await assetIdsNamedInFile(asset.id, file.path);
-        if (named) await recordDocumentPictures(asset.id, named);
-      }
+      const named = req.assetType === 'DOCUMENT' ? await assetIdsNamedInFile(id, file.path) : null;
+      const asset = await placeAsset(placing, async (tx) => {
+        const row = await tx.asset.create({
+          data: {
+            id,
+            type: req.assetType!,
+            scope: req.assetScope!,
+            uploadedById: userId,
+            campaignId: req.campaignId || null,
+            filename: file.filename,
+            originalName,
+            mimeType,
+            fileSize: file.size,
+            filePath: file.path.replace(/\\/g, '/'),
+            thumbnailPath,
+            name: name || shortenFileName(originalName, MAX_ASSET_NAME_LENGTH),
+            description,
+            tags,
+          },
+          select: ASSET_PUBLIC_SELECT,
+        });
+        if (named) await keepNames(tx, id, named);
+        return row;
+      });
 
       // A new avatar replaces the ones before it: the avatar route serves the
       // newest, and an older one left behind would come back if this one were
@@ -949,8 +952,8 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
     const filePath = path.join(dir, filename).replace(/\\/g, '/');
     await fs.promises.writeFile(filePath, bytes);
 
-    const asset = await placeAsset({ userId, type: 'DOCUMENT', scope, campaignId: decision.campaignId, isAdmin }, (tx) => tx.asset
-      .create({
+    const asset = await placeAsset({ userId, type: 'DOCUMENT', scope, campaignId: decision.campaignId, isAdmin }, async (tx) => {
+      const row = await tx.asset.create({
         data: {
           type: 'DOCUMENT',
           scope,
@@ -966,7 +969,10 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
           tags: [],
         },
         select: ASSET_PUBLIC_SELECT,
-      }))
+      });
+      await keepNames(tx, row.id, assetIdsNamedInBytes(bytes));
+      return row;
+    })
       .catch(async (error: unknown) => {
         // No row names the file just written, so it goes too.
         await deleteFile(filePath).catch((deleteError) =>
@@ -974,7 +980,6 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
         );
         throw error;
       });
-    await recordDocumentPictures(asset.id, assetIdsNamedInBytes(bytes));
 
     return res.status(201).json({ asset });
   } catch (error) {
@@ -1034,11 +1039,14 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     // together. Two at once each replaced the whole file, but their size
     // updates could land the other way round and record the size of the text
     // that lost.
-    const updated = await saveInTurn(asset.id, async (turn) => {
+    const updated = await saveInTurn(asset.id, (turn) => savingText(asset.id, assetIdsNamedInBytes(bytes), async (names) => {
       // On the disk before the transaction, which then holds a connection for a rename and no longer.
       const text = await turn.written(writeBeside(documentPath, bytes));
+      // A picture the new text does not show is kept from players from here on, whatever becomes of the rest.
+      await changeAsJudged(judged, names.leaveUnread);
       // With its row held, so who may change it is as it was judged, and a delete waits and then removes what is put here.
-      const saved = await changeAsJudged(judged, async (tx) => {
+      return changeAsJudged(judged, async (tx) => {
+        if (!(await names.keep(tx))) throw new JudgedByWhatWas();
         const row = await tx.asset.update({
           where: { id: asset.id },
           data: { fileSize: text.size },
@@ -1047,14 +1055,16 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
         await text.place();
         return row;
       }).catch(async (error: unknown) => {
-        // The new text is there all the same: the pictures it names are read from it by whoever asks next.
-        if (text.placed) await keepWhatIsThere(asset.id, { fileSize: text.size, picturesReadAt: null });
+        // The new text is there all the same, and may be in the place of a newer one (saveInTurn).
+        if (text.placed) {
+          await keepWhatIsThere(asset.id, async (tx) => {
+            await names.leaveUnread(tx);
+            await tx.asset.updateMany({ where: { id: asset.id }, data: { fileSize: text.size } });
+          });
+        }
         throw error;
       });
-      // Within the document's turn, so saves keep what each names in order.
-      await recordDocumentPictures(asset.id, assetIdsNamedInBytes(bytes));
-      return saved;
-    });
+    }));
 
     return res.status(200).json({ asset: updated });
   } catch (error) {
@@ -1063,13 +1073,6 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to save document' });
   }
 }, assetChanged));
-
-/** Write the row of a file whose new contents are in place, though the change that put them there was not stored. Never throws. */
-async function keepWhatIsThere(id: string, data: Prisma.AssetUpdateManyMutationInput): Promise<void> {
-  await prisma.asset.updateMany({ where: { id }, data }).catch((error: unknown) => {
-    logger.error('A file was replaced and its row still says what was there before', { err: error, assetId: id });
-  });
-}
 
 /** What a request to write over a picture other than a drawn one is told. */
 export const NOT_A_DRAWN_PICTURE = 'Only a picture drawn in CozyVTT can be saved over. Upload a new picture instead.';
@@ -1195,9 +1198,10 @@ router.put(
         return saved;
       }).catch(async (error: unknown) => {
         if (painting.placed) {
-          await keepWhatIsThere(asset.id, {
-            fileSize: painting.size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath: thumbnail && !small?.placed ? asset.thumbnailPath : thumbnailPath,
-          });
+          await keepWhatIsThere(asset.id, (tx) => tx.asset.updateMany({
+            where: { id: asset.id },
+            data: { fileSize: painting.size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath: thumbnail && !small?.placed ? asset.thumbnailPath : thumbnailPath },
+          }));
         }
         throw error;
       });
