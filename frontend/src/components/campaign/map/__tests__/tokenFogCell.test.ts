@@ -19,7 +19,7 @@ const fog: FogState = { fogCols: MAP.cols, fogRows: MAP.rows, cellPx: CELL, reve
 const sized = (n: number) => ({ width: n, height: n });
 /** The column, and the row counted from the top. */
 const cellOf = (position: { x: number; y: number }, size: { width: number; height: number }) => {
-  const index = tokenFogCell(MAP, position, size);
+  const index = tokenFogCell(MAP, position, size) ?? NaN;
   return [index % MAP.cols, Math.floor(index / MAP.cols)];
 };
 

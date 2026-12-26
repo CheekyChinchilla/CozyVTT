@@ -4,8 +4,9 @@
 //
 // The point a token sees from, and the point at which others see it. The
 // server decides which tokens to send a player from it; the client draws
-// sight from it and picks what a preview shows. Where a token fits on a map
-// is here for both as well. It is the same file, byte for byte, in
+// sight from it and picks what a preview shows. The square of the fog a token
+// is judged by, and where a token fits on a map, are here for both as well.
+// It is the same file, byte for byte, in
 // backend/src/utils and frontend/src/utils; a backend test fails if the two
 // copies drift.
 //
@@ -95,4 +96,24 @@ export function tokenCentre(token: CentredToken, gridSize: number, mapHeight: nu
     x: (place.x + width / 2) * gridSize,
     y: (mapHeight - place.y - height / 2) * gridSize,
   };
+}
+
+/**
+ * The cell of a map a token's centre is in, numbered as fog numbers its
+ * squares: from the top left, row by row. It decides whether fog hides the
+ * token: the server sends a player a token whose cell is revealed, and the
+ * page draws it.
+ *
+ * A centre on the line between two cells, as a token of two whole squares
+ * has, is in the left one and the lower one. One past the map's edge, as a
+ * token larger than the map can have, is in the nearest cell. Null for a
+ * token with no place (placeOf).
+ */
+export function centreCell(token: CentredToken, map: { width: number; height: number }): number | null {
+  const place = placeOf(token.position);
+  if (!place) return null;
+  const { width, height } = sizeInCells(token.size);
+  const cellOf = (from: number, cells: number, side: number) => Math.max(0, Math.min(Math.ceil(from + cells / 2) - 1, side - 1));
+  const rowFromTop = map.height - 1 - cellOf(place.y, height, map.height);
+  return rowFromTop * map.width + cellOf(place.x, width, map.width);
 }

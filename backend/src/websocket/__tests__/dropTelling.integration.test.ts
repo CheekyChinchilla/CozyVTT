@@ -55,7 +55,7 @@ beforeAll(async () => {
     ],
   });
   const made = async (name: string) => (await prisma.map.create({
-    data: { campaignId, name, imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: [], annotations: [] },
+    data: { campaignId, name, imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, fogEnabled: false, tokens: [], annotations: [] },
   })).id;
   [mapId, otherMapId] = [await made('Table'), await made('Next')];
   server = await createWsTestServer();
@@ -181,11 +181,12 @@ describe('one player on several devices', () => {
   it('has what they see after a drop worked out once', async () => {
     await lit();
     const [gm, ...pages] = [await joins(gmId), await joins(playerId), await joins(playerId), await joins(playerId)];
-    const sight = jest.spyOn(spiritLayer, 'filterTokensByLighting');
+    const sight = jest.spyOn(spiritLayer, 'tokensSentTo');
     const told = Promise.all(pages.map((page) => waitForEvent(page, 'token.moved')));
     drop(gm);
     await told;
-    expect(sight).toHaveBeenCalledTimes(1);
+    // As they had it before the drop, and as they have it after.
+    expect(sight).toHaveBeenCalledTimes(2);
   });
 
   it('has the map they are sent worked out once', async () => {
@@ -201,7 +202,7 @@ describe('one player on several devices', () => {
   it('has who is sent the frames of a drag worked out once', async () => {
     await lit();
     const [gm, ...pages] = [await joins(gmId), await joins(playerId), await joins(playerId), await joins(playerId)];
-    const sight = jest.spyOn(spiritLayer, 'playerSightOnLitMap');
+    const sight = jest.spyOn(spiritLayer, 'tokenSight');
     const told = Promise.all(pages.map((page) => waitForEvent(page, 'token.move.start')));
     gm.emit('token.move.start', { tokenId: ROOK, mapId });
     await told;

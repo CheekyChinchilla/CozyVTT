@@ -11,7 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { campaignHasCharacter as campaignHasTokenCharacter, canRollTokenCharacter } from '@/utils/tokenCharacter';
 import { tokenTemporaryHp, type TemporaryHpTarget } from '@/utils/temporaryHp';
 import { useTableRoll } from '@/hooks/useTableRoll';
-import { secretRoll } from '@/utils/secretRolls';
+import { fromToken, secretRoll } from '@/utils/secretRolls';
 import { useGameStore, useTokenList, useCurrentTurnTokenId, useMapPeekTokenId, useCharacterHp, useSelectedTokenId } from '@/stores/gameStore';
 import { useMapControls } from '@/hooks/useMapControls';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -648,7 +648,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     if (!currentMap || !viewerRevealed) return cells;
     for (const t of tokens) {
       if (!viewerOwn(t)) continue;
-      cells.add(tokenFogCell(mapCells(currentMap), t.position, t.size));
+      const cell = tokenFogCell(mapCells(currentMap), t.position, t.size);
+      if (cell !== null) cells.add(cell);
     }
     return cells;
   }, [currentMap, viewerRevealed, tokens, viewerOwn]);
@@ -942,6 +943,17 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     setNpcRollPicker(null);
     setTemporaryHpTokenId(null);
   }, [currentMap?.id, closeTokenMenu]);
+  // A token's details and its menu go when the token does: the GM can remove
+  // it, and the fog or the dark take it off a player's page, under a pointer
+  // that has not moved.
+  const pointedTokenGone = hoverToken !== null && !tokens.some((t) => t.id === hoverToken.id);
+  const menuTokenGone = contextMenu !== null && !tokens.some((t) => t.id === contextMenu.token.id);
+  useEffect(() => {
+    if (pointedTokenGone) setHoverToken(null);
+  }, [pointedTokenGone]);
+  useEffect(() => {
+    if (menuTokenGone) closeTokenMenu();
+  }, [menuTokenGone, closeTokenMenu]);
   /**
    * Let go of a held token this page has been told is gone from the map it
    * was picked up on, sending nothing, since there is nothing left to put
@@ -1632,7 +1644,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       });
     };
 
-    // Dynamic lighting: token entered this player's view (or moved while
+    // A token came into this player's sight or out of the fog (or moved while
     // visible). Store writes are synchronous, so if token:appeared fires for
     // multiple tokens in the same macro-task (server re-sync after player
     // move), each call builds on the previous result.
@@ -1653,7 +1665,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       });
     };
 
-    // Dynamic lighting: token left this player's view
+    // A token left this player's sight, or the fog covered it
     const handleTokenDisappeared = (data: { tokenId: string; mapId: string }) => {
       useGameStore.getState().onMapTokens(data.mapId, () => {
         letGoIfGone(data.mapId, (tokenId) => tokenId !== data.tokenId);
@@ -5550,10 +5562,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             character={viewingSheet.character}
             campaignId={campaign.id}
             membership={membership}
-            // Rolls from it reach the whole table, as from Roll... below,
-            // or the GM alone from a map being prepared.
+            // Rolls from it reach the players who are sent the token, as
+            // from Roll... below, or the GM alone from a map being prepared.
             publicName={characterRollPublicName(tokens.find((t) => t.id === viewingSheet.tokenId), user?.id)}
             secretRolls={isPreparing}
+            rolledFrom={fromToken(viewingSheet.tokenId, currentMap?.id)}
             onClose={() => setViewingSheet(null)}
           />
         );
@@ -5568,8 +5581,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           }
           anchorX={rollPicker.at.x}
           anchorY={rollPicker.at.y}
-          // The dice log goes to the whole table, so an obscured token's
-          // rolls are filed under the name everyone may see.
+          // The dice log goes to whoever is sent the token, so an obscured
+          // one's rolls are filed under the name everyone may see.
           publicName={characterRollPublicName(tokens.find((t) => t.id === rollPicker.tokenId), user?.id)}
           readerIsGm={isGM}
           // A roll that read a number that goes back after a roll sets it back with a save, so only for a reader who may save the character, as its sheet's window decides.
@@ -5581,7 +5594,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           // its rolls are secret while the GM prepares that map.
           // A roll of a part of a package's sheet for the GM alone is secret wherever.
           onRoll={(expression, purpose, characterName, secret) =>
-            tableRoll({ expression, purpose, characterName, ...secretRoll(isPreparing, secret) })
+            tableRoll({ expression, purpose, characterName, ...fromToken(rollPicker.tokenId, currentMap?.id), ...secretRoll(isPreparing, secret) })
           }
           // Only offered when this token is already in the initiative order and
           // this viewer may roll for it — the GM for anyone, a player for a
@@ -5606,7 +5619,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             anchorX={npcRollPicker.at.x}
             anchorY={npcRollPicker.at.y}
             onRoll={(expression, purpose, characterName) =>
-              tableRoll({ expression, purpose, characterName, ...(isPreparing ? { secret: true } : {}) })
+              tableRoll({ expression, purpose, characterName, ...fromToken(npcToken.id, currentMap?.id), ...secretRoll(isPreparing, false) })
             }
             onClose={() => setNpcRollPicker(null)}
           />

@@ -488,6 +488,8 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
   // was made, is counted, so a read of the list that one crossed is known to
   // be older than it, and made again. A change that says when is known by
   // that (newerMap): a busy table sends one with each change of its tokens.
+  // A player is never sent when, so theirs is counted where it changes what
+  // the list holds of the map, which a change of its tokens does not.
   const mapListSeq = useRef(0);
 
   /** Read the campaign, and again where a map was listed or dropped meanwhile. */
@@ -540,7 +542,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
 
   // Read the map on screen again, with its tokens: a character's new token
   // picture is written onto its tokens on the server (character.updated with
-  // tokensChanged). A reconnect reads it in catchUpAfterReconnect. Cheaper
+  // tokensChanged, for the GM). A reconnect reads it in catchUpAfterReconnect. Cheaper
   // than a full campaign reload, and it leaves the atmosphere and audio alone.
   const refreshCurrentMap = useCallback(async () => {
     const shown = preparedRef.current ?? tableMapRef.current;

@@ -19,7 +19,6 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import type { Socket as ClientSocket } from 'socket.io-client';
-import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database';
 import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, waitForEvent, expectNoEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
@@ -42,17 +41,17 @@ const tokenB = randomUUID();
 const tokenC = randomUUID();
 const wall = { id: wallId, x1: 100, y1: 100, x2: 200, y2: 100, type: 'wall' };
 const light = { id: lightId, x: 300, y: 300, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };
-const token = (id: string) => ({ id, name: id, position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, imageUrl: '', type: 'npc', visible: true });
+const token = (id: string) => ({ id, name: id, position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, imageUrl: '', type: 'npc', layer: 'token', visible: true });
 const entry = (tokenId: string, initiative: number): CombatantEntry => ({
   tokenId, mapId, name: tokenId, imageUrl: '', initiative, hp: null, type: 'npc', disposition: null, characterId: null,
 });
 
-/** What the map holds at the start of every test, with one drawing (below). */
+/** What the map holds at the start of every test, with one drawing (below). Its fog is all revealed, so its tokens are the table's to see. */
 const MAP_CONTENTS = {
   tokens: toJson([token(tokenA), token(tokenB), token(tokenC)]),
   wallSegments: toJson([wall]),
   lights: toJson([light]),
-  fogData: Prisma.DbNull,
+  fogData: toJson({ fogCols: 20, fogRows: 20, cellPx: 50, revealed: Array.from({ length: 400 }, () => true) }),
 };
 
 /** One payload per GM-only event, naming things that exist. */
@@ -172,6 +171,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await prisma.map.update({ where: { id: mapId }, data: MAP_CONTENTS });
+  // Everyone on the material plane, as the tokens are.
+  await prisma.campaign.update({ where: { id: campaignId }, data: { spiritLayerEnabled: false } });
   // One drawing for everyone, which only the GM may clear.
   await prisma.mapDrawing.deleteMany({ where: { mapId } });
   await prisma.mapDrawing.create({ data: { mapId, authorId: null, kind: 'line', color: '#1a1a1a', width: 2, points: [[0, 0], [50, 50]] } });

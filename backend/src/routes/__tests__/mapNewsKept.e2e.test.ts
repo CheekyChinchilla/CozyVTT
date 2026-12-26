@@ -105,6 +105,8 @@ const tableIsOn = (id: string | null) => prisma.campaign.update({ where: { id: c
 const address = () => `/api/campaigns/${campaignId}/maps/${mapId}`;
 const ok = (res: { status: number }) => expect(res.status).toBeLessThan(300);
 const stored = () => prisma.map.findUniqueOrThrow({ where: { id: mapId } });
+/** Players are told of a token wherever it is put. */
+const withoutFog = () => prisma.map.update({ where: { id: mapId }, data: { fogEnabled: false } });
 /** Once every event sent to a page so far has arrived. */
 async function everythingArrived(socket: Socket): Promise<void> {
   const pong = new Promise((resolve) => { socket.once('pong', resolve); });
@@ -159,7 +161,7 @@ describe('a change whose reads for telling the pages fail', () => {
     ['a fog operation over REST', () => agent.post(`${address()}/fog/operation`).send({ op: 'reveal', cells: [3] }).then(ok), 'fog:cells', 'fog:cells', async (events) => {
       expect(last(events, 'fog:cells')?.revealedCells).toEqual([3]);
     }],
-    ['a token dropped', () => sendAndSave('token.move.end', { tokenId: TOKEN.id, x: 7, y: 2 }), 'token.moved', 'map.changed', async (events) => {
+    ['a token dropped', () => withoutFog().then(() => sendAndSave('token.move.end', { tokenId: TOKEN.id, x: 7, y: 2 })), 'token.moved', 'map.changed', async (events) => {
       expect(last(events, 'map.changed')?.mapData).toMatchObject({ tokens: [{ id: TOKEN.id, position: { x: 7, y: 2 } }] });
     }],
   ];
@@ -364,6 +366,7 @@ describe('news that is kept', () => {
     }
 
     it('without a token hidden since', async () => {
+      await withoutFog();
       const [toGm, toPlayer] = await toldAfter(
         () => sendAndSave('token.move.end', { tokenId: TOKEN.id, x: 7, y: 2 }),
         () => prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([{ ...TOKEN, visible: false }]) } })

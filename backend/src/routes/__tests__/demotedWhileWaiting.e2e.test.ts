@@ -161,16 +161,19 @@ it('refuses the delete of a token, and one from someone who has left, as it refu
 describe('an edit of a token', () => {
   const edit = (held: { id: string }, body: object): Request => ['put', `/tokens/${held.id}`, () => body];
 
-  it.each<[string, () => Request, 'PLAYER' | 'SPECTATOR' | null]>([
-    ['of a field that is the GM’s', () => edit(HELD, { name: 'Renamed' }), 'PLAYER'],
-    ['of a token that is not theirs', () => edit(ROOK, { position: { x: 5, y: 5 } }), 'PLAYER'],
-    ['of their own, by one who only watches now', () => edit(HELD, { position: { x: 5, y: 5 } }), 'SPECTATOR'],
-    ['by one who has left', () => edit(HELD, { position: { x: 5, y: 5 } }), null],
-  ])('%s is refused', async (_what, asked, role) => {
+  it.each<[string, () => Request, 'PLAYER' | 'SPECTATOR' | null, fogEnabled: boolean, status: number]>([
+    ['of a field that is the GM’s', () => edit(HELD, { name: 'Renamed' }), 'PLAYER', false, 403],
+    ['of a token that is not theirs', () => edit(ROOK, { position: { x: 5, y: 5 } }), 'PLAYER', false, 403],
+    ['of their own, by one who only watches now', () => edit(HELD, { position: { x: 5, y: 5 } }), 'SPECTATOR', false, 403],
+    ['by one who has left', () => edit(HELD, { position: { x: 5, y: 5 } }), null, false, 403],
+    ['of a token under the fog, which a player is not sent,', () => edit(ROOK, { position: { x: 5, y: 5 } }), 'PLAYER', true, 404],
+    ['of their own under it, by one who only watches now,', () => edit(HELD, { position: { x: 5, y: 5 } }), 'SPECTATOR', true, 404],
+  ])('%s is refused', async (_what, asked, role, fogEnabled, status) => {
+    await prisma.map.update({ where: { id: mapId }, data: { fogEnabled } });
     const before = await everything();
     const answer = await answerWhenDemoted(asked(), role);
     expect(answer).toEqual(await answerOf(sender, asked()));
-    expect(answer.status).toBe(403);
+    expect(answer.status).toBe(status);
     expect(await everything()).toEqual(before);
   });
 
@@ -181,12 +184,16 @@ describe('an edit of a token', () => {
     expect(JSON.stringify((await everything())[0].tokens)).toContain('"x":5');
   });
 
+  const givenTo = (controlledBy: string, over: Prisma.MapUpdateInput = {}) => prisma.map.update({ where: { id: mapId }, data: { ...over, tokens: toJson([{ ...HELD, controlledBy }]) } });
+
   it.each<[string, () => Promise<unknown>, { status: number; message: string }]>([
-    ['given to someone else', () => prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([{ ...HELD, controlledBy: gmId }]) } }), { status: 403, message: 'You can only update tokens you control' }],
+    ['given to someone else', () => givenTo(gmId, { fogEnabled: false }), { status: 403, message: 'You can only update tokens you control' }],
+    // Not theirs any more, it is one they are not sent, and is not said to be there.
+    ['given to someone else under the fog', () => givenTo(gmId), { status: 404, message: 'Token not found on this map' }],
     ['of a session paused', () => prisma.campaign.update({ where: { id: campaignId }, data: { status: 'PAUSED' } }), { status: 403, message: 'paused' }],
     ['on a map the table has left', () => prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: otherMapId } }), { status: 404, message: 'Map not found' }],
   ])('%s while a player’s waited is refused', async (_what, meanwhile, { status, message }) => {
-    await prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([{ ...HELD, controlledBy: playerId }]) } });
+    await givenTo(playerId);
     const answer = await answerWhile(player, edit(HELD, { position: { x: 5, y: 5 } }), meanwhile);
     expect({ status: answer.status, says: JSON.stringify(answer.body) }).toEqual({ status, says: expect.stringContaining(message) as unknown });
     expect(JSON.stringify((await everything())[0].tokens)).not.toContain('"x":5');

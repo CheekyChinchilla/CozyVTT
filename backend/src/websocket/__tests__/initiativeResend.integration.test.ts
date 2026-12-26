@@ -57,7 +57,7 @@ const tokensA = () => [
   { ...base, id: HIDDEN, name: 'Ambusher', position: { x: 4, y: 4 }, visible: false },
 ];
 const mapData = (name: string) => ({
-  campaignId, name, imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none', width: 10, height: 10, gridSize: 50, annotations: [],
+  campaignId, name, imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none', width: 10, height: 10, gridSize: 50, fogEnabled: false, annotations: [],
 });
 
 beforeAll(async () => {
@@ -153,10 +153,11 @@ describe('the order is sent again when a member\'s view of it changes', () => {
     player.disconnect();
   });
 
-  it('through the live toggle of any token, not only a combatant', async () => {
+  it('through the live toggle of a token of theirs on the spirit plane, not only a combatant', async () => {
+    await prisma.map.update({ where: { id: mapA }, data: { tokens: tokensA().map((t) => (t.id === SCOUT ? { ...t, layer: 'spirit' } : t)) } });
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(playerCookie, campaignId);
-    await addAll(gm, [HERO]);
+    await addAll(gm, [HERO, WISP]);
 
     const toggled = waitForEvent<State>(player, 'initiative.state');
     gm.emit('spirit_layer.token.toggle', { mapId: mapA, tokenId: SCOUT, visible: false });

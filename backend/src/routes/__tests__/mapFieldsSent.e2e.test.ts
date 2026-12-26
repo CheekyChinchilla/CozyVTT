@@ -19,7 +19,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import type { Socket as ClientSocket } from 'socket.io-client';
-import { MAP_FIELDS_SENT_TO_EVERYONE } from '../../utils/spirit-layer';
+import { MAP_FIELDS_FOR_THE_GM, MAP_FIELDS_SENT_TO_EVERYONE } from '../../utils/spirit-layer';
 
 jest.setTimeout(30000);
 
@@ -99,22 +99,41 @@ describe('a map with a stored annotation', () => {
 
 describe('the map list and the campaign fetch', () => {
   const everyone = [...MAP_FIELDS_SENT_TO_EVERYONE].sort();
-  const withSpiritLayer = [...MAP_FIELDS_SENT_TO_EVERYONE, 'spiritLayerUrl'].sort();
+  const forTheGm = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_FOR_THE_GM, 'spiritLayerUrl'].sort();
 
-  it('list each map with the fields everyone is sent, and its spirit layer for the GM alone', async () => {
+  it('list each map with the fields everyone is sent, and the rest for the GM alone', async () => {
     const mine = await gm.get(`/api/campaigns/${campaignId}/maps`);
     expect(mine.status).toBe(200);
-    expect(Object.keys(mine.body.maps[0]).sort()).toEqual(withSpiritLayer);
+    expect(Object.keys(mine.body.maps[0]).sort()).toEqual(forTheGm);
     const theirs = await player.get(`/api/campaigns/${campaignId}/maps`);
     expect(theirs.status).toBe(200);
     expect(Object.keys(theirs.body.maps[0]).sort()).toEqual(everyone);
   });
 
   it("give each of the campaign's maps the fields everyone is sent and its spirit layer", async () => {
-    for (const agent of [gm, player]) {
+    for (const [agent, fields] of [[gm, forTheGm], [player, [...everyone, 'spiritLayerUrl'].sort()]] as const) {
       const res = await agent.get(`/api/campaigns/${campaignId}`);
       expect(res.status).toBe(200);
-      expect(Object.keys(res.body.campaign.maps[0]).sort()).toEqual(withSpiritLayer);
+      expect(Object.keys(res.body.campaign.maps[0]).sort()).toEqual(fields);
     }
   });
+});
+
+// It moves with every change of a token, a door or a light, those a player
+// is not sent included.
+it("a map's time of last change is the GM's alone, by a fetch and as the table is sent it", async () => {
+  const sockets: ClientSocket[] = [
+    await server.connectAndAuth(await server.loginAs(gmId), campaignId),
+    await server.connectAndAuth(await server.loginAs(playerId), campaignId),
+  ];
+  try {
+    const changed = sockets.map((s) => waitForEvent<{ mapData: Record<string, unknown> }>(s, 'map.changed'));
+    expect((await gm.put(`/api/campaigns/${campaignId}/maps/${mapId}`).send({ name: 'Imported Once More' })).status).toBe(200);
+    const [toGm, toPlayer] = (await Promise.all(changed)).map((sent) => sent.mapData);
+    const [gmFetch, playerFetch] = await Promise.all([gm, player].map((agent) => agent.get(`/api/campaigns/${campaignId}/maps/${mapId}`)));
+    for (const map of [toGm, gmFetch.body.map]) expect(typeof map.updatedAt).toBe('string');
+    for (const map of [toPlayer, playerFetch.body.map]) expect(map).not.toHaveProperty('updatedAt');
+  } finally {
+    for (const s of sockets) s.disconnect();
+  }
 });

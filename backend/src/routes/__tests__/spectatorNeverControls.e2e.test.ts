@@ -82,7 +82,7 @@ describe('a spectator never controls a token', () => {
         width: 20,
         height: 16,
         gridSize: 50,
-        annotations: [],
+        fogEnabled: false, annotations: [],
         tokens: [
           // Still names the spectator from their time as a player.
           {

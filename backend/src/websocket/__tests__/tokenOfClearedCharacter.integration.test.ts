@@ -64,7 +64,7 @@ beforeAll(async () => {
       controlledBy: ids.former, rotation: 0, conditions: [], metadata: {},
     };
     map.mapId = (await prisma.map.create({
-      data: { campaignId, name, imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson([token]), annotations: [] },
+      data: { campaignId, name, imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson([token]), annotations: [], fogEnabled: false },
     })).id;
   }
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: maps.shown.mapId } });

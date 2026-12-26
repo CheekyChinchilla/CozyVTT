@@ -97,6 +97,7 @@ beforeAll(async () => {
       height: 20,
       gridSize: 50,
       lightingEnabled: false,
+      fogEnabled: false,
       tokens: toJson([
         { ...base, id: SEEN_TOKEN, name: 'Guard', visible: true, position: { x: 2, y: 2 } },
         { ...base, id: HIDDEN_TOKEN, name: 'Assassin', visible: false, position: { x: 5, y: 5 }, notes: 'waiting in the rafters' },

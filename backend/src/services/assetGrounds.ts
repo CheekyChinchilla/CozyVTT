@@ -8,13 +8,17 @@
 // (mayRemoveAsset). So what that question goes by is read before it is asked,
 // and again once the row is held, and where the two differ the request is
 // judged again (judgedAgain.ts).
+//
+// What others use the file for is read apart, and only once it is all that is
+// left to ask (noteOthersUses): an uploader who is refused for a reason of
+// their own is told nothing by how long that took of a use they are not sent.
 // ============================================
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { extractAssetId } from '../utils/asset-urls';
 import { tokenPictures } from '../utils/prisma-json';
-import { documentsThatMayShow, findUses } from './assetUsage';
+import { documentsThatMayShow, findUses, usedByATemplate } from './assetUsage';
 import { WAITING_TRANSACTION } from './gmNow';
 import { JudgedByWhatWas } from './judgedAgain';
 import { isAdminNow } from './permissions';
@@ -27,7 +31,7 @@ export interface AssetChange {
   isAdmin: boolean;
   /** The campaign it is to go to, for a move into one. */
   into?: string;
-  /** Whether it goes from where it is, which others' use of it can stop (mayRemoveAsset). */
+  /** Whether it goes from where it is, which a use of it can stop (mayRemoveAsset). */
   removes: boolean;
 }
 
@@ -35,17 +39,20 @@ export interface AssetChange {
 export interface AssetGrounds {
   readonly change: AssetChange;
   readonly read: string;
+  /** What uses the file, where the change was judged by that too. */
+  uses: string | null;
 }
 
 /** What uses the file, and whose each use is: what usedByOthersThan goes by. */
-async function usesOf(db: Prisma.TransactionClient, asset: Parameters<typeof documentsThatMayShow>[0]): Promise<unknown> {
-  const assetId = asset.id;
+async function usesOf(db: Prisma.TransactionClient, assetId: string): Promise<string> {
+  const asset = await db.asset.findUnique({ where: { id: assetId } });
+  if (!asset) return 'gone';
   const uses = (await findUses(assetId, db)).map(({ kind, campaignId, ownerId }) => `${kind} ${campaignId} ${ownerId}`);
   const maps = !uses.some((use) => use.startsWith('token ')) ? [] : await db.$queryRaw<{ tokens: Prisma.JsonValue }[]>`
     SELECT tokens FROM "Map" WHERE tokens::text LIKE ${`%${assetId}%`}`;
   const holders = maps.flatMap(({ tokens }) => tokenPictures(tokens).filter((t) => extractAssetId(t.imageUrl) === assetId).map((t) => `${t.controlledBy}`));
   const documents = await documentsThatMayShow(asset, db);
-  return [uses.sort(), [...new Set(holders)].sort(), documents.map((d) => d.id).sort()];
+  return JSON.stringify([uses.sort(), [...new Set(holders)].sort(), documents.map((d) => d.id).sort()]);
 }
 
 async function readGrounds(db: Prisma.TransactionClient, { assetId, userId, isAdmin, into, removes }: AssetChange): Promise<string> {
@@ -56,15 +63,17 @@ async function readGrounds(db: Prisma.TransactionClient, { assetId, userId, isAd
     where: { userId, campaignId: { in: [asset.campaignId, into].flatMap((id) => id ?? []) } }, select: { campaignId: true, role: true }, orderBy: { campaignId: 'asc' },
   });
   const admin = await isAdminNow(db, userId, isAdmin);
-  // Others' use of a file stops only its uploader, who does not run its campaign.
-  const narrowed = removes && !admin && asset.scope === 'CAMPAIGN' && asset.uploadedById === userId
-    && !roles.some((m) => m.campaignId === asset.campaignId && m.role === 'GM');
-  return JSON.stringify([asset, admin, user, roles, narrowed ? await usesOf(db, { ...asset, id: assetId }) : null]);
+  return JSON.stringify([asset, admin, user, roles, removes ? await usedByATemplate(assetId, db) : null]);
 }
 
 /** What `change` is to be judged by. Read before anything else is, so nothing it is judged by can have changed unseen. */
 export async function groundsFor(change: AssetChange): Promise<AssetGrounds> {
-  return { change, read: await readGrounds(prisma, change) };
+  return { change, read: await readGrounds(prisma, change), uses: null };
+}
+
+/** Judge the change by what others use the file for too. Awaited before that is asked (mayRemoveAsset). */
+export async function noteOthersUses(judged: AssetGrounds): Promise<void> {
+  judged.uses = await usesOf(prisma, judged.change.assetId);
 }
 
 /**
@@ -72,7 +81,7 @@ export async function groundsFor(change: AssetChange): Promise<AssetGrounds> {
  * JudgedByWhatWas, having changed nothing, where what it was judged by is not
  * so any more.
  */
-export function changeAsJudged<T>({ change, read }: AssetGrounds, make: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export function changeAsJudged<T>({ change, read, uses }: AssetGrounds, make: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   const { timeout } = WAITING_TRANSACTION;
   return prisma.$transaction(async (tx) => {
     // The database would go on waiting for the row after the client has given up on it, on a connection nobody else can use.
@@ -84,6 +93,7 @@ export function changeAsJudged<T>({ change, read }: AssetGrounds, make: (tx: Pri
     }
     await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${change.assetId} FOR UPDATE`;
     if ((await readGrounds(tx, change)) !== read) throw new JudgedByWhatWas();
+    if (uses !== null && (await usesOf(tx, change.assetId)) !== uses) throw new JudgedByWhatWas();
     return make(tx);
   }, WAITING_TRANSACTION);
 }

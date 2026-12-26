@@ -8,9 +8,12 @@ import { prisma } from '../../config/database';
 import { FogOperationSchema, fogOperationFits, isOfMapAsItIs, SeenMapSchema } from '../../validators/walls';
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
-import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, sendFogTo, tellingFog, FogTooLargeError } from '../shared';
+import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, sendFogTo, FogTooLargeError } from '../shared';
+import { fogCrossings, orderCrosses, tellingFogChange, tellingFogAsked, type FogCrossings } from '../fogTokens';
+import { resendInitiativeState } from './initiative';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
+import { tellInMapTurn } from '../../utils/mapTokens';
 import { sendMapToGm } from '../mapNews';
 import { roleIn, withMapLockedFor } from '../mapAccess';
 
@@ -59,12 +62,12 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // writing the earlier one's cells away.
       const campaignId = socket.campaignId;
       const op = parsed.data;
-      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<{ refused: string } | { fog: FogState } | { stale: true }> => {
+      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<{ refused: string } | { fog: FogState; crossings: FogCrossings } | { stale: true }> => {
         const map = await tx.map.findUnique({
           where: { id: mapId },
           select: {
             campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true,
-            imageCellSize: true, imageOffsetX: true, imageOffsetY: true,
+            imageCellSize: true, imageOffsetX: true, imageOffsetY: true, tokens: true,
           },
         });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
@@ -82,12 +85,16 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         if (!fits) return { stale: true };
         applyWsFogOperation(fog, op);
         await tx.map.update({ where: { id: mapId }, data: { fogData: toJson(fog) } });
-        return { fog };
+        return { fog, crossings: fogCrossings(map, fog) };
       }, {
         gmOnly: GM_ONLY,
-        telling: (edit) => 'fog' in edit ? tellingFog(io, campaignId, mapId, edit.fog) : null,
+        telling: (edit) => 'fog' in edit ? tellingFogChange(io, campaignId, mapId, edit.fog, edit.crossings) : null,
       });
-      if ('refused' in outcome) socket.emit('error', { message: outcome.refused });
+      if ('refused' in outcome) {
+        socket.emit('error', { message: outcome.refused });
+      } else if ('fog' in outcome && orderCrosses(campaignId, outcome.crossings)) {
+        await resendInitiativeState(io, campaignId);
+      }
     } catch (error) {
       if (error instanceof FogTooLargeError) {
         socket.emit('error', { message: error.message });
@@ -100,7 +107,8 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
 
   /**
    * fog:request_state — Any campaign member requests current fog state on (re)join.
-   * GM receives full fogState; players receive revealed-cell list.
+   * GM receives full fogState; players receive revealed-cell list and
+   * the tokens they are sent.
    */
   socket.on('fog:request_state', async (data: { mapId: string }) => {
     try {
@@ -112,7 +120,10 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       const { campaignId } = socket;
       const map = await prisma.map.findUnique({
         where: { id: mapId, campaignId },
-        select: { campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true, campaign: { select: { currentMapId: true } } },
+        select: {
+          campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true,
+          campaign: { select: { currentMapId: true } },
+        },
       });
       const role = roleIn(socket, campaignId);
       if (!map || map.campaignId !== campaignId || role === undefined) return;
@@ -122,7 +133,12 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // Fog off: nothing to send. A client that receives no reply draws no fog.
       if (!map.fogEnabled) return;
 
-      sendFogTo(socket, mapId, loadFogState(map, map.fogData));
+      const fog = loadFogState(map, map.fogData);
+      // Fog hides tokens from a player, and one the GM uncovered after
+      // their page read the map and before it joined the table was told to
+      // everyone but them. They are given what the map sends them now.
+      if (role !== 'GM') await tellInMapTurn(mapId, tellingFogAsked(io, campaignId, mapId, socket));
+      else sendFogTo(socket, mapId, fog);
     } catch (error) {
       // A map stored before the size limits can be too large for fog. Say
       // so, once per request, rather than leaving the page without fog and

@@ -15,8 +15,11 @@ import path from 'path';
  * refuses by it, the draw tool offers by it.
  * dice-parser.ts is the dice grammar: the server rolls by it, and a paused
  * table rolls and checks expressions by it in the browser.
+ * fog-scenarios.json is not code but what both are asked about fog: the
+ * server which tokens it sends, the page which it draws (fogScenarios.test.ts
+ * in each).
  */
-describe.each(['raycasting.ts', 'spatialIndex.ts', 'visibilityRule.ts', 'tokenMask.ts', 'vibeAudio.ts', 'doorFog.ts', 'drawingRules.ts', 'dice-parser.ts', '__fixtures__/vision-scenarios.json'])('%s', (file) => {
+describe.each(['raycasting.ts', 'spatialIndex.ts', 'visibilityRule.ts', 'tokenMask.ts', 'vibeAudio.ts', 'doorFog.ts', 'drawingRules.ts', 'dice-parser.ts', '__fixtures__/vision-scenarios.json', '__fixtures__/fog-scenarios.json'])('%s', (file) => {
   it('is byte-for-byte identical in backend/src/utils and frontend/src/utils', () => {
     const backendCopy = readFileSync(path.resolve(__dirname, '..', file), 'utf8');
     const frontendCopy = readFileSync(path.resolve(__dirname, '../../../../frontend/src/utils', file), 'utf8');

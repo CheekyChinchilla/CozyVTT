@@ -75,7 +75,7 @@ async function tableOf(name: string): Promise<Table> {
     data: [[gm, 'GM'] as const, [owner, 'PLAYER'] as const, [other, 'PLAYER'] as const].map(([{ id: userId }, role]) => ({ campaignId, userId, role, characterIds: [] })),
   });
   const mapOf = (map: string) => prisma.map.create({
-    data: { campaignId, name: map, imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson([token()]), annotations: [] },
+    data: { campaignId, name: map, imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson([token()]), annotations: [], fogEnabled: false },
   });
   const [shown, prepared] = [(await mapOf('Shown')).id, (await mapOf('Prepared')).id];
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: shown } });
@@ -170,10 +170,12 @@ describe('a new picture for the character of an owner', () => {
     expect(await pictures(left)).toEqual([OLD, OLD]);
     expect(await pictures(kept)).toEqual([NEW, NEW]);
     expect(gone.heard()).toEqual([]);
-    for (const who of ['GM', 'player']) {
-      expect(still.heard()).toContainEqual([who, 'character.updated', { characterId, tokensChanged: true }]);
-      expect(still.heard().filter(([to, event]) => to === who && event === 'initiative.state')).toHaveLength(1);
-    }
+    const told = (who: string) => still.heard().filter(([to]) => to === who).map(([, event]) => event).sort();
+    // The GM is told which character it is of, and a player who is sent the token has the map again.
+    expect(still.heard()).toContainEqual(['GM', 'character.updated', { characterId, tokensChanged: true }]);
+    expect(told('GM')).toEqual(['character.updated', 'initiative.state']);
+    expect(told('player')).toEqual(['initiative.state', 'map.changed']);
+    expect(JSON.stringify(still.heard().find(([to, event]) => to === 'player' && event === 'map.changed'))).toContain(NEW);
   });
 
   it.each(WAYS_OUT)('%s takes no turn of the maps there', async (_who, goesOut) => {

@@ -31,6 +31,7 @@ import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
+import { fromToken, secretRoll } from '@/utils/secretRolls';
 import { sightRadiusInCells } from '@/utils/storedGeometry';
 import { tokenPublicName } from '@/utils/tokenDisplayName';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
@@ -219,11 +220,11 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   if (notesDraft === (current.notes ?? '')) setNotesDraft(null);
 
   // A roll from the stat block's buttons (a package creature's), as the
-  // map's Roll... makes one: under the name the table may see, and to the
-  // GM alone on a map the table is not on.
+  // map's Roll... makes one: under the name the table may see, to the players
+  // who are sent the token, and to the GM alone on a map the table is not on.
   // Resolves true for a roll made, which the stat block waits for to set a number back to its own.
   const rollFromStatBlock = (expression: string, purpose: string) =>
-    tableRoll({ expression, purpose, characterName: tokenPublicName(current), ...(isPreparing ? { secret: true } : {}) });
+    tableRoll({ expression, purpose, characterName: tokenPublicName(current), ...fromToken(current.id, mapId), ...secretRoll(isPreparing, false) });
 
   // A condition of the GM's own, as typed.
   const [customCondition, setCustomCondition] = useState('');

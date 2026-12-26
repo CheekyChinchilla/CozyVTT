@@ -3,7 +3,8 @@ import { prisma as appPrisma } from '../../config/database';
 /** What a read hooked by whenPagesAreRead has come to. */
 export interface HookedReads { calls: number }
 
-const asksWhoSeesSpirits = (args: unknown): boolean => JSON.stringify(args ?? null).includes('spiritLayerEnabled');
+/** Whether a read asks for every member's plane at once, as a telling does; the checks before a change ask for the sender's alone. */
+const asksWhoSeesSpirits = (args: unknown): boolean => ['spiritLayerEnabled', 'memberships'].every((what) => JSON.stringify(args ?? null).includes(what));
 
 /**
  * Put `then` in place of the last read of a telling of a map's pages, which

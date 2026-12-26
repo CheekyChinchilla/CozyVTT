@@ -440,30 +440,34 @@ describe('while the pages are told', () => {
   });
 });
 
-it('turns Lighting on in the order of the other changes of the map, and says when', async () => {
-  const [before, told]: [Awaited<ReturnType<typeof stored>>, unknown[]] = [await stored(), []];
+// When a map was changed moves with what players are not sent of it, so it is the GM's alone.
+it('turns Lighting on in the order of the other changes of the map, and says when to the GM alone', async () => {
+  const [before, told, toGm]: [Awaited<ReturnType<typeof stored>>, unknown[], unknown[]] = [await stored(), [], []];
   player.on('map:settings:updated', (sent) => told.push(sent));
+  gm.on('map:settings:updated', (sent) => toGm.push(sent));
   const letGo = await holdTurn();
   const answer = agent.put(`${address()}/lighting`).send({ enabled: true }).then((res): unknown => res.body);
   await until('the change in the line', () => writersWaitingFor(mapId) === 1);
   expect((await stored()).lightingEnabled).toBe(false);
   await letGo();
   expect(await answer).toEqual({ lightingEnabled: true });
-  await until('the flags', () => told.length === 1);
+  await until('the flags', () => told.length === 1 && toGm.length === 1);
   const { updatedAt } = await stored();
-  expect(told).toEqual([{ mapId, lightingEnabled: true, fogEnabled: true, globalIllumination: before.globalIllumination, explorationEnabled: before.explorationEnabled, updatedAt: updatedAt.toISOString() }]);
-  player.off('map:settings:updated');
+  const flags = { mapId, lightingEnabled: true, fogEnabled: true, globalIllumination: before.globalIllumination, explorationEnabled: before.explorationEnabled };
+  expect(told).toEqual([flags]);
+  expect(toGm).toEqual([{ ...flags, updatedAt: updatedAt.toISOString() }]);
+  for (const page of [player, gm]) page.off('map:settings:updated');
 });
 
-it('says when the map was last changed with a flag that sends no map', async () => {
+it('says when the map was last changed with a flag that sends no map, to the GM', async () => {
   const told: Array<{ updatedAt?: string }> = [];
-  const events = eventsOf(player);
-  player.on('map:settings:updated', (sent: { updatedAt?: string }) => told.push(sent));
+  const events = eventsOf(gm);
+  gm.on('map:settings:updated', (sent: { updatedAt?: string }) => told.push(sent));
   const res = await agent.put(address()).send({ explorationEnabled: true });
   await until('the flags', () => told.length === 1);
   expect(told[0].updatedAt).toBe(res.body.map.updatedAt);
   expect(events).not.toContain('map.changed');
-  player.off('map:settings:updated');
+  gm.off('map:settings:updated');
 });
 
 describe.each([['the table is on', true], ['the table is not on', false]])('on a map %s', (_what, onTable) => {

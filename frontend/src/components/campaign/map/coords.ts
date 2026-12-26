@@ -26,7 +26,7 @@
 import type { CampaignMap, Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
 import { gridTypeOf, roundPosition, type GridType } from '@/utils/rules/mapGrid';
-import { clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
+import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { Point } from './mapGeometry';
 
 /** A map's grid, which every conversion here is made by. */
@@ -106,26 +106,6 @@ export function gridYToCentrePx(
   return (mapHeight - gridY - heightInCells / 2) * gridSize;
 }
 
-/**
- * The square the centre of a token's box is in, across or up: `from` is the
- * token's position there and `cells` its size. A centre on the line between
- * two squares, as a token of two whole squares has, is in the lower-numbered
- * one.
- */
-function centreSquare(from: number, cells: number): number {
-  return Math.ceil(from + cells / 2) - 1;
-}
-
-/** Fog row containing the centre of a token's box. */
-export function gridYToFogRow(gridY: number, heightInCells: number, mapHeight: number): number {
-  return flipGridY(centreSquare(gridY, heightInCells), mapHeight);
-}
-
-/** Fog column containing the centre of a token's box. X needs no flip. */
-export function gridXToFogCol(gridX: number, widthInCells: number): number {
-  return centreSquare(gridX, widthInCells);
-}
-
 /** Row-major index of a fog cell. */
 export function fogCellIndex(col: number, row: number, fog: Pick<FogState, 'fogCols'>): number {
   return row * fog.fogCols + col;
@@ -150,10 +130,9 @@ export function mapPxToFogCell(
   return { col, row, index: fogCellIndex(col, row, fog) };
 }
 
-/** The fog cell a token is judged by: the one its centre is in, as a row-major index. */
-export function tokenFogCell(cells: Pick<MapGrid, 'cols' | 'rows'>, position: Position, size: Size): number {
-  const row = gridYToFogRow(position.y, size.height, cells.rows);
-  return fogCellIndex(gridXToFogCol(position.x, size.width), row, { fogCols: cells.cols });
+/** The fog cell a token is judged by, as a row-major index: the one the server judges it by (centreCell), or null for one with no place. */
+export function tokenFogCell(cells: Pick<MapGrid, 'cols' | 'rows'>, position: Position, size: Size): number | null {
+  return centreCell({ position, size }, { width: cells.cols, height: cells.rows });
 }
 
 /** A cell of the map: its fog index, and its position as a token's is counted. */

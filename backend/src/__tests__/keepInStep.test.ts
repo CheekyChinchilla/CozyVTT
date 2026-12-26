@@ -104,6 +104,10 @@
  * fields to both. And the chat message the client sends, whose fields and
  * types are the ones ChatMessageSchema takes.
  *
+ * The dice roll the client sends. The server ignores a field it does not
+ * know, so the token a roll is made from, sent under another name, would put
+ * the roll of a creature under fog in everyone's dice log.
+ *
  * The campaign archive format version. The import window reads an archive's
  * manifest in the browser and shows it only for the version the server
  * imports; for any other it asks the server, sending the archive twice.
@@ -246,6 +250,7 @@ import { DistanceUnitSchema, GridTypeSchema, MAP_LIMITS, PicturePlacementSentSch
 import { movedASquare, pictureMove, pictureStart, squaresToHold } from '../utils/picturePlacement';
 import { DrawnMapSchema, WallSegmentSchema, LightSourceSchema } from '../validators/walls';
 import { CHAT_TYPES, ChatMessageSchema } from '../validators/chat';
+import { DiceRollSchema } from '../validators/dice';
 import { DRAWING_AUDIENCES, DRAWING_KINDS, DRAWING_LAYERS } from '../validators/drawingLimits';
 import {
   NewDrawingSchema, DrawingPreviewSchema, DrawingAddEventSchema, DrawingRemoveEventSchema, DrawingClearMineEventSchema,
@@ -258,7 +263,7 @@ import { GameSystem, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../ga
 import { BUILT_IN_SYSTEM_IDS } from '../utils/rules/systemRules';
 import { DISTANCE_UNITS, GRID_TYPES } from '../utils/rules/mapGrid';
 import { drawingForArchive } from '../services/mapDrawings';
-import { MAP_FIELDS_SENT_TO_EVERYONE, MAP_FIELDS_DECIDED_PER_RECIPIENT, MAP_FIELDS_NEVER_SENT } from '../utils/spirit-layer';
+import { MAP_FIELDS_SENT_TO_EVERYONE, MAP_FIELDS_FOR_THE_GM, MAP_FIELDS_DECIDED_PER_RECIPIENT, MAP_FIELDS_NEVER_SENT } from '../utils/spirit-layer';
 import { PASSWORD_FIELDS } from '../middleware/nulCharacter';
 import { PICTURE_LIMITS } from '../utils/pictureLimits';
 import { PICTURE_SIZE_LIMITS } from '../validators/pictureSizeLimits';
@@ -566,6 +571,13 @@ describe('gameSystem.changed, which the server sends and the client reads', () =
   it('names the same changes on both sides', () => {
     const line = (source: string) => /export type GameSystemChange = .*;/.exec(source)?.[0] ?? 'missing';
     expect(line(client)).toBe(line(server));
+  });
+});
+
+describe('dice.roll, which the client sends and the server checks', () => {
+  it('names the fields DiceRollSchema takes, and no others', () => {
+    const declared = interfaceFields(read('frontend/src/types/index.ts'), 'DiceRollEvent').map((line) => /^(\w+)\??:/.exec(line)?.[1] ?? line);
+    expect(declared.sort()).toEqual(Object.keys(DiceRollSchema.shape).sort());
   });
 });
 
@@ -1772,10 +1784,10 @@ describe('a game system is named only by its registry', () => {
 });
 
 describe('the columns of a map and who is sent them', () => {
-  const listed: string[] = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_DECIDED_PER_RECIPIENT, ...MAP_FIELDS_NEVER_SENT];
-  const sent: string[] = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_DECIDED_PER_RECIPIENT].sort();
+  const listed: string[] = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_FOR_THE_GM, ...MAP_FIELDS_DECIDED_PER_RECIPIENT, ...MAP_FIELDS_NEVER_SENT];
+  const sent: string[] = [...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_FOR_THE_GM, ...MAP_FIELDS_DECIDED_PER_RECIPIENT].sort();
 
-  it('are each in one of the three lists in utils/spirit-layer.ts, and the lists name nothing else', () => {
+  it('are each in one of the four lists in utils/spirit-layer.ts, and the lists name nothing else', () => {
     expect([...new Set(listed)].sort()).toEqual(Object.values(Prisma.MapScalarFieldEnum).sort());
   });
 
@@ -1808,7 +1820,7 @@ describe('the columns of a map and who is sent them', () => {
   }
 
   it.each(['listMaps', 'getCampaignById'])('are the fields the API document gives each map %s sends, with the spirit layer', (operationId) => {
-    expect(documentedMapItemFields(operationId)).toEqual([...MAP_FIELDS_SENT_TO_EVERYONE, 'spiritLayerUrl'].sort());
+    expect(documentedMapItemFields(operationId)).toEqual([...MAP_FIELDS_SENT_TO_EVERYONE, ...MAP_FIELDS_FOR_THE_GM, 'spiritLayerUrl'].sort());
   });
 
   // The grid type and the unit are each one list (utils/rules/mapGrid.ts).

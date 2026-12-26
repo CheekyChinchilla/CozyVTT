@@ -236,7 +236,7 @@ beforeAll(async () => {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Busy Map', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-      width: 20, height: 20, gridSize: 50, annotations: [], tokens: toJson(tokens), explorationEnabled: true,
+      width: 20, height: 20, gridSize: 50, fogEnabled: false, annotations: [], tokens: toJson(tokens), explorationEnabled: true,
     },
   });
   mapId = map.id;

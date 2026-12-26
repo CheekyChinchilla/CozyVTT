@@ -4,11 +4,12 @@ import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { authenticated, campaignMember, campaignGM, adminOnly } from '../middleware/compose';
 import { prisma } from '../config/database';
 import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permissions';
-import { getSpiritVisibility, MAP_SELECT_SENT_TO_EVERYONE } from '../utils/spirit-layer';
+import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
 import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf, WAITING_TRANSACTION, writeAsGm } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiative } from '../websocket/handlers/initiative';
+import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance, LEFT_MESSAGE } from '../websocket/utils';
 import { takeMemberOut, tellTableMemberLeft, type TakeOutRefusal } from '../services/campaignMembers';
 import { broadcastMapData, resendDrawings } from '../websocket/shared';
@@ -286,6 +287,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
 router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId } = req.params;
+    const role = req.campaignMembership!.role;
 
     const campaign = await prisma.campaign.findUnique({
       where: { id: campaignId },
@@ -310,9 +312,9 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
         // GET /api/campaigns/:campaignId/maps/:id (spirit-filtered) and character
         // sheets via GET /api/characters/:id. Frontend only reads ids + a few
         // metadata fields from these arrays (map move-to-map, token ownership).
-        // The fields everyone is sent of a map, and the spirit layer address,
-        // blanked below for a member who may not have it.
-        maps: { select: { ...MAP_SELECT_SENT_TO_EVERYONE, spiritLayerUrl: true } },
+        // The fields this member is sent of a map, and the spirit layer
+        // address, blanked below for a member who may not have it.
+        maps: { select: { ...mapSelectFor(role), spiritLayerUrl: true } },
         characters: {
           select: {
             id: true,
@@ -348,7 +350,6 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
     // A map's spirit layer is for the GM and for a player who has crossed
     // over. The map fetch hides its address from everyone else, and so must
     // this list: any member can fetch the image by the address alone.
-    const role = req.campaignMembership!.role;
     const spiritVisible = role === 'GM' || (await getSpiritVisibility(campaignId, req.session.userId!));
     // A player is told about the map the campaign is showing and no other;
     // the rest are the GM's until they switch to them (canReadMap).
@@ -536,6 +537,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     }
 
     const save = async (tx: Prisma.TransactionClient) => ({
+      before: await tx.campaign.findUniqueOrThrow({ where: { id: campaignId }, select: { spiritLayerEnabled: true } }),
       campaign: await tx.campaign.update({ where: { id: campaignId }, data: updateData }),
       vibe: vibeSettings === undefined ? null : await storeVibeSettings(tx, campaignId, vibeSettings),
     });
@@ -552,6 +554,18 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     if ('refused' in outcome) return sendSessionRefusal(res, outcome);
     const campaign = { ...outcome.campaign, ...outcome.vibe?.saved };
     if (outcome.vibe) await tellOfVibeSave(campaignId, req.session.userId!, outcome.vibe);
+
+    // As the live switch tells it, where it was changed: players are sent
+    // other tokens for it, and a page that only had the setting would go on
+    // holding those it is no longer sent.
+    const visible = campaign.spiritLayerEnabled;
+    if (visible !== outcome.before.spiritLayerEnabled) {
+      try {
+        await tellOfSpiritLayer(getSocketInstance(), campaignId, { visible, by: req.session.userId, currentMapId: campaign.currentMapId });
+      } catch (error) {
+        logger.error('Spirit layer saved but the table not told', { err: error, campaignId });
+      }
+    }
 
     // Every member's page shows these, so a player at the table follows them
     // without a reload: the chat box's cooldown, the campaign's name, whether
@@ -1677,9 +1691,11 @@ router.get('/:campaignId/dice-rolls', campaignMember, async (req: AuthenticatedR
       ...(campaign.rollHistoryClearedAt
         ? { rolledAt: { gt: campaign.rollHistoryClearedAt } }
         : {}),
-      // A GM sees everything. Everyone else sees public rolls plus their own
-      // secret ones — never someone else's.
-      ...(isGM ? {} : { OR: [{ secret: false }, { secret: true, userId }] }),
+      // A GM sees everything. Everyone else sees public rolls, their own
+      // secret ones, and those the GM made for a creature they were sent when
+      // others were not (storedForTold in websocket/tokenRolls.ts). Such a
+      // roll goes by its readers alone, so a former GM's own is not theirs.
+      ...(isGM ? {} : { OR: [{ secret: false }, { secret: true, userId, readerIds: { equals: null } }, { readerIds: { has: userId } }] }),
     };
 
     const [totalCount, rolls] = await Promise.all([
@@ -1707,8 +1723,11 @@ router.get('/:campaignId/dice-rolls', campaignMember, async (req: AuthenticatedR
       result: roll.result,
       breakdown: roll.breakdown,
       purpose: roll.purpose,
-      secret: roll.secret,
+      // To one of its readers it is an open roll, as it was when it was made.
+      // A GM is told that some have it, and not who.
+      secret: roll.secret && (isGM || !roll.readerIds.includes(userId)),
       timestamp: roll.rolledAt.toISOString(),
+      ...(isGM && roll.readerIds.length > 0 && { heardBySome: true }),
     }));
 
     return res.status(200).json({

@@ -2947,7 +2947,7 @@ paths:
                                 globalIllumination: { type: boolean }
                                 explorationEnabled: { type: boolean }
                                 createdAt: { type: string, format: date-time }
-                                updatedAt: { type: string, format: date-time }
+                                updatedAt: { type: string, format: date-time, description: The GM's alone; absent for anyone else. }
                           characters:
                             type: array
                             items:
@@ -3003,9 +3003,12 @@ paths:
         `chatCooldownSeconds` and `playersMayDraw` as stored, so open pages
         follow them without a reload. A refused request sends nothing, and a
         send that fails is logged and the change stays saved. `vibeSettings`
-        is broadcast as described below. Open pages see a change to
-        `status`, `spiritLayerEnabled` or `spiritLayerStyle` on their next
-        fetch.
+        is broadcast as described below. A `spiritLayerEnabled` that changes
+        what is stored is told as the live table's switch tells it: every
+        connected member is sent `spirit_layer.toggled`, `map.changed` with
+        the tokens they are sent now, `initiative.state` where theirs changed
+        and a `chat.system` notice. Open pages see a change to `status` or
+        `spiritLayerStyle` on their next fetch.
       operationId: updateCampaign
       security:
         - cookieAuth: []
@@ -6541,11 +6544,15 @@ paths:
           state resent. A failure here is logged and does not fail the save.
         - If the character is in a campaign and its owner is still a member,
           the update broadcasts `character.updated` to that campaign with
-          `characterId`, `character`, `userId` and `tokensChanged`, and also
-          `character.hp.updated` with `characterId` and `hp` when the sheet's
-          hit points changed. Any other campaign whose tokens were repainted
-          gets `character.updated` with only `characterId` and
-          `tokensChanged: true`, without the sheet.
+          `characterId`, `character`, `userId` and `tokensChanged` (whether
+          any token was given the new picture, for the GM; always `false` for
+          anyone else), and also `character.hp.updated` with `characterId`
+          and `hp` when the sheet's hit points changed. The GM of any other
+          campaign whose tokens were repainted gets `character.updated` with
+          only `characterId` and `tokensChanged: true`, without the sheet.
+          Players and spectators who are sent one of the repainted tokens, on
+          the map the table is on, get `map.changed` with the new picture;
+          nobody else is told that a token changed.
       operationId: updateCharacter
       security:
         - cookieAuth: []
@@ -7529,8 +7536,8 @@ paths:
         caller who may load the file may read its details: its uploader, an
         admin, a member of its campaign (with the map-picture check for a
         non-GM member), or a member of a campaign that uses it (a GM's
-        personal map the table is showing, a token's art, a document shared
-        with the campaign, the atmosphere track); GLOBAL to anyone signed in.
+        personal map the table is showing, the art of a token of it they are
+        sent, a document shared with the campaign, the atmosphere track); GLOBAL to anyone signed in.
         A campaign asset with no campaign recorded is its uploader's and an
         admin's alone. `campaign` and `campaignId` name the asset's campaign
         only to that campaign's members and to admins; anyone else is sent
@@ -7599,13 +7606,19 @@ paths:
         and deletes nothing. Those records are not told when an asset goes, so
         deleting one anyway leaves them pointing at nothing. Send
         `force=true` to delete it regardless; any other value of `force` is
-        ignored. Permissions are checked first, so only someone who may delete
-        the asset is told where it is used. An admin sees every record by name;
-        anyone else sees a name and campaign only for what is in a campaign
-        they are the GM of, a character they own, or a character template,
-        and a document by name where it is their own, a global one, or one
-        written in or shared with a campaign they run. The
-        rest is counted per kind with `name` and `campaignName` null. Only an
+        ignored. Only someone who may change the asset
+        is told where it is used. An admin sees every use;
+        anyone else sees what is in a campaign
+        they are the GM of, a character they own, the tokens they control that
+        are shown on the map their table is on, a character template,
+        and a document where it is their own, a global one, or one
+        written in or shared with a campaign they run. Nothing is said of
+        any other use beside those: the answer is the same with and without
+        it. Where only others use the asset, `usage` is one entry whose
+        every field is null, however many there are. The uploader of a
+        campaign asset who does not run the campaign is answered with this
+        409 for a use of their own before the 403 below; with `force=true`
+        they get the 403. Only an
         address that names this asset counts: one that merely contains its id
         (a longer id, a query string) is not a use. Profile pictures are not
         checked.
@@ -7653,11 +7666,13 @@ paths:
             it (a map, another member's character, a token they do not
             control, a creature, a template, a campaign's sound, another
             member's document), is told "Others in the campaign use this
-            asset, so only the campaign's GM can delete it", with or without
-            `force`; when the only such use is a character template, which
-            everyone on the instance is offered, their own included, "A
+            asset, so only the campaign's GM can delete it". While a
+            character template uses it, which
+            everyone on the instance is offered, their own included, they are
+            told "A
             character template uses this asset, so only the campaign's GM can
-            delete it". Before deciding, the route reads the documents of
+            delete it", whatever else does. Without `force`, a use of their
+            own is answered with the 409 first. Before deciding, the route reads the documents of
             the campaign's other members stored before 1.6.0 (a PDF among
             them, which names nothing) that have not yet been read for the
             assets they name, newest first, at most 100 of them a request;
@@ -7722,15 +7737,15 @@ paths:
                       time-of-day period whose sound it is (`vibePeriod`, named
                       by the period, since 1.5.2), a document whose text
                       names it (`document`, with its campaign when it was
-                      written in one), or, where the caller may
-                      not see the record, every use of one kind folded into a
-                      single entry with `name`, `campaignId` and `campaignName`
-                      null.
+                      written in one). Where the caller may see none of
+                      the uses, one entry with every field null, and
+                      nothing of how many or what they are.
                     items:
                       type: object
                       properties:
                         kind:
                           type: string
+                          nullable: true
                           enum: [map, token, character, characterTemplate, creature, tokenTemplate, campaignSetting, vibePeriod, document]
                         name:
                           type: string
@@ -7744,7 +7759,8 @@ paths:
                           nullable: true
                         count:
                           type: integer
-                          description: How many tokens (kind `token`) or folded entries it stands for; 1 otherwise.
+                          nullable: true
+                          description: How many tokens it stands for (kind `token`); 1 for any other kind.
                   omitted:
                     type: integer
                     description: Uses past the 100 listed.
@@ -7777,8 +7793,12 @@ paths:
         right to remove an asset from where it is cannot be had by one route
         and not the other.
 
-        So, for example, CAMPAIGN → CAMPAIGN needs both the "current scope is
-        CAMPAIGN" and "new scope is CAMPAIGN" rows; a non-admin
+        A move to the scope and campaign the asset is already in changes
+        nothing and answers `200` to anyone who may delete it there, whatever
+        uses it.
+
+        So, for example, CAMPAIGN → another CAMPAIGN needs both the "current
+        scope is CAMPAIGN" and "new scope is CAMPAIGN" rows; a non-admin
         `globalAssetManager` moving a GLOBAL asset into a campaign also has to
         satisfy that campaign's placement rule, the same as uploading there
         directly.
@@ -8408,7 +8428,12 @@ paths:
         image or base layer, a spirit layer they may see, a token's art,
         a character's token picture, a creature or token template's
         picture, or the campaign's atmosphere track. Among maps, a non-GM
-        member counts only the one the campaign is currently showing. A document
+        member counts only the one the campaign is currently showing, and of
+        its tokens only those they are sent, with the map, with the initiative
+        order or by a drag in the last ten minutes: the picture of a token
+        that is hidden, obscured, under the fog or out of their sight answers
+        404 as an id that names nothing does. A creature or token template
+        counts for the campaign's GM alone. A document
         shared with one of the caller's campaigns is also readable.
 
         A refused read answers 404 here and on the token route, as for an id
@@ -8806,7 +8831,7 @@ paths:
                           nullable: true
                           description: The GM's alone; absent for anyone else.
                         createdAt: { type: string, format: date-time }
-                        updatedAt: { type: string, format: date-time }
+                        updatedAt: { type: string, format: date-time, description: The GM's alone; absent for anyone else. }
         '403':
           $ref: '#/components/responses/Forbidden'
 
@@ -8988,9 +9013,10 @@ paths:
         Get a map with its tokens, walls and lights. The GM gets the stored
         map whole, except `annotations`, which is sent empty to everyone.
         Anyone else gets it filtered as the Map schema describes: only the
-        tokens on their plane that are not hidden (and on a lit map only those
-        in their sight plus their own), each cut down to the fields they may
-        see; `spiritLayerUrl` null unless the spirit layer is visible to them;
+        tokens on their plane that are not hidden (on a lit map only those in
+        their sight plus their own, and on a map with fog of war on and
+        lighting off only those whose centre is on a revealed square plus
+        their own), each cut down to the fields they may see; `spiritLayerUrl` null unless the spirit layer is visible to them;
         `fogData` always null; every wall, with a `door-locked` door sent as
         `door-closed`; and only the lights whose `enabled` is true.
 
@@ -9111,18 +9137,20 @@ paths:
         A flag already on is left alone.
 
         A request carrying any of the four per-map flags broadcasts
-        `map:settings:updated` with all four and the map's `updatedAt`, to
-        every member for the map the campaign is showing and to the GM's connections for any other. For any
-        other map the event also carries what the map is drawn from, listed
+        `map:settings:updated` with all four, to every member for the map the
+        campaign is showing and to the GM's connections for any other. The
+        GM's carries the map's `updatedAt` too. For any other map the event also carries what the map is drawn from, listed
         next, as it now is, and is sent after a change to any of that too. When
-        `lightingEnabled` or `globalIllumination` actually changes, since
-        those two decide which tokens a player is sent, or anything the map is
-        drawn from (`name`, `imageUrl`, `baseLayerUrl`, `width`, `height`,
+        `lightingEnabled`, `globalIllumination` or `fogEnabled` actually
+        changes, since those three decide which tokens a player is sent, or
+        anything the map is drawn from (`name`, `imageUrl`, `baseLayerUrl`, `width`, `height`,
         `gridSize`, `imageCellSize`, `imageOffsetX`, `imageOffsetY`,
         `gridType`, `distanceUnit`, `distancePerCell`, `feetPerSquare`,
         `diagonalRule`, `spiritLayerUrl`), and the map is the one the campaign is showing, every member is also sent
         the map as they can now see it (`map.changed`); editing another map in
-        the library sends no `map.changed`.
+        the library sends no `map.changed`. When a combatant stands on the map
+        and one of the three changes, the fog is covered again or a token is
+        moved, the initiative order is sent again (`initiative.state`).
 
         Turning `fogEnabled` on from off also pushes the map's fog at once,
         as a fog operation does: `fog:updated` with the whole grid to the GM,
@@ -9418,13 +9446,16 @@ paths:
       summary: Add token to map
       description: |
         Add a new token to the map (GM only). When the map is the one the
-        campaign is showing, every connected member is then sent
-        `map.changed` with the map as they may see it, as `map.change` sends
-        it. When it is any other map, players are told nothing, and each of the
-        GM's connections is sent `token:appeared` with the token as it is
-        stored. Either goes up to 100 ms later, at most once in that time for
-        each map, as it stands then, so a burst of token changes is sent as one
-        map, or as each changed token once. Every field is checked against
+        campaign is showing, the GM and every other member the map sends the
+        token to are then sent `map.changed` with the map as they may see it,
+        as `map.change` sends it; anyone else (it is hidden, on the other
+        plane, out of their sight on a lit map or under the fog) is sent
+        nothing. When it is any other map, players are
+        told nothing, and each of the GM's connections is sent `token:appeared`
+        with the token as it is stored. Either goes up to 100 ms later, at most
+        once in that time for each map and each user who changes its tokens,
+        as it stands then, so a burst of token changes by one user is sent as
+        one map, or as each changed token once. Every field is checked against
         the token schema and stored as parsed: a position keeps only `x` and
         `y`, `rotation` is 0 to 360, the flags are booleans and the ids are
         UUIDs. A `characterId` must name a character of this campaign, or the
@@ -9471,9 +9502,12 @@ paths:
         picture from the asset library.`). A request refused 403 for it is
         not asked this.
 
-        While anything is in the initiative order it is sent again to every
-        connected member (`initiative.state`), since a player's spirit-layer
-        token placed on the current map moves them to the spirit plane.
+        While anything is in the initiative order, a token that a player
+        controls and that is not hidden sends the order again to every
+        connected member (`initiative.state`) if it is on the spirit layer,
+        which moves that player to the spirit plane, or on a map with
+        `lightingEnabled` on, where it gives them sight. Any other token
+        added sends none.
 
         A `statBlock` labelled with the campaign's installed game system
         package that names no `systemChecksum` and holds `values` the package
@@ -9533,13 +9567,18 @@ paths:
         - Maps
       summary: Update token
       description: |
-        Update a token. When the map is the one the campaign is showing, every
-        connected member is then sent `map.changed` with the map as they may
-        see it, a player's own change included, up to 100 ms later and at most
-        once in that time for each map (as for adding a token). When it is any
-        other map, the GM's connections alone are sent `token:appeared` with
-        the whole token as it is now stored, to take the place of the one they
-        hold. The GM may update any token and any field. A player may
+        Update a token. When the map is the one the campaign is showing, the
+        GM and every other member to whom the change changes what the map
+        sends of the token are then sent `map.changed` with the map as they
+        may see it, a player's own change included, up to 100 ms later and at
+        most once in that time for each map and each user who changes its
+        tokens (as for adding a token). Nobody
+        else is sent anything: not a member the map does not send the token
+        to, nor one when only a field they are not sent changed (its notes,
+        its stat block, hit points whose bar is off). When it is any other map, the GM's
+        connections alone are sent `token:appeared` with the whole token as it
+        is now stored, to take the place of the one they hold. The GM may update
+        any token and any field. A player may
         update only a token that names them in `controlledBy`, and only its
         `position`, `rotation` and `conditions`; every other field of the body
         below, `size` and `sightRadius` included, answers 403 for a player
@@ -9553,7 +9592,12 @@ paths:
         alone still go through, and the GM may move and turn tokens at any
         time. On a map the campaign is not showing, a
         player's update answers 404, as fetching that map does, even for a
-        token they control; the GM may update tokens on any map. A token on
+        token they control; the GM may update tokens on any map. A token that
+        a player or a spectator does not control and the map would not send
+        them (hidden, under the fog, out of their sight on a lit map, or on
+        the other plane) answers 404 (`Token not found on this map`), as an id
+        that names no token does; one they are sent and do not control answers
+        403. A token on
         the spirit plane answers 403 (`You cannot interact with spirit layer
         tokens`) for a player who cannot currently see that plane, even one
         that names them in `controlledBy`.
@@ -9598,11 +9642,13 @@ paths:
         revealed campaign-wide).
 
         A request carrying `layer`, `visible` or `controlledBy` can move a
-        token's controller between planes, so it sends the initiative order
-        again to every connected member (`initiative.state`), each as they
-        may see it, whenever anything is in the order, whether or not this
-        token is a combatant. Any other update sends the order again only if
-        this token is in it.
+        token's controller between planes, or change what they see. So for a
+        token that, before or after, a player controls and is not hidden, on
+        the spirit layer or on a map with `lightingEnabled` on, it sends the
+        initiative order again to every connected member
+        (`initiative.state`), each as they may see it, whenever anything is
+        in the order, whether or not this token is a combatant. Any other
+        update sends the order again only if this token is in it.
       operationId: updateToken
       security:
         - cookieAuth: []
@@ -9781,15 +9827,17 @@ paths:
       summary: Delete token
       description: >-
         Remove a token from the map (GM only). When the map is the one the
-        campaign is showing, every connected member is then sent
-        `map.changed` without it (up to 100 ms later, as for adding a token);
+        campaign is showing, the GM and every other member the map sent it to
+        are then sent `map.changed` without it (up to 100 ms later);
         when it is any other, the GM's connections alone are sent
         `token:disappeared`.
         If it is a combatant, it
         leaves the initiative order and the order is sent again to every
         connected member (`initiative.state`), even when that empties it.
-        Otherwise the order is sent again only while anything is in it, since
-        removing a player's spirit-layer token can move them between planes.
+        Otherwise the order is sent again only while anything is in it, and
+        only for a token a player controls that is not hidden, on the spirit
+        layer, since removing it can move them between planes, or on a map
+        with `lightingEnabled` on, since it takes their sight.
       operationId: deleteToken
       security:
         - cookieAuth: []
@@ -9852,13 +9900,16 @@ paths:
         `targetMapId` naming the source map itself answers 400, and so does a
         move that would leave the target map with more than 1,000 tokens
         (`error: Limit Exceeded`), with nothing moved. Whichever of
-        the two maps the campaign is showing is then sent again to every
-        member as `map.changed`, as each may see it. For a map it is not
-        showing, the GM's connections alone are sent `token:disappeared` for
-        each token that left it, or `token:appeared` for each that came to it,
-        up to 100 ms later. While anything is in the initiative order it is
-        sent again too (`initiative.state`), since a spirit-layer token moving
-        onto or off the current map can move its controller between planes.
+        the two maps the campaign is showing is then sent again as
+        `map.changed`, as each may see it, to the GM and to every other member
+        one of the tokens moved was sent to there, or is. For a map it is not showing, the GM's
+        connections alone are sent `token:disappeared` for each token that left
+        it, or `token:appeared` for each that came to it, up to 100 ms later.
+        While anything is in the initiative order it is
+        sent again too (`initiative.state`) when a token moved is in it, or is
+        one a player controls that is not hidden, either on the spirit layer,
+        which can move that player between planes, or with `lightingEnabled`
+        on for one of the two maps, which can change what they see.
       operationId: moveTokens
       security:
         - cookieAuth: []
@@ -10643,7 +10694,13 @@ paths:
         `fog:operation` event does: `fog:updated` with the whole grid to the
         GM, and `fog:cells` with the revealed cells to every other member,
         for the map the campaign is showing; for any other map, only the GM's
-        connections are told. The body is checked first, so one that is not
+        connections are told. On the map the campaign is showing, every other
+        member is then sent `token:appeared` for each token the operation
+        uncovered, of those they may have (on a lit map, in their sight), and
+        `token:disappeared` for each it covered that they had, their own
+        apart. When it uncovers or covers a combatant, lit map
+        or not, the initiative order is sent again (`initiative.state`), which
+        leaves off one under the fog for them. The body is checked first, so one that is not
         a valid operation answers 400 even while fog is off. A `reveal` or
         `hide` naming more than 250,000 cells, the most grid squares any map
         has, is not valid: it answers 400 (`A fog operation can name at most
@@ -10754,13 +10811,16 @@ paths:
         (`fogEnabled`). GM only.
 
         Every request broadcasts `map:settings:updated`, carrying all four
-        per-map flags and the map's `updatedAt`, to every connected member for the map the campaign is
+        per-map flags, to every connected member for the map the campaign is
         showing and to the GM's connections for any other, which are sent what
         that map is drawn from beside the flags (see
-        `PUT /api/campaigns/{campaignId}/maps/{id}`). When the flag
+        `PUT /api/campaigns/{campaignId}/maps/{id}`). The GM's carries the
+        map's `updatedAt` too. When the flag
         actually changes on the map the campaign is showing, each member is
         also sent the map as they can now see it (`map.changed`), so nothing
         needs a reload; a map that is not being shown gets no `map.changed`.
+        When a combatant stands on the map, the initiative order is sent again
+        (`initiative.state`).
       operationId: setLightingEnabled
       security:
         - cookieAuth: []
@@ -15661,10 +15721,20 @@ paths:
         ordered by id, so the order is the same on every request and page.
         Secret rolls are filtered server-side before anything is
         sent: a player receives public rolls plus their own secret ones, a GM
-        receives everything. Initiative rolls that threw dice are included,
-        as a secret roll when the token was not sent to every player. Rolls
-        older than the last history clear are omitted; the rows themselves
-        are kept, so a GM can still audit them.
+        receives everything. Initiative rolls that threw dice are included.
+
+
+        A roll the GM made for a creature that not every player and spectator
+        was sent, or had in their initiative order, is given to whoever is a
+        GM when the history is asked for, and to those members who were told
+        of it as it was made, whose `secret` is false as it was then. Nobody
+        else is given it: not a member who is shown the creature or joins
+        later, nor the GM who made it once they no longer are one. A GM's
+        entry has `heardBySome` where there are such members.
+
+
+        Rolls older than the last history clear are omitted; the rows
+        themselves are kept, so a GM can still audit them.
       operationId: getCampaignDiceRolls
       security:
         - cookieAuth: []
@@ -15732,6 +15802,10 @@ paths:
                         purpose: { type: string, nullable: true }
                         secret: { type: boolean }
                         timestamp: { type: string, format: date-time }
+                        heardBySome:
+                          type: boolean
+                          enum: [true]
+                          description: Only in a GM's answer, and only on a secret roll for a creature that some of the others were told of.
                   pagination:
                     type: object
                     properties:
@@ -17295,7 +17369,10 @@ components:
             visible to them, otherwise only material ones), never a hidden
             (`visible: false`) one, and on a map with lighting on only the tokens
             in their sight plus their own; a player with no token on a lit map,
-            and any spectator there, gets none. Each token's fields are cut down
+            and any spectator there, gets none. On a map with `fogEnabled` on
+            and lighting off they get only the tokens whose centre is on a
+            revealed square, plus a player's own; a centre on the line between
+            two squares counts as on the left or lower one. Each token's fields are cut down
             for them as the Token schema describes. A stored entry that is no
             token (null, text, a number, a list, or an object with no `id` or
             no `position`) is sent to nobody, the GM included, and stays
@@ -17353,6 +17430,7 @@ components:
         updatedAt:
           type: string
           format: date-time
+          description: When the map was last changed. The GM's alone; absent for anyone else.
 
     TokenHp:
       type: object
@@ -17755,7 +17833,13 @@ components:
 
     CombatState:
       type: object
-      description: Current initiative tracker state for a campaign
+      description: >-
+        Current initiative tracker state for a campaign, as a member may see
+        it. The GM's holds every combatant. Anyone else's leaves off one whose
+        token is hidden, on the other plane, on a map the campaign is not
+        showing, or under the fog of one with `fogEnabled` on, their own apart.
+        Where a route sends the order again (`initiative.state`), a player or
+        a spectator whose copy is the same as before is not sent it.
       properties:
         active:
           type: boolean
@@ -17767,7 +17851,7 @@ components:
           type: string
           format: uuid
           nullable: true
-          description: Token ID of the combatant whose turn it is
+          description: Token ID of the combatant whose turn it is. Null before combat starts, and for a member whose copy leaves that combatant off.
         combatants:
           type: array
           items:

@@ -7,7 +7,7 @@
  * as it is now. No database: the recipient's token list is an input.
  */
 
-import { projectCombatState, sortCombatants, removeCombatants, getState, setState, type CombatState, type CombatantEntry } from '../initiativeState';
+import { projectCombatState, sortCombatants, removeCombatants, getState, setState, clearState, noteRoundTold, roundKnownTo, type CombatState, type CombatantEntry } from '../initiativeState';
 
 const hp = (current: number) => ({ current, max: 10, temp: 0 });
 const entry = (tokenId: string, extra: Partial<CombatantEntry> = {}): CombatantEntry => ({
@@ -57,6 +57,45 @@ describe('projectCombatState', () => {
     expect(seen.round).toBe(2);
     expect(seen.combatants.map((c) => c.tokenId)).toEqual(['hero', 'goblin']);
     expect(JSON.stringify(state)).toBe(before);
+  });
+});
+
+describe('the round a player knows of', () => {
+  const CAMPAIGN = 'rounds';
+  const ORDER = [entry('hidden'), entry('hero'), entry('last')];
+  const theirs = new Map([['hero', token('hero')]]);
+  /** The turn passes to `tokenId` in `round`. */
+  const turn = (round: number, tokenId: string) => setState(CAMPAIGN, { active: true, round, currentTokenId: tokenId, combatants: ORDER });
+  const shown = () => projectCombatState(getState(CAMPAIGN), theirs, false, roundKnownTo(CAMPAIGN, 'player', theirs)).round;
+  afterEach(() => { clearState(CAMPAIGN); });
+
+  it('is that of a turn of a combatant they are given which passed while they were away', () => {
+    turn(1, 'hero');
+    noteRoundTold(CAMPAIGN, 'player', 1);
+    turn(1, 'last');
+    turn(2, 'hidden');
+    expect(shown()).toBe(1);
+    turn(2, 'hero');
+    turn(2, 'last');
+    expect(shown()).toBe(2);
+  });
+
+  it('is one before the fight’s where the last they were sent is long past', () => {
+    turn(1, 'last');
+    noteRoundTold(CAMPAIGN, 'player', 1);
+    turn(4, 'hidden');
+    expect(shown()).toBe(3);
+  });
+
+  it('is forgotten when the fight ends, and when it is started again', () => {
+    turn(5, 'hero');
+    noteRoundTold(CAMPAIGN, 'player', 5);
+    turn(1, 'hidden');
+    expect(roundKnownTo(CAMPAIGN, 'player', theirs)).toBe(0);
+    turn(1, 'hero');
+    clearState(CAMPAIGN);
+    turn(1, 'hidden');
+    expect(roundKnownTo(CAMPAIGN, 'player', theirs)).toBe(0);
   });
 });
 

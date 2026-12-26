@@ -13,6 +13,8 @@
  * must not put it on screen. Cheap to check, and it fails closed.
  */
 
+import type { DiceRollEvent } from '@/types';
+
 /** The parts of a roll this decision depends on. */
 export interface RollVisibility {
   /** Null once the roller's account is deleted: then a secret roll is the GM's alone. */
@@ -53,6 +55,19 @@ export function visibleRolls<T extends RollVisibility>(
   return rolls.filter(
     (roll) => mayDisplayRoll(roll, viewerId, isGM) && (showSecret || !roll.secret)
   );
+}
+
+/** What a roll made from a token says of it (fromToken). */
+export type RolledFrom = Pick<DiceRollEvent, 'tokenId' | 'mapId' | 'secret'>;
+
+/**
+ * The token a roll is made from, sent with it: the server lets only the
+ * players who are sent that token hear the GM's roll, whatever else is asked
+ * for here. It cannot decide without the map, so where that is not known the
+ * roll is a secret one.
+ */
+export function fromToken(tokenId: string, mapId: string | null | undefined): RolledFrom {
+  return mapId ? { tokenId, mapId } : { secret: true };
 }
 
 /**

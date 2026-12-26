@@ -51,7 +51,7 @@ beforeAll(async () => {
   mapId = (await prisma.map.create({
     data: {
       campaignId, name: 'Undercroft', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-      width: 20, height: 20, gridSize: 50, gridType: 'none', annotations: [], tokens: [], lightingEnabled: true,
+      width: 20, height: 20, gridSize: 50, gridType: 'none', annotations: [], tokens: [], fogEnabled: false, lightingEnabled: true,
       wallSegments: [{ id: 'wall', x1: 500, y1: 0, x2: 500, y2: 1000, type: 'wall' }],
     },
   })).id;

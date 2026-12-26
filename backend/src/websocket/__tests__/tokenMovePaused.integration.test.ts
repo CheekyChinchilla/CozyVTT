@@ -66,7 +66,7 @@ beforeAll(async () => {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Paused Map', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-      width: 20, height: 20, gridSize: 50, annotations: [], tokens: [token(OWN, playerId), token(NPC, null)],
+      width: 20, height: 20, gridSize: 50, fogEnabled: false, annotations: [], tokens: [token(OWN, playerId), token(NPC, null)],
     },
   });
   mapId = map.id;
@@ -257,7 +257,7 @@ describe('control taken away in the middle of a drag', () => {
     const refused = waitForEvent<{ message: string }>(player, 'error');
     const quiet = expectNoEvent(player, 'token.moved', 600);
     player.emit('token.move.end', { tokenId: NPC, mapId, x: 5, y: 5 });
-    expect((await refused).message).toMatch(/permission/i);
+    expect((await refused).message).toBe('Token not found');
     await quiet;
     player.disconnect();
   });
@@ -296,7 +296,7 @@ describe('a drop long after a drag, once the token is hidden', () => {
     const quietSender = expectNoEvent(player, 'token.moved', 600);
     const quietWatcher = expectNoEvent(other, 'token.moved', 600);
     player.emit('token.move.end', { tokenId: OWN, mapId, x: 0, y: 0 });
-    expect((await refused).message).toMatch(/permission/i);
+    expect((await refused).message).toBe('Token not found');
     await quietSender;
     await quietWatcher;
     player.disconnect();

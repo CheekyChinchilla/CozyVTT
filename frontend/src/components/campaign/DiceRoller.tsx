@@ -300,7 +300,8 @@ export default function DiceRoller() {
       // My own secret roll still gets its popup — a secret roll is deliberately
       // undramatic in the shared list, and the popup is the confirmation that it
       // landed. It now also joins the list, so it survives being dismissed.
-      if (data.secret && isMine) {
+      // One made from a creature some players see was not hidden from them.
+      if (data.secret && isMine && !data.heardBySome) {
         setSecretRollResult(data);
       }
 

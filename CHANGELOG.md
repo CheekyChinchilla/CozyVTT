@@ -23,7 +23,7 @@ docker compose up -d --build
 
 Or, with the published images, `git pull origin main`, `docker compose pull`, `docker compose up -d`.
 
-On the first start three database migrations run before CozyVTT answers anyone. Two give every map six new fields: the kind of grid it has, the unit its distances are in, a scale that can be a decimal number, and three that say how its picture lies under its grid. Every map you have stays a map of squares measured in feet, at the scale it has now, with its picture and its tokens where they are. The third takes a character out of any campaign its player is no longer a member of, as leaving a campaign does. The character stays with its player, and its tokens stay on your maps, where they now roll a plain d20 for initiative, or roll by their stat block where they have one. You can type the number in yourself, which a Horror d100 table will want to do: the character's sheet gave its DEX before. If any part of a migration fails, all of that migration is undone. To see how it went:
+On the first start four database migrations run before CozyVTT answers anyone. Two give every map six new fields: the kind of grid it has, the unit its distances are in, a scale that can be a decimal number, and three that say how its picture lies under its grid. Every map you have stays a map of squares measured in feet, at the scale it has now, with its picture and its tokens where they are. The third takes a character out of any campaign its player is no longer a member of, as leaving a campaign does. The character stays with its player, and its tokens stay on your maps, where they now roll a plain d20 for initiative, or roll by their stat block where they have one. You can type the number in yourself, which a Horror d100 table will want to do: the character's sheet gave its DEX before. The fourth gives each dice roll a list of the players who may read it, for a roll the GM makes for a creature that only some of them see. The rolls you have get no list, and everyone who can read one now still can. If any part of a migration fails, all of that migration is undone. To see how it went:
 
 ```bash
 docker compose logs backend | grep -i migrat
@@ -31,7 +31,7 @@ docker compose logs backend | grep -i migrat
 
 You should see `Migrations completed successfully`. If the backend keeps restarting instead, see [The backend keeps restarting, and its log says `Migration failed`](docs/DEPLOYMENT.md#the-backend-keeps-restarting-and-its-log-says-migration-failed).
 
-There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all three.
+There is no new setting and no manual step, and `.env` needs no change. An install without Docker upgrades with the commands in [Without Docker](docs/DEPLOYMENT.md#without-docker), whose `npx prisma migrate deploy` runs all four.
 
 Coming from 1.8.2 or earlier, read the **Upgrading** notes of every release in between too, oldest first. The commands are the same.
 
@@ -40,6 +40,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 **If you gave a map no grid, another unit or a decimal scale and then go back,** 1.9.0 shows it as a map of squares, in feet, with its scale as the nearest whole number from 1 to 100. A token standing between squares stays there until someone drags it, which puts it on a whole square; the arrow keys may not move it before that. Upgrading again brings back the map's grid and unit. Its scale comes back too, decimals included, unless you changed **Grid Scale** on 1.9.0. The one you chose there is then kept, in the map's own unit: 10 ft chosen for a map in metres becomes 10 m.
 
 **If you lined a map's grid up with its picture, or imported a Universal VTT file, and then go back,** 1.9.0 stretches the picture across the map again, so the walls, lights and tokens may no longer sit on it. Leave that map's **Width**, **Height** and picture alone there, and upgrading again puts everything back. If you do change one of them, change it back on 1.9.0 before you upgrade again. If you upgrade without that, the walls and lights stay off the picture, and you have to place them again by hand. Fog you reveal on 1.9.0 keeps its squares, which lie over other parts of the picture once you upgrade: cover that map's fog again before your players open it.
+
+**If you rolled for a creature that only some of your players saw and then go back,** 1.9.0 shows that roll to you alone. Those players have it in their dice log again once you upgrade.
 
 ### Added
 
@@ -125,6 +127,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The Spirit Layer panel follows a spirit token that moves.** It went on naming the square the token stood on before. The words beside its two switches also no longer touch the buttons.
 
+- **A spirit layer shown or hidden by a script changes the table at once.** Players' maps kept its tokens, or went without them, until something else on the map changed. A program that sets it over the API now does what the GM's switch does.
+
 - **A new width or height covers the map again on every screen at once.** A page already on the map kept the squares that were revealed and explored before, so players could see parts you had not revealed until they reloaded it. **Edit Map** now says that both start again, and asks first. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
 - **A fog box drawn just as the map's size is saved in another tab no longer reveals the wrong squares.** The box is left out, and the fog on your screen is put right.
@@ -155,9 +159,15 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
 
+- **Opening and closing a door again and again no longer keeps the map from everyone.** On a map with dynamic lighting, what players see is sent a moment after a door, wall or light changes. Each change started that wait again, so a creature could stay unseen, or in view, for as long as someone went on.
+
+- **The GM's secret rolls show in every window the GM has open.** On a second screen or device, one appeared only after loading the page again.
+
 - **A player whose initiative roll could not be saved can roll again.** It counted as their one roll for the fight, and only the GM could give them a number.
 
 - **A token put down stays where it was put on everyone's screen.** After a quick move, other people at the table could go on seeing it where it had been carried, until it next moved.
+
+- **A token's details and menu close when it leaves your map.** After the GM removed or hid the token, or it went out of sight, its details stayed until you moved the pointer, and its menu until you clicked.
 
 - **A map with a damaged entry among its tokens, walls or lights opens, and all three can be used.** Players could not open such a map, and nobody could change the list the entry was in. CozyVTT now passes over it, and it stays stored until an edit replaces all the map's walls or lights at once.
 
@@ -196,6 +206,22 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **A chat message that cannot be stored no longer stops the server.** If the database was away for a moment, one message sent then was enough, and every table was disconnected until the backend had started again. The message is now answered as not sent, and can be sent again.
 
 ### Security
+
+- **Your creatures' tokens under fog of war stay out of players' browsers until you reveal them.** They were sent before and left undrawn. On a map with dynamic lighting, a player is sent one once it is revealed and in their character's sight. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
+
+- **A creature under fog of war stays out of your players' initiative tracker until you reveal it.** It was listed for them with its name and picture, and its initiative roll was in their dice log. While it takes its turn, they see nobody's turn, and while they see nobody in the fight, no fight. See [Managing Turn Order](docs/GM_GUIDE.md#managing-turn-order).
+
+- **A roll you make for a creature your players do not see no longer reaches them.** An attack from **Roll...** was in everyone's dice log, with the creature's name while it stood under fog of war. Only the players who see the creature, or have it in their initiative order, now get the roll. They keep it, and revealing the creature later gives it to nobody else. See [Fog and Tokens](docs/GM_GUIDE.md#fog-and-tokens).
+
+- **Changing a token your players do not see no longer tells their browsers that something changed.** Editing, adding or deleting a hidden creature, or one out of a player's sight on a lit map, sent them the whole map again, without it, and so did changing the notes of one they see. Giving a character a new token picture told them it had a token, even a hidden one.
+
+- **On a map with dynamic lighting, players no longer hear of a move they do not see.** Putting down a creature out of a player's sight told their browser that it had gone, though it had never been there, and moving their own token named every creature out of its sight.
+
+- **A creature that goes out of your players' sight while it is being dragged is gone for them at once.** For up to a second they could still be sent where it was carried, after you hid the spirit layer, closed a door on it, or put out the light it was in.
+
+- **The picture of a creature your players do not see is kept from them too.** A picture from your **Personal** library opened for anyone at the table who had its address, while a token had it or it was in the **Creature Library**. It now opens for a player once they are shown a token with it, or it is listed in their initiative order. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
+
+- **The warning before a player deletes a picture no longer counts the creatures they do not see.** It counted every token, creature and template with the picture, hidden ones too. It now lists what they can see, and says "Somewhere you cannot see" when only something else uses it. See [Viewing and Managing Assets](docs/USER_GUIDE.md#viewing-and-managing-assets).
 
 - **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.
 

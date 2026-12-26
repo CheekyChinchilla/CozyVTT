@@ -21,7 +21,7 @@ import { createWsTestServer, expectNoEvent, waitForEvent, type WsTestServer } fr
 import { toJson } from '../../utils/prisma-json';
 import type { Prisma } from '@prisma/client';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
-import * as shared from '../../websocket/shared';
+import * as sightResend from '../../websocket/sightResend';
 import { DUPLICATE_WALL_ID_MESSAGE, MAX_WALL_SEGMENTS, TOO_MANY_WALLS_MESSAGE } from '../../validators/walls';
 import { WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
 
@@ -263,7 +263,7 @@ describe('open pages', () => {
   it('hear of the walls added once, a locked door reaching a player as a closed one, and sight is sent again once', async () => {
     const mapId = await newMap();
     await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
-    const resend = jest.spyOn(shared, 'resendSightAfterChange');
+    const resend = jest.spyOn(sightResend, 'resendSightAfterChange');
     const playerPage = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
     const gmPage = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
     try {
@@ -292,7 +292,7 @@ describe('open pages', () => {
   it('hear nothing, and no sight is sent, when no wall was added', async () => {
     const mapId = await newMap();
     await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
-    const resend = jest.spyOn(shared, 'resendSightAfterChange');
+    const resend = jest.spyOn(sightResend, 'resendSightAfterChange');
     const gmPage = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
     try {
       const quiet = expectNoEvent(gmPage, 'walls:replaced', 800);
@@ -373,7 +373,7 @@ describe('a batch judged against the map as it is under the lock', () => {
 describe('a map deleted while the request waits for its lock', () => {
   it('is answered as not there, with nothing sent to open pages', async () => {
     const mapId = await newMap();
-    const resend = jest.spyOn(shared, 'resendSightAfterChange');
+    const resend = jest.spyOn(sightResend, 'resendSightAfterChange');
     const gmPage = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
     try {
       let release!: () => void;

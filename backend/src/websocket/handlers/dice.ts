@@ -14,6 +14,7 @@ import { campaignSockets } from '../utils';
 import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { DiceRollSchema } from '../../validators/dice';
 import { ackFrom, refuseRequest } from '../ack';
+import { playersToldOfRoll, storedForTold } from '../tokenRolls';
 import { NOT_IN_CAMPAIGN, refusalFor, roleIn, roleSince } from '../mapAccess';
 
 const CLEAR_GM_ONLY = 'Only the GM can clear roll history';
@@ -56,7 +57,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
         refuse(parsed.error.issues[0]?.message ?? 'Dice expression required');
         return;
       }
-      const { expression, characterName, purpose, secret } = parsed.data;
+      const { expression, characterName, purpose, tokenId, mapId } = parsed.data;
 
       // Validate expression syntax (without rolling)
       try {
@@ -83,6 +84,22 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
         return;
       }
 
+      // SECURITY: a roll the GM makes from a token names a creature, so it goes
+      // to the players who are sent that token. Where one is not, the roll is
+      // a secret one, stored with who was told of it. What the page asks for
+      // only adds to this. A player rolls from their own token
+      // and the log names whoever rolled, so theirs is as they send it, and
+      // the token it names is not looked at: no answer can tell it is there.
+      //
+      // This goes by the role the roll was sent with. A GM who hands the seat
+      // over while it waits still rolled for a creature a player may not see.
+      const asksSecret = parsed.data.secret === true;
+      const fromToken = role === 'GM' && !asksSecret && tokenId !== undefined && mapId !== undefined
+        ? await playersToldOfRoll(campaignId, mapId, tokenId)
+        : null;
+      const visibility = fromToken ? storedForTold(fromToken) : { secret: asksSecret };
+      const { secret } = visibility;
+
       // Asked again of a member whose role or campaign changed meanwhile.
       const roleByNow = await roleSince(socket, { campaignId, userId, role });
       if (!canRollDice(roleByNow)) {
@@ -101,7 +118,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
           breakdown: toJson(rollResult), // Store full RollResult
           characterName: characterName || null,
           purpose: purpose || null,
-          secret: secret || false, // Mark as secret for visibility filtering
+          ...visibility, // What the history goes by
         },
       });
 
@@ -135,21 +152,30 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
         breakdown: rollResult,
         purpose: purpose || null,
         timestamp: diceRoll.rolledAt.toISOString(),
-        secret: secret || false,
+        secret,
       };
 
       if (secret) {
+        // One from a token only some players are sent is an open roll to them.
+        const told = fromToken?.told ?? new Set<string>();
+        const forGm = { ...rollData, ...(told.size > 0 && { heardBySome: true }) };
         // Secret roll - send to roller, while they are still at this table
-        if (roleIn(socket, campaignId) !== undefined) socket.emit('dice.rolled', rollData);
+        if (roleIn(socket, campaignId) !== undefined) socket.emit('dice.rolled', forGm);
 
         // SECURITY: Also send to GM(s) for audit/oversight
         // Follows Spirit Layer pattern: GMs see everything, players see filtered
         for (const s of await campaignSockets(io, campaignId)) {
+          // The one it was made on has it: a GM who handed the seat over may be among them by now.
+          if (s.id === socket.id) continue;
           const authedSocket = s as unknown as AuthenticatedSocket;
-          // Send to GMs only (excluding the original roller if they're GM)
-          if (authedSocket.role === 'GM' && authedSocket.userId !== userId) {
+          if (authedSocket.role !== 'GM' && authedSocket.userId && told.has(authedSocket.userId)) {
+            s.emit('dice.rolled', { ...rollData, secret: false });
+          }
+          // Every GM's page, the roller's own others too: this event lists the
+          // roll there without the window the page it was made on opens.
+          if (authedSocket.role === 'GM') {
             s.emit('dice.rolled.secret', {
-              ...rollData,
+              ...forGm,
               originalRoller: userId,
               isAuditView: true, // Flag so GM UI can style differently
             });
@@ -161,7 +187,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       }
       ack?.({ ok: true, id: diceRoll.id });
 
-      logger.debug('dice.roll', { expression, result: rollResult.total, userId, secret: secret || false, campaignId });
+      logger.debug('dice.roll', { expression, result: rollResult.total, userId, secret, campaignId });
     } catch (error) {
       logger.error('dice.roll failed', { err: error });
       refuse(error instanceof DiceParserError ? `Dice roll failed: ${error.message}` : 'Failed to roll dice');

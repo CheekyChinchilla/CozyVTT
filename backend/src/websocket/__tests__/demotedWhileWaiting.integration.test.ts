@@ -286,17 +286,23 @@ it.each<[...Event, string]>([
 
 describe('a player’s drop of a token', () => {
   const drop: Event = ['token.move.end', { tokenId: TOKEN.id, x: 5, y: 5 }, false];
-  const holds = (controlledBy: string | null, layer = 'token') => prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([{ ...TOKEN, controlledBy, layer }]) } });
+  const holds = (controlledBy: string | null, layer = 'token', over: Prisma.MapUpdateInput = {}) =>
+    prisma.map.update({ where: { id: mapId }, data: { ...over, tokens: toJson([{ ...TOKEN, controlledBy, layer }]) } });
 
   it.each<[string, () => Promise<unknown>, string]>([
     ['given to someone else', () => holds(gmId), 'You do not have permission to move this token'],
+    // Not theirs any more, it is one they are not sent, and is not said to be there.
+    ['given to someone else under the fog', () => holds(gmId, 'token', { fogEnabled: true }), 'Token not found'],
+    ['given to someone else and hidden', () => prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([{ ...TOKEN, controlledBy: gmId, visible: false }]) } }), 'Token not found'],
+    ['given to someone else on the spirit plane', () => holds(gmId, 'spirit'), 'Token not found'],
+    ['taken off the map', () => prisma.map.update({ where: { id: mapId }, data: { tokens: [] } }), 'Token not found'],
     ['of a session paused', () => prisma.campaign.update({ where: { id: campaignId }, data: { status: 'PAUSED' } }), 'session is paused'],
     ['on a map the table has left', () => prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: null } }), 'Map not found'],
   ])('%s while it waited is refused, and stands where it was', async (_what, meanwhile, refused) => {
     await holds(playerId);
     const answer = await answerWhile(player, drop, meanwhile);
     expect((answer as { message: string }).message).toContain(refused);
-    expect(((await everything()).tokens as Array<{ position: object }>)[0].position).toEqual(TOKEN.position);
+    for (const { position } of (await everything()).tokens as Array<{ position: object }>) expect(position).toEqual(TOKEN.position);
   });
 
   it('is refused to one who becomes a spectator while their plane is read', async () => {
@@ -325,7 +331,7 @@ describe('a player’s drop of a token', () => {
 });
 
 describe('a player’s initiative roll', () => {
-  const holds = (controlledBy: string) => prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([{ ...TOKEN, controlledBy }]) } });
+  const holds = (controlledBy: string, fogEnabled = false) => prisma.map.update({ where: { id: mapId }, data: { fogEnabled, tokens: toJson([{ ...TOKEN, controlledBy }]) } });
   beforeEach(async () => {
     await holds(playerId);
     const entry = { tokenId: TOKEN.id, mapId, name: 'Rook', imageUrl: '', initiative: null, hp: null, type: 'player' as const, disposition: null, characterId: null };
@@ -335,6 +341,7 @@ describe('a player’s initiative roll', () => {
 
   it.each<[string, () => Promise<unknown>, string]>([
     ['whose token was given to someone else', () => holds(gmId), 'You can only roll initiative for your own token'],
+    ['whose token was given to someone else under the fog', () => holds(gmId, true), 'Token not found'],
     ['on a map the table has left', () => prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: null } }), 'Map not found'],
   ])('%s while it waited is refused', async (_what, meanwhile, message) => {
     expect(await answerWhile(player, ['initiative.roll', { tokenId: TOKEN.id }, false], meanwhile)).toEqual({ message });

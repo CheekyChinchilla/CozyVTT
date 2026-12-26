@@ -117,7 +117,7 @@ describe('character token image sync', () => {
       prisma.map.create({
         data: {
           campaignId, name, imageUrl: '/uploads/maps/m.png', baseLayerUrl: '/uploads/maps/m.png',
-          width: 20, height: 20, tokens: [], annotations: [],
+          width: 20, height: 20, tokens: [], fogEnabled: false, annotations: [],
         },
       });
     mapAId = (await mk('Map A')).id;
@@ -306,7 +306,7 @@ describe('a GM changing a player character\'s token picture', () => {
     const mapFor = (campaignId: string, name: string) => prisma.map.create({
       data: {
         campaignId, name, imageUrl: '/uploads/maps/m.png', baseLayerUrl: '/uploads/maps/m.png',
-        width: 20, height: 20, tokens: [boundToken(characterId, player.id)], annotations: [],
+        width: 20, height: 20, tokens: [boundToken(characterId, player.id)], fogEnabled: false, annotations: [],
       },
     });
     mapInA = (await mapFor(a.id, 'A map')).id;

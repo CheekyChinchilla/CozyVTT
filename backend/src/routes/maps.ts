@@ -11,9 +11,9 @@ import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
 import {
-  canActOnTokenPlane, filterMapData, filterTokensByRole, getSpiritVisibility, lightChangeReachesPlayers, lightChangeSentTo,
-  lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, MAP_SELECT_SENT_TO_EVERYONE, planesOn, PLANES_SELECT,
-  wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo,
+  canActOnTokenPlane, filterMapData, getSpiritVisibility, lightChangeReachesPlayers, lightChangeSentTo,
+  lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, mapSelectFor, planesOn, PLANES_SELECT, TOKEN_SIGHT_SELECT, tokenKnownTo, tokenNamed,
+  wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo, type TokenChanged,
 } from '../utils/spirit-layer';
 import { bestEffort, getSocketInstance, hasSocketInstance } from '../websocket/utils';
 import { normalizeAssetUrl, extractAssetId, isSamePicture } from '../utils/asset-urls';
@@ -23,7 +23,7 @@ import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canC
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, SeenMapSchema, fogOperationFits, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
 import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
-import { withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type MapChange, type MapTelling, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
+import { tellInMapTurn, withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type MapChange, type MapTelling, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import { placeOf } from '../utils/tokenCentre';
 import { cellsKept, lightMoved, movedASquare, moves, needsPictureSize, pictureMove, tokenWithPicture, wallMoved, type PicturedMap, type PictureMove, type PictureSize } from '../utils/picturePlacement';
 import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
@@ -52,7 +52,7 @@ import { roleNow } from '../websocket/mapAccess';
 import { changeCampaignAsGm, gmRefusal, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
-import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
+import { orderFollows, sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
 import { deleteExplored, deleteExploredNow } from '../websocket/handlers/exploration';
 import {
@@ -64,7 +64,10 @@ import {
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client';
-import { loadFogState, applyWsFogOperation, tellingFog, tellingChange, tellingNews, tellMap, tellNews, keepNews, type MapNews, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
+import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap, tellNews, keepNews, type MapNews, type TokenNews, type Token, broadcastMapData, fogFits, FogTooLargeError } from '../websocket/shared';
+import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, type FogCrossings } from '../websocket/fogTokens';
+import { noteSightChange, noteTokensGiven } from '../websocket/sightChanges';
+import { resendSightAfterChange } from '../websocket/sightResend';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
@@ -262,33 +265,47 @@ function temporaryHitPointsRefused(hp: { temp: number } | null | undefined, stat
 }
 
 /**
- * Tell those who may read a map that `tokenIds` changed on it: the table is
- * sent the map again when it is the one on screen, and the GM's connections
- * those tokens when it is another (tellMap).
+ * Tell those who may read a map of a change `asker` made to its tokens
+ * (`news`, from tokenNews): the table is sent the map again when it is the one
+ * on screen, and the GM's connections those tokens when it is another
+ * (tellMap).
  *
  * A player may call the token routes for a token they control as often as
  * the request limit allows. Each re-send builds the map for every member,
  * with sight on a lit map, so these routes ask for one and it goes at most
- * once per TOKEN_RESEND_MS for each map, read as it stands when it goes: a
- * burst of changes reaches the table as one map carrying them all. The
- * window is fixed from the first request, so a steady stream cannot put the
- * re-send off, or multiply it.
+ * once per TOKEN_RESEND_MS for each map and asker, read as it stands when it
+ * goes: a burst of changes reaches the table as one map carrying them all.
+ * The window is fixed from the first request, so a steady stream cannot put
+ * the re-send off, or multiply it. It is the asker's own: in one shared with
+ * another's change, how soon a player's own came back to them told them that
+ * someone had just changed a token they are not sent.
  */
 const TOKEN_RESEND_MS = 100;
-const pendingTokenResends = new Map<string, Set<string>>();
 
-function tellOfTokensSoon(campaignId: string, mapId: string, tokenIds: readonly string[]): void {
-  const key = `${campaignId}:${mapId}`;
-  const waiting = pendingTokenResends.get(key);
-  if (waiting) {
-    for (const id of tokenIds) waiting.add(id);
-    return;
-  }
-  const changed = new Set(tokenIds);
-  pendingTokenResends.set(key, changed);
+function tellOfTokensSoon(campaignId: string, mapId: string, asker: string, news: TokenNews): void {
+  const due = tokensToTell.get(mapId) ?? [];
+  tokensToTell.set(mapId, [...due, ...news.tokens.map((change) => ({ ...change, asker }))]);
+  if (due.some((change) => change.asker === asker)) return;
+  // Taken out in the map's turn, as the map goes: until then a change of the
+  // fog told ahead of it leaves these tokens to it. A second try sends the same.
+  const taken: TokenChanged[] = [];
+  const take = (): MapNews => {
+    const [theirs, others] = [true, false].map((mine) => (tokensToTell.get(mapId) ?? []).filter((change) => (change.asker === asker) === mine));
+    if (others.length > 0) tokensToTell.set(mapId, others);
+    else tokensToTell.delete(mapId);
+    taken.push(...theirs.map(({ id, was }) => ({ id, was })));
+    return { map: { gm: true, tokens: taken }, tokens: [...new Set(taken.map(({ id }) => id))] };
+  };
   inBackgroundAfter('the map re-sent after a token change', TOKEN_RESEND_MS, async () => {
-    pendingTokenResends.delete(key);
-    if (hasSocketInstance()) await tellNews(getSocketInstance(), campaignId, mapId, { map: 'everyone', tokens: [...changed] });
+    if (!hasSocketInstance()) {
+      take();
+      return;
+    }
+    const io = getSocketInstance();
+    await tellInMapTurn(mapId, {
+      tell: (turn) => tellMap(io, campaignId, mapId, turn, take()),
+      missed: () => keepNews(io, campaignId, mapId, take()),
+    });
   });
 }
 
@@ -305,6 +322,14 @@ const VALID_DISPLAY_MODES: readonly string[] = TOKEN_DISPLAY_MODES;
  *
  * All routes are prefixed with /api/campaigns/:campaignId/maps
  */
+
+/** What an edit of a map can switch that decides what players see on it. */
+const MAP_FLAGS_OF_SIGHT = ['fogEnabled', 'lightingEnabled', 'globalIllumination'] as const satisfies readonly (keyof MapRow)[];
+
+/** A map's fog or light was switched, or its fog covered again: send the order again where a combatant stands on it. */
+async function resendInitiativeOf(campaignId: string, mapId: string): Promise<void> {
+  if (getCombatState(campaignId).combatants.some((c) => c.mapId === mapId)) await resendInitiative(campaignId);
+}
 
 /**
  * A token in the initiative order was changed or removed: send the order
@@ -485,7 +510,7 @@ router.get('/', campaignMember, async (req: AuthenticatedRequest, res: Response)
     const maps = await prisma.map.findMany({
       where: role === 'GM' ? { campaignId } : { campaignId, id: currentMapId ?? '' },
       select: {
-        ...MAP_SELECT_SENT_TO_EVERYONE,
+        ...mapSelectFor(role),
         // The GM's alone, for Edit Map; a player is sent it with the map,
         // when the spirit layer is theirs to see (filterMapData).
         spiritLayerUrl: role === 'GM',
@@ -931,6 +956,8 @@ router.get('/:id', campaignMember, async (req: AuthenticatedRequest, res: Respon
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
+    // Before the read: what a drag took from their page may be in the answer.
+    noteTokensGiven(userId);
 
     // Fetch the map
     const map = await prisma.map.findUnique({
@@ -1320,6 +1347,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       // turn: they are told of nothing else of it in between.
       telling: (edit) => edit.updatedMap === undefined ? null : toPages((io) => {
         const { updatedMap, before, moved, tokensMoved, startsAgain } = edit;
+        if (startsAgain || MAP_FLAGS_OF_SIGHT.some((flag) => updatedMap[flag] !== before[flag])) noteSightChange(id);
         const flagsSent = updateData.lightingEnabled !== undefined || updateData.fogEnabled !== undefined || updateData.globalIllumination !== undefined || updateData.explorationEnabled !== undefined;
         const drawnFromChanged = MAP_FIELDS_THAT_RESEND_THE_MAP.some((key) => updatedMap[key] !== before[key]);
         const news: MapNews = {
@@ -1373,7 +1401,11 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     while (!('status' in edit) && edit.measure !== undefined) edit = await save(await measure(edit.measure));
     if ('status' in edit) return sendRefusal(res, edit);
     if (edit.refused !== undefined) return res.status(400).json({ error: 'Validation Error', message: edit.refused });
-    return res.status(200).json({ map: withReadLists(edit.updatedMap) });
+    // The fog and the light decide what players are sent of the order, and an edit can cover the fog again or move a token.
+    const { updatedMap, before, startsAgain, tokensMoved } = edit;
+    const sightChanged = startsAgain || tokensMoved.length > 0 || MAP_FLAGS_OF_SIGHT.some((flag) => updatedMap[flag] !== before[flag]);
+    if (sightChanged) await resendInitiativeOf(campaignId, id);
+    return res.status(200).json({ map: withReadLists(updatedMap) });
   } catch (error) {
     logger.error('Error updating map', { err: error });
     return res.status(500).json({
@@ -1525,13 +1557,14 @@ router.put('/:id/set-current', campaignGM, async (req: AuthenticatedRequest, res
 // TOKEN MANIPULATION ENDPOINTS
 // ============================================
 
-// Every route here that changes a map's tokens sends the map again to the
-// table, as each member may see it, when it is the map the campaign is
-// showing (tellOfTokensSoon, a moment later), and the initiative order as
-// before: the same `map.changed` the GM's `map.change` sends. A change on any
-// other map goes to the GM's connections alone, token by token. The web app
-// used to follow each call with that emit itself, so a change from a script,
-// a second tab or a player's edit to their own token reached nobody.
+// Every route here that changes a map's tokens sends the map again, when it
+// is the map the campaign is showing, to the GM and to each member who was
+// sent one of them before or is after, as they may see it (tokenNews and
+// tellOfTokensSoon, a moment later), and the initiative order as before: the
+// same `map.changed` the GM's `map.change` sends. A change on any other map
+// goes to the GM's connections alone, token by token. The web app used to
+// follow each call with that emit itself, so a change from a script, a second
+// tab or a player's edit to their own token reached nobody.
 
 /**
  * POST /api/campaigns/:campaignId/maps/:id/tokens
@@ -1747,12 +1780,12 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     }, { first: labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS }));
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken } = appended.done;
-    tellOfTokensSoon(campaignId, mapId, [addedToken.id]);
+    tellOfTokensSoon(campaignId, mapId, req.session.userId!, tokenNews(updatedMap, [], [addedToken.id]));
 
     // A player's spirit-layer token placed on the map the table is on moves
     // them to the spirit plane, which changes what they are sent of the
     // order. Skipped while nothing is in it.
-    await resendInitiative(campaignId);
+    if (orderFollows(campaignId, updatedMap, [addedToken])) await resendInitiative(campaignId);
 
     return res.status(201).json({
       message: 'Token added successfully',
@@ -1857,20 +1890,16 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       return res.status(404).json({ error: 'Not Found', message: 'Map not found' });
     }
 
-    // Get existing tokens array
-    const tokensArray = readTokens(map.tokens);
+    // Find the token. One a player is not sent and does not control is no
+    // token to them, and is answered as an id that names none.
+    const existingToken = await tokenNamed(map, membership.role, userId, tokenId);
 
-    // Find the token
-    const tokenIndex = tokensArray.findIndex((t) => t.id === tokenId);
-
-    if (tokenIndex === -1) {
+    if (!existingToken) {
       return res.status(404).json({
         error: 'Not Found',
         message: 'Token not found on this map',
       });
     }
-
-    const existingToken = tokensArray[tokenIndex];
 
     const isGM = membership.role === 'GM';
     const refused = tokenEditRefusal(membership.role, userId, existingToken, updates, map.campaign.status, await canActOnTokenPlane(membership.role, existingToken, campaignId, userId));
@@ -1980,9 +2009,9 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // between this route's read and the lock used to be judged by the old
     // token, leaving it off the map's edge or its metadata written over.
     const requested = shapes.value.position;
-    const written = await untilPackageFree(() => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ token: Token; map: MapRow; role: string }>> => {
+    const written = await untilPackageFree(() => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ was: Token; token: Token; map: MapRow; role: string }>> => {
       const fresh = await tx.map.findUniqueOrThrow({
-        where: { id: mapId }, select: { tokens: true, gridType: true, width: true, height: true, campaign: { select: { status: true, ...PLANES_SELECT } } },
+        where: { id: mapId }, select: { ...TOKEN_SIGHT_SELECT, gridType: true, campaign: { select: { status: true, ...PLANES_SELECT } } },
       });
       const current = readTokens(fresh.tokens).find((t) => t.id === tokenId);
       // The rules above, asked again of the sender, the token and the session
@@ -1990,9 +2019,12 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       const role = await roleNow(tx, { campaignId, userId, role: membership.role });
       if (role === undefined) return NOT_A_MEMBER;
       if (!canReadMap(role, mapId, fresh.campaign.currentMapId)) return MAP_GONE;
-      if (!current) return { status: 404, error: 'Not Found', message: 'Token not found on this map' };
+      if (!current) return NO_SUCH_TOKEN;
       if (role !== 'GM') {
-        const onTheirPlane = current.layer !== 'spirit' || planesOn(fresh.tokens, fresh.campaign)(userId);
+        // One they are not sent is no token to them, before anything is said of it.
+        const seesSpirits = planesOn(fresh.tokens, fresh.campaign)(userId);
+        if (!tokenKnownTo(fresh, role, seesSpirits, userId, tokenId)) return NO_SUCH_TOKEN;
+        const onTheirPlane = current.layer !== 'spirit' || seesSpirits;
         const refusal = tokenEditRefusal(role, userId, current, updates, fresh.campaign.status, onTheirPlane) ?? gmTokenFieldIn(updates);
         if (refusal) return refusal;
       }
@@ -2023,19 +2055,23 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
 
       const token: Token = { ...current, ...changes, ...(position && { position }), ...(metadata && { metadata }) };
       const map = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } });
-      return { done: { token, map, role } };
+      return { done: { was: current, token, map, role } };
     }, {
       first: updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined,
       timeout: GUARDED_TRANSACTION_MS,
     }));
     if (!('done' in written)) return sendRefusal(res, written);
-    const { token: updatedToken, map: updatedMap, role } = written.done;
-    tellOfTokensSoon(campaignId, mapId, [tokenId]);
+    const { was, token: updatedToken, map: updatedMap, role } = written.done;
+    if (gmTokenFieldIn(updates) || (updatedMap.lightingEnabled && updatedToken.controlledBy)) noteSightChange(mapId);
+    tellOfTokensSoon(campaignId, mapId, userId, tokenNews(updatedMap, [was]));
 
     // A combatant's own change follows the token. A layer, visibility or
-    // controller change on any token may move a player between planes,
-    // which changes what they are sent of the whole order.
-    if (updates.layer !== undefined || shapes.value.visible !== undefined || updates.controlledBy !== undefined) {
+    // controller change on a player's token may move them between planes, and
+    // on a lit map its place, its size and how far it sees decide what is in
+    // their sight, which changes what they are sent of the whole order.
+    const changesPlane = updates.layer !== undefined || shapes.value.visible !== undefined || updates.controlledBy !== undefined;
+    const changesSight = updatedMap.lightingEnabled && (requested !== undefined || shapes.value.size !== undefined || updates.sightRadius !== undefined);
+    if ((changesPlane || changesSight) && orderFollows(campaignId, updatedMap, [was, updatedToken])) {
       await resendInitiative(campaignId);
     } else {
       await resendInitiativeFor(campaignId, tokenId);
@@ -2045,14 +2081,14 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // carries every token, hidden ones included, with notes, stat blocks and
     // hit points, plus the fog grid and the spirit layer, and a player moving
     // their own token could read all of it here.
-    // The token too: a player is sent it only if the map would send it to
-    // them (visible, on their plane), with the fields they may see, and
-    // otherwise null, so the reply never holds what the map beside it leaves out.
-    const spiritVisible = await getSpiritVisibility(campaignId, userId);
+    // The token too: a player's is taken from the map they are answered with,
+    // null where that leaves it out, so the reply never holds what the map
+    // beside it does not.
+    const mapSent = filterMapData(updatedMap, role, await getSpiritVisibility(campaignId, userId), userId);
     return res.status(200).json({
       message: 'Token updated successfully',
-      token: role === 'GM' ? updatedToken : (filterTokensByRole([updatedToken], role, spiritVisible, userId)[0] ?? null),
-      map: filterMapData(updatedMap, role, spiritVisible, userId),
+      token: role === 'GM' ? updatedToken : (readTokens(mapSent.tokens).find((t) => t.id === tokenId) ?? null),
+      map: mapSent,
     });
   } catch (error) {
     const conflict = statBlockConflict(error);
@@ -2116,7 +2152,8 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       if (missing.length > 0) {
         return { refused: `Token not found on this map: ${missing.join(', ')}` };
       }
-      const moved = sourceTokens.filter((t) => wanted.has(t.id)).map((t) => tokenOnMap(t, target));
+      const left = sourceTokens.filter((t) => wanted.has(t.id));
+      const moved = left.map((t) => tokenOnMap(t, target));
       const targetTokens = [...withoutTokens(target.tokens, wanted), ...moved];
       const standing = readTokens(targetTokens).length;
       if (standing > MAP_LIMITS.maxTokens) {
@@ -2130,7 +2167,11 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         where: { id: targetMapId },
         data: { tokens: toJson(targetTokens) },
       });
-      return { moved };
+      return {
+        moved,
+        lit: { lightingEnabled: source.lightingEnabled || target.lightingEnabled },
+        news: [{ mapId: sourceId, map: tokenNews(source, left) }, { mapId: targetMapId, map: tokenNews(target, [], tokenIds) }],
+      };
     }, { first: named.length > 0 ? (tx) => lockPackageRows(tx, named) : undefined, timeout: GUARDED_TRANSACTION_MS }));
     if ('status' in outcome) return sendRefusal(res, outcome);
     if ('refused' in outcome) {
@@ -2139,7 +2180,8 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     if (outcome.full !== undefined) {
       return res.status(400).json({ error: 'Limit Exceeded', message: tooManyTokensMessage(outcome.full) });
     }
-    const { moved } = outcome;
+    const { moved, news, lit } = outcome;
+    for (const { mapId } of news) noteSightChange(mapId);
 
     // A combatant follows its token: the order names the map each entry's
     // token is on, and the tracker looks for it there.
@@ -2157,13 +2199,14 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     // their pages are told which tokens left it or came to it.
     try {
       const io = getSocketInstance();
-      for (const mapId of [sourceId, targetMapId]) {
-        await tellNews(io, campaignId, mapId, { map: 'everyone', tokens: tokenIds });
+      for (const { mapId, map } of news) {
+        await tellNews(io, campaignId, mapId, { map, tokens: tokenIds });
       }
-      // Any token, not only a combatant's: moving a player's spirit-layer
-      // token onto or off the map the table is on moves them between
-      // planes, which changes what they are sent of the whole order.
-      if (getCombatState(campaignId).combatants.length > 0) await sendInitiativeState(io, campaignId);
+      // A player's token too, not only a combatant's: moving their
+      // spirit-layer token onto or off the map the table is on moves them
+      // between planes, which changes what they are sent of the whole order.
+      // On a lit map it takes their sight with it, from one or to the other.
+      if (getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, lit, moved)) await sendInitiativeState(io, campaignId);
     } catch (error) {
       logger.warn('Table not told of a token move', { err: error });
     }
@@ -2213,20 +2256,26 @@ router.delete('/:id/tokens/:tokenId', campaignGM, async (req: AuthenticatedReque
 
     // Removed from the list as it is under the map's lock; several deletes
     // at once used to leave only whichever wrote last.
-    const removed = await withMapsLockedForGm(req, [mapId], async (tx): Promise<LockedEdit<true>> => {
+    const outcome = await withMapsLockedForGm(req, [mapId], async (tx): Promise<LockedEdit<{ updatedMap: MapRow; removed: Token[] }>> => {
       const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
-      await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(withoutTokens(fresh.tokens, new Set([tokenId]))) } });
-      return { done: true };
+      return {
+        done: {
+          removed: readTokens(fresh.tokens).filter((t) => t.id === tokenId),
+          updatedMap: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(withoutTokens(fresh.tokens, new Set([tokenId]))) } }),
+        },
+      };
     });
-    if (!('done' in removed)) return sendRefusal(res, removed);
-    tellOfTokensSoon(campaignId, mapId, [tokenId]);
+    if (!('done' in outcome)) return sendRefusal(res, outcome);
+    const { updatedMap, removed } = outcome.done;
+    noteSightChange(mapId);
+    tellOfTokensSoon(campaignId, mapId, req.session.userId!, tokenNews(updatedMap, removed));
 
     // The entry goes with the token, and the order is sent again without it.
-    // Any other token's deletion can move its controller between planes (a
-    // player's spirit-layer token), so the order is sent again then too.
+    // The deletion of any other token of a player's can move them between
+    // planes (one on the spirit layer), so the order is sent again then too.
     if (removeCombatants(campaignId, (c) => c.tokenId === tokenId)) {
       await resendInitiative(campaignId, { evenWhenEmpty: true });
-    } else {
+    } else if (orderFollows(campaignId, updatedMap, removed)) {
       await resendInitiative(campaignId);
     }
 
@@ -2305,6 +2354,8 @@ async function withMapsLockedForGm<T>(
   return 'made' in outcome ? outcome.made : outcome.refusal;
 }
 
+/** Said of a token that is not on the map, and of one the sender may not know is there. */
+const NO_SUCH_TOKEN = { status: 404, error: 'Not Found', message: 'Token not found on this map' } as const;
 const MAP_GONE = { status: 404, error: 'Not Found', message: 'Map not found' } as const;
 /** What a change to a map's numbered squares answers when the caller read them on the map as it was. */
 const MAP_CHANGED = {
@@ -2874,8 +2925,11 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
     }
 
     const op = parsed.data;
-    const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<FogState>> => {
-      const fresh = await tx.map.findUnique({ where: { id }, select: { ...GEOMETRY, imageCellSize: true, imageOffsetX: true, imageOffsetY: true, fogEnabled: true, fogData: true } });
+    const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<{ fog: FogState; crossings: FogCrossings }>> => {
+      const fresh = await tx.map.findUnique({
+        where: { id },
+        select: { ...GEOMETRY, imageCellSize: true, imageOffsetX: true, imageOffsetY: true, fogEnabled: true, fogData: true, tokens: true },
+      });
       if (!fresh) return MAP_GONE;
       // The map's flag is the single source of truth, here as on the socket.
       if (!fresh.fogEnabled) {
@@ -2886,15 +2940,16 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
       const fog: FogState = loadFogState(fresh, fresh.fogData);
       applyWsFogOperation(fog, op);
       await tx.map.update({ where: { id }, data: { fogData: toJson(fog) } });
-      return { done: fog };
+      return { done: { fog, crossings: fogCrossings(fresh, fog) } };
     }, {
       // Same broadcast as the socket path, so a reveal made here reaches the
       // table at once.
-      telling: (edit) => 'done' in edit ? toPages((io) => tellingFog(io, campaignId, id, edit.done)) : null,
+      telling: (edit) => 'done' in edit ? toPages((io) => tellingFogChange(io, campaignId, id, edit.done.fog, edit.done.crossings)) : null,
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
+    if (orderCrosses(campaignId, outcome.done.crossings)) await resendInitiative(campaignId);
 
-    return res.status(200).json({ fogState: outcome.done });
+    return res.status(200).json({ fogState: outcome.done.fog });
   } catch (error) {
     if (error instanceof FogTooLargeError) {
       return res.status(409).json({ error: 'Conflict', message: error.message });
@@ -2929,11 +2984,13 @@ router.put('/:id/lighting', campaignGM, async (req: AuthenticatedRequest, res: R
       // Told to all who may read the map, so they don't need to reload. As
       // after PUT /:id, a lighting change alters which tokens players are
       // sent, so the table is sent the map again too.
-      telling: (edit) => 'done' in edit
-        ? toPages((io) => tellingNews(io, campaignId, id, { settings: 'flags', map: edit.done.changed ? 'everyone' : undefined }))
-        : null,
+      telling: (edit) => 'done' in edit ? toPages((io) => {
+        if (edit.done.changed) noteSightChange(id);
+        return tellingNews(io, campaignId, id, { settings: 'flags', map: edit.done.changed ? 'everyone' : undefined });
+      }) : null,
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
+    if (outcome.done.changed) await resendInitiativeOf(campaignId, id);
 
     return res.status(200).json({ lightingEnabled: enabled });
   } catch (error) {

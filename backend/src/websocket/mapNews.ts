@@ -15,15 +15,15 @@ import { sendAsRead, tableOf } from './readAgain';
  * The columns whose change by PUT /maps/:id sends every member the map on
  * screen again: what the canvas draws from the row itself (the picture and how
  * it lies under the grid, the size, the grid and its scale, the name and the
- * spirit layer), and Lighting
- * and Global Illumination, which decide which tokens each player is sent. The
- * flags alone would leave a player holding a token the server would no longer
- * send, or missing one it now would.
+ * spirit layer), and Lighting, Global Illumination and Fog of War, which
+ * decide which tokens each player is sent. The flags alone would leave a
+ * player holding a token the server would no longer send, or missing one it
+ * now would.
  */
 export const MAP_FIELDS_THAT_RESEND_THE_MAP = [
   'name', 'imageUrl', 'baseLayerUrl', 'width', 'height', 'gridSize', 'imageCellSize', 'imageOffsetX', 'imageOffsetY',
   'gridType', 'distanceUnit', 'distancePerCell', 'feetPerSquare', 'diagonalRule', 'spiritLayerUrl',
-  'lightingEnabled', 'globalIllumination',
+  'lightingEnabled', 'globalIllumination', 'fogEnabled',
 ] as const satisfies readonly (keyof MapRow)[];
 
 /** The columns everyone is sent whose change does not send the map again, each with the reason. */
@@ -32,8 +32,6 @@ export const MAP_FIELDS_THAT_DO_NOT_RESEND_THE_MAP = {
   campaignId: 'never changes',
   createdAt: 'never changes',
   drawnBackground: 'set when a drawn map is made, and never changed',
-  updatedAt: 'changes with every edit, and tells a member nothing the edit does not',
-  fogEnabled: 'reaches every reader in map:settings:updated, and decides no token',
   explorationEnabled: 'reaches every reader in map:settings:updated, and decides no token',
 } as const satisfies Partial<Record<keyof MapRow, string>>;
 

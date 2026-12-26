@@ -532,6 +532,30 @@ about; the list is not exhaustive.
   rows that `takeMemberOut` is run on too, and compares the two.
   `src/websocket/__tests__/tokenOfClearedCharacter.integration.test.ts` checks
   the tokens.
+- `20261226050706_add_dice_roll_readers` - Who may read a GM's roll for a
+  creature that not every member was sent: `DiceRoll.readerIds`, the user ids
+  of the other members who were told of it. An array, `TEXT[]`, as
+  `CampaignMembership.characterIds` is: the list is written once, with its roll,
+  holds at most one id for each member, and the history asks for the rolls
+  whose list has the reader in the query that already picks the campaign's
+  rolls by `(campaignId, rolledAt)`. One `ALTER TABLE ... ADD COLUMN`, nullable with no
+  default, in one `DO` block. Purely additive: no existing row is changed or
+  written again, every roll stored before it has NULL, and NULL means that
+  `secret` alone decides who reads the roll, as it did. An empty list is
+  another thing: a roll no player was told of. Prisma gives both as `[]`, so
+  the history tells them apart in the query. The recovery from a failure is
+  the one under
+  [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data).
+  **Going back.** No reverse script is needed: the version before does not
+  read the column, its `migrate deploy` reports nothing to apply, and a roll it
+  stores has NULL. Every roll with readers has `secret` true, so there it is
+  the GM's, and its roller's, alone. A later upgrade finds the lists as they
+  were, and those players have the rolls again. The ids are not a foreign key:
+  a member who leaves is refused the history itself, and the id of a deleted
+  account stays in the list and matches nobody.
+
+  `src/__tests__/diceRollReadersColumn.test.ts` checks the empty list and that
+  the file only adds.
 
 ## Data migrations (one-off scripts)
 

@@ -10,8 +10,8 @@ import type { FogState, FogOperation } from '../types/walls';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
-import { filterMapData, lightListChangeReachesPlayers, lightsReplacedSentTo, lightsSentTo, planesOn, PLANES_SELECT, wallListChangeReachesPlayers, wallsReplacedSentTo, wallsSentTo } from '../utils/spirit-layer';
-import { readFog, readTokens } from '../utils/prisma-json';
+import { filterMapChange, filterMapData, lightListChangeReachesPlayers, lightsReplacedSentTo, lightsSentTo, planesOn, PLANES_SELECT, wallListChangeReachesPlayers, wallsReplacedSentTo, wallsSentTo, type TokenChanged } from '../utils/spirit-layer';
+import { isGridOf, readFog, readTokens } from '../utils/prisma-json';
 import { drawingSentTo } from '../utils/drawingRules';
 import { drawingsFor, type DrawingsStateBroadcast } from '../services/mapDrawings';
 import { campaignSockets, getSocketInstance, oncePerMember, sendToReadersAmong, stillInCampaign, type CampaignSocket, type SendForReader } from './utils';
@@ -24,6 +24,7 @@ import { emitNewestState } from './outgoingQueue';
 import { tellInMapTurn, type MapTelling, type MapTurn } from '../utils/mapTokens';
 import { preparedMapSettings } from './mapNews';
 import { exploredOf, sendAsRead, tableOf, toldApart } from './readAgain';
+import { noteTokensGiven } from './sightChanges';
 
 /**
  * A token as stored in the `Map.tokens` JSON column.
@@ -457,12 +458,7 @@ export function buildWsFogState(map: { width: number; height: number; gridSize: 
 export function loadFogState(map: { width: number; height: number; gridSize: number }, held: unknown): FogState {
   const stored = readFog(held);
   const expected = buildWsFogState(map);
-  if (
-    !stored
-    || stored.fogCols !== expected.fogCols
-    || stored.fogRows !== expected.fogRows
-    || stored.revealed.length !== expected.revealed.length
-  ) {
+  if (!stored || !isGridOf(stored, stored.revealed.length, map)) {
     return expected; // Reset: stale/misaligned fog data
   }
   return stored.cellPx === expected.cellPx ? stored : { ...stored, cellPx: expected.cellPx };
@@ -587,8 +583,8 @@ export interface MapNews {
   drawings?: true;
   /** What it is drawn from, to the GM where the table is not on it; `flags` tells everyone its four flags too. */
   settings?: 'columns' | 'flags';
-  /** The map itself, where the table is on it. `players` leaves out the GM. */
-  map?: 'everyone' | 'players';
+  /** The map itself, where the table is on it, and whom it is sent to. */
+  map?: MapAudience;
   /** Tokens that stand elsewhere, told to the GM one by one where the table is not on the map. */
   tokensMoved?: readonly string[];
   /** Tokens added, changed or taken away, told to the GM whole where the table is not on the map; `map` carries them where it is. */
@@ -609,6 +605,18 @@ function bothLists(older: ReplacedList | undefined, news: ReplacedList | undefin
   return older.apart || news.apart || reachesPlayers(older.before, news.before) ? { ...older, apart: true } : older;
 }
 
+/** Whom a map is sent to where it was to go to `older` and to `news`. */
+function bothAudiences(older: MapAudience | undefined, news: MapAudience | undefined): MapAudience | undefined {
+  if (older === undefined || news === undefined || older === news) return older ?? news;
+  if (typeof older === 'string' || typeof news === 'string') return 'everyone';
+  return bothTokenNews(older, news);
+}
+
+/** Whom two changes of a map's tokens are told to, as one. */
+function bothTokenNews(older: TokenNews, news: TokenNews): TokenNews {
+  return { gm: older.gm || news.gm, tokens: [...older.tokens, ...news.tokens], pages: new Set([...(older.pages ?? []), ...(news.pages ?? [])]) };
+}
+
 /** Two pieces of news of one map, as one: whoever was to be told of either is. */
 function bothNews(older: MapNews | undefined, news: MapNews): MapNews {
   if (!older) return news;
@@ -620,7 +628,7 @@ function bothNews(older: MapNews | undefined, news: MapNews): MapNews {
     lights: bothLists(older.lights, news.lights, lightListChangeReachesPlayers),
     deleted: news.deleted ?? older.deleted,
     settings: older.settings === 'flags' ? 'flags' : news.settings ?? older.settings,
-    map: older.map === 'everyone' ? 'everyone' : news.map ?? older.map,
+    map: bothAudiences(older.map, news.map),
     tokensMoved: [...new Set([...(older.tokensMoved ?? []), ...(news.tokensMoved ?? [])])],
     tokens: [...new Set([...(older.tokens ?? []), ...(news.tokens ?? [])])],
   };
@@ -822,26 +830,37 @@ function sendToPages(
   // The table has what the map is drawn from in map.changed, which is never
   // sent for another map: that one's columns are the GM's alone, as it is.
   if (news.settings) {
-    // With when it was changed: a page's own older answer is known by it, and
-    // a change of the fog or explored areas flag alone sends no map that would say so.
     const { lightingEnabled, fogEnabled, globalIllumination, explorationEnabled, updatedAt } = map;
-    const flags = { mapId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled, updatedAt };
+    const flags = { mapId, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled };
     tellMapReadersAs('map:settings:updated', (role) => {
       if (role === 'GM' && !onTable) return { event: 'map:settings:updated', data: preparedMapSettings(mapId, map) };
-      return news.settings === 'flags' ? { event: 'map:settings:updated', data: flags } : null;
+      if (news.settings !== 'flags') return null;
+      // The GM's with when it was changed: a page's own older answer is known
+      // by it, and a change of the explored areas flag alone sends no map that
+      // would say so. It is the GM's alone (MAP_FIELDS_FOR_THE_GM).
+      return { event: 'map:settings:updated', data: role === 'GM' ? { ...flags, updatedAt } : flags };
     });
   }
   if (news.fog === 'shown') tellFog();
   own?.(here);
   if (onTable && news.map) {
     const seesSpirits = planesOn(map.tokens, campaign);
-    const sentTo = oncePerMember((role, userId) => {
+    const mapFor = (changed: readonly TokenChanged[] | null) => oncePerMember((role = 'PLAYER', userId) => {
       const spiritVisible = role === 'GM' || seesSpirits(userId);
-      return { mapId, mapData: filterMapData(map, role || 'PLAYER', spiritVisible, userId), spiritVisible };
+      const mapData = changed ? filterMapChange(map, role, spiritVisible, userId, changed) : filterMapData(map, role, spiritVisible, userId);
+      return mapData && { mapId, mapData, spiritVisible };
     });
+    const audience = news.map;
+    const [whole, forChange] = [mapFor(null), mapFor(typeof audience === 'string' ? null : audience.tokens)];
     for (const s of here) {
-      if (news.map === 'players' && (s as unknown as AuthenticatedSocket).role === 'GM') continue;
-      attempt('map.changed', () => s.emit('map.changed', sentTo(s)));
+      if ((s as unknown as AuthenticatedSocket).role === 'GM' && (typeof audience === 'string' ? audience === 'players' : !audience.gm)) continue;
+      attempt('map.changed', () => {
+        const sent = typeof audience !== 'string' && audience.pages?.has(s.id) ? whole(s) : forChange(s);
+        if (!sent) return;
+        s.emit('map.changed', sent);
+        const { userId } = s as unknown as AuthenticatedSocket;
+        if (userId) noteTokensGiven(userId);
+      });
     }
   } else if (!onTable) {
     const tokens = new Map(readTokens(map.tokens).map((token) => [token.id, token]));
@@ -866,13 +885,26 @@ function sendToPages(
 }
 
 /**
+ * Whom a change of some of a map's tokens is told to: a member to whom one of
+ * `tokens` is not what it was (filterMapChange), the GM unless they were told
+ * already, and `pages`, the connections whose pages a drag may have left the
+ * token on. A token changed twice is named twice, as it was before each.
+ */
+export interface TokenNews { gm: boolean; tokens: readonly TokenChanged[]; pages?: ReadonlySet<string> }
+
+/** Whom a map is sent to: everyone at its table, everyone but the GM, or whoever a change of its tokens is told to. */
+export type MapAudience = 'everyone' | 'players' | TokenNews;
+
+/**
  * Send every connected member the map as they are allowed to see it: the GM
  * everything, each player only what their role, plane and sight permit. One
  * resync path for a map switch, a spirit-realm crossing, a lighting or
  * Global Illumination change, and a light, wall or door change on a lit map,
  * so a player is never left holding a token the server would no longer send
  * them, or missing one it now would. `players` leaves out the GM, who is
- * sent everything whatever the light. Only the table's map is sent.
+ * sent everything whatever the light; TokenNews is for a change that only those
+ * who are sent one of its tokens are to hear of (tokenNews). Only the table's
+ * map is sent.
  *
  * It sends the map as it stands, read and sent in the map's turn (tellNews),
  * after everything an edit ahead of it had to tell, so no page is sent an
@@ -883,7 +915,7 @@ export async function broadcastMapData(
   io: Server,
   campaignId: string,
   mapId: string,
-  audience: 'everyone' | 'players' = 'everyone'
+  audience: MapAudience = 'everyone'
 ): Promise<void> {
   // Most changes of a map the table is not on end here, waiting for nobody.
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }).catch(() => null);
@@ -900,35 +932,4 @@ export async function broadcastMapData(
  */
 export async function resendDrawings(campaignId: string, mapId: string): Promise<void> {
   await tellNews(getSocketInstance(), campaignId, mapId, { drawings: true });
-}
-
-/**
- * On a lit map, which tokens a player is sent depends on the lights, walls
- * and doors. After any of them changes, players are sent the map again as
- * they can now see it: a creature a new light shows, or a door opens onto,
- * appears at once, and one whose light goes out leaves their browser. Only
- * for the map the table is on, since players are sent no other.
- *
- * Callers ask for it only after a change to the walls or lights players are
- * sent (wallChangeReachesPlayers, lightReachesPlayers and the like in
- * utils/spirit-layer.ts). A closed door locked or unlocked, or a light that
- * is off and stays off, changes nothing a player can see, and the map
- * arriving would tell them that something had just changed.
- *
- * Changes come in bursts (a wall drawn as two segments, a replace after a
- * drag), so one re-send per map follows the last change of a burst by
- * SIGHT_RESEND_MS.
- */
-const SIGHT_RESEND_MS = 150;
-const pendingSightResends = new Map<string, WaitingWork>();
-
-export function resendSightAfterChange(io: Server, campaignId: string, mapId: string): void {
-  const key = `${campaignId}:${mapId}`;
-  pendingSightResends.get(key)?.cancel();
-  pendingSightResends.set(key, inBackgroundAfter('sight re-sent after a light or wall change', SIGHT_RESEND_MS, async () => {
-    pendingSightResends.delete(key);
-    // Asked first, as most maps are not lit; where it cannot be, they are sent it.
-    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { lightingEnabled: true } }).catch(() => ({ lightingEnabled: true }));
-    if (map?.lightingEnabled) await broadcastMapData(io, campaignId, mapId, 'players');
-  }));
 }

@@ -93,7 +93,7 @@ async function resetGameState() {
       tokens: toJson(seedTokens()),
       wallSegments: toJson(seedWalls()),
       fogData: Prisma.JsonNull,
-      fogEnabled: true,
+      fogEnabled: false,
       lights: toJson([]),
     },
   });
@@ -307,11 +307,7 @@ describe('token movement', () => {
 
 describe('walls & doors', () => {
   // These are about who may toggle what; a door under manual fog is refused
-  // for its own reason (doorSight.integration.test.ts), so fog is off here.
-  beforeEach(async () => {
-    await prisma.map.update({ where: { id: mapId }, data: { fogEnabled: false } });
-  });
-
+  // for its own reason (doorSight.integration.test.ts).
   it('GM can add a wall segment: broadcast + persisted', async () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(player1Cookie, campaignId);
@@ -423,6 +419,10 @@ describe('walls & doors', () => {
 // ── 4. Fog of war ────────────────────────────────────────────────────────────
 
 describe('fog of war', () => {
+  beforeEach(async () => {
+    await prisma.map.update({ where: { id: mapId }, data: { fogEnabled: true } });
+  });
+
   it('GM fog reveal: GM gets full state, player gets revealed cells, state persists', async () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(player1Cookie, campaignId);

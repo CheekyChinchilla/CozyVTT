@@ -9,7 +9,7 @@
 // ============================================
 
 import { Server } from 'socket.io';
-import type { Prisma } from '@prisma/client';
+import type { Map as MapRow, Prisma } from '@prisma/client';
 import { AuthenticatedSocket, type AuthenticatedFields } from '../auth';
 import { prisma } from '../../config/database';
 import { rollDice, parseDiceExpression, DiceParserError } from '../../utils/dice-parser';
@@ -18,7 +18,7 @@ import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
-import { filterTokensByRole, getSpiritVisibilityBatch, tokensSentTo, type MapTokenSight } from '../../utils/spirit-layer';
+import { getSpiritVisibilityBatch, listedInOrder, tokenNamed, tokensSentTo, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
   getState as getCombatState,
@@ -32,12 +32,15 @@ import {
   latestSend,
   playerHasRolled,
   markPlayerRolled,
+  noteRoundTold,
+  roundKnownTo,
   type CombatantEntry,
   type CombatantSource,
   type CombatState,
 } from '../initiativeState';
 import { bestEffort, campaignSockets, getSocketInstance, stillInCampaign } from '../utils';
 import { stateRequestAllowed, withinCeiling } from '../shared';
+import { playersToldOfRoll, storedForTold } from '../tokenRolls';
 import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
@@ -47,54 +50,39 @@ type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
 };
 
 /**
- * The sockets in the campaign that are sent `token` at all: every GM's, and
- * a player's when the token stands on the map the campaign is showing and the
- * role filter keeps it for them (visible, on their plane). The dice log entry for a token's roll goes to these and no one
- * else, so a hidden or off-plane combatant the tracker keeps from a player is
- * not announced to them by its roll.
- */
-async function recipientsSentToken(
-  io: Server,
-  campaignId: string,
-  token: ReturnType<typeof readTokens>[number],
-  mapId: string
-): Promise<Recipient[]> {
-  const recipients = (await campaignSockets(io, campaignId)).map((s) => s as unknown as Recipient);
-  const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-  // A token on a map the table is not showing is sent to no player at all.
-  if (campaign?.currentMapId !== mapId) return stillInCampaign(recipients, campaignId).filter((r) => r.role === 'GM');
-  const playerIds = recipients.filter((r) => r.role !== 'GM' && r.userId).map((r) => r.userId as string);
-  const spiritVisibility = await getSpiritVisibilityBatch(campaignId, playerIds);
-  return stillInCampaign(recipients, campaignId).filter((r) => {
-    if (r.role === 'GM') return true;
-    if (!r.userId) return false;
-    return filterTokensByRole([token], r.role ?? 'PLAYER', spiritVisibility.get(r.userId) ?? false, r.userId).length > 0;
-  });
-}
-
-/**
- * A player's or a spectator's copy of the table map's tokens, with a token's
- * character named only where the map sends them that token (tokensSentTo,
- * which the map's own copy asks too): on a lit map, one in their sight, and
- * on any other map, every one the role filter keeps. The order still lists
- * a combatant out of their sight, so its name and picture stay; its
- * character goes, so the order tells them no more than the map does.
+ * The combatants' tokens as a player's or a spectator's order names them
+ * (listedInOrder), each with its character only where the map sends them that
+ * token (tokensSentTo, which the map's own copy asks too). One out of their
+ * sight on a lit map keeps its name and picture; its character goes, as the
+ * map does not tell them of it.
  */
 function tokensForOrder(map: MapTokenSight | undefined, role: string, spiritVisible: boolean, userId: string): CombatantSource[] {
   if (!map) return [];
-  const forRole = filterTokensByRole(readTokens(map.tokens), role, spiritVisible, userId);
+  const listed = listedInOrder(map, map.tokens, role, spiritVisible, userId);
   const sent = new Set(tokensSentTo(map, role, spiritVisible, userId).map((t) => t.id));
-  return forRole.map((t) => (sent.has(t.id) ? t : { ...t, characterId: null }));
+  return listed.map((t) => (sent.has(t.id) ? t : { ...t, characterId: null }));
 }
+
+/**
+ * The order each connection of a player or a spectator was last sent, as
+ * text, and of which campaign. The same one is not sent to them
+ * twice: it arriving would tell them that something had changed which they
+ * are not sent, such as a combatant the GM has hidden, or one under the fog,
+ * that was rolled for or given its turn. `order` is null once they have asked
+ * for it: they are sent the next that goes out, whatever it holds.
+ */
+const lastOrders = new WeakMap<Recipient, { campaignId: string; order: string | null }>();
 
 /**
  * Send the order to the given sockets, or to every socket in the campaign,
  * each as they may see it. The combatants' tokens are read as they are now,
  * so a name, picture or hit points the GM changes follow the token, and a
  * player's copy goes through the same role filter as the map itself: a hidden
- * token's entry, one on a map the campaign is not showing, and hit points
- * behind a bar the GM keeps off, never reach them, nor the character of a
- * combatant the map does not send them (tokensForOrder). The stored state is the GM's view and is not changed.
+ * token's entry, one under the fog, one on a map the campaign is not showing,
+ * and hit points behind a bar the GM keeps off, never reach them, nor the
+ * character of a combatant the map does not send them (tokensForOrder), and
+ * they are not sent the order they have again (lastOrders) unless they asked.
+ * The stored state is the GM's view and is not changed.
  */
 export async function sendInitiativeState(io: Server, campaignId: string, only?: Recipient[]): Promise<void> {
   const state = getCombatState(campaignId);
@@ -106,26 +94,47 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
   // send with the newer state or tokens; this one would arrive after it and
   // show the older, so it is dropped instead. Checked before every emit.
   const overtaken = () => getVersion(campaignId) !== version || latestSend(campaignId) !== sendNumber;
+  // Whoever asked is answered by the send that overtakes this one, if one does.
+  for (const r of only ?? []) {
+    const last = lastOrders.get(r);
+    if (last) lastOrders.set(r, { ...last, order: null });
+  }
   const recipients: Recipient[] = only ?? (await campaignSockets(io, campaignId)).map((s) => s as unknown as Recipient);
   if (recipients.length === 0 || overtaken()) return;
-
-  // Nothing in the order means nothing to look up: every client asks for
-  // the state when it opens a campaign, and a reply that costs several
-  // queries for an empty list was the most expensive request a member could
-  // repeat.
-  if (state.combatants.length === 0) {
-    const nothing = new Map<string, CombatantSource>();
-    for (const r of stillInCampaign(recipients, campaignId)) {
-      r.emit('initiative.state', projectCombatState(state, nothing, r.role === 'GM'));
+  const give = (r: Recipient, tokens: ReadonlyMap<string, CombatantSource>) => {
+    const last = lastOrders.get(r);
+    const had = last?.campaignId === campaignId ? last : undefined;
+    const sent = projectCombatState(state, tokens, r.role === 'GM', r.role !== 'GM' && r.userId ? roundKnownTo(campaignId, r.userId, tokens) : 0);
+    const order = JSON.stringify(sent);
+    if (r.role !== 'GM' && !only && had?.order === order) return;
+    // A GM's is not kept, so one who becomes a player is sent theirs.
+    if (r.role === 'GM') lastOrders.delete(r);
+    else {
+      lastOrders.set(r, { campaignId, order });
+      if (sent.active && r.userId) noteRoundTold(campaignId, r.userId, sent.round);
     }
+    r.emit('initiative.state', sent);
+  };
+
+  // Nothing in the order means nothing to look up, but for a player who asks:
+  // every client does when it opens a campaign, and a quicker answer to them
+  // while there is no fight would tell it from a fight of combatants they are
+  // not sent. They may ask a few times a second (stateRequestAllowed).
+  const playersOnly = recipients.every((r) => r.role !== 'GM');
+  if (state.combatants.length === 0 && !(only && playersOnly)) {
+    const nothing = new Map<string, CombatantSource>();
+    for (const r of stillInCampaign(recipients, campaignId)) give(r, nothing);
     return;
   }
 
+  // Players' orders come from the map the campaign is showing alone (below),
+  // so where only they are sent it no other is read: how long that took would
+  // tell of a fight on a prepared one.
   const mapIds = [...new Set(state.combatants.map((c) => c.mapId))];
   const [maps, campaign] = await Promise.all([
     prisma.map.findMany({
-      where: { id: { in: mapIds }, campaignId },
-      select: { id: true, tokens: true, lightingEnabled: true, globalIllumination: true, wallSegments: true, lights: true, width: true, height: true, gridSize: true },
+      where: { campaignId, ...(playersOnly ? { activeCampaigns: { some: { id: campaignId } } } : { id: { in: mapIds } }) },
+      select: { id: true, tokens: true, lightingEnabled: true, globalIllumination: true, wallSegments: true, lights: true, width: true, height: true, gridSize: true, fogEnabled: true, fogData: true },
     }),
     prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),
   ]);
@@ -141,13 +150,8 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
 
   const forGM = byId(tokens);
   for (const r of stillInCampaign(recipients, campaignId)) {
-    if (r.role === 'GM') {
-      r.emit('initiative.state', projectCombatState(state, forGM, true));
-      continue;
-    }
-    if (!r.userId) continue;
-    const forRole = tokensForOrder(shown, r.role ?? 'PLAYER', spiritVisibility.get(r.userId) ?? false, r.userId);
-    r.emit('initiative.state', projectCombatState(state, byId(forRole), false));
+    if (r.role === 'GM') give(r, forGM);
+    else if (r.userId) give(r, byId(tokensForOrder(shown, r.role ?? 'PLAYER', spiritVisibility.get(r.userId) ?? false, r.userId)));
   }
 }
 
@@ -187,6 +191,22 @@ export async function resendInitiative(campaignId: string, options: { evenWhenEm
 
 /** A player's roll that is counted and not stored yet: `takeBack` lets them roll again. */
 interface UnstoredRoll { takeBack?: () => void }
+
+/**
+ * Whether a change of these tokens, each as it was and as it is, can change
+ * what anyone is sent of the order. A combatant's own entry follows its
+ * token. A shown token of a player's on the spirit plane takes them there,
+ * and on a lit map (`map`, the one they stand on) any shown token of theirs
+ * gives them sight, which the order's characters follow (tokensForOrder).
+ * Any other token's change is no reason to send the order again, which would
+ * tell players that something they are not sent had changed.
+ */
+export function orderFollows(campaignId: string, map: Pick<MapRow, 'lightingEnabled'>, changed: readonly TokenAsItStood[]): boolean {
+  const inOrder = new Set(getCombatState(campaignId).combatants.map((c) => c.tokenId));
+  return changed.some((token) => (
+    inOrder.has(token.id) || (token.controlledBy && token.visible && (token.layer === 'spirit' || map.lightingEnabled))
+  ));
+}
 
 /**
  * Store a token's initiative on its map, in the list as it is under the map's
@@ -233,22 +253,6 @@ async function clearStoredInitiative(combatants: readonly Pick<CombatantEntry, '
       logger.warn('A token kept its initiative number after leaving the order; the change stands', { err: error, mapId });
     }
   }
-}
-
-/**
- * Whether every member who is not a GM is sent `token`, online or not: it
- * stands on the map the table is showing, and the role filter keeps it for
- * each of them (visible, on their plane). A roll for a token some player is
- * not sent is stored and sent as a secret roll.
- */
-async function sentToEveryPlayer(campaignId: string, token: ReturnType<typeof readTokens>[number], mapId: string): Promise<boolean> {
-  const [campaign, members] = await Promise.all([
-    prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } }),
-    prisma.campaignMembership.findMany({ where: { campaignId, role: { not: 'GM' } }, select: { userId: true, role: true } }),
-  ]);
-  if (campaign?.currentMapId !== mapId) return false;
-  const spiritVisibility = await getSpiritVisibilityBatch(campaignId, members.map((m) => m.userId));
-  return members.every((m) => filterTokensByRole([token], m.role, spiritVisibility.get(m.userId) ?? false, m.userId).length > 0);
 }
 
 /**
@@ -480,11 +484,11 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       return;
     }
 
-    const tokens = readTokens(map.tokens);
-    const tokenIndex = tokens.findIndex((t) => t.id === tokenId);
-    if (tokenIndex === -1) { socket.emit('error', { message: 'Token not found' }); return; }
+    // One under the fog, out of their sight or hidden is no token to a
+    // player who does not control it (tokenNamed).
+    const token = await tokenNamed(map, role, userId, tokenId);
+    if (!token) { socket.emit('error', { message: 'Token not found' }); return; }
 
-    const token = tokens[tokenIndex];
     const state = getCombatState(campaignId);
     const existingIndex = state.combatants.findIndex((c) => c.tokenId === tokenId);
 
@@ -659,9 +663,15 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       // An obscured token is stored and sent under the placeholder, except
       // to the player who rolled for it, who knows it.
       const publicName = token.obscured === true ? 'Unknown creature' : token.name;
-      // A token some player is not sent makes a secret roll: the roller
-      // and the GM see it, in the history too.
-      const secret = !(await sentToEveryPlayer(campaignId, token, mapId));
+      // A token some member's order would not list, online or not, makes a
+      // secret roll, so a combatant the order keeps from someone is not
+      // announced to them by its roll. A GM's goes to those whose order has
+      // it, and stays in their history. A player's is theirs and the GM's.
+      const audience = await playersToldOfRoll(campaignId, mapId, tokenId, { byOrder: true });
+      const { told } = audience;
+      const byGm = role === 'GM';
+      const visibility = byGm ? storedForTold(audience) : { secret: !audience.everyone };
+      const { secret } = visibility;
       const stored = await prisma.diceRoll.create({
         data: {
           campaignId,
@@ -671,7 +681,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
           breakdown: toJson(roll),
           characterName: publicName,
           purpose: `${publicName} Initiative`,
-          secret,
+          ...visibility,
         },
       });
       const rollData = {
@@ -684,18 +694,19 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         breakdown: roll,
         purpose: `${publicName} Initiative`,
         timestamp: stored.rolledAt.toISOString(),
-        secret,
+        secret: false,
       };
-      const named = { ...rollData, characterName: token.name, purpose: `${token.name} Initiative` };
-      const recipients = await recipientsSentToken(io, campaignId, token, mapId);
-      for (const r of recipients) {
-        const isRoller = r.userId === userId;
-        if (secret && !isRoller && r.role !== 'GM') continue;
-        if (secret && !isRoller) {
-          r.emit('dice.rolled.secret', { ...rollData, originalRoller: userId, isAuditView: true });
-        } else {
-          r.emit('dice.rolled', isRoller ? named : rollData);
-        }
+      // The GM's copies of a secret roll, and the roller's.
+      const kept = { ...rollData, secret, ...(secret && byGm && told.size > 0 && { heardBySome: true }) };
+      const named = { ...kept, characterName: token.name, purpose: `${token.name} Initiative` };
+      const recipients = (await campaignSockets(io, campaignId)).map((s) => s as unknown as Recipient);
+      for (const r of stillInCampaign(recipients, campaignId)) {
+        // The roller is told of their own, wherever its token stands.
+        if (r.userId === userId) r.emit('dice.rolled', named);
+        else if (r.role === 'GM') {
+          if (secret) r.emit('dice.rolled.secret', { ...kept, originalRoller: userId, isAuditView: true });
+          else r.emit('dice.rolled', rollData);
+        } else if (r.userId && told.has(r.userId) && (byGm || !secret)) r.emit('dice.rolled', rollData);
       }
     });
 

@@ -498,7 +498,7 @@ Get a single campaign's details. The embedded `maps` and `characters` arrays con
 
 ### `PUT /api/campaigns/:id`
 
-Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found. Most name the field; a value of the wrong type for `name` or `description`, a `spiritLayerStyle` over 100 characters and most `vibeSettings` problems get a generic message such as "Invalid input: expected string, received number".
+Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found. Most name the field; a value of the wrong type for `name` or `description`, a `spiritLayerStyle` over 100 characters and most `vibeSettings` problems get a generic message such as "Invalid input: expected string, received number". A `spiritLayerEnabled` that changes what is stored is told to the live table as the GM's own switch is: `spirit_layer.toggled`, `map.changed` with the tokens each member is sent now, and their `initiative.state` where it changed.
 
 A `gameSystem` that would change the campaign to or from an installed game system package answers `400` with "A campaign cannot be changed to or from a game system an administrator installed. Make a new campaign instead."; changes between the three systems CozyVTT ships and none work.
 
@@ -742,11 +742,11 @@ Roll history for a campaign, newest first; rolls with the same timestamp are ord
 - `limit` — rolls to return (default: 50, max: 100)
 - `offset` — rolls to skip (default: 0)
 
-**Response `200`:** `{ rolls, pagination }`, each roll `{ id, userId, userName, characterName, expression, result, breakdown, purpose, secret, timestamp }`.
+**Response `200`:** `{ rolls, pagination }`, each roll `{ id, userId, userName, characterName, expression, result, breakdown, purpose, secret, timestamp }`, with `heardBySome: true` on some of a GM's (below).
 
 `breakdown` is what the dice parser gave when the roll was made: `{ expression, rolls, total, formula }`, with one entry in `rolls` for each dice term or number, in the order written. A dice term's entry has `notation`, `count`, `sides`, `results` (every die, in the order rolled), `kept` and `total`, and `modifier` and `modifierCount` for a keep or drop. A term that counts successes (`6d6>=5`, `6d6<=2`, `10d6=2,4,6x2`) has `compare` (`>=`, `<=` or `=`), `threshold` for `>=` and `<=`, and `faces` for `=`, a list of `{ face, counts }` with `counts` 2 for a face written with `x2`. Its `kept` is each die that counted, once each, in the order rolled, and its `total` the count, a face with `x2` counting two. A row written by an older version may lack any of these.
 
-**Visibility is enforced here, not in the client.** A GM receives every roll in the campaign. Anyone else receives public rolls plus their *own* secret rolls, and never another user's — matching what the live `dice.rolled` socket event delivers. Filtering client-side would still have put the rolls on the wire, so the rule lives in the query.
+**Visibility is enforced here, not in the client.** A GM receives every roll in the campaign. Anyone else receives public rolls plus their *own* secret rolls, and never another user's — matching what the live `dice.rolled` socket event delivers. Filtering client-side would still have put the rolls on the wire, so the rule lives in the query. A roll the GM made for a creature that some player or spectator was not sent at the time, or did not have in their initiative order, goes by who was told of it as it was made. Those members receive it, with `secret` false as it was then. So does whoever is a GM when the history is asked for, with `secret` true, and with `heardBySome: true` where any member was told of it. Nobody else does: not one who is sent the creature or joins the campaign later, nor the GM who made the roll once they are no longer a GM. No answer says who was told.
 
 Rolls made before the GM last cleared the history are excluded (see `Campaign.rollHistoryClearedAt`). They remain in the table: clearing hides rolls from this endpoint rather than deleting them, so the secret-roll audit trail survives an accidental Clear.
 
@@ -1069,6 +1069,8 @@ An id that is not installed, a system CozyVTT ships (it has no definition) and a
 
 List the campaign's maps. The GM gets every map. Anyone else gets only the map the campaign is currently showing, or an empty list when it is showing none: a map the GM has prepared stays theirs until they switch the table to it.
 
+`updatedAt`, when a map was last changed, is sent to the GM alone, here and wherever else a map is sent; for anyone else the field is absent.
+
 ---
 
 ### `POST /api/campaigns/:id/maps`
@@ -1141,11 +1143,22 @@ Changing `gridType` from `none` to `square` moves every token on the map to the 
 
 The answer's `map` carries the new positions. Who else is told depends on the map. If it is the one the table is on, every member is sent the map again, once (`map.changed`), and no `token.moved`. If it is any other, players are told nothing, and each of the GM's open pages is sent one `token.moved` for each token that moved, with its new `x` and `y` and `movedBy` null.
 
-A change of a map, its tokens, walls, lights and fog included, waits for the changes of that map ahead of it, and its sender's role is read again when it is made. A GM who handed the role over meanwhile, or a member who has left, is answered `403` as they would be any day, and nothing is changed. A player's change of a token is judged again too, by who controls it, whether the session is paused and which map the table is on by then.
+The GM is sent every token of a map. A player or a spectator is sent only tokens that have a place on the map, are on the plane they are on and are not hidden, a player's own among them. Of these, a map with `fogEnabled` on leaves them the ones whose centre is on a revealed square, and one with `lightingEnabled` on the ones in sight of a token the player controls; with both on, a token must be both. The player's own stay in every case. A spectator controls none, so on a lit map they are sent no token. The same goes for the map fetch, the answer to a token update, and `map.changed`, `token.move.start`, `token.moved` and `token:appeared`.
+
+A combatant whose centre is on a covered square of a map with `fogEnabled` on, lit or not, is left off the `initiative.state` of everyone but the GM and its controller, as a hidden one is. While it has the turn, their `currentTokenId` is null. A roll the GM makes for its initiative is a secret roll, told to those whose order lists it. A player or a spectator is not sent the same order twice, unless they ask with `initiative.request_state`.
+
+Two things name a token that light or sight keeps from a player or a spectator, never one that is hidden, on the other plane or under the fog:
+
+- `initiative.state` lists every other combatant on the map the campaign is showing, with its `tokenId`, name, picture, type, disposition, initiative, and hit points where its `showHpBar` is on; its `characterId` is `null`. An obscured one is `Unknown creature`, as on the map.
+- The dice log's entry for an initiative roll carries the token's name (`Unknown creature` too), as any roll carries the `characterName` it was sent with.
+
+A change of a token on the map the table is on sends that map again (`map.changed`) to the GM and to each member to whom what they are sent of the token is not what it was. Nobody else is sent anything for it: not a member who is not sent the token, nor one when only a field they are not sent changed, such as its notes.
+
+A change of a map, its tokens, walls, lights and fog included, waits for the changes of that map ahead of it, and its sender's role is read again when it is made. A GM who handed the role over meanwhile, or a member who has left, is answered `403` as they would be any day, and nothing is changed. A player's change of a token is judged again too, by whether the token is one they are sent, who controls it, whether the session is paused and which map the table is on by then.
 
 The live table is told of changes in the order they are stored. A request that changes the map itself, its walls, lights or fog is answered once it has been told, once a first try to tell it has failed, or a second after the change is stored, whichever comes first; one that adds, changes or deletes a token is answered at once, and told up to 100 ms later. So the answer can come before the event. What the server cannot tell in two tries reaches the table later as the map then stands: `walls:replaced` or `lights:replaced` with the whole list, `drawings:state`, the whole fog, `map.changed` or `map:settings:updated` (`token:appeared` or `token:disappeared` to the GM for a map the table is not on), `map.deleted`. A client that keeps a copy of a map takes these at any time.
 
-A map the table is not on is the GM's alone, and so is what is said of it. When it is made, here or by a Universal VTT import, and after an edit of its name, picture, where that lies under the grid, size, type or scale, each of the GM's connections is sent `map:settings:updated`, with the map's four flags, everything it is drawn from as it now is, and `updatedAt`, when it was last changed. For the map the table is on, a request that carries a flag sends every member the same event with the four flags and `updatedAt` alone. An answer with an earlier `updatedAt` than an event's is of an older map. After a token is added, changed, deleted, or sent there from another map or away from it, each is sent `token:appeared` with the whole token as it is stored, or `token:disappeared` with its `tokenId`, up to 100 ms later. Each says how the map or the token stands when it is sent, so older news never follows a later change. Players are sent none of these, a token's own controller included.
+A map the table is not on is the GM's alone, and so is what is said of it. When it is made, here or by a Universal VTT import, and after an edit of its name, picture, where that lies under the grid, size, type or scale, each of the GM's connections is sent `map:settings:updated`, with the map's four flags, everything it is drawn from as it now is, and `updatedAt`, when it was last changed. For the map the table is on, a request that carries a flag sends every member the same event with the four flags alone, and the GM `updatedAt` too. An answer with an earlier `updatedAt` than an event's is of an older map. After a token is added, changed, deleted, or sent there from another map or away from it, each is sent `token:appeared` with the whole token as it is stored, or `token:disappeared` with its `tokenId`, up to 100 ms later. Each says how the map or the token stands when it is sent, so older news never follows a later change. Players are sent none of these, a token's own controller included.
 
 `imageUrl` and the optional `spiritLayerUrl` may not name an asset of another kind: one that is not a map picture (type `MAP`), whatever folder an address gives, answers `400` with `The map image must be a map picture from the asset library.` or `The spirit layer image must be a map picture from the asset library.` An address naming no existing asset is stored as sent. An asset the caller may not read answers `403` first. `PUT /api/campaigns/:id/maps/:mapId` checks a new picture or spirit layer the same way, and accepts the address already stored, sent back unchanged. A map picture's address may carry a version, `/api/assets/maps/:id?v=<digits>` (up to 16 digits), as a drawn map's picture does after **Save** in Mapmaker; it is stored as sent and names the same asset. Any other query answers `403`.
 
@@ -1491,6 +1504,8 @@ SRD creatures stored before hit points were tracked are updated in place with `h
 
 List assets accessible to the authenticated user (Global + their own User scope + Campaign scope for their campaigns). In a campaign where you are a player or a spectator, its map pictures are left out except those you uploaded, those embedded in a plain text or Markdown handout the campaign's GM wrote or uploaded and shared with the campaign, and those the current map of a table you sit at shows you: this campaign's, or another of your campaigns' while the picture's uploader is a member of it too. The same pictures answer `404` when read.
 
+A personal picture of someone else's that a campaign of yours uses is not listed, but `GET /api/assets/maps/:id` and `GET /api/assets/tokens/:id` serve it to you while you may see it there. For a player or a spectator that is a picture of the map the table is on, a character's, or a token's while they are sent the token, with the map or in the initiative order. The picture of a token they are not sent answers `404`.
+
 **Query params:**
 - `type` — filter by `MAP`, `TOKEN`, `AUDIO`, `AVATAR`, `DOCUMENT`. With no `type`, documents are left out: they have their own page in the app, and a rulebook does not belong among map thumbnails
 - `scope` — filter by `GLOBAL`, `USER`, `CAMPAIGN`
@@ -1697,7 +1712,7 @@ Who may delete depends on the asset's scope:
 |---|---|
 | `GLOBAL` | A platform admin, or the uploader if they hold `globalAssetManager`. The permission covers your own global uploads — it does not let you remove another manager's |
 | `USER` | The owner, or a platform admin |
-| `CAMPAIGN` | Its GM, a platform admin, or the uploader while still a member of that campaign and while nothing but their own characters, the tokens they control and the documents they wrote uses it (otherwise 403, "Others in the campaign use this asset, so only the campaign's GM can delete it", or "A character template uses this asset, so only the campaign's GM can delete it" when a character template, which everyone on the instance is offered, is the only other use) |
+| `CAMPAIGN` | Its GM, a platform admin, or the uploader while still a member of that campaign and while nothing but their own characters, the tokens they control and the documents they wrote uses it (otherwise 403: "A character template uses this asset, so only the campaign's GM can delete it" while a character template, which everyone on the instance is offered, uses it, whatever else does, and "Others in the campaign use this asset, so only the campaign's GM can delete it" for anything else) |
 
 `globalAssetManager` is read from the database on each request rather than the
 session, so revoking it takes effect immediately.
@@ -1708,11 +1723,16 @@ times of day still uses the asset, or a text or Markdown document names it by
 its address and its writer, the asset's uploader or a member of its campaign,
 can read the asset now, the route
 answers `409` with `code: "ASSET_IN_USE"` and a `usage` list, and deletes
-nothing. Send `?force=true` to delete it anyway. Names in the list are limited to
-what the caller may see: an admin sees everything, anyone else sees only the
-campaigns they are the GM of, their own characters and shared character
+nothing. Send `?force=true` to delete it anyway. The list holds what the caller
+may see: an admin sees everything, anyone else sees only the
+campaigns they are the GM of, their own characters, the tokens they control on
+the map their table is on, shared character
 templates, and documents of their own, global ones and those of campaigns they
-run, and the rest is counted without names.
+run. Where something else uses the asset too, the answer does not say so. Where
+only something else does, the list is one entry whose every field is null.
+
+An uploader who does not run the campaign is answered with this `409` for what
+is their own before the 403 above, which they get once they send `force=true`.
 
 A delete that waited for another change of the asset is judged again by the
 asset and your roles as they are by then, with `?force=true` too. A move

@@ -525,6 +525,22 @@ describe('fog and explored areas, when a picture moves', () => {
     expect(await kept(mapId)).toEqual(FORGOTTEN);
   });
 
+  it('and with the fog go the tokens that stood in the clear, but a player\'s own', async () => {
+    const mapId = await newMap(fogged(), { tokens: [token('wolf', 1, 8), token('hero', 12, 3, { controlledBy: playerId }), token('bat', 5, 5)] });
+    await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
+    const at = `/api/campaigns/${campaignId}/maps/${mapId}`;
+    const { email } = await prisma.user.findUniqueOrThrow({ where: { id: playerId }, select: { email: true } });
+    const rest = request.agent(app);
+    expect((await rest.post('/api/auth/login').send({ email, password: TEST_PASSWORD })).status).toBe(200);
+    const asPlayer = async () => ((await rest.get(at)).body.map.tokens as { id: string }[]).map((t) => t.id);
+    expect(await asPlayer()).toEqual(['wolf', 'hero']);
+    const { toPlayer } = await save(mapId, FAR);
+    expect(toPlayer[0][0]).toBe('fog:cells');
+    expect(about(toPlayer, 'map.changed').map((sent) => (sent as { mapData: { tokens: { id: string }[] } }).mapData.tokens.map((t) => t.id))).toEqual([['hero']]);
+    expect(JSON.stringify(toPlayer)).not.toMatch(/wolf|bat/);
+    expect(await asPlayer()).toEqual(['hero']);
+  });
+
   it('and on a lit map each page forgets what it held once it has the map', async () => {
     const mapId = await explored(lit());
     expect(await exploredBy(player, mapId, playerId)).toEqual([5, 21]);
@@ -717,7 +733,7 @@ describe('fog and explored areas, when a picture moves', () => {
 });
 
 describe('who is told', () => {
-  const at = () => ({ width: 20, height: 10, gridSize: 70, imageUrl: small, baseLayerUrl: small, imageCellSize: 70 });
+  const at = () => ({ width: 20, height: 10, gridSize: 70, imageUrl: small, baseLayerUrl: small, imageCellSize: 70, fogEnabled: false });
   const move = { imageOffsetX: 26, imageOffsetY: 60 };
 
   it('every member at the table, once, of everything where it now stands', async () => {

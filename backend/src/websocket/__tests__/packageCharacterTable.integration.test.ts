@@ -64,7 +64,7 @@ async function table(system: string, sheet: Record<string, unknown>) {
   const map = await prisma.map.create({
     data: {
       campaignId: campaign.id, name: 'Quay', imageUrl: '/api/assets/maps/placeholder', baseLayerUrl: '/api/assets/maps/placeholder',
-      width: 30, height: 30, gridSize: 50, annotations: toJson([]), wallSegments: toJson([]),
+      width: 30, height: 30, gridSize: 50, fogEnabled: false, annotations: toJson([]), wallSegments: toJson([]),
       tokens: toJson([{
         id: tokenId, name: 'Maren', imageUrl: '', position: { x: 5, y: 5 }, size: { width: 1, height: 1 }, rotation: 0, layer: 'token',
         visible: true, locked: false, conditions: [], controlledBy: playerId, characterId: character.id, type: 'pc',

@@ -252,5 +252,53 @@ describe('campaign.maps follows the Map Library', () => {
       await act(async () => { await get().catchUpAfterReconnect(); });
       expect(listed(get)).toEqual([['m2', 'Made meanwhile']]);
     });
+
+    // The server tells the GM alone when a map was changed (updatedAt).
+    describe("on a player's page, which is never told when", () => {
+      type Read = Awaited<ReturnType<typeof campaignService.getCampaign>>;
+      const campaignOf = (map: CampaignMap) => ({ id: 'c1', name: 'Test', memberships: [], maps: [map] }) as unknown as Read;
+      const reads = () => vi.mocked(campaignService.getCampaign).mock.calls.length;
+
+      it("reads the campaign once though its map is sent all the while for its tokens", async () => {
+        const get = await mount();
+        const table = (token: number) => ({ ...mapMeta('m1', 'First Map'), tokens: [{ id: `t${token}` }] }) as unknown as CampaignMap;
+        const before = reads();
+        vi.mocked(campaignService.getCampaign).mockImplementationOnce(async () => {
+          for (let token = 1; token < 6; token += 1) act(() => { get().receiveTableMap(table(token)); });
+          return campaignOf(mapMeta('m1', 'First Map'));
+        });
+        await act(async () => { await get().catchUpAfterReconnect(); });
+        expect(reads()).toBe(before + 1);
+        expect(listed(get)).toEqual([['m1', 'First Map']]);
+      });
+
+      it.each<[string, (get: () => ReturnType<typeof useCampaign>) => Promise<unknown>]>([
+        ['the map itself', async (get) => { act(() => { get().receiveTableMap({ ...mapMeta('m1', 'Renamed'), fogEnabled: true }); }); }],
+        ['its four flags', () => hear('map:settings:updated', { mapId: 'm1', ...flags, fogEnabled: true })],
+      ])('reads it once more where %s was sent changed meanwhile, and keeps the later', async (_which, sent) => {
+        const get = await mount();
+        const before = reads();
+        const later = { ...mapMeta('m1', 'Renamed'), fogEnabled: true };
+        vi.mocked(campaignService.getCampaign)
+          .mockImplementationOnce(async () => {
+            await sent(get);
+            return campaignOf({ ...mapMeta('m1', 'First Map'), fogEnabled: false });
+          })
+          .mockResolvedValueOnce(campaignOf(later));
+        await act(async () => { await get().catchUpAfterReconnect(); });
+        expect(reads()).toBe(before + 2);
+        expect(get().campaign?.maps).toEqual([expect.objectContaining(later)]);
+      });
+
+      it('takes the map as it is read once the GM role was handed over', async () => {
+        const get = await mount();
+        act(() => { get().receiveTableMap({ ...mapMeta('m1', 'As GM'), updatedAt: '2026-01-01T10:00:00.000Z' }); });
+        vi.mocked(campaignService.getCampaign).mockResolvedValueOnce(campaignOf(mapMeta('m1', 'As player')));
+        await act(async () => { await get().catchUpAfterReconnect(); });
+        expect(get().campaign?.maps).toEqual([mapMeta('m1', 'As player')]);
+        act(() => { get().receiveTableMap(mapMeta('m1', 'Later')); });
+        expect(listed(get)).toEqual([['m1', 'Later']]);
+      });
+    });
   });
 });

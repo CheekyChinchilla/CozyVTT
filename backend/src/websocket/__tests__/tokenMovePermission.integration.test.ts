@@ -109,7 +109,7 @@ beforeAll(async () => {
       width: 20,
       height: 20,
       tokens: [token(OWNED_TOKEN, ownerId), token(GM_TOKEN, null)],
-      annotations: [],
+      fogEnabled: false, annotations: [],
     },
   });
   mapId = map.id;

@@ -54,9 +54,9 @@ vi.mock('@/services/api', () => ({ api: { getCharacter } }));
 
 // The viewer says which sheet it opened, and how a roll from it would go out.
 vi.mock('@/components/character/CharacterSheetViewerModal', () => ({
-  default: ({ character, publicName, secretRolls }: { character: { id: string }; publicName?: string; secretRolls?: boolean }) => (
+  default: ({ character, publicName, secretRolls, rolledFrom }: { character: { id: string }; publicName?: string; secretRolls?: boolean; rolledFrom?: { tokenId?: string; mapId?: string } }) => (
     <div role="dialog" aria-label={`Sheet of ${character.id}`}>
-      {`named ${publicName ?? 'by the sheet'}, ${secretRolls ? 'to the GM alone' : 'to the table'}`}
+      {`named ${publicName ?? 'by the sheet'}, ${secretRolls ? 'to the GM alone' : 'to the table'}, from ${rolledFrom?.tokenId} on ${rolledFrom?.mapId}`}
     </div>
   ),
 }));
@@ -101,7 +101,7 @@ describe("a combatant whose token is on the table's map, while the GM prepares a
 
     fireEvent.doubleClick(screen.getByText('Mira'));
 
-    expect(await screen.findByRole('dialog', { name: 'Sheet of char-mira' })).toHaveTextContent('named Unknown creature, to the table');
+    expect(await screen.findByRole('dialog', { name: 'Sheet of char-mira' })).toHaveTextContent('named Unknown creature, to the table, from mira on map-table');
   });
 });
 
@@ -116,7 +116,7 @@ describe('a combatant whose token is on a map the table is not on', () => {
     expect(menuItem('Roll...')).not.toBeInTheDocument();
     fireEvent.click(menuItem('View Character Sheet')!);
 
-    expect(await screen.findByRole('dialog', { name: 'Sheet of char-mira' })).toHaveTextContent('to the GM alone');
+    expect(await screen.findByRole('dialog', { name: 'Sheet of char-mira' })).toHaveTextContent('to the GM alone, from mira on map-prepared');
   });
 });
 

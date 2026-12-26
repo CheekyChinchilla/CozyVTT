@@ -60,7 +60,7 @@ beforeEach(async () => {
   mapId = (await prisma.map.create({
     data: {
       campaignId: here, name: 'Here', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, tokens: toJson([TOKEN]), annotations: [], wallSegments: toJson([LOCKED]),
-      explorationEnabled: true,
+      explorationEnabled: true, fogEnabled: false,
       drawings: { create: { id: randomUUID(), authorId: anaId, kind: 'line', color: '#3d8bd9', width: 4, points: [[1, 1], [2, 2]], layer: 'MARKUP', audience: 'GM', sortKey: 1 } },
     },
   })).id;

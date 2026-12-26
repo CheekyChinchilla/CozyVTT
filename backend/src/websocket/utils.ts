@@ -73,18 +73,27 @@ export function announceRosterChange(userId: string, campaignIds: string[], acti
 /**
  * `character.updated` to a campaign's room with the sheet in it, as each
  * member may read it: the GM's Notes go to the campaign's GM alone
- * (utils/gmNotes.ts). `fields` are the rest of the payload, the same for
- * everyone.
+ * (utils/gmNotes.ts). `fields` are the rest of the payload. That the
+ * character's tokens took its new picture is told to the GM alone too: anyone
+ * else would learn that it has a token they may not be sent. Those who are
+ * sent it have the map with the new picture instead (tokenNews).
  */
 export async function emitCharacterUpdated<C extends { gameSystem: string | null; data: Prisma.JsonValue }>(
   campaignId: string,
   character: C,
-  fields: Record<string, unknown>
+  fields: { characterId: string; userId: string | undefined; tokensChanged: boolean }
 ): Promise<void> {
   const io = getSocketInstance();
   for (const s of await campaignSockets(io, campaignId)) {
     const isGm = (s as unknown as AuthenticatedFields).role === 'GM';
-    s.emit('character.updated', { ...fields, character: characterForReader(character, isGm) });
+    s.emit('character.updated', { ...fields, tokensChanged: isGm && fields.tokensChanged, character: characterForReader(character, isGm) });
+  }
+}
+
+/** `character.updated` to the GM of a campaign that is not the character's, whose maps hold tokens of it that took its new picture: without the sheet, which is not theirs to read. */
+export async function emitTokenPicturesChanged(campaignId: string, characterId: string): Promise<void> {
+  for (const s of await campaignSockets(getSocketInstance(), campaignId)) {
+    if ((s as unknown as AuthenticatedFields).role === 'GM') s.emit('character.updated', { characterId, tokensChanged: true });
   }
 }
 

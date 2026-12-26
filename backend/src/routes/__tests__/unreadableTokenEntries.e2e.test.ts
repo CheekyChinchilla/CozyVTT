@@ -71,7 +71,7 @@ async function newMap(over: Record<string, unknown> = {}): Promise<string> {
   return (await prisma.map.create({
     data: {
       campaignId, name: 'Ledger', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: 10, height: 10, gridSize: 50, annotations: [], ...over, tokens: toJson(listOf(HERO(), WOLF())),
+      width: 10, height: 10, gridSize: 50, fogEnabled: false, annotations: [], ...over, tokens: toJson(listOf(HERO(), WOLF())),
     },
   })).id;
 }
@@ -352,7 +352,7 @@ describe('what else reads the tokens', () => {
 
   it('a picture on a token is found', async () => {
     expect(await canReadAssetById(assetId, playerId, false)).toBe(true);
-    expect(await usedByOthersThan(assetId, gmId)).toBe('others');
+    expect(await usedByOthersThan(assetId, gmId)).toBe(true);
     expect((await findUses(assetId)).length).toBeGreaterThan(0);
   });
 
@@ -361,7 +361,8 @@ describe('what else reads the tokens', () => {
   it('a picture named only by an entry with no position is still in use', async () => {
     await prisma.map.update({ where: { id: mapId }, data: { name: 'Attic', tokens: toJson(listOf(HERO(), { id: 'lost', name: 'Lost', imageUrl: PICTURE() })) } });
     expect(await findUses(assetId)).toContainEqual(expect.objectContaining({ kind: 'token', name: 'Attic', count: 1 }));
-    expect(await canReadAssetById(assetId, playerId, false)).toBe(true);
+    // Nobody is sent such an entry, so a player has no picture to fetch for it.
+    expect(await canReadAssetById(assetId, playerId, false)).toBe(false);
   });
 
   it('a picture on a token of a map being prepared counts as in the campaign', async () => {

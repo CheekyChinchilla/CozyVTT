@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { mayDisplayRoll, secretRoll, visibleRolls, type RollVisibility } from '../secretRolls';
+import { fromToken, mayDisplayRoll, secretRoll, visibleRolls, type RollVisibility } from '../secretRolls';
 
 const ME = 'user-me';
 const THEM = 'user-them';
@@ -105,6 +105,17 @@ describe('visibleRolls', () => {
   });
 });
 
+
+describe('the token a roll is made from', () => {
+  it('is named with its map, for the server to decide who hears the roll', () => {
+    expect(fromToken('lich', 'map-1')).toEqual({ tokenId: 'lich', mapId: 'map-1' });
+  });
+
+  it('makes a secret roll where the map is not known, since the server cannot decide', () => {
+    expect(fromToken('lich', null)).toEqual({ secret: true });
+    expect(fromToken('lich', undefined)).toEqual({ secret: true });
+  });
+});
 
 describe('whether a roll from a sheet or a roll picker is sent secret', () => {
   it('is where the place it is made says so, or the roll does: one of a part of a package\'s sheet for the GM alone', () => {

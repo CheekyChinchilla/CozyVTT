@@ -286,7 +286,7 @@ describe('a change while a connection switches campaigns', () => {
     const prepared = await prisma.map.create({
       data: {
         campaignId: campaignB, name: 'Prepared', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50,
-        tokens: [], annotations: [], wallSegments: [{ id: randomUUID(), x1: 0, y1: 0, x2: 5, y2: 0, type: 'wall' }],
+        tokens: [], fogEnabled: false, annotations: [], wallSegments: [{ id: randomUUID(), x1: 0, y1: 0, x2: 5, y2: 0, type: 'wall' }],
       },
     });
     const original = auth.authenticateCampaign;
