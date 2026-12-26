@@ -9,8 +9,7 @@
 
 import { prisma } from '../../__tests__/helpers/db';
 import { foggedTable, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
-import { statementsDuring } from '../../__tests__/helpers/statements';
-import * as background from '../../utils/backgroundWork';
+import { statementsBeforeAnswer } from '../../__tests__/helpers/statements';
 import * as spiritLayer from '../../utils/spirit-layer';
 import { clearState, setState, type CombatantEntry, type CombatState } from '../initiativeState';
 
@@ -91,24 +90,10 @@ it.each(REQUESTS)('%s is answered before the order is read', async (_what, reque
 
 it.each(REQUESTS)('%s asks the database the same with such a fight and with none', async (_what, request) => {
   const asked = async () => {
-    // What is not waited for is put off until the answer has come.
-    const later: Array<() => void> = [];
-    const real = background.inBackground;
-    const after = background.inBackgroundAfter;
-    jest.spyOn(background, 'inBackground').mockImplementation((...args) => { later.push(() => real(...args)); });
-    jest.spyOn(background, 'inBackgroundAfter').mockImplementation((...args) => {
-      later.push(() => { after(...args); });
-      return { cancel: () => undefined };
-    });
-    try {
-      const { result, statements } = await statementsDuring(request);
-      expect(result.status).toBe(200);
-      return statements;
-    } finally {
-      jest.restoreAllMocks();
-      for (const work of later) work();
-      await table.settled();
-    }
+    const { result, statements } = await statementsBeforeAnswer(request);
+    expect(result.status).toBe(200);
+    await table.settled();
+    return statements;
   };
   await start();
   const without = await asked();

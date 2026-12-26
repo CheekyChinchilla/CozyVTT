@@ -15,9 +15,9 @@ import request from 'supertest';
 import { prisma } from '../../config/database';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { createTestCampaign, createTestUser, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
+import { askedWhileHeld, mapHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
-import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import { within, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { clearState } from '../initiativeState';
@@ -43,14 +43,18 @@ let kept: Table;
 let characterId: string;
 const clients: Client[] = [];
 
-/** Until what the routes tell on their own has been told, and every page here has all that it was sent. */
-async function settled(): Promise<void> {
-  await backgroundWork.finished();
+/** Until every page here has all that it was sent. */
+async function arrived(): Promise<void> {
   await Promise.all(clients.map((client) => {
     const pong = waitForEvent(client, 'pong', 4000);
     client.emit('ping');
     return pong;
   }));
+}
+/** Until what the routes do on their own is done, and every page here has all that it was sent. */
+async function settled(): Promise<void> {
+  await backgroundWork.finished();
+  await arrived();
 }
 
 beforeAll(async () => {
@@ -106,7 +110,9 @@ afterAll(async () => {
 });
 
 const save = () => owner.agent.put(`/api/characters/${characterId}`).send({ tokenImageUrl: NEW }).timeout(12_000);
+/** The pictures of the character's tokens there, once a save has put its own on them. */
 const pictures = async ({ shown, prepared }: Table) => {
+  await backgroundWork.finished();
   const maps = await prisma.map.findMany({ where: { id: { in: [shown, prepared] } }, select: { tokens: true } });
   return maps.flatMap(({ tokens }) => (tokens as { imageUrl: string }[]).map(({ imageUrl }) => imageUrl));
 };
@@ -133,15 +139,6 @@ async function watching(table: Table): Promise<{ from: () => void; heard: () => 
 const removed = () => gm.agent.delete(`/api/campaigns/${left.campaignId}/members/${owner.id}`).then(({ status }) => expect(status).toBe(200));
 const leaves = () => owner.agent.post(`/api/campaigns/${left.campaignId}/leave`).then(({ status }) => expect(status).toBe(200));
 const WAYS_OUT: [string, () => Promise<unknown>][] = [['removed by the GM', removed], ['who left', leaves]];
-
-/** Hold the turn of a map until `letGo`. */
-async function mapHeld(mapId: string): Promise<{ letGo: () => Promise<void> }> {
-  let free!: () => void;
-  const freed = new Promise<void>((resolve) => { free = resolve; });
-  let holding!: Promise<void>;
-  await new Promise<void>((resolve) => { holding = withMapsLocked([mapId], () => { resolve(); return freed; }); });
-  return { letGo: () => { free(); return holding; } };
-}
 
 describe('a new picture for the character of an owner', () => {
   it.each(WAYS_OUT)('%s is not put on the tokens left there, and its table is told nothing', async (_who, goesOut) => {
@@ -183,6 +180,7 @@ describe('a new picture for the character of an owner', () => {
     const holds = [await mapHeld(left.shown), await mapHeld(left.prepared)];
     try {
       expect((await save().timeout(4_000)).status).toBe(200);
+      await within(4_000, 'What the save sets off', backgroundWork.finished());
     } finally {
       await Promise.all(holds.map(({ letGo }) => letGo()));
     }
@@ -201,6 +199,7 @@ describe('a new picture for the character of an owner', () => {
       } as never);
       try {
         const { status, body } = await save();
+        await backgroundWork.finished();
         const { character: { updatedAt: _updatedAt, ...character }, ...rest } = body as { character: { updatedAt: string } };
         return { answer: { status, character, ...rest }, asked: asked.filter((sql) => /"(Map|Campaign|CampaignMembership|Character)"/.test(sql)) };
       } finally {
@@ -232,23 +231,22 @@ describe('a new picture for the character of an owner', () => {
     expect(table.heard()).toEqual([]);
   });
 
-  it.each(WAYS_OUT)('%s while the save waited for a map is put on none of them', async (_who, goesOut) => {
+  it.each(WAYS_OUT)('%s while the picture waited for a map is put on none of them', async (_who, goesOut) => {
     const table = await watching(left);
-    // The save visits the maps in the order the database gives them: both are held, and either may be first.
+    // The picture goes to the maps in the order the database gives them: both are held, and either may be first.
     const holds = { [left.shown]: await mapHeld(left.shown), [left.prepared]: await mapHeld(left.prepared) };
     const waitedFor = () => [left.shown, left.prepared].find((mapId) => writersWaitingFor(mapId) > 0);
     try {
-      const saving = save().then((res) => res);
+      expect((await save()).status).toBe(200);
       for (let tries = 0; waitedFor() === undefined; tries += 1) {
-        if (tries > 300) throw new Error('the save never reached the line of a map');
+        if (tries > 300) throw new Error('the picture never reached the line of a map');
         await new Promise((resolve) => { setTimeout(resolve, 10); });
       }
       await goesOut();
-      await settled();
+      await arrived();
       table.from();
       // Refused at the first, it does not wait for the other, which is still held.
       await holds[waitedFor()!].letGo();
-      expect((await saving).status).toBe(200);
       await settled();
       expect({ pictures: await pictures(left), heard: table.heard() }).toEqual({ pictures: [OLD, OLD], heard: [] });
     } finally {

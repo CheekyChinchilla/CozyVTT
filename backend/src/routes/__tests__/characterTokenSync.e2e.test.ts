@@ -29,6 +29,7 @@ import {
   cleanupCampaigns,
   TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
+import { backgroundWork } from '../../utils/backgroundWork';
 
 const app = createTestApp();
 
@@ -92,7 +93,9 @@ describe('character token image sync', () => {
     await prisma.map.update({ where: { id: mapBId }, data: { tokens: tokensFor('b') } });
   }
 
+  /** The tokens of a map, once a save has put its picture on them. */
   const tokensOf = async (mapId: string) => {
+    await backgroundWork.finished();
     const map = await prisma.map.findUnique({ where: { id: mapId }, select: { tokens: true } });
     return map!.tokens as unknown as Array<{ id: string; characterId: string; name: string; imageUrl: string }>;
   };
@@ -278,6 +281,7 @@ describe('a GM changing a player character\'s token picture', () => {
     controlledBy, rotation: 0, conditions: [], metadata: {}, type: 'player', disposition: null, hp: null, showHpBar: false, notes: '',
   });
   const imageOn = async (mapId: string) => {
+    await backgroundWork.finished();
     const map = await prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true } });
     return (map.tokens as unknown as Array<{ characterId: string; imageUrl: string }>).find((t) => t.characterId === characterId)?.imageUrl;
   };

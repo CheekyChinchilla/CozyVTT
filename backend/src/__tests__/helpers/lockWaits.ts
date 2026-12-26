@@ -8,6 +8,7 @@
  */
 
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { withMapsLocked } from '../../utils/mapTokens';
 
 type Reader = { $queryRaw: Prisma.TransactionClient['$queryRaw'] };
 
@@ -58,4 +59,13 @@ export async function askedWhileHeld<T>(
     letGo();
     await holding;
   }
+}
+
+/** Hold the turn of a map until `letGo`. */
+export async function mapHeld(mapId: string): Promise<{ letGo: () => Promise<void> }> {
+  let free!: () => void;
+  const freed = new Promise<void>((resolve) => { free = resolve; });
+  let holding!: Promise<void>;
+  await new Promise<void>((resolve) => { holding = withMapsLocked([mapId], () => { resolve(); return freed; }); });
+  return { letGo: () => { free(); return holding; } };
 }
