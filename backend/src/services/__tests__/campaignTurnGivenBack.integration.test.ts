@@ -67,13 +67,19 @@ async function whileHeld(during: (pid: number, letGo: () => void) => Promise<voi
 
 describe('the turn of a change of the campaign’s row', () => {
   it('goes to the next change where one does not end, which is undone', async () => {
-    jest.replaceProperty(CAMPAIGN_TURN_LIMITS, 'workMs', 200);
+    const limits = jest.replaceProperty(CAMPAIGN_TURN_LIMITS, 'workMs', 1_000);
+    let started!: () => void;
+    const under = new Promise<void>((resolve) => { started = resolve; });
     const stuck = failure(changeCampaignAsGm(sender(), async (tx) => {
       await tx.campaign.update({ where: { id: campaignId }, data: { description: 'stuck' } });
+      started();
       await never();
     }));
+    await under;
+    // The next one is given what it always is, so a slow machine does not end it too.
+    limits.restore();
     const next = changeCampaignAsGm(sender(), async () => description());
-    expect(await stuck).toEqual(new Error('Making a change of a campaign took longer than 0.2 seconds'));
+    expect(await stuck).toEqual(new Error('Making a change of a campaign took longer than 1 seconds'));
     expect(await next).toBeNull();
     expect(campaignChangesWaitingFor(campaignId)).toBe(0);
   });
@@ -94,19 +100,19 @@ describe('the turn of a change of the campaign’s row', () => {
   });
 
   it('is not lost to the wait for whoever holds the row, however long that is beside what the change is given', async () => {
-    jest.replaceProperty(CAMPAIGN_TURN_LIMITS, 'workMs', 300);
-    jest.replaceProperty(CAMPAIGN_TURN_LIMITS, 'endMs', 100);
+    jest.replaceProperty(CAMPAIGN_TURN_LIMITS, 'workMs', 1_000);
+    jest.replaceProperty(CAMPAIGN_TURN_LIMITS, 'endMs', 500);
     await whileHeld(async (pid, letGo) => {
       const change = changeCampaignAsGm(sender(), async () => 'made');
       await untilBlockedBy(prisma, pid, 'the change');
-      await new Promise((resolve) => { setTimeout(resolve, 600); });
+      await new Promise((resolve) => { setTimeout(resolve, 2_000); });
       letGo();
       expect(await change).toBe('made');
     });
   });
 
   it('gives its connection back where the row is held for longer than any change waits', async () => {
-    jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 400);
+    jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 2_000);
     await whileHeld(async (pid) => {
       const change = failure(changeCampaignAsGm(sender(), async () => 'made'));
       await untilBlockedBy(prisma, pid, 'the change');
@@ -158,7 +164,7 @@ describe('the turn of a step of the session', () => {
   });
 
   it('gives its connection back where the row is held for longer than a step is given', async () => {
-    jest.replaceProperty(SESSION_STEP, 'timeout', 400);
+    jest.replaceProperty(SESSION_STEP, 'timeout', 2_000);
     await whileHeld(async (pid) => {
       const step = failure(withSessionsHeld(campaignId, async () => 'made'));
       await untilBlockedBy(prisma, pid, 'the step');
