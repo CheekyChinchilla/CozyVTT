@@ -14,7 +14,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { extractAssetId } from '../utils/asset-urls';
 import { tokenPictures } from '../utils/prisma-json';
-import { findUses } from './assetUsage';
+import { documentsThatMayShow, findUses } from './assetUsage';
 import { isAdminNow, WAITING_TRANSACTION } from './gmNow';
 import { JudgedByWhatWas } from './judgedAgain';
 
@@ -37,13 +37,14 @@ export interface AssetGrounds {
 }
 
 /** What uses the file, and whose each use is: what usedByOthersThan goes by. */
-async function usesOf(db: Prisma.TransactionClient, assetId: string): Promise<unknown> {
+async function usesOf(db: Prisma.TransactionClient, asset: Parameters<typeof documentsThatMayShow>[0]): Promise<unknown> {
+  const assetId = asset.id;
   const uses = (await findUses(assetId, db)).map(({ kind, campaignId, ownerId }) => `${kind} ${campaignId} ${ownerId}`);
   const maps = !uses.some((use) => use.startsWith('token ')) ? [] : await db.$queryRaw<{ tokens: Prisma.JsonValue }[]>`
     SELECT tokens FROM "Map" WHERE tokens::text LIKE ${`%${assetId}%`}`;
   const holders = maps.flatMap(({ tokens }) => tokenPictures(tokens).filter((t) => extractAssetId(t.imageUrl) === assetId).map((t) => `${t.controlledBy}`));
-  const documents = await db.documentPicture.findMany({ where: { pictureId: assetId }, select: { documentId: true } });
-  return [uses.sort(), [...new Set(holders)].sort(), documents.map((d) => d.documentId).sort()];
+  const documents = await documentsThatMayShow(asset, db);
+  return [uses.sort(), [...new Set(holders)].sort(), documents.map((d) => d.id).sort()];
 }
 
 async function readGrounds(db: Prisma.TransactionClient, { assetId, userId, isAdmin, into, removes }: AssetChange): Promise<string> {
@@ -57,7 +58,7 @@ async function readGrounds(db: Prisma.TransactionClient, { assetId, userId, isAd
   // Others' use of a file stops only its uploader, who does not run its campaign.
   const narrowed = removes && !admin && asset.scope === 'CAMPAIGN' && asset.uploadedById === userId
     && !roles.some((m) => m.campaignId === asset.campaignId && m.role === 'GM');
-  return JSON.stringify([asset, admin, user, roles, narrowed ? await usesOf(db, assetId) : null]);
+  return JSON.stringify([asset, admin, user, roles, narrowed ? await usesOf(db, { ...asset, id: assetId }) : null]);
 }
 
 /** What `change` is to be judged by. Read before anything else is, so nothing it is judged by can have changed unseen. */

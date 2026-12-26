@@ -72,7 +72,7 @@ const seat = ({ id: userId }: Person, id: string, role: 'GM' | 'PLAYER' | null):
 
 const TEXT = 'as it was';
 /** A file on disk and its row, in the campaign unless it says otherwise. */
-async function file(type: AssetType, owner: Person, scope: AssetScope = 'CAMPAIGN') {
+async function file(type: AssetType, owner: Pick<Person, 'id'>, scope: AssetScope = 'CAMPAIGN') {
   const folder = getFilePath(type, scope === 'CAMPAIGN' ? 'CAMPAIGN' : 'GLOBAL', scope === 'CAMPAIGN' ? campaignId : undefined);
   const name = `${randomUUID()}.${type === 'DOCUMENT' ? 'md' : 'png'}`;
   fs.mkdirSync(folder, { recursive: true });
@@ -298,4 +298,28 @@ it('says that a file kept changing, once a delete of it has been judged five tim
   expect(tries).toBe(5);
   expect(answered(asked)).toEqual({ status: 409, body: { error: 'Conflict', code: 'ASSET_CHANGED', message: 'This file changed while your request waited, so nothing was done. Load the library again, then try once more.' } });
   expect(await row(its)).not.toBeNull();
+});
+
+it('deletes a player’s file though someone who has left keeps saving a document with and without it', async () => {
+  const its = await file('MAP', player);
+  const left = await createTestUser({ displayName: 'Left' });
+  try {
+    const note = await file('DOCUMENT', left);
+    await prisma.asset.update({ where: { id: note.id }, data: { scope: 'USER', campaignId: null } });
+    const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+    let tries = 0;
+    jest.spyOn(appPrisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+      tries += 1;
+      const names = { documentId: note.id, pictureId: its.id };
+      if (tries % 2) await prisma.documentPicture.create({ data: names });
+      else await prisma.documentPicture.deleteMany({ where: names });
+      return real(...args);
+    }) as never);
+    const asked = await player.agent.delete(`/api/assets/${its.id}?force=true`);
+    expect({ status: asked.status, tries }).toEqual({ status: 200, tries: 1 });
+    expect(await row(its)).toBeNull();
+    fs.rmSync(note.filePath, { force: true });
+  } finally {
+    await cleanupUsers([left.id]);
+  }
 });
