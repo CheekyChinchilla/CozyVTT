@@ -278,6 +278,33 @@ describe('a map larger than 10% shows whole', () => {
     }
   });
 
+  // As it does when a side panel is closed: the map then shows whole at more than it is at.
+  it('is never zoomed in by zooming out, after the view has grown', () => {
+    const hook = renderHook((canvas: { width: number; height: number }) => useMapControls({ ...CONFIG, ...LARGE, minZoom: 0.1, canvas }), { initialProps: VIEW });
+    act(() => { hook.result.current.fitToScreen(VIEW.width, VIEW.height); });
+    const fitted = hook.result.current.zoom;
+    expect(fitted).toBeCloseTo(0.068, 3);
+    hook.rerender({ width: 1200, height: 1300 });
+    expect(hook.result.current.minZoom).toBe(0.1);
+
+    act(() => { hook.result.current.handleWheel(wheel(100), RECT); });
+    expect(hook.result.current.zoom).toBe(fitted);
+    act(() => { hook.result.current.zoomOut({ x: 600, y: 650 }); });
+    expect(hook.result.current.zoom).toBe(fitted);
+    act(() => { hook.result.current.pinchStart(); });
+    act(() => { hook.result.current.pinchBy(0.9, { x: 600, y: 650 }, 0, 0); });
+    expect(hook.result.current.zoom).toBe(fitted);
+    // Fingers spreading a little, and closing again.
+    act(() => { hook.result.current.pinchBy(1.2, { x: 600, y: 650 }, 0, 0); });
+    expect(hook.result.current.zoom).toBeCloseTo(fitted * 1.2);
+    act(() => { hook.result.current.pinchBy(1, { x: 600, y: 650 }, 0, 0); });
+    expect(hook.result.current.zoom).toBeCloseTo(fitted);
+    // Once it is past the lowest zoom of the view as it is, that holds again.
+    act(() => { hook.result.current.setZoomLevel(0.5); });
+    act(() => { hook.result.current.setZoomLevel(0.01); });
+    expect(hook.result.current.zoom).toBe(0.1);
+  });
+
   it('leaves 10% the lowest zoom of a map that shows whole at more', () => {
     const result = fitted({}, VIEW);
     expect(result.current.zoom).toBeGreaterThan(0.1);

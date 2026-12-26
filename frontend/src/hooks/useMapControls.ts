@@ -84,11 +84,13 @@ export function useMapControls(config: MapControlsConfig) {
   const panStartRef = useRef<PanOffset>({ x: 0, y: 0 });
 
   /**
-   * Clamp zoom level to min/max bounds
+   * Clamp zoom level to min/max bounds. The lowest rises as the view grows,
+   * as when a side panel is closed, which may leave the map below it: then
+   * the zoom it is changed `from` is the lowest, so zooming out never zooms in.
    */
   const clampZoom = useCallback(
-    (value: number): number => {
-      return Math.max(minZoom, Math.min(maxZoom, value));
+    (value: number, from: number): number => {
+      return Math.max(Math.min(minZoom, from), Math.min(maxZoom, value));
     },
     [minZoom, maxZoom]
   );
@@ -110,7 +112,7 @@ export function useMapControls(config: MapControlsConfig) {
   const zoomTo = useCallback(
     (value: number, about?: ScreenCoordinates) => {
       const { zoom: current, pan } = viewRef.current;
-      const next = clampZoom(value);
+      const next = clampZoom(value, current);
       if (!about) {
         setView(next, pan);
         return;
@@ -211,7 +213,7 @@ export function useMapControls(config: MapControlsConfig) {
   const pinchBy = useCallback(
     (scale: number, centre: ScreenCoordinates, dx: number, dy: number) => {
       const { zoom: current, pan } = viewRef.current;
-      const next = clampZoom(pinchZoomRef.current * scale);
+      const next = clampZoom(pinchZoomRef.current * scale, pinchZoomRef.current);
       setView(next, panKeeping(centre, { x: pan.x + dx, y: pan.y + dy }, next / current));
     },
     [clampZoom, setView]
