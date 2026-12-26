@@ -1354,7 +1354,9 @@ lock, a queue or a package's row, asks it again in the transaction that makes
 it, and the refusal undoes the transaction. A map's change goes through
 `withMapsLockedForGm` (routes) or `withMapLockedFor` (events); a change of the
 campaign's own row through `changeCampaignAsGm`, and any other through
-`holdToGm` (`services/gmNow.ts`).
+`holdToGm` (`services/gmNow.ts`). A character's owner may also change it, so
+its routes run again from the start where the sender's role or the
+character's campaign has changed (`judgedAsItIsNow` in `routes/characters.ts`).
 
 ```typescript
 // ✅ CORRECT - the role is asked once the campaign's row is held

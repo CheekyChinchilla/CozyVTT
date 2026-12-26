@@ -1,0 +1,165 @@
+/**
+ * A change of a character waits for its row, and is judged by the role its
+ * sender has and the campaign the character is in once it has the row: a GM
+ * who handed the seat over meanwhile still changed a player's sheet, and one
+ * whose player took the character out of the campaign still wrote in it.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import request from 'supertest';
+import { createTestApp } from '../../__tests__/helpers/test-app';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
+import { gmOnlySheet, withGmOnlyParts } from '../../__tests__/helpers/gmOnlyPackage';
+import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { getCharacterTemplate } from '../../utils/character-templates';
+import { toJson } from '../../utils/prisma-json';
+
+jest.setTimeout(30_000);
+
+const app = createTestApp();
+const PACKAGE = 'waiting-saves-e2e';
+type Agent = ReturnType<typeof request.agent>;
+type Member = { id: string; agent: Agent };
+let gm: Member;
+let owner: Member;
+/** A player at the same table, who may read the character and not change it. */
+let other: Member;
+let campaignId: string;
+
+const RETIRED = { rank: { label: 'Rank', value: 'mate', version: '1.0.0', retiredAt: '2026-11-28T10:00:00.000Z' } };
+
+beforeAll(async () => {
+  await installPackage(PACKAGE, { change: withGmOnlyParts });
+  const signedIn = async (displayName: string): Promise<Member> => {
+    const user = await createTestUser({ displayName });
+    const agent = request.agent(app);
+    expect((await agent.post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD })).status).toBe(200);
+    return { id: user.id, agent };
+  };
+  [gm, owner, other] = [await signedIn('GM'), await signedIn('Owner'), await signedIn('Other')];
+  campaignId = (await createTestCampaign(gm.id, { name: 'Waiting saves' })).id;
+});
+
+beforeEach(async () => {
+  await Promise.all([seat(gm, 'GM'), seat(owner, 'PLAYER'), seat(other, 'PLAYER')]);
+});
+
+afterEach(async () => {
+  await prisma.character.deleteMany({ where: { userId: { in: [gm.id, owner.id] } } });
+});
+
+afterAll(async () => {
+  await cleanupCampaigns([campaignId]);
+  await cleanupUsers([gm.id, owner.id, other.id]);
+  await uninstallPackage(PACKAGE);
+  await prisma.$disconnect();
+});
+
+type Role = 'GM' | 'PLAYER' | 'SPECTATOR';
+const seat = ({ id: userId }: Member, role: Role | null): Promise<unknown> => (role === null
+  ? prisma.campaignMembership.delete({ where: { userId_campaignId: { userId, campaignId } } })
+  : prisma.campaignMembership.upsert({ where: { userId_campaignId: { userId, campaignId } }, update: { role }, create: { userId, campaignId, role, characterIds: [] } }));
+
+const HORROR = 'HORROR_D100' as const;
+const horrorSheet = (notes: string) => ({ ...getCharacterTemplate(HORROR, 'blank')?.data, notes });
+
+async function characterOf(member: Member, gameSystem: string = HORROR, data: object = horrorSheet('Owes the harbour master.')) {
+  return prisma.character.create({ data: { userId: member.id, name: 'Maren', campaignId, gameSystem, data: toJson(data) } });
+}
+type Row = Awaited<ReturnType<typeof characterOf>>;
+const stored = async ({ id }: Row) => {
+  const { updatedAt: _updatedAt, ...row } = await prisma.character.findUniqueOrThrow({ where: { id } });
+  return row;
+};
+
+/** Hold a character's row, send a request, and make a change once the request waits for the row. */
+async function answerWhen(character: Row, asked: () => request.Test, meanwhile: () => Promise<unknown>) {
+  const { status, body } = await askedWhileHeld(prisma, {
+    lock: (tx) => tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${character.id} FOR UPDATE`, ask: () => asked().timeout(12_000), meanwhile,
+  });
+  return { status, body: body as { message?: string; character?: { data?: Record<string, unknown> } } };
+}
+
+type Change = (agent: Agent, character: Row) => request.Test;
+const save = (body: (character: Row) => object): Change => (agent, character) => agent.put(`/api/characters/${character.id}`).send(body(character));
+const discard: Change = (agent, { id }) => agent.delete(`/api/characters/${id}/retired/rank`);
+const packageCharacter = () => characterOf(owner, PACKAGE, { ...gmOnlySheet(), retired: RETIRED });
+
+const CHANGES: [what: string, change: Change, made: () => Promise<Row>][] = [
+  ['naming it', save(() => ({ name: 'Renamed' })), () => characterOf(owner)],
+  ['a sheet', save(() => ({ data: horrorSheet('Written while waiting.') })), () => characterOf(owner)],
+  ['a sheet of the version loaded', save(({ updatedAt }) => ({ data: horrorSheet('Written while waiting.'), updatedAt: updatedAt.toISOString() })), () => characterOf(owner)],
+  ['discarding a value no longer on the sheet', discard, packageCharacter],
+  ['taking it out of the campaign', (agent, { id }) => agent.post(`/api/characters/${id}/assign`).send({ campaignId: null }), () => characterOf(owner)],
+];
+
+describe('a GM’s change of a player’s character', () => {
+  it.each(CHANGES)('%s ends as another player’s once its sender is no longer the GM', async (...[, change, made]) => {
+    const character = await made();
+    const before = await stored(character);
+    const answer = await answerWhen(character, () => change(gm.agent, character), () => seat(gm, 'PLAYER'));
+    const { status, body } = await change(other.agent, character);
+    expect(answer).toEqual({ status, body });
+    expect(answer.status).toBeGreaterThanOrEqual(400);
+    expect(await stored(character)).toEqual(before);
+  });
+
+  it.each(CHANGES)('%s ends as a stranger’s once its sender has been taken out', async (...[, change, made]) => {
+    const character = await made();
+    const before = await stored(character);
+    const answer = await answerWhen(character, () => change(gm.agent, character), () => seat(gm, null));
+    expect(answer).toEqual({ status: 404, body: { error: 'Not Found', message: 'Character not found' } });
+    expect(await stored(character)).toEqual(before);
+  });
+
+  it.each(CHANGES)('%s ends as a stranger’s once the character is out of the campaign', async (...[, change, made]) => {
+    const character = await made();
+    const { status, body } = await askedWhileHeld(prisma, {
+      lock: (tx) => tx.character.update({ where: { id: character.id }, data: { campaignId: null } }),
+      ask: () => change(gm.agent, character).timeout(12_000), meanwhile: async () => undefined,
+    });
+    expect({ status, body: body as unknown }).toEqual({ status: 404, body: { error: 'Not Found', message: 'Character not found' } });
+    expect(await stored(character)).toEqual({ ...await stored(character), name: 'Maren', data: character.data, campaignId: null });
+  });
+
+  it.each(CHANGES)('%s is made where nothing changed while it waited', async (...[, change, made]) => {
+    const character = await made();
+    const answer = await answerWhen(character, () => change(gm.agent, character), async () => undefined);
+    expect(answer.status).toBe(200);
+  });
+});
+
+describe('an owner’s change of their own character', () => {
+  it('leaves the GM’s Notes alone once they are no longer the GM, and is not sent them', async () => {
+    const character = await characterOf(gm);
+    const answer = await answerWhen(character, () => save(() => ({ data: horrorSheet('Written while waiting.') }))(gm.agent, character), () => seat(gm, 'PLAYER'));
+    expect(answer.status).toBe(200);
+    expect(answer.body.character?.data).not.toHaveProperty('notes');
+    expect((await stored(character)).data).toMatchObject({ notes: 'Owes the harbour master.' });
+  });
+
+  it('is refused once they are a spectator', async () => {
+    const character = await characterOf(owner);
+    const answer = await answerWhen(character, () => save(() => ({ name: 'Renamed' }))(owner.agent, character), () => seat(owner, 'SPECTATOR'));
+    expect({ status: answer.status, message: answer.body.message }).toEqual({ status: 403, message: 'Spectators cannot edit a character in this campaign' });
+    expect((await stored(character)).name).toBe('Maren');
+  });
+
+  it('does not put the character in a campaign they have been taken out of', async () => {
+    const character = await characterOf(owner);
+    await prisma.character.update({ where: { id: character.id }, data: { campaignId: null } });
+    await prisma.campaign.update({ where: { id: campaignId }, data: { gameSystem: HORROR } });
+    const answer = await answerWhen(character, () => owner.agent.post(`/api/characters/${character.id}/assign`).send({ campaignId }), () => seat(owner, null));
+    expect(answer).toEqual({ status: 404, body: { error: 'Not Found', message: 'Campaign not found' } });
+    expect((await stored(character)).campaignId).toBeNull();
+  });
+
+  it('is judged as sent where they may do more by then', async () => {
+    const character = await characterOf(owner);
+    const answer = await answerWhen(character, () => save(() => ({ data: horrorSheet('Written while waiting.') }))(owner.agent, character), () => seat(owner, 'GM'));
+    expect(answer.status).toBe(200);
+    expect((await stored(character)).data).toMatchObject({ notes: 'Owes the harbour master.' });
+  });
+});

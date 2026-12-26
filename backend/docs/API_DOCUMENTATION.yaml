@@ -368,7 +368,13 @@ tags:
   - name: Sessions
     description: Game session lifecycle management
   - name: Characters
-    description: Character creation and management
+    description: |
+      Character creation and management.
+
+      A save, a discard and an assignment wait for another change of the same
+      character. The caller's role in its campaign, and which campaign that
+      is, are read again once the wait is over, and the request is answered
+      as if it had come then.
   - name: Assets
     description: File upload and asset management
   - name: Maps

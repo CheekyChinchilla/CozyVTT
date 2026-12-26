@@ -20,6 +20,7 @@ import {
 } from '../validators/game-systems';
 import { CreateCharacterSchema, UpdateCharacterSchema } from '../validators/characters';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
+import { roleNow } from '../websocket/mapAccess';
 import { broadcastToCampaign, emitCharacterUpdated } from '../websocket/utils';
 import {
   characterForReader, clearGmNotes, hasGmNotes, isGmOf, sheetKeepingGmNotes, sheetUnavailable, sheetWithGmDefaults, sheetWithoutGmNotes,
@@ -34,6 +35,7 @@ import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import { withMapsLocked } from '../utils/mapTokens';
 import { systemsCompatible } from '../utils/gameSystemCompatibility';
+import { WAITING_TRANSACTION } from '../services/gmNow';
 import { holdOwnerCreates } from '../utils/ownerLimit';
 import { getCharacterTemplate } from '../utils/character-templates';
 import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templates';
@@ -46,6 +48,35 @@ import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
 
 const router = Router();
+
+/** Thrown in a change's transaction, which it undoes, where the request was judged by a role or a campaign that is not so any more. */
+class JudgedByWhatWas extends Error {}
+
+/**
+ * Ask, in a transaction that has the row of `character` it waited for, that
+ * the character is in the campaign the request was judged by, and that
+ * `userId` may do there what `role` lets them (roleNow). Throws
+ * JudgedByWhatWas otherwise.
+ */
+async function holdToJudgement(tx: Prisma.TransactionClient, { id, campaignId }: { id: string; campaignId: string | null }, userId: string, role: string | undefined): Promise<void> {
+  const now = await tx.character.findUnique({ where: { id }, select: { campaignId: true } });
+  if (now === null) return;
+  if (now.campaignId !== campaignId) throw new JudgedByWhatWas();
+  if (campaignId !== null && (await roleNow(tx, { campaignId, userId, role })) !== role) throw new JudgedByWhatWas();
+}
+
+/** A handler that is run from its start again where its change was judged by what was so before it waited: it answers as if the request had come now. */
+function judgedAsItIsNow(answer: (req: AuthenticatedRequest, res: Response) => Promise<Response>) {
+  return async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
+    for (;;) {
+      try {
+        return await answer(req, res);
+      } catch (error) {
+        if (!(error instanceof JudgedByWhatWas)) throw error;
+      }
+    }
+  };
+}
 
 /**
  * Tell a campaign's open pages that one of its characters came, went or was
@@ -668,7 +699,7 @@ router.get('/:id/validate', authenticated, async (req: AuthenticatedRequest, res
  * Requires: Authentication
  * Authorization: Character owner OR campaign GM (if character is in a campaign)
  */
-router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -847,7 +878,9 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     // Each write is made only while the character is on the game system its
     // sheet was checked against: an administrator removing the system
     // converts it to a Flexible sheet, and a save of the old sheet that
-    // reached the write after that is refused, as a stale one is.
+    // reached the write after that is refused, as a stale one is. And only
+    // while the character is in the campaign, and the sender has the role
+    // there, that the request was judged by (holdToJudgement).
     const stillOnSystem = { id, gameSystem: character.gameSystem };
     let updatedCharacter;
     if (loadedAt !== undefined) {
@@ -860,6 +893,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
           where: { ...stillOnSystem, updatedAt: new Date(loadedAt) },
           data: updateData,
         });
+        await holdToJudgement(tx, character, userId, membership?.role);
         if (written.count > 0 && isPackageSheet) await holdToLoadedPackage(tx, entry);
         return written.count;
       });
@@ -871,6 +905,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       // its package landing after the read above is not put back.
       updatedCharacter = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
+        await holdToJudgement(tx, character, userId, membership?.role);
         const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
         if (fresh.gameSystem !== character.gameSystem) return null;
         const written = await tx.character.update({
@@ -882,7 +917,11 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
         return written;
       });
     } else {
-      const { count } = await prisma.character.updateMany({ where: stillOnSystem, data: updateData });
+      const { count } = await prisma.$transaction(async (tx) => {
+        const written = await tx.character.updateMany({ where: stillOnSystem, data: updateData });
+        await holdToJudgement(tx, character, userId, membership?.role);
+        return written;
+      }, WAITING_TRANSACTION);
       updatedCharacter = count === 0 ? null : await prisma.character.findUniqueOrThrow({ where: { id }, include: withCampaign });
     }
     if (updatedCharacter === null) return characterChanged(res);
@@ -1050,6 +1089,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       character: characterForReader(updatedCharacter, isGm),
     });
   } catch (error) {
+    if (error instanceof JudgedByWhatWas) throw error;
     if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     logger.error('Error updating character', { err: error });
     return res.status(500).json({
@@ -1057,7 +1097,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       message: 'Failed to update character',
     });
   }
-});
+}));
 
 /** What a discard answers for an entry that is not kept, and for one the caller may not discard: alike, so nothing tells that it is there. */
 export const RETIRED_NOT_KEPT = { error: 'Not Found', message: 'No such value is kept on this sheet.' } as const;
@@ -1075,7 +1115,7 @@ export const RETIRED_PART_REFUSED = { error: 'Validation Error', message: 'That 
  * under the row's lock; the answer is the sheet as the reader reads it,
  * with its new version, and the campaign is told as for a save.
  */
-router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req, res) => {
   try {
     const userId = req.session.userId!;
     const { id, partId } = req.params;
@@ -1102,6 +1142,7 @@ router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRe
     const withCampaign = { campaign: { select: { id: true, name: true } } } as const;
     const updated = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
+      await holdToJudgement(tx, character, userId, membership?.role);
       const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
       // Converted meanwhile by the removal of its package: nothing is kept any more.
       if (fresh.gameSystem !== character.gameSystem) return null;
@@ -1120,10 +1161,11 @@ router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRe
     }
     return res.status(200).json({ message: 'Value discarded', character: characterForReader(updated, isGm) });
   } catch (error) {
+    if (error instanceof JudgedByWhatWas) throw error;
     logger.error('Error discarding a value no longer on the sheet', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to discard the value' });
   }
-});
+}));
 
 /**
  * DELETE /api/characters/:id
@@ -1191,7 +1233,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
  * Authorization: Character owner only
  * Validation: User must be a member of the target campaign (if assigning)
  */
-router.post('/:id/assign', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -1254,6 +1296,8 @@ router.post('/:id/assign', authenticated, async (req: AuthenticatedRequest, res:
       // and off the owner's list there, whoever asked.
       const { updatedCharacter, leftCampaignId } = await prisma.$transaction(async (tx) => {
         const held = await holdCharacter(tx, id);
+        // Its owner may, wherever it is by now; anyone else asked as the GM of the campaign it was in.
+        if (ownerId !== userId) await holdToJudgement(tx, character, userId, 'GM');
         const leftCampaignId = held?.campaignId ?? null;
         if (leftCampaignId) await removeFromMemberCharacters(tx, ownerId, leftCampaignId, id);
         const updatedCharacter = await tx.character.update({
@@ -1340,6 +1384,8 @@ router.post('/:id/assign', authenticated, async (req: AuthenticatedRequest, res:
       const fromCampaignId = held?.campaignId ?? null;
       if (fromCampaignId && fromCampaignId !== campaignId) await removeFromMemberCharacters(tx, userId, fromCampaignId, id);
       await addToMemberCharacters(tx, userId, campaignId, id);
+      // Listed on their membership, whose row is held from here: one taken out while this waited has none.
+      if ((await roleNow(tx, { campaignId, userId, role: membership.role })) !== membership.role) throw new JudgedByWhatWas();
       if (fromCampaignId !== campaignId) await clearGmNotes(tx, id);
       const updatedCharacter = await tx.character.update({
         where: { id },
@@ -1366,13 +1412,14 @@ router.post('/:id/assign', authenticated, async (req: AuthenticatedRequest, res:
       character: characterForReader(updatedCharacter, membership.role === 'GM'),
     });
   } catch (error) {
+    if (error instanceof JudgedByWhatWas) throw error;
     logger.error('Error assigning character to campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
       message: 'Failed to assign character to campaign',
     });
   }
-});
+}));
 
 /**
  * POST /api/characters/:id/copy
