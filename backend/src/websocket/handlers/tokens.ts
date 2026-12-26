@@ -24,7 +24,7 @@ import { orderCrossedBy, tokenNews, tokensAsTold } from '../fogTokens';
 import { noteSightChange, noteTokensGiven, sightChangesOf, sightIsToTell, tokensGivenTo } from '../sightChanges';
 import { noteCarriedPicture } from '../../utils/carriedPictures';
 import { getState as getCombatState } from '../initiativeState';
-import { orderFollows, resendInitiativeState } from './initiative';
+import { orderFollows, resendInitiativeSoon } from './initiative';
 import { createTurnQueue } from '../../utils/turnQueue';
 
 /** A drop that is saved: the token as it was and as it is, and the map as it was stored, which decides which of its readers see it. */
@@ -995,7 +995,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // is follows each player's sight, which their own tokens take with them.
       const changesOrder = orderCrossedBy(campaignId, dropped.stored, dropped.was, dropped.written)
         || (dropped.stored.lightingEnabled && getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, dropped.stored, [dropped.written]));
-      if (changesOrder) await resendInitiativeState(io, campaignId);
+      if (changesOrder) resendInitiativeSoon(campaignId);
 
       logger.debug('token.move.end', { tokenId, ...dropped.written.position, userId });
     } catch (error) {

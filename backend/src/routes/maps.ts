@@ -52,7 +52,7 @@ import { roleNow } from '../websocket/mapAccess';
 import { changeCampaignAsGm, gmRefusal, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
-import { orderFollows, sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
+import { orderFollows, sendInitiativeState, resendInitiative, resendInitiativeSoon } from '../websocket/handlers/initiative';
 import { currentMapChanged } from '../websocket/handlers/drawings';
 import { deleteExplored, deleteExploredNow } from '../websocket/handlers/exploration';
 import {
@@ -329,20 +329,6 @@ const MAP_FLAGS_OF_SIGHT = ['fogEnabled', 'lightingEnabled', 'globalIllumination
 /** A map's fog or light was switched, or its fog covered again: send the order again where a combatant stands on it. */
 async function resendInitiativeOf(campaignId: string, mapId: string): Promise<void> {
   if (getCombatState(campaignId).combatants.some((c) => c.mapId === mapId)) await resendInitiative(campaignId);
-}
-
-/**
- * A token in the initiative order was changed or removed: send the order
- * again, as each member may see it, so the tracker follows the token. A
- * failure here must not fail the request that changed the token.
- */
-async function resendInitiativeFor(campaignId: string, tokenId: string): Promise<void> {
-  if (!getCombatState(campaignId).combatants.some((c) => c.tokenId === tokenId)) return;
-  try {
-    await sendInitiativeState(getSocketInstance(), campaignId);
-  } catch (error) {
-    logger.warn('Initiative order not re-sent after a token change', { err: error });
-  }
 }
 
 /**
@@ -2068,14 +2054,13 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // A combatant's own change follows the token. A layer, visibility or
     // controller change on a player's token may move them between planes, and
     // on a lit map its place, its size and how far it sees decide what is in
-    // their sight, which changes what they are sent of the whole order.
+    // their sight, which changes what they are sent of the whole order. It is
+    // sent after the answer, which it would keep from a player.
     const changesPlane = updates.layer !== undefined || shapes.value.visible !== undefined || updates.controlledBy !== undefined;
     const changesSight = updatedMap.lightingEnabled && (requested !== undefined || shapes.value.size !== undefined || updates.sightRadius !== undefined);
-    if ((changesPlane || changesSight) && orderFollows(campaignId, updatedMap, [was, updatedToken])) {
-      await resendInitiative(campaignId);
-    } else {
-      await resendInitiativeFor(campaignId, tokenId);
-    }
+    const changesOrder = changesPlane || changesSight
+      ? orderFollows(campaignId, updatedMap, [was, updatedToken])
+      : getCombatState(campaignId).combatants.some((c) => c.tokenId === tokenId);
 
     // Answered as the map fetch answers, never with the stored row: that row
     // carries every token, hidden ones included, with notes, stat blocks and
@@ -2085,11 +2070,13 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // null where that leaves it out, so the reply never holds what the map
     // beside it does not.
     const mapSent = filterMapData(updatedMap, role, await getSpiritVisibility(campaignId, userId), userId);
-    return res.status(200).json({
+    res.status(200).json({
       message: 'Token updated successfully',
       token: role === 'GM' ? updatedToken : (readTokens(mapSent.tokens).find((t) => t.id === tokenId) ?? null),
       map: mapSent,
     });
+    if (changesOrder) resendInitiativeSoon(campaignId);
+    return;
   } catch (error) {
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);

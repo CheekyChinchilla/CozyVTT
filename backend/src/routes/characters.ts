@@ -28,7 +28,7 @@ import { tokenNews } from '../websocket/fogTokens';
 import {
   characterForReader, clearGmNotes, hasGmNotes, isGmOf, sheetKeepingGmNotes, sheetUnavailable, sheetWithGmDefaults, sheetWithoutGmNotes,
 } from '../utils/gmNotes';
-import { resendInitiative } from '../websocket/handlers/initiative';
+import { resendInitiativeSoon } from '../websocket/handlers/initiative';
 import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
@@ -1039,12 +1039,11 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     // A combatant bound to this character shows the token's picture, which
     // the sync above may just have changed.
     for (const affectedCampaignId of campaignsWithChangedTokens) {
-      await resendInitiative(affectedCampaignId);
+      resendInitiativeSoon(affectedCampaignId);
     }
 
-    // The maps may have been waited for, and the order's tables read, and the
-    // owner have gone from the campaign meanwhile. Where that cannot be read,
-    // it is as at the save.
+    // The maps may have been waited for, and the owner have gone from the
+    // campaign meanwhile. Where that cannot be read, it is as at the save.
     if (newPicture && tableId) {
       const stillIn = await ownerStillIn(updatedCharacter.userId, tableId).catch((error: unknown) => {
         logger.warn('Whether a saved character is still its table’s could not be read; the table is told as at the save', { err: error, characterId: id });

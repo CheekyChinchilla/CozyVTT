@@ -6541,7 +6541,8 @@ paths:
           campaigns the caller is GM of are changed. The answer does not say
           whether any token was changed or left as it was. The token's name is not
           touched. Each campaign whose tokens changed has its initiative
-          state resent. A failure here is logged and does not fail the save.
+          state resent, which the answer does not wait for. A failure here is
+          logged and does not fail the save.
         - If the character is in a campaign and its owner is still a member,
           the update broadcasts `character.updated` to that campaign with
           `characterId`, `character`, `userId` and `tokensChanged` (whether
@@ -9648,7 +9649,8 @@ paths:
         initiative order again to every connected member
         (`initiative.state`), each as they may see it, whenever anything is
         in the order, whether or not this token is a combatant. Any other
-        update sends the order again only if this token is in it.
+        update sends the order again only if this token is in it. The order
+        is sent once the update is answered, which does not wait for it.
       operationId: updateToken
       security:
         - cookieAuth: []
