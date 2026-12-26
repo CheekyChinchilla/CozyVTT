@@ -20,7 +20,7 @@ import type { MapTelling } from '../utils/mapTokens';
 import { fogFits, keepNews, loadFogState, sendFogTo, tellingFog, tellingOr, type Token, type TokenNews } from './shared';
 import { campaignSockets, stillInCampaign } from './utils';
 import { sendAsRead, tableOf } from './readAgain';
-import { noteSightChange } from './sightChanges';
+import { noteSightChange, noteTokensGiven } from './sightChanges';
 import { getState as getCombatState } from './initiativeState';
 
 /**
@@ -139,6 +139,7 @@ export function tellingFogAsked(io: Server, campaignId: string, mapId: string, a
       for (const token of tokensSentTo(map, asker.role ?? 'PLAYER', planesOn(map.tokens, map.campaign)(asker.userId), asker.userId)) {
         asker.emit('token:appeared', { token, mapId });
       }
+      if (asker.userId) noteTokensGiven(asker.userId);
     })),
     missed: () => keepNews(io, campaignId, mapId, { fog: 'shown', map: 'players' }),
   };

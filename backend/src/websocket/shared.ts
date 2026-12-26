@@ -24,6 +24,7 @@ import { emitNewestState } from './outgoingQueue';
 import { tellInMapTurn, type MapTelling, type MapTurn } from '../utils/mapTokens';
 import { preparedMapSettings } from './mapNews';
 import { exploredOf, sendAsRead, tableOf, toldApart } from './readAgain';
+import { noteTokensGiven } from './sightChanges';
 
 /**
  * A token as stored in the `Map.tokens` JSON column.
@@ -855,7 +856,10 @@ function sendToPages(
       if ((s as unknown as AuthenticatedSocket).role === 'GM' && (typeof audience === 'string' ? audience === 'players' : !audience.gm)) continue;
       attempt('map.changed', () => {
         const sent = typeof audience !== 'string' && audience.pages?.has(s.id) ? whole(s) : forChange(s);
-        if (sent) s.emit('map.changed', sent);
+        if (!sent) return;
+        s.emit('map.changed', sent);
+        const { userId } = s as unknown as AuthenticatedSocket;
+        if (userId) noteTokensGiven(userId);
       });
     }
   } else if (!onTable) {

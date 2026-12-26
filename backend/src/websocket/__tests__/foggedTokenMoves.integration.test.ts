@@ -209,6 +209,75 @@ describe('a token carried', () => {
   });
 });
 
+describe('a token a drag took from their pages', () => {
+  /** Carry the goblin from the clear into the fog, which every player is told of at the frame. */
+  async function carriedIn(): Promise<void> {
+    await table.set({ tokens: goblinAt(3, 3), revealed: CLEAR });
+    await carry('gm', GOBLIN, [4, 3], [9, 7]);
+    for (const member of table.members()) {
+      expect(member.storyOf(GOBLIN)).toEqual(['start', 'moved 4,3', 'gone']);
+      member.clear();
+    }
+  }
+
+  it('is not said to have gone again when it is put down there', async () => {
+    await carriedIn();
+    await drop('gm', GOBLIN, 9, 7);
+    expect(table.gm.storyOf(GOBLIN).at(-1)).toBe('moved 9,7');
+    for (const member of table.members()) expect(member.events()).toEqual([]);
+  });
+
+  it('nor when the frames go on for longer than who they go to is kept', async () => {
+    await carriedIn();
+    await pause(1050);
+    await carryOn('gm', GOBLIN, [10, 7]);
+    await drop('gm', GOBLIN, 10, 7);
+    for (const member of table.members()) expect(member.events()).toEqual([]);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['their page has read the map again', () => table.fetched()],
+    ['their page has asked for the fog again', async () => {
+      for (const { client } of table.members()) client.emit('fog:request_state', { mapId: table.mapId });
+      await table.settled();
+      for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['appeared 3,3']);
+    }],
+    ['the map was sent to them again', async () => {
+      await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${table.mapId}`).send({ name: 'Renamed' }).expect(200);
+      await table.settled();
+      for (const member of table.members()) expect(member.events('map.changed')).toHaveLength(1);
+    }],
+    ['the fog was changed', async () => {
+      await fog('hide', [square(4, 3)]);
+      await fog('reveal', [square(4, 3)]);
+    }],
+    ['a second page of the GM’s carried it through the clear', async () => {
+      const second = await table.connect('gm');
+      for (const [event, body] of [['token.move.start', {}], ['token.move', { x: 4, y: 4 }], ['token.move', { x: 5, y: 3 }]] as const) {
+        second.client.emit(event, { mapId: table.mapId, tokenId: GOBLIN, ...body });
+        await pause(80);
+      }
+      for (const member of table.members()) expect(member.holds(GOBLIN)).toBe(true);
+    }],
+  ])('is said to have gone once more where %s since', async (_what, since) => {
+    await carriedIn();
+    await since();
+    await drop('gm', GOBLIN, 9, 7);
+    for (const member of table.members()) expect(member.storyOf(GOBLIN).at(-1)).toBe('gone');
+  });
+
+  it('and brought back is said to have gone when the next drag puts it down there', async () => {
+    await carriedIn();
+    await drop('gm', GOBLIN, 5, 3);
+    for (const member of table.members()) {
+      expect(member.storyOf(GOBLIN)).toEqual(['moved 5,3', 'appeared 5,3']);
+      member.clear();
+    }
+    await drop('gm', GOBLIN, 9, 7);
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['gone']);
+  });
+});
+
 describe('a token carried while the fog changes', () => {
   it('goes at the next frame once the square it is over is covered', async () => {
     await table.set({ tokens: goblinAt(3, 3), revealed: CLEAR });

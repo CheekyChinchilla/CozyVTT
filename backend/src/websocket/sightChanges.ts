@@ -19,3 +19,21 @@ export function sightChangesOf(mapId: string): number {
 export function noteSightChange(mapId: string): void {
   sightChanges.set(mapId, sightChangesOf(mapId) + 1);
 }
+
+/**
+ * How many times each member's pages have been given tokens since the server
+ * started: a map read or sent, a token a drag brought into their view. A frame
+ * that takes a token from a page is all that page has to be told of its going,
+ * unless one of these came since: then it may have the token back where it was
+ * stored, and would go on drawing it there. A read is counted as it is asked
+ * for, so a drop stored after it has been answered from the map as it was.
+ */
+const tokensGiven = new Map<string, number>();
+
+export function tokensGivenTo(userId: string): number {
+  return tokensGiven.get(userId) ?? 0;
+}
+
+export function noteTokensGiven(userId: string): void {
+  tokensGiven.set(userId, tokensGivenTo(userId) + 1);
+}

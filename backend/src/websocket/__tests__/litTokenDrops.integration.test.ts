@@ -75,6 +75,20 @@ describe('a token the GM puts down', () => {
     expect(table.spectator.events()).toEqual([]);
   });
 
+  it('where a frame took it out of their sight is not said to have gone again', async () => {
+    await start();
+    say('gm', 'token.move.start', { tokenId: GOBLIN });
+    for (const [x, y] of [[5, 4], [14, 3]]) {
+      await pause(80);
+      say('gm', 'token.move', { tokenId: GOBLIN, x, y });
+    }
+    await pause(80);
+    expect(table.player.storyOf(GOBLIN)).toEqual(['start', 'moved 5,4', 'gone']);
+    await drop('gm', GOBLIN, 14, 3);
+    expect(table.player.storyOf(GOBLIN)).toEqual(['start', 'moved 5,4', 'gone']);
+    expect(table.other.storyOf(GOBLIN).at(-1)).toBe('appeared 14,3');
+  });
+
   it('and hid is not named to them, though they had it as it was carried', async () => {
     await start();
     say('gm', 'token.move.start', { tokenId: GOBLIN });
