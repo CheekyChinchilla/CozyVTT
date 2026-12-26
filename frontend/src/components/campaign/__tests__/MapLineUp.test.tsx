@@ -519,6 +519,83 @@ describe('the grid found in the picture', () => {
     expect(box(SIZE)).toHaveValue('71');
   });
 
+  /** Picks a picture, which loads with this size. */
+  const pickAndLoad = async (id: string, size: readonly [number, number] = WIDE) => {
+    await pick(id);
+    await load(size, id);
+  };
+  const isOffered = () => screen.queryByText('Grid detected') !== null;
+
+  it.each([
+    ['Create Map', () => openCreate(null)],
+    ['Edit Map', () => openEdit(stored())],
+  ])('stays dismissed for a picture that is picked again after another, in %s', async (_form, open) => {
+    h.detectMapGrid.mockResolvedValue(found(70.4));
+    await open();
+    await pickAndLoad('the-shore');
+    await press('Dismiss suggestion');
+    await pickAndLoad('the-harbour');
+    expect(isOffered()).toBe(true);
+    await press('Dismiss suggestion');
+    await pickAndLoad('the-shore');
+    expect(isOffered()).toBe(false);
+    await pickAndLoad('the-harbour');
+    expect(isOffered()).toBe(false);
+  });
+
+  it('is not offered again for a picture whose own lines come back with it, set by hand since', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
+    await openCreate(null);
+    await pickAndLoad('the-shore');
+    await press('Apply');
+    type(LEFT, '40');
+    leave(LEFT);
+    await pickAndLoad('the-harbour', [900, 900]);
+    expect(isOffered()).toBe(true);
+    await pickAndLoad('the-shore');
+    expect(box(LEFT)).toHaveValue('40');
+    expect(isOffered()).toBe(false);
+  });
+
+  it('is not offered again for a picture whose lines were changed under another one of its size', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
+    await openCreate(null);
+    await pickAndLoad('the-shore');
+    await press('Apply');
+    await pickAndLoad('the-harbour');
+    expect(isOffered()).toBe(false);
+    type(LEFT, '40');
+    leave(LEFT);
+    await pickAndLoad('the-shore');
+    expect(box(LEFT)).toHaveValue('40');
+    expect(isOffered()).toBe(false);
+  });
+
+  it('is offered again for a picture whose lines went to another one, so it can be applied', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
+    await openCreate(null);
+    await pickAndLoad('the-shore');
+    await press('Apply');
+    await pickAndLoad('the-harbour', [900, 900]);
+    await press('Apply');
+    expect(isOffered()).toBe(false);
+    await pickAndLoad('the-shore');
+    expect(tickBox()).not.toBeChecked();
+    expect(isOffered()).toBe(true);
+  });
+
+  it('is offered afresh in Create Map opened again', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4));
+    const form = (isOpen: boolean) => <CreateMapModal isOpen={isOpen} campaignId="campaign-1" gameSystem={null} onClose={vi.fn()} onCreated={vi.fn()} />;
+    const { rerender } = render(form(true));
+    await pickAndLoad('the-shore');
+    await press('Dismiss suggestion');
+    rerender(form(false));
+    rerender(form(true));
+    await pickAndLoad('the-shore');
+    expect(isOffered()).toBe(true);
+  });
+
   it('keeps an offset that was set when it is applied without one', async () => {
     h.detectMapGrid.mockResolvedValue(found(70.4));
     await openEdit(stored());

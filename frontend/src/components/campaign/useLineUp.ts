@@ -74,6 +74,8 @@ export interface LineUp {
   offsetY: number;
   /** What the map is saved with: each offset the one to the first line. Null for a stretched picture, or while the square size is not known. */
   placement: PicturePlacement;
+  /** Lines are held for this picture, which has loaded: it is lined up, or ticking brings back what was entered. */
+  hasLines: boolean;
   /** The squares the picture needs, once it has loaded. */
   squares: Size | null;
   tooLarge: boolean;
@@ -200,6 +202,7 @@ export function useLineUp({ picture, pictureId, squaresAcross, gridType, drawn, 
     offsetX,
     offsetY,
     placement,
+    hasLines: loaded && (on || (held.cellSize !== null && !otherSize && (own || compared))),
     squares,
     tooLarge: squares !== null && Math.max(squares.width, squares.height) > MAP_LIMITS.maxSide,
     reading: picture.state === 'loading' || first.state === 'loading',
