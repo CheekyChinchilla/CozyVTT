@@ -62,7 +62,7 @@ import { drawingsFor, moveDrawings } from '../services/mapDrawings';
 import {
   campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, drawnOnRefused, refuseDrawnEarlier, refusePlacedEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
 } from '../services/statBlockInCampaign';
-import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
+import { numberedName, placeWithNoDrop } from '../utils/tokenPlacement';
 import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap, tellNews, keepNews, type MapNews, type TokenNews, type Token, broadcastMapData, fogFits, FogTooLargeError } from '../websocket/shared';
 import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, type FogCrossings } from '../websocket/fogTokens';
@@ -1639,7 +1639,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     }
 
     // Added with no drop position: the position is where to start looking.
-    // The square and the name are settled below, under the map's lock.
+    // The place and the name are settled below, under the map's lock.
     if (tokenData.autoPlace !== undefined && typeof tokenData.autoPlace !== 'boolean') {
       return res.status(400).json({ error: 'Validation Error', message: 'Token autoPlace must be true or false' });
     }
@@ -1761,7 +1761,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
       const token = autoPlace
         ? {
             ...newToken,
-            position: nearestFreePosition(position, size, layer, fresh, tokens),
+            position: placeWithNoDrop(position, size, layer, fresh, tokens),
             name: numberedName(newToken.name, tokens.map((t) => t.name)),
           }
         : { ...newToken, position };

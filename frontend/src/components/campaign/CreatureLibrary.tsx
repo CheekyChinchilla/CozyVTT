@@ -336,13 +336,14 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     // HP from the creature's stat block; creatures saved before HP was tracked
     // fall back to 10, which the GM can adjust via NpcQuickEditor
     const hpMax = creature.statBlock?.hpMax ?? 10;
+    const size = creature.size || { width: 1, height: 1 };
 
     try {
       const tokenPayload = {
         name: creature.name,
         imageUrl: creature.imageUrl || '',
-        ...autoPlacement(viewedMap),
-        size: creature.size || { width: 1, height: 1 },
+        ...autoPlacement(viewedMap, { size }),
+        size,
         type: TokenType.NPC,
         displayMode: creature.displayMode || 'pog',
         disposition: creature.disposition,

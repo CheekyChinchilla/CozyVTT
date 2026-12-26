@@ -178,13 +178,13 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
     if (!campaign || !viewedMap) return;
     setPlacingId(template.id);
 
-
+    const size = template.size || { width: 1, height: 1 };
     try {
       const tokenPayload = {
         name: template.name,
         imageUrl: template.imageUrl || '',
-        ...autoPlacement(viewedMap),
-        size: template.size || { width: 1, height: 1 },
+        ...autoPlacement(viewedMap, { size }),
+        size,
         type: template.type || TokenType.OBJECT,
         displayMode: template.displayMode || 'pog',
         disposition: template.disposition || null,

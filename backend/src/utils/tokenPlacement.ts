@@ -1,12 +1,14 @@
 /**
  * Where, and under what name, a token goes when it is added with no drop
  * position (Add to Map, a library creature, a token template). The client
- * names the square it is looking at; the server settles the rest under the
- * map's lock, from the tokens as they are then, so two GMs adding at once
- * cannot take the same square or the same number.
+ * names the square it is looking at, or on a map of hexes the place it found
+ * free; the server settles the rest under the map's lock, from the tokens as
+ * they are then, so two GMs adding at once cannot take the same place or the
+ * same number.
  */
 
-import { clampTokenPosition, footprintOf, placeOf } from './tokenCentre';
+import { gridTypeOf, HEX_GRID_TYPES } from './rules/mapGrid';
+import { clampTokenPosition, footprintOf, placeOf, standsOnOther } from './tokenCentre';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -82,6 +84,29 @@ export function nearestFreePosition(
     }
   }
   return best ?? clampTokenPosition({ x: Math.round(from.x), y: Math.round(from.y) }, size, map);
+}
+
+/**
+ * Where a token of `size` on `layer` added with no drop position goes. On a
+ * map of hexes that is where it was asked for, kept on the map: the page
+ * found the nearest free hex, and this knows nothing of hexes. Where another
+ * token of the layer has come to stand there (standsOnOther), and on every
+ * other map, it is the nearest free square.
+ */
+export function placeWithNoDrop(
+  asked: Point,
+  size: Size,
+  layer: string,
+  map: { width: number; height: number; gridType: string },
+  others: readonly PlacedToken[],
+): Point {
+  const type = gridTypeOf(map.gridType);
+  if (HEX_GRID_TYPES.some((hex) => hex === type)) {
+    const position = clampTokenPosition(asked, size, map);
+    const isTaken = others.some((other) => (other.layer ?? 'token') === layer && standsOnOther(other, { position, size }));
+    if (!isTaken) return position;
+  }
+  return nearestFreePosition(asked, size, layer, map, others);
 }
 
 const sameName = (a: string): string => a.trim().toLowerCase();

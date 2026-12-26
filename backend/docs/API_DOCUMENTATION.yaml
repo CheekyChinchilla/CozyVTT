@@ -9490,8 +9490,9 @@ paths:
         back until it fits, and one larger than the map is put at its corner;
         the reply's `token.position` is where it was placed. The server
         assigns the token's `id`. With `autoPlace: true` the server also
-        chooses the nearest free square and numbers a repeated name (see
-        `TokenInput`).
+        chooses the nearest free square, or on a map of hexes keeps
+        `position` while no other token stands there, and numbers a repeated
+        name (see `TokenInput`).
 
         A map holds at most 1,000 tokens. Adding one to a full map answers
         400 with `error: Limit Exceeded` and adds nothing; the count is taken
@@ -17663,8 +17664,14 @@ components:
             (`Goblin 2`), within the 200 character limit; a name the map does
             not have is kept as sent. With no free square, the token goes at
             `position`. The reply's `token` holds the square and the name that
-            were chosen. It is a whole square on every type of map; a token
-            standing across two squares covers both. Anything but a boolean is refused (400), and
+            were chosen. It is a whole square on a map whose `gridType` is
+            `square` or `none`; a token standing across two squares covers
+            both. On `hex-rows` and `hex-columns` the token goes at
+            `position` itself, as it does without `autoPlace`, unless another
+            token on its layer has its middle nearer to its own than half
+            the longer side of either, and then on the nearest free square: the
+            server works out no hexes, so send the position of a free one.
+            Anything but a boolean is refused (400), and
             `position` must still be on the map. Omitted or `false`, the token
             stands where `position` puts it, under the name sent, as before.
         sightRadius:

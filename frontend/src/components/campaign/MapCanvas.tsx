@@ -1246,13 +1246,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mapControls is a new object each render; lastFittedMapIdRef keeps the fit to once per map
   }, [mapShown, currentMap?.id, canvasSize.width, canvasSize.height]);
 
-  // The square in the middle of the view, which a token added with no drop
-  // position starts from (map/viewCentre.ts).
+  // The point in the middle of the view, which a token added with no drop
+  // position goes near (map/viewCentre.ts).
   const { screenToGrid } = mapControls;
   const viewedMapId = currentMap?.id;
   useEffect(() => {
     if (!viewedMapId || canvasSize.width === 0 || canvasSize.height === 0) return undefined;
-    publishViewCentre(viewedMapId, squareOf(screenToGrid({ x: canvasSize.width / 2, y: canvasSize.height / 2 })));
+    publishViewCentre(viewedMapId, screenToGrid({ x: canvasSize.width / 2, y: canvasSize.height / 2 }));
     return () => forgetViewCentre(viewedMapId);
   }, [viewedMapId, canvasSize.width, canvasSize.height, screenToGrid]);
 

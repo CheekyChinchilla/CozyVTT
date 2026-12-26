@@ -190,14 +190,17 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
     setError(null);
 
     // Placed near the middle of what the GM is looking at, on a free square
-    // (the server settles it, and numbers a name the map already has).
+    // or hex (the server settles it, and numbers a name the map already has).
+    // An object keeps to the material plane.
+    const layer = tokenType === TokenType.OBJECT ? TokenLayer.TOKEN : tokenLayer;
     try {
       // Build type-specific payload
       const basePayload = {
         name: tokenName.trim(),
         imageUrl: selectedAsset?.id || pickedCharacter?.tokenImageUrl || '',
-        ...autoPlacement(viewedMap),
+        ...autoPlacement(viewedMap, { size: tokenSize, layer }),
         size: tokenSize,
+        layer,
         type: tokenType,
         displayMode,
         conditions: [] as string[],
@@ -208,7 +211,6 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
         tokenPayload = {
           ...basePayload,
           characterId: pickedCharacter?.id ?? null,
-          layer: tokenLayer,
           visible: true,
           controlledBy: assignTo !== 'none' ? assignTo : null,
           disposition: null,
@@ -222,7 +224,6 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
         const hpValue = hpMax > 0 ? { current: hpMax, max: hpMax, temp: 0 } : null;
         tokenPayload = {
           ...basePayload,
-          layer: tokenLayer,
           visible: !placeHidden,
           controlledBy: assignTo !== 'none' ? assignTo : null,
           disposition,
@@ -236,7 +237,6 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
         // Object
         tokenPayload = {
           ...basePayload,
-          layer: TokenLayer.TOKEN,
           visible: !placeHidden,
           controlledBy: null,
           disposition: null,

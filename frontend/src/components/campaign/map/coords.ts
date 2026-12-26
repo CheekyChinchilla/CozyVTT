@@ -29,7 +29,7 @@ import type { FogState } from '@/types/walls';
 import { gridTypeOf, HEX_GRID_TYPES, roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
 import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { ArrowKey, PxRect } from './gridUnits';
-import { hexesUnder, hexesWithRoom, hexSidePx, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type HexMap } from './hexGrid';
+import { hexesUnder, hexesWithRoom, hexSidePx, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type HexMap } from './hexGrid';
 import type { Point } from './mapGeometry';
 
 export { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
@@ -355,6 +355,20 @@ export function droppedPosition(cells: GridCells, at: Position, size: Size): Pos
   const about = { x: at.x - size.width / 2, y: at.y - size.height / 2 };
   const hexes = hexesOf(cells);
   return hexes ? ontoHex(hexes, about, size) : keptOnMap(cells, about, size);
+}
+
+/**
+ * The position sent with a new token of `size` that nobody dropped, near a
+ * point. On hexes it is the nearest place where it is clear of `others`, or
+ * with none left the hex the point is in; the server keeps it, unless another
+ * token has come to stand there. On any other map it is the square the point
+ * is in, and the server looks for a free one from there.
+ */
+export function freePosition(cells: GridCells, at: Position, size: Size, others: readonly CentredToken[]): Position {
+  const hexes = hexesOf(cells);
+  if (!hexes) return clampTokenPosition(squareOf(at), ONE_CELL, { width: cells.cols, height: cells.rows });
+  const free = nearestFreeStand(hexes, { x: at.x, y: cells.rows - at.y }, size, others);
+  return free ? standPosition(hexes, free, size) : droppedPosition(cells, at, size);
 }
 
 /**

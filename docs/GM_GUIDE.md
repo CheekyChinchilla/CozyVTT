@@ -330,7 +330,7 @@ Each map has its own setting, so a campaign can have a country on hexes and a ce
 |---|---|
 | Moving a token | It goes to the hex you click. A player's token cannot end its move on a hex another creature covers |
 | The arrow keys | One press is one hex, and with **Shift** five. Two of the keys run straight along the row or column. The other two step from one to the next, a little to one side and back, so a held key goes straight |
-| Placing a token | A character dragged from the roster lands on the hex under the pointer, and a duplicate beside its original. Every other new token goes on the nearest free square of the map's scale, near the middle of what you are looking at, and onto a hex when you first move it |
+| Placing a token | A character dragged from the roster lands on the hex under the pointer, and a duplicate beside its original. Every other new token goes on the nearest free hex to the middle of what you are looking at |
 | Where a token stands | Its card says the row and the hex, such as "Row 5, hex 4", or on a map in columns "Column 5, hex 4". Both count from 1, from the top left |
 | **Diagonal Movement** | Not offered: every step to a neighbouring hex is one hex |
 | **Walls** and **Draw** | With **Snap to grid** on, walls go to the corners of the hexes, and drawings to a corner or the middle of one. **Mapmaker** still paints on squares |
@@ -563,7 +563,7 @@ Everything except a character dragged from the roster lands near the middle of w
 
 **On a map with no grid**, click exactly where the token should go, and it is put down there. The part of the token you picked it up by stays under the pointer. While you hold it, the distance shown is the straight line from where it stood, such as "Carried 17 ft". A character you drag from the roster lands centred under the pointer, and a duplicate lands beside its original. Tokens placed with **Place on Map** or **Add to Map** still go on the nearest free square of the map's scale, so they do not pile up. The arrow keys move a token as far as one square, or five with **Shift**. See [Maps with no grid](#maps-with-no-grid).
 
-**On a [hex map](#hex-maps)**, click the hex the token should go to.
+**On a [hex map](#hex-maps)**, click the hex the token should go to. Tokens placed with **Place on Map** or **Add to Map** go on the nearest free hex, so they do not pile up.
 
 Clicking a token also selects it, with a dashed light-blue ring, and right-clicking a token selects the one whose menu opens. A click on empty ground clears the selection; dragging the map leaves it alone. While a wall, fog or light tool, **Draw**, the ruler or the area template is up, or **Ping** is pressed, a click goes to that tool, so the selection stays as it was. Switching maps starts with nothing selected.
 

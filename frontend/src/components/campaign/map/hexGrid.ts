@@ -39,7 +39,7 @@
 
 import type { Position, Size } from '@/types';
 import { GRID_REPEAT, roundPosition, type HexLayout } from '@/utils/rules/mapGrid';
-import { clampTokenPosition, footprintOf, sizeInCells, tokenCentre, type CentredToken } from '@/utils/tokenCentre';
+import { clampTokenPosition, footprintOf, sizeInCells, standsOnOther, tokenCentre, type CentredToken } from '@/utils/tokenCentre';
 import { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
 import type { Point } from './mapGeometry';
 
@@ -324,11 +324,18 @@ export function nearestStand(grid: HexGrid, at: Point, size: Size): Point {
 /** The position of a token of `size` centred on a point in cells, before it is rounded. */
 const positionAbout = (map: HexMap, at: Point, { width, height }: Size): Position => ({ x: at.x - width / 2, y: map.rows - at.y - height / 2 });
 
+/** The same as it is stored, to a thousandth of a cell. */
+function storedAbout(map: HexMap, at: Point, size: Size): Position {
+  const { x, y } = positionAbout(map, at, size);
+  return { x: roundPosition(x), y: roundPosition(y) };
+}
+
+/** The parts of a hex a token of `size` may be centred on: those two of its corners, or its middle (standsOnCorner). */
+const partsFor = (size: Size): readonly Site['part'][] => (standsOnCorner(size) ? ['first', 'last'] : ['middle']);
+
 /** Whether a token of `size` centred on a site is whole on the map, by the position it is stored at. */
 function hasRoom(map: HexMap, { at }: Site, size: Size): boolean {
-  const position = positionAbout(map, at, size);
-  const x = roundPosition(position.x);
-  const y = roundPosition(position.y);
+  const { x, y } = storedAbout(map, at, size);
   const kept = clampTokenPosition({ x, y }, size, { width: map.cols, height: map.rows });
   return kept.x === x && kept.y === y;
 }
@@ -339,7 +346,7 @@ const ROOM_REACH = 2;
 /** The nearest site with room for a token of `size` to a point in cells already kept on the map; null where the map has none. */
 function siteWithRoom(map: HexMap, to: Point, size: Size): Site | null {
   const { line, place } = lineOf(map.type, middleUnder(map.type, to).hex);
-  const parts: Site['part'][] = standsOnCorner(size) ? ['first', 'last'] : ['middle'];
+  const parts = partsFor(size);
   const sites: Site[] = [];
   for (let l = line - ROOM_REACH; l <= line + ROOM_REACH; l++) {
     for (let p = place - ROOM_REACH; p <= place + ROOM_REACH; p++) {
@@ -396,8 +403,7 @@ export function standAfterSteps(map: HexMap, at: Point, key: ArrowKey, steps: nu
 
 /** The position a token of `size` centred on a point is sent and stored with, to a thousandth of a cell. */
 export function standPosition(map: HexMap, centre: Point, size: Size): Position {
-  const position = positionAbout(map, inCells(map, centre), size);
-  return { x: roundPosition(position.x), y: roundPosition(position.y) };
+  return storedAbout(map, inCells(map, centre), size);
 }
 
 /** The point a token stands on, in map pixels: its centre, or for one off the hexes the place it would go to if it were put down there. Null for one with no place (placeOf). */
@@ -430,14 +436,58 @@ export function hexOfToken(map: HexMap, token: CentredToken): Hex | null {
  */
 export function hexesUnder(map: HexMap, token: CentredToken): Hex[] {
   const stand = standOf(map, token);
-  if (!stand) return [];
-  const own = hexAt(map, stand);
-  const { width, height } = sizeInCells(token.size);
+  return stand ? hexesAbout(map.type, inCells(map, stand), sizeInCells(token.size)) : [];
+}
+
+/** The hexes a token of `size` covers from where it stands, in cells. */
+function hexesAbout(type: HexLayout, { x, y }: Point, { width, height }: Size): Hex[] {
+  const own = middleUnder(type, { x, y }).hex;
   const across = Math.max(width, height);
-  const { x, y } = inCells(map, stand);
-  return hexesInBox(map.type, { x: x - across / 2, y: y - across / 2, w: across, h: across }).filter((hex) => {
-    const { at } = siteOf(map.type, hex, 'middle');
+  return hexesInBox(type, { x: x - across / 2, y: y - across / 2, w: across, h: across }).filter((hex) => {
+    const { at } = siteOf(type, hex, 'middle');
     const isInside = Math.hypot(at.x - x, at.y - y) < across / 2 - NEARLY;
     return isInside || (hex.col === own.col && hex.row === own.row);
   });
+}
+
+// ── A place that is free ────────────────────────────────────────────────────
+
+/** How far from a point a free place is looked for first, in cells. */
+const FIRST_LOOK = 4;
+
+/**
+ * The centre nearest to a point that a token of `size` can have, whole on the
+ * map, where it shares no hex with any of `others` (hexesUnder) and neither
+ * stands on the other (standsOnOther), which one that was put on no hex may.
+ * Null where the map has none.
+ */
+export function nearestFreeStand(map: HexMap, at: Point, size: Size, others: readonly CentredToken[]): Point | null {
+  const { type, cols, rows } = map;
+  const to = keptCentre(map, inCells(map, at), size);
+  const nameOf = ({ col, row }: Hex): string => `${col},${row}`;
+  const taken = new Set(others.flatMap((other) => hexesUnder(map, other)).map(nameOf));
+  const isTaken = (hex: Hex): boolean => taken.has(nameOf(hex));
+  const isFree = (site: Site): boolean => {
+    // Its own hex first, which it always covers: on a crowded map that settles most of them.
+    if (isTaken(site.hex) || !hasRoom(map, site, size) || hexesAbout(type, site.at, size).some(isTaken)) return false;
+    const token = { position: storedAbout(map, site.at, size), size };
+    return !others.some((other) => standsOnOther(other, token));
+  };
+  for (let reach = FIRST_LOOK; ; reach *= 2) {
+    const left = Math.max(0, to.x - reach);
+    const top = Math.max(0, to.y - reach);
+    const box = { x: left, y: top, w: Math.min(cols, to.x + reach) - left, h: Math.min(rows, to.y + reach) - top };
+    const sites = hexesInBox(type, box)
+      .flatMap((hex) => partsFor(size).map((part) => siteOf(type, hex, part)))
+      .map((site) => ({ site, far: Math.hypot(site.at.x - to.x, site.at.y - to.y) }))
+      // Past the reach there may be a nearer one outside the box.
+      .filter(({ far }) => far <= reach)
+      .sort((a, b) => a.far - b.far);
+    const first = sites.find(({ site }) => isFree(site));
+    if (first) {
+      const asNear = sites.filter(({ site, far }) => Math.abs(far - first.far) < NEARLY && isFree(site));
+      return inPx(map, nearestSite(asNear.map(({ site }) => site), to).at);
+    }
+    if (reach >= cols + rows) return null;
+  }
 }

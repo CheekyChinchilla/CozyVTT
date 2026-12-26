@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest';
 import type { Position, Size } from '@/types';
 import { roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
 import {
-  besidePosition, carriedPosition, droppedPosition, footprintsOverlap, hasGridLines, isHex, keptOnMap, mapCells, mapGrid, measuredFrom, positionAt,
+  besidePosition, carriedPosition, droppedPosition, footprintsOverlap, freePosition, hasGridLines, isHex, keptOnMap, mapCells, mapGrid, measuredFrom, positionAt,
   positionPx, resizedPosition, standsAnywhere, stepFrom, takesFractions, type ArrowKey, type GridCells,
 } from '../coords';
 import { hexCentre, hexesOfMap, hexesUnder, hexNeighbours, standPosition, standWithin, type Hex, type HexMap } from '../hexGrid';
@@ -171,6 +171,44 @@ describe('the place of a copy', () => {
     const tight: GridCells = { type, cols: 2, rows: 2 };
     const at = droppedPosition(tight, { x: 1, y: 1 }, sized(2));
     expect(keptOnMap(tight, beside(type, at, sized(2), tight), sized(2))).toEqual(beside(type, at, sized(2), tight));
+  });
+});
+
+describe('the place of a token nobody dropped', () => {
+  it.each(LAYOUTS)('is the hex the point is in, and the nearest that is free once a token is there (%s)', (type) => {
+    const cells = cellsOf(type);
+    const seen = { x: 9.7, y: 7.2 };
+    const placed: { position: Position; size: Size }[] = [];
+    for (const size of [1, 2, 3, 1, 4, 1]) {
+      const position = freePosition(cells, seen, sized(size), placed);
+      expect(position).toEqual(droppedPosition(cells, { x: position.x + size / 2, y: position.y + size / 2 }, sized(size)));
+      expect(placed.filter((other) => footprintsOverlap(cells, other, { position, size: sized(size) }))).toEqual([]);
+      if (placed.length === 0) expect(position).toEqual(droppedPosition(cells, seen, sized(size)));
+      placed.push({ position, size: sized(size) });
+    }
+  });
+
+  it.each(LAYOUTS)('is on the map for a view of what is past its edge (%s)', (type) => {
+    const cells = cellsOf(type);
+    for (const seen of [{ x: -8, y: 40 }, { x: 31, y: -2 }]) {
+      const position = freePosition(cells, seen, sized(2), []);
+      expect(position).toEqual(keptOnMap(cells, position, sized(2)));
+      expect(position).toEqual(droppedPosition(cells, seen, sized(2)));
+    }
+  });
+
+  it.each(LAYOUTS)('is the hex the point is in where none is free (%s)', (type) => {
+    const cells = mapCells({ width: 3, height: 3, gridType: type });
+    const full = hexesOfMap({ type, cellPx: 1, cols: 3, rows: 3 })
+      .map((hex) => ({ position: standPosition({ type, cellPx: 1, cols: 3, rows: 3 }, hexCentre({ type, cellPx: 1 }, hex), sized(1)), size: sized(1) }));
+    expect(freePosition(cells, { x: 1.4, y: 1.4 }, sized(1), full)).toEqual(droppedPosition(cells, { x: 1.4, y: 1.4 }, sized(1)));
+  });
+
+  it.each<GridType>(['square', 'none'])('is the square the point is in on a map of the kind %s, for the server to look from', (gridType) => {
+    const cells = mapCells({ width: 20, height: 15, gridType });
+    const there = [{ position: { x: 9, y: 7 }, size: sized(1) }];
+    expect(freePosition(cells, { x: 9.7, y: 7.2 }, sized(3), there)).toEqual({ x: 9, y: 7 });
+    expect(freePosition(cells, { x: 40, y: -3 }, sized(3), there)).toEqual({ x: 19, y: 0 });
   });
 });
 

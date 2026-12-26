@@ -9,7 +9,7 @@ import { useState, useEffect, useEffectEvent, useRef } from 'react';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useGameStore, useCharacterHp, useOnlineUserIds } from '@/stores/gameStore';
-import { characterTokenDrag, characterTokenRequest } from '@/utils/characterTokenDrag';
+import { CHARACTER_TOKEN_SIZE, characterTokenDrag, characterTokenRequest } from '@/utils/characterTokenDrag';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
 import { useOnRejoin } from '@/hooks/useOnRejoin';
@@ -222,7 +222,7 @@ export default function CampaignRoster() {
    * The drag works too, but only if you can see both the roster and the map at
    * once — and it is the only way there was, so a GM with the roster open over
    * the map had no way to place anyone. Placed near the middle of the map's
-   * view, on a free square, the same as the creature library, because a menu
+   * view, on a free square or hex, as the creature library does, because a menu
    * click has no cursor position.
    */
   const handleAddTokenToMap = async () => {
@@ -233,7 +233,7 @@ export default function CampaignRoster() {
     handleCloseContextMenu();
     if (!character) return;
 
-    const { position, autoPlace } = autoPlacement(viewedMap);
+    const { position, autoPlace } = autoPlacement(viewedMap, { size: CHARACTER_TOKEN_SIZE });
 
     try {
       const result = await api.addToken(campaign.id, viewedMap.id, {

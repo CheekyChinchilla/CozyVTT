@@ -154,6 +154,8 @@ vi.mock('../map/useMapAnimations', async (original) => {
 });
 
 import MapCanvas from '../MapCanvas';
+import { droppedPosition, mapCells } from '../map/coords';
+import { autoPlacement } from '../map/viewCentre';
 import { useGameStore } from '@/stores/gameStore';
 
 type GridType = CampaignMap['gridType'];
@@ -781,6 +783,20 @@ describe('on a map of hexes', () => {
     expect(sentOf('token.move')).toEqual([goblinAt(to.x, to.y)]);
     expect(sentOf('token.move.end')).toEqual([goblinAt(to.x, to.y)]);
     expect(positionOf('tok-goblin')).toEqual(to);
+  });
+
+  it('a token added with no drop goes to the hex in the middle of the view, by the exact point', async () => {
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600));
+    // Cells of 57 pixels, so the middle of the view is a part of one from a line both ways.
+    const map = mapWith('hex-rows', 57);
+    h.set({ currentMap: map });
+    await act(async () => { render(<MapCanvas />); });
+    show();
+    const size = { width: 1, height: 1 };
+    // The sixth row from the top, and the seventh hex of it.
+    expect(droppedPosition(mapCells(map), { x: 400 / 57, y: 20 - 300 / 57 }, size)).toEqual({ x: 6.5, y: 14.593 });
+    expect(autoPlacement(map, { size }).position).toEqual({ x: 6.5, y: 14.593 });
+    box.mockRestore();
   });
 
   it('a token two hexes wide goes where three hexes meet', () => {

@@ -155,12 +155,12 @@ describe('the square a token with no drop position starts from', () => {
     ['on the last square', { x: 19, y: 14 }, { x: 19, y: 14 }],
   ])('is kept on the map for a view centred %s', (_where, seen, starts) => {
     publishViewCentre('map-p', seen);
-    expect(autoPlacement({ id: 'map-p', width: 20, height: 15 }).position).toEqual(starts);
+    expect(autoPlacement({ id: 'map-p', width: 20, height: 15, gridType: 'square' }, { size: sized(1) }).position).toEqual(starts);
     forgetViewCentre('map-p');
   });
 
   it('is the whole square at the middle of a map an odd number of squares across', () => {
-    expect(autoPlacement({ id: 'map-q', width: 21, height: 15 }).position).toEqual({ x: 10, y: 7 });
+    expect(autoPlacement({ id: 'map-q', width: 21, height: 15, gridType: 'square' }, { size: sized(1) }).position).toEqual({ x: 10, y: 7 });
   });
 });
 

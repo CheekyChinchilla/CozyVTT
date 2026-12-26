@@ -1483,7 +1483,8 @@ export interface CreateTokenRequest {
   /**
    * Added with no drop position: `position` is where to start looking. The
    * server puts the token on the nearest square free of other tokens on its
-   * layer and numbers its name if the map has it ("Goblin 2").
+   * layer, or on a map of hexes leaves it at `position` while no other token
+   * stands there, and numbers its name if the map has it ("Goblin 2").
    */
   autoPlace?: boolean;
   /**

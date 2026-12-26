@@ -99,6 +99,19 @@ export function tokenCentre(token: CentredToken, gridSize: number, mapHeight: nu
 }
 
 /**
+ * Whether one token stands on another: the centre of one is within the
+ * other's own ground (ownReach). Never for one with no place (placeOf). On a
+ * map of hexes the server moves a token added with no drop off another by it,
+ * and the page sends no place that it would.
+ */
+export function standsOnOther(one: CentredToken, other: CentredToken): boolean {
+  const from = tokenCentre(one, 1, 0);
+  const to = tokenCentre(other, 1, 0);
+  if (!from || !to) return false;
+  return Math.hypot(to.x - from.x, to.y - from.y) < Math.max(ownReach(one.size), ownReach(other.size));
+}
+
+/**
  * The cell of a map a token's centre is in, numbered as fog numbers its
  * squares: from the top left, row by row. It decides whether fog hides the
  * token: the server sends a player a token whose cell is revealed, and the
