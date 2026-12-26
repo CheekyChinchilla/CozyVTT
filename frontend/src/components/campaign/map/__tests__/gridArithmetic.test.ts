@@ -201,9 +201,11 @@ function hexesByName(file: string, text: string): string[] {
 const MAY_NAME_HEXES = ['components/campaign/map/hexGrid.ts'];
 /** The files that may take the geometry of hexes itself, each for what coords.ts does not answer. */
 const MAY_TAKE_HEXES: Record<string, string> = {
+  'components/campaign/map/aoeGeometry.ts': 'says where a cone or a line leaves one',
   'components/campaign/map/coords.ts': 'answers for hexes to the rest of the map',
   'components/campaign/map/layers/drawHexGrid.ts': 'draws their sides',
   'components/campaign/map/standing.ts': 'says which one a token is on',
+  'utils/geometry.ts': 'counts them between two points',
 };
 
 describe('hexes', () => {

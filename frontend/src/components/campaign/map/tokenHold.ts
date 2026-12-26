@@ -23,7 +23,7 @@
 
 import type { Position, Token, TokenMoveEvent } from '@/types';
 import { gridMeasure, type GridMeasure, type MeasuredMap } from '@/utils/geometry';
-import { carriedPosition, mapCells, takesFractions, type CellsOfMap } from './coords';
+import { carriedFrom, carriedPosition, mapCells, takesFractions, type CellsOfMap } from './coords';
 import { tokenCoversCell } from './tokenHitTest';
 
 /** The move that puts a held token back where it was picked up. */
@@ -76,12 +76,15 @@ export function pressPutsBack(held: Pick<Token, 'position' | 'size'>, press: { a
 /**
  * How far a held token has come: from its own square, as the store has it,
  * to where it is drawn (heldDrawnAt), by the map's Grid Scale and diagonal
- * rule, as the ruler takes them.
+ * rule, as the ruler takes them. On hexes it is the hexes from where it stood
+ * to where it would stand, so a token on a corner that goes to the next one
+ * has come one, though the ruler may find both on one hex.
  */
 export function carriedDistance(
   held: Pick<Token, 'position' | 'size'>,
   carrier: Carrier | null,
   map: CellsOfMap & MeasuredMap,
 ): GridMeasure {
-  return gridMeasure(held.position, heldDrawnAt(held, carrier, map), map);
+  const from = carriedFrom(mapCells(map), held.position, held.size);
+  return gridMeasure(from, carrier ? carriedSquare(carrier, held.size, map) : from, map);
 }

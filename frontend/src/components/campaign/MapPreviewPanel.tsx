@@ -146,7 +146,7 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
             </button>
             <button
               type="button"
-              onClick={detection.settle}
+              onClick={detection.dismiss}
               className="touch-target text-xs px-2 py-1 text-warning-ink hover:text-warning-ink transition-colors"
               aria-label="Dismiss suggestion"
             >

@@ -19,15 +19,24 @@ export async function sessionOf(tx: Prisma.TransactionClient): Promise<number> {
 }
 
 /**
- * Until another session waits on a lock the session `pid` holds. `db` must
- * read on a connection of its own, never the transaction's. Throws when
- * nothing has waited after five seconds.
+ * The statement of every session that waits on a lock the session `pid`
+ * holds. `db` must read on a connection of its own, never the transaction's.
+ *
+ * Another test file's session is among them where it wants the same row. A
+ * document whose pictures were not read yet is such a row: the delete of any
+ * file reads the newest of them, whoever's they are, and writes that it did
+ * (readSomeUnreadDocuments, services/sharedDocumentPictures.ts). A test that
+ * holds a document's row stores it as read (`picturesReadAt`).
  */
+export async function waitingFor(db: Reader, pid: number): Promise<string[]> {
+  const sessions = await db.$queryRaw<{ query: string }[]>`SELECT query FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+  return sessions.map(({ query }) => query);
+}
+
+/** Until another session waits on a lock the session `pid` holds (waitingFor). Throws when nothing has waited after five seconds. */
 export async function untilBlockedBy(db: Reader, pid: number, what: string): Promise<void> {
   for (let tries = 0; tries < 200; tries += 1) {
-    const [{ waiting }] = await db.$queryRaw<{ waiting: number }[]>`
-      SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
-    if (waiting > 0) return;
+    if ((await waitingFor(db, pid)).length > 0) return;
     await new Promise((resolve) => { setTimeout(resolve, 25); });
   }
   throw new Error(`${what} never waited on the lock this test holds`);

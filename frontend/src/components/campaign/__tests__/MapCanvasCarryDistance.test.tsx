@@ -231,6 +231,23 @@ describe('with a mouse', () => {
     expect(carried()).toBe('Carried 4.5 m (3 sq)');
   });
 
+  // The first hex has its middle half a square across and 0.577 down; the third of the second row, 3 across and 1.443 down.
+  it('counts hexes on a map of them, to the one the token would be put down on', () => {
+    h.set({ currentMap: mapWith({ gridType: 'hex-rows' }) });
+    render(<MapCanvas />);
+    show(token('tok-goblin', 'Goblin', 0, 18.923));
+    click({ clientX: 25, clientY: 29 });
+    expect(carried()).toBe('Carried 0 ft (0 hexes)');
+
+    mouse.move(surface(), { clientX: 80, clientY: 35 });
+    expect(carried()).toBe('Carried 5 ft (1 hex)');
+    mouse.move(surface(), { clientX: 155, clientY: 66 });
+    expect(carried()).toBe('Carried 15 ft (3 hexes)');
+
+    click({ clientX: 155, clientY: 66 });
+    expect(sentOf('token.move.end')).toEqual([{ tokenId: 'tok-goblin', mapId: 'map-a', x: 2.5, y: 18.057 }]);
+  });
+
   // The card says who is already standing where the token would land.
   it("shows above the card of a token the pointer is over", () => {
     render(<MapCanvas />);

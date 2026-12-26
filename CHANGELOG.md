@@ -47,7 +47,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A map can have no grid.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Set **Grid** to **None** in **Create Map** or **Edit Map**, and tokens go exactly where they are put, by mouse, finger or arrow key. Every map you have keeps its squares. See [Maps with no grid](docs/GM_GUIDE.md#maps-with-no-grid).
 
-- **A map can be laid out in hexes.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Set **Grid** in **Create Map** or **Edit Map** to hexes in rows or in columns, and line them up with the ones printed on your picture. Tokens stand on hexes, and fog of war is still painted in squares. See [Hex maps](docs/GM_GUIDE.md#hex-maps).
+- **A map can be laid out in hexes.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Set **Grid** in **Create Map** or **Edit Map** to hexes in rows or in columns, and line them up with the ones printed on your picture. Tokens stand on hexes, distances read "15 ft (3 hexes)", and fog of war is still painted in squares. See [Hex maps](docs/GM_GUIDE.md#hex-maps).
 
 - **A grid can be lined up with the squares printed on a map's picture.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Tick **Line the grid up** in **Create Map** or **Edit Map**, or click **Apply** on a detected grid, which often finds where its squares start. What is on the map follows the picture, and a move of a square or more resets fog and explored areas. See [Lining the grid up with your picture](docs/GM_GUIDE.md#lining-the-grid-up-with-your-picture).
 
@@ -122,6 +122,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **Create Map and Edit Map call Fantasy d20 by its name.** The **Alternating** choice under **Diagonal Movement** read "ORC d20 default", and now reads "Fantasy d20 default".
 
 - **Grid detected gives the size a picture's squares really are.** It gave every size as a multiple of 5, so squares of 64 pixels were offered as 65, and it could be several pixels out on a large picture.
+
+- **A Grid detected suggestion you dismiss stays away.** It came back when you picked another picture and then the first one again.
 
 - **The wall brush follows the lines of the picture on every map.** With **Snap to grid** off it looked in the wrong place wherever the picture was not exactly the map's size in pixels.
 

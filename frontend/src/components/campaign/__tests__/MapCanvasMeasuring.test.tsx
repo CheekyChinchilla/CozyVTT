@@ -300,6 +300,60 @@ describe('the ruler on a map of squares', () => {
   });
 });
 
+// On 20 rows of squares: the third hex of the fourth row has its middle 3 across and 3.175 down, the sixth of the fifth 5.5 and 4.041.
+describe('the ruler on a map of hexes', () => {
+  it.each([
+    ['hex-rows', { x: 3.2, y: 16.7 }, { x: 5.7, y: 16.1 }, { x: 3, y: 16.825 }, { x: 5.5, y: 15.959 }],
+    ['hex-columns', { x: 3.3, y: 16.8 }, { x: 3.9, y: 14.3 }, { x: 3.175, y: 17 }, { x: 4.041, y: 14.5 }],
+  ] as const)('runs from the middle of the hex clicked to the middle of the one under the pointer, and counts them (%s)', async (gridType, from, to, start, end) => {
+    await open(mapWith({ gridType, diagonalRule: 'alternating' }));
+    press(RULER);
+    click(at(from.x, from.y));
+    mouse.move(surface(), at(to.x, to.y));
+    const calls = await overlay();
+    expect(placeOfCall(calls, 'moveTo')).toEqual(start);
+    expect(placeOfCall(calls, 'lineTo')).toEqual(end);
+    // 13 ft in a straight line.
+    expect(labels(calls)).toEqual(['15 ft  (3 hexes)']);
+  });
+
+  it('says one hex for the next one, and nothing for the hex it started on', async () => {
+    await open(mapWith({ gridType: 'hex-rows', distanceUnit: 'mi', distancePerCell: 6, feetPerSquare: 6 }));
+    press(RULER);
+    click(at(3.2, 16.7));
+    mouse.move(surface(), at(2.8, 17));
+    expect(labels(await overlay())).toEqual([]);
+    mouse.move(surface(), at(3.9, 16.7));
+    expect(labels(await overlay())).toEqual(['6 mi  (1 hex)']);
+  });
+
+  it("starts on the hex a player's token is counted from, the lowest of the three for one two wide", async () => {
+    h.set({ userRole: 'PLAYER' });
+    // On the top point of the fourth hex of the fifth row.
+    await open(mapWith({ gridType: 'hex-rows' }), mine(2.5, 15.536, 2));
+    press(RULER);
+    mouse.move(surface(), at(5.6, 16));
+    const calls = await overlay();
+    expect(placeOfCall(calls, 'moveTo')).toEqual({ x: 3.5, y: 15.959 });
+    expect(labels(calls)).toEqual(['10 ft  (2 hexes)']);
+  });
+
+  it('ends in the middle of the hex a finger lifts on', async () => {
+    await open(mapWith({ gridType: 'hex-rows' }));
+    press(RULER);
+    const finger = contact('touch', 5);
+    finger.down(surface(), at(3.2, 16.7));
+    finger.move(surface(), at(4.5, 16.4));
+    finger.move(surface(), at(5.7, 16.1));
+    finger.up(surface(), at(5.7, 16.1));
+    finger.leave(surface());
+    const calls = await overlay();
+    expect(placeOfCall(calls, 'moveTo')).toEqual({ x: 3, y: 16.825 });
+    expect(placeOfCall(calls, 'lineTo')).toEqual({ x: 5.5, y: 15.959 });
+    expect(labels(calls)).toEqual(['15 ft  (3 hexes)']);
+  });
+});
+
 const AOE = 'AoE Shape - area of effect overlay';
 const METRES = { distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2 } as const;
 const sizeBox = (name: string) => screen.getByRole<HTMLInputElement>('spinbutton', { name });
@@ -394,12 +448,37 @@ describe('placing a spell area', () => {
     expect(placeOfCall(await overlay(), 'arc')).toEqual({ x: 8.5, y: 5.5 });
   });
 
+  it('puts it on the middle of the hex clicked on a map of hexes, or exactly there with Snap to grid off', async () => {
+    await open(mapWith({ gridType: 'hex-rows' }));
+    press(AOE);
+    expect(snapSwitch()).toBeChecked();
+    click(at(3.2, 16.7));
+    expect(placeOfCall(await overlay(), 'arc')).toEqual({ x: 3, y: 16.825 });
+    // 4 squares' worth across, and as much down.
+    press('Cube');
+    expect(placeOfCall(await overlay(), 'rect')).toEqual({ x: 1, y: 18.825 });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Snap to grid' }));
+    click(at(3.2, 16.7));
+    expect(placeOfCall(await overlay(), 'rect')).toEqual({ x: 1.2, y: 18.7 });
+  });
+
+  it("starts a cone aimed straight up from its hex's top point", async () => {
+    await open(mapWith({ gridType: 'hex-rows' }));
+    press(AOE);
+    press('Cone');
+    click(at(3.2, 16.7));
+    mouse.move(surface(), at(3, 19));
+    expect(placeOfCall(await overlay(), 'moveTo')).toEqual({ x: 3, y: 17.402 });
+  });
+
   // What the lines under a cone or a line say, before it is placed and after.
   it.each([
     ['none', false, null, 'Move the cursor to aim it around that point'],
     ['none', true, null, 'Drag from that point to aim it'],
     ['square', false, 'Alt+click to place it freely, off the grid', 'Move the cursor to aim it around that square'],
     ['square', true, 'Untick Snap to grid to place it freely, off the grid', 'Drag from its square to aim it'],
+    ['hex-rows', false, 'Alt+click to place it freely, off the grid', 'Move the cursor to aim it around that hex'],
+    ['hex-columns', true, 'Untick Snap to grid to place it freely, off the grid', 'Drag from its hex to aim it'],
   ] as const)('says how to aim a cone on a map of kind %s (by touch: %s)', async (gridType, touch, before, after) => {
     byTouch = touch;
     await open(mapWith({ gridType }));

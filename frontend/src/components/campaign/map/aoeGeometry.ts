@@ -22,12 +22,17 @@
  * **continuous** function of the anchor and the aim — see its comment for why
  * anything that classifies the angle into sectors is wrong.
  *
+ * On a map of hexes a shape is centred on the middle of a hex and none is
+ * fitted to the grid: a cube keeps its true size and cuts through hexes, as a
+ * circle does. A cone and a line leave the hex by its own outline (`exitPoint`).
+ *
  * All coordinates here are **map pixels with a top-left origin**, matching
  * coords.ts — grid lines fall on exact multiples of `gridSize`, so no
  * bottom-left flip is involved.
  */
 
-import { gridSquaresToPx, snapToGridLine, snapToSquareCentre } from './coords';
+import { gridSquaresToPx, isHex, snapToGridLine, snapToSquareCentre, type SnapGrid } from './coords';
+import { hexExitPoint } from './hexGrid';
 
 export { snapToGridLine, snapToSquareCentre };
 
@@ -115,6 +120,14 @@ export function squareExitPoint(centre: Pt, gridSize: number, angleRad: number):
   if (!Number.isFinite(t)) return { x: centre.x, y: centre.y };
 
   return { x: centre.x + cos * t, y: centre.y + sin * t };
+}
+
+/**
+ * Where an aim from the middle of a cell of the map's grid leaves the cell: a
+ * hex on a map of hexes (hexExitPoint, hexGrid.ts), and a square on any other.
+ */
+export function exitPoint({ type, cellPx }: SnapGrid, centre: Pt, angleRad: number): Pt {
+  return isHex(type) ? hexExitPoint({ type, cellPx }, centre, angleRad) : squareExitPoint(centre, cellPx, angleRad);
 }
 
 // Sphere and cylinder have no entry here on purpose. They sit on their anchor

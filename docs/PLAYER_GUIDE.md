@@ -397,7 +397,7 @@ When the GM has placed your character's token on the map, you can move it: click
 
 **On a map with no grid.** Some maps have no squares: your GM decides that for each map. There your token goes down exactly where you click, and the part of it you picked up stays under the pointer. An arrow key moves it as far as one square would be, 5 ft on most maps, or five times that with **Shift**, and it stops at the edge of the map.
 
-**On a hex map.** Some maps have hexes. Click the hex your token should go to. An arrow key moves it one hex, or five with **Shift**: two of the keys run straight along a row or a column, and the other two step from one to the next. A token two hexes wide stands on the point where three hexes meet.
+**On a hex map.** Some maps have hexes. Click the hex your token should go to. An arrow key moves it one hex, or five with **Shift**: two of the keys run straight along a row or a column, and the other two step from one to the next. While you hold your token the distance counts hexes, such as "Carried 15 ft (3 hexes)". A token two hexes wide stands on the point where three hexes meet.
 
 *GIF pending — Picking up a player token and placing it across the map.*
 
@@ -533,13 +533,13 @@ Distances are in the unit your GM chose for the map: feet, metres, miles or kilo
 | 30 ft | 6 | 9 m |
 | 60 ft | 12 | 18 m |
 
-**Ruler** (the ruler icon): measures from **your own token**, so there's nothing to click: turn it on and move the cursor, and the distance follows, using the map's scale and its diagonal rule, such as "15 ft (3 sq)" or "4.5 m (3 sq)". On a map with no grid it is the straight line from the middle of your token to the cursor, with no squares: "17 ft". If your GM hasn't placed your token on the map yet, the ruler has nothing to measure from and won't draw.
+**Ruler** (the ruler icon): measures from **your own token**, so there's nothing to click: turn it on and move the cursor, and the distance follows, using the map's scale and its diagonal rule, such as "15 ft (3 sq)" or "4.5 m (3 sq)". On a map with no grid it is the straight line from the middle of your token to the cursor, with no squares: "17 ft". On a hex map it counts hexes from the one your token is on: "15 ft (3 hexes)". A token two hexes wide is counted from the hex its card names, the lowest of the three it covers and, where two are as low, the one on the right, so the ruler can read one hex more or less than the distance shown while you carry it. If your GM hasn't placed your token on the map yet, the ruler has nothing to measure from and won't draw.
 
 On a touch screen, which has no cursor, tap the square you want to measure to, or slide one finger to it: the line stays when you lift, and the next tap moves its end. While the ruler is up, one finger measures and two fingers move and zoom the map. A tap on your own token still picks it up and puts the ruler away, and while you hold it a tap puts it down, as it would with the ruler away. A stylus taps the same way.
 
 **AoE Shape** (the lightning icon): draws a spell area. Pick **Circle**, **Cone**, **Line** or **Cube**, set the size in the map's unit or use one of the presets, and move the cursor to position it. The size starts at 4 squares' worth, which is 20 ft at 5 ft a square. The smallest size is one square's worth, or 5 ft on a map in feet with larger squares. A size can hold a decimal, typed with a point or a comma. A cone has your game's shape: in 5E as wide at its far end as it is long, in Fantasy d20 a quarter circle.
 
-For a cone or a line, **click your own token first**. That square becomes the pivot, and moving the cursor swings the shape around it — the point it comes out of slides around the square's edge to follow your aim, so it always leaves on the side you're pointing and never cuts back across you. Keep turning until you can see what the attack catches.
+For a cone or a line, **click your own token first**. The square you click becomes the pivot (on a hex map, the hex), and moving the cursor swings the shape around it: the point it comes out of slides around the square's edge to follow your aim, so it always leaves that square on the side you're pointing. If your token is wider than one square or hex, click the one on the side you're aiming, or the shape crosses the rest of your token. Keep turning until you can see what the attack catches.
 
 For something you cast at a distance rather than from yourself — a wall of fire, say — hold **Alt** while clicking, or untick **Snap to grid** in the AoE panel. That drops the grid snapping and pins the shape exactly where you clicked, and it turns about that point instead.
 
@@ -549,7 +549,7 @@ On a touch screen, which has no cursor to aim with, put your finger on the squar
 
 Press **Esc** to drop the placement, and again to put the tool away.
 
-Shapes cover whole squares wherever the grid allows it. A cone's spreading edges are at an angle so they'll still clip across squares — that's the shape, not a bug. Judge the edge cases the way you would at the table, and if it matters, ask your GM.
+Shapes cover whole squares wherever the grid allows it. On a hex map they cut through hexes instead. A cone's spreading edges are at an angle so they'll still clip across squares — that's the shape, not a bug. Judge the edge cases the way you would at the table, and if it matters, ask your GM.
 
 ### Pointing at the Map
 

@@ -12,6 +12,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useMeasureTools } from '../tools/useMeasureTools';
+import { measuredAt } from '../coords';
 import type { PointerAt } from '../tools/types';
 import type { GridType } from '@/utils/rules/mapGrid';
 import type { MapPointer, PointerKind } from '../mapPointer';
@@ -42,7 +43,7 @@ function setup(who: 'GM' | 'PLAYER', options: { hasToken?: boolean; movableAt?: 
   const map = { gridType: options.gridType ?? 'square' };
   const view = renderHook(() => useMeasureTools({
     isGM: who === 'GM',
-    gridType: map.gridType,
+    cells: { type: map.gridType, cols: 20, rows: 20 },
     scale: { perCell: 5, unit: 'ft' },
     markDirty: vi.fn(),
     measuresFromToken: () => options.hasToken ?? true,
@@ -226,10 +227,12 @@ describe.each(['none', 'hex-rows', 'hex-columns'] as const)('on a map whose posi
 
     expect(ends(tools())).toEqual({ origin: { x: 1.7, y: 1.2 }, end: { x: 4.05, y: 6.9 } });
   });
+});
 
+describe('a pen on a map with no grid', () => {
   // A pen's press moves a pixel or two before it lifts: that is a tap.
-  it("takes a pen's press that all but holds still as a tap, and one that moves away as a drag", () => {
-    const { tools, drag } = setup('GM', { gridType });
+  it("takes a press that all but holds still as a tap, and one that moves away as a drag", () => {
+    const { tools, drag } = setup('GM', { gridType: 'none' });
 
     drag({ x: 1.7, y: 1.2 }, { x: 1.74, y: 1.23 }, 'pen');
     expect(ends(tools())).toEqual({ origin: { x: 1.7, y: 1.2 }, end: null });
@@ -238,6 +241,43 @@ describe.each(['none', 'hex-rows', 'hex-columns'] as const)('on a map whose posi
 
     drag({ x: 2.1, y: 2.1 }, { x: 2.6, y: 2.4 }, 'pen');
     expect(ends(tools())).toEqual({ origin: { x: 2.1, y: 2.1 }, end: { x: 2.6, y: 2.4 } });
+  });
+});
+
+// On hexes a pen's press is a tap while it stays in its hex, as in its square
+// on a map of squares, however near or far the map is zoomed.
+describe.each([['hex-rows', { x: 1, y: 0 }], ['hex-columns', { x: 0, y: 1 }]] as const)('a pen on a map of hexes (%s)', (gridType, next) => {
+  const middle = measuredAt({ type: gridType, cols: 20, rows: 20 }, { x: 4.2, y: 6.3 });
+  /** This far from the middle of the hex towards the middle of the next one, 1 cell on. */
+  const towardsNext = (cells: number): Square => ({ x: middle.x + next.x * cells, y: middle.y + next.y * cells });
+
+  it('measures to the second tap where the first slid inside its hex', () => {
+    const { tools, press, drag } = setup('GM', { gridType });
+
+    // 20 pixels of the screen, well past a tap's slop.
+    drag(towardsNext(-0.2), towardsNext(0.2), 'pen');
+    expect(ends(tools())).toEqual({ origin: towardsNext(-0.2), end: null });
+    press(towardsNext(3), 'pen');
+
+    expect(ends(tools())).toEqual({ origin: towardsNext(-0.2), end: towardsNext(3) });
+  });
+
+  it('measures a press that lifts in the next hex, however few pixels it moved', () => {
+    const { tools, drag } = setup('GM', { gridType });
+
+    // 4 pixels of the screen, across the edge between the two.
+    drag(towardsNext(0.46), towardsNext(0.54), 'pen');
+
+    expect(ends(tools())).toEqual({ origin: towardsNext(0.46), end: towardsNext(0.54) });
+    expect(tools().rulerStartByTouch).toBe(false);
+  });
+
+  it("ends a finger's drag where it lifts, inside one hex too", () => {
+    const { tools, drag } = setup('GM', { gridType });
+
+    drag(towardsNext(-0.2), towardsNext(0.2));
+
+    expect(ends(tools())).toEqual({ origin: towardsNext(-0.2), end: towardsNext(0.2) });
   });
 });
 

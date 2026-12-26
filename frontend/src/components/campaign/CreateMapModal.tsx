@@ -98,8 +98,9 @@ export default function CreateMapModal({
   const drawnPicture = isDrawnPicture(mapAsset, campaignId);
   const offersLineUp = !drawing && mapAssetId !== null && !drawnPicture;
   const lineUp = useLineUp({ picture, pictureId: mapAssetId, squaresAcross: width, gridType, drawn: drawnPicture });
-  const detection = useGridDetection(picture, offersLineUp, offersLineUp && gridType === 'square' ? lineUp.placement : null);
+  const detection = useGridDetection(picture, offersLineUp, offersLineUp && gridType === 'square' ? lineUp.placement : null, lineUp.hasLines);
   const { reset: resetLineUp } = lineUp;
+  const { reset: resetDetection } = detection;
   const liningUp = offersLineUp && lineUp.on;
   const placement = liningUp ? lineUp.placement : STRETCHED;
   // A lined-up picture says how many squares its map has.
@@ -116,6 +117,7 @@ export default function CreateMapModal({
       setBackground(DRAWN_MAP_BACKGROUND);
       setMapAsset(null);
       resetLineUp(null);
+      resetDetection();
       setSpiritAssetId(null);
       setName('');
       setWidth(20);
@@ -126,7 +128,7 @@ export default function CreateMapModal({
       setGridType(startingGridType);
       setError(null);
     }
-  }, [isOpen, startingDiagonalRule, startingGridType, resetLineUp]);
+  }, [isOpen, startingDiagonalRule, startingGridType, resetLineUp, resetDetection]);
 
   const handleMapAssetSelect = (asset: Asset | null) => {
     setMapAsset(asset);

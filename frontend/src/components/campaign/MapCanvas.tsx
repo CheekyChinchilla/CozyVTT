@@ -110,7 +110,7 @@ import { areaSizes } from './map/aoeSize';
 import DistanceBox from './DistanceBox';
 import type { DoorViewer } from './map/doorAccess';
 import { announcedStanding, standingAt, standingThereNote, tokenStanding } from './map/standing';
-import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, mapCells, mapGrid, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
+import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, isHex, mapCells, mapGrid, measuredAt, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
@@ -520,7 +520,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     rulerOrigin, rulerEnd, rulerStartByTouch, rulerColor, setRulerColor,
     aoeConfig, setAoEConfig, aoeAnchor, setAoEAnchor, aoeAltHeldRef, aoeAimRef, aoeSnap, setAoESnap,
   } = useMeasureTools({
-    isGM, markDirty, gridType, scale,
+    isGM, markDirty, scale,
+    cells: currentMap ? mapCells(currentMap) : null,
     // Asked at a press, by when all three are known.
     measuresFromToken: () => effectiveRulerOrigin !== null,
     picksUpAt: (at) => getMovableTokenAtPosition(at.x, at.y) !== null,
@@ -783,6 +784,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // On a map with no grid there are no lines to show, hide or colour, and
   // none to snap to: Snap to grid is not offered there, and is off.
   const hasGrid = !currentMap || hasGridLines(currentMap.gridType);
+  // What a cone or a line placed on the map turns about.
+  const aimedAround = isHex(gridType) ? 'hex' : hasGrid ? 'square' : 'point';
   const drawingWith = useMemo(() => (hasGrid ? drawSettings : { ...drawSettings, snap: false }), [hasGrid, drawSettings]);
   const drawTool = useDrawTool({
     kind: drawKind, setKind: setDrawKind, settings: drawingWith, mapId: currentMap?.id, grid: currentMap ? mapGrid(currentMap) : null,
@@ -991,7 +994,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   }, [tokens, user, isGM, userRole]);
 
   // Effective ruler origin: a player's is where their token stands, the GM's the point clicked
-  const myStart = useMemo(() => (myToken ? measuredFrom(gridType, myToken) : null), [myToken, gridType]);
+  const myStart = useMemo(() => (myToken && currentMap ? measuredFrom(mapCells(currentMap), myToken) : null), [myToken, currentMap]);
   const effectiveRulerOrigin = isGM ? rulerOrigin : myStart;
 
 
@@ -2260,15 +2263,16 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         }
 
         // 10. Measurement overlays
-        // A finger's or a pen's pinned end, else the pointer's square, or
-        // its exact point where there is no grid; with neither, a start a
-        // finger has just tapped is drawn alone, as a dot.
-        const pointer = hoverCoords && hoverMapPxRef.current ? positionAt(mapGrid(currentMap), hoverMapPxRef.current) : null;
+        // A finger's or a pen's pinned end, else the pointer's square, its
+        // hex, or its exact point where there is no grid; with neither, a
+        // start a finger has just tapped is drawn alone, as a dot.
+        const grid = mapGrid(currentMap);
+        const pointer = hoverCoords && hoverMapPxRef.current ? positionAt(grid, hoverMapPxRef.current) : null;
         const rulerTarget = rulerEnd ?? pointer ?? (rulerStartByTouch ? effectiveRulerOrigin : null);
         if (showRuler && effectiveRulerOrigin && rulerTarget) {
           drawRuler(ctx, {
-            origin: effectiveRulerOrigin,
-            target: rulerTarget,
+            origin: measuredAt(grid, effectiveRulerOrigin),
+            target: measuredAt(grid, rulerTarget),
             color: rulerColor,
             map: currentMap,
           }, viewport);
@@ -5272,7 +5276,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           <p className="text-xs text-stone-gray/70">
             {aoeAnchor ? 'Click map to reposition' : 'Click map to place shape'}
           </p>
-          {/* Cone and line pivot about the square you click, so most of the
+          {/* Cone and line pivot about the square or hex you click, so most of the
               time you want them on your token. Alt, or Snap to grid off, is
               the escape hatch for an effect cast at a distance — a wall of
               fire, say. */}
@@ -5281,8 +5285,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               {/* A finger has no hover to aim with, nor an Alt key. */}
               {aoeAnchor
                 ? (coarsePointer
-                  ? (hasGrid ? 'Drag from its square to aim it' : 'Drag from that point to aim it')
-                  : `Move the cursor to aim it around that ${hasGrid ? 'square' : 'point'}`)
+                  ? `Drag from ${hasGrid ? 'its' : 'that'} ${aimedAround} to aim it`
+                  : `Move the cursor to aim it around that ${aimedAround}`)
                 : !aoeSnap ? 'Placed freely, off the grid'
                   : coarsePointer ? 'Untick Snap to grid to place it freely, off the grid' : 'Alt+click to place it freely, off the grid'}
             </p>
