@@ -67,6 +67,19 @@ interface Drag {
   named: boolean;
 }
 
+/** A drag nobody is decided for. */
+const nobodyYet = (changes: number): DragAudience => ({ recipients: new Map(), holding: new Set(), unsure: new Set(), changes, token: null, stands: { gm: true, tokens: [] } });
+
+/** Who sees the token of a drag, as last decided: `deciding`, and where that fails what there was `before` it. */
+interface DragDecision {
+  seenAs: string;
+  at: number;
+  mapId: string;
+  changes: number;
+  deciding: Promise<DragAudience>;
+  before: Promise<DragAudience | null>;
+}
+
 /** Why a socket may not move a token, in the words the client already shows. */
 const OTHER_PLANE_REFUSAL = 'You cannot interact with spirit layer tokens';
 
@@ -102,7 +115,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * changed is noticed at once too (decidedFor). It is made again at least
    * every DRAG_DECISION_MS as well, for the map on screen.
    */
-  const drags = new Map<string, { seenAs: string; at: number; mapId: string; changes: number; deciding: Promise<DragAudience> }>();
+  const drags = new Map<string, DragDecision>();
   const seenAs = (token: Pick<Token, 'visible' | 'layer'>) => `${token.visible !== false}|${token.layer}`;
   /**
    * This connection's token.move.start and token.move.end take turns, by
@@ -138,6 +151,18 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
   function forgetAudience(tokenId: string, mapId: string): void {
     if (drags.get(tokenId)?.mapId === mapId) drags.delete(tokenId);
   }
+  /**
+   * Whom a drag's frames have reached and left with the token, null where
+   * none went to anyone. A decision that failed sent nothing, so the one
+   * before it still tells: taken for none, a page a frame gave the token to
+   * would be left drawing it where it was carried.
+   */
+  function leftBy({ deciding, before, mapId }: DragDecision): Promise<DragAudience | null> {
+    return deciding.catch((err: unknown) => {
+      logger.warn('Who sees a token being dragged could not be decided', { err, mapId });
+      return before;
+    });
+  }
   function dragAudienceFor(mapId: string, token: Token): Promise<DragAudience> {
     const cached = drags.get(token.id);
     const now = Date.now();
@@ -151,23 +176,26 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     // fan-out, so who has it then starts again from where it stands. So has a
     // change of the fog, which goes by where the token is stored, so either
     // may be true of a page then.
-    const previous = sameSight ? cached.deciding : null;
+    const before = sameSight ? leftBy(cached) : Promise.resolve(null);
     const deciding = decideDragAudience(mapId, token.id, changes).then(async (audience) => {
-      const before = previous ? await previous.catch(() => null) : null;
-      if (before && before.changes === changes) {
-        audience.holding = before.holding;
-        audience.unsure = before.unsure;
-      } else if (before) {
-        for (const id of before.holding) audience.holding.add(id);
+      const left = await before;
+      if (left && left.changes === changes) {
+        audience.holding = left.holding;
+        audience.unsure = left.unsure;
+      } else if (left) {
+        for (const id of left.holding) audience.holding.add(id);
         audience.unsure = new Set(audience.holding);
       }
       return audience;
     });
-    drags.set(token.id, { seenAs: seenAs(token), at: now, mapId, changes, deciding });
+    const decision: DragDecision = { seenAs: seenAs(token), at: now, mapId, changes, deciding, before };
+    drags.set(token.id, decision);
+    // One that failed is not kept: the next frame decides again.
+    deciding.catch(() => { decision.at = 0; });
     return deciding;
   }
   async function decideDragAudience(mapId: string, tokenId: string, changes: number): Promise<DragAudience> {
-    const audience: DragAudience = { recipients: new Map(), holding: new Set(), unsure: new Set(), changes, token: null, stands: { gm: true, tokens: [] } };
+    const audience = nobodyYet(changes);
     const campaignId = socket.campaignId;
     if (!campaignId) return audience;
     const members = await campaignSockets(io, campaignId);
@@ -418,8 +446,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * told is decided again from the map as it is, as for a refused drop: a
    * screen the map would not give the token to now is told it has gone.
    */
-  async function putBackAfterDrag(campaignId: string, tokenId: string, drag: { mapId: string; deciding: Promise<DragAudience> }): Promise<void> {
-    const audience = await drag.deciding;
+  async function putBackAfterDrag(campaignId: string, tokenId: string, drag: DragDecision): Promise<void> {
+    const audience = await leftBy(drag) ?? nobodyYet(drag.changes);
     const { mapId } = drag;
     // Read and sent in the map's turn, so an edit that moves the token is not told in between.
     await tellInMapTurn(mapId, tellingOr(io, campaignId, mapId, { map: { ...audience.stands, pages: audience.holding }, tokens: [tokenId] }, async (turn) => {
@@ -756,7 +784,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // The drag is over; the next one is decided afresh. Who its frames
       // went to is kept for the drop, below.
-      const sawTheDrag = (await drags.get(tokenId)?.deciding.catch(() => null)) ?? null;
+      const decided = drags.get(tokenId);
+      const sawTheDrag = decided ? await leftBy(decided) : null;
       drags.delete(tokenId);
       const campaignId = socket.campaignId;
       /** Whom this is told to where it can only be told later, by the map: with whoever is sent the token, those whose pages the drag left it on. */

@@ -10,7 +10,7 @@
 
 import { toJson } from '../../utils/prisma-json';
 import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
-import { whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
+import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 
 jest.setTimeout(30000);
 
@@ -243,6 +243,59 @@ describe('a token carried while the fog changes', () => {
     for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['appeared 13,7']);
     await carryOn('gm', GOBLIN, [11, 7]);
     for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['appeared 13,7', 'gone']);
+  });
+});
+
+describe('a token carried when who sees it cannot be read once', () => {
+  /** Shown to them by a frame, and the next one, taken under the fog, is lost to a failed read. */
+  async function carriedWithALostFrame(from: Listener = table.gm): Promise<void> {
+    await table.set({ tokens: goblinAt(13, 7), revealed: CLEAR });
+    const send = (event: string, body: Record<string, unknown>) => from.client.emit(event, { mapId: table.mapId, tokenId: GOBLIN, ...body });
+    send('token.move.start', {});
+    await pause(80);
+    send('token.move', { x: 5, y: 3 });
+    await pause(80);
+    for (const member of table.members()) expect(member.holds(GOBLIN, true)).toBe(true);
+    await fog('reveal', [square(9, 9)]);
+    const failing = failReadsOfTellings(1);
+    send('token.move', { x: 13, y: 6 });
+    await pause(80);
+    expect(failing.calls).toBe(1);
+    failing.mend();
+    for (const member of table.members()) member.clear();
+  }
+
+  it('goes from their pages at the next frame', async () => {
+    await carriedWithALostFrame();
+    await carryOn('gm', GOBLIN, [14, 7]);
+    expect(stories(table.members(), GOBLIN)).toEqual(each(table.members(), ['gone']));
+  });
+
+  it('goes from them when it is put down there', async () => {
+    await carriedWithALostFrame();
+    await drop('gm', GOBLIN, 14, 7);
+    expect(stories(table.members(), GOBLIN)).toEqual(each(table.members(), ['gone']));
+  });
+
+  it('goes from them when the page that carries it closes', async () => {
+    const second = await table.connect('gm');
+    await carriedWithALostFrame(second);
+    second.client.disconnect();
+    await table.settled();
+    expect(stories(table.members(), GOBLIN)).toEqual(each(table.members(), ['gone']));
+  });
+
+  it('is told by the map alone where the first read failed', async () => {
+    await table.set({ tokens: goblinAt(13, 7), revealed: CLEAR });
+    const failing = failReadsOfTellings(1);
+    say('gm', 'token.move.start', { tokenId: GOBLIN });
+    await pause(80);
+    expect(failing.calls).toBe(1);
+    failing.mend();
+    await drop('gm', GOBLIN, 14, 7);
+    expect(stories(table.members(), GOBLIN)).toEqual(each(table.members(), []));
+    await drop('gm', GOBLIN, 5, 3);
+    expect(stories(table.members(), GOBLIN)).toEqual(each(table.members(), ['moved 5,3', 'appeared 5,3']));
   });
 });
 
