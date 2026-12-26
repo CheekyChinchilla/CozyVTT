@@ -18,7 +18,7 @@ import { emitNewestState } from '../outgoingQueue';
 import { readJsonArray, readLights, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { lightOutsideMap, LIGHT_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
-import { withMapLockedFor } from '../mapAccess';
+import { roleIn, withMapLockedFor } from '../mapAccess';
 import { echoedOpId } from '../opId';
 import { ackFrom, refuseRequest } from '../ack';
 
@@ -259,17 +259,19 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       const { mapId } = data;
       if (!mapId) return;
 
+      const { campaignId } = socket;
       const map = await prisma.map.findUnique({
-        where: { id: mapId, campaignId: socket.campaignId },
+        where: { id: mapId, campaignId },
         select: { campaignId: true, lights: true, campaign: { select: { currentMapId: true } } },
       });
-      if (!map || map.campaignId !== socket.campaignId) return;
+      const role = roleIn(socket, campaignId);
+      if (!map || map.campaignId !== campaignId || role === undefined) return;
       // A prepared map is the GM's alone; a player is answered only about
       // the map the campaign is showing.
-      if (!canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
+      if (!canReadMap(role, mapId, map.campaign.currentMapId)) return;
 
       // A light that is off goes to the GM alone.
-      emitNewestState(socket, 'lights:replaced', { mapId, lights: lightsSentTo(socket.role, map.lights) }, mapId);
+      emitNewestState(socket, 'lights:replaced', { mapId, lights: lightsSentTo(role, map.lights) }, mapId);
     } catch (error) {
       logger.error('lights:request failed', { err: error });
     }

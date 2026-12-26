@@ -20,7 +20,7 @@ import { emitNewestState } from '../outgoingQueue';
 import { readJsonArray, readWalls, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
 import { canReadMap, canToggleDoor } from '../../services/permissions';
 import { wallOutsideMap, WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
-import { withMapLockedFor } from '../mapAccess';
+import { roleIn, withMapLockedFor } from '../mapAccess';
 import { echoedOpId } from '../opId';
 import { ackFrom, refuseRequest } from '../ack';
 
@@ -317,8 +317,8 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         socket.emit('error', { message: outcome.refused });
         // The wall as this socket may see it, with no operation id, so its page
         // takes it in place of what it drew; a locked door stays closed to
-        // anyone but the GM.
-        if (outcome.current) socket.emit('wall:updated', { mapId, segment: wallSentTo(role, outcome.current) });
+        // anyone but the GM. Not to a connection that has joined another campaign.
+        if (outcome.current && roleIn(socket, campaignId) !== undefined) socket.emit('wall:updated', { mapId, segment: wallSentTo(role, outcome.current) });
         return;
       }
 
@@ -396,17 +396,19 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       const { mapId } = data;
       if (!mapId) return;
 
+      const { campaignId } = socket;
       const map = await prisma.map.findUnique({
-        where: { id: mapId, campaignId: socket.campaignId },
+        where: { id: mapId, campaignId },
         select: { campaignId: true, wallSegments: true, campaign: { select: { currentMapId: true } } },
       });
-      if (!map || map.campaignId !== socket.campaignId) return;
+      const role = roleIn(socket, campaignId);
+      if (!map || map.campaignId !== campaignId || role === undefined) return;
       // A prepared map is the GM's alone; a player is answered only about
       // the map the campaign is showing.
-      if (!canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
+      if (!canReadMap(role, mapId, map.campaign.currentMapId)) return;
 
       // A locked door goes to anyone but the GM as a closed one.
-      emitNewestState(socket, 'walls:replaced', { mapId, segments: wallsSentTo(socket.role, map.wallSegments) }, mapId);
+      emitNewestState(socket, 'walls:replaced', { mapId, segments: wallsSentTo(role, map.wallSegments) }, mapId);
     } catch (error) {
       logger.error('walls:request failed', { err: error });
     }

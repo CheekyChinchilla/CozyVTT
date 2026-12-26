@@ -10,6 +10,7 @@ import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { prisma } from '../config/database';
 import { canReadAsset, mayChangeAsset } from '../services/permissions';
+import { gmRefusal, senderOf, writeAsGm } from '../services/gmNow';
 import { LinkDocumentSchema } from '../validators/campaignDocuments';
 import logger from '../utils/logger';
 
@@ -148,15 +149,17 @@ router.post('/:campaignId/documents', campaignGM, async (req: AuthenticatedReque
       });
     }
 
-    const link = await prisma.campaignDocument.upsert({
+    const link = await writeAsGm(senderOf(req), (tx) => tx.campaignDocument.upsert({
       where: { campaignId_assetId: { campaignId, assetId } },
       create: { campaignId, assetId, linkedById: userId },
       // Already shared: nothing to change, and not an error worth surfacing.
       update: {},
-    });
+    }));
 
     return res.status(201).json({ link });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error linking document to campaign', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to share document' });
   }
@@ -170,9 +173,9 @@ router.post('/:campaignId/documents', campaignGM, async (req: AuthenticatedReque
  */
 router.delete('/:campaignId/documents/:assetId', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { count } = await prisma.campaignDocument.deleteMany({
+    const { count } = await writeAsGm(senderOf(req), (tx) => tx.campaignDocument.deleteMany({
       where: { campaignId: req.params.campaignId, assetId: req.params.assetId },
-    });
+    }));
 
     if (count === 0) {
       return res.status(404).json({ error: 'Not Found', message: 'That document is not shared with this campaign' });
@@ -180,6 +183,8 @@ router.delete('/:campaignId/documents/:assetId', campaignGM, async (req: Authent
 
     return res.status(200).json({ message: 'Document unshared' });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error unlinking document from campaign', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to unshare document' });
   }

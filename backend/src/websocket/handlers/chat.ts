@@ -11,6 +11,7 @@ import { foreignKeyConstraint } from '../../utils/errors';
 import { chatMessageLimiter, withinCeiling } from '../shared';
 import { campaignSockets } from '../utils';
 import { ackFrom, refuseRequest } from '../ack';
+import { NOT_IN_CAMPAIGN, roleSince } from '../mapAccess';
 import { ChatMessageSchema, CHAT_CONTENT_REFUSAL, WHISPER_RECIPIENT_REFUSAL, WHISPER_SELF_REFUSAL } from '../../validators/chat';
 import { whisperRecipient } from '../../services/permissions';
 
@@ -43,9 +44,10 @@ const CLIENT_ID_MEMORY_SIZE = 10_000;
  * a message sends it again with the same `clientId`; this answers it with the
  * first message's id, so it is stored and sent once. The promise is kept
  * while the first is being written, so a resend arriving meanwhile waits for
- * it.
+ * it. It is null for one that could not be stored, and never rejects: with no
+ * resend waiting, nothing would hear that, which stops the server.
  */
-const sentByClientId = new Map<string, { id: Promise<string>; at: number }>();
+const sentByClientId = new Map<string, { id: Promise<string | null>; at: number }>();
 
 function forgetOldClientIds(now: number): void {
   for (const [key, entry] of sentByClientId) {
@@ -65,18 +67,18 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
    * services/permissions.ts), sent to the sender's and the recipient's
    * sockets in this campaign and to no one else, the GM included.
    * Answered through the acknowledgement when one is passed (see ../ack.ts).
-   * SECURITY: Uses server-authenticated socket.campaignId and socket.role only.
+   * SECURITY: Uses server-authenticated socket.campaignId and socket.role only, as they are when the message arrives (roleSince).
    */
   socket.on('chat.message', async (data: unknown, ackArg?: unknown) => {
     const ack = ackFrom(ackArg);
     const refuse = (message: string) => refuseRequest(socket, ack, message);
     let rememberedKey: string | null = null;
     try {
-      if (!socket.campaignId) {
-        refuse('Not authenticated to a campaign');
+      const { campaignId, userId, role: sentAs } = socket;
+      if (!campaignId) {
+        refuse(NOT_IN_CAMPAIGN);
         return;
       }
-      const campaignId = socket.campaignId;
 
       if (!withinCeiling(socket, 'chat.message', ack)) return;
 
@@ -93,7 +95,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         const key = `${socket.userId}:${clientId}`;
         const earlier = sentByClientId.get(key);
         if (earlier && Date.now() - earlier.at < CLIENT_ID_MEMORY_MS) {
-          const id = await earlier.id.catch(() => null);
+          const id = await earlier.id;
           if (id) {
             ack?.({ ok: true, id });
             return;
@@ -119,12 +121,6 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         }
       }
 
-      // The type is decided by the sender's role on the session, not by the
-      // payload: a player's message is always PLAYER. The GM's is GM unless
-      // they ask to speak as a player (out of character). A whisper is a
-      // WHISPER whoever sends it.
-      const type: 'PLAYER' | 'GM' | 'WHISPER' = whisperTo ? 'WHISPER' : socket.role === 'GM' ? (askedType ?? 'GM') : 'PLAYER';
-
       // Rate limiting: respect campaign's chatCooldown settings
       const campaignSettings = await prisma.campaign.findUnique({
         where: { id: campaignId },
@@ -145,6 +141,14 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
           select: { displayName: true },
         });
         if (!user) throw new UserGoneError();
+        // The type is decided by the sender's role on the session, not by the
+        // payload: a player's message is always PLAYER. The GM's is GM unless
+        // they ask to speak as a player (out of character). A whisper is a
+        // WHISPER whoever sends it. The role is asked last, as it is when the
+        // message is stored.
+        const role = await roleSince(socket, { campaignId, userId, role: sentAs });
+        if (role === undefined) throw new LeftCampaignError();
+        const type: 'PLAYER' | 'GM' | 'WHISPER' = whisperTo ? 'WHISPER' : role === 'GM' ? (askedType ?? 'GM') : 'PLAYER';
         const message = await prisma.message.create({
           data: { campaignId, userId: socket.userId!, type, content, recipientId: whisperTo?.id ?? null },
         });
@@ -153,7 +157,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
       if (rememberedKey) {
         const now = Date.now();
         forgetOldClientIds(now);
-        sentByClientId.set(rememberedKey, { id: write.then(({ message }) => message.id), at: now });
+        sentByClientId.set(rememberedKey, { id: write.then(({ message }) => message.id, () => null), at: now });
       }
 
       let written: Awaited<typeof write>;
@@ -163,6 +167,10 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         if (rememberedKey) sentByClientId.delete(rememberedKey);
         if (error instanceof UserGoneError) {
           refuse('User not found');
+          return;
+        }
+        if (error instanceof LeftCampaignError) {
+          refuse(NOT_IN_CAMPAIGN);
           return;
         }
         // The recipient's account was deleted after they were looked up. Any
@@ -181,7 +189,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         userId: socket.userId!,
         userName: user.displayName,
         content: message.content,
-        type,
+        type: message.type,
         timestamp: message.createdAt.toISOString(),
         ...(whisperTo ? { recipientId: whisperTo.id, recipientName: whisperTo.displayName } : {}),
       };
@@ -200,7 +208,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
       }
       ack?.({ ok: true, id: message.id });
 
-      logger.debug('chat.message', { type, userId: socket.userId, campaignId });
+      logger.debug('chat.message', { type: message.type, userId: socket.userId, campaignId });
     } catch (error) {
       if (rememberedKey) sentByClientId.delete(rememberedKey);
       logger.error('chat.message failed', { err: error });
@@ -211,3 +219,6 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
 
 /** The sender's account was deleted between authenticating and sending. */
 class UserGoneError extends Error {}
+
+/** The sender left the campaign, or was taken out of it, before the message was stored. */
+class LeftCampaignError extends Error {}

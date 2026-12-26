@@ -93,7 +93,7 @@ describe('POST /api/campaigns/:campaignId/maps/import-uvtt when saving fails', (
   });
 
   it('removes the asset, row and files, when the map cannot be written', async () => {
-    jest.spyOn(appPrisma.map, 'create').mockRejectedValueOnce(new Error('database unavailable'));
+    jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(new Error('database unavailable'));
 
     const res = await importUvtt();
 

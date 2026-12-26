@@ -17,9 +17,11 @@
  */
 
 import { randomUUID } from 'crypto';
+import type { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { readJsonObject, toJson } from '../../utils/prisma-json';
 import { prisma as appPrisma } from '../../config/database';
@@ -172,24 +174,18 @@ it('sends the periods when no vibe is in force, and starts nothing', async () =>
   await noTrack;
 });
 
-// The save reads the vibe, then writes it. A switch that lands in between
+// The save reads the vibe, then writes it. A switch that landed in between
 // (vibe.update from another tab) used to be put back to what the save read.
-it('leaves a switch that landed while the save was on its way', async () => {
+it('leaves a switch that landed while the save waited for it', async () => {
   await start(dawnTrack);
-  const stale = await appPrisma.campaign.findUniqueOrThrow({ where: { id: campaignId }, select: { currentVibe: true, vibeSettings: true } });
-  await prisma.campaign.update({ where: { id: campaignId }, data: { currentVibe: 'Dusk' } });
-  const realFindUnique = appPrisma.campaign.findUnique.bind(appPrisma.campaign);
-  const spy = jest.spyOn(appPrisma.campaign, 'findUnique').mockImplementation(((args: { select?: Record<string, boolean> }) => {
-    const keys = Object.keys(args.select ?? {}).sort().join(',');
-    return keys === 'currentVibe,vibeSettings' ? Promise.resolve(stale) : realFindUnique(args as never);
-  }) as never);
-  try {
-    const saved = waitForEvent<SettingsSaved>(player, 'vibe.settings.updated');
-    expect((await save([dawn({ hue: '#FF0000' }), dusk])).status).toBe(200);
-    expect((await saved).currentVibe).toBe('Dusk');
-  } finally {
-    spy.mockRestore();
-  }
+  const saved = waitForEvent<SettingsSaved>(player, 'vibe.settings.updated');
+  const { status } = await askedWhileHeld(prisma, {
+    lock: (tx) => tx.campaign.update({ where: { id: campaignId }, data: { currentVibe: 'Dusk' } }),
+    ask: () => save([dawn({ name: 'Sunrise' }), dusk]),
+    meanwhile: async () => undefined,
+  });
+  expect(status).toBe(200);
+  expect((await saved).currentVibe).toBe('Dusk');
   expect((await stored()).currentVibe).toBe('Dusk');
 });
 
@@ -207,6 +203,26 @@ describe('vibe settings saved through PUT /api/campaigns/:campaignId', () => {
     expect((await saveThroughSettings([dawn({ name: 'Sunrise' }), dusk])).status).toBe(200);
     expect((await saved).currentVibe).toBeNull();
     expect((await stored()).currentVibe).toBeNull();
+  });
+
+  it('changes nothing of the campaign where its periods cannot be saved', async () => {
+    await start(dawnTrack);
+    const whole = async () => prisma.campaign.findUniqueOrThrow({ where: { id: campaignId } });
+    const before = await whole();
+    const real = appPrisma.$transaction.bind(appPrisma) as (work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => Promise<unknown>;
+    // The periods are written by the one raw statement of the save, after the name.
+    const written = jest.fn(() => Promise.reject(new Error('the database went away')));
+    const spy = jest.spyOn(appPrisma, '$transaction').mockImplementation(((work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => real((tx) => work(new Proxy(tx, {
+      get: (target, key) => (key === '$executeRaw' ? written : Reflect.get(target, key) as unknown),
+    })), options)) as never);
+    try {
+      const res = await gmRest.put(`/api/campaigns/${campaignId}`).send({ name: 'Renamed', vibeSettings: { enabled: true, periods: [dawn({ name: 'Sunrise' }), dusk] } });
+      expect(res.status).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(written).toHaveBeenCalledTimes(1);
+    expect(await whole()).toEqual(before);
   });
 
   it('refuses a period whose track the GM may not play to the table', async () => {

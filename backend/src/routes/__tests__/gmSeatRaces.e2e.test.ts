@@ -152,7 +152,8 @@ describe('a role change racing a hand-over', () => {
     const roleChange = await t.asDan.put(`/api/campaigns/${t.campaignId}/members/${t.bob.id}/role`).send({ role: 'SPECTATOR' });
 
     expect(handover?.status).toBe(200);
-    expect(roleChange.status).toBe(400);
+    // Dan no longer held the seat once Alice had handed it on.
+    expect(roleChange.status).toBe(403);
     expect(await gms(t.campaignId)).toEqual([{ userId: t.bob.id }]);
   });
 });
@@ -171,7 +172,7 @@ describe('a removal racing a hand-over', () => {
     const removal = await t.asDan.delete(`/api/campaigns/${t.campaignId}/members/${t.bob.id}`);
 
     expect(handover?.status).toBe(200);
-    expect(removal.status).toBe(400);
+    expect(removal.status).toBe(403);
     expect(await gms(t.campaignId)).toEqual([{ userId: t.bob.id }]);
   });
 });

@@ -10,12 +10,15 @@
 // through here, so that question is asked once, the persisted state has one
 // shape, and the broadcast is the same event however the track was chosen.
 
+import type { Prisma } from '@prisma/client';
 import { Server } from 'socket.io';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { readJsonObject } from '../utils/prisma-json';
 import { canReadAsset } from './permissions';
+import { changeCampaignAsGm } from './gmNow';
 import { setVibeSettingsLiveKey } from './vibeSettingsColumn';
+import type { MapMember } from '../websocket/mapAccess';
 
 export interface SetAmbientAudioResult {
   ok: boolean;
@@ -31,13 +34,17 @@ export interface SetAmbientAudioResult {
  * discover which ids are real. The admin exemption stays off: an admin may
  * read any file, but setting one here is not reading it, it opens the file
  * to everyone at the table.
+ *
+ * With `sender`, for a track the GM chose themselves, they are still the GM
+ * as it is stored (changeCampaignAsGm, which throws where they are not). A
+ * track that follows a vibe already changed is stored without asking again.
  */
 export async function setCampaignAmbientAudio(
   io: Server,
   campaignId: string,
   actingUserId: string,
   assetId: string | null,
-  opts: { volume?: number; loop?: boolean } = {},
+  opts: { volume?: number; loop?: boolean; sender?: MapMember } = {},
 ): Promise<SetAmbientAudioResult> {
   let audioUrl: string | null = null;
 
@@ -65,7 +72,8 @@ export async function setCampaignAmbientAudio(
   const loop = opts.loop !== false; // default true
 
   // Its own part of the vibe settings, in one statement (vibeSettingsColumn).
-  await setVibeSettingsLiveKey(campaignId, 'atmosphereAudio', assetId ? { assetId, volume, loop } : null);
+  const store = (db: Prisma.TransactionClient) => setVibeSettingsLiveKey(db, campaignId, 'atmosphereAudio', assetId ? { assetId, volume, loop } : null);
+  await (opts.sender ? changeCampaignAsGm(opts.sender, store) : store(prisma));
 
   io.to(campaignId).emit('atmosphere.audio.updated', {
     assetId,
@@ -98,7 +106,7 @@ export async function lastAmbientVolume(campaignId: string): Promise<number> {
   return 0.5;
 }
 
-/** Store the campaign's weather effect (null for none), leaving the rest of its vibe settings alone. */
-export async function setCampaignAtmosphereEffect(campaignId: string, effect: string | null): Promise<void> {
-  await setVibeSettingsLiveKey(campaignId, 'atmosphereEffect', effect);
+/** Store the campaign's weather effect (null for none), leaving the rest of its vibe settings alone, as its GM (changeCampaignAsGm). */
+export async function setCampaignAtmosphereEffect(sender: MapMember, effect: string | null): Promise<void> {
+  await changeCampaignAsGm(sender, (tx) => setVibeSettingsLiveKey(tx, sender.campaignId, 'atmosphereEffect', effect));
 }

@@ -222,7 +222,7 @@ export function canToggleDoor(campaignRole: string | undefined): boolean {
  * `campaignId` is what decides which campaign lists an asset and a caller's own
  * value cannot be trusted for that. Only a CAMPAIGN-scoped asset has one.
  */
-type ScopeDecision =
+export type ScopeDecision =
   | { allowed: true; campaignId: string | null }
   | { allowed: false; status: 400 | 403; message: string };
 
@@ -242,21 +242,23 @@ type ScopeDecision =
  *   uploads their own character's token art.
  *
  * Returns the refusal's status and message so a caller can answer exactly as
- * the upload route always has.
+ * the upload route always has. `db` is the transaction that has just placed
+ * one, for asking again once it has waited.
  */
 export async function canPlaceAssetAtScope(
   userId: string,
   type: AssetType,
   scope: AssetScope,
   campaignId: string | undefined,
-  callerIsAdmin = false
+  callerIsAdmin = false,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<ScopeDecision> {
   if (scope === 'USER') {
     return { allowed: true, campaignId: null };
   }
 
   if (scope === 'GLOBAL') {
-    const user = await prisma.user.findUnique({
+    const user = await db.user.findUnique({
       where: { id: userId },
       select: { globalAssetManager: true },
     });
@@ -274,7 +276,7 @@ export async function canPlaceAssetAtScope(
   if (!campaignId) {
     return { allowed: false, status: 400, message: 'Campaign ID is required for CAMPAIGN scope' };
   }
-  const membership = await prisma.campaignMembership.findUnique({
+  const membership = await db.campaignMembership.findUnique({
     where: { userId_campaignId: { userId, campaignId } },
   });
   if (!membership) {

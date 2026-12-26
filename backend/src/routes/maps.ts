@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import multer from 'multer';
-import { AuthenticatedRequest, GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
+import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
@@ -49,6 +49,7 @@ import { measureNewPicture, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
 import { roleNow } from '../websocket/mapAccess';
+import { changeCampaignAsGm, gmRefusal, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
@@ -422,7 +423,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     }
 
     // Create the map
-    const map = await prisma.map.create({
+    const map = await writeAsGm(senderOf(req), (tx) => tx.map.create({
       data: {
         campaignId,
         name: name.trim(),
@@ -449,12 +450,14 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         globalIllumination: false,
         explorationEnabled: false,
       },
-    });
+    }));
 
     await tellOfNewMap(campaignId, map.id);
 
     return res.status(201).json({ map });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error creating map', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -754,7 +757,8 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
       let map;
       try {
         signal.throwIfAborted();
-        map = await prisma.map.create({
+        // The import waited for the ones ahead of it, and here for the campaign.
+        map = await writeAsGm(senderOf(req), (tx) => tx.map.create({
           data: {
             campaignId,
             name: mapName,
@@ -777,7 +781,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
             globalIllumination: false,
             explorationEnabled: false,
           },
-        });
+        }));
         signal.throwIfAborted();
       } catch (error) {
         // The rows first: a row that cannot be removed keeps its files, which
@@ -813,6 +817,8 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         logger.warn('[uvtt-import] An import that ran past its time limit has stopped');
         return undefined;
       }
+      const refused = gmRefusal(error);
+      if (refused) return answer(refused.status, { error: refused.error, message: refused.message });
       logger.error('Error importing UVTT file:', error);
       return answer(500, { error: 'Internal Server Error', message: 'Failed to import UVTT file' });
     }
@@ -1403,9 +1409,11 @@ router.delete('/:id', campaignGM, async (req: AuthenticatedRequest, res: Respons
     // campaign's row lock, which making a map current also takes: a switch to
     // this map landing between the check and the delete was undone by it,
     // leaving the campaign with no current map.
-    const deleted = await prisma.$transaction(async (tx) => {
-      const [campaign] = await tx.$queryRaw<Array<{ currentMapId: string | null }>>`
-        SELECT "currentMapId" FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
+    const deleted = await changeCampaignAsGm(senderOf(req), async (tx) => {
+      // The delete waits for a change of the map under way, so the role is asked after that too.
+      await tx.$queryRaw`SELECT id FROM "Map" WHERE id = ${id} FOR UPDATE`;
+      await holdToGm(tx, senderOf(req));
+      const campaign = await tx.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
       if (campaign?.currentMapId === id) return false;
       await tx.map.delete({ where: { id } });
       return true;
@@ -1431,6 +1439,8 @@ router.delete('/:id', campaignGM, async (req: AuthenticatedRequest, res: Respons
       message: 'Map deleted successfully',
     });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting map', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1463,8 +1473,7 @@ router.put('/:id/set-current', campaignGM, async (req: AuthenticatedRequest, res
     // Under the campaign's row lock, which a delete also takes, and only
     // while the map is still there: one deleted meanwhile answers 404, as an
     // unknown map does, where the foreign key's refusal was a 500.
-    const updatedCampaign = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
+    const updatedCampaign = await changeCampaignAsGm(senderOf(req), async (tx) => {
       if (!(await tx.map.findUnique({ where: { id }, select: { id: true } }))) return null;
       return tx.campaign.update({
         where: { id: campaignId },
@@ -1502,6 +1511,8 @@ router.put('/:id/set-current', campaignGM, async (req: AuthenticatedRequest, res
       campaign: updatedCampaign,
     });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error setting current map', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1974,12 +1985,13 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
         where: { id: mapId }, select: { tokens: true, gridType: true, width: true, height: true, campaign: { select: { status: true, ...PLANES_SELECT } } },
       });
       const current = readTokens(fresh.tokens).find((t) => t.id === tokenId);
-      // The rules above, asked again of a sender who may do less by now.
+      // The rules above, asked again of the sender, the token and the session
+      // as they are now: the token may have been given to someone else.
       const role = await roleNow(tx, { campaignId, userId, role: membership.role });
       if (role === undefined) return NOT_A_MEMBER;
-      if (role !== membership.role && !canReadMap(role, mapId, fresh.campaign.currentMapId)) return MAP_GONE;
+      if (!canReadMap(role, mapId, fresh.campaign.currentMapId)) return MAP_GONE;
       if (!current) return { status: 404, error: 'Not Found', message: 'Token not found on this map' };
-      if (role !== membership.role) {
+      if (role !== 'GM') {
         const onTheirPlane = current.layer !== 'spirit' || planesOn(fresh.tokens, fresh.campaign)(userId);
         const refusal = tokenEditRefusal(role, userId, current, updates, fresh.campaign.status, onTheirPlane) ?? gmTokenFieldIn(updates);
         if (refusal) return refusal;
@@ -2273,14 +2285,6 @@ async function findMapInCampaign(
 interface Refusal { status: number; error: string; code?: string; message: string }
 type LockedEdit<T> = Refusal | { done: T };
 
-const NOT_THE_GM: Refusal = { status: 403, error: 'Forbidden', message: GM_ROLE_NEEDED_MESSAGE };
-const NOT_A_MEMBER: Refusal = { status: 403, error: 'Forbidden', message: NOT_A_MEMBER_MESSAGE };
-
-/** Who sent a request, by the role it came in with, for roleNow. */
-const senderOf = (req: AuthenticatedRequest) => ({
-  campaignId: req.params.campaignId, userId: req.session.userId, role: req.campaignMembership?.role,
-});
-
 /**
  * withMapsLocked, for a change only the GM may make. The role is asked again
  * under the lock, as withMapLockedFor asks it of the socket's events: one who
@@ -2295,7 +2299,7 @@ async function withMapsLockedForGm<T>(
 ): Promise<T | Refusal> {
   const outcome = await withMapsLocked<{ made: T } | { refusal: Refusal }>(mapIds, async (tx) => {
     const role = await roleNow(tx, senderOf(req));
-    if (role !== 'GM') return { refusal: role === undefined ? NOT_A_MEMBER : NOT_THE_GM };
+    if (role !== 'GM') return { refusal: gmRefusalFor(role) };
     return { made: await fn(tx) };
   }, { ...change, telling: (result) => ('made' in result ? telling?.(result.made) ?? null : null) });
   return 'made' in outcome ? outcome.made : outcome.refusal;
