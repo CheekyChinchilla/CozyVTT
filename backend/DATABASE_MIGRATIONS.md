@@ -512,8 +512,10 @@ about; the list is not exhaustive.
   put in a campaign needs one, so the characters of players, GMs, owners and
   spectators stay. The character keeps its owner, its sheet and its
   `updatedAt`. A token that names it keeps its `characterId` and
-  `controlledBy` and stays on its map, where it loads, is moved and rolls
-  initiative as a plain d20; no new token can be given that character. One
+  `controlledBy` and stays on its map, where it loads and is moved; no new
+  token can be given that character. Its initiative is a plain d20, or what
+  its stat block gives where it has one. On Horror d100 the sheet gave the
+  character's DEX with no roll, so there the GM types the number in. One
   `UPDATE` in one `DO` block: a failure leaves every row as it was, with the
   recovery under
   [A migration fails on an instance with real data](#a-migration-fails-on-an-instance-with-real-data),
@@ -521,7 +523,10 @@ about; the list is not exhaustive.
   restored gets it with the other pending migrations.
   **Going back.** No reverse script is needed: the version before reads the
   column as it does for any character in no campaign. What was cleared stays
-  cleared. The character's owner can assign it again once they are a member.
+  cleared. The character's owner can assign it again once they are a member,
+  and the parts of its sheet only a GM sees, such as **GM's Notes** on a
+  Horror d100 sheet, are cleared then (`clearGmNotes`), as for any character
+  that enters a campaign.
 
   `src/__tests__/formerMembersCharactersMigration.test.ts` runs it on a copy of
   rows that `takeMemberOut` is run on too, and compares the two.
