@@ -380,11 +380,15 @@ tags:
       File upload and asset management.
 
       Who may place a file at a scope is asked again once the upload has
-      arrived and the file is stored, for a typed document and a move to
-      another scope too. One who was allowed as the request came and is not
-      any more is answered 403, and nothing is stored. A save over a document
-      or a drawn picture asks its own rule again once the saves of the same
-      file ahead of it are done.
+      arrived and the file is stored, for a typed document too. One who was
+      allowed as the request came and is not any more is answered 403, and
+      nothing is stored.
+
+      A delete, a move to another scope and a save over a document or a drawn
+      picture wait for another change of the same file. The file, the
+      caller's roles and, where the rule asks for it, what uses the file are
+      read again once the wait is over, and the request is answered as if it
+      had come then. An administrator's role is read again with them.
   - name: Maps
     description: |
       Map management and token manipulation.
@@ -7656,7 +7660,12 @@ paths:
         '409':
           description: >-
             Something still uses the asset, and the request did not carry
-            `force=true`. Nothing was deleted. Route on `code`, not the message.
+            `force=true` (`ASSET_IN_USE`, with `usage` and `omitted`). Or the
+            asset, or the caller's standing with it, changed each of the five
+            times it was about to be deleted, with or without `force`
+            (`ASSET_CHANGED`, "This file changed while your request waited, so
+            nothing was done. Load the library again, then try once more.").
+            Nothing was deleted. Route on `code`, not the message.
           content:
             application/json:
               schema:
@@ -7667,6 +7676,7 @@ paths:
                     example: Conflict
                   code:
                     type: string
+                    enum: [ASSET_IN_USE, ASSET_CHANGED]
                     example: ASSET_IN_USE
                   message:
                     type: string
@@ -7868,6 +7878,18 @@ paths:
               example:
                 error: Not Found
                 message: Asset not found
+        '409':
+          description: >-
+            The file, or the caller's standing with it, changed each of the
+            five times the move was about to be made. Nothing was moved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                code: ASSET_CHANGED
+                message: This file changed while your request waited, so nothing was done. Load the library again, then try once more.
         '500':
           $ref: '#/components/responses/ServerError'
 
@@ -7983,6 +8005,18 @@ paths:
               example:
                 error: Not Found
                 message: Asset not found
+        '409':
+          description: >-
+            The file, or the caller's standing with it, changed each of the
+            five times this save was about to be written. Nothing was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                code: ASSET_CHANGED
+                message: This file changed while your request waited, so nothing was done. Load the library again, then try once more.
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -8221,6 +8255,18 @@ paths:
               example:
                 error: Not Found
                 message: Document not found
+        '409':
+          description: >-
+            The file, or the caller's standing with it, changed each of the
+            five times this save was about to be written. Nothing was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Conflict
+                code: ASSET_CHANGED
+                message: This file changed while your request waited, so nothing was done. Load the library again, then try once more.
 
   /api/assets/documents/{id}:
     get:
@@ -18056,6 +18102,7 @@ components:
             Machine-readable code, sent only where a client has to act on it:
             PASSWORD_CHANGE_REQUIRED, MFA_ENROLMENT_REQUIRED, SIGN_IN_EXPIRED,
             CHARACTER_CHANGED, TEMPLATE_CHANGED, MAP_CHANGED, ASSET_IN_USE,
+            ASSET_CHANGED,
             UVTT_IMPORT_NEEDS_CONFIRMATION, CONFIRM_WITH_PROVIDER, MFA_PENDING,
             GAME_SYSTEM_CHANGED.
         validationErrors:

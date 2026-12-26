@@ -1653,7 +1653,8 @@ its uploader while they still manage global assets; for a personal document,
 its uploader or a platform admin. Anyone else gets `404`. A PDF answers `400`: only text and
 Markdown can be edited in place. Takes `{ content }` under the same limits as
 creation. Readers see the new text the next time they open it; there is no
-live refresh.
+live refresh. A document that changed hands while the save waited is judged as
+it is by then.
 
 ---
 
@@ -1671,7 +1672,9 @@ limits), and of the same format as the picture it replaces. A refused save
 leaves the old picture as it was. Answers `{ asset, imageUrl }`, where
 `imageUrl` is `/api/assets/maps/:id?v=<n>`, a version that changes on every
 save: give it to the map with `PUT /api/campaigns/:id/maps/:mapId` so open
-tables load the new picture. Counted against the upload rate limit.
+tables load the new picture. Counted against the upload rate limit. A picture
+that was moved, or whose campaign has another GM, once the saves ahead of this
+one are done is judged as it is by then.
 
 ---
 
@@ -1701,6 +1704,12 @@ what the caller may see: an admin sees everything, anyone else sees only the
 campaigns they are the GM of, their own characters and shared character
 templates, and documents of their own, global ones and those of campaigns they
 run, and the rest is counted without names.
+
+A delete that waited for another change of the asset is judged again by the
+asset and your roles as they are by then, with `?force=true` too. A move
+(`PATCH /api/assets/:id/scope`) and the two saves above are judged the same
+way. One that found them changed five times in a row answers `409` with
+`code: "ASSET_CHANGED"`, and changes nothing.
 
 ---
 

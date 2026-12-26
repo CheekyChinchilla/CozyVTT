@@ -5,7 +5,7 @@
  * writing empties it first, so a save that stopped partway left the document
  * empty or cut off, with the earlier text gone. A delete that landed during a
  * save left the file the save had written with no row naming it, and the
- * save answered 500. Two saves at once each wrote the whole file, but their
+ * save answered 500; a delete now waits for the save. Two saves at once each wrote the whole file, but their
  * size updates could land the other way round, recording the size of the
  * text that lost; each document's saves now take turns.
  *
@@ -92,19 +92,20 @@ it('leaves no file behind when the document is deleted while the save is writing
   const agent = await signedIn();
   const { id, filePath } = await documentWith(agent, 'about to go');
 
-  // The delete route removes the row and then the file, here just before the
-  // save writes. The save brings the file back; when it then finds no row to
-  // update, the file it wrote is its own to remove.
+  // The delete is asked for as the save writes. It waits for the row, which
+  // the save holds until it is done, and then takes what the save wrote.
   const realWriteFile = fs.promises.writeFile.bind(fs.promises);
+  let deleting: Promise<request.Response> | undefined;
   jest.spyOn(fs.promises, 'writeFile').mockImplementationOnce(async (target, data, options) => {
-    await prisma.asset.delete({ where: { id } });
-    fs.rmSync(filePath);
+    deleting = agent.delete(`/api/assets/${id}`).then((asked) => asked);
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
     return realWriteFile(target, data, options);
   });
 
-  const res = await agent.put(`/api/assets/documents/${id}/content`).send({ content: 'written after the delete' });
-  expect(res.status).toBe(404);
-  expect(res.body.message).toBe('Document not found');
+  const res = await agent.put(`/api/assets/documents/${id}/content`).send({ content: 'written before the delete' });
+  expect(res.status).toBe(200);
+  expect((await deleting)?.status).toBe(200);
+  expect(await prisma.asset.findUnique({ where: { id } })).toBeNull();
   expect(fs.existsSync(filePath)).toBe(false);
 });
 
@@ -112,16 +113,16 @@ it('records the size of the text that is kept when two saves overlap', async () 
   const agent = await signedIn();
   const { id, filePath } = await documentWith(agent, 'start');
 
-  // The first save's size update waits until the second save has had every
+  // The first save's change waits until the second save has had every
   // chance to run, as a slow database would make it.
   let releaseFirst!: () => void;
   const firstHeld = new Promise<void>((resolve) => { releaseFirst = resolve; });
-  const realUpdate = appPrisma.asset.update.bind(appPrisma.asset);
-  let updates = 0;
-  jest.spyOn(appPrisma.asset, 'update').mockImplementation((async (args: never) => {
-    updates += 1;
-    if (updates === 1) await firstHeld;
-    return realUpdate(args);
+  const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+  let changes = 0;
+  jest.spyOn(appPrisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+    changes += 1;
+    if (changes === 1) await firstHeld;
+    return real(...args);
   }) as never);
 
   const first = agent.put(`/api/assets/documents/${id}/content`).send({ content: 'a much longer first text' }).then((r) => r);
