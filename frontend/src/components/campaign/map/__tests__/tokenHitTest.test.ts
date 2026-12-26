@@ -21,6 +21,7 @@ import {
 } from '../tokenHitTest';
 import type { Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
+import type { GridType } from '@/utils/rules/mapGrid';
 
 function makeToken(id: string, overrides: Partial<Token> = {}): Token {
   return {
@@ -297,7 +298,8 @@ describe('pickMovableTokenAt', () => {
 
 describe('blockingTokensAt', () => {
   const mover = makeToken('mover', { position: { x: 0, y: 0 } });
-  const player = { isGM: false, gridType: 'square' } as const;
+  const on = (gridType: GridType) => ({ width: 20, height: 20, gridType });
+  const player = { isGM: false, map: on('square') };
 
   it('reports a living token standing on the target square', () => {
     const guard = makeToken('guard', { position: { x: 3, y: 3 }, hp: alive });
@@ -370,8 +372,8 @@ describe('blockingTokensAt', () => {
 
   it('stops nothing the GM moves', () => {
     const guard = makeToken('guard', { position: { x: 3, y: 3 }, hp: alive });
-    expect(blockingTokensAt([mover, guard], mover, { x: 3, y: 3 }, {}, { isGM: true, gridType: 'square' })).toEqual([]);
-    expect(blockingTokensAt([mover, guard], mover, { x: 3.2, y: 3 }, {}, { isGM: true, gridType: 'none' })).toEqual([]);
+    expect(blockingTokensAt([mover, guard], mover, { x: 3, y: 3 }, {}, { isGM: true, map: on('square') })).toEqual([]);
+    expect(blockingTokensAt([mover, guard], mover, { x: 3.2, y: 3 }, {}, { isGM: true, map: on('none') })).toEqual([]);
   });
 
   // Every whole square and size, against the rule written out by hand: the
@@ -394,7 +396,7 @@ describe('blockingTokensAt', () => {
   });
 
   describe('on a map with no grid', () => {
-    const free = { isGM: false, gridType: 'none' } as const;
+    const free = { isGM: false, map: on('none') };
     const guard = (extra: Partial<Token> = {}) => makeToken('guard', { position: { x: 3, y: 3 }, hp: alive, ...extra });
     const blocked = (target: { x: number; y: number }, moving = mover, other = guard()) =>
       blockingTokensAt([moving, other], moving, target, {}, free).map((t) => t.id);
@@ -435,6 +437,35 @@ describe('blockingTokensAt', () => {
       expect(blocked({ x: 3.2, y: 3 }, mover, guard({ hp: downed }))).toEqual([]);
       expect(blocked({ x: 3.2, y: 3 }, mover, guard({ layer: TokenLayer.SPIRIT }))).toEqual([]);
       expect(blocked({ x: 3.2, y: 3 }, mover, guard({ visible: false }))).toEqual([]);
+    });
+  });
+
+  // The first hex of the first row touches the map's top left corner; the second row begins half a hex further right.
+  describe('on a map of hexes', () => {
+    const hexes = { isGM: false, map: on('hex-rows') };
+    const guard = (extra: Partial<Token> = {}) => makeToken('guard', { position: { x: 3, y: 18.923 }, hp: alive, ...extra });
+    const blocked = (target: { x: number; y: number }, other = guard(), who = hexes) =>
+      blockingTokensAt([mover, other], mover, target, {}, who).map((t) => t.id);
+
+    it("refuses a creature's own hex and allows the ones beside it, also where the two boxes overlap", () => {
+      expect(blocked({ x: 3, y: 18.923 })).toEqual(['guard']);
+      expect(blocked({ x: 4, y: 18.923 })).toEqual([]);
+      expect(blocked({ x: 3.5, y: 18.057 })).toEqual([]);
+      expect(blocked({ x: 2.5, y: 18.057 })).toEqual([]);
+    });
+
+    it('refuses each of the three hexes under a creature two wide', () => {
+      const ogre = guard({ position: { x: 2.5, y: 17.845 }, size: { width: 2, height: 2 } });
+      for (const [x, y] of [[3, 18.923], [2.5, 18.057], [3.5, 18.057]]) expect(blocked({ x, y }, ogre)).toEqual(['guard']);
+      for (const [x, y] of [[2, 18.923], [4, 18.923], [1.5, 18.057], [4.5, 18.057], [3, 17.191]]) expect(blocked({ x, y }, ogre)).toEqual([]);
+    });
+
+    it('lets a body be stood on, passes over the other layer and a hidden token, and stops no GM', () => {
+      const at = { x: 3, y: 18.923 };
+      expect(blocked(at, guard({ hp: downed }))).toEqual([]);
+      expect(blocked(at, guard({ layer: TokenLayer.SPIRIT }))).toEqual([]);
+      expect(blocked(at, guard({ visible: false }))).toEqual([]);
+      expect(blocked(at, guard(), { ...hexes, isGM: true })).toEqual([]);
     });
   });
 });

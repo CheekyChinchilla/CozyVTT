@@ -471,22 +471,22 @@ describe('the hexes a token covers', () => {
     expect(sorted(hexesUnder(map, putAt(map, at, square(side))))).toEqual(sorted(covered));
   });
 
-  // First and last are the corners of a hex on the line through it from row to row, or from column to column.
-  it.each<[HexLayout, number, number, 'first' | 'last' | 'middle', number]>([
-    ['hex-rows', 2, 1, 'first', 3], ['hex-rows', 2, 1, 'last', 2],
-    ['hex-rows', 1, 2, 'first', 1], ['hex-rows', 1, 2, 'last', 2],
-    ['hex-columns', 1, 2, 'first', 2], ['hex-columns', 1, 2, 'last', 2],
-    ['hex-columns', 2, 1, 'first', 2], ['hex-columns', 2, 1, 'last', 2],
-    ['hex-rows', 3, 1, 'middle', 3], ['hex-rows', 1, 3, 'middle', 1], ['hex-rows', 3, 2, 'middle', 7], ['hex-rows', 2, 3, 'middle', 5],
-    ['hex-columns', 1, 3, 'middle', 3], ['hex-columns', 3, 1, 'middle', 1], ['hex-columns', 2, 3, 'middle', 7], ['hex-columns', 3, 2, 'middle', 5],
-  ])('go by both sides of one that is not square: %s, %i by %i on its %s, %i', (type, width, height, part, count) => {
-    const map = mapOf(type, 12, 12);
-    const own = { col: 5, row: 5 };
-    const at = part === 'middle' ? hexCentre(map, own) : hexCorners(map, own)[part === 'first' ? 0 : 3];
-    expect(hexesUnder(map, putAt(map, at, { width, height }))).toHaveLength(count);
-  });
+  // By its longer side, as the place it stands on is, so a creature takes no more or fewer hexes when it is turned or goes to the next corner.
+  it.each<[number, number, number]>([[2, 1, 3], [3, 1, 7], [3, 2, 7], [4, 1, 12], [4, 3, 12], [5, 2, 19]])(
+    'are as many for one that is not square whichever way it is turned and wherever it stands: %i by %i, %i', (longer, shorter, count) => {
+      const random = seeded(23);
+      for (const type of LAYOUTS) {
+        const map = mapOf(type, 20, 20);
+        for (const size of [{ width: longer, height: shorter }, { width: shorter, height: longer }]) {
+          for (let i = 0; i < 60; i++) {
+            const token = putAt(map, { x: 300 + random() * 1400, y: 300 + random() * 1400 }, size);
+            expect(hexesUnder(map, token)).toHaveLength(count);
+          }
+        }
+      }
+    });
 
-  it.each(LAYOUTS)('are on the map, and one of them is the hex it is counted from, for every size there is (%s)', (type) => {
+  it.each(LAYOUTS)('hold the hex it is counted from, for every size there is, and are on the map for a square one (%s)', (type) => {
     const random = seeded(31);
     const map = mapOf(type, 14, 14, 70.4);
     const wrong: string[] = [];
@@ -497,7 +497,7 @@ describe('the hexes a token covers', () => {
       const counted = hexOfToken(map, token);
       if (!covered.some((h) => h.col === counted?.col && h.row === counted.row)) wrong.push(`${size.width}x${size.height}: not its own`);
       if (new Set(sorted(covered)).size !== covered.length) wrong.push(`${size.width}x${size.height}: one twice`);
-      if (!covered.every((h) => isHexOnMap(map, h))) wrong.push(`${size.width}x${size.height}: off the map`);
+      if (size.width === size.height && !covered.every((h) => isHexOnMap(map, h))) wrong.push(`${size.width}x${size.height}: off the map`);
     }
     expect(wrong).toEqual([]);
   });

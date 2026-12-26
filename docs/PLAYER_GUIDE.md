@@ -397,6 +397,8 @@ When the GM has placed your character's token on the map, you can move it: click
 
 **On a map with no grid.** Some maps have no squares: your GM decides that for each map. There your token goes down exactly where you click, and the part of it you picked up stays under the pointer. An arrow key moves it as far as one square would be, 5 ft on most maps, or five times that with **Shift**, and it stops at the edge of the map.
 
+**On a hex map.** Some maps have hexes. Click the hex your token should go to. An arrow key moves it one hex, or five with **Shift**: two of the keys run straight along a row or a column, and the other two step from one to the next. A token two hexes wide stands on the point where three hexes meet.
+
 *GIF pending — Picking up a player token and placing it across the map.*
 
 A token you carry with a mouse past the edge of the map is drawn at the edge, where the rest of the table sees it.
@@ -437,6 +439,8 @@ On a tablet or a phone your finger does what the mouse does, and a little more:
 
 On a map with no grid, your token goes down exactly where you lift your finger, or where you tap. While you hold a token you tapped, a tap on the faded token puts it back; to move it only a little, slide it. The **Ruler** ends, and a spell area is placed, exactly where your finger is too, and there is no **Snap to grid** to untick.
 
+On a hex map your token goes to the hex you lift your finger on or tap, and a tap on a token you hold puts it back.
+
 A stylus works as a mouse, and opens no menu by holding: use a finger for that. Tap your token with it to pick it up and tap the square to put it down. On a tablet that can tell a stylus hovering just above it, the token follows the stylus meanwhile; take the stylus away and the token waits, faded, on its own square.
 
 On a phone or a tablet some controls are bigger than on a computer, at least 44 pixels square, so a fingertip hits the one it means: the map's toolbar, **Put back**, the **AoE Shape** panel's buttons, the card's **✕**, the items of the token, door and character menus and of a character sheet's roll menu, the buttons of a sheet's **Roll mode**, the close buttons of messages, dialogs, side panels and the **Roll...** pickers, the icon buttons in the page's header, your character's hit point buttons in the party panel, and the names and your die in the initiative tracker. A menu taller than the screen scrolls. Where a row is too narrow for its buttons, they go onto a line of their own: in a narrow party panel your character's hit point buttons take two lines, **−5** and **−** beside the hit points and **+** and **+5** under them on the right. With a mouse they keep their usual size, and other controls keep the size they have on a computer.
@@ -446,6 +450,8 @@ On a phone or a tablet some controls are bigger than on a computer, at least 44 
 Try to finish a move on a square somebody is already standing in and the move is refused, with a note saying who is in the way. That matches the rules: you can move *past* another creature, but you can't end your move on top of one. A creature hidden from you, in the dark or under fog, usually doesn't stop your move, because your browser isn't told it is there; where it does, the note says "Someone".
 
 On a map with no grid, the move is refused where your token would overlap another creature's. You can stand right beside it, and a very small overlap, up to a tenth of a square, is let through. If you are refused, put your token down a little further away.
+
+On a hex map, the move is refused where your token would cover a hex another creature covers.
 
 A creature at **zero hit points** is the exception. It's drawn faded to show it's down, and you can move onto its square — the body stays there marking where it fell without getting in the way of the fight. That only works when you can see its hit points: another player's character, or a creature whose HP bar the GM has turned on. A creature whose hit points the GM keeps hidden looks standing to you until the GM removes it.
 

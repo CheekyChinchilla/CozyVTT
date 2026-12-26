@@ -7,7 +7,7 @@
 // unit-testable and reusable by the upcoming draw-layer modules.
 // ============================================
 
-import { hasGridLines, type PxRect } from '@/components/campaign/map/coords';
+import { takesFractions, type PxRect } from '@/components/campaign/map/coords';
 import { drawPictureOver } from '@/components/campaign/map/picturePlacement';
 import { distanceText, straightDistance, toHundredths, type ScaledMap } from '@/utils/distance';
 import { mapScale, type MapScale } from '@/utils/rules/mapGrid';
@@ -43,7 +43,7 @@ export function calcGridDistance(
 /** The fields of a stored map a distance on it is measured by. */
 export type MeasuredMap = ScaledMap & Pick<CampaignMap, 'gridType' | 'diagonalRule'>;
 
-/** A distance on a map, as it is shown: the squares crossed, or null where there is no grid to count, and what it comes to in the map's unit. */
+/** A distance on a map, as it is shown: the squares crossed, or null where there are none to count, and what it comes to in the map's unit. */
 export interface GridMeasure {
   squares: number | null;
   distance: number;
@@ -51,8 +51,8 @@ export interface GridMeasure {
 }
 
 /**
- * The distance from `from` to `to` on a map. With no grid it is the straight
- * line between the two points. On a map of squares it is the larger of the
+ * The distance from `from` to `to` on a map. With no grid, or on hexes, it is
+ * the straight line between the two points. On a map of squares it is the larger of the
  * two steps in squares, a diagonal counting one, and the distance by the map's
  * scale and diagonal rule. The ruler measures with it, and so does the readout of how
  * far a held token has come (map/tokenHold.ts), so the two never disagree.
@@ -61,13 +61,13 @@ export function gridMeasure(from: Point, to: Point, map: MeasuredMap): GridMeasu
   const { perCell, unit } = mapScale(map);
   const dx = Math.abs(to.x - from.x);
   const dy = Math.abs(to.y - from.y);
-  if (!hasGridLines(map.gridType)) return { squares: null, distance: straightDistance(Math.hypot(dx, dy) * perCell, unit), unit };
+  if (takesFractions(map.gridType)) return { squares: null, distance: straightDistance(Math.hypot(dx, dy) * perCell, unit), unit };
   return { squares: Math.max(dx, dy), distance: toHundredths(calcGridDistance(dx, dy, perCell, map.diagonalRule)), unit };
 }
 
 /**
  * A distance as the ruler and the held token's readout write it,
- * "15 ft  (3 sq)", or "17 ft" on a map with no grid. The two spaces part the
+ * "15 ft  (3 sq)", or "17 ft" on a map with no squares. The two spaces part the
  * numbers on the ruler's canvas label; a page shows them as one.
  */
 export function gridDistanceLabel({ squares, distance, unit }: GridMeasure): string {

@@ -432,7 +432,7 @@ Each token has:
 - **Image** — Choose from your asset library (TOKEN type assets), or leave blank for a colored-letter placeholder
 - **Type** — Player, NPC / Creature, or Object
 - **HP** — Hit points, which players see only for their own token or once the GM turns on the token's HP bar
-- **Size**: How many grid squares the token occupies (default 1×1). The GM can change it later in **Edit Token**
+- **Size**: How many squares, or hexes on a hex map, the token is across (default 1×1). The GM can change it later in **Edit Token**
 - **Display Mode** — **Pog** (circular), **Top-Down** (overhead art), or **Full-Art** (full rectangular image)
 - **Disposition** — Hostile (red), Friendly (teal), or Neutral (amber) — affects a creature's placeholder color and ring
 - **Conditions** — Two-letter amber badges above the token for status effects (**PO**isoned, **ST**unned, and so on; a game system your administrator installed gives codes of its own, up to four characters). Hover any token, or tap it on a touch screen, to read its conditions in full
@@ -443,7 +443,7 @@ Each token has:
 
 **Colored-letter placeholders:** Tokens without an assigned image display a colored circle with the first letter of their name. Player tokens are blue; for creatures the color reflects the disposition, and objects are grey.
 
-**Moving tokens:** During a session, click a token to pick it up, move the pointer to where it should go, and click that square to put it down. On a map with no grid it goes down exactly where you click. Letting go of the mouse button does not put it down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. Everyone connected sees the movement as it happens.
+**Moving tokens:** During a session, click a token to pick it up, move the pointer to where it should go, and click that square to put it down. On a map with no grid it goes down exactly where you click. On a hex map it goes to the hex you click. Letting go of the mouse button does not put it down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. Everyone connected sees the movement as it happens.
 
 **Selecting and the keyboard:** Clicking a token also selects it, marked with a dashed light-blue ring, and the keyboard then acts on it: the arrow keys move it a square (five with **Shift**), **,** and **.** step to the previous or next token you can act on, and **Enter** opens its menu. Press **?** on the map for every key, or see [Keyboard Shortcuts](PLAYER_GUIDE.md#keyboard-shortcuts).
 
@@ -947,6 +947,8 @@ Clicking the token also selects it. Then the arrow keys move it one square at a 
 On a touch screen, put your finger on the token, slide it to the square and lift; or tap the token, then tap the square. A token you have tapped stays in your hand, drawn faded on its own square with its hit-point bar, conditions and rings, while you move the map; to put it back, tap the square it came from. See [On a touch screen](PLAYER_GUIDE.md#on-a-touch-screen) in the player guide.
 
 Some maps have no grid. There your token goes exactly where you put it, and an arrow key moves it as far as one square would be, 5 ft on most maps.
+
+Some maps have hexes. There your token goes to the hex you click, and an arrow key moves it one hex.
 
 *GIF pending — Moving a player token.*
 

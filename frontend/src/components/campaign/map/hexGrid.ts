@@ -400,20 +400,24 @@ export function hexOfToken(map: HexMap, token: CentredToken): Hex | null {
 }
 
 /**
- * The hexes a token covers: those whose centres are inside the round shape of
- * its size, an ellipse for one that is not square, about the point it stands
- * on, and always the hex it is counted from (hexOfToken). Two tokens are in
- * each other's way when a hex is under both. None for one with no place.
+ * The hexes a token covers: those whose centres are inside a circle as wide as
+ * it is, about the point it stands on, and always the hex it is counted from
+ * (hexOfToken). One that is not square is as wide as its longer side, as for
+ * where it stands (standsOnCorner), so it covers as many whichever way it is
+ * turned and at every corner; at the map's edge some may be past it. Two
+ * tokens are in each other's way when a hex is under both. None for one with
+ * no place.
  */
 export function hexesUnder(map: HexMap, token: CentredToken): Hex[] {
   const stand = standOf(map, token);
   if (!stand) return [];
   const own = hexAt(map, stand);
-  const { width: w, height: h } = sizeInCells(token.size);
+  const { width, height } = sizeInCells(token.size);
+  const across = Math.max(width, height);
   const { x, y } = inCells(map, stand);
-  return hexesInBox(map.type, { x: x - w / 2, y: y - h / 2, w, h }).filter((hex) => {
+  return hexesInBox(map.type, { x: x - across / 2, y: y - across / 2, w: across, h: across }).filter((hex) => {
     const { at } = siteOf(map.type, hex, 'middle');
-    const isInside = ((at.x - x) / (w / 2)) ** 2 + ((at.y - y) / (h / 2)) ** 2 < 1 - NEARLY;
+    const isInside = Math.hypot(at.x - x, at.y - y) < across / 2 - NEARLY;
     return isInside || (hex.col === own.col && hex.row === own.row);
   });
 }

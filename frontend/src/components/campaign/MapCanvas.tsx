@@ -2640,7 +2640,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     // Two creatures do not stand in one space, unless the GM puts them there
     // (`blockingTokensAt`, which also says why this is checked on the client
     // and nowhere else).
-    const blockedBy = blockingTokensAt(tokens, token, square, characterHpCache, { isGM, gridType: currentMap.gridType });
+    const blockedBy = blockingTokensAt(tokens, token, square, characterHpCache, { isGM, map: currentMap });
     if (blockedBy.length > 0) {
       // A creature under the player's fog still holds its square, but the
       // note names only one this screen draws, so it gives none away.

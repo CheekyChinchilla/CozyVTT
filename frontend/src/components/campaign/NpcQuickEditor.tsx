@@ -57,6 +57,7 @@ import TokenRotationField from './TokenRotationField';
 import TokenSizeField from './TokenSizeField';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import HpAmountBox from './HpAmountBox';
+import { isHex, mapCells, resizedPosition } from './map/coords';
 import { createTokenChanges } from './map/tokenChanges';
 import { assetNameFrom } from '@/utils/assetName';
 import { extractAssetId } from '@/utils/assetUrl';
@@ -77,7 +78,7 @@ export const STAT_BLOCK_CHANGE_DROPPED = 'The game system was changed while you 
 // character could be.
 
 /** The fields of a token the quick controls change at a press. */
-type QuickChanges = Pick<UpdateTokenRequest, 'hp' | 'showHpBar' | 'disposition' | 'conditions' | 'controlledBy' | 'size' | 'rotation' | 'sightRadius'>;
+type QuickChanges = Pick<UpdateTokenRequest, 'hp' | 'showHpBar' | 'disposition' | 'conditions' | 'controlledBy' | 'size' | 'position' | 'rotation' | 'sightRadius'>;
 
 // ============================================
 // Props
@@ -197,6 +198,14 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     quickChanges.change({ campaignId, mapId, tokenId: token.id }, changes);
   }, [quickChanges, campaignId, mapId, token.id]);
   const shown = { ...current, ...own[token.id] };
+  // A place goes with a new size where the page alone knows where that size
+  // can stand (resizedPosition in map/coords.ts).
+  const tokensMap = viewedMap?.id === mapId ? viewedMap : null;
+  const onHexes = tokensMap !== null && isHex(tokensMap.gridType);
+  const resize = (size: Token['size']) => {
+    const position = tokensMap && resizedPosition(mapCells(tokensMap), shown, size);
+    quickChange(position ? { size, position } : { size });
+  };
   const hp = shown.hp ?? null;
   const showHpBar = shown.showHpBar ?? false;
   const disposition = shown.disposition ?? null;
@@ -1162,13 +1171,15 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
           <TokenSizeField
             key={token.id}
             value={shown.size}
-            onChange={(chosen) => quickChange({ size: chosen })}
+            onChange={resize}
             labelledBy={sizeHeadingId}
             describedBy={sizeHintId}
             savesAtOnce
           />
           <p id={sizeHintId} className="text-[10px] text-stone-gray/60 mt-1">
-            The token grows up and to the right from its bottom left corner, and is kept inside the map.
+            {onHexes
+              ? 'The token stays where it stood as nearly as its new size allows, and is kept inside the map.'
+              : 'The token grows up and to the right from its bottom left corner, and is kept inside the map.'}
           </p>
         </section>
 

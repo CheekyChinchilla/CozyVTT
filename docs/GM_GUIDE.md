@@ -119,6 +119,8 @@ The left sidebar's **Campaign Roster** shows all players currently in your campa
 
 On a [map with no grid](#maps-with-no-grid) the same rule goes by the tokens themselves: a player's move is refused where their token would overlap another creature's. An overlap of up to a tenth of a square is let through, so tokens can stand shoulder to shoulder. You are exempt there too, and a creature at zero hit points blocks nobody.
 
+On a [hex map](#hex-maps) a player's move is refused where their token would cover a hex that another creature covers. The same exceptions hold.
+
 **Who's actually here.** A small dot on each person's icon shows whether they're connected right now — green for in session, grey for not. It updates as people arrive and leave, so you can tell at a glance whether the quiet player is thinking or has dropped off. Someone with the campaign open in two tabs stays green until they close the last one.
 
 Someone coming or going puts nothing in the chat. If your campaign's chat still holds messages that someone has joined or left, the **eraser button** at the top of the chat panel clears them for everyone. It removes only those, and leaves the rest of the conversation alone.
@@ -324,6 +326,9 @@ Each map has its own setting, so a campaign can have a country on hexes and a ce
 
 | What | On a hex map |
 |---|---|
+| Moving a token | It goes to the hex you click. A player's token cannot end its move on a hex another creature covers |
+| The arrow keys | One press is one hex, and with **Shift** five. Two of the keys run straight along the row or column. The other two step from one to the next, a little to one side and back, so a held key goes straight |
+| Placing a token | A character dragged from the roster lands on the hex under the pointer, and a duplicate beside its original. Every other new token goes on the nearest free square of the map's scale, near the middle of what you are looking at, and onto a hex when you first move it |
 | **Diagonal Movement** | Not offered: every step to a neighbouring hex is one hex |
 | Fog of war | Painted in squares, not hexes (see below) |
 
@@ -331,12 +336,14 @@ Each map has its own setting, so a campaign can have a country on hexes and a ce
 
 **The map's size is in squares.** **Width** and **Height** are counted in squares of the map's scale, as on a map with no grid. Rows of hexes sit closer together than rows of squares, so a map 20 high holds 22 rows of hexes.
 
+**Larger creatures.** A creature one hex wide stands on a hex. One two hexes wide stands on the point where three hexes meet, and covers those three. One three hexes wide stands on a hex and covers it and the six around it. If your game places large creatures another way, go by your game: the token shows where the creature is, and you decide what it covers.
+
 **Fog of war is painted in squares** on every map, so the edge of what you reveal cuts through hexes. A creature shows once the square under its middle is revealed. In every second row that middle is on the line between two squares, and the left one decides; on a map in columns it is the lower one. Reveal every square a hex touches and you need not think about it.
 
 #### Changing a map to hexes or from them
 
 - **From hexes to Square**, every token moves to the nearest whole square when you save, and two that stood close together may land on the same one. The form says so before you save.
-- **To hexes, or from hexes to None**, tokens stay where they are.
+- **To hexes, or from hexes to None**, tokens stay where they are. On hexes each one goes onto a hex the next time it is moved.
 
 Walls, lights, drawings and fog stay as they are.
 
@@ -542,9 +549,11 @@ Everything except a character dragged from the roster lands near the middle of w
 
 **On a map with no grid**, click exactly where the token should go, and it is put down there. The part of the token you picked it up by stays under the pointer. While you hold it, the distance shown is the straight line from where it stood, such as "Carried 17 ft". A character you drag from the roster lands centred under the pointer, and a duplicate lands beside its original. Tokens placed with **Place on Map** or **Add to Map** still go on the nearest free square of the map's scale, so they do not pile up. The arrow keys move a token as far as one square, or five with **Shift**. See [Maps with no grid](#maps-with-no-grid).
 
+**On a [hex map](#hex-maps)**, click the hex the token should go to.
+
 Clicking a token also selects it, with a dashed light-blue ring, and right-clicking a token selects the one whose menu opens. A click on empty ground clears the selection; dragging the map leaves it alone. While a wall, fog or light tool, **Draw**, the ruler or the area template is up, or **Ping** is pressed, a click goes to that tool, so the selection stays as it was. Switching maps starts with nothing selected.
 
-**From the keyboard.** Once you have clicked the map, the arrow keys move the selected token a square, or five with **Shift**, with the view following it, and **[** and **]** turn it 45 degrees. **,** and **.** (or **<** and **>**) step through every token the map shows you, hidden ones included: in the turn order during a fight, the rest row by row from the top, and the view pans to keep the selection in sight, two squares in from the edge. **Enter** opens the token's menu at the token, panning it into view first and keeping the menu inside the map. **Esc** lets go of one thing a press: the menu, the armed **Ping**, a held token, your tool, then the selection. While the wall **Select** tool holds walls, the arrow keys move the walls instead (see [Selecting and Moving Walls](#selecting-and-moving-walls)). The keys go to the map only while it has the keyboard: a click anywhere else, such as on the chat or a panel, gives them to that, a window open over the map takes them, and **Shift+Tab** takes the keyboard back to the page. A selected token your screen no longer draws, such as one in a preview that the previewed player cannot see, stays selected and the keys leave it alone.
+**From the keyboard.** Once you have clicked the map, the arrow keys move the selected token a square or a hex, or five with **Shift**, with the view following it, and **[** and **]** turn it 45 degrees. **,** and **.** (or **<** and **>**) step through every token the map shows you, hidden ones included: in the turn order during a fight, the rest row by row from the top, and the view pans to keep the selection in sight, two squares in from the edge. **Enter** opens the token's menu at the token, panning it into view first and keeping the menu inside the map. **Esc** lets go of one thing a press: the menu, the armed **Ping**, a held token, your tool, then the selection. While the wall **Select** tool holds walls, the arrow keys move the walls instead (see [Selecting and Moving Walls](#selecting-and-moving-walls)). The keys go to the map only while it has the keyboard: a click anywhere else, such as on the chat or a panel, gives them to that, a window open over the map takes them, and **Shift+Tab** takes the keyboard back to the page. A selected token your screen no longer draws, such as one in a preview that the previewed player cannot see, stays selected and the keys leave it alone.
 
 *GIF pending — Placing a token and moving it into position.*
 
@@ -623,6 +632,8 @@ For a creature that is enlarged, or a size picked wrong when the token was made,
 A token placed from a token template or the Creature Library can have a size of its own, up to 10×10. **Edit Token** then shows a fourth button, **Other**, with that size, so you can go back to it until you close the editor. A token larger than 10×10, left by an older version, shows its size there too, but once you choose another you cannot go back to it.
 
 On a [map with no grid](#maps-with-no-grid) the sizes are the same, counted in squares of the map's scale, and the token grows from its bottom left corner in the same way.
+
+On a [hex map](#hex-maps) it stays where it stood as nearly as its new size allows, since a creature two hexes wide stands on a point between hexes.
 
 #### Changing a Token's Image
 

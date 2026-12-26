@@ -4,10 +4,11 @@
  * A token's size was set when it was placed and never again. Edit Token now
  * offers the sizes the Token Manager does. It sends the size alone: the
  * server keeps the token inside the map, and the page shows the place it
- * answers with.
+ * answers with. On a map of hexes it sends a place with it, since only the
+ * page knows where a token of another size can stand.
  */
 
-import { it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Token } from '@/types';
@@ -32,10 +33,13 @@ vi.mock('framer-motion', () => {
 });
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: null }) }));
-vi.mock('@/contexts/CampaignContext', () => {
-  const map = { id: 'map-1', width: 30, height: 20, distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 };
-  return { useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: null }, currentMap: map, viewedMap: map }) };
-});
+const onMap = vi.hoisted(() => ({ gridType: 'square' }));
+vi.mock('@/contexts/CampaignContext', () => ({
+  useCampaign: () => {
+    const map = { id: 'map-1', width: 30, height: 20, gridType: onMap.gridType, distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 };
+    return { campaign: { id: 'campaign-1', memberships: [], gameSystem: null }, currentMap: map, viewedMap: map };
+  },
+}));
 vi.mock('@/services/api', () => {
   const client = { updateToken: (...args: unknown[]) => updateToken(...args), listAssets: vi.fn().mockResolvedValue({ assets: [], pagination: {} }) };
   return { api: client, default: client };
@@ -66,6 +70,7 @@ const lit = () => within(sizes()).getAllByRole('button', { pressed: true }).map(
 beforeEach(() => {
   showToast.mockReset();
   updateToken.mockReset();
+  onMap.gridType = 'square';
   useGameStore.getState().clearGameState();
 });
 
@@ -83,6 +88,45 @@ it('sends the size alone, and shows the token where the server put it', async ()
   expect(updateToken.mock.calls).toEqual([['campaign-1', 'map-1', 'ogre', { size: { width: 3, height: 3 } }]]);
   await waitFor(() => expect(useGameStore.getState().tokens['ogre']).toMatchObject({ size: { width: 3, height: 3 }, position: { x: 27, y: 17 } }));
   expect(lit()).toEqual(['Huge 3×3']);
+});
+
+describe('on a map of hexes', () => {
+  // The first hex of the first row but one: its middle is 5 cells across and 1.443 down, and the corners about it 0.577 away.
+  const onHex: Token = { ...ogre, position: { x: 4.5, y: 18.057 } };
+  const sent = () => updateToken.mock.calls.map(([, , , changes]) => changes as Partial<Token>);
+  beforeEach(() => {
+    onMap.gridType = 'hex-rows';
+    updateToken.mockImplementation((_c: string, _m: string, _id: string, changes: Partial<Token>) =>
+      Promise.resolve({ token: { ...useGameStore.getState().tokens['ogre'], ...changes } }));
+  });
+
+  it('sends the place nearest to where it stood that the new size can stand, and says so', async () => {
+    open(onHex);
+    expect(sizes()).toHaveAccessibleDescription('The token stays where it stood as nearly as its new size allows, and is kept inside the map.');
+    await userEvent.click(button('Large 2×2'));
+    // The corner below its hex: 2.021 cells down.
+    expect(sent()).toEqual([{ size: { width: 2, height: 2 }, position: { x: 4, y: 16.979 } }]);
+  });
+
+  it('goes by where the change before it leaves the token, while that is still on its way', async () => {
+    let answer: () => void = () => {};
+    updateToken.mockImplementationOnce((_c: string, _m: string, _id: string, changes: Partial<Token>) =>
+      new Promise((resolve) => { answer = () => resolve({ token: { ...onHex, ...changes } }); }));
+    open({ ...onHex, position: { x: 4.5, y: 9.397 } });
+    await userEvent.click(button('Large 2×2'));
+    await userEvent.click(button('Huge 3×3'));
+    await act(async () => { answer(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    const [large, huge] = sent();
+    const middle = ({ position, size }: Partial<Token>) => ({ x: (position?.x ?? NaN) + (size?.width ?? NaN) / 2, y: (position?.y ?? NaN) + (size?.height ?? NaN) / 2 });
+    expect(Math.hypot(middle(huge).x - middle(large).x, middle(huge).y - middle(large).y)).toBeCloseTo(1 / Math.sqrt(3), 2);
+  });
+
+  it('sends the size alone for a token with no place', async () => {
+    open({ ...onHex, position: { x: NaN, y: 3 } });
+    await userEvent.click(button('Large 2×2'));
+    expect(sent()).toEqual([{ size: { width: 2, height: 2 } }]);
+  });
 });
 
 it('lights the choice at once, and goes back when the save is refused', async () => {

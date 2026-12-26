@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AoEAnchor, AoEConfig } from '../layers';
-import { standsAnywhere } from '../coords';
+import { takesFractions } from '../coords';
 import { TAP_SLOP_PX } from '../gestures';
 import { areaSizes, areaOnScale } from '../aoeSize';
 import type { GridType, MapScale } from '@/utils/rules/mapGrid';
@@ -177,8 +177,8 @@ export function useMeasureTools({ isGM, gridType, scale, markDirty, measuresFrom
     // only fires when the cursor crosses into a new *square*, which would
     // make the sweep step round in jumps — the very thing this tool is meant to
     // have stopped doing. The overlay layer alone is cheap to redraw.
-    // So does the end of a ruler on a map with no grid.
-    if (showAoE || (showRuler && standsAnywhere(gridType))) markDirty('overlay');
+    // So does the end of a ruler on a map with no squares.
+    if (showAoE || (showRuler && takesFractions(gridType))) markDirty('overlay');
   };
 
   const tool: MapTool = {
@@ -228,7 +228,7 @@ export function useMeasureTools({ isGM, gridType, scale, markDirty, measuresFrom
       if (!press || !at || !showRuler) return;
       // A drag, or a pen's press that moved off its square, ends where it
       // lifted. With no squares, a pen moved once it is past a tap's slop.
-      const moved = standsAnywhere(gridType)
+      const moved = takesFractions(gridType)
         ? Math.hypot(at.screenX - press.from.screenX, at.screenY - press.from.screenY) >= TAP_SLOP_PX
         : !sameSquare(press.from.gridCoords, at.gridCoords);
       if (press.via === 'drag' || (press.via === 'mouse' && moved)) {

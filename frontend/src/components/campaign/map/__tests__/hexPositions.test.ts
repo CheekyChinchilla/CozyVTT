@@ -1,0 +1,272 @@
+/**
+ * Positions on a map of hexes, as coords.ts answers for it: where a carried
+ * or a dropped token is put down, an arrow key's step, a copy's place, a
+ * larger size's, and who stands in whose way. Positions are in cells from the
+ * bottom left, as on every map, and may hold a fraction. The hexes themselves
+ * are pinned in hexGrid.test.ts.
+ */
+
+import { describe, it, expect } from 'vitest';
+import type { Position, Size } from '@/types';
+import { roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
+import {
+  besidePosition, carriedPosition, droppedPosition, footprintsOverlap, hasGridLines, isHex, keptOnMap, mapCells, mapGrid, measuredFrom, positionAt,
+  positionPx, resizedPosition, standsAnywhere, stepFrom, takesFractions, type ArrowKey, type GridCells,
+} from '../coords';
+import { hexCentre, hexesOfMap, hexesUnder, hexNeighbours, standPosition, standWithin, type Hex, type HexMap } from '../hexGrid';
+import { standingThereNote } from '../standing';
+import { heldDrawnAt, pressPutsBack } from '../tokenHold';
+
+const LAYOUTS: HexLayout[] = ['hex-rows', 'hex-columns'];
+/** 20 cells by 15, 50 pixels each. */
+const mapOf = (gridType: HexLayout) => ({ width: 20, height: 15, gridSize: 50, gridType });
+const cellsOf = (type: HexLayout): GridCells => mapCells(mapOf(type));
+const hexMapOf = (type: HexLayout): HexMap => ({ type, cellPx: 1, cols: 20, rows: 15 });
+const sized = (n: number): Size => ({ width: n, height: n });
+/** Where a token of `size` stands on a hex, as it is stored. */
+const on = (type: HexLayout, hex: Hex, size = 1): Position => standPosition(hexMapOf(type), hexCentre(hexMapOf(type), hex), sized(size));
+
+/** The same numbers on every run. */
+function seeded(seed: number): () => number {
+  let at = seed;
+  return () => {
+    at = (at * 1103515245 + 12345) % 2147483648;
+    return at / 2147483648;
+  };
+}
+/** Places of a token of `size` all over the map, each on the hexes. */
+function* placesOn(type: HexLayout, size: Size, count = 200): Generator<Position> {
+  const random = seeded(7);
+  const map = hexMapOf(type);
+  for (let i = 0; i < count; i++) yield standPosition(map, standWithin(map, { x: random() * 20, y: random() * 15 }, size), size);
+}
+
+describe('what a kind of grid is asked', () => {
+  it.each<[GridType, boolean, boolean, boolean, boolean]>([
+    ['square', false, false, true, false],
+    ['none', true, true, false, false],
+    ['hex-rows', true, false, true, true],
+    ['hex-columns', true, false, true, true],
+  ])('%s: a fraction %s, anywhere %s, lines %s, hexes %s', (type, fractions, anywhere, lines, hexes) => {
+    expect([takesFractions(type), standsAnywhere(type), hasGridLines(type), isHex(type)]).toEqual([fractions, anywhere, lines, hexes]);
+  });
+});
+
+describe('a point of the map', () => {
+  it.each(LAYOUTS)('is its own position, there and back (%s)', (type) => {
+    const grid = mapGrid(mapOf(type));
+    const found = positionAt(grid, { x: 180, y: 130 });
+    expect(found.x).toBeCloseTo(3.6, 10);
+    expect(found.y).toBeCloseTo(12.4, 10);
+    const back = positionPx(grid, found);
+    expect(back.x).toBeCloseTo(180, 9);
+    expect(back.y).toBeCloseTo(130, 9);
+  });
+
+  it.each(LAYOUTS)("a ruler starts from is the middle of the player's token (%s)", (type) => {
+    expect(measuredFrom(type, { position: { x: 3, y: 10.459 }, size: sized(2) })).toEqual({ x: 4, y: 11.459 });
+    expect(measuredFrom(type, { position: { x: 3, y: null } })).toBeNull();
+  });
+});
+
+describe('where a carried token lands', () => {
+  // Worked out by hand: row 4 is 4 * 0.8660254 + 0.5773503 cells down, and an odd row half a cell further right.
+  it.each<[HexLayout, string, Position, Position]>([
+    ['hex-rows', 'the fourth hex of the fifth row', { x: 3.7, y: 11.2 }, { x: 3, y: 10.459 }],
+    ['hex-rows', 'the third hex of the fourth row', { x: 2.9, y: 11.7 }, { x: 2.5, y: 11.325 }],
+    ['hex-columns', 'the fourth hex of the fifth column', { x: 4.1, y: 11.6 }, { x: 3.541, y: 11 }],
+    ['hex-columns', 'the third hex of the fourth column', { x: 3.3, y: 12 }, { x: 2.675, y: 11.5 }],
+  ])('%s: %s', (type, _which, at, lands) => {
+    expect(carriedPosition(cellsOf(type), at, { x: 0.5, y: 0.5 }, sized(1))).toEqual(lands);
+    expect(droppedPosition(cellsOf(type), at, sized(1))).toEqual(lands);
+  });
+
+  it.each(LAYOUTS)('is its own place, to the digit, when it is let go where it was taken up, by any part of it (%s)', (type) => {
+    for (const side of [1, 2, 3, 4]) {
+      for (const stands of placesOn(type, sized(side), 60)) {
+        const at = { x: stands.x + 0.37 * side, y: stands.y + 0.81 * side };
+        expect(carriedPosition(cellsOf(type), at, { x: at.x - stands.x, y: at.y - stands.y }, sized(side))).toEqual(stands);
+      }
+    }
+  });
+
+  it.each(LAYOUTS)('is a place the server keeps as it is, whole on the map (%s)', (type) => {
+    const random = seeded(19);
+    const wrong: string[] = [];
+    for (let i = 0; i < 600; i++) {
+      const size = { width: 1 + (i % 5), height: i % 7 === 0 ? 2 : 1 + (i % 5) };
+      const lands = droppedPosition(cellsOf(type), { x: random() * 24 - 2, y: random() * 19 - 2 }, size);
+      const kept = keptOnMap(cellsOf(type), lands, size);
+      if (kept.x !== lands.x || kept.y !== lands.y) wrong.push(`${size.width}x${size.height} ${JSON.stringify(lands)}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it.each(LAYOUTS)('is under the pointer that carries it while one does, and its own place while none does (%s)', (type) => {
+    const held = { position: { x: 5.2, y: 5.3 }, size: sized(1) };
+    const to = on(type, { col: 7, row: 6 });
+    const carrier = { square: { x: to.x + 0.6, y: to.y + 0.3 }, offset: { x: 0.5, y: 0.5 } };
+    expect(heldDrawnAt(held, carrier, mapOf(type))).toEqual(to);
+    expect(heldDrawnAt(held, null, mapOf(type))).toEqual(held.position);
+  });
+});
+
+describe("an arrow key's step", () => {
+  const step = (type: HexLayout, from: Position, key: ArrowKey, steps: number, size = 1) => stepFrom(cellsOf(type), from, key, steps, sized(size));
+
+  it('is a hex along the row, or to the next row and back, so a held key goes straight', () => {
+    const from = on('hex-rows', { col: 3, row: 4 });
+    expect(step('hex-rows', from, 'ArrowRight', 1)).toEqual(on('hex-rows', { col: 4, row: 4 }));
+    expect(step('hex-rows', from, 'ArrowLeft', 5)).toEqual(on('hex-rows', { col: 0, row: 4 }));
+    expect(step('hex-rows', from, 'ArrowUp', 1)).toEqual(on('hex-rows', { col: 3, row: 3 }));
+    expect(step('hex-rows', from, 'ArrowUp', 2)).toEqual({ x: from.x, y: roundPosition(from.y + Math.sqrt(3)) });
+    expect(step('hex-rows', from, 'ArrowDown', 5)).toEqual(on('hex-rows', { col: 3, row: 9 }));
+  });
+
+  it('is a hex down the column, or to the next column and back', () => {
+    const from = on('hex-columns', { col: 4, row: 3 });
+    expect(step('hex-columns', from, 'ArrowUp', 1)).toEqual(on('hex-columns', { col: 4, row: 2 }));
+    expect(step('hex-columns', from, 'ArrowRight', 1)).toEqual(on('hex-columns', { col: 5, row: 3 }));
+    expect(step('hex-columns', from, 'ArrowRight', 2)).toEqual(on('hex-columns', { col: 6, row: 3 }));
+  });
+
+  it.each(LAYOUTS)('starts from the nearest hex for a token that is on none (%s)', (type) => {
+    const { x, y } = on(type, { col: 5, row: 5 });
+    expect(step(type, { x: x + 0.2, y: y - 0.2 }, 'ArrowRight', 1)).toEqual(step(type, { x, y }, 'ArrowRight', 1));
+  });
+
+  it.each(LAYOUTS)('leaves no crumbs over many steps (%s)', (type) => {
+    let at = on(type, { col: 1, row: 1 });
+    const places: Position[] = [];
+    for (let i = 0; i < 12; i++) places.push(at = step(type, at, 'ArrowRight', 1));
+    for (let i = 10; i >= 0; i--) expect(at = step(type, at, 'ArrowLeft', 1)).toEqual(places[i]);
+  });
+});
+
+describe('the place of a copy', () => {
+  const beside = (type: HexLayout, from: Position, size: Size, cells: GridCells = cellsOf(type)) => besidePosition(cells, from, size);
+
+  it.each([1, 2, 3])('is to the right along the row, as far as the token is wide: %i', (side) => {
+    const from = [...placesOn('hex-rows', sized(side), 1)][0];
+    const at = { ...from, x: from.x > 10 ? from.x - 8 : from.x };
+    expect(beside('hex-rows', at, sized(side))).toEqual({ x: roundPosition(at.x + side), y: at.y });
+  });
+
+  it('is to the left where there is no room on the right', () => {
+    const last = on('hex-rows', { col: 19, row: 4 });
+    expect(beside('hex-rows', last, sized(1))).toEqual({ x: 18, y: last.y });
+    const wide = keptOnMap(cellsOf('hex-rows'), { x: 18, y: on('hex-rows', { col: 0, row: 4 }, 2).y }, sized(2));
+    expect(beside('hex-rows', wide, sized(2)).x).toBeLessThan(wide.x - 1.4);
+  });
+
+  it.each(LAYOUTS)('shares no hex with the original, wherever it stands and however large it is (%s)', (type) => {
+    for (const size of [sized(1), sized(2), sized(3), sized(4), { width: 2, height: 1 }, { width: 1, height: 3 }]) {
+      const met = [...placesOn(type, size)].filter((position) =>
+        footprintsOverlap(cellsOf(type), { position, size }, { position: beside(type, position, size), size }));
+      expect(met).toEqual([]);
+    }
+  });
+
+  it.each(LAYOUTS)('is on the map where neither side has room (%s)', (type) => {
+    const tight: GridCells = { type, cols: 2, rows: 2 };
+    const at = droppedPosition(tight, { x: 1, y: 1 }, sized(2));
+    expect(keptOnMap(tight, beside(type, at, sized(2), tight), sized(2))).toEqual(beside(type, at, sized(2), tight));
+  });
+});
+
+describe('the place of a token whose size changes', () => {
+  it.each(LAYOUTS)('is as near to where its middle was as the new size can stand (%s)', (type) => {
+    const at = on(type, { col: 6, row: 6 });
+    expect(resizedPosition(cellsOf(type), { position: at, size: sized(1) }, sized(3))).toEqual({ x: roundPosition(at.x - 1), y: roundPosition(at.y - 1) });
+    const wide = resizedPosition(cellsOf(type), { position: at, size: sized(1) }, sized(2));
+    // A corner of the hex it stood on: its middle is 0.577 of a cell from where it was.
+    expect(wide && Math.hypot(wide.x + 1 - at.x - 0.5, wide.y + 1 - at.y - 0.5)).toBeCloseTo(1 / Math.sqrt(3), 2);
+    expect(wide && droppedPosition(cellsOf(type), { x: wide.x + 1, y: wide.y + 1 }, sized(2))).toEqual(wide);
+  });
+
+  it.each(LAYOUTS)('is the same way from every hex (%s)', (type) => {
+    const ways = new Set<string>();
+    for (const place of placesOn(type, sized(1), 120)) {
+      if (place.x < 2 || place.x > 17 || place.y < 2 || place.y > 12) continue;
+      const wide = resizedPosition(cellsOf(type), { position: place, size: sized(1) }, sized(2));
+      if (wide) ways.add(`${(wide.x - place.x).toFixed(2)},${(wide.y - place.y).toFixed(2)}`);
+    }
+    expect(ways.size).toBe(1);
+  });
+
+  it.each(['square', 'none'] as const)("is the server's to say on a map of kind %s", (type) => {
+    expect(resizedPosition({ type, cols: 20, rows: 15 }, { position: { x: 3, y: 3 }, size: sized(1) }, sized(2))).toBeNull();
+  });
+
+  it('is nowhere for a token with no place', () => {
+    expect(resizedPosition(cellsOf('hex-rows'), { position: { x: NaN, y: 3 } }, sized(2))).toBeNull();
+  });
+});
+
+describe('who stands in whose way', () => {
+  const meet = (type: HexLayout, a: { position: Position; size: Size }, b: { position: Position; size: Size }) => footprintsOverlap(cellsOf(type), a, b);
+
+  it.each(LAYOUTS)('a creature on a hex stops one on that hex, and none on the six about it (%s)', (type) => {
+    const own = { col: 7, row: 6 };
+    const guard = { position: on(type, own), size: sized(1) };
+    expect(meet(type, guard, { position: on(type, own), size: sized(1) })).toBe(true);
+    for (const hex of hexNeighbours(type, own)) expect(meet(type, guard, { position: on(type, hex), size: sized(1) })).toBe(false);
+  });
+
+  // Every place where the two touch and share no hex; for a token two wide, both ways it can point are counted.
+  it.each<[number, number, number]>([[1, 1, 6], [1, 2, 18], [1, 3, 12], [2, 2, 24], [2, 3, 15], [3, 3, 18]])(
+    'a token %i wide has one %i wide beside it in %i places', (a, b, places) => {
+      for (const type of LAYOUTS) {
+        const map = hexMapOf(type);
+        const still = { position: droppedPosition(cellsOf(type), { x: 10, y: 7.5 }, sized(a)), size: sized(a) };
+        const under = hexesUnder(map, still);
+        const about = new Set(under.flatMap((h) => hexNeighbours(type, h)).map(({ col, row }) => `${col},${row}`));
+        const stands = new Map<string, Position>();
+        for (let x = 5; x < 15; x += 0.19) {
+          for (let y = 2.5; y < 12.5; y += 0.19) {
+            const position = droppedPosition(cellsOf(type), { x, y }, sized(b));
+            stands.set(JSON.stringify(position), position);
+          }
+        }
+        const beside = [...stands.values()].filter((position) => {
+          const other = { position, size: sized(b) };
+          return !meet(type, still, other) && hexesUnder(map, other).some(({ col, row }) => about.has(`${col},${row}`));
+        });
+        expect(beside).toHaveLength(places);
+      }
+    });
+
+  it.each(LAYOUTS)('one left off the hexes is judged by the hex it would go to (%s)', (type) => {
+    const { x, y } = on(type, { col: 7, row: 6 });
+    const strayed = { position: { x: x + 0.3, y: y + 0.2 }, size: sized(1) };
+    expect(meet(type, strayed, { position: { x, y }, size: sized(1) })).toBe(true);
+    expect(meet(type, strayed, { position: on(type, { col: 9, row: 6 }), size: sized(1) })).toBe(false);
+  });
+
+  it('says so in one sentence, since a hex is taken or it is not', () => {
+    expect(standingThereNote('Mara', 'hex-rows')).toBe('Mara is already standing there.');
+    expect(standingThereNote('Mara', 'none')).toBe('Mara is already standing there. Leave a little more room.');
+  });
+});
+
+describe('a tap on a token held by a tap', () => {
+  it.each(LAYOUTS)('puts it back, also where a corner of it is over the next hex (%s)', (type) => {
+    const held = { position: on(type, { col: 4, row: 4 }), size: sized(1) };
+    const tap = { byMouse: false, carried: false };
+    expect(pressPutsBack(held, { ...tap, at: { x: held.position.x + 0.04, y: held.position.y + 0.04 } }, mapOf(type))).toBe(true);
+    expect(pressPutsBack(held, { ...tap, at: { x: held.position.x + 1.2, y: held.position.y + 0.5 } }, mapOf(type))).toBe(false);
+    expect(pressPutsBack(held, { ...tap, byMouse: true, at: held.position }, mapOf(type))).toBe(false);
+  });
+});
+
+it.each(LAYOUTS)('every hex with room for a token is one it can be put on (%s)', (type) => {
+  const map = hexMapOf(type);
+  const missed = hexesOfMap(map).filter((hex) => {
+    const position = on(type, hex);
+    const kept = keptOnMap(cellsOf(type), position);
+    if (kept.x !== position.x || kept.y !== position.y) return false;
+    const lands = droppedPosition(cellsOf(type), { x: position.x + 0.5, y: position.y + 0.5 }, sized(1));
+    return lands.x !== position.x || lands.y !== position.y;
+  });
+  expect(missed).toEqual([]);
+});

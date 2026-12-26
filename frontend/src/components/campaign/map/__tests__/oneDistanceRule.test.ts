@@ -23,7 +23,7 @@ const map = (extra: Partial<Parameters<typeof carriedDistance>[2]> = {}): Parame
 const viewport: Viewport = { zoom: 1, panOffset: { x: 0, y: 0 }, gridSize: 50, mapWidth: 10, mapHeight: 8, gridType: 'square' };
 
 const WHOLE = [{ x: 3, y: 4 }, { x: 6, y: 1 }] as const;
-const POINTS = { square: WHOLE, none: [{ x: 3.337, y: 4.241 }, { x: 6.5, y: 1.125 }], 'hex-rows': WHOLE, 'hex-columns': WHOLE } as const;
+const POINTS = { square: WHOLE, none: [{ x: 3.337, y: 4.241 }, { x: 6.5, y: 1.125 }], 'hex-rows': [{ x: 3, y: 5.191 }, { x: 5.5, y: 2.593 }], 'hex-columns': [{ x: 2.675, y: 4.5 }, { x: 6.14, y: 2.5 }] } as const;
 
 it.each(GRID_TYPES.flatMap((gridType) => (['flat', 'alternating'] as const).map((diagonalRule) => [gridType, diagonalRule] as const)))('measures the ruler and a carried token by the same function, on a map of kind %s with %s diagonals', (gridType, diagonalRule) => {
   const [from, to] = POINTS[gridType];

@@ -217,10 +217,10 @@ describe("the GM's start before its end", () => {
   });
 });
 
-// The pointer gives the exact point on a map with no grid.
-describe('on a map with no grid', () => {
+// The pointer gives the exact point on a map with no grid, and on one of hexes.
+describe.each(['none', 'hex-rows', 'hex-columns'] as const)('on a map whose positions hold fractions (%s)', (gridType) => {
   it('measures between the exact points of the presses', () => {
-    const { tools, drag } = setup('GM', { gridType: 'none' });
+    const { tools, drag } = setup('GM', { gridType });
 
     drag({ x: 1.7, y: 1.2 }, { x: 4.05, y: 6.9 });
 
@@ -229,7 +229,7 @@ describe('on a map with no grid', () => {
 
   // A pen's press moves a pixel or two before it lifts: that is a tap.
   it("takes a pen's press that all but holds still as a tap, and one that moves away as a drag", () => {
-    const { tools, drag } = setup('GM', { gridType: 'none' });
+    const { tools, drag } = setup('GM', { gridType });
 
     drag({ x: 1.7, y: 1.2 }, { x: 1.74, y: 1.23 }, 'pen');
     expect(ends(tools())).toEqual({ origin: { x: 1.7, y: 1.2 }, end: null });

@@ -7,12 +7,11 @@
 import type { Token } from '@/types';
 import { TokenLayer } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
-import type { GridType } from '@/utils/rules/mapGrid';
-import { footprintsOverlap, tokenFogCell } from './coords';
+import { footprintsOverlap, mapCells, tokenFogCell, type CellsOfMap } from './coords';
 
 /**
  * Whether a position falls inside a token's footprint: a whole square on a
- * map of squares, and the point itself on one with no grid, as `positionAt`
+ * map of squares, and the point itself on any other, as `positionAt`
  * (coords.ts) gives them.
  */
 export function tokenCoversCell(token: Pick<Token, 'position' | 'size'>, gridX: number, gridY: number): boolean {
@@ -186,8 +185,8 @@ export function pickMovableTokenAt(
  * scenery being arranged) is ordinary GM work, so nothing blocks them.
  *
  * What counts as in its space is the map's to say (`footprintsOverlap` in
- * coords.ts): sharing a square on a map of squares, and overlapping by more
- * than a little on one with no grid.
+ * coords.ts): sharing a square on a map of squares or a hex on one of hexes,
+ * and overlapping by more than a little on one with no grid.
  *
  * Only the same layer counts: a spirit-realm token does not block a token on
  * the material one. Hidden tokens are skipped as well, and deliberately so —
@@ -201,16 +200,17 @@ export function blockingTokensAt(
   moving: Token,
   target: { x: number; y: number },
   characterHpCache: Record<string, CharacterHpInfo>,
-  { isGM, gridType }: { isGM: boolean; gridType: GridType }
+  { isGM, map }: { isGM: boolean; map: CellsOfMap }
 ): Token[] {
   if (isGM) return [];
   const footprint = { position: target, size: moving.size };
+  const cells = mapCells(map);
 
   return tokens.filter((token) => {
     if (token.id === moving.id) return false;
     if (!token.visible) return false;
     if (token.layer !== moving.layer) return false;
     if (isTokenDowned(token, characterHpCache)) return false;
-    return footprintsOverlap(gridType, footprint, token);
+    return footprintsOverlap(cells, footprint, token);
   });
 }
