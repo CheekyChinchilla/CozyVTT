@@ -6,7 +6,7 @@ import { prisma } from '../config/database';
 import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permissions';
 import { getSpiritVisibility, MAP_SELECT_SENT_TO_EVERYONE } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
-import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf, writeAsGm } from '../services/gmNow';
+import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf, WAITING_TRANSACTION, writeAsGm } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiative } from '../websocket/handlers/initiative';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance, LEFT_MESSAGE } from '../websocket/utils';
@@ -242,44 +242,30 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       return res.status(400).json({ error: 'Validation Error', message: GAME_SYSTEM_NOT_SUPPORTED });
     }
 
-    // Create campaign with default vibe settings and optional gameSystem
-    const campaign = await prisma.campaign.create({
-      data: {
-        name,
-        description: description || '',
-        ownerId: userId,
-        vibeSettings: toJson(DEFAULT_VIBE_SETTINGS),
-        gameSystem: gameSystem || null,
-      },
-    });
-
-    // Automatically add creator as GM
-    await prisma.campaignMembership.create({
-      data: {
-        userId,
-        campaignId: campaign.id,
-        role: 'GM',
-        characterIds: [],
-      },
-    });
-
-    // Fetch campaign with memberships to return complete data.
-    // SECURITY: see note in GET /api/campaigns — never embed `email` in
-    // member-facing payloads.
-    const campaignWithMemberships = await prisma.campaign.findUnique({
-      where: { id: campaign.id },
-      include: {
-        memberships: {
-          include: {
-            user: { select: MEMBER_USER_SELECT },
-          },
+    // The campaign and its creator's membership as its GM together: without
+    // the membership nobody could open it. What is answered is read with them.
+    const campaign = await prisma.$transaction(async (tx) => {
+      const { id } = await tx.campaign.create({
+        data: {
+          name,
+          description: description || '',
+          ownerId: userId,
+          vibeSettings: toJson(DEFAULT_VIBE_SETTINGS),
+          gameSystem: gameSystem || null,
         },
-      },
-    });
+      });
+      await tx.campaignMembership.create({ data: { userId, campaignId: id, role: 'GM', characterIds: [] } });
+      // SECURITY: see note in GET /api/campaigns — never embed `email` in
+      // member-facing payloads.
+      return tx.campaign.findUniqueOrThrow({
+        where: { id },
+        include: { memberships: { include: { user: { select: MEMBER_USER_SELECT } } } },
+      });
+    }, WAITING_TRANSACTION);
 
     return res.status(201).json({
       message: 'Campaign created successfully',
-      campaign: campaignWithMemberships,
+      campaign,
     });
   } catch (error) {
     const unknownSystem = unknownGameSystemRefusal(error);

@@ -185,6 +185,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token whose stored darkvision is damaged counts as having none.** Its player's map could stop drawing on a map with lighting.
 
+- **A new campaign always has its GM.** If the server stopped in the moment between storing the two, a campaign was left that nobody could open, not even whoever made it.
+
 - **A character sheet that was saved no longer says it was not.** When the server's database stopped answering just after the save, the page showed an error, the table was not told, and saving again was refused because the character had changed.
 
 - **A save the server's disk never finishes no longer blocks the next one.** With the uploads folder on a network drive that had stopped answering, a document or drawn map being saved then could not be saved again until the backend was restarted. The stuck save now fails within four minutes.
