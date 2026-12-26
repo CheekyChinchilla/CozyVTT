@@ -164,13 +164,15 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
         // SECURITY: Also send to GM(s) for audit/oversight
         // Follows Spirit Layer pattern: GMs see everything, players see filtered
         for (const s of await campaignSockets(io, campaignId)) {
-          const authedSocket = s as unknown as AuthenticatedSocket;
           // The one it was made on has it: a GM who handed the seat over may be among them by now.
-          if (s.id !== socket.id && authedSocket.role !== 'GM' && authedSocket.userId && told.has(authedSocket.userId)) {
+          if (s.id === socket.id) continue;
+          const authedSocket = s as unknown as AuthenticatedSocket;
+          if (authedSocket.role !== 'GM' && authedSocket.userId && told.has(authedSocket.userId)) {
             s.emit('dice.rolled', { ...rollData, secret: false });
           }
-          // Send to GMs only (excluding the original roller if they're GM)
-          if (authedSocket.role === 'GM' && authedSocket.userId !== userId) {
+          // Every GM's page, the roller's own others too: this event lists the
+          // roll there without the window the page it was made on opens.
+          if (authedSocket.role === 'GM') {
             s.emit('dice.rolled.secret', {
               ...forGm,
               originalRoller: userId,

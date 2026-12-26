@@ -111,6 +111,28 @@ describe('a roll from a creature no player is sent', () => {
   });
 });
 
+describe('a secret roll of the GM’s, with a second page of theirs open', () => {
+  it.each<[string, () => Setting, Record<string, unknown>]>([
+    ['from a creature no player is sent', () => ({ tokens: [scout(), goblin(5, 5)] }), {}],
+    ['from one some players are sent', () => ({ tokens: [scout(), goblin(5, 5)], ...LIT }), {}],
+    ['they asked to be secret', () => ({ tokens: [scout(), goblin(5, 5)], fogEnabled: false }), { secret: true }],
+  ])('is on it as it is made, for one %s', async (_what, setting, over) => {
+    await table.set(setting());
+    const second = await table.connect('gm');
+    try {
+      await bite(over);
+      const [mine] = table.gm.events('dice.rolled');
+      // Told as a secret roll of theirs, once, and without the window the page it was made on opens.
+      expect(second.events('dice.rolled', 'dice.rolled.secret')).toEqual([
+        { event: 'dice.rolled.secret', data: { ...(mine.data as Record<string, unknown>), originalRoller: table.ids.gm, isAuditView: true } },
+      ]);
+      expect(table.gm.events('dice.rolled', 'dice.rolled.secret')).toHaveLength(1);
+    } finally {
+      second.client.disconnect();
+    }
+  });
+});
+
 describe('a roll from a creature every player is sent', () => {
   it.each<[string, () => Setting]>([
     ['in the open', () => ({ tokens: [scout(), goblin(5, 5)], fogEnabled: false })],

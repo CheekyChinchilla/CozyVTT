@@ -155,6 +155,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
 
+- **The GM's secret rolls show in every window the GM has open.** On a second screen or device, one appeared only after loading the page again.
+
 - **A player whose initiative roll could not be saved can roll again.** It counted as their one roll for the fight, and only the GM could give them a number.
 
 - **A token put down stays where it was put on everyone's screen.** After a quick move, other people at the table could go on seeing it where it had been carried, until it next moved.
