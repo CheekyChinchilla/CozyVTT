@@ -2999,9 +2999,12 @@ paths:
         `chatCooldownSeconds` and `playersMayDraw` as stored, so open pages
         follow them without a reload. A refused request sends nothing, and a
         send that fails is logged and the change stays saved. `vibeSettings`
-        is broadcast as described below. Open pages see a change to
-        `status`, `spiritLayerEnabled` or `spiritLayerStyle` on their next
-        fetch.
+        is broadcast as described below. A `spiritLayerEnabled` that changes
+        what is stored is told as the live table's switch tells it: every
+        connected member is sent `spirit_layer.toggled`, `map.changed` with
+        the tokens they are sent now, `initiative.state` where theirs changed
+        and a `chat.system` notice. Open pages see a change to `status` or
+        `spiritLayerStyle` on their next fetch.
       operationId: updateCampaign
       security:
         - cookieAuth: []

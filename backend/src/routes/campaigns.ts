@@ -9,6 +9,7 @@ import { scaleInStep } from '../utils/rules/mapGrid';
 import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf, writeAsGm } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiative } from '../websocket/handlers/initiative';
+import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance, LEFT_MESSAGE } from '../websocket/utils';
 import { takeMemberOut, tellTableMemberLeft, type TakeOutRefusal } from '../services/campaignMembers';
 import { broadcastMapData, resendDrawings } from '../websocket/shared';
@@ -550,6 +551,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     }
 
     const save = async (tx: Prisma.TransactionClient) => ({
+      before: await tx.campaign.findUniqueOrThrow({ where: { id: campaignId }, select: { spiritLayerEnabled: true } }),
       campaign: await tx.campaign.update({ where: { id: campaignId }, data: updateData }),
       vibe: vibeSettings === undefined ? null : await storeVibeSettings(tx, campaignId, vibeSettings),
     });
@@ -566,6 +568,18 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     if ('refused' in outcome) return sendSessionRefusal(res, outcome);
     const campaign = { ...outcome.campaign, ...outcome.vibe?.saved };
     if (outcome.vibe) await tellOfVibeSave(campaignId, req.session.userId!, outcome.vibe);
+
+    // As the live switch tells it, where it was changed: players are sent
+    // other tokens for it, and a page that only had the setting would go on
+    // holding those it is no longer sent.
+    const visible = campaign.spiritLayerEnabled;
+    if (visible !== outcome.before.spiritLayerEnabled) {
+      try {
+        await tellOfSpiritLayer(getSocketInstance(), campaignId, { visible, by: req.session.userId, currentMapId: campaign.currentMapId });
+      } catch (error) {
+        logger.error('Spirit layer saved but the table not told', { err: error, campaignId });
+      }
+    }
 
     // Every member's page shows these, so a player at the table follows them
     // without a reload: the chat box's cooldown, the campaign's name, whether

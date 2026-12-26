@@ -22,6 +22,31 @@ import { bestEffort } from '../utils';
 const LAYER_GM_ONLY = 'Only the GM can toggle the spirit layer';
 const TOGGLE_GM_ONLY = 'Only the GM can toggle token visibility';
 
+/**
+ * Tell a campaign's table that its spirit layer was just shown or hidden, by
+ * the live switch or by the campaign's settings: the switch itself, then the
+ * map and the order again, as which plane a player sees decides the tokens and
+ * the combatants they are sent, and a notice in the chat. `currentMapId` is
+ * the table's map as the change was saved. It never fails: the change stands.
+ */
+export async function tellOfSpiritLayer(io: Server, campaignId: string, { visible, by, currentMapId }: { visible: boolean; by: string | undefined; currentMapId: string | null }): Promise<void> {
+  // First, so that no frame of a drag goes by the plane as it was.
+  if (currentMapId) noteSightChange(currentMapId);
+  // The sender included, as confirmation.
+  io.to(campaignId).emit('spirit_layer.toggled', { visible, toggledBy: by, timestamp: new Date().toISOString() });
+  await bestEffort('spirit layer re-send', async () => {
+    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
+    if (!campaign?.currentMapId) return;
+    await broadcastMapData(io, campaignId, campaign.currentMapId);
+    if (getCombatState(campaignId).combatants.length > 0) await resendInitiativeState(io, campaignId);
+  });
+  await sendSystemMessage(
+    campaignId,
+    visible ? 'The spirit layer has been revealed...' : 'The spirit layer has been hidden.',
+    { userId: by, action: 'spirit_layer.toggle', visible }
+  );
+}
+
 export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
    * SPIRIT_LAYER.TOGGLE - GM toggles spirit layer visibility for the campaign.
@@ -51,39 +76,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
 
       const { currentMapId } = await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
         tx.campaign.update({ where: { id: campaignId }, data: { spiritLayerEnabled: visible }, select: { currentMapId: true } }));
-      if (currentMapId) noteSightChange(currentMapId);
-
-      // Broadcast to all campaign members (including sender for confirmation)
-      io.to(campaignId).emit('spirit_layer.toggled', {
-        visible,
-        toggledBy: userId,
-        timestamp: new Date().toISOString(),
-      });
-
-      // Also broadcast updated filtered map data so clients update their spirit layer rendering.
-      // The change is saved by now: a failure to tell the table is logged,
-      // and the chat notice below still goes out.
-      await bestEffort('spirit_layer.toggle re-send', async () => {
-        const campaignForMap = await prisma.campaign.findUnique({
-          where: { id: campaignId },
-          select: { currentMapId: true },
-        });
-        if (!campaignForMap?.currentMapId) return;
-        await broadcastMapData(io, campaignId, campaignForMap.currentMapId);
-        // Which plane a player sees decides which combatants they are sent
-        if (getCombatState(campaignId).combatants.length > 0) {
-          await resendInitiativeState(io, campaignId);
-        }
-      });
-
-      // Send system message
-      await sendSystemMessage(
-        campaignId,
-        visible
-          ? 'The spirit layer has been revealed...'
-          : 'The spirit layer has been hidden.',
-        { userId, action: 'spirit_layer.toggle', visible }
-      );
+      await tellOfSpiritLayer(io, campaignId, { visible, by: userId, currentMapId });
 
       logger.info('spirit_layer.toggle', { visible, userId, campaignId });
     } catch (error) {
