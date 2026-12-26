@@ -83,6 +83,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token moved again straight away keeps up with you.** A second arrow key or drop within a moment of the first could leave the token drawn on its earlier square, before it jumped to the new one. See [Moving Your Token](docs/PLAYER_GUIDE.md#moving-your-token).
 
+- **A duplicated token lands on a free square.** It went one square along and one up whatever stood there, so two copies of a token lay on each other, and the copy of a large creature covered part of it. See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
+
 - **The arrow keys move a token that stands between two squares.** One left there by an older version or a script stayed where it was at every press, until it was dragged. A press now puts it on a whole square.
 
 - **A double click on the button that answers a question counts once.** The second click could do the same thing again as the question closed, so **Import** could make two copies of a Universal VTT map, and **Delete** could report an error for a map already gone.

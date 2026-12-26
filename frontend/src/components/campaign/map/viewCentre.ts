@@ -12,7 +12,7 @@
 // No React, no canvas.
 // ============================================
 
-import { TokenLayer, type CreateTokenRequest, type Position, type Size } from '@/types';
+import { TokenLayer, type CreateTokenRequest, type Position, type Size, type Token } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
 import { freePosition, mapCells, type CellsOfMap } from './coords';
 
@@ -30,6 +30,15 @@ export function forgetViewCentre(mapId: string): void {
 }
 
 /**
+ * The tokens of one layer of a map, as this page holds them. While another
+ * map's are being replaced by this one's, it is taken as empty.
+ */
+export function tokensOnLayer(mapId: string, layer: TokenLayer = TokenLayer.TOKEN): Token[] {
+  const { tokens, tokensMapId } = useGameStore.getState();
+  return tokensMapId === mapId ? Object.values(tokens).filter((token) => (token.layer ?? TokenLayer.TOKEN) === layer) : [];
+}
+
+/**
  * The position and `autoPlace` to send with a token added with no drop
  * position, by its size and layer: the square in the middle of the map's
  * view, or on hexes the nearest place there that is clear of the layer's
@@ -40,14 +49,11 @@ export function forgetViewCentre(mapId: string): void {
  */
 export function autoPlacement(
   map: CellsOfMap & { id: string },
-  { size, layer = TokenLayer.TOKEN }: { size: Size; layer?: TokenLayer },
+  { size, layer }: { size: Size; layer?: TokenLayer },
 ): Pick<CreateTokenRequest, 'position' | 'autoPlace'> {
-  const { tokens, tokensMapId } = useGameStore.getState();
-  // While another map's tokens are being replaced by this one's, it is taken as empty and the server settles it.
-  const there = tokensMapId === map.id ? Object.values(tokens) : [];
   const at = centres.get(map.id) ?? { x: map.width / 2, y: map.height / 2 };
   return {
-    position: freePosition(mapCells(map), at, size, there.filter((token) => (token.layer ?? TokenLayer.TOKEN) === layer)),
+    position: freePosition(mapCells(map), at, size, tokensOnLayer(map.id, layer)),
     autoPlace: true,
   };
 }

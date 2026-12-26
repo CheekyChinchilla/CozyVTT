@@ -27,7 +27,7 @@
 import type { CampaignMap, Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
 import { gridTypeOf, HEX_GRID_TYPES, roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
-import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
+import { centreCell, clampTokenPosition, footprintOf, placeOf, sizeInCells, standsOnOther, type CentredToken } from '@/utils/tokenCentre';
 import type { ArrowKey, PxRect } from './gridUnits';
 import { hexAt, hexCentre, hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type Hex, type HexMap } from './hexGrid';
 import type { Point } from './mapGeometry';
@@ -425,12 +425,68 @@ export function resizedPosition(cells: GridCells, token: CentredToken, size: Siz
 }
 
 /**
- * Where a copy of a token goes: on a map of squares, one along and one up
- * from it. With no grid, directly to its right, edge to edge, or to its left
- * where the map has no room on the right. On hexes, the nearest place to its
- * right, and then to its left, where the two share no hex.
+ * Where a copy of a token goes: beside it (nextTo) while that is clear of the
+ * token itself and of `others`, and else the nearest place to it that is, by
+ * whole squares or on hexes. With none left on the map, beside it all the same.
  */
-export function besidePosition(cells: GridCells, from: Position, size: Size): Position {
+export function besidePosition(cells: GridCells, from: Position, size: Size, others: readonly CentredToken[] = []): Position {
+  const all: readonly CentredToken[] = [{ position: from, size }, ...others];
+  const next = nextTo(cells, from, size);
+  if (isClearOf(cells, next, size, all)) return next;
+  const hexes = hexesOf(cells);
+  if (!hexes) return nearestClearStep(cells, from, size, all) ?? next;
+  const free = nearestFreeStand(hexes, middleIn(hexes, from, size), size, all);
+  return free ? standPosition(hexes, free, size) : next;
+}
+
+/** Whether a token of `size` at a position is in nobody's way: it shares no place with another (footprintsOverlap), and on hexes stands on none (standsOnOther). */
+function isClearOf(cells: GridCells, position: Position, size: Size, others: readonly CentredToken[]): boolean {
+  return !others.some((other) => {
+    const place = placeOf(other.position);
+    if (!place) return false;
+    return footprintsOverlap(cells, { position, size }, { position: place, size: sizeInCells(other.size) })
+      || (isHex(cells.type) && standsOnOther(other, { position, size }));
+  });
+}
+
+/** How far from a token a clear place for its copy is looked for first, in cells. */
+const FIRST_LOOK = 4;
+
+/**
+ * The clear place fewest squares from a position, by whole ones from it, the
+ * token whole on the map; of several as near, the one furthest right, then
+ * the highest. Null where there is none.
+ */
+function nearestClearStep(cells: GridCells, from: Position, size: Size, others: readonly CentredToken[]): Position | null {
+  const start = keptOnMap(cells, from, size);
+  const covers = footprintOf(size);
+  for (let reach = FIRST_LOOK; ; reach *= 2) {
+    const steps: { dx: number; dy: number; far: number }[] = [];
+    const right = Math.min(reach, Math.floor(cells.cols - covers.width - start.x));
+    const up = Math.min(reach, Math.floor(cells.rows - covers.height - start.y));
+    for (let dx = -Math.min(reach, Math.floor(start.x)); dx <= right; dx++) {
+      for (let dy = -Math.min(reach, Math.floor(start.y)); dy <= up; dy++) {
+        const far = Math.hypot(dx, dy);
+        // Past the reach there may be a nearer one outside the square looked at.
+        if (far <= reach) steps.push({ dx, dy, far });
+      }
+    }
+    steps.sort((a, b) => a.far - b.far || b.dx - a.dx || b.dy - a.dy);
+    for (const { dx, dy } of steps) {
+      const at = keptOnMap(cells, { x: start.x + dx, y: start.y + dy }, size);
+      if (isClearOf(cells, at, size, others)) return at;
+    }
+    if (reach >= cells.cols + cells.rows) return null;
+  }
+}
+
+/**
+ * The place beside a token: on a map of squares, one along and one up from
+ * it. With no grid, directly to its right, edge to edge, or to its left where
+ * the map has no room on the right. On hexes, the nearest place to its right,
+ * and then to its left, where the two share no hex.
+ */
+function nextTo(cells: GridCells, from: Position, size: Size): Position {
   if (isHex(cells.type)) return besideOnHexes(cells, from, size);
   if (!standsAnywhere(cells.type)) return keptOnMap(cells, { x: from.x + 1, y: from.y + 1 }, size);
   const right = from.x + size.width;

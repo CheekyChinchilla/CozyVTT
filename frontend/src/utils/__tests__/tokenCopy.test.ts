@@ -1,6 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect } from 'vitest';
+import { footprintsOverlap, mapCells } from '@/components/campaign/map/coords';
+import { useGameStore } from '@/stores/gameStore';
 import { tokenCopyRequest, copyController, copyPosition, tokenControllerStanding } from '../tokenCopy';
-import type { Token } from '@/types';
+import type { Position, Size, Token } from '@/types';
 import { CampaignRole, TokenLayer, TokenType, TokenDisposition } from '@/types';
 
 /**
@@ -63,41 +65,90 @@ describe('tokenCopyRequest', () => {
 });
 
 describe('copyPosition', () => {
-  const map = { width: 20, height: 10, gridType: 'square' } as const;
+  const map = { id: 'map-1', width: 20, height: 10, gridType: 'square' } as const;
   const size = { width: 2, height: 2 };
+  const one = { width: 1, height: 1 };
+  const tok = (token: { position: unknown; size: Size }, over: Partial<Token> = {}): Token => ({ ...full, ...over, ...token }) as Token;
+  const copyOf = (token: { position: unknown; size: Size }, on: Parameters<typeof copyPosition>[1] = map) => copyPosition(tok(token), on);
+  const onMap = (tokens: Token[], mapId = 'map-1') => useGameStore.getState().setTokens(tokens, mapId);
+  beforeEach(() => onMap([]));
+  afterEach(() => onMap([]));
 
-  it('is one cell along and one up, with the whole footprint on the map', () => {
-    expect(copyPosition({ position: { x: 3, y: 4 }, size }, map)).toEqual({ x: 4, y: 5 });
-    expect(copyPosition({ position: { x: 18, y: 8 }, size }, map)).toEqual({ x: 18, y: 8 });
+  it('is one cell along and one up on a map of squares, while that is clear', () => {
+    expect(copyOf({ position: { x: 3, y: 4 }, size: one })).toEqual({ x: 4, y: 5 });
+  });
+
+  // One along and one up is over a token wider than a square, and in the corner of the map it is the token's own place.
+  it('is clear of its original, for a wide one and at the edge of the map too', () => {
+    expect(copyOf({ position: { x: 3, y: 4 }, size })).toEqual({ x: 5, y: 4 });
+    expect(copyOf({ position: { x: 18, y: 8 }, size })).toEqual({ x: 18, y: 6 });
+    expect(copyOf({ position: { x: 19, y: 9 }, size: one })).toEqual({ x: 19, y: 8 });
   });
 
   it('is a whole square on a map of squares, also beside a token that stands between them', () => {
-    expect(copyPosition({ position: { x: 3.4, y: 4.6 }, size }, map)).toEqual({ x: 4, y: 6 });
-    expect(copyPosition({ position: { x: 18.3, y: 7.8 }, size }, map)).toEqual({ x: 18, y: 8 });
+    expect(copyOf({ position: { x: 3.4, y: 4.6 }, size: one })).toEqual({ x: 4, y: 6 });
+    expect(copyOf({ position: { x: 18.3, y: 7.8 }, size })).toEqual({ x: 16, y: 8 });
+  });
+
+  it.each(['square', 'none', 'hex-rows', 'hex-columns'] as const)('is clear of every token there, one copy after another (%s)', (gridType) => {
+    const on = { ...map, height: 20, gridType };
+    const cells = mapCells(on);
+    for (const side of [1, 2, 3]) {
+      const of = { width: side, height: side };
+      const original = tok({ position: gridType === 'square' ? { x: 9, y: 9 } : { x: 9.5, y: 9.407 }, size: of });
+      const there: Token[] = [original];
+      for (let i = 1; i <= 8; i += 1) {
+        onMap(there);
+        const position = copyPosition(original, on) as Position;
+        expect(there.filter((other) => footprintsOverlap(cells, { position, size: of }, other))).toEqual([]);
+        // Beside it, and not off at the map's far side.
+        expect(Math.hypot(position.x - original.position.x, position.y - original.position.y)).toBeLessThanOrEqual(side * 2);
+        there.push(tok({ position, size: of }, { id: `copy-${i}` }));
+      }
+    }
+  });
+
+  it('goes by the tokens of its own layer on its own map', () => {
+    const goblin = tok({ position: { x: 3, y: 4 }, size: one });
+    const beside = tok({ position: { x: 4, y: 5 }, size: one }, { id: 'wolf' });
+    onMap([goblin, beside]);
+    expect(copyPosition(goblin, map)).toEqual({ x: 4, y: 4 });
+    onMap([goblin, { ...beside, layer: TokenLayer.SPIRIT }]);
+    expect(copyPosition(goblin, map)).toEqual({ x: 4, y: 5 });
+    onMap([goblin, beside], 'map-2');
+    expect(copyPosition(goblin, map)).toEqual({ x: 4, y: 5 });
+  });
+
+  it('passes over a token there with no place, and stands beside its original where the map is full', () => {
+    const lone = tok({ position: { x: 0, y: 0 }, size: one });
+    onMap([lone, tok({ position: null, size: one }, { id: 'lost' })]);
+    expect(copyPosition(lone, { ...map, width: 1, height: 1 })).toEqual({ x: 0, y: 0 });
+    expect(copyPosition(lone, { ...map, width: 1, height: 1, gridType: 'none' })).toEqual({ x: 0, y: 0 });
+    expect(copyPosition(lone, { ...map, width: 1, height: 1, gridType: 'hex-rows' })).toEqual({ x: 0, y: 0 });
   });
 
   // One across and one up would put the copy of a large token over it.
   it('is to the right, edge to edge, on a map with no grid, and to the left where there is no room', () => {
     const open = { ...map, gridType: 'none' } as const;
-    expect(copyPosition({ position: { x: 3.337, y: 4.5 }, size }, open)).toEqual({ x: 5.337, y: 4.5 });
-    expect(copyPosition({ position: { x: 16, y: 4.5 }, size }, open)).toEqual({ x: 18, y: 4.5 });
-    expect(copyPosition({ position: { x: 16.001, y: 4.5 }, size }, open)).toEqual({ x: 14.001, y: 4.5 });
+    expect(copyOf({ position: { x: 3.337, y: 4.5 }, size }, open)).toEqual({ x: 5.337, y: 4.5 });
+    expect(copyOf({ position: { x: 16, y: 4.5 }, size }, open)).toEqual({ x: 18, y: 4.5 });
+    expect(copyOf({ position: { x: 16.001, y: 4.5 }, size }, open)).toEqual({ x: 14.001, y: 4.5 });
   });
 
   it('stays whole on a map with no grid that has room on neither side', () => {
-    expect(copyPosition({ position: { x: 1, y: 0 }, size }, { width: 3, height: 3, gridType: 'none' })).toEqual({ x: 1, y: 0 });
+    expect(copyOf({ position: { x: 1, y: 0 }, size }, { ...map, width: 3, height: 3, gridType: 'none' })).toEqual({ x: 1, y: 0 });
   });
 
   it('is on hexes to the right of its own on a map of hexes', () => {
-    expect(copyPosition({ position: { x: 3, y: 8.923 }, size: { width: 1, height: 1 } }, { ...map, gridType: 'hex-rows' })).toEqual({ x: 4, y: 8.923 });
-    expect(copyPosition({ position: { x: 2.5, y: 7.845 }, size }, { ...map, gridType: 'hex-rows' })).toEqual({ x: 4.5, y: 7.845 });
+    expect(copyOf({ position: { x: 3, y: 8.923 }, size: one }, { ...map, gridType: 'hex-rows' })).toEqual({ x: 4, y: 8.923 });
+    expect(copyOf({ position: { x: 2.5, y: 7.845 }, size }, { ...map, gridType: 'hex-rows' })).toEqual({ x: 4.5, y: 7.845 });
   });
 
   it('is none for a token with no place', () => {
     for (const position of [{ x: null, y: 1 }, { x: '3', y: '1' }, null]) {
-      expect(copyPosition({ position, size }, map)).toBeNull();
-      expect(copyPosition({ position, size }, { ...map, gridType: 'none' })).toBeNull();
-      expect(copyPosition({ position, size }, { ...map, gridType: 'hex-rows' })).toBeNull();
+      expect(copyOf({ position, size })).toBeNull();
+      expect(copyOf({ position, size }, { ...map, gridType: 'none' })).toBeNull();
+      expect(copyOf({ position, size }, { ...map, gridType: 'hex-rows' })).toBeNull();
     }
   });
 });

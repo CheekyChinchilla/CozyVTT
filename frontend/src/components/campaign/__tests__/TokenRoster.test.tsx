@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TokenRoster from '../TokenRoster';
 import { MAP_REFRESHED } from '../npc-stat-blocks/statBlockReload';
@@ -192,6 +192,19 @@ describe('duplicating a token with no place on the map', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(NO_PLACE_TO_COPY, 'warning'));
     expect(api.addToken).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Duplicate Goblin' })).toBeEnabled();
+  });
+});
+
+describe('duplicating a token beside another', () => {
+  it('puts the copy clear of both, from where the token stands now', async () => {
+    useGameStore.getState().setTokens([goblin], 'map-1');
+    render(<TokenRoster />);
+    // Moved since the row was drawn, which follows no movement.
+    act(() => { useGameStore.getState().setTokens([{ ...goblin, position: { x: 6, y: 6 } }, { ...goblin, id: 'wolf', name: 'Wolf', position: { x: 7, y: 7 } }], 'map-1'); });
+    api.addToken.mockResolvedValueOnce({ message: 'ok', token: { ...goblin, id: 'goblin-2' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Goblin' }));
+    await waitFor(() => expect(api.addToken).toHaveBeenCalled());
+    expect(api.addToken.mock.calls[0][2]).toMatchObject({ position: { x: 7, y: 6 } });
   });
 });
 

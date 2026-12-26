@@ -1,7 +1,8 @@
 import { CampaignRole, type CampaignMembership, type CreateTokenRequest, type Position, type Token } from '@/types';
 import { extractAssetId } from './assetUrl';
 import { besidePosition, mapCells, type CellsOfMap } from '@/components/campaign/map/coords';
-import { placeOf, sizeInCells, type CentredToken } from './tokenCentre';
+import { tokensOnLayer } from '@/components/campaign/map/viewCentre';
+import { placeOf, sizeInCells } from './tokenCentre';
 
 /**
  * The request that puts an existing token somewhere else.
@@ -31,12 +32,14 @@ export function tokenCopyRequest(token: Token, position: Position): CreateTokenR
 
 /**
  * Where a duplicate of a token goes: beside it, by the map's kind of grid
- * (besidePosition), with its whole footprint on the map. Null for a token with no place (placeOf),
- * which has nothing beside it: no copy is made, and NO_PLACE_TO_COPY says so.
+ * (besidePosition), clear of the layer's other tokens and with its whole
+ * footprint on the map. Null for a token with no place (placeOf), which has
+ * nothing beside it: no copy is made, and NO_PLACE_TO_COPY says so.
  */
-export function copyPosition(token: CentredToken, map: CellsOfMap): Position | null {
+export function copyPosition(token: Token, map: CellsOfMap & { id: string }): Position | null {
   const place = placeOf(token.position);
-  return place && besidePosition(mapCells(map), place, sizeInCells(token.size));
+  const others = tokensOnLayer(map.id, token.layer).filter(({ id }) => id !== token.id);
+  return place && besidePosition(mapCells(map), place, sizeInCells(token.size), others);
 }
 
 export const NO_PLACE_TO_COPY = 'This token has no place on the map, so it cannot be duplicated.';
