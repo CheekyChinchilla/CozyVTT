@@ -15,31 +15,45 @@
  * arriving would tell them that something had just changed.
  *
  * Changes come in bursts (a wall drawn as two segments, a replace after a
- * drag), so one re-send per map follows the last change of a burst by
- * SIGHT_RESEND_MS. The frames of a drag go by the change at once.
+ * drag), so one re-send per map follows the first change of a burst by
+ * SIGHT_RESEND_MS, for all of them saved by then; a later one starts the
+ * next. Counted from the last change, a player opening and closing a door
+ * faster than that kept the map from everyone. The frames of a drag go by the
+ * change at once.
  */
 
 import type { Server } from 'socket.io';
 import { prisma } from '../config/database';
-import { inBackgroundAfter, type WaitingWork } from '../utils/backgroundWork';
+import { inBackgroundAfter } from '../utils/backgroundWork';
+import logger from '../utils/logger';
 import { resendInitiativeState } from './handlers/initiative';
 import { getState as getCombatState } from './initiativeState';
 import { broadcastMapData } from './shared';
-import { noteSightChange } from './sightChanges';
+import { noteSightChange, sightToTell } from './sightChanges';
 
 const SIGHT_RESEND_MS = 150;
-const pendingSightResends = new Map<string, WaitingWork>();
+/** The maps with a re-send waiting for its time. */
+const pendingSightResends = new Set<string>();
 
 export function resendSightAfterChange(io: Server, campaignId: string, mapId: string): void {
   noteSightChange(mapId);
   const key = `${campaignId}:${mapId}`;
-  pendingSightResends.get(key)?.cancel();
-  pendingSightResends.set(key, inBackgroundAfter('sight re-sent after a light or wall change', SIGHT_RESEND_MS, async () => {
+  if (pendingSightResends.has(key)) return;
+  pendingSightResends.add(key);
+  const told = sightToTell(mapId);
+  inBackgroundAfter('sight re-sent after a light or wall change', SIGHT_RESEND_MS, async () => {
     pendingSightResends.delete(key);
-    // Asked first, as most maps are not lit; where it cannot be, they are sent it.
-    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { lightingEnabled: true } }).catch(() => ({ lightingEnabled: true }));
-    if (!map?.lightingEnabled) return;
-    await broadcastMapData(io, campaignId, mapId, 'players');
+    try {
+      // Asked first, as most maps are not lit; where it cannot be, they are sent it.
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { lightingEnabled: true } }).catch((err: unknown) => {
+        logger.warn('Whether a map is lit could not be read after a change of its walls or lights; it is sent again as if it were', { err, mapId });
+        return { lightingEnabled: true };
+      });
+      if (!map?.lightingEnabled) return;
+      await broadcastMapData(io, campaignId, mapId, 'players');
+    } finally {
+      told();
+    }
     if (getCombatState(campaignId).combatants.some((c) => c.mapId === mapId)) await resendInitiativeState(io, campaignId);
-  }));
+  });
 }

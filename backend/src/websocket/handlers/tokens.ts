@@ -21,7 +21,7 @@ import { bestEffort, campaignSockets, oncePerMember, stillInCampaign } from '../
 import { NOT_IN_CAMPAIGN, roleIn, roleNow, roleSince } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
 import { orderCrossedBy, tokenNews, tokensAsTold } from '../fogTokens';
-import { noteSightChange, noteTokensGiven, sightChangesOf, tokensGivenTo } from '../sightChanges';
+import { noteSightChange, noteTokensGiven, sightChangesOf, sightIsToTell, tokensGivenTo } from '../sightChanges';
 import { noteCarriedPicture } from '../../utils/carriedPictures';
 import { getState as getCombatState } from '../initiativeState';
 import { orderFollows, resendInitiativeState } from './initiative';
@@ -318,6 +318,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       };
     });
     turn.send(() => {
+      // A change of the walls or lights the pages have not been sent yet: what
+      // it let a player see they never had, and the map it is sent with takes
+      // from everyone what they no longer see.
+      const leftToMap = stored.lightingEnabled && sightIsToTell(mapId);
       // The sender included, as confirmation that the write went through.
       for (const s of stillInCampaign(members, campaignId)) {
         const member = s as unknown as AuthenticatedSocket;
@@ -334,13 +338,14 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         if (seen) {
           s.emit('token.moved', moved);
           if (stored.lightingEnabled || (stored.fogEnabled && !theirs)) give(member, seen, mapId);
-        } else if (taken?.get(s.id) !== tokensGivenTo(member.userId) && (had.has(tokenId) || (mayHave && sawTheDrag?.holding.has(s.id)))) {
+        } else if (taken?.get(s.id) !== tokensGivenTo(member.userId) && ((had.has(tokenId) && !leftToMap) || (mayHave && sawTheDrag?.holding.has(s.id)))) {
           s.emit('token:disappeared', { tokenId, mapId });
         }
         if (!theirs || !stored.lightingEnabled) continue;
         for (const [id, token] of has) {
           if (id !== tokenId && token.controlledBy !== viewer) give(member, token, mapId);
         }
+        if (leftToMap) continue;
         for (const id of had.keys()) {
           if (id !== tokenId && !has.has(id)) s.emit('token:disappeared', { tokenId: id, mapId });
         }

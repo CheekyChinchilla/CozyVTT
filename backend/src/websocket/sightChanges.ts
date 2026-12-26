@@ -21,6 +21,29 @@ export function noteSightChange(mapId: string): void {
 }
 
 /**
+ * By a map's id, how many re-sends of it are on their way for a change of its
+ * walls or lights (sightResend.ts), from the change until the map has gone
+ * out. Until then a player may not have a token that change let them see, and
+ * nothing here can tell: the map takes it from those who have it, and nobody
+ * else is told that it has gone.
+ */
+const sightsToTell = new Map<string, number>();
+
+export function sightIsToTell(mapId: string): boolean {
+  return sightsToTell.has(mapId);
+}
+
+/** One is on its way. Returns what to call once it has gone out. */
+export function sightToTell(mapId: string): () => void {
+  sightsToTell.set(mapId, (sightsToTell.get(mapId) ?? 0) + 1);
+  return () => {
+    const left = (sightsToTell.get(mapId) ?? 1) - 1;
+    if (left > 0) sightsToTell.set(mapId, left);
+    else sightsToTell.delete(mapId);
+  };
+}
+
+/**
  * How many times each member's pages have been given tokens since the server
  * started: a map read or sent, a token a drag brought into their view. A frame
  * that takes a token from a page is all that page has to be told of its going,

@@ -20,7 +20,7 @@ import type { MapTelling } from '../utils/mapTokens';
 import { fogFits, keepNews, loadFogState, sendFogTo, tellingFog, tellingOr, type Token, type TokenNews } from './shared';
 import { campaignSockets, stillInCampaign } from './utils';
 import { sendAsRead, tableOf } from './readAgain';
-import { noteSightChange, noteTokensGiven } from './sightChanges';
+import { noteSightChange, noteTokensGiven, sightIsToTell } from './sightChanges';
 import { getState as getCombatState } from './initiativeState';
 
 /**
@@ -163,9 +163,10 @@ function tellCrossings(member: AuthenticatedSocket, map: MapSeen, { uncovered, c
   const viewer = viewerIdFor(role, member.userId);
   const sent = new Map(tokensSentTo(map, role, spiritVisible, member.userId).map((t) => [t.id, t]));
   // The map on its way for one of these takes it from those who had it, and
-  // says nothing to those who never did.
+  // says nothing to those who never did. So does one on its way for a change
+  // of a lit map's walls or lights, whichever token it is.
   const due = tokensToTell.get(map.id) ?? [];
-  const leftToMap = (id: string) => due.some((changed) => changed.id === id);
+  const leftToMap = map.lightingEnabled && sightIsToTell(map.id) ? () => true : (id: string) => due.some((changed) => changed.id === id);
   // Only tokens the role filter keeps for them: no word names a hidden one,
   // or one on the other plane. Their own they had all along. One covered out
   // of their sight on a lit map they never had.
