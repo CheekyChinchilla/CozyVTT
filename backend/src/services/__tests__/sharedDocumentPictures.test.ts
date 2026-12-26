@@ -424,13 +424,13 @@ describe('a document whose names cannot be kept now, as someone has a row they n
     expect(await named(docId)).toEqual(new Set([picture]));
   });
 
-  it('is left unread while the row is of a picture it names', async () => {
+  it('is left unread while the row is of a picture it names, and what else it names is kept', async () => {
     const [free, taken] = await pictures(2);
     await held((tx) => tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${taken} FOR UPDATE`, async () => {
       const docId = await campaignDocument([free, taken].map(address).join('\n'));
       await readSomeUnreadDocuments({ campaignIds: [campaignId] });
       expect(await readUnreadDocumentsBy([gmId])).toBe('some-unread');
-      expect([await named(docId), await readAt(docId)]).toEqual([new Set(), null]);
+      expect([await named(docId), await readAt(docId)]).toEqual([new Set([free]), null]);
     });
     await readAll();
     expect((await picturesInSharedDocuments([campaignId], new Set([free, taken]))).get(campaignId)).toEqual(new Set([free, taken]));
@@ -447,7 +447,7 @@ describe('a document whose names cannot be kept now, as someone has a row they n
     await expect(held((tx) => tx.asset.delete({ where: { id: before } }), async () => {
       await prisma.asset.update({ where: { id: docId }, data: { picturesReadAt: null } });
       await readSomeUnreadDocuments({ campaignIds: [campaignId] });
-      expect(await readAt(docId)).toBeNull();
+      expect([await named(docId), await readAt(docId)]).toEqual([new Set([before, now]), null]);
       throw undone;
     })).rejects.toBe(undone);
     await readAll();

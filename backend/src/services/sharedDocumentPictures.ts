@@ -148,21 +148,25 @@ export async function assetIdsNamedInFile(documentId: string, storedPath: string
 }
 
 /**
- * Keep what a document names, in place of what it named before, and that it
- * has been read, in a transaction that has the document's row. Only assets
- * that exist are kept, the document itself left out. It waits for nobody:
- * where someone is changing or deleting an asset the document names or named,
- * it changes nothing, the document stays as it was, and it answers false.
+ * Keep what a document names, in place of what it named before, in a
+ * transaction that has the document's row. Only assets that exist are kept,
+ * the document itself left out. It waits for nobody: where someone is
+ * changing or deleting an asset the document names, or named before, the
+ * rest is kept and it answers false. The document then stays as not read,
+ * for a later request to read it whole.
  */
 export async function keepNames(tx: Prisma.TransactionClient, documentId: string, named: ReadonlySet<string>): Promise<boolean> {
   const ids = [...named].filter((id) => id !== documentId);
-  // Each has a row here that goes with the asset, and a new row would wait for whoever has the asset.
-  const before = await tx.$queryRaw<unknown[]>`SELECT "pictureId" FROM "DocumentPicture" WHERE "documentId" = ${documentId} FOR UPDATE SKIP LOCKED`;
-  const pictures = ids.length === 0 ? [] : await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Asset" WHERE id IN (${Prisma.join(ids)}) FOR KEY SHARE SKIP LOCKED`;
-  if (before.length < (await tx.documentPicture.count({ where: { documentId } }))) return false;
-  if (pictures.length < ids.length && pictures.length < (await tx.asset.count({ where: { id: { in: ids } } }))) return false;
-  await tx.documentPicture.deleteMany({ where: { documentId, pictureId: { notIn: pictures.map(({ id }) => id) } } });
-  await tx.documentPicture.createMany({ data: pictures.map(({ id }) => ({ documentId, pictureId: id })), skipDuplicates: true });
+  const pictures = ids.length === 0 ? [] : await tx.$queryRaw<{ id: string; free: boolean }[]>`
+    WITH free AS (SELECT id FROM "Asset" WHERE id IN (${Prisma.join(ids)}) FOR KEY SHARE SKIP LOCKED)
+    SELECT id, id IN (SELECT id FROM free) AS free FROM "Asset" WHERE id IN (${Prisma.join(ids)})`;
+  // Each goes with the asset it names, so whoever is deleting that has it.
+  const taken = await tx.$queryRaw<unknown[]>`
+    WITH mine AS (SELECT "pictureId" FROM "DocumentPicture" WHERE "documentId" = ${documentId} AND "pictureId" <> ALL (${ids}) FOR UPDATE SKIP LOCKED),
+      gone AS (DELETE FROM "DocumentPicture" WHERE "documentId" = ${documentId} AND "pictureId" IN (SELECT "pictureId" FROM mine) RETURNING "pictureId")
+    SELECT "pictureId" FROM "DocumentPicture" WHERE "documentId" = ${documentId} AND "pictureId" <> ALL (${ids}) AND "pictureId" NOT IN (SELECT "pictureId" FROM gone)`;
+  await tx.documentPicture.createMany({ data: pictures.filter(({ free }) => free).map(({ id }) => ({ documentId, pictureId: id })), skipDuplicates: true });
+  if (taken.length > 0 || pictures.some(({ free }) => !free)) return false;
   await tx.asset.updateMany({ where: { id: documentId }, data: { picturesReadAt: new Date() } });
   return true;
 }
