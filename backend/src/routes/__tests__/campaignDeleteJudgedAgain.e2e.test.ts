@@ -109,6 +109,17 @@ it('gives others’ files back to them, where its owner was an administrator as 
   expect(fs.existsSync(its.filePath)).toBe(true);
 });
 
+it('gives others’ files back to them, where its owner was its GM as it was sent and is not by then', async () => {
+  const its = await picture(other);
+  const seat = { userId_campaignId: { userId: owner.id, campaignId } };
+  const asked = await askedWhileHeld(prisma, {
+    lock: held, ask: () => remove(owner, [its.id]), meanwhile: () => prisma.campaignMembership.update({ where: seat, data: { role: 'PLAYER' } }),
+  });
+  expect(answered(asked)).toEqual({ status: 200, body: { message: 'Campaign deleted successfully', deletedFiles: 0 } });
+  expect(await prisma.asset.findUnique({ where: { id: its.id } })).toMatchObject({ scope: 'USER', campaignId: null, uploadedById: other.id });
+  expect(fs.existsSync(its.filePath)).toBe(true);
+});
+
 it('answers a second delete that waited for the first that there is no such campaign', async () => {
   const asked = await askedWhileHeld(prisma, {
     lock: (tx) => tx.campaign.delete({ where: { id: campaignId } }), ask: () => remove(owner), meanwhile: nothing,
