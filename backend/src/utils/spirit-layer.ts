@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { isDeepStrictEqual } from 'util';
 // Aliased: `Map` is also JavaScript's own, which this file uses.
 import type { Map as MapRow, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
@@ -962,33 +963,33 @@ export function listedInOrder(map: Omit<MapTokenSight, 'tokens'>, tokens: unknow
   return filterTokensByRole(tokens, role, spiritVisible, userId).filter(leftByFog(map, viewerIdFor(role, userId)));
 }
 
-/** What decides whether a token was a member's to see, as it stood at some moment. */
+/** What decides whether a token is a member's to see where it stands. */
 export type TokenAsItStood = Pick<Token, 'id' | 'position' | 'size' | 'controlledBy' | 'layer' | 'visible'>;
 
-/** A token as it stood on the table's map before a change of it, or after. `clear` is whether the map's fog, if it has any, left it uncovered there and then. */
-export type TokenVersion = TokenAsItStood & { clear: boolean };
+/** A token as it stood on the table's map before a change of it. `clear` is whether the map's fog, if it has any, left it uncovered there and then. */
+export type TokenVersion = Token & { clear: boolean };
+
+/** One token a change touched, and how the pages last had it: null where players had none, since it was not there or was hidden, or where what they had is not known. */
+export interface TokenChanged { id: string; was: TokenVersion | null }
 
 /**
- * Whether a member had, or has, one of these tokens where it stood, so that
- * they are told of a change that touched it: what they are sent by the map
- * fetch, asked of each version by itself. On a lit map it goes by what they
- * see of the map as it stands, and with fog alone by the fog as it was.
+ * A token as a member was sent it before a change, or undefined where they
+ * were not: what the map fetch gave them of it. On a lit map it goes by what
+ * they see of the map as it stands, and with fog alone by the fog as it was.
  *
  * A player's own token is theirs under the fog too. A shown one on the spirit
  * plane puts them there (seesSpiritPlane), so it reached them whatever plane
  * they are on by now, which its own change may have decided.
  */
-function hadOneOf(
-  versions: readonly TokenVersion[], lit: boolean, sees: ReturnType<typeof tokenSight>,
+function tokenSentBefore(
+  { clear, ...token }: TokenVersion, lit: boolean, sees: ReturnType<typeof tokenSight>,
   userRole: string, spiritVisible: boolean, userId: string | undefined
-): boolean {
+): Token | undefined {
   const viewer = viewerIdFor(userRole, userId);
-  return versions.some((token) => {
-    if (viewer !== undefined && token.controlledBy === viewer) {
-      return filterTokensByRole([token], 'PLAYER', spiritVisible || token.layer === 'spirit', viewer).length > 0;
-    }
-    return filterTokensByRole([token], userRole, spiritVisible, userId).length > 0 && (lit ? sees(token) : token.clear);
-  });
+  if (viewer !== undefined && token.controlledBy === viewer) {
+    return filterTokensByRole([token], 'PLAYER', spiritVisible || token.layer === 'spirit', viewer)[0];
+  }
+  return (lit ? sees(token) : clear) ? filterTokensByRole([token], userRole, spiritVisible, userId)[0] : undefined;
 }
 
 /**
@@ -1053,14 +1054,18 @@ export function filterMapData(
 
 /**
  * filterMapData for a member who is sent the map because these tokens
- * changed, or null where they were sent none of them before the change and are
- * sent none after it: the map arriving would tell them that something they
- * are not sent had changed. Their sight on a lit map is worked out once for
- * both.
+ * changed, or null where each is to them what it was: one they were not sent
+ * before and are not now, or one changed only in what is the GM's alone of
+ * it. The map arriving would tell them that something they are not sent had
+ * changed. Their sight on a lit map is worked out once for both.
  */
-export function filterMapChange(mapData: MapRow, userRole: string, spiritVisible: boolean, userId: string | undefined, changed: readonly TokenVersion[]): MapSent | null {
+export function filterMapChange(mapData: MapRow, userRole: string, spiritVisible: boolean, userId: string | undefined, changed: readonly TokenChanged[]): MapSent | null {
   const { sent, sees } = tokensAndSight(mapData, userRole, spiritVisible, userId);
-  if (userRole !== 'GM' && !hadOneOf(changed, mapData.lightingEnabled, sees, userRole, spiritVisible, userId)) return null;
+  const sameToThem = ({ id, was }: TokenChanged) => isDeepStrictEqual(
+    was ? tokenSentBefore(was, mapData.lightingEnabled, sees, userRole, spiritVisible, userId) : undefined,
+    sent.find((token) => token.id === id)
+  );
+  if (userRole !== 'GM' && changed.every(sameToThem)) return null;
   return mapWithTokens(mapData, userRole, spiritVisible, sent);
 }
 

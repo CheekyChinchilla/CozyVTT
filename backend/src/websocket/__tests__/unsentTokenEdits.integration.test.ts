@@ -136,6 +136,60 @@ it('a token of theirs shown or hidden is told to the player whose it is', async 
   expect([table.other.events(), table.spectator.events()]).toEqual([[], []]);
 });
 
+describe('what the GM alone is sent of a token the others are sent', () => {
+  const TEMPLATE = 'c0000000-0000-4000-8000-000000000001';
+  it.each<[string, Record<string, unknown>]>([
+    ['its notes', { notes: 'It is not what it seems' }],
+    ['its hit points, with their bar off', { hp: { current: 1, max: 7, temp: 0 } }],
+    ['how far it sees', { sightRadius: 3 }],
+    ['nothing at all', { name: 'Name of goblin' }],
+  ])('is changed in %s without a word to them', async (_what, body) => {
+    for (const setting of [PLAIN, LIT]) {
+      await startWith([scout(), goblin(5, 5)], setting);
+      await put(body);
+      await table.settled();
+      expect(table.gm.storyOf(GOBLIN)).toEqual(['map']);
+      await expectNobodyTold();
+    }
+  });
+
+  it('is changed under a name they are not shown without a word to them', async () => {
+    await startWith([scout(), goblin(5, 5, { obscured: true })], PLAIN);
+    await put({ name: 'The Duke', disposition: 'friendly', creatureTemplateId: null, conditions: ['prone'] });
+    await table.settled();
+    await expectNobodyTold();
+  });
+
+  it('is told to the player whose token it is, where it is theirs to know', async () => {
+    await startWith([scout({ creatureTemplateId: TEMPLATE }), goblin(5, 5)], PLAIN);
+    await put({ hp: { current: 2, max: 7, temp: 0 } }, SCOUT);
+    await table.settled();
+    expect(table.player.storyOf(SCOUT)).toEqual(['map']);
+    expect([table.other.events(), table.spectator.events()]).toEqual([[], []]);
+    table.player.clear();
+    await put({ notes: 'Cursed' }, SCOUT);
+    await table.settled();
+    expect(table.player.events()).toEqual([]);
+  });
+
+  it('is left alone by a toggle that changes nothing', async () => {
+    await startWith([scout(), goblin(5, 5)], PLAIN);
+    table.gm.client.emit('spirit_layer.token.toggle', { mapId: table.mapId, tokenId: GOBLIN, visible: true });
+    await table.settled();
+    await expectNobodyTold();
+  });
+
+  it('takes nothing from what is told of it beside', async () => {
+    await startWith([scout(), goblin(5, 5)], PLAIN);
+    await Promise.all([put({ notes: 'It is not what it seems' }), put({ name: 'Renamed' }), put({ notes: 'Or is it' })]);
+    await table.settled();
+    for (const member of table.members()) {
+      expect(member.storyOf(GOBLIN)).toEqual(['map']);
+      expect(member.heardOf('Renamed')).toBe(true);
+    }
+  });
+});
+
 describe('told later', () => {
   afterEach(() => jest.restoreAllMocks());
   const toldLater = async () => {

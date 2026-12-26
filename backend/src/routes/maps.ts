@@ -1764,7 +1764,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     }, { first: labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS }));
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken } = appended.done;
-    tellOfTokensSoon(campaignId, mapId, [addedToken.id], tokenNews(updatedMap, [addedToken]));
+    tellOfTokensSoon(campaignId, mapId, [addedToken.id], tokenNews(updatedMap, [], [addedToken.id]));
 
     // A player's spirit-layer token placed on the map the table is on moves
     // them to the spirit plane, which changes what they are sent of the
@@ -2045,7 +2045,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     if (!('done' in written)) return sendRefusal(res, written);
     const { was, token: updatedToken, map: updatedMap, role } = written.done;
     if (gmTokenFieldIn(updates)) noteSightChange(mapId);
-    tellOfTokensSoon(campaignId, mapId, [tokenId], tokenNews(updatedMap, [was, updatedToken]));
+    tellOfTokensSoon(campaignId, mapId, [tokenId], tokenNews(updatedMap, [was]));
 
     // A combatant's own change follows the token. A layer, visibility or
     // controller change on a player's token may move them between planes,
@@ -2149,7 +2149,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       return {
         moved,
         lit: { lightingEnabled: source.lightingEnabled || target.lightingEnabled },
-        news: [{ mapId: sourceId, map: tokenNews(source, left) }, { mapId: targetMapId, map: tokenNews(target, moved) }],
+        news: [{ mapId: sourceId, map: tokenNews(source, left) }, { mapId: targetMapId, map: tokenNews(target, [], tokenIds) }],
       };
     }, { first: named.length > 0 ? (tx) => lockPackageRows(tx, named) : undefined, timeout: GUARDED_TRANSACTION_MS }));
     if ('status' in outcome) return sendRefusal(res, outcome);

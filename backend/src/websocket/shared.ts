@@ -10,7 +10,7 @@ import type { FogState, FogOperation } from '../types/walls';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
-import { filterMapChange, filterMapData, lightListChangeReachesPlayers, lightsReplacedSentTo, lightsSentTo, planesOn, PLANES_SELECT, wallListChangeReachesPlayers, wallsReplacedSentTo, wallsSentTo, type TokenVersion } from '../utils/spirit-layer';
+import { filterMapChange, filterMapData, lightListChangeReachesPlayers, lightsReplacedSentTo, lightsSentTo, planesOn, PLANES_SELECT, wallListChangeReachesPlayers, wallsReplacedSentTo, wallsSentTo, type TokenChanged } from '../utils/spirit-layer';
 import { isGridOf, readFog, readTokens } from '../utils/prisma-json';
 import { drawingSentTo } from '../utils/drawingRules';
 import { drawingsFor, type DrawingsStateBroadcast } from '../services/mapDrawings';
@@ -844,7 +844,7 @@ function sendToPages(
   own?.(here);
   if (onTable && news.map) {
     const seesSpirits = planesOn(map.tokens, campaign);
-    const mapFor = (changed: readonly TokenVersion[] | null) => oncePerMember((role = 'PLAYER', userId) => {
+    const mapFor = (changed: readonly TokenChanged[] | null) => oncePerMember((role = 'PLAYER', userId) => {
       const spiritVisible = role === 'GM' || seesSpirits(userId);
       const mapData = changed ? filterMapChange(map, role, spiritVisible, userId, changed) : filterMapData(map, role, spiritVisible, userId);
       return mapData && { mapId, mapData, spiritVisible };
@@ -881,12 +881,12 @@ function sendToPages(
 }
 
 /**
- * Whom a change of some of a map's tokens is told to: a member who was sent
- * one of `tokens` before the change or is after it (filterMapChange), the GM
- * unless they were told already, and `pages`, the connections whose pages a
- * drag may have left the token on.
+ * Whom a change of some of a map's tokens is told to: a member to whom one of
+ * `tokens` is not what it was (filterMapChange), the GM unless they were told
+ * already, and `pages`, the connections whose pages a drag may have left the
+ * token on. A token changed twice is named twice, as it was before each.
  */
-export interface TokenNews { gm: boolean; tokens: readonly TokenVersion[]; pages?: ReadonlySet<string> }
+export interface TokenNews { gm: boolean; tokens: readonly TokenChanged[]; pages?: ReadonlySet<string> }
 
 /** Whom a map is sent to: everyone at its table, everyone but the GM, or whoever a change of its tokens is told to. */
 export type MapAudience = 'everyone' | 'players' | TokenNews;

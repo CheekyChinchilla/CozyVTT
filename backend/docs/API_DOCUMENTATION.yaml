@@ -9419,11 +9419,13 @@ paths:
       summary: Update token
       description: |
         Update a token. When the map is the one the campaign is showing, the
-        GM and every other member the map sent the token to before the change,
-        or sends it to after, are then sent `map.changed` with the map as they
+        GM and every other member to whom the change changes what the map
+        sends of the token are then sent `map.changed` with the map as they
         may see it, a player's own change included, up to 100 ms later and at
         most once in that time for each map (as for adding a token). Nobody
-        else is sent anything. When it is any other map, the GM's
+        else is sent anything: not a member the map does not send the token
+        to, nor one when only a field they are not sent changed (its notes,
+        its stat block, hit points whose bar is off). When it is any other map, the GM's
         connections alone are sent `token:appeared` with the whole token as it
         is now stored, to take the place of the one they hold. The GM may update
         any token and any field. A player may

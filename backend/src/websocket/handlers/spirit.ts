@@ -147,7 +147,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         if (!held) return { refused: 'Token not found' };
         const token: Token = { ...held, visible };
         const row = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } });
-        return { token, held, lightingEnabled: row.lightingEnabled, news: tokenNews(row, [held, token]) };
+        return { token, held, lightingEnabled: row.lightingEnabled, news: tokenNews(row, [held]) };
       }, {
         gmOnly: TOGGLE_GM_ONLY,
         // The GM's own clients get the toggle with the token. Then the GM and

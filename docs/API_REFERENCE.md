@@ -1145,7 +1145,7 @@ Three things name a token that light or sight keeps from a player or a spectator
 - The dice log's entry for an initiative roll carries the token's name (`Unknown creature` too), as any roll carries the `characterName` it was sent with.
 - On a lit map, a drop (`token.move.end`) sends `token:disappeared` with the `tokenId` of a token out of their sight, whether or not they had it: the one dropped and, to the player whose own token was dropped, each other one.
 
-A change of a token on the map the table is on sends that map again (`map.changed`) to the GM and to each member who was sent the token before the change or is sent it after. Nobody else is sent anything for it.
+A change of a token on the map the table is on sends that map again (`map.changed`) to the GM and to each member to whom what they are sent of the token is not what it was. Nobody else is sent anything for it: not a member who is not sent the token, nor one when only a field they are not sent changed, such as its notes.
 
 A change of a map, its tokens, walls, lights and fog included, waits for the changes of that map ahead of it, and its sender's role is read again when it is made. A GM who handed the role over meanwhile, or a member who has left, is answered `403` as they would be any day, and nothing is changed.
 

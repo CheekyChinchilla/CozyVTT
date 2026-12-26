@@ -178,7 +178,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const token = tokens.find((t) => t.id === tokenId);
     if (!token) return audience;
     audience.token = token;
-    audience.stands = tokenNews(map, [token]);
+    audience.stands = tokenNews(map, [], [tokenId]);
     const recipientFor = frameRecipients(map, tokens, tokenId);
     for (const s of stillInCampaign(members, campaignId)) {
       if (s.id === socket.id) continue;
@@ -786,7 +786,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       drags.delete(tokenId);
       const campaignId = socket.campaignId;
       /** Whom this is told to where it can only be told later, by the map: with whoever is sent the token, those whose pages the drag left it on. */
-      const toldLater = (on: Parameters<typeof tokenNews>[0], versions: readonly Token[]): TokenNews => ({ ...tokenNews(on, versions), pages: sawTheDrag?.holding });
+      const toldLater = (on: Parameters<typeof tokenNews>[0], was: readonly Token[]): TokenNews => ({ ...tokenNews(on, was, [tokenId]), pages: sawTheDrag?.holding });
 
       /**
        * A refused drop: the mover's screen has already drawn it, and if the
@@ -803,7 +803,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
        * so may one under the fog; each is put back in step. The map is read in
        * its turn, and told in it.
        */
-      const puttingBack = tellingOr(io, campaignId, mapId, { map: toldLater(map, token ? [token] : []), tokens: [tokenId] }, async (turn) => {
+      const puttingBack = tellingOr(io, campaignId, mapId, { map: toldLater(map, []), tokens: [tokenId] }, async (turn) => {
         const members = await campaignSockets(io, campaignId);
         const now = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
         const tokens = readTokens(now?.tokens);
@@ -912,7 +912,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           // above are. A token deleted meanwhile has gone from every screen
           // already.
           if ('refused' in result) return result.stands ? puttingBack : null;
-          return tellingOr(io, campaignId, mapId, { map: toldLater(result.stored, [result.was, result.written]), tokens: [tokenId] }, (turn) => (
+          return tellingOr(io, campaignId, mapId, { map: toldLater(result.stored, [result.was]), tokens: [tokenId] }, (turn) => (
             tellOfDrop(turn, campaignId, mapId, result, sawTheDrag)
           ));
         },
@@ -926,7 +926,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // read after the telling above, so a token hidden meanwhile is not among
       // what they get.
       if (!placeOf(dropped.was.position)) {
-        await broadcastMapData(io, campaignId, mapId, { ...tokenNews(dropped.stored, [dropped.written]), gm: false });
+        await broadcastMapData(io, campaignId, mapId, { ...tokenNews(dropped.stored, [], [tokenId]), gm: false });
       }
       // A combatant comes into players' order as it comes out from under the fog, and leaves it as it goes there.
       if (orderCrossedBy(campaignId, dropped.stored, dropped.was, dropped.written)) await resendInitiativeState(io, campaignId);
