@@ -1657,7 +1657,11 @@ Markdown can be edited in place. Takes `{ content }` under the same limits as
 creation. Readers see the new text the next time they open it; there is no
 live refresh. A document that changed hands while the save waited is judged as
 it is by then. Saves of one document run one at a time, and one whose file the
-server's disk has not written after 60 seconds answers `500`.
+server's disk has not written 45 seconds after its turn came answers `500`. The
+bundled proxy answers `504` itself after 60 seconds, the wait for the turn
+included; another proxy may give up sooner. A `500` leaves the old text, unless
+the database failed once the new one was in place: read the document again
+before you send it again.
 
 ---
 
@@ -1678,7 +1682,8 @@ save: give it to the map with `PUT /api/campaigns/:id/maps/:mapId` so open
 tables load the new picture. Counted against the upload rate limit. A picture
 that was moved, or whose campaign has another GM, once the saves ahead of this
 one are done is judged as it is by then. One whose file the server's disk has
-not written after 60 seconds answers `500`.
+not written 45 seconds after its turn came answers `500`, and a proxy may give
+up first, as for a document's text above.
 
 ---
 

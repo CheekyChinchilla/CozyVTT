@@ -31,7 +31,8 @@ import {
   canReadAsset, type AssetAccessFacts, canPlaceAssetAtScope, type ScopeDecision, mayChangeAsset, mapPictureAssetIdsHiddenFrom,
   assetChangeFactsFor, isAdminNow,
 } from '../services/permissions';
-import { saveInTurn } from '../services/fileSaves';
+import { within } from '../utils/mapTokens';
+import { FILE_SAVE_LIMITS, saveInTurn } from '../services/fileSaves';
 import { WAITING_TRANSACTION } from '../services/gmNow';
 import { changeAsJudged, groundsFor } from '../services/assetGrounds';
 import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
@@ -1041,6 +1042,10 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
         });
         await text.place();
         return row;
+      }).catch(async (error: unknown) => {
+        // The new text is there all the same: the pictures it names are read from it by whoever asks next.
+        if (text.placed) await keepWhatIsThere(asset.id, { fileSize: text.size, picturesReadAt: null });
+        throw error;
       });
       // Within the document's turn, so saves keep what each names in order.
       await recordDocumentPictures(asset.id, assetIdsNamedInBytes(bytes));
@@ -1054,6 +1059,13 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to save document' });
   }
 }, assetChanged));
+
+/** Write the row of a file whose new contents are in place, though the change that put them there was not stored. Never throws. */
+async function keepWhatIsThere(id: string, data: Prisma.AssetUpdateManyMutationInput): Promise<void> {
+  await prisma.asset.updateMany({ where: { id }, data }).catch((error: unknown) => {
+    logger.error('A file was replaced and its row still says what was there before', { err: error, assetId: id });
+  });
+}
 
 /** What a request to write over a picture other than a drawn one is told. */
 export const NOT_A_DRAWN_PICTURE = 'Only a picture drawn in CozyVTT can be saved over. Upload a new picture instead.';
@@ -1133,7 +1145,7 @@ router.put(
   validateFileType,
   async (req: PictureReplaceRequest, res: Response) => {
     const upload = req.file!.path;
-    let thumbnail: string | null = null;
+    let making: Promise<string | null> | undefined;
     /** The save, as the status and body to answer with. */
     const save = (): Promise<[number, object]> => saveInTurn(req.replacing!, async (turn) => {
       // Asked again in the picture's turn: a save, a delete or a move may
@@ -1154,7 +1166,8 @@ router.put(
         }];
       }
 
-      thumbnail ??= await generateThumbnail(upload);
+      making ??= generateThumbnail(upload);
+      const thumbnail = await turn.onDisk(making);
       // The thumbnail's name as stored, or one beside the picture for a picture that had none.
       const thumbnailPath = thumbnail
         ? (asset.thumbnailPath ?? path.posix.join(path.posix.dirname(asset.filePath), `thumb_${path.posix.basename(asset.filePath)}`))
@@ -1176,6 +1189,13 @@ router.put(
         // One of the picture before would show it in the library: none is better.
         if (!thumbnailPath && asset.thumbnailPath) await deleteFile(storedFilePath(asset.thumbnailPath));
         return saved;
+      }).catch(async (error: unknown) => {
+        if (painting.placed) {
+          await keepWhatIsThere(asset.id, {
+            fileSize: painting.size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath: thumbnail && !small?.placed ? asset.thumbnailPath : thumbnailPath,
+          });
+        }
+        throw error;
       });
       return [200, { message: 'Picture saved', asset: updated, imageUrl: mapPictureAddress(asset.id, Date.now()) }];
     });
@@ -1195,10 +1215,12 @@ router.put(
       answer = [500, { error: 'Internal Server Error', message: 'Failed to save the picture' }];
     }
     // The upload and its thumbnail were copied into place, or are not wanted.
-    // Removed before the answer, so a caller told the outcome finds neither left.
-    for (const leftover of [upload, thumbnail]) {
-      if (leftover) await deleteFile(leftover).catch((err) => logger.error('Error removing an upload after saving a picture', { err }));
-    }
+    // Removed before the answer, so a caller told the outcome finds neither
+    // left, but not waited for on a disk that does not answer: they are
+    // removed when it does.
+    const leftovers = [deleteFile(upload), making?.then((thumbnail) => (thumbnail === null ? false : deleteFile(thumbnail)))];
+    await Promise.all(leftovers.map((removing) => within(FILE_SAVE_LIMITS.tidyMs, 'Removing an upload', Promise.resolve(removing))
+      .catch((err: unknown) => logger.error('Error removing an upload after saving a picture', { err }))));
     return res.status(answer[0]).json(answer[1]);
   }
 );

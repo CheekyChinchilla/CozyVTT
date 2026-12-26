@@ -7943,13 +7943,17 @@ paths:
         its bytes, within the picture limits. It must also be of the format
         of the picture it replaces (a drawn picture is a PNG). The new file
         is copied beside the old one and renamed over it, so a reader gets
-        one or the other whole; a refused or failed save leaves the old
-        picture and its thumbnail as they were, and nothing behind. The
+        one or the other whole; a refused save, or one that fails before the
+        new file is in place, leaves the old picture and its thumbnail as
+        they were, and nothing behind. Where the database fails after that,
+        the answer is 500 and the new picture stays, `fileSize` with it. The
         thumbnail is made again, `fileSize` and `mimeType` are updated, and
         the picture is then served with a new ETag (see
         `GET /api/assets/maps/{id}`). Saves of one picture run one at a time;
-        one whose file is not written after 60 seconds answers 500, and the
-        next has its turn.
+        one whose file the disk has not written 45 seconds after its turn
+        came answers 500, and the next has its turn. The bundled proxy
+        answers 504 itself after 60 seconds, the wait for the turn included;
+        another proxy may give up sooner.
         The answer's `imageUrl` is the address to give the map with
         `PUT /api/campaigns/{campaignId}/maps/{id}`: the picture's address with
         `?v=<the time in ms>`, which changes on every save, so each open table
@@ -8222,10 +8226,13 @@ paths:
         answers 404, so the reply does not confirm a private id exists. A PDF answers
         400: it is a file, and is replaced by uploading a new one. The recorded
         size is updated. Not counted against the upload rate limit. The new
-        text replaces the old whole: a save that fails partway leaves the
-        previous text, and of two saves at once the later one wins; one whose
-        file is not written after 60 seconds answers 500, and the next has its
-        turn. A document
+        text replaces the old whole: a save that fails before the new text is
+        in place leaves the previous text, and one the database fails to
+        store after that answers 500 with the new text kept. Of two saves at
+        once the later one wins; one whose file the disk has not written 45
+        seconds after its turn came answers 500, and the next has its turn.
+        The bundled proxy answers 504 itself after 60 seconds, the wait for
+        the turn included; another proxy may give up sooner. A document
         deleted while it is being saved answers 404, and nothing of it is kept.
       operationId: updateDocumentContent
       security:
