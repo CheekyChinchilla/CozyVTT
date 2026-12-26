@@ -25,11 +25,11 @@
  * campaign in one transaction and the files after it commits.
  */
 
-import type { Asset, AssetType, Prisma } from '@prisma/client';
+import { Prisma, type Asset, type AssetType } from '@prisma/client';
 import { prisma } from '../config/database';
 import { findUses, type AssetUseKind } from './assetUsage';
 import { mayRemoveAsset } from './assetRemoval';
-import { CAMPAIGN_DELETION_TIMEOUT_MS } from './changeThatWaits';
+import { CAMPAIGN_DELETION_TIMEOUT_MS, changeThatWaits } from './changeThatWaits';
 import { isAdminNow } from './permissions';
 import { readSomeUnreadDocuments, readUnreadDocumentsBy, type NamedUnkept } from './sharedDocumentPictures';
 import { deleteFile } from '../utils/fileUtils';
@@ -113,7 +113,8 @@ export async function campaignFilesOnDeletion(
   return { files: deletable, kept: files.length - deletable.length };
 }
 
-const DELETION_MAX_WAIT_MS = 10_000;
+/** How long the deletion may wait for a connection, and how long it may take in all, its waiting included. */
+export const CAMPAIGN_DELETION = { maxWait: 10_000, timeout: CAMPAIGN_DELETION_TIMEOUT_MS };
 
 /** Thrown where the caller may not delete the campaign by the time the deletion has its row, or there is none any more. Nothing has changed. */
 export class NotDeleted extends Error {
@@ -134,9 +135,11 @@ async function standingOf(db: Prisma.TransactionClient, campaignId: string, view
  * the campaign moves to its uploader's personal library. An id that is not
  * one of the campaign's files is ignored. Answers how many files went.
  *
- * It may wait a long time for the campaign's row. Throws NotDeleted where the
- * caller is neither its owner nor an administrator by then. One who still is,
- * but has lost a role that let them delete its files, deletes none.
+ * It may wait a long time for the campaign's row and its files', holding
+ * nothing (changeThatWaits), and gives up at CAMPAIGN_DELETION's limit with
+ * nothing deleted. Throws NotDeleted where the caller is neither its owner nor
+ * an administrator by then. One who still is, but has lost a role that let
+ * them delete its files, deletes none.
  */
 export async function deleteCampaignAndFiles(
   campaignId: string,
@@ -157,18 +160,24 @@ export async function deleteCampaignAndFiles(
     }
   }
 
-  const gone = await prisma.$transaction(async (tx) => {
+  const gone = await changeThatWaits(async (tx, waitForTheRest) => {
     // An asset written into the campaign holds a share lock on this row
     // until it commits, so none lands between the reads and the delete.
     const [campaign] = await tx.$queryRaw<{ ownerId: string }[]>`SELECT "ownerId" FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
     if (!campaign) throw new NotDeleted('gone');
     const now = await standingOf(tx, campaignId, viewer);
     if (campaign.ownerId !== viewer.userId && !now.isAdmin) throw new NotDeleted('not-theirs');
-    if (now.isAdmin !== judged.isAdmin || now.role !== judged.role) mayGo.clear();
+    // Everything of the campaign's that something else changes for long: its
+    // files, and what an update of its game system rewrites.
+    for (const table of ['Asset', 'Map', 'Character', 'CreatureTemplate', 'TokenTemplate']) {
+      await tx.$queryRaw`SELECT id FROM ${Prisma.raw(`"${table}"`)} WHERE "campaignId" = ${campaignId} ORDER BY id FOR UPDATE`;
+    }
+    await waitForTheRest();
+    const may = now.isAdmin === judged.isAdmin && now.role === judged.role ? [...mayGo] : [];
     const doomed: Array<Pick<Asset, 'id' | 'filePath' | 'thumbnailPath'>> = [];
-    if (unkept !== null && mayGo.size > 0) {
+    if (unkept !== null && may.length > 0) {
       const candidates = await tx.asset.findMany({
-        where: { id: { in: [...mayGo] }, campaignId, scope: 'CAMPAIGN' },
+        where: { id: { in: may }, campaignId, scope: 'CAMPAIGN' },
         select: { id: true, filePath: true, thumbnailPath: true },
       });
       for (const file of candidates) {
@@ -179,7 +188,7 @@ export async function deleteCampaignAndFiles(
     await tx.asset.updateMany({ where: { campaignId, scope: 'CAMPAIGN' }, data: { scope: 'USER', campaignId: null } });
     await tx.campaign.delete({ where: { id: campaignId } });
     return doomed;
-  }, { timeout: CAMPAIGN_DELETION_TIMEOUT_MS, maxWait: DELETION_MAX_WAIT_MS });
+  }, CAMPAIGN_DELETION);
 
   // The rows are gone; a file that cannot be removed is left for the Admin
   // Panel's leftover files check.

@@ -1748,7 +1748,9 @@ paths:
         The account is gone when the 200 is sent. The personal files are
         removed just after it, and a failure to remove one is logged and does
         not change the answer; a shutdown waits up to 4 seconds for the
-        removal to finish.
+        removal to finish. A deletion that is not done after half a minute,
+        such as one that waits for a campaign being deleted that has files of
+        the user's, is answered 500, and nothing is changed.
 
         The user's campaigns are checked before anything is written. A campaign
         the user owns whose GM seat another member holds passes to that GM.
@@ -2463,8 +2465,8 @@ paths:
         they were a member of. What stays and what goes, which campaigns are
         checked, and the 409 for a user who sits as GM of any campaign, owned
         or not, or owns one whose GM seat is empty, are as for
-        `DELETE /api/auth/account`, and so is the removal of the personal files
-        just after the answer. No password is asked for, so the wrong-password
+        `DELETE /api/auth/account`, and so are the removal of the personal files
+        just after the answer and the 500 after half a minute. No password is asked for, so the wrong-password
         allowance does not apply; only the general API limit can answer 429.
       operationId: deleteUser
       security:
@@ -3153,7 +3155,9 @@ paths:
         and who the caller is is asked again after that: one who is neither
         its owner nor an admin by then gets 403 and nothing is deleted, and
         one whose role changed but who still may delete it deletes none of
-        the assets in `deleteFiles`.
+        the assets in `deleteFiles`. A deletion that is not done after two
+        minutes, its waiting included, is answered 500, and nothing is
+        deleted, no asset either.
       operationId: deleteCampaign
       security:
         - cookieAuth: []

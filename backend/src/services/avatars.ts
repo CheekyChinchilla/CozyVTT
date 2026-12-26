@@ -12,6 +12,7 @@
 import { prisma } from '../config/database';
 import { deleteFile } from '../utils/fileUtils';
 import { isAssetInUse } from './assetUsage';
+import { changeThatWaits } from './changeThatWaits';
 import logger from '../utils/logger';
 
 /**
@@ -28,7 +29,7 @@ export async function removeAvatars(userId: string, keepId?: string): Promise<nu
   let removed = 0;
   for (const avatar of avatars) {
     if (await isAssetInUse(avatar.id)) continue;
-    const gone = await prisma.asset.deleteMany({ where: { id: avatar.id, uploadedById: userId } });
+    const gone = await changeThatWaits((tx) => tx.asset.deleteMany({ where: { id: avatar.id, uploadedById: userId } }));
     if (gone.count === 0) continue;
     removed += 1;
     for (const file of [avatar.filePath, avatar.thumbnailPath]) {

@@ -18,9 +18,16 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { errorMessage, lockWaitRanOut } from '../utils/errors';
 import logger from '../utils/logger';
+import { inSerializableTransaction, isSerializationFailure } from '../utils/serializable';
 import { createTurnQueue } from '../utils/turnQueue';
 
-type Change<T> = (tx: Prisma.TransactionClient) => Promise<T>;
+/**
+ * What a change does. From `waitForTheRest` on it waits in the database, on its
+ * connection, for as long as it has left. That is for a deletion, whose work is
+ * long: once it has the rows that others keep for long, one that somebody has
+ * for a moment does not send it back to its start.
+ */
+type Change<T> = (tx: Prisma.TransactionClient, waitForTheRest: () => Promise<void>) => Promise<T>;
 
 /** How long the deletion of a campaign may take: a large one's cascade is a long write. */
 export const CAMPAIGN_DELETION_TIMEOUT_MS = 120_000;
@@ -95,10 +102,9 @@ const waiting: Waiting = { count: 0 };
 /** How many changes in this process wait for someone to let a row go. A test reads it to know a change has met one that is held. */
 export const changesWaiting = (): number => waiting.count;
 
-/** `change`, waiting `ms` at most for each lock it takes. */
-const askingFor = <T>(ms: number, change: Change<T>): Change<T> => async (tx) => {
+/** Wait `ms` at most for each lock the transaction takes from here on. */
+const waitAtMost = async (tx: Prisma.TransactionClient, ms: number): Promise<void> => {
   await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${Math.max(1, Math.ceil(ms))}ms'`);
-  return change(tx);
 };
 
 /** Those that ask again do it one after another, so that however many wait, they have one connection between them. */
@@ -121,6 +127,8 @@ export interface TimeToWait {
   timeout?: number;
   /** When it gives up, for one of several changes with one limit between them. */
   until?: number;
+  /** Each attempt is a serializable transaction (utils/serializable.ts), which has its own way with one refused for overlapping another. */
+  serializable?: true;
 }
 
 /** The longest that `changes` changes take one after another with one `until` between them: each is made once more after it, where nobody has what it needs. */
@@ -136,8 +144,15 @@ export async function changeThatWaits<T>(change: Change<T>, time: TimeToWait = {
   const { maxWait = WAITING_TRANSACTION.maxWait, timeout = WAITING_TRANSACTION.timeout } = time;
   const until = time.until ?? Date.now() + timeout;
   const left = () => until - Date.now();
-  const attempt = (): Promise<T> => prisma.$transaction(askingFor(Math.min(ASKING.askMs, left()), change), { maxWait, timeout: Math.max(ASKING.workMs, left()) });
-  const isHeld = (error: unknown) => error instanceof RowHeld || lockWaitRanOut(error);
+  const attempt = (): Promise<T> => {
+    const asked = async (tx: Prisma.TransactionClient): Promise<T> => {
+      await waitAtMost(tx, Math.min(ASKING.askMs, left()));
+      return change(tx, () => waitAtMost(tx, left()));
+    };
+    const limits = { maxWait, timeout: Math.max(ASKING.workMs, left()) };
+    return time.serializable ? inSerializableTransaction(asked, limits) : prisma.$transaction(asked, limits);
+  };
+  const isHeld = (error: unknown) => error instanceof RowHeld || (lockWaitRanOut(error) && !(time.serializable && isSerializationFailure(error)));
   try {
     return await untilFree((nth) => (nth === 0 ? attempt() : inTurn(attempt)), {
       until,
@@ -154,6 +169,9 @@ export async function changeThatWaits<T>(change: Change<T>, time: TimeToWait = {
 }
 
 /** Make a change that waits in the database, on its connection, for each lock as long as WAITING_TRANSACTION says and no longer. For one of which few can wait at once. */
-export function changeWaitingInside<T>(change: Change<T>): Promise<T> {
-  return prisma.$transaction(askingFor(WAITING_TRANSACTION.timeout, change), WAITING_TRANSACTION);
+export function changeWaitingInside<T>(change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await waitAtMost(tx, WAITING_TRANSACTION.timeout);
+    return change(tx);
+  }, WAITING_TRANSACTION);
 }

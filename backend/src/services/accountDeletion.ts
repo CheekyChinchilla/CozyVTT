@@ -38,7 +38,7 @@ import { deleteFile } from '../utils/fileUtils';
 import logger from '../utils/logger';
 import { destroyUserLoginSessions } from './sessionStore';
 import { isOnlyAdmin } from './platformAdmins';
-import { inSerializableTransaction } from '../utils/serializable';
+import { changeThatWaits } from './changeThatWaits';
 
 /**
  * A campaign that stops a deletion, with the other members its GM seat could
@@ -85,14 +85,14 @@ export type AccountDeletion =
   | { deleted: false; refused: 'onlyAdmin' };
 
 /**
- * How long the deletion's transaction may run, and wait for a connection.
- * Prisma's five seconds is enough for what it does now that the uses are
+ * How long the deletion may wait for a connection, and how long it may take
+ * in all, its waiting for rows someone else has included. Prisma's five
+ * seconds is enough for what it does now that the uses are
  * read beforehand, but the rows that go with an account (characters, notes,
  * sessions) are not bounded, and a deletion that ran out of time answered
  * 500 and changed nothing, so the account could not be deleted at all.
  */
-export const ACCOUNT_DELETION_TIMEOUT_MS = 30_000;
-const DELETION_MAX_WAIT_MS = 10_000;
+export const ACCOUNT_DELETION = { maxWait: 10_000, timeout: 30_000 };
 
 /** The uses of a personal upload that count at deletion: their own characters go with them. */
 async function usesAtDeletion(assetId: string, userId: string, db?: Prisma.TransactionClient): Promise<FoundUse[]> {
@@ -123,14 +123,17 @@ async function personalUploadUses(userId: string): Promise<Map<string, FoundUse[
  * Delete an account, unless it is the instance's only admin
  * (services/platformAdmins) or runs a campaign. One serializable transaction
  * (utils/serializable.ts), so an admin removed at the same moment, or a GM
- * seat handed over meanwhile, is seen before anything is written.
+ * seat handed over meanwhile, is seen before anything is written. Where
+ * someone has a row it needs, such as a file in a campaign that is being
+ * deleted, it waits holding nothing (changeThatWaits) and gives up at
+ * ACCOUNT_DELETION's limit, with nothing changed.
  */
 export async function deleteAccount(userId: string): Promise<AccountDeletion> {
   type Inside =
     | Exclude<AccountDeletion, { deleted: true }>
     | (Extract<AccountDeletion, { deleted: true }> & { email: string; leftPersonal: LeftPersonal[] });
   const usesRead = await personalUploadUses(userId);
-  return inSerializableTransaction(async (tx): Promise<Inside> => {
+  return changeThatWaits(async (tx, waitForTheRest): Promise<Inside> => {
     const account = await tx.user.findUnique({ where: { id: userId }, select: { platformRole: true, email: true } });
     if (account?.platformRole === 'ADMIN' && (await isOnlyAdmin(userId, tx))) {
       return { deleted: false, refused: 'onlyAdmin' };
@@ -158,6 +161,12 @@ export async function deleteAccount(userId: string): Promise<AccountDeletion> {
           .map((m) => ({ userId: m.userId, displayName: m.user.displayName, role: m.role })),
       }));
     if (runs.length > 0) return { deleted: false, refused: 'runsCampaigns', runs };
+
+    // What of theirs something else may have for long: the campaigns that
+    // pass to their GM, and every file they uploaded, which loses its owner.
+    await tx.$queryRaw`SELECT id FROM "Campaign" WHERE "ownerId" = ${userId} ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "Asset" WHERE "uploadedById" = ${userId} ORDER BY id FOR UPDATE`;
+    await waitForTheRest();
 
     // Every campaign left here has a GM other than this user.
     for (const campaign of owned) {
@@ -227,7 +236,7 @@ export async function deleteAccount(userId: string): Promise<AccountDeletion> {
     await destroyUserLoginSessions(userId, undefined, tx);
     await tx.user.delete({ where: { id: userId } });
     return { deleted: true, campaignIds, personal, leftPersonal, email: account?.email ?? '' };
-  }, { timeout: ACCOUNT_DELETION_TIMEOUT_MS, maxWait: DELETION_MAX_WAIT_MS }).then(async (result) => {
+  }, { ...ACCOUNT_DELETION, serializable: true }).then(async (result) => {
     if (!result.deleted) return result;
     // Written once the deletion has committed: a retried transaction would
     // otherwise write each line again.
@@ -266,9 +275,14 @@ export async function removePersonalFiles(personal: PersonalAsset[]): Promise<vo
     }
     if (doomed.length === 0) return;
     // Owned by no one now; nobody but an admin could have claimed one since.
-    const where = { id: { in: doomed }, uploadedById: null };
-    const files = await prisma.asset.findMany({ where, select: { filePath: true, thumbnailPath: true } });
-    await prisma.asset.deleteMany({ where });
+    // One an admin put in a campaign while this waited for it stays there.
+    const files = await changeThatWaits(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ANY(${doomed}::text[]) ORDER BY id FOR UPDATE`;
+      const where = { id: { in: doomed }, uploadedById: null, scope: 'USER' as const };
+      const going = await tx.asset.findMany({ where, select: { filePath: true, thumbnailPath: true } });
+      await tx.asset.deleteMany({ where });
+      return going;
+    });
     for (const file of files.flatMap((f) => [f.filePath, f.thumbnailPath])) {
       if (!file) continue;
       await deleteFile(file).catch((error) => logger.error("Could not delete a deleted account's file", { err: error }));
