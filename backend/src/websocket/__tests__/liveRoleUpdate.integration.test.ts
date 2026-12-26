@@ -129,6 +129,8 @@ describe('applyRoleToLiveSockets', () => {
 
     expect(await attemptClear(playerClient)).toBe('refused');
 
+    // The membership first, as the routes that change a role do: the clear asks it too.
+    await prisma.campaignMembership.update({ where: { userId_campaignId: { userId: playerId, campaignId } }, data: { role: 'GM' } });
     await applyRoleToLiveSockets(playerId, campaignId, 'GM');
 
     expect(await attemptClear(playerClient)).toBe('allowed');
