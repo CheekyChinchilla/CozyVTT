@@ -6,7 +6,7 @@ import { prisma } from '../config/database';
 import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permissions';
 import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
-import { WAITING_TRANSACTION } from '../services/changeThatWaits';
+import { changeThatWaits } from '../services/changeThatWaits';
 import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf, writeAsGm } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiative } from '../websocket/handlers/initiative';
@@ -246,7 +246,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
 
     // The campaign and its creator's membership as its GM together: without
     // the membership nobody could open it. What is answered is read with them.
-    const campaign = await prisma.$transaction(async (tx) => {
+    const campaign = await changeThatWaits(async (tx) => {
       const { id } = await tx.campaign.create({
         data: {
           name,
@@ -263,7 +263,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
         where: { id },
         include: { memberships: { include: { user: { select: MEMBER_USER_SELECT } } } },
       });
-    }, WAITING_TRANSACTION);
+    });
 
     return res.status(201).json({
       message: 'Campaign created successfully',

@@ -9,12 +9,11 @@
 // ============================================
 
 import type { Prisma } from '@prisma/client';
-import { prisma } from '../config/database';
 import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from '../middleware/rbac';
 import { within } from '../utils/mapTokens';
 import { createTurnQueue } from '../utils/turnQueue';
 import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
-import { changeWaitingInside, WAITING_TRANSACTION } from './changeThatWaits';
+import { changeThatWaits, changeWaitingInside, WAITING_TRANSACTION } from './changeThatWaits';
 
 /** Who sent a request, by the role it came in with (middleware/rbac.ts), for a change that asks it again once it has waited. */
 export const senderOf = (req: AuthenticatedRequest): MapMember => ({
@@ -99,14 +98,14 @@ export async function changeCampaignAsGm<T>(sender: MapMember, change: (tx: Pris
 
 /**
  * Store, change or remove something of the campaign's as its GM. The write
- * waits by itself, a new row that names the campaign for whoever holds the
- * campaign's, and the role is asked once it is written. Throws NotTheGmNow,
- * having changed nothing.
+ * waits for whoever has its row, and a new row that names the campaign for
+ * whoever has the campaign's (changeThatWaits), and the role is asked once it
+ * is written. Throws NotTheGmNow, having changed nothing.
  */
 export function writeAsGm<T>(sender: MapMember, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  return prisma.$transaction(async (tx) => {
+  return changeThatWaits(async (tx) => {
     const written = await write(tx);
     await holdToGm(tx, sender);
     return written;
-  }, WAITING_TRANSACTION);
+  });
 }

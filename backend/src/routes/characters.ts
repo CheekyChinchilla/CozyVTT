@@ -35,7 +35,7 @@ import { toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import { systemsCompatible } from '../utils/gameSystemCompatibility';
-import { WAITING_TRANSACTION } from '../services/changeThatWaits';
+import { changeThatWaits } from '../services/changeThatWaits';
 import { holdOwnerCreates } from '../utils/ownerLimit';
 import { getCharacterTemplate } from '../utils/character-templates';
 import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templates';
@@ -900,7 +900,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
       // Checked in the write itself, so a change landing after the read above
       // is caught too. Without it, a sheet open while the GM took hit points
       // put the old number back on its next save.
-      change = await prisma.$transaction(async (tx) => {
+      change = await changeThatWaits(async (tx) => {
         const written = await tx.character.updateMany({
           where: { ...stillOnSystem, updatedAt: new Date(loadedAt) },
           data: updateData,
@@ -915,7 +915,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
       // kept are the ones stored at the moment of the write, under the row's
       // lock: a GM's edit, the conversion of the stored sheet or an update of
       // its package landing after the read above is not put back.
-      change = await prisma.$transaction(async (tx) => {
+      change = await changeThatWaits(async (tx) => {
         await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
         await holdToJudgement(tx, character, userId, membership?.role);
         const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
@@ -928,11 +928,11 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
         return asSaved(tx, id);
       });
     } else {
-      change = await prisma.$transaction(async (tx) => {
+      change = await changeThatWaits(async (tx) => {
         const { count } = await tx.character.updateMany({ where: stillOnSystem, data: updateData });
         await holdToJudgement(tx, character, userId, membership?.role);
         return count === 0 ? null : asSaved(tx, id);
-      }, WAITING_TRANSACTION);
+      });
     }
     if (change === null) return characterChanged(res);
     const { saved: updatedCharacter, tableId } = change;

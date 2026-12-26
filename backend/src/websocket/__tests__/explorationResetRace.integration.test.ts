@@ -14,7 +14,9 @@
 
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
-import { toJson } from '../../utils/prisma-json';
+import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { readFog, toJson } from '../../utils/prisma-json';
+import { takeRows, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 
 jest.setTimeout(30000);
@@ -87,4 +89,27 @@ it('deletes a memory written while the reset was asked for', async () => {
   await resetDone;
 
   expect(await prisma.mapExploration.findUnique({ where: { mapId_userId: { mapId, userId: playerId } } })).toBeNull();
+});
+
+it('says so where a write keeps the memory for longer than the reset may wait, and leaves what was explored and what was just reported', async () => {
+  await prisma.mapExploration.create({ data: { mapId, userId: playerId, explored: toJson({ ...memory([0, 1]), fogCols: 4, fogRows: 4 }) } });
+  const [gm, player] = [await server.connectAndAuth(gmCookie, campaignId), await server.connectAndAuth(await server.loginAs(playerId), campaignId)];
+  const limited = jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 700);
+  const hold = takeRows(prisma, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${playerId}))`);
+  const pid = await hold.taken();
+  try {
+    player.emit('exploration:reveal', { mapId, cells: [5] });
+    await untilBlockedBy(prisma, pid, 'the report');
+    const refused = waitForEvent(gm, 'error', 5000);
+    gm.emit('exploration:reset', { mapId });
+    expect(await refused).toEqual({ message: 'Failed to reset explored areas' });
+    // The report's write, and nothing of the reset's.
+    expect(await waitingFor(prisma, pid)).toHaveLength(1);
+  } finally {
+    limited.restore();
+    await hold.letGo();
+  }
+  const reported = async () => readFog((await prisma.mapExploration.findUniqueOrThrow({ where: { mapId_userId: { mapId, userId: playerId } } })).explored)?.revealed;
+  for (let tries = 0; tries < 100 && !(await reported())?.[5]; tries += 1) await pause(50);
+  expect(await reported()).toEqual(memory([0, 1, 5]).revealed);
 });

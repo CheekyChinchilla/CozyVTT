@@ -27,7 +27,7 @@ import { emitNewestState } from '../outgoingQueue';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { roleIn, roleSince } from '../mapAccess';
-import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { changeThatWaits, WAITING_TRANSACTION, type TimeToWait } from '../../services/changeThatWaits';
 import { gmEventRefusal, holdToGm } from '../../services/gmNow';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
 
@@ -210,27 +210,33 @@ export async function deleteExplored(tx: Prisma.TransactionClient, mapId: string
   return putBack;
 }
 
+/** How long a deletion of the explored areas may take that is part of telling a map's pages, which the map's turn is only given so long for (MAP_TURN_LIMITS). */
+const WHILE_TOLD = { maxWait: 2_000, timeout: 5_000 };
+
 /**
- * deleteExplored in a transaction of its own, which is undone where `isWanted`
- * says no, or throws, by the time it would be saved. It is asked before
- * anything is forgotten too. `limits` are the transaction's, where Prisma's
- * own are too short.
+ * deleteExplored in a change of its own, which waits for the reports being
+ * written (changeThatWaits), and is undone where `isWanted` says no, or
+ * throws, by the time it would be saved. It is asked before anything is
+ * forgotten too. `time` is what the change is given.
  */
 export async function deleteExploredNow(
   mapId: string,
   isWanted: (tx: Prisma.TransactionClient) => boolean | Promise<boolean> = () => true,
-  limits: { maxWait?: number; timeout?: number } = {},
+  time: TimeToWait = WHILE_TOLD,
 ): Promise<void> {
   const askWanted = async (tx: Prisma.TransactionClient) => {
     if (!(await isWanted(tx))) throw new Error('The explored areas are no longer to be deleted');
   };
   let putBack: (() => void) | undefined;
   try {
-    await prisma.$transaction(async (tx) => {
+    await changeThatWaits(async (tx) => {
+      // What an attempt that was undone had forgotten.
+      putBack?.();
+      putBack = undefined;
       await askWanted(tx);
       putBack = await deleteExplored(tx, mapId);
       await askWanted(tx);
-    }, limits);
+    }, time);
   } catch (error) {
     putBack?.();
     throw error;

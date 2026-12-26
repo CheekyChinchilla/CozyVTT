@@ -1408,7 +1408,10 @@ it, and the refusal undoes the transaction. A map's change goes through
 `withMapsLockedForGm` (routes) or `withMapLockedFor` (events); a change of the
 campaign's own row through `changeCampaignAsGm`, and any other write of the
 GM's through `writeAsGm`, which asks once it is written (`services/gmNow.ts`);
-a transaction of its own calls `holdToGm`. Placing a file asks
+a transaction of its own calls `holdToGm`. A change that may wait for long
+goes through `changeThatWaits` (`services/changeThatWaits.ts`), as `writeAsGm`
+does: it runs again from its start, so it does nothing its transaction cannot
+undo. Placing a file asks
 `canPlaceAssetAtScope` again (`placeAsset` in `routes/assets.ts`). A
 character's owner may also change it, and a file has a rule for each scope, so
 those routes run again from the start where what they were judged by has

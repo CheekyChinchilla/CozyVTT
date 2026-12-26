@@ -82,9 +82,17 @@ function storedFiles(): string[] {
 const importUvtt = () =>
   gm.post(`/api/campaigns/${campaignId}/maps/import-uvtt`).field('name', 'Cleanup Map').attach('file', UVTT, 'cleanup.uvtt');
 
+/** The import writes its asset in one transaction and its map in the next: fail the `nth`. */
+function failTheWrite(nth: 1 | 2): void {
+  const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+  const writes = jest.spyOn(appPrisma, '$transaction');
+  if (nth === 2) writes.mockImplementationOnce(((...args: unknown[]) => real(...args)) as never);
+  writes.mockRejectedValueOnce(new Error('database unavailable'));
+}
+
 describe('POST /api/campaigns/:campaignId/maps/import-uvtt when saving fails', () => {
   it('removes the picture and thumbnail when the asset row cannot be written', async () => {
-    jest.spyOn(appPrisma.asset, 'create').mockRejectedValueOnce(new Error('database unavailable'));
+    failTheWrite(1);
 
     const res = await importUvtt();
 
@@ -93,10 +101,13 @@ describe('POST /api/campaigns/:campaignId/maps/import-uvtt when saving fails', (
   });
 
   it('removes the asset, row and files, when the map cannot be written', async () => {
-    jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(new Error('database unavailable'));
+    failTheWrite(2);
+    const written = jest.spyOn(appPrisma, '$transaction');
 
     const res = await importUvtt();
 
+    // The asset, the map, and the removal of the asset.
+    expect(written).toHaveBeenCalledTimes(3);
     expect(res.status).toBe(500);
     expect(await prisma.asset.count({ where: { campaignId } })).toBe(0);
     expect(storedFiles()).toEqual([]);

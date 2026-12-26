@@ -49,6 +49,7 @@ import { measureNewPicture, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
 import { roleNow } from '../websocket/mapAccess';
+import { changeThatWaits } from '../services/changeThatWaits';
 import { changeCampaignAsGm, gmRefusal, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
@@ -741,21 +742,24 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         signal.throwIfAborted();
 
         // Create asset record
-        asset = await prisma.asset.create({
-          data: {
-            type: 'MAP',
-            scope: 'CAMPAIGN',
-            uploadedById: userId,
-            campaignId,
-            filename,
-            originalName: `${mapName}${ext}`,
-            mimeType: imageType.mime,
-            fileSize: imageBuffer.length,
-            filePath,
-            thumbnailPath,
-            name: mapName,
-            tags: ['uvtt-import'],
-          },
+        const data = {
+          type: 'MAP' as const,
+          scope: 'CAMPAIGN' as const,
+          uploadedById: userId,
+          campaignId,
+          filename,
+          originalName: `${mapName}${ext}`,
+          mimeType: imageType.mime,
+          fileSize: imageBuffer.length,
+          filePath,
+          thumbnailPath,
+          name: mapName,
+          tags: ['uvtt-import'],
+        };
+        // An import that was stopped meanwhile waits for the campaign no longer.
+        asset = await changeThatWaits((tx) => {
+          signal.throwIfAborted();
+          return tx.asset.create({ data });
         });
       } catch (error) {
         await removeFiles();
@@ -798,8 +802,11 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         // The rows first: a row that cannot be removed keeps its files, which
         // it still names.
         try {
-          if (map) await prisma.map.delete({ where: { id: map.id } });
-          await prisma.asset.delete({ where: { id: asset.id } });
+          const made = { map: map?.id, asset: asset.id };
+          await changeThatWaits(async (tx) => {
+            if (made.map) await tx.map.delete({ where: { id: made.map } });
+            await tx.asset.delete({ where: { id: made.asset } });
+          });
           await removeFiles();
         } catch (err) {
           logger.error('[uvtt-import] Could not remove the asset of a failed import', { err, assetId: asset.id });

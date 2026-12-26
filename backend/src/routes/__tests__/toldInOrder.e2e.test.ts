@@ -231,7 +231,7 @@ describe('an edit that starts the explored areas again', () => {
 
   it('forgets nothing a player has reported where its turn ends before they are deleted', async () => {
     jest.replaceProperty(MAP_TURN_LIMITS, 'tellMs', 2000);
-    // The second deletion, the one of the telling: it lists whose memory it deletes once it has forgotten what is reported.
+    // From the second on they are the telling's, which asks again while the lock is held: it lists whose memory it deletes once it has forgotten what is reported.
     let deletions = 0;
     const real = appPrisma.$transaction.bind(appPrisma) as (work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => Promise<unknown>;
     jest.spyOn(appPrisma, '$transaction').mockImplementation(((work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => real((tx) => {
@@ -259,7 +259,7 @@ describe('an edit that starts the explored areas again', () => {
       return read();
     }, 1);
     await widen();
-    await until('the deletion of the telling', () => deletions === 2);
+    await until('the deletion of the telling', () => deletions >= 2);
     // Until the turn of the edit is over.
     await withMapsLocked([mapId], async () => undefined);
     free.settle();

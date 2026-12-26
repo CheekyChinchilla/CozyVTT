@@ -365,6 +365,8 @@ tags:
       handed the role over meanwhile, or a member who has left, is answered
       403 as they would be any day, and nothing is changed. The same goes for
       Sessions, Maps, Creatures, Token Templates, Documents and Invitations.
+      A change that has waited too long, two and a half minutes for most, is
+      answered 500, and nothing is changed.
   - name: Sessions
     description: Game session lifecycle management
   - name: Characters
@@ -374,7 +376,8 @@ tags:
       A save, a discard and an assignment wait for another change of the same
       character. The caller's role in its campaign, and which campaign that
       is, are read again once the wait is over, and the request is answered
-      as if it had come then.
+      as if it had come then. A save that has waited two and a half minutes
+      is answered 500, and nothing is changed.
   - name: Assets
     description: |
       File upload and asset management.
