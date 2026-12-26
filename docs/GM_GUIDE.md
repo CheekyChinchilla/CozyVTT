@@ -1537,10 +1537,9 @@ On a map with no grid a token can stand across several squares. The one its cent
 
 **Entirely** means the details panel too. Pointing at an unrevealed square tells a player nothing — no name, no picture, no hit points, no conditions. A player's own token is the one exception, and is always shown to them wherever it stands.
 
-On a map without dynamic lighting, a token under fog also stays out of the players' browsers: it is sent when you reveal the square its centre is in, and taken back when you cover that square again. Two things to know:
+A token under fog also stays out of the players' browsers: it is sent when you reveal the square its centre is in, and taken back when you cover that square again. On a map with dynamic lighting too, it is sent only to a player whose character can see it as well. One thing to know:
 
 - **Its other rolls still name it.** A creature under fog is missing from your players' initiative tracker, and its initiative roll is yours alone. Any other roll you make with **Roll...**, such as an attack, is in everyone's dice log with its name. For one they must not see, roll in the **Dice** tab with **Secret Roll** ticked.
-- **On a map with dynamic lighting too, sight decides.** A token a player's character can see is sent to that player's browser even where fog covers it, though their screen doesn't draw it. Set it **hidden** if a determined player must not find it.
 
 A **hidden** token is never sent to anyone but you, whatever is revealed.
 
@@ -1551,7 +1550,7 @@ Fog is drawn over the map in each player's browser, so the picture, the walls, t
 | What | What they receive |
 |---|---|
 | **The map picture** | The whole picture, fogged areas included. |
-| **Tokens** | Every token on the plane they are on that is not **hidden**. With fog of war on, only those whose centre is on a revealed square, and the player's own. With dynamic lighting on, only the tokens their own characters can see, under fog or not. Never your token notes or stat blocks, a creature's hit points only when its HP bar is on, and an obscured token only as a shape. |
+| **Tokens** | Every token on the plane they are on that is not **hidden**. With fog of war on, only those whose centre is on a revealed square, and the player's own. With dynamic lighting on, only the tokens their own characters can see; with both on, only those that are in sight and out of the fog. Never your token notes or stat blocks, a creature's hit points only when its HP bar is on, and an obscured token only as a shape. |
 | **Token pictures** | The picture of each token they receive, and of each combatant in their initiative order. A character's picture reaches everyone in the campaign through the **Campaign Roster**, even while its token is hidden or under fog. A token picture in the campaign's own library is different: every member finds it in the Asset Library from the moment it is uploaded, so keep the picture of a surprise in your **Personal** library. |
 | **The initiative order** | Every combatant on this map and on the plane they are on that is not **hidden** or under fog, even one out of their sight in the dark: its name, picture, disposition and place in the order, and its hit points only when its HP bar is on. An obscured one is listed as an unknown creature. Their own token is always listed, unless you hide it. While nobody in the fight is listed for them, they receive no fight. |
 | **Walls, windows and doors** | Every one, because their browser works out what their characters can see from them. Each door arrives open or closed. A **locked** door arrives as an ordinary closed door, so the lock is not given away, and locking or unlocking a closed door sends them nothing at all, whether you change one door or a whole selection with **Change type**; a player who tries it is told it is locked. |

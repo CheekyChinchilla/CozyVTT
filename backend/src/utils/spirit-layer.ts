@@ -893,34 +893,40 @@ export function outOfFog(map: Pick<MapRow, 'fogData' | 'width' | 'height'>): (to
 }
 
 /**
- * Whether fog alone decides which of a map's tokens a player is sent. With
- * dynamic lighting on it is their sight that does.
- */
-export const fogHidesTokens = (map: Pick<MapRow, 'lightingEnabled' | 'fogEnabled'>): boolean => map.fogEnabled && !map.lightingEnabled;
-
-/**
  * Whether anyone but the GM is sent a token of a map where it stands, for the
- * tokens the role filter keeps for them (`forRole`): on a lit map one in
- * their sight, with fog alone one out of it or their own, and on any other
- * map every one. `viewer` is from viewerIdFor, so a spectator, who controls
- * nothing, is sent the tokens out of fog alone and none on a lit map. What it
- * answers can be asked again of a token put somewhere else, as a drag does.
+ * tokens the role filter keeps for them (`forRole`): one the map's fog leaves
+ * them (leftByFog) that is in their sight (inSight), so on a map with fog and
+ * dynamic lighting both, one that is each. Their own is theirs wherever it
+ * stands. `viewer` is from viewerIdFor, so a spectator, who controls nothing,
+ * is sent the tokens out of fog alone and none on a lit map. What it answers
+ * can be asked again of a token put somewhere else, as a drag does.
  */
 export function tokenSight(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: string | undefined): (token: Pick<Token, 'position' | 'size' | 'controlledBy'>) => boolean {
-  if (map.lightingEnabled) {
-    const sight = playerSightOnLitMap(
-      forRole, viewer, map.wallSegments, map.width, map.height, map.gridSize, map.lights, map.globalIllumination
-    );
-    return (token) => sight.seesToken(token);
-  }
-  return leftByFog(map, viewer);
+  const [left, seen] = [leftByFog(map, viewer), inSight(map, forRole, viewer)];
+  return (token) => left(token) && seen(token);
+}
+
+/**
+ * Whether light and walls let anyone but the GM see a token where it stands,
+ * whatever the fog: any on a map without dynamic lighting, and on a lit one
+ * what the player's own tokens among `forRole` make out, those among it.
+ * What they see is worked out when it is first asked, so not at all where the
+ * fog leaves nothing to ask it of.
+ */
+export function inSight(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: string | undefined): (token: Pick<Token, 'position' | 'size' | 'controlledBy'>) => boolean {
+  if (!map.lightingEnabled) return () => true;
+  let sight: PlayerSight | undefined;
+  return (token) => {
+    if (viewer !== undefined && token.controlledBy === viewer) return placeOf(token.position) !== null;
+    sight ??= playerSightOnLitMap(forRole, viewer, map.wallSegments, map.width, map.height, map.gridSize, map.lights, map.globalIllumination);
+    return sight.seesToken(token);
+  };
 }
 
 /**
  * Whether a map's fog leaves anyone but the GM a token where it stands: any
  * while fog is off, and otherwise one on a revealed square, and their own
- * wherever it is. It says nothing of light: on a map with both, what the fog
- * covers is covered in anyone's sight too.
+ * wherever it is. It says nothing of light (inSight).
  */
 export function leftByFog(map: Pick<MapRow, 'fogEnabled' | 'fogData' | 'width' | 'height'>, viewer: string | undefined): (token: Pick<Token, 'position' | 'size' | 'controlledBy'>) => boolean {
   if (!map.fogEnabled) return () => true;
@@ -944,12 +950,13 @@ export function tokensSentTo(
   return tokensAndSight(map, userRole, spiritVisible, userId).sent;
 }
 
-/** tokensSentTo, with what it was decided by, to ask of a token as it stood before. */
-function tokensAndSight(map: Parameters<typeof tokensSentTo>[0], userRole: string, spiritVisible: boolean, userId: string | undefined): { sent: Token[]; sees: ReturnType<typeof tokenSight> } {
+/** tokensSentTo, with whether they see a token (inSight), to ask of one as it stood before. */
+function tokensAndSight(map: Parameters<typeof tokensSentTo>[0], userRole: string, spiritVisible: boolean, userId: string | undefined): { sent: Token[]; seen: ReturnType<typeof inSight> } {
   const forRole = filterTokensByRole(map.tokens, userRole, spiritVisible, userId);
-  if (userRole === 'GM') return { sent: forRole, sees: () => true };
-  const sees = tokenSight(map, forRole, viewerIdFor(userRole, userId));
-  return { sent: forRole.filter(sees), sees };
+  if (userRole === 'GM') return { sent: forRole, seen: () => true };
+  const viewer = viewerIdFor(userRole, userId);
+  const [left, seen] = [leftByFog(map, viewer), inSight(map, forRole, viewer)];
+  return { sent: forRole.filter((token) => left(token) && seen(token)), seen };
 }
 
 /**
@@ -974,22 +981,22 @@ export interface TokenChanged { id: string; was: TokenVersion | null }
 
 /**
  * A token as a member was sent it before a change, or undefined where they
- * were not: what the map fetch gave them of it. On a lit map it goes by what
- * they see of the map as it stands, and with fog alone by the fog as it was.
+ * were not: what the map fetch gave them of it. It goes by the fog as it was,
+ * and on a lit map by what they see of the map as it stands.
  *
  * A player's own token is theirs under the fog too. A shown one on the spirit
  * plane puts them there (seesSpiritPlane), so it reached them whatever plane
  * they are on by now, which its own change may have decided.
  */
 function tokenSentBefore(
-  { clear, ...token }: TokenVersion, lit: boolean, sees: ReturnType<typeof tokenSight>,
+  { clear, ...token }: TokenVersion, seen: ReturnType<typeof inSight>,
   userRole: string, spiritVisible: boolean, userId: string | undefined
 ): Token | undefined {
   const viewer = viewerIdFor(userRole, userId);
   if (viewer !== undefined && token.controlledBy === viewer) {
     return filterTokensByRole([token], 'PLAYER', spiritVisible || token.layer === 'spirit', viewer)[0];
   }
-  return (lit ? sees(token) : clear) ? filterTokensByRole([token], userRole, spiritVisible, userId)[0] : undefined;
+  return clear && seen(token) ? filterTokensByRole([token], userRole, spiritVisible, userId)[0] : undefined;
 }
 
 /**
@@ -1060,9 +1067,9 @@ export function filterMapData(
  * changed. Their sight on a lit map is worked out once for both.
  */
 export function filterMapChange(mapData: MapRow, userRole: string, spiritVisible: boolean, userId: string | undefined, changed: readonly TokenChanged[]): MapSent | null {
-  const { sent, sees } = tokensAndSight(mapData, userRole, spiritVisible, userId);
+  const { sent, seen } = tokensAndSight(mapData, userRole, spiritVisible, userId);
   const sameToThem = ({ id, was }: TokenChanged) => isDeepStrictEqual(
-    was ? tokenSentBefore(was, mapData.lightingEnabled, sees, userRole, spiritVisible, userId) : undefined,
+    was ? tokenSentBefore(was, seen, userRole, spiritVisible, userId) : undefined,
     sent.find((token) => token.id === id)
   );
   if (userRole !== 'GM' && changed.every(sameToThem)) return null;

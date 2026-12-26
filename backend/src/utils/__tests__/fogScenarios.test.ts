@@ -42,6 +42,15 @@ describe('fog scenarios (server: which tokens are sent)', () => {
     expect(idsSent(foggedMap(s), 'PLAYER', fixture.viewer)).toEqual([...s.expectVisible].sort());
   });
 
+  // With dynamic lighting on, of those in sight the fog leaves the same ones.
+  it.each(fixture.scenarios.map((s) => [s.name, s] as const))('the same on a lit map, in their sight: %s', (_name, s) => {
+    const viewer = toToken({ id: 'viewer', x: 0, y: 0, controlledBy: fixture.viewer });
+    const lit = foggedMap(s, { lightingEnabled: true, globalIllumination: true, tokens: [viewer, ...s.tokens.map(toToken)] });
+    const seen = idsSent({ ...lit, fogEnabled: false }, 'PLAYER', fixture.viewer);
+    expect(idsSent(lit, 'PLAYER', fixture.viewer)).toEqual(seen.filter((id) => id === 'viewer' || s.expectVisible.includes(id)));
+    expect(idsSent({ ...lit, tokens: [toToken({ id: 'theirs', x: 0, y: 0, controlledBy: 'p9' })] }, 'PLAYER', fixture.viewer)).toEqual([]);
+  });
+
   it.each(fixture.scenarios.map((s) => [s.name, s] as const))('sends the GM every token: %s', (_name, s) => {
     expect(idsSent(foggedMap(s), 'GM', 'gm')).toEqual(s.tokens.map((t) => t.id).sort());
   });
@@ -51,7 +60,7 @@ describe('fog scenarios (server: which tokens are sent)', () => {
   });
 });
 
-describe('fog on a map without dynamic lighting', () => {
+describe('fog of war', () => {
   const token = (id: string, x: number, over: Record<string, unknown> = {}) => ({ ...toToken({ id, x, y: 2 }), ...over });
   const scenario = (revealed: Scenario['revealed']): Scenario => ({ name: '', revealed, tokens: [], expectVisible: [] });
   const tokens = [
@@ -74,8 +83,11 @@ describe('fog on a map without dynamic lighting', () => {
     expect(idsSent({ ...map, lightingEnabled: true, globalIllumination: true }, 'PLAYER', undefined)).toEqual([]);
   });
 
-  it('goes by sight alone once the map has dynamic lighting', () => {
-    expect(idsSent({ ...map, lightingEnabled: true, globalIllumination: true }, 'PLAYER', 'p1')).toEqual(['covered', 'own, covered', 'shown']);
+  it('goes by sight as well once the map has dynamic lighting', () => {
+    const lit = { ...map, lightingEnabled: true, globalIllumination: true };
+    expect(idsSent(lit, 'PLAYER', 'p1')).toEqual(['own, covered', 'shown']);
+    // In the dark, with no light and no darkvision, one on a revealed square is not sent either.
+    expect(idsSent({ ...lit, globalIllumination: false }, 'PLAYER', 'p1')).toEqual(['own, covered']);
   });
 
   it.each([

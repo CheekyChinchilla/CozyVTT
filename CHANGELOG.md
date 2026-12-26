@@ -187,7 +187,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 ### Security
 
-- **On a map without dynamic lighting, your creatures' tokens under fog of war stay out of players' browsers until you reveal them.** They were sent before and left undrawn. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
+- **Your creatures' tokens under fog of war stay out of players' browsers until you reveal them.** They were sent before and left undrawn. On a map with dynamic lighting, a player is sent one once it is revealed and in their character's sight. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
 
 - **A creature under fog of war stays out of your players' initiative tracker until you reveal it.** It was listed for them with its name and picture, and its initiative roll was in their dice log. While it takes its turn, they see nobody's turn, and while they see nobody in the fight, no fight. See [Managing Turn Order](docs/GM_GUIDE.md#managing-turn-order).
 

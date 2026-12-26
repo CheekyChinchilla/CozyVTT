@@ -195,7 +195,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * How one member is sent a token while it is dragged, or null when they
    * may not have it wherever it goes: every GM, and a player for whom the
    * role filter keeps it (visible, on their plane), with the line of sight
-   * their tokens have on a lit map, or the fog of one that has fog alone. A
+   * their tokens have on a lit map, and the fog of one with fog. A
    * map the GM is preparing is theirs until they switch to it.
    */
   function frameRecipient(

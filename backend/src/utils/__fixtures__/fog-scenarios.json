@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared fog scenarios. Tokens are in cells (x from the left, y from the bottom row); revealed cells are numbered as fog numbers them, from the top left, row by row. The map is 10 cells by 8. Both packages run every scenario: the backend checks which tokens the viewer is sent on a map without dynamic lighting, the frontend which of the same tokens its page would draw. Keep both copies identical.",
+  "_comment": "Shared fog scenarios. Tokens are in cells (x from the left, y from the bottom row); revealed cells are numbered as fog numbers them, from the top left, row by row. The map is 10 cells by 8. Both packages run every scenario: the backend checks which tokens the viewer is sent, on a map without dynamic lighting and on one lit all over, the frontend which of the same tokens its page would draw. Keep both copies identical.",
   "map": { "width": 10, "height": 8, "gridSize": 50 },
   "viewer": "p1",
   "scenarios": [

@@ -49,7 +49,7 @@ async function litMap(name: string, globalIllumination: boolean, walls: unknown[
   const map = await prisma.map.create({
     data: {
       campaignId, name, imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: 20, height: 20, gridSize: 50, annotations: [], lightingEnabled: true, globalIllumination,
+      width: 20, height: 20, gridSize: 50, annotations: [], fogEnabled: false, lightingEnabled: true, globalIllumination,
       tokens: toJson([token('hero', 2, 2, playerId), token('goblin', 8, 2, null)]), wallSegments: toJson(walls), lights: toJson([]),
     },
   });

@@ -160,11 +160,11 @@ describe('a page that has just joined', () => {
     expectNothingOf(table.members(), OGRE, AMBUSHER, GHOST);
   });
 
-  it('is given the fog alone on a lit map, where sight decides', async () => {
+  it('is given the fog alone on a lit map where they see nothing', async () => {
     await table.set({ tokens: tokens(), revealed: box(3, 3), lightingEnabled: true });
-    table.player.client.emit('fog:request_state', { mapId: table.mapId });
+    table.spectator.client.emit('fog:request_state', { mapId: table.mapId });
     await table.settled();
-    expect(names(table.player)).toEqual(['fog:cells']);
+    expect(names(table.spectator)).toEqual(['fog:cells']);
   });
 });
 

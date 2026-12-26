@@ -1336,7 +1336,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       // turn: they are told of nothing else of it in between.
       telling: (edit) => edit.updatedMap === undefined ? null : toPages((io) => {
         const { updatedMap, before, moved, tokensMoved, startsAgain } = edit;
-        if (startsAgain || updatedMap.fogEnabled !== before.fogEnabled || updatedMap.lightingEnabled !== before.lightingEnabled) noteSightChange(id);
+        if (startsAgain || MAP_FLAGS_OF_SIGHT.some((flag) => updatedMap[flag] !== before[flag])) noteSightChange(id);
         const flagsSent = updateData.lightingEnabled !== undefined || updateData.fogEnabled !== undefined || updateData.globalIllumination !== undefined || updateData.explorationEnabled !== undefined;
         const drawnFromChanged = MAP_FIELDS_THAT_RESEND_THE_MAP.some((key) => updatedMap[key] !== before[key]);
         const news: MapNews = {
@@ -2915,7 +2915,7 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
     const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<{ fog: FogState; crossings: FogCrossings }>> => {
       const fresh = await tx.map.findUnique({
         where: { id },
-        select: { ...GEOMETRY, imageCellSize: true, imageOffsetX: true, imageOffsetY: true, fogEnabled: true, fogData: true, tokens: true, lightingEnabled: true },
+        select: { ...GEOMETRY, imageCellSize: true, imageOffsetX: true, imageOffsetY: true, fogEnabled: true, fogData: true, tokens: true },
       });
       if (!fresh) return MAP_GONE;
       // The map's flag is the single source of truth, here as on the socket.

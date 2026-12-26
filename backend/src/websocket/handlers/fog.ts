@@ -14,7 +14,6 @@ import { resendInitiativeState } from './initiative';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { tellInMapTurn } from '../../utils/mapTokens';
-import { fogHidesTokens } from '../../utils/spirit-layer';
 import { sendMapToGm } from '../mapNews';
 import { withMapLockedFor } from '../mapAccess';
 
@@ -68,7 +67,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
           where: { id: mapId },
           select: {
             campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true,
-            imageCellSize: true, imageOffsetX: true, imageOffsetY: true, tokens: true, lightingEnabled: true,
+            imageCellSize: true, imageOffsetX: true, imageOffsetY: true, tokens: true,
           },
         });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
@@ -108,8 +107,8 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
 
   /**
    * fog:request_state — Any campaign member requests current fog state on (re)join.
-   * GM receives full fogState; players receive revealed-cell list, and on a
-   * map without dynamic lighting the tokens that fog leaves them.
+   * GM receives full fogState; players receive revealed-cell list and
+   * the tokens they are sent.
    */
   socket.on('fog:request_state', async (data: { mapId: string }) => {
     try {
@@ -121,7 +120,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       const map = await prisma.map.findUnique({
         where: { id: mapId, campaignId: socket.campaignId },
         select: {
-          campaignId: true, fogData: true, fogEnabled: true, lightingEnabled: true, width: true, height: true, gridSize: true,
+          campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true,
           campaign: { select: { currentMapId: true } },
         },
       });
@@ -133,10 +132,10 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       if (!map.fogEnabled) return;
 
       const fog = loadFogState(map, map.fogData);
-      // Where fog hides tokens from a player, one the GM uncovered after
+      // Fog hides tokens from a player, and one the GM uncovered after
       // their page read the map and before it joined the table was told to
       // everyone but them. They are given what the map sends them now.
-      if (socket.role !== 'GM' && fogHidesTokens(map)) await tellInMapTurn(mapId, tellingFogAsked(io, socket.campaignId, mapId, socket));
+      if (socket.role !== 'GM') await tellInMapTurn(mapId, tellingFogAsked(io, socket.campaignId, mapId, socket));
       else sendFogTo(socket, mapId, fog);
     } catch (error) {
       // A map stored before the size limits can be too large for fog. Say

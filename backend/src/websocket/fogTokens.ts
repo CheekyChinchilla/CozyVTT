@@ -1,18 +1,18 @@
 // ============================================
 // Tokens under fog, on the live connection
 //
-// On a map with fog and no dynamic lighting a player is sent the tokens on
-// revealed squares and their own (tokenSight in utils/spirit-layer.ts). So a
-// change of the fog changes which tokens a player has, and players are told
-// here of those it uncovers and those it covers, by the events a lit map
-// uses as tokens come into sight and leave it.
+// On a map with fog a player is sent the tokens on revealed squares and their
+// own, and on a lit one only those of them in their sight (tokenSight in
+// utils/spirit-layer.ts). So a change of the fog changes which tokens a
+// player has, and players are told here of those it uncovers and those it
+// covers, by the events a lit map uses as tokens come into sight and leave it.
 // ============================================
 
 import type { Server } from 'socket.io';
 import type { Map as MapRow } from '@prisma/client';
 import type { FogState } from '../types/walls';
 import type { AuthenticatedSocket } from './auth';
-import { fogHidesTokens, filterTokensByRole, outOfFog, planesOn, TOKEN_SIGHT_SELECT, tokensSentTo, viewerIdFor, type MapSeen, type TokenAsItStood } from '../utils/spirit-layer';
+import { filterTokensByRole, inSight, outOfFog, planesOn, TOKEN_SIGHT_SELECT, tokensSentTo, viewerIdFor, type MapSeen, type TokenAsItStood } from '../utils/spirit-layer';
 import { canReadMap } from '../services/permissions';
 import { readTokens } from '../utils/prisma-json';
 import { prisma } from '../config/database';
@@ -79,15 +79,13 @@ export function tokensAsTold(mapId: string, tokens: readonly Token[]): Token[] {
 }
 
 /**
- * The tokens a change of a map's fog uncovers and covers, by id. `sent` is
- * whether that changes who is sent them: not on a map with dynamic lighting,
- * where their sight decides it, though the initiative order goes by the fog
- * there too.
+ * The tokens a change of a map's fog uncovers and covers, by id. `on` is
+ * whether the map's fog is on, so that it changes who is sent them.
  */
 export interface FogCrossings {
   uncovered: ReadonlySet<string>;
   covered: ReadonlySet<string>;
-  sent: boolean;
+  on: boolean;
 }
 
 /**
@@ -96,7 +94,7 @@ export interface FogCrossings {
  * the map or of the change.
  */
 export function fogCrossings(
-  map: Pick<MapRow, 'tokens' | 'lightingEnabled' | 'fogEnabled' | 'fogData' | 'width' | 'height'>,
+  map: Pick<MapRow, 'tokens' | 'fogEnabled' | 'fogData' | 'width' | 'height'>,
   after: FogState
 ): FogCrossings {
   const uncovered = new Set<string>();
@@ -107,7 +105,7 @@ export function fogCrossings(
     const clear = is(token);
     if (clear !== was(token)) (clear ? uncovered : covered).add(token.id);
   }
-  return { uncovered, covered, sent: fogHidesTokens(map) };
+  return { uncovered, covered, on: map.fogEnabled };
 }
 
 /**
@@ -126,8 +124,8 @@ export function fogCrossings(
  * something before this, they are sent the fog and then the map, as it is.
  */
 export function tellingFogChange(io: Server, campaignId: string, mapId: string, fog: FogState, crossings: FogCrossings): MapTelling {
-  if (crossings.sent) noteSightChange(mapId);
-  if (!crossings.sent || crossings.uncovered.size + crossings.covered.size === 0) return tellingFog(io, campaignId, mapId, fog);
+  if (crossings.on) noteSightChange(mapId);
+  if (!crossings.on || crossings.uncovered.size + crossings.covered.size === 0) return tellingFog(io, campaignId, mapId, fog);
   return tellingOr(io, campaignId, mapId, { fog: 'shown', map: 'players' }, (turn) => sendAsRead([tableOf(campaignId)], async () => ({
     members: await campaignSockets(io, campaignId),
     map: await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }),
@@ -147,17 +145,17 @@ export function tellingFogChange(io: Server, campaignId: string, mapId: string, 
 
 /**
  * How a page that asks for a map's fog, for anyone but the GM, is answered
- * where fog decides which tokens they are sent: with the fog and those tokens,
- * read and sent in the map's turn, so a token the GM covers meanwhile is not
- * given back to it. Its page draws the whole map covered until then. Where it
- * cannot be read, everyone is sent both when it can.
+ * where fog is on: with the fog and the tokens they are sent, read and sent in
+ * the map's turn, so a token the GM covers meanwhile is not given back to it.
+ * Its page draws the whole map covered until then. Where it cannot be read,
+ * everyone is sent both when it can.
  */
 export function tellingFogAsked(io: Server, campaignId: string, mapId: string, asker: AuthenticatedSocket): MapTelling {
   return {
     tell: (turn) => sendAsRead([tableOf(campaignId)], () => prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }), (map) => turn.send(() => {
       if (!map?.fogEnabled || !fogFits(map) || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, map.campaign.currentMapId)) return;
       sendFogTo(asker, mapId, loadFogState(map, map.fogData));
-      if (asker.role === 'GM' || !fogHidesTokens(map)) return;
+      if (asker.role === 'GM') return;
       for (const token of tokensSentTo(map, asker.role ?? 'PLAYER', planesOn(map.tokens, map.campaign)(asker.userId), asker.userId)) {
         asker.emit('token:appeared', { token, mapId });
       }
@@ -188,11 +186,15 @@ function tellCrossings(member: AuthenticatedSocket, map: MapSeen, { uncovered, c
   const due = tokensToTell.get(map.id)?.news.tokens ?? [];
   const leftToMap = (id: string) => due.some((changed) => changed.id === id);
   // Only tokens the role filter keeps for them: no word names a hidden one,
-  // or one on the other plane. Their own they had all along.
-  for (const { id, controlledBy } of filterTokensByRole(map.tokens, role, spiritVisible, member.userId)) {
-    if (viewer !== undefined && controlledBy === viewer) continue;
+  // or one on the other plane. Their own they had all along. One covered out
+  // of their sight on a lit map they never had.
+  const forRole = filterTokensByRole(map.tokens, role, spiritVisible, member.userId);
+  const seen = inSight(map, forRole, viewer);
+  for (const held of forRole) {
+    const { id } = held;
+    if (viewer !== undefined && held.controlledBy === viewer) continue;
     const token = sent.get(id);
     if (token && (uncovered.has(id) || covered.has(id))) member.emit('token:appeared', { token, mapId: map.id });
-    else if (!token && covered.has(id) && !leftToMap(id)) member.emit('token:disappeared', { tokenId: id, mapId: map.id });
+    else if (!token && covered.has(id) && !leftToMap(id) && seen(held)) member.emit('token:disappeared', { tokenId: id, mapId: map.id });
   }
 }

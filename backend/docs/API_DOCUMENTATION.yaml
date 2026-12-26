@@ -10544,11 +10544,11 @@ paths:
         `fog:operation` event does: `fog:updated` with the whole grid to the
         GM, and `fog:cells` with the revealed cells to every other member,
         for the map the campaign is showing; for any other map, only the GM's
-        connections are told. On the map the campaign is showing, with
-        `lightingEnabled` off, every other member is then sent
-        `token:appeared` for each token the operation uncovered, of those
-        they may have, and `token:disappeared` for each it covered that they
-        had, their own apart. When it uncovers or covers a combatant, lit map
+        connections are told. On the map the campaign is showing, every other
+        member is then sent `token:appeared` for each token the operation
+        uncovered, of those they may have (on a lit map, in their sight), and
+        `token:disappeared` for each it covered that they had, their own
+        apart. When it uncovers or covers a combatant, lit map
         or not, the initiative order is sent again (`initiative.state`), which
         leaves off one under the fog for them. The body is checked first, so one that is not
         a valid operation answers 400 even while fog is off. A `reveal` or

@@ -1,7 +1,7 @@
 /**
- * A table on a map with fog of war and no dynamic lighting, with a GM, two
- * players and a spectator connected, and everything each connection is sent
- * written down.
+ * A table on a map with fog of war, and dynamic lighting where a test asks
+ * for it, with a GM, two players and a spectator connected, and everything
+ * each connection is sent written down.
  *
  * What the tests of fogged tokens ask is what reached a player's connection,
  * whatever the event: a token they may not have is looked for by its id and
