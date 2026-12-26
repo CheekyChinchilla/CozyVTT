@@ -635,6 +635,35 @@ describe('the brush tool', () => {
       { x1: 125, y1: 87, x2: 150, y2: 101, type: 'wall' },
     ]);
   });
+
+  // In whole pixels this line of the smallest hexes zigzags by 2 pixels, where the hexes' own corners do by 2.9.
+  it('keeps to the sides of the smallest hexes too', () => {
+    h.set({ currentMap: mapWith({ gridType: 'hex-rows', gridSize: 10 }) });
+    render(<MapCanvas />);
+    wallTool('Brush wall mode');
+
+    drag(px(5, 87), px(10, 89), px(15, 87), px(20, 89));
+
+    expect(lastWalls().slice(2)).toEqual([
+      { x1: 5, y1: 87, x2: 10, y2: 89, type: 'wall' },
+      { x1: 10, y1: 89, x2: 15, y2: 87, type: 'wall' },
+      { x1: 15, y1: 87, x2: 20, y2: 89, type: 'wall' },
+    ]);
+  });
+
+  it('keeps to them where the hexes are in columns', () => {
+    h.set({ currentMap: mapWith({ gridType: 'hex-columns', gridSize: 10 }) });
+    render(<MapCanvas />);
+    wallTool('Brush wall mode');
+
+    drag(px(87, 5), px(89, 10), px(87, 15), px(89, 20));
+
+    expect(lastWalls().slice(2)).toEqual([
+      { x1: 87, y1: 5, x2: 89, y2: 10, type: 'wall' },
+      { x1: 89, y1: 10, x2: 87, y2: 15, type: 'wall' },
+      { x1: 87, y1: 15, x2: 89, y2: 20, type: 'wall' },
+    ]);
+  });
 });
 
 describe('the wall select tool', () => {

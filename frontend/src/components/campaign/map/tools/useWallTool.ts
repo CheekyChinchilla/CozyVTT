@@ -323,6 +323,14 @@ export function useWallTool({
     return mapPx;
   }, [currentMap, snapToGrid, snapToEndpoint, mapControls.zoom, wallSegments]);
 
+  /**
+   * The same for a brush stroke, with a corner where it truly is: whole pixels
+   * would flatten a line of the smallest hexes, so the stroke is simplified
+   * first and its walls are put in whole pixels after.
+   */
+  const brushPoint = (mapPx: { x: number; y: number }): { x: number; y: number } =>
+    currentMap && snapToGrid ? snapPx(mapGrid(currentMap), mapPx, 'line') : snapPoint(mapPx);
+
   /** Inverse of the canvas's screen-to-map conversion. */
   const mapPxToScreen = (mx: number, my: number) => ({
     x: mx * mapControls.zoom + mapControls.panOffset.x,
@@ -657,7 +665,7 @@ export function useWallTool({
       // Wall-brush mode: start painting
       if (wallMode === 'wall-brush' && isGM) {
         wallBrushActiveRef.current = true;
-        const snapped = snapPoint(mapPx);
+        const snapped = brushPoint(mapPx);
         wallBrushPointsRef.current = [{ x: snapped.x, y: snapped.y }];
         markDirty('overlay');
         return true;
@@ -761,7 +769,7 @@ export function useWallTool({
         if (rightPanActiveRef.current) {
           mapControls.handleDrag(e);
         } else if (wallBrushActiveRef.current) {
-          const snapped = snapPoint(mapPx);
+          const snapped = brushPoint(mapPx);
           const pts = wallBrushPointsRef.current;
           const last = pts[pts.length - 1];
           if (last && Math.hypot(snapped.x - last.x, snapped.y - last.y) >= 3) {
@@ -867,12 +875,9 @@ export function useWallTool({
             for (let i = 0; i < simplified.length - 1; i++) {
               const a = simplified[i]!;
               const b = simplified[i + 1]!;
-              newSegs.push({
-                id: randomId(),
-                x1: Math.round(a.x), y1: Math.round(a.y),
-                x2: Math.round(b.x), y2: Math.round(b.y),
-                type: wallType,
-              });
+              const from = wholePx(a);
+              const to = wholePx(b);
+              newSegs.push({ id: randomId(), x1: from.x, y1: from.y, x2: to.x, y2: to.y, type: wallType });
             }
             commitWalls([...wallSegments, ...newSegs]);
           }
