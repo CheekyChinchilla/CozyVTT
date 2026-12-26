@@ -288,6 +288,65 @@ describe('a move told while the fog is covered', () => {
   });
 });
 
+describe('a frame on its way while the GM changes the token', () => {
+  const path = () => `/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens`;
+  const put = (body: Record<string, unknown>) => async () => { await table.rest.gm.put(`${path()}/${GOBLIN}`).send(body).expect(200); };
+  /** Who the drag goes to is read, the GM makes this change, and only then is a frame sent by what was read. */
+  const changedMeanwhile = (change: () => Promise<unknown> | unknown) => whenPagesAreRead(async (read) => {
+    const answer = await read();
+    await change();
+    await pause(400);
+    return answer;
+  }, 1);
+  async function carryPast(change: () => Promise<unknown> | unknown, from: [number, number], to: [number, number]): Promise<void> {
+    await table.set({ tokens: goblinAt(...from), revealed: CLEAR });
+    changedMeanwhile(change);
+    say('gm', 'token.move.start', { tokenId: GOBLIN });
+    await carryOn('gm', GOBLIN, to);
+    await table.settled();
+    await table.settled();
+  }
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it.each<[string, () => Promise<unknown> | unknown]>([
+    ['hides it with the toggle', () => { say('gm', 'spirit_layer.token.toggle', { tokenId: GOBLIN, visible: false }); }],
+    ['hides it with an edit', put({ visible: false })],
+    ['puts it on the spirit plane', put({ layer: 'spirit' })],
+    ['deletes it', () => table.rest.gm.delete(`${path()}/${GOBLIN}`).expect(200)],
+    ['sends it to another map', async () => {
+      const { id } = await table.anotherMap();
+      await table.rest.gm.post(`${path()}/move`).send({ tokenIds: [GOBLIN], targetMapId: id }).expect(200);
+    }],
+  ])('says nothing of where it is carried once the GM %s', async (_what, change) => {
+    await carryPast(change, [3, 3], [5, 3]);
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['map without']);
+    await carryPast(change, [13, 7], [5, 3]);
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual([]);
+  });
+
+  it('says nothing of a spirit once the GM hides the spirit plane', async () => {
+    await table.set({ tokens: goblinAt(3, 3, { layer: 'spirit' }), revealed: CLEAR });
+    say('gm', 'spirit_layer.toggle', { visible: true });
+    await table.settled();
+    await carry('gm', GOBLIN, [4, 3]);
+    expect(table.player.storyOf(GOBLIN)).toEqual(['map', 'start', 'moved 4,3']);
+    say('gm', 'spirit_layer.toggle', { visible: false });
+    await table.settled();
+    for (const member of table.members()) member.clear();
+    await carryOn('gm', GOBLIN, [5, 3]);
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual([]);
+  });
+
+  it('gives it as it is now, without the name the GM has covered', async () => {
+    await carryPast(put({ obscured: true }), [13, 7], [5, 3]);
+    for (const member of table.members()) {
+      // The pick-up is told at the same time, to those who have the token by then.
+      expect(member.storyOf(GOBLIN).filter((told) => told !== 'start')).toEqual(['appeared 5,3', 'moved 5,3']);
+      expect(member.heardOf('Name of goblin')).toBe(false);
+    }
+  });
+});
+
 it('a map with no fog tells every player of every move, as before', async () => {
   await table.set({ tokens: goblinAt(13, 7), fogEnabled: false });
   await drop('gm', GOBLIN, 14, 2);

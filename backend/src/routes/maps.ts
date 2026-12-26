@@ -2044,6 +2044,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     }));
     if (!('done' in written)) return sendRefusal(res, written);
     const { was, token: updatedToken, map: updatedMap, role } = written.done;
+    if (gmTokenFieldIn(updates)) noteSightChange(mapId);
     tellOfTokensSoon(campaignId, mapId, [tokenId], tokenNews(updatedMap, [was, updatedToken]));
 
     // A combatant's own change follows the token. A layer, visibility or
@@ -2159,6 +2160,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
       return res.status(400).json({ error: 'Limit Exceeded', message: tooManyTokensMessage(outcome.full) });
     }
     const { moved, news, lit } = outcome;
+    for (const { mapId } of news) noteSightChange(mapId);
 
     // A combatant follows its token: the order names the map each entry's
     // token is on, and the tracker looks for it there.
@@ -2244,6 +2246,7 @@ router.delete('/:id/tokens/:tokenId', campaignGM, async (req: AuthenticatedReque
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
     const { updatedMap, removed } = outcome.done;
+    noteSightChange(mapId);
     tellOfTokensSoon(campaignId, mapId, [tokenId], tokenNews(updatedMap, removed));
 
     // The entry goes with the token, and the order is sent again without it.

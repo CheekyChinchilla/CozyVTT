@@ -14,7 +14,7 @@ import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapLockedFor, type Refused } from '../mapAccess';
 import { getState as getCombatState } from '../initiativeState';
 import { orderFollows, resendInitiativeState } from './initiative';
-import { tokenNews } from '../fogTokens';
+import { noteSightChange, tokenNews } from '../fogTokens';
 import { bestEffort } from '../utils';
 
 const TOGGLE_GM_ONLY = 'Only the GM can toggle token visibility';
@@ -45,10 +45,12 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
       }
 
       // Update campaign in database
-      await prisma.campaign.update({
+      const { currentMapId } = await prisma.campaign.update({
         where: { id: socket.campaignId },
         data: { spiritLayerEnabled: visible },
+        select: { currentMapId: true },
       });
+      if (currentMapId) noteSightChange(currentMapId);
 
       // Broadcast to all campaign members (including sender for confirmation)
       io.to(socket.campaignId).emit('spirit_layer.toggled', {
@@ -154,14 +156,18 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         // the map fetch would send it (visible, on their plane, in their
         // sight on a lit map), and never with the GM's notes. Nobody is, when
         // this is not the map the table is on.
-        telling: (toggle) => 'refused' in toggle ? null : {
-          tell: (turn) => tellMap(io, campaignId, mapId, turn, { map: toggle.news }, (members) => {
-            const toggled = { mapId, tokenId, visible, token: toggle.token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
-            for (const s of members) {
-              if ((s as unknown as AuthenticatedSocket).role === 'GM') s.emit('spirit_layer.token.toggled', toggled);
-            }
-          }),
-          missed: () => keepNews(io, campaignId, mapId, { map: toggle.news, tokens: [tokenId] }),
+        telling: (toggle) => {
+          if ('refused' in toggle) return null;
+          noteSightChange(mapId);
+          return {
+            tell: (turn) => tellMap(io, campaignId, mapId, turn, { map: toggle.news }, (members) => {
+              const toggled = { mapId, tokenId, visible, token: toggle.token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
+              for (const s of members) {
+                if ((s as unknown as AuthenticatedSocket).role === 'GM') s.emit('spirit_layer.token.toggled', toggled);
+              }
+            }),
+            missed: () => keepNews(io, campaignId, mapId, { map: toggle.news, tokens: [tokenId] }),
+          };
         },
       });
 

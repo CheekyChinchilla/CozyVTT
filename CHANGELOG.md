@@ -193,6 +193,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Changing a token your players do not see no longer tells their browsers that something changed.** Editing, adding or deleting a hidden creature, or one out of a player's sight on a lit map, sent them the whole map again, without it. Giving a character a new token picture told them it had a token, even a hidden one.
 
+- **Hiding a creature while it is being dragged stops its position reaching players at once.** One more position could still reach them, and for up to a second after you hid the spirit layer they were sent where a spirit was carried.
+
 - **The picture of a creature your players do not see is kept from them too.** A picture from your **Personal** library opened for anyone at the table who had its address, while a token had it or it was in the **Creature Library**. It now opens for a player once they are shown a token with it, or it is listed in their initiative order. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
 
 - **Deleting a picture no longer tells a player that a creature they do not see uses it.** The warning counted every token, creature and template with the picture, hidden ones too. It now lists what they can see, and otherwise says only "Somewhere you cannot see". See [Viewing and Managing Assets](docs/USER_GUIDE.md#viewing-and-managing-assets).
