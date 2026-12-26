@@ -2185,12 +2185,12 @@ describe('where a map\'s picture is drawn', () => {
   }
   const page = pageModule();
 
-  // The Universal VTT import makes a map of the squares its picture needs, and
-  // the map forms work the same number out in the page.
+  // The Universal VTT import makes a map of squares, as many as its picture
+  // needs, and the map forms work the same number out in the page.
   it('takes the same number of squares for the page and the server', () => {
     const rel = 'frontend/src/utils/mapSize.ts';
     const { outputText } = ts.transpileModule(read(rel), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-    const forms: { squaresToHold?: typeof squaresToHold } = {};
+    const forms: { squaresToHold?: (pixels: number, cell: number, offset: number, repeat: number) => number } = {};
     const given: Record<string, unknown> = { '@/constants/mapLimits': { MAP_LIMITS }, '@/utils/distance': { toHundredths } };
     vm.runInNewContext(outputText, {
       exports: forms,
@@ -2203,7 +2203,7 @@ describe('where a map\'s picture is drawn', () => {
     for (const pixels of [1, 5, 582, 844, 845, 846, 1408, 1464, 2700, 3874, 16384]) {
       for (const cell of [4, 10.2, 33.33, 70, 70.4, 112, 2000]) {
         for (const offset of [0, 0.01, 1, 3.99]) {
-          expect({ pixels, cell, offset, squares: squaresToHold(pixels, cell, offset) }).toEqual({ pixels, cell, offset, squares: forms.squaresToHold(pixels, cell, offset) });
+          expect({ pixels, cell, offset, squares: squaresToHold(pixels, cell, offset) }).toEqual({ pixels, cell, offset, squares: forms.squaresToHold(pixels, cell, offset, mapGrid.GRID_REPEAT.square.x) });
         }
       }
     }

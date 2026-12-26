@@ -130,14 +130,16 @@ it('opens no Create Map of its own accord otherwise', async () => {
   expect(screen.queryByRole('dialog', { name: 'Create Map' })).toBeNull();
 });
 
-it("says each map's size by its kind of grid: in grid squares, or in squares of the scale where it has none", async () => {
+it("says each map's size by its kind of grid: in grid squares, or in squares of the scale where it has none, or hexes", async () => {
   const shore = { ...cave, id: 'map-2', name: 'Shore', width: 30, height: 20, gridType: 'none', feetPerSquare: 10, distancePerCell: null, distanceUnit: 'ft' };
+  const vale = { ...shore, id: 'map-4', name: 'Vale', gridType: 'hex-rows', feetPerSquare: 6, distancePerCell: 6, distanceUnit: 'mi' };
   const moor = { ...shore, id: 'map-3', name: 'Moor', feetPerSquare: 2, distancePerCell: 1.5, distanceUnit: 'm' };
   client.defaults.adapter = (config) =>
-    Promise.resolve({ data: { maps: [{ ...cave, gridType: 'square' }, shore, moor] }, status: 200, statusText: '', headers: {}, config } as AxiosResponse);
+    Promise.resolve({ data: { maps: [{ ...cave, gridType: 'square' }, shore, moor, vale] }, status: 200, statusText: '', headers: {}, config } as AxiosResponse);
   render(<MapManager isOpen onClose={vi.fn()} />);
   await screen.findByText('Shore');
   expect(screen.getByText('10×10 grid · 50px/sq')).toBeInTheDocument();
+  expect(screen.getByText('Hexes · 30×20 squares of 6 mi · 50px/hex')).toBeInTheDocument();
   expect(screen.getByText('30×20 squares of 10 ft · 50px per 10 ft')).toBeInTheDocument();
   expect(screen.getByText('30×20 squares of 1.5 m · 50px per 1.5 m')).toBeInTheDocument();
 });

@@ -29,7 +29,7 @@ import type { FogState } from '@/types/walls';
 import { gridTypeOf, HEX_GRID_TYPES, roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
 import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { ArrowKey, PxRect } from './gridUnits';
-import { hexesUnder, hexSidePx, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type HexMap } from './hexGrid';
+import { hexesUnder, hexesWithRoom, hexSidePx, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type HexMap } from './hexGrid';
 import type { Point } from './mapGeometry';
 
 export { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
@@ -309,6 +309,12 @@ export function wholePx({ x, y }: Point): Point {
 
 /** The hexes of a map that has them, in cells; null for one of another kind. */
 export const hexesOf = (cells: GridCells): HexMap | null => (isHex(cells.type) ? { type: cells.type, cols: cells.cols, rows: cells.rows, cellPx: 1 } : null);
+
+/** The rows, or columns, of whole hexes a map has room for, and the hexes of the first and the second (hexesWithRoom); null for a map of another kind. */
+export function hexLinesOf(cells: GridCells): ReturnType<typeof hexesWithRoom> | null {
+  const hexes = hexesOf(cells);
+  return hexes && hexesWithRoom(hexes);
+}
 
 /** The middle of a token of `size` at a position, in cells from the top left, as the hexes are counted. */
 const middleIn = (map: HexMap, position: Position, size: Size): Point => ({ x: position.x + size.width / 2, y: map.rows - position.y - size.height / 2 });

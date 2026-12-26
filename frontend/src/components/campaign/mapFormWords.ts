@@ -1,11 +1,16 @@
 // ============================================
 // mapFormWords
 // What Create Map and Edit Map call the boxes and the preview that
-// depend on the kind of grid chosen. A map with no grid is still sized
-// by squares, which nobody sees, so its boxes are named after the
-// map's scale: "Width (squares of 5 ft)". The same for lining the grid up
-// with the picture, and for what a save does to the map. And the line under
-// a map's name in the Map Library, which says its size in the same words.
+// depend on the kind of grid chosen. A map with no grid, or with hexes, is
+// still sized by squares, which nobody sees, so its boxes are named after
+// the map's scale: "Width (squares of 5 ft)". A line under them says how many
+// hexes that is. The same for lining the grid up with the picture, and for
+// what a save does to the map. And the line under a map's name in the Map
+// Library, which says its size in the same words.
+//
+// Two questions decide the words (map/coords.ts): whether there are lines to
+// line up, which squares and hexes have, and whether what is on the map goes
+// by whole squares, which it does on a map of squares alone.
 //
 // A name between two pairs of asterisks is shown in bold (BoldNames.tsx).
 // ============================================
@@ -14,8 +19,10 @@ import type { CampaignMap } from '@/types';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import { UNIT_NAMES, distanceText, type ScaledMap } from '@/utils/distance';
 import { squaresAlong } from '@/utils/mapSize';
-import { mapScale, type GridType, type MapScale } from '@/utils/rules/mapGrid';
-import { hasGridLines } from './map/coords';
+import { mapScale, type GridType, type HexLayout, type MapScale } from '@/utils/rules/mapGrid';
+import { hasGridLines, hexLinesOf, isHex, takesFractions } from './map/coords';
+
+interface Size { width: number; height: number }
 
 export interface MapFormWords {
   width: string;
@@ -28,11 +35,19 @@ export interface MapFormWords {
 /** The forms' words for a map of this kind of grid, at the scale chosen. */
 export function mapFormWords(gridType: GridType, { perCell, unit }: MapScale): MapFormWords {
   const units = UNIT_NAMES[unit].toLowerCase();
-  if (!hasGridLines(gridType)) {
+  if (takesFractions(gridType)) {
     const cell = distanceText(perCell, unit);
+    const size = { width: `Width (squares of ${cell})`, height: `Height (squares of ${cell})` };
+    if (isHex(gridType)) {
+      return {
+        ...size,
+        cellSize: 'Grid Size (px/hex)',
+        scaleHint: `How many ${units} one hex is, from the middle of one to the middle of the next.`,
+        preview: 'Grid Preview',
+      };
+    }
     return {
-      width: `Width (squares of ${cell})`,
-      height: `Height (squares of ${cell})`,
+      ...size,
       cellSize: `Pixels per ${cell}`,
       scaleHint: `How many ${units} one square of the map's scale is.`,
       preview: 'Map Preview',
@@ -47,15 +62,29 @@ export function mapFormWords(gridType: GridType, { perCell, unit }: MapScale): M
   };
 }
 
-/** A map's size as its card in the Map Library says it. */
-export function mapSizeLine(map: ScaledMap & Pick<CampaignMap, 'width' | 'height' | 'gridSize' | 'gridType'>): string {
-  if (hasGridLines(map.gridType)) return `${map.width}×${map.height} grid · ${map.gridSize}px/sq`;
-  const { perCell, unit } = mapScale(map);
-  const cell = distanceText(perCell, unit);
-  return `${map.width}×${map.height} squares of ${cell} · ${map.gridSize}px per ${cell}`;
+/** What a layout's lines are called, and how a hex is measured in a picture printed so. */
+const LAYOUT: Record<HexLayout, { lines: string; next: string; along: string; starts: string }> = {
+  'hex-rows': { lines: 'rows', next: 'in its row', along: 'along a row', starts: 'its left side, and its top point' },
+  'hex-columns': { lines: 'columns', next: 'in its column', along: 'down a column', starts: 'its left point, and its top side' },
+};
+
+/** How many hexes a map of this size has room for: "That is 22 rows of hexes, 20 in one and 19 in the next."; null for a map of another kind. */
+export function hexLinesLine(gridType: GridType, { width, height }: Size): string | null {
+  const room = hexLinesOf({ type: gridType, cols: width, rows: height });
+  if (!room || !isHex(gridType)) return null;
+  if (room.lines === 0) return 'A map this small has no room for a whole hex. Tokens on it go exactly where they are put.';
+  // One square has room for no line of them, and two for two.
+  return `That is ${room.lines} ${LAYOUT[gridType].lines} of hexes, ${room.first} in one and ${room.second || 'none'} in the next.`;
 }
 
-interface Size { width: number; height: number }
+/** A map's size as its card in the Map Library says it. */
+export function mapSizeLine(map: ScaledMap & Pick<CampaignMap, 'width' | 'height' | 'gridSize' | 'gridType'>): string {
+  if (!takesFractions(map.gridType)) return `${map.width}×${map.height} grid · ${map.gridSize}px/sq`;
+  const { perCell, unit } = mapScale(map);
+  const cell = distanceText(perCell, unit);
+  const size = `${map.width}×${map.height} squares of ${cell} · ${map.gridSize}px`;
+  return isHex(map.gridType) ? `Hexes · ${size}/hex` : `${size} per ${cell}`;
+}
 
 const count = (n: number) => n.toLocaleString('en-US');
 const FROM_TO = `from ${count(MAP_LIMITS.minImageCellSize)} to ${count(MAP_LIMITS.maxImageCellSize)}`;
@@ -68,6 +97,8 @@ export interface LineUpWords {
   cellSize: string;
   cellSizeName: string;
   cellSizeHint: string;
+  /** The line under the two offsets, which a map with no grid has no boxes for. */
+  offsetsHint: string;
   /** Another picture was chosen. */
   sameSize: string;
   otherSize: string;
@@ -75,8 +106,13 @@ export interface LineUpWords {
 }
 
 export const READING_PICTURE = "Reading the picture's size…";
-export const OFFSETS_HINT = 'Where the first whole square starts in the picture. You can enter the distance to any printed line: it is brought back to the first one.';
-export const GRID_SIZE_HINT = 'How large a square is drawn on the map. It need not match the picture.';
+
+/** What Grid Size is on a map whose grid is lined up; null on a map with no grid. */
+export function gridSizeHint(gridType: GridType): string | null {
+  if (!hasGridLines(gridType)) return null;
+  const drawn = isHex(gridType) ? 'a hex is drawn on the map, from the middle of one to the middle of the next' : 'a square is drawn on the map';
+  return `How large ${drawn}. It need not match the picture.`;
+}
 
 /** What the forms say of lining the grid up with the picture, or on a map with no grid of the picture's scale. */
 export function lineUpWords(gridType: GridType, { perCell, unit }: MapScale): LineUpWords {
@@ -89,26 +125,38 @@ export function lineUpWords(gridType: GridType, { perCell, unit }: MapScale): Li
       cellSize: `Picture Pixels per ${cell}`,
       cellSizeName: `Picture Pixels per ${cell}`,
       cellSizeHint: `How many of the picture's pixels ${cell} is, ${FROM_TO}.`,
+      offsetsHint: '',
       sameSize: 'This picture is the same size as the one before, so its scale stays as it was.',
       otherSize: "This picture is not the size of the one before, so **Set the picture's scale** has been unticked. Tick it to set the scale of this one.",
       failed: 'The picture did not load, so its scale cannot be set. Choose it again, or choose another.',
     };
   }
+  const printed = isHex(gridType)
+    ? {
+      hint: { unticked, ticked: 'The picture keeps its shape, and the grid is laid over the hexes printed on it.' },
+      cellSizeName: 'Hex Size in Picture',
+      cellSizeHint: `How many of the picture's pixels from the middle of one printed hex to the middle of the next ${LAYOUT[gridType].next}, ${FROM_TO}. Measure ten hexes ${LAYOUT[gridType].along} and divide by ten.`,
+      offsetsHint: `Where a printed hex starts in the picture: ${LAYOUT[gridType].starts}. Any whole hex will do: the numbers are brought back to the first one.`,
+    }
+    : {
+      hint: { unticked, ticked: 'The picture keeps its shape, and the grid is laid over the squares printed on it.' },
+      cellSizeName: 'Square Size in Picture',
+      cellSizeHint: `How many of the picture's pixels one printed square is across, ${FROM_TO}. Measure ten squares and divide by ten.`,
+      offsetsHint: 'Where the first whole square starts in the picture. You can enter the distance to any printed line: it is brought back to the first one.',
+    };
   return {
+    ...printed,
     tick: 'Line the grid up',
-    hint: { unticked, ticked: 'The picture keeps its shape, and the grid is laid over the squares printed on it.' },
-    cellSize: 'Square Size in Picture (px)',
-    cellSizeName: 'Square Size in Picture',
-    cellSizeHint: `How many of the picture's pixels one printed square is across, ${FROM_TO}. Measure ten squares and divide by ten.`,
+    cellSize: `${printed.cellSizeName} (px)`,
     sameSize: 'This picture is the same size as the one before, so the grid stays lined up as it was.',
     otherSize: 'This picture is not the size of the one before, so **Line the grid up** has been unticked. Tick it to line the grid up with this one.',
     failed: 'The picture did not load, so the grid cannot be lined up with it. Choose it again, or choose another.',
   };
 }
 
-/** "squares", or on a map with no grid "squares of 5 ft". */
+/** "squares", or on a map with no grid or with hexes "squares of 5 ft". */
 const squaresOf = (gridType: GridType, { perCell, unit }: MapScale) =>
-  hasGridLines(gridType) ? 'squares' : `squares of ${distanceText(perCell, unit)}`;
+  takesFractions(gridType) ? `squares of ${distanceText(perCell, unit)}` : 'squares';
 
 /** How many squares a lined-up picture is, and the size of the map that holds it. */
 export function pictureSquaresLine(gridType: GridType, scale: MapScale, picture: Size, cellSize: number, map: Size): string {
@@ -119,7 +167,7 @@ export function pictureSquaresLine(gridType: GridType, scale: MapScale, picture:
 /** Why a map this large cannot be made. */
 export function tooManySquares(gridType: GridType, scale: MapScale, { width, height }: Size): string {
   const side = width > MAP_LIMITS.maxSide ? `${count(width)} ${squaresOf(gridType, scale)} across` : `${count(height)} ${squaresOf(gridType, scale)} down`;
-  const remedy = hasGridLines(gridType) ? 'enter a larger square size' : `enter more pixels per ${distanceText(scale.perCell, scale.unit)}`;
+  const remedy = hasGridLines(gridType) ? `enter a larger ${isHex(gridType) ? 'hex' : 'square'} size` : `enter more pixels per ${distanceText(scale.perCell, scale.unit)}`;
   return `At this size the map would be ${side}. A map can have up to ${MAP_LIMITS.maxSide} on each side, so ${remedy}.`;
 }
 
@@ -145,7 +193,7 @@ const fogOfMoved = (moves: SaveMoves): string | null => {
   if (!sameSquares(moves)) return fogReset(moves);
   const { gridType, scale: { perCell, unit } } = moves;
   return moves.bySquare
-    ? `The picture moves by ${hasGridLines(gridType) ? 'a square' : distanceText(perCell, unit)} or more, so the map's ${FOG_RESET}`
+    ? `The picture moves by ${takesFractions(gridType) ? distanceText(perCell, unit) : 'a square'} or more, so the map's ${FOG_RESET}`
     : null;
 };
 
@@ -159,7 +207,7 @@ export const CHANGED_ELSEWHERE = {
 
 /** The same picture lies otherwise under the grid: everything on the map follows it. */
 export function pictureMovesNotice(moves: SaveMoves): string[] {
-  const squares = hasGridLines(moves.gridType);
+  const squares = !takesFractions(moves.gridType);
   const what = squares
     ? "Saving moves this map's walls, doors, lights and drawings with the picture. Each token goes to the square nearest to where it stood on the picture, so two that are close together may land on the same one."
     : "Saving moves this map's tokens, walls, doors, lights and drawings with the picture.";
@@ -171,12 +219,25 @@ export function pictureMovesNotice(moves: SaveMoves): string[] {
 
 /** Another picture, on a map lined up before the save or by it: nothing follows it. */
 export function newPictureNotice(moves: SaveMoves, wasLinedUp: boolean): string[] {
-  const squares = hasGridLines(moves.gridType);
-  const stay = `Walls, lights, drawings and tokens ${squares ? 'keep their squares' : 'stay where they are on the map'} when the picture changes.`;
+  const lines = hasGridLines(moves.gridType);
+  const stay = `Walls, lights, drawings and tokens ${takesFractions(moves.gridType) ? 'stay where they are on the map' : 'keep their squares'} when the picture changes.`;
   const follow = wasLinedUp
-    ? `If this is a sharper copy of the same picture, ${squares ? 'line the grid up with it' : 'set its scale'} before you save, and they stay on the same spots of it.`
-    : `To have them follow the picture, save it first, then ${squares ? 'line the grid up' : 'set its scale'}.`;
+    ? `If this is a sharper copy of the same picture, ${lines ? 'line the grid up with it' : 'set its scale'} before you save, and they stay on the same spots of it.`
+    : `To have them follow the picture, save it first, then ${lines ? 'line the grid up' : 'set its scale'}.`;
   return [`${stay} ${follow}`, ...(sameSquares(moves) ? [] : [fogReset(moves)])];
+}
+
+/** What changing the kind of grid does to the tokens, or null where it does nothing: `moves` where the save takes them with the picture as well. */
+export function tokensOnNewGrid(from: GridType, to: GridType, moves: boolean): string | null {
+  if (from === to) return null;
+  if (isHex(to)) {
+    return moves
+      ? 'Each token goes onto a hex the next time it is moved.'
+      : 'Tokens stay where they are when you save, and each goes onto a hex the next time it is moved.';
+  }
+  return takesFractions(to)
+    ? null
+    : 'Saving moves every token on this map to the nearest whole square. Two tokens that are close together may land on the same square.';
 }
 
 /** Another number of squares: what was revealed and explored on the old ones goes. */

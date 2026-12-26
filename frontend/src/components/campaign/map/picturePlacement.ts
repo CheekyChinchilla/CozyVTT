@@ -5,7 +5,8 @@
 // one it keeps its own shape, each cell of the grid over that many of its
 // pixels, and its first whole square on a line of the grid: where an offset
 // is above 0, the part of a square before it takes a column, or a row, of its
-// own. On hexes that is up to one repeat of them (GRID_REPEAT). The server moves walls, lights and tokens by the same rule
+// own. On hexes that is up to one repeat of them (GRID_REPEAT). The server
+// moves walls, lights and tokens by the same rule
 // (backend/src/utils/picturePlacement.ts), and keepInStep.test.ts there holds
 // the two together.
 //
@@ -76,6 +77,13 @@ export function pictureArea(
   const start = (offset: number, cells: number) => (offset === 0 ? 0 : ((cells * cellSize - offset) * map.gridSize) / cellSize);
   const drawn = (pixels: number) => (pixels * map.gridSize) / cellSize;
   return { x: start(offsetX, repeat.x), y: start(offsetY, repeat.y), w: drawn(picture.width), h: drawn(picture.height) };
+}
+
+/** Whether a picture that lies by the same numbers is drawn elsewhere under another kind of grid: where it has an offset on a side they do not repeat alike on. */
+export function movedByGridType(placement: PicturePlacement, from: GridType, to: GridType): boolean {
+  if (!placement) return false;
+  const [before, after] = [GRID_REPEAT[from], GRID_REPEAT[to]];
+  return (placement.offsetX > 0 && before.x !== after.x) || (placement.offsetY > 0 && before.y !== after.y);
 }
 
 /** What decides which place a numbered square of a map is, and which part of the picture it shows. */

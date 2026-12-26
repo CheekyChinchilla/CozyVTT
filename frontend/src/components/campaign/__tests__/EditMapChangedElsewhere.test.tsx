@@ -212,6 +212,20 @@ describe('how its picture lies, changed elsewhere', () => {
     expect(sent()).toEqual({ name: 'The Harbour' });
   });
 
+  it('is shown where its kind of grid is another, and told only while something of it was changed here', async () => {
+    const elsewhere = await open(LINED_UP);
+    await elsewhere({ gridType: 'hex-columns' });
+    expect(screen.getByRole('radio', { name: 'Hexes in columns (flat sides up)' })).toBeChecked();
+    expect(told()).toEqual([]);
+    // As it is saved now, a change of its offset elsewhere is still nobody's here.
+    await elsewhere({ width: 23, imageOffsetX: 90 });
+    expect(box(LEFT)).toHaveValue('90');
+    expect(told()).toEqual([]);
+    type(box(LEFT), '91');
+    await elsewhere({ gridType: 'square', width: 22, imageOffsetX: 26 });
+    expect(told()).toEqual([LIES_OTHERWISE]);
+  });
+
   it('is told while a size typed here is not saved, and the save is asked about as one that moves the map', async () => {
     const elsewhere = await open();
     type(box(WIDTH), '30');

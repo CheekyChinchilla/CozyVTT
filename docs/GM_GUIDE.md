@@ -197,7 +197,7 @@ Once your map is in the asset library:
 
 1. Inside your campaign, click **Map Library** (the map icon) in the header
 2. The Map Library panel opens
-3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)), or one of the two **Hexes** choices for a map played on hexes (see [Hex maps](#hex-maps)). If your picture has squares printed on it, tick **Line the grid up** to lay the grid over them (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)). **Distance Unit** and **Grid Scale** start at 5 ft a square; a map can also be in metres, miles or kilometres (see [A map's unit and scale](#a-maps-unit-and-scale)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
+3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)), or one of the two **Hexes** choices for a map played on hexes (see [Hex maps](#hex-maps)). If your picture has squares or hexes printed on it, tick **Line the grid up** to lay the grid over them (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)). **Distance Unit** and **Grid Scale** start at 5 ft a square; a map can also be in metres, miles or kilometres (see [A map's unit and scale](#a-maps-unit-and-scale)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
 4. The map is now available to switch to at any time
 
 With the campaign open in more than one tab or device, a map you create, import, rename or delete in one of them shows in the Map Library of the others at once. Your players are told nothing of it, unless it is the map they are on. An **Edit Map** window you have open follows along: a box you have not changed shows what was saved in the other tab, and one you have changed keeps what you entered, until the other tab saves the same value. If the map's picture, or how it lies on the map, was changed there while you have a change to it that is not saved, the window says so.
@@ -219,8 +219,10 @@ You can change a map's **Width**, **Height** and **Grid Size** later with the **
 |---|---|---|
 | Width and Height (grid squares) | 1 | 500 |
 | Grid Size (pixels per square) | 10 | 500 |
-| Square Size in Picture (pixels), with **Line the grid up** ticked | 4 | 2,000 |
+| Square Size or Hex Size in Picture (pixels), with **Line the grid up** ticked | 4 | 2,000 |
 | Distance per square (**Grid Scale**), in the map's unit | 0.1 | 1,000 |
+
+On a map with no grid or with hexes, the width and height are in squares of the map's scale.
 
 Create Map and Edit Map offer nothing outside these, and applying a **Grid detected** suggestion keeps it inside them. A Universal VTT file whose map is more than 500 squares on a side is refused when you import it. A map you draw in CozyVTT has a limit of its own besides (see [Drawing a map](#drawing-a-map)).
 
@@ -232,7 +234,7 @@ A map made before version 1.5.1 may be larger than this. It still opens, and Edi
 
 ### Lining the grid up with your picture
 
-Many map pictures come with squares already printed on them. CozyVTT normally stretches a picture to fill the map, so its printed squares and CozyVTT's own grid drift apart from one side to the other. **Line the grid up**, in **Create Map** and **Edit Map**, keeps the picture at its own shape and lays the grid over the printed squares.
+Many map pictures come with squares already printed on them; for hexes see [Hex maps](#lining-up-a-hex-picture). CozyVTT normally stretches a picture to fill the map, so its printed squares and CozyVTT's own grid drift apart from one side to the other. **Line the grid up**, in **Create Map** and **Edit Map**, keeps the picture at its own shape and lays the grid over the printed squares.
 
 You need two things about the picture: how large one of its squares is, and where the first whole square starts. Both are in pixels, the dots the picture is made of.
 
@@ -336,18 +338,28 @@ Each map has its own setting, so a campaign can have a country on hexes and a ce
 
 **One hex is one step of the map's scale.** **Grid Scale** is the distance from the middle of one hex to the middle of the next: 5 ft for a battle, 6 mi for a country. Darkvision and lights are counted in the same steps.
 
-**The map's size is in squares.** **Width** and **Height** are counted in squares of the map's scale, as on a map with no grid. Rows of hexes sit closer together than rows of squares, so a map 20 high holds 22 rows of hexes.
+**The map's size is in squares.** **Width** and **Height** are counted in squares of the map's scale, as on a map with no grid. Rows of hexes sit closer together than rows of squares, so a map 20 high holds 22 rows of hexes. The form says how many yours has.
 
 **Larger creatures.** A creature one hex wide stands on a hex. One two hexes wide stands on the point where three hexes meet, and covers those three. One three hexes wide stands on a hex and covers it and the six around it. If your game places large creatures another way, go by your game: the token shows where the creature is, and you decide what it covers.
 
 **Fog of war is painted in squares** on every map, so the edge of what you reveal cuts through hexes. A creature shows once the square under its middle is revealed. In every second row that middle is on the line between two squares, and the left one decides; on a map in columns it is the lower one. Reveal every square a hex touches and you need not think about it.
+
+#### Lining up a hex picture
+
+A hex picture hardly ever fits a whole number of squares, so tick **Line the grid up** for any picture with hexes printed on it. It works as for squares (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)), with these differences:
+
+1. CozyVTT does not look for printed hexes, so you measure them. For **Hex Size in Picture**, measure from the middle of one hex to the middle of the tenth one after it along a row, and divide by ten. On a map in columns, measure down a column
+2. For **Offset from Left** and **Offset from Top**, choose any whole hex and measure to its left side and its top point. On a map in columns, measure to its left point and its top side
+3. Check the corners in the preview as you would for squares. If the lines fit in a row and drift from row to row, look at the kind of hexes you chose first
+
+**An example.** A picture is 1,600 by 1,100 pixels, with hexes in rows. Ten hexes measure 640 pixels, so **Hex Size in Picture** is 64. A whole hex near the corner has its left side 20 pixels from the left and its top point 90 pixels from the top, so those are the two offsets. The map is then 26 by 18 squares, with room for 20 rows of hexes.
 
 #### Changing a map to hexes or from them
 
 - **From hexes to Square**, every token moves to the nearest whole square when you save, and two that stood close together may land on the same one. The form says so before you save.
 - **To hexes, or from hexes to None**, tokens stay where they are. On hexes each one goes onto a hex the next time it is moved.
 
-Walls, lights, drawings and fog stay as they are.
+Walls, lights, drawings and fog stay as they are. On a map whose grid is lined up, the picture can shift a little under the new grid, and what is on the map goes with it. The form asks first.
 
 ### Drawing a map
 
@@ -1797,6 +1809,8 @@ Open the **Map Library** and click the **download** button (**Export as .uvtt fi
 A map whose grid you lined up is exported with its picture's own square size, so the walls sit on the picture when you import it here again. The map that comes back is as large as the whole picture, whatever part of it your map shows. A map can be at most 500 squares on each side, so a picture that is 500.5 or more of its squares across or down is exported, but importing that file here is refused. One that needs only a little more than 500 comes back with its picture stretched, and the Map Library says so. To bring such a map to another CozyVTT server, [export the campaign](#exporting-a-campaign) instead.
 
 A map whose picture is not a PNG, JPEG, WebP or GIF image, such as a map picture an older version of CozyVTT stored as a PDF, cannot be exported: the Map Library says so, and nothing is saved. Choose a map picture for it in **Edit Map**, then export it again.
+
+A Universal VTT file has no word for hexes. A hex map exported to one arrives in another program, or here, as a map of squares, with its walls, doors and lights in the right places on the picture. Here you can open **Edit Map**, choose the hexes again and line them up. To keep a hex map as it is, [export the campaign](#exporting-a-campaign) instead.
 
 ### Undo / Redo
 

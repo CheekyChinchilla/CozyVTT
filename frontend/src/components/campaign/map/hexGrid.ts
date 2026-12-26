@@ -290,6 +290,21 @@ export function hexesOfMap(map: HexMap): Hex[] {
   return hexesInBox(map.type, boxOf(map));
 }
 
+/**
+ * How many rows of hexes a map has room for, or on `hex-columns` columns of
+ * them, and how many hexes of the first and of the second. There is room for
+ * one where a token one hex wide on it is whole on the map: the half hexes at
+ * the ends of every second line are not counted.
+ */
+export function hexesWithRoom({ type, cols, rows }: HexMap): { lines: number; first: number; second: number } {
+  const { x: along, y: across } = pointOf(type, cols, rows);
+  // Rounded as the position of a token there is (roundPosition).
+  const hasRoom = (line: number) => roundPosition(across - line * LINE_APART - PART_ACROSS.middle - 0.5) >= 0;
+  let lines = Math.floor(across / LINE_APART) + 1;
+  while (lines > 0 && !hasRoom(lines - 1)) lines -= 1;
+  return { lines, first: along, second: along - 1 };
+}
+
 // ── Where a token stands ────────────────────────────────────────────────────
 
 /**

@@ -12,7 +12,7 @@ import { clampTokenPosition, tokenCentre } from '@/utils/tokenCentre';
 import type { ArrowKey } from '../coords';
 import type { Point } from '../mapGeometry';
 import {
-  hexAt, hexCentre, hexCorners, hexesBetween, hexesOfMap, hexesUnder, hexesWithin, hexExitPoint, hexName, hexNeighbours, hexOfToken, hexRepeatPx,
+  hexAt, hexCentre, hexCorners, hexesBetween, hexesOfMap, hexesUnder, hexesWithin, hexesWithRoom, hexExitPoint, hexName, hexNeighbours, hexOfToken, hexRepeatPx,
   hexStep, hexSteps, isHexOnMap, nearestHexCentre, nearestHexCorner, nearestStand, standAfterSteps, standPosition, standsOnCorner, standWithin,
   type Hex, type HexGrid, type HexMap,
 } from '../hexGrid';
@@ -696,5 +696,32 @@ describe('any point at all', () => {
     expect(hexAt(map, { x: NaN, y: NaN })).toEqual({ col: NaN, row: NaN });
     expect(isHexOnMap(map, { col: NaN, row: NaN })).toBe(false);
     expect(Number.isNaN(standWithin(map, { x: NaN, y: NaN }, square(1)).x)).toBe(true);
+  });
+});
+
+describe('the hexes a map has room for', () => {
+  it.each([
+    [20, 20, { lines: 22, first: 20, second: 19 }],
+    [26, 18, { lines: 20, first: 26, second: 25 }],
+    [21, 13, { lines: 14, first: 21, second: 20 }],
+    [20, 2, { lines: 2, first: 20, second: 19 }],
+    [1, 20, { lines: 22, first: 1, second: 0 }],
+    [20, 1, { lines: 0, first: 20, second: 19 }],
+  ])('on %d by %d are %j, and turned over in columns', (cols, rows, room) => {
+    expect(hexesWithRoom({ type: 'hex-rows', cellPx: 1, cols, rows })).toEqual(room);
+    expect(hexesWithRoom({ type: 'hex-columns', cellPx: 1, cols: rows, rows: cols })).toEqual(room);
+  });
+
+  it('are those a token one hex wide can stand on, however high the map', () => {
+    for (let side = 1; side <= 500; side++) {
+      const map = { type: 'hex-rows', cellPx: 1, cols: 3, rows: side } as const;
+      const { lines } = hexesWithRoom(map);
+      const stands = (row: number) => {
+        const centre = hexCentre(map, { col: 0, row });
+        const stood = standWithin(map, centre, { width: 1, height: 1 });
+        return Math.hypot(stood.x - centre.x, stood.y - centre.y) < 1e-6;
+      };
+      expect([side, lines === 0 || stands(lines - 1), stands(lines)]).toEqual([side, true, false]);
+    }
   });
 });

@@ -135,6 +135,49 @@ describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
     expect(screen.getByText('How many feet each grid square represents.')).toBeInTheDocument();
   });
 
+  it.each([
+    [HEX_ROWS, 'rows'],
+    [HEX_COLUMNS, 'columns'],
+  ] as const)('sizes the map in squares of the scale with %s chosen, and says how many hexes that is', (name, lines) => {
+    open();
+    fireEvent.click(grid(name));
+    for (const box of ['Width (squares of 5 ft)', 'Height (squares of 5 ft)', 'Grid Size (px/hex)']) {
+      expect(screen.getByRole('spinbutton', { name: box })).toBeInTheDocument();
+    }
+    expect(screen.getByText('How many feet one hex is, from the middle of one to the middle of the next.')).toBeInTheDocument();
+    expect(screen.getByText('Grid Preview')).toBeInTheDocument();
+    const size = (width: number, height: number) => {
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'Width (squares of 5 ft)' }), { target: { value: String(width) } });
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'Height (squares of 5 ft)' }), { target: { value: String(height) } });
+    };
+    const across = (along: number, over: number) => (lines === 'rows' ? size(along, over) : size(over, along));
+    across(20, 20);
+    expect(screen.getByText(`That is 22 ${lines} of hexes, 20 in one and 19 in the next.`)).toBeInTheDocument();
+    across(20, 2);
+    expect(screen.getByText(`That is 2 ${lines} of hexes, 20 in one and 19 in the next.`)).toBeInTheDocument();
+    across(1, 4);
+    expect(screen.getByText(`That is 4 ${lines} of hexes, 1 in one and none in the next.`)).toBeInTheDocument();
+    across(20, 1);
+    expect(screen.getByText('A map this small has no room for a whole hex. Tokens on it go exactly where they are put.')).toBeInTheDocument();
+    fireEvent.click(grid('Square'));
+    expect(screen.queryByText(/of hexes|whole hex/)).toBeNull();
+  });
+
+  it('offers no grid found in the picture with hexes chosen, and says they are measured', async () => {
+    h.detectMapGrid.mockResolvedValue({ cellSize: 70, confidence: 0.9 });
+    open();
+    await pickPicture();
+    fireEvent.click(grid(HEX_ROWS));
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    expect(screen.getByText((_t, at) => at?.tagName === 'P' && at.textContent === 'CozyVTT does not look for printed hexes. Tick Line the grid up and measure them.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Line the grid up' }));
+    // The size the picture is stretched to already, and not the one found.
+    expect(screen.getByRole('spinbutton', { name: 'Hex Size in Picture (px)' })).toHaveValue('84');
+    expect(screen.getByText('CozyVTT does not look for printed hexes. Enter their size, and check it here.')).toBeInTheDocument();
+    fireEvent.click(grid('Square'));
+    expect(screen.getByText('Grid detected')).toBeInTheDocument();
+  });
+
   it('offers no diagonal rule with None chosen, and the one chosen before with Square again', () => {
     open();
     fireEvent.click(screen.getByRole('radio', { name: /^Alternating/ }));
@@ -243,6 +286,20 @@ describe('Edit Map', () => {
     expect(screen.queryByText(MOVES)).toBeNull();
     fireEvent.click(grid('Square'));
     expect(screen.queryByText(MOVES)).toBeNull();
+  });
+
+  it('says that tokens stay with hexes chosen, on a map saved as anything else', () => {
+    const STAY = 'Tokens stay where they are when you save, and each goes onto a hex the next time it is moved.';
+    openEdit('hex-rows');
+    const places = screen.getAllByRole('status');
+    const says = (text: string) => places.filter((at) => at.textContent === text).length;
+    expect([says(STAY), says(MOVES)]).toEqual([0, 0]);
+    fireEvent.click(grid(HEX_COLUMNS));
+    expect([says(STAY), says(MOVES)]).toEqual([1, 0]);
+    fireEvent.click(grid('Square'));
+    expect([says(STAY), says(MOVES)]).toEqual([0, 1]);
+    fireEvent.click(grid('None'));
+    expect([says(STAY), says(MOVES)]).toEqual([0, 0]);
   });
 
   it('sends the grid when it was changed, and only then', async () => {
