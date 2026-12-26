@@ -29,7 +29,7 @@ import type { FogState } from '@/types/walls';
 import { gridTypeOf, HEX_GRID_TYPES, roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
 import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { ArrowKey, PxRect } from './gridUnits';
-import { hexesUnder, standAfterSteps, standPosition, standWithin, type HexMap } from './hexGrid';
+import { hexesUnder, hexSidePx, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type HexMap } from './hexGrid';
 import type { Point } from './mapGeometry';
 
 export { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
@@ -260,20 +260,49 @@ export function squareCentreWithin(value: number, cellPx: number, limit: number)
   return (Math.min(Math.max(Math.floor(value / cellPx), 0), last) + 0.5) * cellPx;
 }
 
-/** What a point is snapped to: a corner of the grid, the middle of its square, or the nearer of the two. */
+/** What a point is snapped to: a corner of the grid, the middle of its square or hex, or the nearer of the two. */
 export type SnapTo = 'line' | 'centre' | 'nearer';
 
-/**
- * The part of the grid a point is snapped to, off the map as well as on it.
- * A tool that snaps does so to squares of the map's scale on every kind of
- * map; whether it snaps is the tool's to say.
- */
-export function snapPx(grid: Pick<MapGrid, 'cellPx'>, at: Point, to: SnapTo): Point {
-  const corner = { x: snapToGridLine(at.x, grid.cellPx), y: snapToGridLine(at.y, grid.cellPx) };
+/** What a point is snapped by: the grid's kind, and the size of its cells. */
+export type SnapGrid = Pick<MapGrid, 'type' | 'cellPx'>;
+
+/** The one of a corner and a middle asked for, for a point near both. */
+function snappedTo(to: SnapTo, at: Point, corner: Point, centre: Point): Point {
   if (to === 'line') return corner;
-  const centre = { x: snapToSquareCentre(at.x, grid.cellPx), y: snapToSquareCentre(at.y, grid.cellPx) };
   if (to === 'centre') return centre;
   return Math.hypot(at.x - corner.x, at.y - corner.y) <= Math.hypot(at.x - centre.x, at.y - centre.y) ? corner : centre;
+}
+
+/** The part of a grid of squares a point is snapped to, off the map as well as on it, for a tool that keeps to squares on every kind of map. */
+export function snapToSquaresPx(cellPx: number, at: Point, to: SnapTo): Point {
+  return snappedTo(
+    to,
+    at,
+    { x: snapToGridLine(at.x, cellPx), y: snapToGridLine(at.y, cellPx) },
+    { x: snapToSquareCentre(at.x, cellPx), y: snapToSquareCentre(at.y, cellPx) },
+  );
+}
+
+/**
+ * The part of the map's grid a point is snapped to, off the map as well as on
+ * it: of a hex on a map of hexes, and of a square on every other. Whether it
+ * snaps is the tool's to say.
+ */
+export function snapPx({ type, cellPx }: SnapGrid, at: Point, to: SnapTo): Point {
+  if (!isHex(type)) return snapToSquaresPx(cellPx, at, to);
+  const hexes = { type, cellPx };
+  return snappedTo(to, at, nearestHexCorner(hexes, at), nearestHexCentre(hexes, at));
+}
+
+/** How far apart the two nearest corners of the grid are: the side of a square, or of a hex. */
+export function cornersApartPx({ type, cellPx }: SnapGrid): number {
+  return isHex(type) ? hexSidePx({ type, cellPx }) : cellPx;
+}
+
+/** A point in whole map pixels, as drawings and the ends of walls are kept. */
+export function wholePx({ x, y }: Point): Point {
+  // Just left of 0, or above it, is 0 and not -0.
+  return { x: Math.round(x) || 0, y: Math.round(y) || 0 };
 }
 
 // ── Where a token may stand ─────────────────────────────────────────────────

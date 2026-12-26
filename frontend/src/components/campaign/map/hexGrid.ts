@@ -148,6 +148,11 @@ export function nearestHexCorner(grid: HexGrid, at: Point): Point {
   return inPx(grid, nearestSite(cornersOf(grid.type, middleUnder(grid.type, to).hex), to).at);
 }
 
+/** The length of a hex's side, which is how far its corners are from each other and from its middle. */
+export function hexSidePx({ cellPx }: HexGrid): number {
+  return gridSquaresToPx(CENTRE_TO_CORNER, cellPx);
+}
+
 /** How far the pattern goes before it repeats, across and down, in map pixels: one hex one way, two lines the other (GRID_REPEAT). */
 export function hexRepeatPx(grid: HexGrid): { w: number; h: number } {
   const { x, y } = inPx(grid, GRID_REPEAT[grid.type]);

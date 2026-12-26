@@ -330,6 +330,7 @@ Each map has its own setting, so a campaign can have a country on hexes and a ce
 | The arrow keys | One press is one hex, and with **Shift** five. Two of the keys run straight along the row or column. The other two step from one to the next, a little to one side and back, so a held key goes straight |
 | Placing a token | A character dragged from the roster lands on the hex under the pointer, and a duplicate beside its original. Every other new token goes on the nearest free square of the map's scale, near the middle of what you are looking at, and onto a hex when you first move it |
 | **Diagonal Movement** | Not offered: every step to a neighbouring hex is one hex |
+| **Walls** and **Draw** | With **Snap to grid** on, walls go to the corners of the hexes, and drawings to a corner or the middle of one. **Mapmaker** still paints on squares |
 | Fog of war | Painted in squares, not hexes (see below) |
 
 **One hex is one step of the map's scale.** **Grid Scale** is the distance from the middle of one hex to the middle of the next: 5 ft for a battle, 6 mi for a country. Darkvision and lights are counted in the same steps.
@@ -1242,7 +1243,7 @@ Draw is for marking up any map with a picture, and the whole table sees it live;
 - **Colour**: one of the eight in the panel, or **Another colour** for any other.
 - **Width**: from 1 to 64, in the map's own pixels, so a stroke grows and shrinks with the zoom like the map does.
 - **Fill shapes**: fills a rectangle, an ellipse or a polygon with its colour, which the map shows through.
-- **Snap to grid**: puts the ends of lines and arrows, and the corners of shapes and polygons, on the nearest corner or middle of a square. It is not offered on a map with no grid.
+- **Snap to grid**: puts the ends of lines and arrows, and the corners of shapes and polygons, on the nearest corner or middle of a square, or on a hex map of a hex. It is not offered on a map with no grid.
 - **Only I can see this**: the drawing is yours alone. On your screen it is dashed and faded, so you can tell it from what the table sees; it never reaches a player's browser, and it is left out of **Preview Player View**. The box is not offered with the laser pointer, which goes to everyone.
 
 While the drawing tools are up a click draws: it picks up no token and opens no door. The right mouse button moves the map, and with a finger two fingers move and pinch it. One finger draws; for the eraser, the text label and the polygon a tap acts and a slide moves the map. A second finger, or **Esc**, drops a stroke you are drawing from every screen; the laser pointer's trail fades as it would.
@@ -1638,7 +1639,7 @@ Wall types are selected from the **Draw type** buttons in the Walls panel:
 | Locked (a locked door) | Red | Yes | Players cannot open it until you unlock it |
 | Window | Blue | No | Transparent to light |
 
-**Colour, snapping and clearing.** The **Wall color** swatches, and the colour box beside them, set the colour walls are drawn in on your screen. **Snap to grid** pulls new points onto the grid, and **Snap to endpoint** pulls them onto the nearest existing wall end; the second is available only while the first is off. On a map with no grid **Snap to grid** is not offered, and **Snap to endpoint** is always available. **Clear all** deletes every wall on the map, after a second click on **Confirm clear all?**.
+**Colour, snapping and clearing.** The **Wall color** swatches, and the colour box beside them, set the colour walls are drawn in on your screen. **Snap to grid** pulls new points onto the grid, on a hex map onto the corners of the hexes, and **Snap to endpoint** pulls them onto the nearest existing wall end; the second is available only while the first is off. On a map with no grid **Snap to grid** is not offered, and **Snap to endpoint** is always available. **Clear all** deletes every wall on the map, after a second click on **Confirm clear all?**.
 
 **Locking and unlocking a door.** Right-click a door on the map, with no wall, fog or light tool in use, for its menu: **Open Door** or **Close Door**, and for you **Lock Door** or **Unlock Door**. **Change type** in the Walls panel's **Select** mode does the same for every wall selected. Players get the same menu for the doors they are offered, without the lock. A locked door reaches their browser as an ordinary closed door, so it looks like any other until they try to open it and are told it is locked.
 

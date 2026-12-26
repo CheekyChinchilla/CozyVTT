@@ -15,7 +15,7 @@ import { MAP_LIMITS, TOO_MANY_WALLS_MESSAGE } from '@/constants/mapLimits';
 import { carryChange } from '@/hooks/useWallHistory';
 import { rectFromDrag, segmentsInRect } from '../mapSelection';
 import { useWallSelection } from '../useWallSelection';
-import { gridExtentPx, hasGridLines, mapGrid, snapPx } from '../coords';
+import { cornersApartPx, gridExtentPx, hasGridLines, isHex, mapGrid, snapPx, wholePx } from '../coords';
 import { pictureArea, sizeOfPicture, type PicturePlacement } from '../picturePlacement';
 import { distToSegment, translateWallSegments, gridSquaresToPx } from '../mapGeometry';
 import type { OwnEdits } from '../ownEdits';
@@ -70,6 +70,15 @@ function closestPointOnSegment(px: number, py: number, seg: WallSegment): { x: n
 // Radius (in screen pixels, divided by the zoom) within which a point snaps
 // to an existing endpoint.
 const ENDPOINT_SNAP_RADIUS = 16;
+
+/** How far a brush stroke may be from a wall made of it, in cells. */
+const BRUSH_TOLERANCE = 0.4;
+/**
+ * The same where the stroke goes from corner to corner of hexes: less than the
+ * 0.189 by which the corners of a line of them are to one side and the other,
+ * so the walls keep to the sides of the hexes.
+ */
+const HEX_BRUSH_TOLERANCE = 0.15;
 
 /** The walls with each target endpoint at `point`. */
 function withEndpointsAt(
@@ -291,11 +300,12 @@ export function useWallTool({
   };
 
   /**
-   * Snap a map-pixel coordinate to the nearest grid intersection if snapToGrid is enabled.
+   * A point as the tools place it: with Snap to grid on, the nearest corner of a
+   * square or a hex, in whole pixels, so walls drawn and brushed to one corner meet.
    */
   const snapPoint = useCallback((mapPx: { x: number; y: number }): { x: number; y: number } => {
     if (currentMap && snapToGrid) {
-      return snapPx(mapGrid(currentMap), mapPx, 'line');
+      return wholePx(snapPx(mapGrid(currentMap), mapPx, 'line'));
     }
     if (snapToEndpoint) {
       // Find the nearest existing segment endpoint within the snap radius.
@@ -413,12 +423,12 @@ export function useWallTool({
   /**
    * Whether a second click or tap ends what is being drawn; one that does is
    * used up (doubleTapAtRef). A finger's or a pen's taps count as one within
-   * a fingertip's room (DOUBLE_TAP_PX). With Snap to grid, where a square on
-   * screen is that wide or wider, their second must land on the corner the
-   * first placed, so two quick taps on neighbouring corners add the wall
-   * between them; two taps on one corner would add a wall of no length.
-   * Where a square is narrower, as at a low zoom, a fingertip cannot pick out
-   * a corner, and the second tap within the room ends the line. A mouse's
+   * a fingertip's room (DOUBLE_TAP_PX). With Snap to grid, where the corners
+   * of the grid are that far apart on screen or further, their second must
+   * land on the corner the first placed, so two quick taps on neighbouring
+   * corners add the wall between them; two taps on one corner would add a wall
+   * of no length. Where they are closer, as at a low zoom, a fingertip cannot
+   * pick one out, and the second tap within the room ends the line. A mouse's
    * double-click ends it as it always has.
    */
   const secondPressEnds = (e: PointerAt['e'], snapped: { x: number; y: number }, last: { x: number; y: number } | undefined) => {
@@ -426,7 +436,7 @@ export function useWallTool({
     if (e.detail <= doubleTapAtRef.current) doubleTapAtRef.current = 0;
     if (e.detail - doubleTapAtRef.current < 2) return false;
     const ends = e.kind === 'mouse' || !snapToGrid
-      || (currentMap !== null && mapControls.getScaledGridSize() < DOUBLE_TAP_PX)
+      || (currentMap !== null && cornersApartPx(mapGrid(currentMap)) * mapControls.zoom < DOUBLE_TAP_PX)
       || (last !== undefined && last.x === snapped.x && last.y === snapped.y);
     if (ends) doubleTapAtRef.current = e.detail;
     return ends;
@@ -843,7 +853,8 @@ export function useWallTool({
 
         if (rawPoints.length >= 2 && currentMap) {
           const gridPx = gridSquaresToPx(1, currentMap.gridSize ?? 50);
-          const epsilon = gridPx * 0.4;
+          const isOnHexes = snapToGrid && isHex(mapGrid(currentMap).type);
+          const epsilon = gridPx * (isOnHexes ? HEX_BRUSH_TOLERANCE : BRUSH_TOLERANCE);
           let simplified = douglasPeucker(rawPoints, epsilon);
           if (!snapToGrid && mapImage && simplified.length >= 2) {
             const area = pictureArea(currentMap, picturePlacement, sizeOfPicture(mapImage));

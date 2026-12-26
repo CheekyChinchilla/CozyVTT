@@ -726,6 +726,17 @@ describe('each kind of drawing', () => {
     expect(added()[0].drawing.points).toEqual([[125, 125], [250, 200]]);
   });
 
+  it('snaps to the nearer of a hex\'s corner and its middle on a map of hexes', () => {
+    h.set({ currentMap: mapWith({ gridType: 'hex-rows' }) });
+    render(<MapCanvas />);
+    draw('Line');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Drawing tools' })).getByRole('checkbox', { name: 'Snap to grid' }));
+
+    stroke(px(102, 98), px(248, 252));
+
+    expect(added()[0].drawing.points).toEqual([[100, 101], [250, 245]]);
+  });
+
   it('draws a shape exactly where it is dragged on a map with no grid, where Snap to grid was left on and is not offered', () => {
     render(<MapCanvas />);
     draw('Line');

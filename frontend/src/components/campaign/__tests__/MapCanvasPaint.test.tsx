@@ -767,6 +767,15 @@ describe('lines, rectangles and ellipses', () => {
     expect(callsOfPicture('fill')).toHaveLength(0);
   });
 
+  it('put them on the same squares with Snap to grid on a map of hexes', async () => {
+    await showMap(mapWith({ gridType: 'hex-rows' }));
+    await paintOn();
+    choose('Rectangle');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Snap to grid' }));
+    drag({ clientX: 52, clientY: 47 }, { clientX: 148, clientY: 104 });
+    expect(last(callsOfPicture('rect'))?.args).toEqual([50, 50, 100, 50]);
+  });
+
   it('fill an ellipse with the second colour inside an outline of the colour', async () => {
     await showMap();
     await paintOn();

@@ -268,6 +268,20 @@ describe('the wall draw tool', () => {
     ]);
   });
 
+  it('puts each point on the corner of a hex on a map of hexes, where Snap to grid is offered', () => {
+    h.set({ currentMap: mapWith({ gridType: 'hex-rows' }) });
+    render(<MapCanvas />);
+    wallTool('Wall draw mode');
+    expect(screen.getByRole('checkbox', { name: 'Snap wall points to grid' })).toBeChecked();
+
+    click(px(102, 98));
+    click(px(248, 252));
+
+    expect(sentOf('wall:add').map((p) => (p as { segment: WallSegment }).segment)).toEqual([
+      expect.objectContaining({ x1: 100, y1: 101, x2: 250, y2: 274 }),
+    ]);
+  });
+
   describe('on a map with no grid', () => {
     const grid = () => screen.queryByRole('checkbox', { name: 'Snap wall points to grid' });
     const endpoint = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Snap wall points to nearest existing endpoint' });
@@ -603,6 +617,23 @@ describe('the brush tool', () => {
     drag(px(100, 300), px(150, 300), px(200, 300), px(250, 300), px(300, 300));
 
     expect(lastWalls().slice(2)).toEqual([{ x1: 100, y1: 300, x2: 300, y2: 300, type: 'wall' }]);
+  });
+
+  // A line of hexes zigzags by 0.289 of a cell, which straightened as a stroke on squares is would be cut through.
+  it('keeps to the sides of the hexes on a map of hexes', () => {
+    h.set({ currentMap: mapWith({ gridType: 'hex-rows' }) });
+    render(<MapCanvas />);
+    wallTool('Brush wall mode');
+
+    drag(px(25, 90), px(50, 98), px(75, 90), px(100, 98), px(125, 90), px(150, 98));
+
+    expect(lastWalls().slice(2)).toEqual([
+      { x1: 25, y1: 87, x2: 50, y2: 101, type: 'wall' },
+      { x1: 50, y1: 101, x2: 75, y2: 87, type: 'wall' },
+      { x1: 75, y1: 87, x2: 100, y2: 101, type: 'wall' },
+      { x1: 100, y1: 101, x2: 125, y2: 87, type: 'wall' },
+      { x1: 125, y1: 87, x2: 150, y2: 101, type: 'wall' },
+    ]);
   });
 });
 
