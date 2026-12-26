@@ -8,6 +8,7 @@
  */
 
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { changesWaiting } from '../../services/changeThatWaits';
 import { withMapsLocked } from '../../utils/mapTokens';
 
 type Reader = { $queryRaw: Prisma.TransactionClient['$queryRaw'] };
@@ -33,10 +34,15 @@ export async function waitingFor(db: Reader, pid: number): Promise<string[]> {
   return sessions.map(({ query }) => query);
 }
 
-/** Until another session waits on a lock the session `pid` holds (waitingFor). Throws when nothing has waited after five seconds. */
+/**
+ * Until another session waits on a lock the session `pid` holds (waitingFor),
+ * or a change of this test file's own server has met a row someone has and
+ * waits for it on no connection (changesWaiting). Throws when nothing has
+ * waited after five seconds.
+ */
 export async function untilBlockedBy(db: Reader, pid: number, what: string): Promise<void> {
   for (let tries = 0; tries < 200; tries += 1) {
-    if ((await waitingFor(db, pid)).length > 0) return;
+    if (changesWaiting() > 0 || (await waitingFor(db, pid)).length > 0) return;
     await new Promise((resolve) => { setTimeout(resolve, 25); });
   }
   throw new Error(`${what} never waited on the lock this test holds`);
@@ -80,7 +86,11 @@ export interface RowsTaken {
 }
 
 /** Take the rows of files, as a change of them does, and keep them. */
-export function takeFiles(db: PrismaClient, ids: string[]): RowsTaken {
+export const takeFiles = (db: PrismaClient, ids: string[]): RowsTaken =>
+  takeRows(db, (tx) => tx.asset.updateMany({ where: { id: { in: ids } }, data: { description: 'Held' } }));
+
+/** Take the rows `lock` takes, and keep them. */
+export function takeRows(db: PrismaClient, lock: (tx: Prisma.TransactionClient) => Promise<unknown>): RowsTaken {
   let free!: () => void;
   const freed = new Promise<void>((resolve) => { free = resolve; });
   let started!: (pid: number) => void;
@@ -88,7 +98,7 @@ export function takeFiles(db: PrismaClient, ids: string[]): RowsTaken {
   let has = false;
   const holding = db.$transaction(async (tx) => {
     started(await sessionOf(tx));
-    await tx.asset.updateMany({ where: { id: { in: ids } }, data: { description: 'Held' } });
+    await lock(tx);
     has = true;
     await freed;
   }, { timeout: 25_000 });

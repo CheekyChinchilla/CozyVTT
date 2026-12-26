@@ -8257,11 +8257,10 @@ paths:
         once the later one wins; one whose file the disk has not written 45
         seconds after its turn came answers 500, and the next has its turn.
         The bundled proxy answers 504 itself after 60 seconds, the wait for
-        the turn included; another proxy may give up sooner. A save makes two
-        changes of the document. For each it waits
-        two and a half minutes at most, three and a half in all, for whoever
-        else is changing the document, such as the deletion of its campaign,
-        and then answers 500 with the previous text kept. A document
+        the turn included; another proxy may give up sooner. A save waits two
+        and a half minutes at most for whoever else is changing the document
+        or a picture it names, such as the deletion of its campaign, and then
+        answers 500 with the previous text kept. A document
         deleted while it is being saved answers 404, and nothing of it is kept.
       operationId: updateDocumentContent
       security:

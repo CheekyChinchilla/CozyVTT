@@ -29,6 +29,7 @@ import type { Asset, AssetType, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { findUses, type AssetUseKind } from './assetUsage';
 import { mayRemoveAsset } from './assetRemoval';
+import { CAMPAIGN_DELETION_TIMEOUT_MS } from './changeThatWaits';
 import { isAdminNow } from './permissions';
 import { readSomeUnreadDocuments, readUnreadDocumentsBy, type NamedUnkept } from './sharedDocumentPictures';
 import { deleteFile } from '../utils/fileUtils';
@@ -112,8 +113,6 @@ export async function campaignFilesOnDeletion(
   return { files: deletable, kept: files.length - deletable.length };
 }
 
-/** How long the deletion may take: a large campaign's cascade is a long write. */
-export const CAMPAIGN_DELETION_TIMEOUT_MS = 120_000;
 const DELETION_MAX_WAIT_MS = 10_000;
 
 /** Thrown where the caller may not delete the campaign by the time the deletion has its row, or there is none any more. Nothing has changed. */

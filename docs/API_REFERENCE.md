@@ -1678,7 +1678,7 @@ live refresh. A document that changed hands while the save waited is judged as
 it is by then. Saves of one document run one at a time, and one whose file the
 server's disk has not written 45 seconds after its turn came answers `500`, and
 so does one that has waited two and a half minutes for whoever else is changing
-the document, such as the deletion of its campaign. The
+the document or a picture it names, such as the deletion of its campaign. The
 bundled proxy answers `504` itself after 60 seconds, the wait for the turn
 included; another proxy may give up sooner. A `500` leaves the old text, unless
 the database failed once the new one was in place: read the document again

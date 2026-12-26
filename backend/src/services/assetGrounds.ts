@@ -20,7 +20,7 @@ import { extractAssetId } from '../utils/asset-urls';
 import logger from '../utils/logger';
 import { tokenPictures } from '../utils/prisma-json';
 import { documentsThatMayShow, findUses, usedByATemplate } from './assetUsage';
-import { changeThatWaits } from './gmNow';
+import { changeThatWaits, type TimeToWait } from './changeThatWaits';
 import { JudgedByWhatWas } from './judgedAgain';
 import { isAdminNow } from './permissions';
 
@@ -82,7 +82,7 @@ export async function noteOthersUses(judged: AssetGrounds): Promise<void> {
  * JudgedByWhatWas, having changed nothing, where what it was judged by is not
  * so any more.
  */
-export function changeAsJudged<T>({ change, read, uses }: AssetGrounds, make: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export function changeAsJudged<T>({ change, read, uses }: AssetGrounds, make: (tx: Prisma.TransactionClient) => Promise<T>, time?: TimeToWait): Promise<T> {
   return changeThatWaits(async (tx) => {
     // The campaign it goes to first, which the write would wait for otherwise, and in the order the deletion of a campaign takes the two.
     if (change.into !== undefined) {
@@ -93,12 +93,12 @@ export function changeAsJudged<T>({ change, read, uses }: AssetGrounds, make: (t
     if ((await readGrounds(tx, change)) !== read) throw new JudgedByWhatWas();
     if (uses !== null && (await usesOf(tx, change.assetId)) !== uses) throw new JudgedByWhatWas();
     return make(tx);
-  });
+  }, time);
 }
 
 /** Write the row of a file whose new contents are in place, though the change that put them there was not stored. Never throws. */
-export async function keepWhatIsThere(assetId: string, write: (tx: Prisma.TransactionClient) => Promise<unknown>): Promise<void> {
-  await changeThatWaits(write).catch((error: unknown) => {
+export async function keepWhatIsThere(assetId: string, write: (tx: Prisma.TransactionClient) => Promise<unknown>, time: TimeToWait): Promise<void> {
+  await changeThatWaits(write, time).catch((error: unknown) => {
     logger.error('A file was replaced and its row still says what was there before', { err: error, assetId });
   });
 }

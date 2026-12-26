@@ -107,14 +107,16 @@ class MissingDatabaseUrl extends PrismaPg {
 /**
  * PostgreSQL refusing a transaction for overlapping another, as Prisma
  * reports it: 40001 (a serialization failure) or 40P01 (a deadlock) from a
- * raw statement, and P2034's message from a query Prisma built.
+ * raw statement, and P2034's message from a query Prisma built; and 55P03,
+ * a lock that was asked for with a time limit and not had in it.
  */
-const CONFLICT_REPORT = /Code: `40001`|Code: `40P01`|Transaction failed due to a write conflict or a deadlock/;
+const CONFLICT_REPORT = /Code: `40001`|Code: `40P01`|Code: `55P03`|Transaction failed due to a write conflict or a deadlock/;
 
 /**
  * The level Prisma's error report `message` is logged at. A conflict is run
- * again by utils/serializable.ts, which logs if the runs are used up, so each
- * one is debug; anything else is an error.
+ * again (utils/serializable.ts, services/changeThatWaits.ts), and who runs it
+ * logs or answers that it gave up, so each one is debug; anything else is an
+ * error.
  */
 export function prismaErrorLevel(message: string): 'error' | 'debug' {
   return CONFLICT_REPORT.test(message) ? 'debug' : 'error';

@@ -33,13 +33,13 @@ import {
 } from '../services/permissions';
 import { within } from '../utils/mapTokens';
 import { FILE_SAVE_LIMITS, saveInTurn } from '../services/fileSaves';
-import { changeThatWaits } from '../services/gmNow';
+import { changeThatWaits, WAITING_TRANSACTION } from '../services/changeThatWaits';
 import { changeAsJudged, groundsFor, keepWhatIsThere, noteOthersUses } from '../services/assetGrounds';
 import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
 import { JUDGED_AGAIN_AT_MOST } from '../websocket/mapAccess';
 import { assetUsageFor, isUsedAnywhere, USED_OUT_OF_SIGHT, type AssetUsageView } from '../services/assetUsage';
 import { mayRemoveAsset } from '../services/assetRemoval';
-import { assetIdsNamedInBytes, assetIdsNamedInFile, keepNames, savingText } from '../services/sharedDocumentPictures';
+import { assetIdsNamedInBytes, assetIdsNamedInFile, keepEveryName, savingText } from '../services/sharedDocumentPictures';
 import { UpdateAssetScopeSchema } from '../validators/assetScope';
 import { removeAvatars, clearAvatarIfNoneLeft } from '../services/avatars';
 import path from 'path';
@@ -622,7 +622,7 @@ router.post(
           },
           select: ASSET_PUBLIC_SELECT,
         });
-        if (named) await keepNames(tx, id, named);
+        if (named) await keepEveryName(tx, id, named);
         return row;
       });
 
@@ -970,7 +970,7 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
         },
         select: ASSET_PUBLIC_SELECT,
       });
-      await keepNames(tx, row.id, assetIdsNamedInBytes(bytes));
+      await keepEveryName(tx, row.id, assetIdsNamedInBytes(bytes));
       return row;
     })
       .catch(async (error: unknown) => {
@@ -1042,8 +1042,10 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     const updated = await saveInTurn(asset.id, (turn) => savingText(asset.id, assetIdsNamedInBytes(bytes), async (names) => {
       // On the disk before the transaction, which then holds a connection for a rename and no longer.
       const text = await turn.written(writeBeside(documentPath, bytes));
+      // One limit for all it changes.
+      const time = { until: Date.now() + WAITING_TRANSACTION.timeout };
       // Players are shown nothing the text in place does not name from here on, whatever becomes of the rest.
-      await changeAsJudged(judged, names.leaveUnread);
+      await changeAsJudged(judged, names.leaveUnread, time);
       // With its row held, so who may change it is as it was judged, and a delete waits and then removes what is put here.
       return changeAsJudged(judged, async (tx) => {
         if (!(await names.keep(tx))) throw new JudgedByWhatWas();
@@ -1054,13 +1056,13 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
         });
         await text.place();
         return row;
-      }).catch(async (error: unknown) => {
+      }, time).catch(async (error: unknown) => {
         // The new text is there all the same, and may be in the place of a newer one (saveInTurn).
         if (text.placed) {
           await keepWhatIsThere(asset.id, async (tx) => {
             await names.textIsThere(tx);
             await tx.asset.updateMany({ where: { id: asset.id }, data: { fileSize: text.size } });
-          });
+          }, time);
         }
         throw error;
       });
@@ -1185,6 +1187,7 @@ router.put(
         thumbnail && thumbnailPath ? turn.written(copyBeside(thumbnail, storedFilePath(thumbnailPath))) : null,
       ]);
       // With its row held, so whose it is is as it was judged, and a delete waits and then removes what is put here.
+      const time = { until: Date.now() + WAITING_TRANSACTION.timeout };
       const updated = await changeAsJudged(judged, async (tx) => {
         const saved = await tx.asset.update({
           where: { id: asset.id },
@@ -1196,12 +1199,12 @@ router.put(
         // One of the picture before would show it in the library: none is better.
         if (!thumbnailPath && asset.thumbnailPath) await deleteFile(storedFilePath(asset.thumbnailPath));
         return saved;
-      }).catch(async (error: unknown) => {
+      }, time).catch(async (error: unknown) => {
         if (painting.placed) {
           await keepWhatIsThere(asset.id, (tx) => tx.asset.updateMany({
             where: { id: asset.id },
             data: { fileSize: painting.size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath: thumbnail && !small?.placed ? asset.thumbnailPath : thumbnailPath },
-          }));
+          }), time);
         }
         throw error;
       });

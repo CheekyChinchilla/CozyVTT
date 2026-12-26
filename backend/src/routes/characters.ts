@@ -35,7 +35,7 @@ import { toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import { systemsCompatible } from '../utils/gameSystemCompatibility';
-import { WAITING_TRANSACTION } from '../services/gmNow';
+import { WAITING_TRANSACTION } from '../services/changeThatWaits';
 import { holdOwnerCreates } from '../utils/ownerLimit';
 import { getCharacterTemplate } from '../utils/character-templates';
 import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templates';

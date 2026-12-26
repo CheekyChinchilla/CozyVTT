@@ -24,10 +24,10 @@ import type { AssetType, Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { takeFiles, waitingFor, type RowsTaken } from '../../__tests__/helpers/lockWaits';
+import { takeFiles, takeRows, waitingFor, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 import { prisma as appPrisma } from '../../config/database';
+import { changesWaiting, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
-import { WAITING_TRANSACTION } from '../../services/gmNow';
 import { getFilePath } from '../../utils/fileUtils';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
 
@@ -65,8 +65,9 @@ beforeAll(async () => {
   });
 });
 
+let limited: jest.ReplaceProperty<number>;
 beforeEach(() => {
-  jest.replaceProperty(WAITING_TRANSACTION, 'timeout', LIMIT_MS);
+  limited = jest.replaceProperty(WAITING_TRANSACTION, 'timeout', LIMIT_MS);
 });
 
 afterEach(() => {
@@ -129,14 +130,15 @@ function transactions(instead: (nth: number, run: () => Promise<unknown>, work: 
   }) as never);
 }
 
-/** A save whose document someone takes between its two changes, and keeps. */
-function saveHeldUp(id: string, content: string): { saving: Promise<request.Response>; taken: () => Promise<number>; letGo: () => Promise<void> } {
+/** A save whose document someone takes between its two changes, and keeps. The first change takes `lateMs` to begin. */
+function saveHeldUp(id: string, content: string, lateMs = 0): { saving: Promise<request.Response>; taken: () => Promise<number>; letGo: () => Promise<void> } {
   let hold: RowsTaken | undefined;
   let has!: (pid: Promise<number>) => void;
   const taken = new Promise<number>((resolve) => { has = resolve; });
   transactions(async (nth, run, work, rerun) => {
     if (nth === 2) await taken;
     if (nth !== 1) return run();
+    await pause(lateMs);
     return rerun(async (tx) => {
       await work(tx);
       // In line behind the first change, so nobody else has the row in between.
@@ -236,6 +238,21 @@ describe('a save of a document', () => {
     expect([await seenByPlayer(goes), await seenByPlayer(stays), await seenByPlayer(comes)]).toEqual([true, true, false]);
   });
 
+  it('has one limit for both its changes, so it is never at its document after its turn', async () => {
+    const limitMs = 3_000;
+    limited.replaceValue(limitMs);
+    const doc = await file('DOCUMENT');
+    const started = Date.now();
+    const held = saveHeldUp(doc.id, 'Nothing to see.', limitMs * 0.7);
+    try {
+      expect(await answeredInTime(held.saving)).toMatchObject({ status: 500 });
+      expect(Date.now() - started).toBeLessThan(limitMs * 1.4);
+    } finally {
+      await held.letGo();
+      await held.saving;
+    }
+  });
+
   it('starts again where another server read the text before in the middle of it', async () => {
     const [goes, comes] = await pictures(2);
     const doc = await file('DOCUMENT', [goes]);
@@ -296,7 +313,8 @@ it('a save given up whose text lands on that of a later one shows players nothin
     return landed;
   });
   expect(await save(doc.id, words)).toMatchObject({ status: 500 });
-  for (const limit of limits) limit.restore();
+  // The next is given what it always is: the first has the row until its own change is given up.
+  for (const limit of [...limits, limited]) limit.restore();
   expect(await save(doc.id, showing(both, newer))).toMatchObject({ status: 200 });
   expect(renaming).toHaveBeenCalledTimes(2);
   const seen = async () => [await seenByPlayer(late), await seenByPlayer(both), await seenByPlayer(newer)];
@@ -343,6 +361,49 @@ const NEW: [how: string, send: (words: string) => Promise<request.Response>][] =
   ['uploaded', (words) => gm.post('/api/assets/upload').field({ type: 'DOCUMENT', scope: 'CAMPAIGN', campaignId })
     .attach('file', Buffer.from(words), { filename: 'handout.md', contentType: 'text/markdown' }).then((res) => res)],
 ];
+
+/** The names kept of the newest document of the campaign. */
+const namesOfNewest = async () => (await prisma.asset.findMany({
+  where: { campaignId, type: 'DOCUMENT' }, orderBy: { createdAt: 'desc' }, take: 1, select: { picturesNamed: { select: { pictureId: true } } },
+}))[0].picturesNamed.map(({ pictureId }) => pictureId);
+
+describe.each<[how: string, send: (words: string) => Promise<request.Response>]>([
+  ...NEW,
+  ['saved', async (words) => save((await file('DOCUMENT')).id, words)],
+])('a document that is %s and names a picture someone else has', (how, send) => {
+  const deleting = (id: string) => takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${id} FOR UPDATE`);
+
+  it('is answered once all it names is kept', async () => {
+    limited.restore();
+    const [free, taken] = await pictures(2);
+    const hold = deleting(taken);
+    await hold.taken();
+    let answered = false;
+    const sending = send(showing(free, taken)).then((res) => { answered = true; return res; });
+    try {
+      for (let tries = 0; !answered && changesWaiting() === 0 && tries < 200; tries += 1) await pause(20);
+      expect(answered).toBe(false);
+    } finally {
+      await hold.letGo();
+    }
+    expect([200, 201]).toContain((await sending).status);
+    expect((await namesOfNewest()).sort()).toEqual([free, taken].sort());
+  });
+
+  it('is not stored where they keep it', async () => {
+    const [free, taken] = await pictures(2);
+    const hold = deleting(taken);
+    await hold.taken();
+    try {
+      const before = await prisma.asset.count({ where: { campaignId, type: 'DOCUMENT' } });
+      expect(await answeredInTime(send(showing(free, taken)))).toMatchObject({ status: 500 });
+      expect(await prisma.documentPicture.count({ where: { pictureId: { in: [free, taken] } } })).toBe(0);
+      expect(await prisma.asset.count({ where: { campaignId, type: 'DOCUMENT' } })).toBe(how === 'saved' ? before + 1 : before);
+    } finally {
+      await hold.letGo();
+    }
+  });
+});
 
 describe.each(NEW)('a document that is %s', (_how, send) => {
   it('is stored with what it names, and waits for nobody who takes its row after that', async () => {

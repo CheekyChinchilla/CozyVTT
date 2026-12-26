@@ -14,7 +14,7 @@ import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest
 import { within } from '../utils/mapTokens';
 import { createTurnQueue } from '../utils/turnQueue';
 import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
-import { CAMPAIGN_DELETION_TIMEOUT_MS } from './campaignDeletion';
+import { changeWaitingInside, WAITING_TRANSACTION } from './changeThatWaits';
 
 /** Who sent a request, by the role it came in with (middleware/rbac.ts), for a change that asks it again once it has waited. */
 export const senderOf = (req: AuthenticatedRequest): MapMember => ({
@@ -44,28 +44,6 @@ export const gmEventRefusal = (error: unknown, gmOnly: string): string | null =>
 export async function holdToGm(tx: Prisma.TransactionClient, sender: MapMember): Promise<void> {
   const role = await roleNow(tx, sender);
   if (role !== 'GM') throw new NotTheGmNow(role);
-}
-
-/**
- * How long a change here may wait for a connection, and run. These were
- * single statements once, which waited as long as they had to, so a change
- * is given longer than anything it may wait for is held: the deletion of a
- * campaign holds its rows the longest.
- */
-export const WAITING_TRANSACTION = { maxWait: 10_000, timeout: CAMPAIGN_DELETION_TIMEOUT_MS + 30_000 };
-
-/**
- * Make a change that waits for each lock as long as WAITING_TRANSACTION says,
- * and no longer. The client gives up on a transaction that has run out of
- * time, but the database would go on waiting for the lock in it, on a
- * connection nobody else can use until the lock is let go.
- */
-export function changeThatWaits<T>(change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  const { timeout } = WAITING_TRANSACTION;
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${timeout}ms'`);
-    return change(tx);
-  }, WAITING_TRANSACTION);
 }
 
 /**
@@ -103,7 +81,7 @@ export async function changeCampaignAsGm<T>(sender: MapMember, change: (tx: Pris
   const { workMs, endMs } = CAMPAIGN_TURN_LIMITS;
   let hasRow!: () => void;
   const rowHeld = new Promise<void>((resolve) => { hasRow = resolve; });
-  const making = changeThatWaits(async (tx) => {
+  const making = changeWaitingInside(async (tx) => {
     // The lock an update of the row takes: a new row that names the campaign does not wait for it.
     await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${sender.campaignId} FOR NO KEY UPDATE`;
     hasRow();

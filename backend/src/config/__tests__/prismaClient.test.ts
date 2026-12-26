@@ -74,11 +74,14 @@ describe('createPrismaClient', () => {
 
 // A transaction PostgreSQL refuses for overlapping another is run again
 // (utils/serializable.ts), so Prisma's report of each refusal is not an error.
+// So is a change that waited its moment for a row (services/changeThatWaits.ts).
 describe('prismaErrorLevel', () => {
   it.each([
     ['a refusal of a raw statement', 'Invalid `prisma.$executeRaw()` invocation:\n\n\nRaw query failed. Code: `40001`. Message: `could not serialize access due to read/write dependencies among transactions`'],
     ['a deadlock in a raw statement', 'Raw query failed. Code: `40P01`. Message: `deadlock detected`'],
     ['a refusal of a query Prisma built (P2034)', 'Invalid `tx.user.update()` invocation in\n/app/src/routes/users.ts:94:26\n\nTransaction failed due to a write conflict or a deadlock. Please retry your transaction'],
+    ['a raw statement that waited its moment for a lock', 'Raw query failed. Code: `55P03`. Message: `canceling statement due to lock timeout`'],
+    ['a query Prisma built that did', 'Invalid `tx.asset.updateMany()` invocation in\n/app/src/routes/assets.ts:94:26\n\nDatabase error. Code: `55P03`. Message: `canceling statement due to lock timeout`'],
   ])('reads %s as debug', (_label, message) => {
     expect(prismaErrorLevel(message)).toBe('debug');
   });

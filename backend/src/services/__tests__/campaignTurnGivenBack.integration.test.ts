@@ -13,7 +13,8 @@ import { prisma as appPrisma } from '../../config/database';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { sessionOf, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { lockWaitRanOut } from '../../utils/errors';
-import { CAMPAIGN_TURN_LIMITS, WAITING_TRANSACTION, campaignChangesWaitingFor, changeCampaignAsGm } from '../gmNow';
+import { WAITING_TRANSACTION } from '../changeThatWaits';
+import { CAMPAIGN_TURN_LIMITS, campaignChangesWaitingFor, changeCampaignAsGm } from '../gmNow';
 import { REPLACING_TRANSACTION } from '../installedGameSystems';
 import { SESSION_STEP, sessionStepsWaitingFor, withSessionsHeld } from '../sessionState';
 

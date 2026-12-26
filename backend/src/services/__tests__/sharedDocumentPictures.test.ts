@@ -114,15 +114,16 @@ const readAt = async (documentId: string) =>
 const named = async (documentId: string) =>
   new Set((await prisma.documentPicture.findMany({ where: { documentId }, select: { pictureId: true } })).map((row) => row.pictureId));
 
+const withRowOf = <T>(documentId: string, change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> => appPrisma.$transaction(async (tx) => {
+  await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${documentId} FOR UPDATE`;
+  return change(tx);
+});
+
 /** Keep that a document names `ids`, as a save of its text does, again where another test file's request read it in the middle. */
 async function keep(documentId: string, ids: string[]): Promise<void> {
-  const withItsRow = <T>(change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> => appPrisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${documentId} FOR UPDATE`;
-    return change(tx);
-  });
   const save = () => savingText(documentId, new Set(ids), async (names) => {
-    await withItsRow(names.leaveUnread);
-    return withItsRow(names.keep);
+    await withRowOf(documentId, names.leaveUnread);
+    return withRowOf(documentId, names.keep);
   });
   while (!(await save()));
 }
@@ -378,8 +379,12 @@ describe('a document stored before what it names was kept', () => {
     const { goOn } = await readUpToKeeping(docId);
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${newer} FOR UPDATE`;
-      fs.writeFileSync(filePath, address(newer));
-      await keep(docId, [newer]);
+      // As the change that put it there was lost.
+      await savingText(docId, new Set([newer]), async (names) => {
+        await withRowOf(docId, names.leaveUnread);
+        fs.writeFileSync(filePath, address(newer));
+        await withRowOf(docId, names.textIsThere);
+      });
       expect([await named(docId), await readAt(docId)]).toEqual([new Set(), null]);
       await goOn();
       expect([await named(docId), await readAt(docId)]).toEqual([new Set(), null]);

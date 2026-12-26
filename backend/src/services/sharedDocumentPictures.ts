@@ -45,7 +45,9 @@
 // the database for them (keepNames): it asks a few times (ROWS_ASKED_FOR)
 // and leaves the document unread, for a later one. What it read the document
 // to name counts for its own answer all the same where that is about a delete
-// (NamedUnkept): the picture would be gone before anyone read it again.
+// (NamedUnkept): the picture would be gone before anyone read it again. A
+// document that is stored or saved waits with all of it, so one that was
+// answered has every name kept (keepEveryName).
 //
 // What is kept of a document not read may be what its text named before a
 // save (savingText). It keeps a picture from being deleted, since the text
@@ -65,6 +67,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { storedFilePath } from '../utils/storedPath';
+import { RowHeld } from './changeThatWaits';
 
 /** How much of a document is read for addresses: far more than any handout, so a picture's address past it does not count. */
 export const MAX_SCANNED_BYTES = 1024 * 1024;
@@ -171,6 +174,11 @@ export async function keepNames(tx: Prisma.TransactionClient, documentId: string
   return true;
 }
 
+/** keepNames for a change that stores a document or its text, which is made with all of what that names or not yet (changeThatWaits). */
+export async function keepEveryName(tx: Prisma.TransactionClient, documentId: string, named: ReadonlySet<string>): Promise<void> {
+  if (!(await keepNames(tx, documentId, named))) throw new RowHeld();
+}
+
 /**
  * The saves of documents under way in this process. Each leaves its document
  * unread for a moment (savingText): no request keeps what it names then, and
@@ -220,7 +228,7 @@ export async function savingText<T>(documentId: string, named: ReadonlySet<strin
       },
       async keep(tx) {
         if (await isRead(tx)) return false;
-        await keepNames(tx, documentId, named);
+        await keepEveryName(tx, documentId, named);
         if (savesNow().some((save) => save !== mine && save.documentId === documentId)) await unread(tx);
         return true;
       },

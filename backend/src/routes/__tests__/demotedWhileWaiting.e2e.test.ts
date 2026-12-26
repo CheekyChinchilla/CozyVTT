@@ -17,8 +17,7 @@ import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { toJson } from '../../utils/prisma-json';
 import { ACCOUNT_DELETION_TIMEOUT_MS } from '../../services/accountDeletion';
-import { CAMPAIGN_DELETION_TIMEOUT_MS } from '../../services/campaignDeletion';
-import { WAITING_TRANSACTION } from '../../services/gmNow';
+import { CAMPAIGN_DELETION_TIMEOUT_MS, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
 
 jest.setTimeout(20000);

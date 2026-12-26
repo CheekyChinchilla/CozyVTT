@@ -14,7 +14,7 @@ import type { WrittenBeside } from '../utils/fileUtils';
 import logger from '../utils/logger';
 import { within } from '../utils/mapTokens';
 import { createTurnQueue } from '../utils/turnQueue';
-import { WAITING_TRANSACTION } from './gmNow';
+import { longestFor } from './changeThatWaits';
 
 /**
  * How long a save may keep its file's turn.
@@ -23,15 +23,16 @@ import { WAITING_TRANSACTION } from './gmNow';
  * size the upload limits hold down, and a picture's thumbnail. A save the
  * disk stops is answered inside the 60 seconds the bundled proxy waits for an
  * answer (keepInStep.test.ts), unless it waited for its turn as well.
- * `changeMs`: for everything else, which is one transaction at its longest and
- * a little more, for it to be undone and say so: long past what the proxy
- * waits, as every change that waits for a lock may be. A document's save makes
- * two (savingText), which have this long between them. `tidyMs`:
- * what the answer waits for each removal of what was not wanted.
+ * `changeMs`: for everything else, and a little more, for it to be undone and
+ * say so: long past what the proxy waits, as every change that waits for a row
+ * may be. A document's save makes two changes (savingText), and a third where
+ * the second is lost once its text is in place (keepWhatIsThere). They have one
+ * limit between them, so a save never outlives its turn. `tidyMs`: what the
+ * answer waits for each removal of what was not wanted.
  */
 export const FILE_SAVE_LIMITS = {
   writeMs: 45_000,
-  changeMs: WAITING_TRANSACTION.maxWait + WAITING_TRANSACTION.timeout + 5_000,
+  changeMs: longestFor(3) + 5_000,
   tidyMs: 2_000,
 };
 

@@ -27,7 +27,8 @@ import { emitNewestState } from '../outgoingQueue';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { roleIn, roleSince } from '../mapAccess';
-import { gmEventRefusal, holdToGm, WAITING_TRANSACTION } from '../../services/gmNow';
+import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { gmEventRefusal, holdToGm } from '../../services/gmNow';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
 
 const MAP_SELECT = {
