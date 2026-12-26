@@ -7,13 +7,13 @@
 import { describe, it, expect } from 'vitest';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import type { Position, Size } from '@/types';
-import type { HexLayout } from '@/utils/rules/mapGrid';
-import { clampTokenPosition, standsOnOther, tokenCentre } from '@/utils/tokenCentre';
+import { FIRST_HEX_MIDDLE, type HexLayout } from '@/utils/rules/mapGrid';
+import { clampTokenPosition, standsOnCorner, standsOnOther, tokenCentre } from '@/utils/tokenCentre';
 import type { ArrowKey } from '../coords';
 import type { Point } from '../mapGeometry';
 import {
   hexAt, hexCentre, hexCorners, hexesBetween, hexesOfMap, hexesUnder, hexesWithin, hexesWithRoom, hexExitPoint, hexName, hexNeighbours, hexOfToken, hexRepeatPx,
-  hexStep, hexSteps, isHexOnMap, nearestFreeStand, nearestHexCentre, nearestHexCorner, nearestStand, standAfterSteps, standPosition, standsOnCorner, standWithin,
+  hexStep, hexSteps, isHexOnMap, nearestFreeStand, nearestHexCentre, nearestHexCorner, nearestStand, standAfterSteps, standPosition, standWithin,
   type Hex, type HexGrid, type HexMap,
 } from '../hexGrid';
 
@@ -58,6 +58,12 @@ describe("a hex's centre", () => {
   ])('%o %j', (grid, at, centre) => {
     expect(rounded(hexCentre(grid, hex(at)))).toEqual(centre);
   });
+});
+
+// The server turns the pattern about it (utils/tokenPlacement.ts there), and holds where it is in a file both have.
+it.each(LAYOUTS)("the first hex's middle is where both sides hold it to be (%s)", (type) => {
+  const { x, y } = hexCentre({ type, cellPx: 1 }, hex([0, 0]));
+  expect([x, y]).toEqual([expect.closeTo(FIRST_HEX_MIDDLE[type].x, 12), expect.closeTo(FIRST_HEX_MIDDLE[type].y, 12)]);
 });
 
 describe("a hex's six corners", () => {

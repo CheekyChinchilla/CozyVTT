@@ -49,6 +49,16 @@ export function footprintOf(size: StoredSize): { width: number; height: number }
 }
 
 /**
+ * Whether a token of this size, on a map of hexes, is centred where three
+ * hexes meet, and not on a hex: one an even number of cells wide, by its
+ * longer side.
+ */
+export function standsOnCorner(size: StoredSize): boolean {
+  const { width, height } = footprintOf(size);
+  return Math.max(width, height) % 2 === 0;
+}
+
+/**
  * A position that keeps the token's whole footprint (footprintOf) on a map:
  * pulled back from the far edge by its size, never below zero. A token larger
  * than the map starts at its corner. The page offers a move by it and the

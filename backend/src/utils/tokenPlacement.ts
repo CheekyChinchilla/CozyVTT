@@ -7,9 +7,9 @@
  * same number.
  */
 
-import { GRID_REPEAT, gridTypeOf, HEX_GRID_TYPES, roundPosition, type HexLayout } from './rules/mapGrid';
+import { FIRST_HEX_MIDDLE, GRID_REPEAT, gridTypeOf, HEX_GRID_TYPES, roundPosition, type HexLayout } from './rules/mapGrid';
 import { halfChord } from './tokenCircles';
-import { clampTokenPosition, footprintOf, ownReach, placeOf, sizeInCells, standsOnOther } from './tokenCentre';
+import { clampTokenPosition, footprintOf, ownReach, placeOf, sizeInCells, standsOnCorner, standsOnOther } from './tokenCentre';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -103,7 +103,9 @@ const NEARLY = 1e-9;
  * pattern is the same again a whole repeat away (GRID_REPEAT) and half a
  * repeat away both across and up, and nowhere between, so those steps go
  * from hex to hex. A token centred where three hexes meet goes by them to
- * another such corner.
+ * another such corner of the same kind: there are two, one with a hex above
+ * it and one with a hex below. The other kind is tried when none of the first
+ * is free.
  *
  * Every line of hexes is walked once, and each other token compared with the
  * line and not with its hexes: this runs while the map is locked, and a map
@@ -119,7 +121,7 @@ function nearestFreeHex(
   const { width, height } = sizeInCells(size);
   const own = ownReach(size);
   // Where this token would share the middle of each other one, and how near to that it may stand.
-  const kept = others.flatMap((other) => {
+  const kept = others.flatMap((other): KeptFrom[] => {
     const place = (other.layer ?? 'token') === layer ? placeOf(other.position) : null;
     if (!place) return [];
     const covers = sizeInCells(other.size);
@@ -130,23 +132,44 @@ function nearestFreeHex(
     }];
   });
 
+  const nearest = nearestOfPattern(from, from, size, map, kept);
+  if (nearest || !standsOnCorner(size)) return nearest;
+  // The pattern turned half way round about a hex's middle is itself, with
+  // its two kinds of corner changed about.
+  const middle = FIRST_HEX_MIDDLE[map.gridType];
+  const turned = { x: 2 * middle.x - from.x - width, y: 2 * (map.height - middle.y) - from.y - height };
+  return nearestOfPattern(turned, from, size, map, kept);
+}
+
+/** A place a token is kept from, and by how far. */
+interface KeptFrom { x: number; y: number; apart: number }
+
+/** The free place nearest to `from` among those whole hexes away from `start`, which may be off the map (nearestFreeHex). */
+function nearestOfPattern(
+  start: Point,
+  from: Point,
+  size: Size,
+  map: { width: number; height: number; gridType: HexLayout },
+  kept: readonly KeptFrom[],
+): Point | null {
   // Lines of hexes are half a repeat apart, and the hexes of one a whole
   // repeat, every second line half a one further along.
   const repeat = GRID_REPEAT[map.gridType];
   const last = clampTokenPosition({ x: Infinity, y: Infinity }, size, map);
   let best: Point | null = null;
   let bestDistance = Infinity;
-  for (let line = Math.floor(-from.y / (repeat.y / 2)); ; line++) {
-    const up = line * (repeat.y / 2);
-    const y = roundPosition(from.y + up);
+  for (let line = Math.floor(-start.y / (repeat.y / 2)); ; line++) {
+    const up = start.y + line * (repeat.y / 2);
+    const y = roundPosition(up);
     if (y > last.y) return best;
-    if (y < 0 || up ** 2 > bestDistance - NEARLY) continue;
-    const along = line % 2 === 0 ? 0 : repeat.x / 2;
-    const placeAt = (at: number): number => roundPosition(from.x + along + at * repeat.x);
+    const lineDistance = (up - from.y) ** 2;
+    if (y < 0 || lineDistance > bestDistance - NEARLY) continue;
+    const along = start.x + (line % 2 === 0 ? 0 : repeat.x / 2);
+    const placeAt = (at: number): number => roundPosition(along + at * repeat.x);
     /** The first place of the line further along than `x`, which a token stored far off the map may put anywhere: past its edges they are all alike. */
     const firstPast = (x: number): number => {
       const near = Math.max(-1, Math.min(x, last.x + 1));
-      let at = Math.floor((near - from.x - along) / repeat.x);
+      let at = Math.floor((near - along) / repeat.x);
       while (placeAt(at) <= near) at++;
       return at;
     };
@@ -167,7 +190,7 @@ function nearestFreeHex(
     for (let i = 0; i < count; i++) {
       covering += runs[i];
       if (covering > 0) continue;
-      const distance = (along + (first + i) * repeat.x) ** 2 + up ** 2;
+      const distance = (along + (first + i) * repeat.x - from.x) ** 2 + lineDistance;
       if (distance > bestDistance - NEARLY) continue;
       best = clampTokenPosition({ x: placeAt(first + i), y }, size, map);
       bestDistance = distance;

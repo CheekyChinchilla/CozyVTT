@@ -17673,8 +17673,11 @@ components:
             the server steps by whole hexes from `position` to the first place
             where the token is whole on the map and a circle as wide as its
             longer side is clear of the same circle of every other token on
-            its layer. Send the position of a hex, since the steps from a
-            place between hexes end between hexes.
+            its layer. A token of an even size stands on a corner of three
+            hexes, and the steps lead to corners of the same kind, with a hex
+            above or with one below; the other kind is tried when none of
+            those is free. Send the position of a hex, since the steps from
+            a place between hexes end between hexes.
             Anything but a boolean is refused (400), and
             `position` must still be on the map. Omitted or `false`, the token
             stands where `position` puts it, under the name sent, as before.

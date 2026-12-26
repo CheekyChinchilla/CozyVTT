@@ -211,9 +211,10 @@
  *
  * Where the hexes of a map are. The page works that out
  * (frontend/src/components/campaign/map/hexGrid.ts) and the server only steps
- * from the hex the page sent a new token to (utils/tokenPlacement.ts). Were a
- * step to end off the page's hexes, tokens added at once would stand between
- * them. The page's module is compiled here and asked about the places.
+ * from the hex the page sent a new token to, and turns the pattern about the
+ * first hex (utils/tokenPlacement.ts). Were a step to end off the page's
+ * hexes, tokens added at once would stand between them. The page's module is
+ * compiled here and asked about the places.
  *
  * The Universal VTT import's longest wait. An import waits for its turn and
  * then runs, each up to a limit (services/uvttImportQueue.ts), so the GM is
@@ -2368,13 +2369,16 @@ describe('a new token on a map of hexes whose place is taken', () => {
   // Several adds sent the same place, as two pages send it that look at the same view.
   it.each(HEX_GRID_TYPES.flatMap((type) => [1, 2, 3, 4].map((side) => [type, side] as const)))('goes to one of the page\'s hexes and shares none, on %s at size %i', (type, side) => {
     if (!standWithin || !standPosition || !hexesUnder) throw new Error('hexGrid.ts no longer has standWithin, standPosition and hexesUnder; update this test with the file');
-    const hexes: HexMap = { type, cellPx: 10, cols: 23, rows: 21 };
     const size = { width: side, height: side };
-    for (const middle of [{ x: 112, y: 97 }, { x: 0, y: 0 }, { x: 230, y: 210 }]) {
+    const roomy = { type, cellPx: 10, cols: 23, rows: 21 };
+    const cases: { hexes: HexMap; middle: At; adds: number }[] = [{ x: 112, y: 97 }, { x: 0, y: 0 }, { x: 230, y: 210 }].map((middle) => ({ hexes: roomy, middle, adds: 8 }));
+    // Room for two four wide, the second on a corner of the other kind.
+    if (side === 4) cases.push({ hexes: { type, cellPx: 10, cols: 8, rows: 8 }, middle: type === 'hex-rows' ? { x: 30, y: 26 } : { x: 26, y: 30 }, adds: 2 });
+    for (const { hexes, middle, adds } of cases) {
       const asked = standPosition(hexes, standWithin(hexes, middle, size), size);
       const placed: Placed[] = [];
-      for (let i = 0; i < 8; i++) {
-        const position = placeWithNoDrop(asked, size, 'token', { width: 23, height: 21, gridType: type }, placed);
+      for (let i = 0; i < adds; i++) {
+        const position = placeWithNoDrop(asked, size, 'token', { width: hexes.cols, height: hexes.rows, gridType: type }, placed);
         const centre = tokenCentre.tokenCentre({ position, size }, hexes.cellPx, hexes.rows);
         const stand = centre && standPosition(hexes, standWithin(hexes, centre, size), size);
         // To what rounding one position and then the other takes off.

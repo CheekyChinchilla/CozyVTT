@@ -39,7 +39,7 @@
 
 import type { Position, Size } from '@/types';
 import { GRID_REPEAT, roundPosition, type HexLayout } from '@/utils/rules/mapGrid';
-import { clampTokenPosition, footprintOf, sizeInCells, standsOnOther, tokenCentre, type CentredToken } from '@/utils/tokenCentre';
+import { clampTokenPosition, sizeInCells, standsOnCorner, standsOnOther, tokenCentre, type CentredToken } from '@/utils/tokenCentre';
 import { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
 import type { Point } from './mapGeometry';
 
@@ -309,15 +309,6 @@ export function hexesWithRoom({ type, cols, rows }: HexMap): { lines: number; fi
 }
 
 // ── Where a token stands ────────────────────────────────────────────────────
-
-/**
- * Whether a token of this size is centred where three hexes meet, and not on
- * a hex: one an even number of cells wide, by its longer side.
- */
-export function standsOnCorner(size: Size): boolean {
-  const { width, height } = footprintOf(size);
-  return Math.max(width, height) % 2 === 0;
-}
 
 /** The centre a token of `size` has when it is put down at a point: the nearest hex's, or the nearest corner. The map's edges are not asked. */
 export function nearestStand(grid: HexGrid, at: Point, size: Size): Point {

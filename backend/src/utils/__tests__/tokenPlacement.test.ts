@@ -219,7 +219,23 @@ describe('placeWithNoDrop', () => {
     mockWork.compared = 0;
     expect(placeWithNoDrop({ x: 0, y: 0 }, ten, 'token', hexes, others)).toEqual(expected);
     const lines = Math.ceil(hexes.height / (GRID_REPEAT[gridType].y / 2));
-    expect(mockWork.compared).toBeLessThanOrEqual(lines * others.length);
+    // Once more for the other kind of corner, where none of the first is free.
+    expect(mockWork.compared).toBeLessThanOrEqual(lines * others.length * (expected.x === 0 ? 2 : 1));
+  });
+
+  // Of the corners where three hexes meet, one kind has a hex above it and the other a hex below.
+  it.each([
+    ['hex-rows', { x: 1, y: 3.402 }, { x: 4, y: 0.515 }],
+    ['hex-columns', { x: 0.598, y: 3 }, { x: 3.485, y: 0 }],
+  ] as const)('goes to a corner of the other kind where none like the one asked for is free, on a map of %s', (gridType, asked, other) => {
+    const four = { width: 4, height: 4 };
+    const hexes = { width: 8, height: 8, gridType };
+    expect(placeWithNoDrop(asked, four, 'token', hexes, [at(asked.x, asked.y, four)])).toEqual(other);
+    // With none of either free it stays.
+    expect(placeWithNoDrop(asked, four, 'token', hexes, [at(asked.x, asked.y, four), at(other.x, other.y, four)])).toEqual(asked);
+    // One an odd number of hexes wide is centred on a hex, and there is one kind of those.
+    const three = { width: 3, height: 3 };
+    expect(placeWithNoDrop(asked, three, 'token', hexes, [at(0, 0, { width: 8, height: 8 })])).toEqual(asked);
   });
 
   it.each(HEX_GRID_TYPES)('passes over tokens stored far off a map of %s, or too large to be on one', (gridType) => {
