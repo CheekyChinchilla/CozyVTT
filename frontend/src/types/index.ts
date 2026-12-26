@@ -1488,6 +1488,12 @@ export interface CreateTokenRequest {
    */
   autoPlace?: boolean;
   /**
+   * Put beside another token, as a copy is: the server keeps `position` unless
+   * another token of the layer is in the way there, and then puts this one on
+   * the nearest clear place. The name stays as it is sent.
+   */
+  keepClear?: boolean;
+  /**
    * With a stat block labelled with a game system package: the checksum of
    * the definition the list it was placed from was drawn with
    * (statBlockReload.tsx's placedDrawnOn). The server answers 409

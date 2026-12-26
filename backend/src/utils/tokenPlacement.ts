@@ -4,11 +4,13 @@
  * names the square it is looking at, or on a map of hexes the hex it found
  * free; the server settles the rest under the map's lock, from the tokens as
  * they are then, so two GMs adding at once cannot take the same place or the
- * same number.
+ * same number. And where a token goes that was put beside another, as a copy
+ * is, when something has come to stand there meanwhile.
  */
 
+import { isClearPlace, nearestClearPlace } from './rules/clearPlaces';
 import { isFreePlace, nearestFreePlace, positionAbout, tokenSite, tokensStanding } from './rules/hexPlaces';
-import { gridTypeOf, HEX_GRID_TYPES } from './rules/mapGrid';
+import { gridTypeOf, HEX_GRID_TYPES, type HexLayout } from './rules/mapGrid';
 import { clampTokenPosition, footprintOf, placeOf } from './tokenCentre';
 
 type Point = { x: number; y: number };
@@ -87,31 +89,64 @@ export function nearestFreePosition(
   return best ?? clampTokenPosition({ x: Math.round(from.x), y: Math.round(from.y) }, size, map);
 }
 
+/** A map as a token is placed on it. */
+interface PlacedMap { width: number; height: number; gridType: string }
+
+const hexLayoutOf = (map: PlacedMap): HexLayout | undefined => {
+  const gridType = gridTypeOf(map.gridType);
+  return HEX_GRID_TYPES.find((hex) => hex === gridType);
+};
+
+const onLayer = (others: readonly PlacedToken[], layer: string): PlacedToken[] => others.filter((other) => (other.layer ?? 'token') === layer);
+
 /**
- * Where a token of `size` on `layer` added with no drop position goes. On a
- * map of hexes that is where it was asked for, kept on the map: the page
- * found the nearest free place, and asks the same question of it
- * (rules/hexPlaces.ts). Where a token of the layer has come to be in its way
- * it is the free place nearest to that one, and with none free it stays where
- * it was asked for. On every other map it is the nearest free square.
+ * Where a token of `size` on `layer` goes on a map of hexes: where it was
+ * asked for, kept on the map, as the page found that place and asks the same
+ * question of it (rules/hexPlaces.ts). Where a token of the layer has come to
+ * be in its way it is the free place nearest to that one, and with none free
+ * it stays where it was asked for.
+ */
+function placeOnHexes(type: HexLayout, asked: Point, size: Size, layer: string, map: PlacedMap, others: readonly PlacedToken[]): Point {
+  const hexes = { type, cols: map.width, rows: map.height };
+  const token = { position: clampTokenPosition(asked, size, map), size };
+  const there = tokensStanding(hexes, onLayer(others, layer));
+  const site = tokenSite(hexes, token);
+  if (!site || isFreePlace(hexes, token, there)) return token.position;
+  const free = nearestFreePlace(hexes, site.at, size, there);
+  return free ? positionAbout(hexes, free, size) : token.position;
+}
+
+/**
+ * Where a token of `size` on `layer` added with no drop position goes: on a
+ * map of hexes as placeOnHexes says, and on every other the nearest free
+ * square.
  */
 export function placeWithNoDrop(
   asked: Point,
   size: Size,
   layer: string,
-  map: { width: number; height: number; gridType: string },
+  map: PlacedMap,
   others: readonly PlacedToken[],
 ): Point {
-  const gridType = gridTypeOf(map.gridType);
-  const type = HEX_GRID_TYPES.find((hex) => hex === gridType);
-  if (!type) return nearestFreePosition(asked, size, layer, map, others);
-  const hexes = { type, cols: map.width, rows: map.height };
-  const token = { position: clampTokenPosition(asked, size, map), size };
-  const there = tokensStanding(hexes, others.filter((other) => (other.layer ?? 'token') === layer));
-  const site = tokenSite(hexes, token);
-  if (!site || isFreePlace(hexes, token, there)) return token.position;
-  const free = nearestFreePlace(hexes, site.at, size, there);
-  return free ? positionAbout(hexes, free, size) : token.position;
+  const hexes = hexLayoutOf(map);
+  return hexes ? placeOnHexes(hexes, asked, size, layer, map, others) : nearestFreePosition(asked, size, layer, map, others);
+}
+
+/**
+ * Where a token of `size` on `layer` goes that was put beside another, as a
+ * copy is: where it was asked for, while no token of the layer is in its way
+ * there, by the page's own question (rules/clearPlaces.ts, or on a map of
+ * hexes rules/hexPlaces.ts). It is otherwise the nearest place where none is,
+ * by whole squares from there, and with none left where it was asked for.
+ */
+export function placeKeptClear(asked: Point, size: Size, layer: string, map: PlacedMap, others: readonly PlacedToken[]): Point {
+  const hexes = hexLayoutOf(map);
+  if (hexes) return placeOnHexes(hexes, asked, size, layer, map, others);
+  const type = gridTypeOf(map.gridType);
+  const start = clampTokenPosition(asked, size, map);
+  const there = onLayer(others, layer);
+  if (isClearPlace(type, start, size, there)) return start;
+  return nearestClearPlace({ type, cols: map.width, rows: map.height }, start, size, there) ?? start;
 }
 
 const sameName = (a: string): string => a.trim().toLowerCase();

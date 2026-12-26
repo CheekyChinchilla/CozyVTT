@@ -204,7 +204,7 @@ describe('duplicating a token beside another', () => {
     api.addToken.mockResolvedValueOnce({ message: 'ok', token: { ...goblin, id: 'goblin-2' } });
     await userEvent.click(screen.getByRole('button', { name: 'Duplicate Goblin' }));
     await waitFor(() => expect(api.addToken).toHaveBeenCalled());
-    expect(api.addToken.mock.calls[0][2]).toMatchObject({ position: { x: 7, y: 6 } });
+    expect(api.addToken.mock.calls[0][2]).toMatchObject({ name: 'Goblin', position: { x: 7, y: 6 }, keepClear: true });
   });
 });
 

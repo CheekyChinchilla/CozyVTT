@@ -53,6 +53,12 @@ describe('tokenCopyRequest', () => {
     expect(tokenCopyRequest(full, { x: 11, y: 2 }).position).toEqual({ x: 11, y: 2 });
   });
 
+  it('asks the server to keep the copy clear of a token put there meanwhile, and its name as it is', () => {
+    const request = tokenCopyRequest(full, { x: 11, y: 2 });
+    expect(request.keepClear).toBe(true);
+    expect(request).not.toHaveProperty('autoPlace');
+  });
+
   it('sends the asset id, not a serving path the server would have to unpick', () => {
     expect(tokenCopyRequest(full, { x: 0, y: 0 }).imageUrl).toBe('asset-9');
     expect(tokenCopyRequest({ ...full, imageUrl: 'asset-9' }, { x: 0, y: 0 }).imageUrl).toBe('asset-9');

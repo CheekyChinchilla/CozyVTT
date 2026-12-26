@@ -26,8 +26,9 @@
 
 import type { CampaignMap, Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
+import { boxesOverlap, isClearPlace, nearestClearPlace } from '@/utils/rules/clearPlaces';
 import { gridTypeOf, HEX_GRID_TYPES, roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
-import { centreCell, clampTokenPosition, footprintOf, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
+import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { ArrowKey, PxRect } from './gridUnits';
 import { hexAt, hexCentre, hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, isFreeStand, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type Hex, type HexMap } from './hexGrid';
 import type { Point } from './mapGeometry';
@@ -435,87 +436,16 @@ export function besidePosition(cells: GridCells, from: Position, size: Size, oth
   const next = nextTo(cells, from, size);
   if (isClearOf(cells, next, size, all)) return next;
   const hexes = hexesOf(cells);
-  if (!hexes) return nearestClearStep(cells, from, size, all) ?? next;
+  if (!hexes) return nearestClearPlace(cells, keptOnMap(cells, from, size), size, all) ?? next;
   // From the hex itself: its place as stored is rounded, which would pick between places as near.
   const free = nearestFreeStand(hexes, standWithin(hexes, middleIn(hexes, from, size), size), size, all);
   return free ? standPosition(hexes, free, size) : next;
 }
 
-/** Whether a token of `size` at a position is in nobody's way: it shares no place with another (footprintsOverlap), or on hexes as the server asks it (isFreeStand). */
+/** Whether a token of `size` at a position is in nobody's way, as the server asks it too: isClearPlace, or on hexes isFreeStand. */
 function isClearOf(cells: GridCells, position: Position, size: Size, others: readonly CentredToken[]): boolean {
   const hexes = hexesOf(cells);
-  if (hexes) return isFreeStand(hexes, { position, size }, others);
-  return !others.some((other) => {
-    const place = placeOf(other.position);
-    if (!place) return false;
-    return footprintsOverlap(cells, { position, size }, { position: place, size: sizeInCells(other.size) });
-  });
-}
-
-/** A side of a map as a copy may be put along it: `count` places a whole square apart, the first of them at `first`. */
-interface Steps { first: number; count: number }
-
-/**
- * The places along a side where a token `length` long shares more with
- * another than it may (sharesRoom): from the first one given up to the last,
- * which is not one of them. They are always in a row.
- */
-function stepsSharing(cells: GridCells, { first, count }: Steps, length: number, otherFrom: number, otherLength: number): [number, number] {
-  const shares = (step: number): boolean => sharesRoom(cells, first + step, length, otherFrom, otherLength);
-  let from = Math.min(count, Math.max(0, Math.floor(otherFrom - length - first)));
-  let to = Math.max(from, Math.min(count, Math.ceil(otherFrom + otherLength - first) + 1));
-  while (from < to && !shares(from)) from++;
-  while (to > from && !shares(to - 1)) to--;
-  return [from, to];
-}
-
-/**
- * The clear place fewest squares from a position, by whole ones from it, the
- * token whole on the map; of several as near, the one furthest right, then
- * the highest. Null where there is none.
- *
- * Each other token takes a rectangle of places, whose corners are marked, and
- * one walk over the places adds the marks up: comparing every place with
- * every token held the page for seconds on a large crowded map.
- */
-function nearestClearStep(cells: GridCells, from: Position, size: Size, others: readonly CentredToken[]): Position | null {
-  const start = keptOnMap(cells, from, size);
-  const covers = footprintOf(size);
-  const stepsAlong = (at: number, room: number): Steps => ({ first: at - Math.floor(at), count: Math.floor(at) + Math.floor(room - at) + 1 });
-  const across = stepsAlong(start.x, cells.cols - covers.width);
-  const up = stepsAlong(start.y, cells.rows - covers.height);
-  if (across.count <= 0 || up.count <= 0) return null;
-
-  const stride = across.count + 1;
-  const marks = new Int32Array(stride * (up.count + 1));
-  for (const other of others) {
-    const place = placeOf(other.position);
-    if (!place) continue;
-    const { width, height } = sizeInCells(other.size);
-    const [left, right] = stepsSharing(cells, across, size.width, place.x, width);
-    const [bottom, top] = stepsSharing(cells, up, size.height, place.y, height);
-    marks[bottom * stride + left] += 1;
-    marks[bottom * stride + right] -= 1;
-    marks[top * stride + left] -= 1;
-    marks[top * stride + right] += 1;
-  }
-
-  let best: Position | null = null;
-  let bestFar = Infinity;
-  for (let y = 0; y < up.count; y++) {
-    for (let x = 0; x < across.count; x++) {
-      const at = y * stride + x;
-      // How many tokens are over this place: what the marks up to it come to.
-      marks[at] += (x > 0 ? marks[at - 1] : 0) + (y > 0 ? marks[at - stride] : 0) - (x > 0 && y > 0 ? marks[at - stride - 1] : 0);
-      if (marks[at] > 0) continue;
-      const position = { x: across.first + x, y: up.first + y };
-      const far = Math.round(position.x - start.x) ** 2 + Math.round(position.y - start.y) ** 2;
-      if (far > bestFar || (far === bestFar && best && (position.x < best.x || (position.x === best.x && position.y < best.y)))) continue;
-      best = position;
-      bestFar = far;
-    }
-  }
-  return best && keptOnMap(cells, best, size);
+  return hexes ? isFreeStand(hexes, { position, size }, others) : isClearPlace(cells.type, position, size, others);
 }
 
 /**
@@ -585,19 +515,9 @@ export function onItsHexes(cells: GridCells, token: CentredToken, at: Position):
   return hexesUnder(hexes, token).some((hex) => hex.col === col && hex.row === row);
 }
 
-/** How much of a square two tokens may share, across or up, and still stand side by side where there is no grid. */
-const SHOULDER_ROOM = 0.1;
-
-/** Whether two tokens share more of one side of the map, across or up, than they may (footprintsOverlap); not for a map of hexes. */
-const sharesRoom = (cells: GridCells, from: number, length: number, otherFrom: number, otherLength: number): boolean =>
-  roundPosition(Math.min(from + length, otherFrom + otherLength) - Math.max(from, otherFrom)) > (standsAnywhere(cells.type) ? SHOULDER_ROOM : 0);
-
 /**
- * Whether two tokens stand in each other's space: on a map of squares, when
- * they cover a square between them, and on one of hexes, a hex (hexesUnder);
- * with no grid, when they share more than a tenth of a square both across and
- * up. What they share is counted to a thousandth, as positions are kept, so a
- * tenth is a tenth wherever they stand.
+ * Whether two tokens stand in each other's space: on a map of hexes, when a
+ * hex is under both (hexesUnder), and on any other as boxesOverlap says.
  */
 export function footprintsOverlap(
   cells: GridCells,
@@ -609,6 +529,5 @@ export function footprintsOverlap(
     const under = hexesUnder(hexes, b);
     return hexesUnder(hexes, a).some((hex) => under.some(({ col, row }) => col === hex.col && row === hex.row));
   }
-  return sharesRoom(cells, a.position.x, a.size.width, b.position.x, b.size.width)
-    && sharesRoom(cells, a.position.y, a.size.height, b.position.y, b.size.height);
+  return boxesOverlap(cells.type, a, b);
 }

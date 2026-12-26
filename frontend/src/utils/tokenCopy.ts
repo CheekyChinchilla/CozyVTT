@@ -27,6 +27,8 @@ export function tokenCopyRequest(token: Token, position: Position): CreateTokenR
     // send what it stores instead of a path it would have to unpick.
     imageUrl: extractAssetId(imageUrl) ?? imageUrl,
     position,
+    // Another tab may have put a copy there since this one looked (copyPosition).
+    keepClear: true,
   };
 }
 
@@ -34,7 +36,9 @@ export function tokenCopyRequest(token: Token, position: Position): CreateTokenR
  * Where a duplicate of a token goes: beside it, by the map's kind of grid
  * (besidePosition), clear of the layer's other tokens and with its whole
  * footprint on the map. Null for a token with no place (placeOf), which has
- * nothing beside it: no copy is made, and NO_PLACE_TO_COPY says so.
+ * nothing beside it: no copy is made, and NO_PLACE_TO_COPY says so. The
+ * server asks again as it adds the copy (`keepClear`), by the tokens there
+ * are then.
  */
 export function copyPosition(token: Token, map: CellsOfMap & { id: string }): Position | null {
   const place = placeOf(token.position);

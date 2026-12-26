@@ -9492,7 +9492,9 @@ paths:
         assigns the token's `id`. With `autoPlace: true` the server also
         chooses the nearest free square, or on a map of hexes keeps
         `position` while that place is free and else chooses the nearest
-        free hex, and numbers a repeated name (see `TokenInput`).
+        free hex, and numbers a repeated name (see `TokenInput`). With
+        `keepClear: true` it keeps `position` unless another token is in the
+        way there, and the name as sent.
 
         A map holds at most 1,000 tokens. Adding one to a full map answers
         400 with `error: Limit Exceeded` and adds nothing; the count is taken
@@ -17680,6 +17682,24 @@ components:
             Anything but a boolean is refused (400), and
             `position` must still be on the map. Omitted or `false`, the token
             stands where `position` puts it, under the name sent, as before.
+        keepClear:
+          type: boolean
+          description: >
+            Only on adding a token (`POST`), for one put beside another, as a
+            copy is. When `true` the token goes at `position` unless another
+            token on its layer is in the way there, and then on the nearest
+            place, by straight-line distance, where none is; that is settled
+            under the map's lock, so two copies sent at once cannot take the
+            same place. A token is in the way when both cover a square
+            between them on a `square` map, when the two share more than a
+            tenth of a square both across and up on `none`, and on
+            `hex-rows` and `hex-columns` as `autoPlace` counts it. The
+            nearest place is a whole number of squares across and up from
+            `position` on `square` and `none`; of several as near, the one
+            with the highest `x`, then the highest `y`. On a map of hexes it
+            is the one `autoPlace` finds. With no such place, the token goes
+            at `position`. The name is kept as sent. Anything but a boolean
+            is refused (400). With `autoPlace: true` too, that decides.
         sightRadius:
           type: number
           minimum: 0

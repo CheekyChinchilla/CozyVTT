@@ -80,6 +80,7 @@ describe('the nearest clear place to an original', () => {
     const [original, ...others] = crowd;
     expect(besidePosition(mapCells({ width: 100, height: 100, gridType }), original.position, original.size, others)).toEqual(expected);
     // The steps across, and up, that a token ten squares wide can keep one as wide from.
+    expect(work.rounded).toBeGreaterThanOrEqual(crowd.length * 2);
     expect(work.rounded).toBeLessThanOrEqual(crowd.length * 2 * 25);
   });
 
