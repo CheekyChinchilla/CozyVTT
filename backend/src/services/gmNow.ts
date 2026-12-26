@@ -77,11 +77,16 @@ export async function changeCampaignAsGm<T>(sender: MapMember, change: (tx: Pris
   }
 }
 
-/** Store something new of the campaign's as its GM. It names the campaign, and waits for a holder of the campaign's row as the foreign key would. */
-export function addToCampaignAsGm<T>(sender: MapMember, add: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+/**
+ * Store, change or remove something of the campaign's as its GM. The write
+ * waits by itself, a new row that names the campaign for whoever holds the
+ * campaign's, and the role is asked once it is written. Throws NotTheGmNow,
+ * having changed nothing.
+ */
+export function writeAsGm<T>(sender: MapMember, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${sender.campaignId} FOR KEY SHARE`;
+    const written = await write(tx);
     await holdToGm(tx, sender);
-    return add(tx);
+    return written;
   }, WAITING_TRANSACTION);
 }

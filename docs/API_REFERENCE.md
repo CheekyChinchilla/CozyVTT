@@ -1551,6 +1551,8 @@ Upload a new asset. Uses `multipart/form-data`.
 
 A `name`, `description` or `tags` over its limit, or sent more than once, is refused with `400` and a message naming the field, and the file is not kept.
 
+Whether you may place a file at that scope is asked again once it is stored. A GM who handed the role over while their file was on its way is answered `403`, and the file is not kept.
+
 A request may carry at most 100 text fields. A field name is at most 100 bytes, a field's value at most 16 KB, and a name written like `a[b][c]` may go no more than five levels deep, with no number above 1000 between the brackets. The other upload routes share these limits: the campaign import and its preview, the Universal VTT import and a backup restore. A body that breaks them is refused with `400` and `error: "Upload Error"` (`"Invalid Backup"` on a restore), and so is one that is cut off or malformed, on every route but the restore.
 
 ---

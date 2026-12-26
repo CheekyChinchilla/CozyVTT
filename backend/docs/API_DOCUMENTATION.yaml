@@ -364,7 +364,7 @@ tags:
       system. The caller's role is read again once the wait is over. A GM who
       handed the role over meanwhile, or a member who has left, is answered
       403 as they would be any day, and nothing is changed. The same goes for
-      Sessions, Maps, Creatures and Token Templates.
+      Sessions, Maps, Creatures, Token Templates, Documents and Invitations.
   - name: Sessions
     description: Game session lifecycle management
   - name: Characters
@@ -376,7 +376,15 @@ tags:
       is, are read again once the wait is over, and the request is answered
       as if it had come then.
   - name: Assets
-    description: File upload and asset management
+    description: |
+      File upload and asset management.
+
+      Who may place a file at a scope is asked again once the upload has
+      arrived and the file is stored, for a typed document and a move to
+      another scope too. One who was allowed as the request came and is not
+      any more is answered 403, and nothing is stored. A save over a document
+      or a drawn picture asks its own rule again once the saves of the same
+      file ahead of it are done.
   - name: Maps
     description: |
       Map management and token manipulation.

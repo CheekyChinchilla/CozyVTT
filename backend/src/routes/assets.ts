@@ -1,6 +1,6 @@
 import { Router, Response } from 'express';
 import type { NextFunction } from 'express';
-import type { Prisma } from '@prisma/client';
+import type { Asset, Prisma } from '@prisma/client';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
@@ -29,9 +29,10 @@ import {
   TYPED_DOCUMENT_MIME,
 } from '../validators/documents';
 import {
-  canReadAsset, type AssetAccessFacts, canPlaceAssetAtScope, mayChangeAsset, mapPictureAssetIdsHiddenFrom,
+  canReadAsset, type AssetAccessFacts, canPlaceAssetAtScope, type ScopeDecision, mayChangeAsset, mapPictureAssetIdsHiddenFrom,
   assetChangeFactsFor,
 } from '../services/permissions';
+import { WAITING_TRANSACTION } from '../services/gmNow';
 import { assetUsageFor } from '../services/assetUsage';
 import { mayRemoveAsset } from '../services/assetRemoval';
 import { recordDocumentPictures, assetIdsNamedInBytes, assetIdsNamedInFile } from '../services/sharedDocumentPictures';
@@ -95,6 +96,32 @@ export const uploadLimiter = rateLimit({
  * stay out of every response, the one that creates or changes the row
  * included.
  */
+/** Thrown where who may place a file somewhere changed while it was being stored, with what they are answered now. */
+class PlacedByWhoMayNot extends Error {
+  constructor(readonly decision: Extract<ScopeDecision, { allowed: false }>) {
+    super('The file may not be placed there any more');
+  }
+}
+
+/**
+ * Store or move a file, as `place` writes it, and ask once it is written that
+ * its sender may still place it there (canPlaceAssetAtScope): a new row that
+ * names a campaign waits for whoever holds the campaign, and an upload has
+ * been on its way since it was first asked. Throws PlacedByWhoMayNot, having
+ * stored nothing.
+ */
+function placeAsset<T>(
+  { userId, type, scope, campaignId, isAdmin }: { userId: string; type: AssetTypes; scope: AssetScopes; campaignId: string | null | undefined; isAdmin: boolean },
+  place: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    const placed = await place(tx);
+    const decision = await canPlaceAssetAtScope(userId, type, scope, campaignId ?? undefined, isAdmin, tx);
+    if (!decision.allowed) throw new PlacedByWhoMayNot(decision);
+    return placed;
+  }, WAITING_TRANSACTION);
+}
+
 const ASSET_PUBLIC_SELECT = {
   id: true,
   type: true,
@@ -558,7 +585,8 @@ router.post(
       // Create asset record in database
       // Normalize paths: convert Windows backslashes to forward slashes so
       // paths stored during local dev also work in Linux Docker containers.
-      const asset = await prisma.asset.create({
+      const placing = { userId, type: req.assetType!, scope: req.assetScope!, campaignId: req.campaignId, isAdmin: req.session.platformRole === 'ADMIN' };
+      const asset = await placeAsset(placing, (tx) => tx.asset.create({
         data: {
           type: req.assetType!,
           scope: req.assetScope!,
@@ -575,7 +603,7 @@ router.post(
           tags,
         },
         select: ASSET_PUBLIC_SELECT,
-      });
+      }));
 
       // What a document names is kept as it is stored, for the handouts'
       // pictures and the delete's check; a PDF names nothing.
@@ -600,7 +628,8 @@ router.post(
         asset,
       });
     } catch (error) {
-      logger.error('Error creating asset record', { err: error });
+      const refused = error instanceof PlacedByWhoMayNot ? error.decision : null;
+      if (!refused) logger.error('Error creating asset record', { err: error });
 
       // Clean up the uploaded file, and its thumbnail, if the insert fails
       for (const leftover of [req.file?.path, thumbnailPath]) {
@@ -612,6 +641,7 @@ router.post(
         }
       }
 
+      if (refused) return res.status(refused.status).json({ error: 'Forbidden', message: refused.message });
       return res.status(500).json({
         error: 'Internal Server Error',
         message: 'Failed to save asset',
@@ -884,7 +914,8 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
     const { name, description, format, content, scope, campaignId } = parsed.data;
     const userId = req.session.userId!;
 
-    const decision = await canPlaceAssetAtScope(userId, 'DOCUMENT', scope, campaignId, req.session.platformRole === 'ADMIN');
+    const isAdmin = req.session.platformRole === 'ADMIN';
+    const decision = await canPlaceAssetAtScope(userId, 'DOCUMENT', scope, campaignId, isAdmin);
     if (!decision.allowed) {
       return res.status(decision.status).json({
         error: decision.status === 400 ? 'Validation Error' : 'Forbidden',
@@ -903,7 +934,7 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
     const filePath = path.join(dir, filename).replace(/\\/g, '/');
     await fs.promises.writeFile(filePath, bytes);
 
-    const asset = await prisma.asset
+    const asset = await placeAsset({ userId, type: 'DOCUMENT', scope, campaignId: decision.campaignId, isAdmin }, (tx) => tx.asset
       .create({
         data: {
           type: 'DOCUMENT',
@@ -920,7 +951,7 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
           tags: [],
         },
         select: ASSET_PUBLIC_SELECT,
-      })
+      }))
       .catch(async (error: unknown) => {
         // No row names the file just written, so it goes too.
         await deleteFile(filePath).catch((deleteError) =>
@@ -932,6 +963,7 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
 
     return res.status(201).json({ asset });
   } catch (error) {
+    if (error instanceof PlacedByWhoMayNot) return res.status(error.decision.status).json({ error: 'Forbidden', message: error.decision.message });
     logger.error('Error creating document', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create document' });
   }
@@ -991,6 +1023,8 @@ router.put('/documents/:id/content', authenticated, async (req: AuthenticatedReq
     const done = await documentSaveTurns.turnFor(asset.id);
     let updated: Prisma.AssetGetPayload<{ select: typeof ASSET_PUBLIC_SELECT }>;
     try {
+      // Asked again in the document's turn: its sender may have left the campaign, or stopped being its GM, behind another save.
+      if (!(await mayChangeAsset(asset, req.session.userId!, isAdmin))) return res.status(404).json({ error: 'Not Found', message: 'Document not found' });
       await writeFileAtomically(documentPath, bytes);
       updated = await prisma.asset.update({
         where: { id: asset.id },
@@ -1028,6 +1062,21 @@ interface PictureReplaceRequest extends UploadRequest {
   replacing?: string;
 }
 
+/** What a save over the picture `asset` is refused with, or null where the sender may make it. */
+async function pictureSaveRefused(asset: Asset | null, req: Pick<AuthenticatedRequest, 'session'>): Promise<[status: number, body: { error: string; message: string }] | null> {
+  if (!asset || !(await canReadAsset(asset, req.session.userId!, req.session.platformRole === 'ADMIN'))) {
+    return [404, { error: 'Not Found', message: 'Asset not found' }];
+  }
+  if (!isDrawnPicture(asset) || asset.scope !== 'CAMPAIGN' || !asset.campaignId) {
+    return [400, { error: 'Validation Error', message: NOT_A_DRAWN_PICTURE }];
+  }
+  const membership = await prisma.campaignMembership.findUnique({
+    where: { userId_campaignId: { userId: req.session.userId!, campaignId: asset.campaignId } },
+    select: { role: true },
+  });
+  return membership?.role === 'GM' ? null : [403, { error: 'Forbidden', message: "Only the campaign's GM can save over its drawn pictures" }];
+}
+
 /** Each drawn picture's saves, in turn: see the route below. */
 const pictureSaveTurns = createTurnQueue();
 
@@ -1061,23 +1110,12 @@ router.put(
     try {
       const { id } = req.params;
       const asset = typeof id === 'string' ? await prisma.asset.findUnique({ where: { id } }) : null;
-      if (!asset || !(await canReadAsset(asset, req.session.userId!, req.session.platformRole === 'ADMIN'))) {
-        return res.status(404).json({ error: 'Not Found', message: 'Asset not found' });
-      }
-      if (!isDrawnPicture(asset) || asset.scope !== 'CAMPAIGN' || !asset.campaignId) {
-        return res.status(400).json({ error: 'Validation Error', message: NOT_A_DRAWN_PICTURE });
-      }
-      const membership = await prisma.campaignMembership.findUnique({
-        where: { userId_campaignId: { userId: req.session.userId!, campaignId: asset.campaignId } },
-        select: { role: true },
-      });
-      if (membership?.role !== 'GM') {
-        return res.status(403).json({ error: 'Forbidden', message: "Only the campaign's GM can save over its drawn pictures" });
-      }
-      req.replacing = asset.id;
+      const refused = await pictureSaveRefused(asset, req);
+      if (refused) return res.status(refused[0]).json(refused[1]);
+      req.replacing = asset!.id;
       req.assetType = 'MAP';
       req.assetScope = 'CAMPAIGN';
-      req.campaignId = asset.campaignId;
+      req.campaignId = asset!.campaignId!;
       return next();
     } catch (error) {
       logger.error('Error checking a drawn picture to save over', { err: error });
@@ -1102,12 +1140,12 @@ router.put(
     const save = async (): Promise<[number, object]> => {
       const done = await pictureSaveTurns.turnFor(req.replacing!);
       try {
-        // Read again in the picture's turn: a save, a delete or a move may have landed meanwhile.
+        // Asked again in the picture's turn: a save, a delete or a move may
+        // have landed since the upload began, and its sender stopped being the GM.
         const asset = await prisma.asset.findUnique({ where: { id: req.replacing! } });
-        if (!asset) {
-          return [404, { error: 'Not Found', message: 'Asset not found' }];
-        }
-        if (!isDrawnPicture(asset) || asset.scope !== 'CAMPAIGN' || asset.campaignId !== req.campaignId) {
+        const refused = await pictureSaveRefused(asset, req);
+        if (refused) return refused;
+        if (!asset || asset.campaignId !== req.campaignId) {
           return [400, { error: 'Validation Error', message: NOT_A_DRAWN_PICTURE }];
         }
         const target = storedFilePath(asset.filePath);
@@ -1739,7 +1777,7 @@ router.patch('/:id/scope', authenticated, async (req: AuthenticatedRequest, res:
       }
     }
 
-    const updated = await prisma.asset.update({
+    const moved = (db: Prisma.TransactionClient) => db.asset.update({
       where: { id },
       data: {
         scope,
@@ -1747,6 +1785,9 @@ router.patch('/:id/scope', authenticated, async (req: AuthenticatedRequest, res:
       },
       select: ASSET_PUBLIC_SELECT,
     });
+    // An admin may move any file anywhere, so there is nothing to ask again.
+    const updated = isAdmin ? await moved(prisma)
+      : await placeAsset({ userId, type: asset.type, scope, campaignId: resolvedCampaignId, isAdmin }, moved);
 
     // Only an admin can move another user's personal file: anyone else is
     // refused above by mayChangeAsset.
@@ -1766,6 +1807,7 @@ router.patch('/:id/scope', authenticated, async (req: AuthenticatedRequest, res:
     const canChange = await mayChangeAsset(updated, userId, isAdmin);
     return res.json({ message: 'Asset scope updated successfully', asset: { ...updated, canChange } });
   } catch (error) {
+    if (error instanceof PlacedByWhoMayNot) return res.status(error.decision.status).json({ error: 'Forbidden', message: error.decision.message });
     logger.error('Error updating asset scope', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

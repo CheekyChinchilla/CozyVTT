@@ -193,7 +193,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Nobody outside a campaign can hold up its table.** Someone running a campaign of their own on the same server could send changes naming your map, and yours waited behind them. They were always refused, and are now refused before they wait.
 
-- **A change is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM, was removed from the campaign or lost control of the token went through all the same. It is now refused, and nothing is changed.
+- **A change is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM, was removed from the campaign or lost control of the token it changed went through all the same. It is now refused, and nothing is changed.
 
 - **What someone does at one table cannot land in another.** A connection that joined a second campaign while its last action was still waiting could put a roll, a combatant or a change of vibe in that campaign, without being its GM. Every action now stays in the campaign it was made in.
 

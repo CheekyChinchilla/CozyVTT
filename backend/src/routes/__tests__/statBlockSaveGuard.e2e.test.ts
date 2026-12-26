@@ -37,7 +37,7 @@ import { randomBytes } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
+import { askedWhileHeld, sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { withCreature } from '../../__tests__/helpers/creaturePackage';
 import { push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
@@ -46,7 +46,6 @@ import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import * as statBlockInCampaign from '../../services/statBlockInCampaign';
 import { GM_ROLE_NEEDED_MESSAGE } from '../../middleware/rbac';
 import { withMapsLocked } from '../../utils/mapTokens';
-import { backgroundWork } from '../../utils/backgroundWork';
 import { prisma as appPrisma } from '../../config/database';
 
 jest.setTimeout(60000);
@@ -401,25 +400,38 @@ describe('a save naming the definition loaded now', () => {
 
 /**
  * Runs `during` while another transaction holds the package's row against
- * the share lock a write takes, as an update holds it, for `holdMs`. (An
- * update's lock also holds back a row naming the package, which a writer
- * here makes before its request.)
+ * the share lock a write takes, as an update holds it, until `during` lets it
+ * go or is over. (An update's lock also holds back a row naming the package,
+ * which a writer here makes before its request.)
  */
-async function rowHeldDuring<T>(holdMs: number, during: () => Promise<T>): Promise<T> {
+async function rowHeldUntil<T>(during: (letGo: () => void) => Promise<T>): Promise<T> {
+  let letGo: () => void = () => {};
+  const isLetGo = new Promise<void>((resolve) => { letGo = resolve; });
   let taken: () => void = () => {};
   const isTaken = new Promise<void>((resolve) => { taken = resolve; });
   const held = prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${ID} FOR NO KEY UPDATE`;
     taken();
-    await new Promise((resolve) => { setTimeout(resolve, holdMs); });
-  }, { timeout: holdMs + 10_000 });
+    await isLetGo;
+  }, { timeout: 60_000 });
   await isTaken;
   try {
-    return await during();
+    return await during(letGo);
   } finally {
+    letGo();
     await held;
   }
 }
+
+/** rowHeldUntil for `holdMs`, however soon `during` is over. */
+const rowHeldDuring = <T>(holdMs: number, during: () => Promise<T>): Promise<T> => rowHeldUntil(async (letGo) => {
+  const over = new Promise<void>((resolve) => { setTimeout(resolve, holdMs); }).then(letGo);
+  try {
+    return await during();
+  } finally {
+    await over;
+  }
+});
 
 /** Settles once a write in this process has met a change of the package holding its row, and waits for it to let go. */
 async function waitingForPackageRow(): Promise<void> {
@@ -435,10 +447,11 @@ describe('a save whose sender stops being the GM while it waits for the package'
   const roleIn = (campaignId: string, role: 'GM' | 'PLAYER') => prisma.campaignMembership.updateMany({ where: { campaignId, userId: gmId }, data: { role } });
 
   /** Send a save while the package's row is held, and take the seat in `campaignId` away once it waits for the row. */
-  const demotedWhileWaiting = <T>(campaignId: string, send: () => Promise<T>): Promise<T> => rowHeldDuring(1_500, async () => {
+  const demotedWhileWaiting = <T>(campaignId: string, send: () => Promise<T>): Promise<T> => rowHeldUntil(async (letGo) => {
     const saving = send();
     await waitingForPackageRow();
     await roleIn(campaignId, 'PLAYER');
+    letGo();
     return saving;
   });
 
@@ -449,6 +462,17 @@ describe('a save whose sender stops being the GM while it waits for the package'
     // The map is not the one the table is on, which is all a player is told of it.
     expect({ status: written.status, message: written.body.message }).toEqual(_name === 'token update' ? { status: 404, message: 'Map not found' } : NOT_THE_GM);
     expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
+  });
+
+  it.each(CREATES.filter(([name]) => name !== 'token create'))('%s: is refused where it is the campaign it waits for, once it holds the package', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const written = await askedWhileHeld(prisma, {
+      lock: (tx) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`,
+      ask: () => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, before()),
+      meanwhile: () => roleIn(campaignId, 'PLAYER'),
+    });
+    expect({ status: written.status, message: written.body.message }).toEqual(NOT_THE_GM);
+    expect(await written.stored()).toBeUndefined();
   });
 
   it('a copy is refused, by the role in either campaign', async () => {
@@ -738,20 +762,11 @@ describe('a stat block of a system CozyVTT ships, or of none', () => {
     }
   });
 
-  it.each(CREATES.concat(UPDATES).filter(([name]) => name !== 'token create' && name !== 'token update'))('%s: is written with no transaction or lock of the package\'s, in a campaign on the package too', async (_name, write) => {
+  it.each(CREATES.concat(UPDATES).filter(([name]) => name !== 'token create' && name !== 'token update'))('%s: is written while a change of the package holds its row, in a campaign on the package too', async (_name, write) => {
     for (const [system, block] of [['FIFTH_EDITION', fifth()], [ID, unlabelled()]] as const) {
       const campaignId = await campaignOn(system);
-      // The GM is told of a token saved on a map being prepared a moment
-      // later, under the map's lock: let the tests before this one be done.
-      await backgroundWork.finished();
-      const transactions = jest.spyOn(appPrisma, '$transaction');
-      const holds = jest.spyOn(statBlockInCampaign, 'holdToPackage');
-      const written = await write(campaignId, { statBlock: { ...block, ac: 16 }, systemChecksum: 'nope' }, block);
+      const written = await rowHeldUntil(() => write(campaignId, { statBlock: { ...block, ac: 16 }, systemChecksum: 'nope' }, block));
       expect(written.status).toBeLessThan(300);
-      // Whatever the write itself left to be done counts as its own.
-      await backgroundWork.finished();
-      expect({ transactions: transactions.mock.calls.length, holds: holds.mock.calls.length }).toEqual({ transactions: 0, holds: 0 });
-      jest.restoreAllMocks();
     }
   });
 

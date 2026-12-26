@@ -24,7 +24,7 @@ import { toJson } from '../utils/prisma-json';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
-import { gmRefusal, holdToGm, senderOf, WAITING_TRANSACTION } from '../services/gmNow';
+import { gmRefusal, senderOf, writeAsGm } from '../services/gmNow';
 import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { heldPackage } from '../game-systems/registry';
@@ -434,10 +434,7 @@ router.delete('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res:
     }
 
     // It may wait for a change of the creature being made, and ends as nothing where the sender is not the GM by then.
-    await prisma.$transaction(async (tx) => {
-      await tx.creatureTemplate.delete({ where: { id: creatureId } });
-      await holdToGm(tx, senderOf(req));
-    }, WAITING_TRANSACTION);
+    await writeAsGm(senderOf(req), (tx) => tx.creatureTemplate.delete({ where: { id: creatureId } }));
 
     return res.json({ message: 'Creature template deleted' });
   } catch (error) {
@@ -576,15 +573,17 @@ router.post('/:creatureId/favorite', campaignGM, async (req: AuthenticatedReques
     // the read and here: a second remove finds nothing, a second add finds
     // the favourite already there. Both answered 500.
     if (existing) {
-      await prisma.creatureFavorite.deleteMany({ where: { campaignId, userId, creatureId } });
+      await writeAsGm(senderOf(req), (tx) => tx.creatureFavorite.deleteMany({ where: { campaignId, userId, creatureId } }));
       return res.json({ favorited: false });
     }
-    await prisma.creatureFavorite.createMany({
+    await writeAsGm(senderOf(req), (tx) => tx.creatureFavorite.createMany({
       data: [{ id: randomUUID(), campaignId, userId, creatureId }],
       skipDuplicates: true,
-    });
+    }));
     return res.json({ favorited: true });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error toggling creature favorite:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to toggle favorite' });
   }

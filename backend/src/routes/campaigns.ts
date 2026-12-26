@@ -6,7 +6,7 @@ import { prisma } from '../config/database';
 import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permissions';
 import { getSpiritVisibility, MAP_SELECT_SENT_TO_EVERYONE } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
-import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf } from '../services/gmNow';
+import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf, writeAsGm } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiative } from '../websocket/handlers/initiative';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance, LEFT_MESSAGE } from '../websocket/utils';
@@ -915,7 +915,7 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
     ]);
 
     // Create or update invitation
-    const invitation = await prisma.campaignInvitation.upsert({
+    const invitation = await writeAsGm(senderOf(req), (tx) => tx.campaignInvitation.upsert({
       where: {
         userId_campaignId: {
           userId,
@@ -941,7 +941,7 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
           },
         },
       },
-    });
+    }));
 
     // Broadcast invitation.received to the invited user (WebSocket, if online)
     try {
@@ -1004,6 +1004,8 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
       emailSent,
     });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error inviting user to campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1043,14 +1045,16 @@ router.get('/:campaignId/invitations', campaignGM, async (req: AuthenticatedRequ
 router.delete('/:campaignId/invitations/:invitationId', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, invitationId } = req.params;
-    const { count } = await prisma.campaignInvitation.deleteMany({
+    const { count } = await writeAsGm(senderOf(req), (tx) => tx.campaignInvitation.deleteMany({
       where: { id: invitationId, campaignId, status: 'PENDING' },
-    });
+    }));
     if (count === 0) {
       return res.status(404).json({ error: 'Not Found', message: 'Invitation not found' });
     }
     return res.json({ message: 'Invitation withdrawn' });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error withdrawing invitation', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to withdraw invitation' });
   }
@@ -1590,7 +1594,7 @@ router.delete('/:campaignId/messages/join-leave', campaignGM, async (req: Authen
   try {
     const { campaignId } = req.params;
 
-    const result = await prisma.message.deleteMany({
+    const result = await writeAsGm(senderOf(req), (tx) => tx.message.deleteMany({
       where: {
         campaignId,
         type: 'SYSTEM',
@@ -1599,7 +1603,7 @@ router.delete('/:campaignId/messages/join-leave', campaignGM, async (req: Authen
           { metadata: { path: ['action'], equals: 'user.left' } },
         ],
       },
-    });
+    }));
 
     logger.info('Cleared join/leave messages', { campaignId, count: result.count });
 
@@ -1611,6 +1615,8 @@ router.delete('/:campaignId/messages/join-leave', campaignGM, async (req: Authen
       deleted: result.count,
     });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error clearing join/leave messages', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

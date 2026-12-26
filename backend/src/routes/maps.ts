@@ -49,7 +49,7 @@ import { measureNewPicture, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
 import { roleNow } from '../websocket/mapAccess';
-import { addToCampaignAsGm, changeCampaignAsGm, gmRefusal, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf } from '../services/gmNow';
+import { changeCampaignAsGm, gmRefusal, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { sendInitiativeState, resendInitiative } from '../websocket/handlers/initiative';
@@ -423,7 +423,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     }
 
     // Create the map
-    const map = await addToCampaignAsGm(senderOf(req), (tx) => tx.map.create({
+    const map = await writeAsGm(senderOf(req), (tx) => tx.map.create({
       data: {
         campaignId,
         name: name.trim(),
@@ -758,7 +758,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
       try {
         signal.throwIfAborted();
         // The import waited for the ones ahead of it, and here for the campaign.
-        map = await addToCampaignAsGm(senderOf(req), (tx) => tx.map.create({
+        map = await writeAsGm(senderOf(req), (tx) => tx.map.create({
           data: {
             campaignId,
             name: mapName,

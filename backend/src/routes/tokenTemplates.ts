@@ -24,7 +24,7 @@ import { hitPointsKept } from '../game-systems/registry';
 import { jsonOrNull } from '../utils/prisma-json';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
-import { gmRefusal, holdToGm, senderOf, WAITING_TRANSACTION } from '../services/gmNow';
+import { gmRefusal, senderOf, writeAsGm } from '../services/gmNow';
 import { roleNow } from '../websocket/mapAccess';
 import logger from '../utils/logger';
 import { escapeLikePattern } from '../utils/likePattern';
@@ -32,6 +32,9 @@ import { escapeLikePattern } from '../utils/likePattern';
 const router = Router({ mergeParams: true });
 
 const NOT_THE_TARGETS_GM = { error: 'Forbidden', message: 'You must be a GM in the target campaign to copy templates there' } as const;
+
+/** Thrown in a copy's transaction, which it undoes, where the sender is not the target campaign's GM any more. */
+class NotTheTargetsGmNow extends Error {}
 
 // ============================================
 // LIST — GET /
@@ -256,10 +259,7 @@ router.delete('/:id', campaignGM, async (req: AuthenticatedRequest, res: Respons
     }
 
     // It may wait for a change of the template being made, and ends as nothing where the sender is not the GM by then.
-    await prisma.$transaction(async (tx) => {
-      await tx.tokenTemplate.delete({ where: { id } });
-      await holdToGm(tx, senderOf(req));
-    }, WAITING_TRANSACTION);
+    await writeAsGm(senderOf(req), (tx) => tx.tokenTemplate.delete({ where: { id } }));
     return res.json({ message: 'Token template deleted' });
   } catch (error) {
     const refused = gmRefusal(error);
@@ -396,11 +396,9 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
     // Create the copy in the target campaign, from the source read again holding its package, as the last change of it left it.
     const sourceLabelled = labelledFor(hold, source.statBlock);
     const copy = await writeHolding(senderOf(req), hold, sourceLabelled, async (db) => {
-      // Their role in the target campaign, asked again as writeHolding asks it of this one.
-      if ((await roleNow(db, { campaignId: targetCampaignId, userId, role: targetMembership.role })) !== 'GM') return null;
       const fresh = sourceLabelled ? await db.tokenTemplate.findUnique({ where: { id: source.id }, select: { statBlock: true } }) : null;
       const statBlock = statBlockCopyIn((fresh ?? source).statBlock, targetCampaign.gameSystem);
-      return db.tokenTemplate.create({ data: {
+      const made = await db.tokenTemplate.create({ data: {
         id: randomUUID(),
         name: source.name,
         imageUrl,
@@ -416,11 +414,14 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
         createdById: userId,
         campaignId: targetCampaignId,
       } });
+      // Their role in the target campaign, asked again as writeHolding asks it of this one.
+      if ((await roleNow(db, { campaignId: targetCampaignId, userId, role: targetMembership.role })) !== 'GM') throw new NotTheTargetsGmNow();
+      return made;
     });
 
-    if (copy === null) return res.status(403).json(NOT_THE_TARGETS_GM);
     return res.status(201).json(copy);
   } catch (error) {
+    if (error instanceof NotTheTargetsGmNow) return res.status(403).json(NOT_THE_TARGETS_GM);
     const refused = gmRefusal(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     const conflict = statBlockConflict(error);
