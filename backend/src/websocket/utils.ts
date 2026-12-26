@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { jsonOrNull } from '../utils/prisma-json';
+import { changeThatWaits } from '../services/changeThatWaits';
 import { canReadMap } from '../services/permissions';
 import { characterForReader } from '../utils/gmNotes';
 import type { AuthenticatedFields } from './auth';
@@ -439,7 +440,7 @@ export async function sendSystemMessage(
 ): Promise<void> {
   try {
     // Save to database
-    const message = await prisma.message.create({
+    const message = await changeThatWaits((tx) => tx.message.create({
       data: {
         campaignId,
         userId: null, // System messages have no user
@@ -452,7 +453,7 @@ export async function sendSystemMessage(
         // stores, and *not* SQL NULL — so this is the equivalent spelling.
         metadata: jsonOrNull(metadata),
       },
-    });
+    }));
 
     // Broadcast to campaign
     const io = getSocketInstance();

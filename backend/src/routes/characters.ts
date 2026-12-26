@@ -387,7 +387,7 @@ router.post('/', authenticated, judgedAsItIsNow(async (req, res) => {
     // Both halves in one transaction. Written separately, a failure between
     // them would produce exactly the state this fixes: a character carrying a
     // campaignId that the campaign itself does not know about.
-    const character = await prisma.$transaction(async (tx) => {
+    const character = await changeThatWaits(async (tx) => {
       await roomForCharacter(tx, userId);
       const created = await tx.character.create({
         data: {
@@ -1032,7 +1032,7 @@ router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req,
     // same name as a key of its own, which is not discarded here.
     if (systemEntry(character.gameSystem).kind !== 'package') return res.status(404).json(RETIRED_NOT_KEPT);
 
-    const change = await prisma.$transaction(async (tx) => {
+    const change = await changeThatWaits(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
       await holdToJudgement(tx, character, userId, membership?.role);
       const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
@@ -1100,7 +1100,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
 
     // Off every member's list as it goes, so no list names a character that
     // is not there, and the campaign's open pages take it off their roster.
-    const deletedFrom = await prisma.$transaction(async (tx) => {
+    const deletedFrom = await changeThatWaits(async (tx) => {
       const campaignId = (await holdCharacter(tx, id))?.campaignId;
       const onRoster = campaignId && (await ownerStillIn(userId, campaignId, tx));
       await removeFromEveryMemberCharacters(tx, id);
@@ -1189,7 +1189,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
     if (unassigning) {
       // Out of the campaign the character is in as it stands under its lock,
       // and off the owner's list there, whoever asked.
-      const { updatedCharacter, leftRosterOf } = await prisma.$transaction(async (tx) => {
+      const { updatedCharacter, leftRosterOf } = await changeThatWaits(async (tx) => {
         const held = await holdCharacter(tx, id);
         // Its owner may, wherever it is by now; anyone else asked as the GM of the campaign it was in.
         if (ownerId !== userId) await holdToJudgement(tx, character, userId, 'GM');
@@ -1275,7 +1275,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
     // from another campaign, or from none, it leaves the GM's Notes
     // behind: they are the last GM's, and the owner may be this
     // campaign's GM.
-    const { updatedCharacter, leftRosterOf } = await prisma.$transaction(async (tx) => {
+    const { updatedCharacter, leftRosterOf } = await changeThatWaits(async (tx) => {
       const held = await holdCharacter(tx, id);
       const fromCampaignId = held?.campaignId ?? null;
       const leftRosterOf = fromCampaignId && fromCampaignId !== campaignId && (await ownerStillIn(userId, fromCampaignId, tx)) ? fromCampaignId : null;
@@ -1372,7 +1372,7 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
       ? applyIdentityToSheet(originalCharacter.gameSystem, stored, name, '')
       : sheet;
     const copiedEntry = systemEntry(originalCharacter.gameSystem);
-    const copiedCharacter = await prisma.$transaction(async (tx) => {
+    const copiedCharacter = await changeThatWaits(async (tx) => {
       await roomForCharacter(tx, userId);
       const copy = await tx.character.create({
         data: {

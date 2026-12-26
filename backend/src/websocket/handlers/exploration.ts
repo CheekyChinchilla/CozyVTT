@@ -118,7 +118,7 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
     // One writer per (map, user) at a time. Two tabs, or two reports in
     // flight, would each read the row and write back only their own cells;
     // the lock is released when the transaction ends.
-    const cellsNow = await prisma.$transaction(async (tx) => {
+    const cellsNow = await changeThatWaits(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${userId}))`;
       if (isForgotten()) return null;
       // An edit that moves the squares holds this lock until it is saved.

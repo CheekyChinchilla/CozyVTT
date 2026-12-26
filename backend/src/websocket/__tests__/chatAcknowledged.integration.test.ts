@@ -146,7 +146,7 @@ describe('chat.message with an acknowledgement', () => {
     const send = (): Promise<Answer> => player.timeout(3000).emitWithAck('chat.message', { content: 'Twice', clientId: 'c-lost' });
     const unhandled = jest.fn();
     process.on('unhandledRejection', unhandled);
-    const failing = jest.spyOn(prisma.message, 'create').mockRejectedValueOnce(new Error('the database went away'));
+    const failing = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('the database went away'));
     try {
       expect(await send()).toEqual({ ok: false, error: 'Failed to send chat message' });
       await new Promise((resolve) => setTimeout(resolve, 20));

@@ -13,6 +13,7 @@ import { campaignSockets } from '../utils';
 import { ackFrom, refuseRequest } from '../ack';
 import { NOT_IN_CAMPAIGN, roleSince } from '../mapAccess';
 import { ChatMessageSchema, CHAT_CONTENT_REFUSAL, WHISPER_RECIPIENT_REFUSAL, WHISPER_SELF_REFUSAL } from '../../validators/chat';
+import { changeThatWaits } from '../../services/changeThatWaits';
 import { whisperRecipient } from '../../services/permissions';
 
 /**
@@ -149,9 +150,9 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         const role = await roleSince(socket, { campaignId, userId, role: sentAs });
         if (role === undefined) throw new LeftCampaignError();
         const type: 'PLAYER' | 'GM' | 'WHISPER' = whisperTo ? 'WHISPER' : role === 'GM' ? (askedType ?? 'GM') : 'PLAYER';
-        const message = await prisma.message.create({
+        const message = await changeThatWaits((tx) => tx.message.create({
           data: { campaignId, userId: socket.userId!, type, content, recipientId: whisperTo?.id ?? null },
-        });
+        }));
         return { user, message };
       })();
       if (rememberedKey) {

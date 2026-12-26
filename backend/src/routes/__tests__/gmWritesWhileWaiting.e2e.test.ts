@@ -178,7 +178,12 @@ const UVTT = Buffer.from(JSON.stringify({
   format: 0.3, resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: 1, y: 1 }, pixels_per_grid: 70 }, line_of_sight: [], portals: [], lights: [], image: PNG.toString('base64'),
 }));
 
+const seatOf = (person: () => string): Lock => (tx) => tx.$queryRaw`SELECT id FROM "CampaignMembership" WHERE "campaignId" = ${campaignId} AND "userId" = ${person()} FOR UPDATE`;
+
 const MORE_WRITES: Write[] = [
+  ['changing a member’s role', seatOf(() => playerId), (agent) => agent.put(at(`/members/${playerId}/role`)).send({ role: 'SPECTATOR' }), 'Failed to update member role'],
+  ['handing the GM seat over', seatOf(() => playerId), (agent) => agent.put(at('/gm')).send({ userId: playerId }), 'Failed to transfer the GM role'],
+  ['removing a member', seatOf(() => playerId), (agent) => agent.delete(at(`/members/${playerId}`)), 'Failed to remove member'],
   ['making a map', campaign, (agent) => agent.post(at('/maps')).send({ name: 'Made', imageUrl: ids.picture, width: 10, height: 10 }), 'Failed to create map'],
   ['importing a map', campaign, (agent) => agent.post(at('/maps/import-uvtt')).attach('file', UVTT, 'imported.uvtt'), 'Failed to import UVTT file'],
   ['writing the recap of a session', session, (agent) => agent.put(at(`/sessions/${ids.session}/notes`)).send({ notes: 'The mill burnt down.' }), 'Failed to update session notes'],

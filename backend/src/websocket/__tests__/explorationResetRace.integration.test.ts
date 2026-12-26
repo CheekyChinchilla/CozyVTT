@@ -94,19 +94,20 @@ it('deletes a memory written while the reset was asked for', async () => {
 it('says so where a write keeps the memory for longer than the reset may wait, and leaves what was explored and what was just reported', async () => {
   await prisma.mapExploration.create({ data: { mapId, userId: playerId, explored: toJson({ ...memory([0, 1]), fogCols: 4, fogRows: 4 }) } });
   const [gm, player] = [await server.connectAndAuth(gmCookie, campaignId), await server.connectAndAuth(await server.loginAs(playerId), campaignId)];
-  const limited = jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 700);
   const hold = takeRows(prisma, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${playerId}))`);
   const pid = await hold.taken();
+  let limited: jest.ReplaceProperty<number> | undefined;
   try {
     player.emit('exploration:reveal', { mapId, cells: [5] });
     await untilBlockedBy(prisma, pid, 'the report');
+    // The reset's limit alone: the report goes on waiting.
+    limited = jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 700);
     const refused = waitForEvent(gm, 'error', 5000);
     gm.emit('exploration:reset', { mapId });
     expect(await refused).toEqual({ message: 'Failed to reset explored areas' });
-    // The report's write, and nothing of the reset's.
-    expect(await waitingFor(prisma, pid)).toHaveLength(1);
+    expect(await waitingFor(prisma, pid)).toEqual([]);
   } finally {
-    limited.restore();
+    limited?.restore();
     await hold.letGo();
   }
   const reported = async () => readFog((await prisma.mapExploration.findUniqueOrThrow({ where: { mapId_userId: { mapId, userId: playerId } } })).explored)?.revealed;

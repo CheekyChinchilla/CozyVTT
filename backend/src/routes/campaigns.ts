@@ -38,7 +38,6 @@ import { normaliseRole } from '../legacy/gameSystemAliases';
 import { systemEntry, systemIsOffered } from '../game-systems/registry';
 import { GAME_SYSTEM_NOT_SUPPORTED, isSupportedGameSystem } from '../game-systems';
 import { errorMessage } from '../utils/errors';
-import { inSerializableTransaction } from '../utils/serializable';
 import { toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp } from '../utils/characterHp';
 import logger from '../utils/logger';
@@ -1197,7 +1196,7 @@ router.put('/:campaignId/members/:userId/role', campaignGM, async (req: Authenti
     // (utils/serializable.ts): a GM hand-over landing in between could
     // otherwise give this member the seat just before this took it away,
     // leaving the campaign with no GM, or a second GM could be made.
-    const outcome = await inSerializableTransaction(async (tx) => {
+    const outcome = await changeThatWaits(async (tx) => {
       await holdToGm(tx, senderOf(req));
       const membership = await tx.campaignMembership.findUnique({
         where: { userId_campaignId: { userId, campaignId } },
@@ -1232,7 +1231,7 @@ router.put('/:campaignId/members/:userId/role', campaignGM, async (req: Authenti
         },
       });
       return { ok: true, updated } as const;
-    });
+    }, { serializable: true });
     if (!outcome.ok) {
       return res.status(outcome.refused.status).json({ error: outcome.refused.error, message: outcome.refused.message });
     }
@@ -1320,7 +1319,7 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
     // cannot be caught half-applied. Two hand-overs at once each read the same
     // sitting GM and each seated their own member, leaving two GMs; now the
     // second one runs again and sees the first.
-    const transfer = await inSerializableTransaction(async (tx) => {
+    const transfer = await changeThatWaits(async (tx) => {
       if (!(await canTransferGM(callerId, campaignId, platformRole, tx))) {
         return {
           ok: false,
@@ -1355,7 +1354,7 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
         data: { role: 'GM' },
       });
       return { ok: true, steppedDown: sitting.map((m) => m.userId) } as const;
-    });
+    }, { serializable: true });
     if (!transfer.ok) {
       return res.status(transfer.refused.status).json({ error: transfer.refused.error, message: transfer.refused.message });
     }
@@ -1811,14 +1810,14 @@ router.post('/:campaignId/notes', campaignMember, async (req: AuthenticatedReque
       });
     }
 
-    const note = await prisma.personalNote.create({
+    const note = await changeThatWaits((tx) => tx.personalNote.create({
       data: {
         campaignId,
         userId,
         title: parsed.data.title,
         content: parsed.data.content ?? '',
       },
-    });
+    }));
 
     return res.status(201).json({ note });
   } catch (error) {
@@ -1882,13 +1881,13 @@ router.put('/:campaignId/notes/:noteId', campaignMember, async (req: Authenticat
       return res.status(404).json({ error: 'Not Found', message: 'Note not found' });
     }
 
-    const note = await prisma.personalNote.update({
+    const note = await changeThatWaits((tx) => tx.personalNote.update({
       where: { id: owned.id },
       data: {
         ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
         ...(parsed.data.content !== undefined ? { content: parsed.data.content } : {}),
       },
-    });
+    }));
 
     return res.status(200).json({ note });
   } catch (error) {
@@ -1905,13 +1904,13 @@ router.delete('/:campaignId/notes/:noteId', campaignMember, async (req: Authenti
   try {
     // deleteMany rather than delete: the whole ownership scope goes into the
     // one statement, so there is no window between checking and deleting.
-    const { count } = await prisma.personalNote.deleteMany({
+    const { count } = await changeThatWaits((tx) => tx.personalNote.deleteMany({
       where: {
         id: req.params.noteId,
         campaignId: req.params.campaignId,
         userId: req.session.userId!,
       },
-    });
+    }));
 
     if (count === 0) {
       return res.status(404).json({ error: 'Not Found', message: 'Note not found' });

@@ -8,10 +8,10 @@
  * its own refusals in its own words; the rules are these.
  */
 
-import { inSerializableTransaction } from '../utils/serializable';
 import { clearCampaignFromLiveSockets, announceRosterChange, broadcastPresence, type MemberLeftReason } from '../websocket/utils';
 import { rememberDeparture } from '../websocket/memberDepartures';
 import type { MapMember } from '../websocket/mapAccess';
+import { changeThatWaits } from './changeThatWaits';
 import { holdToGm } from './gmNow';
 import logger from '../utils/logger';
 
@@ -37,7 +37,8 @@ export type TakeOutRefusal = 'not-member' | 'gm' | 'owner';
  * (utils/serializable.ts): a GM hand-over landing in between could otherwise
  * give this member the seat just before they were taken out, leaving the
  * campaign with no GM. The GM who removes someone (`removedBy`) is asked
- * there to be the GM still (services/gmNow.ts).
+ * there to be the GM still (services/gmNow.ts). It waits for whoever has
+ * the membership or a character holding nothing (services/changeThatWaits.ts).
  */
 export async function takeMemberOut(
   campaignId: string,
@@ -46,7 +47,7 @@ export async function takeMemberOut(
   removedBy?: MapMember,
 ): Promise<TakeOutRefusal | null> {
   const checkFirst = reason === 'left' ? 'owner' : 'gm';
-  return inSerializableTransaction(async (tx): Promise<TakeOutRefusal | null> => {
+  return changeThatWaits(async (tx): Promise<TakeOutRefusal | null> => {
     if (removedBy) await holdToGm(tx, removedBy);
     const membership = await tx.campaignMembership.findUnique({
       where: { userId_campaignId: { userId, campaignId } },
@@ -76,7 +77,7 @@ export async function takeMemberOut(
     rememberDeparture(userId, campaignId, reason);
     await tx.campaignMembership.delete({ where: { userId_campaignId: { userId, campaignId } } });
     return null;
-  });
+  }, { serializable: true });
 }
 
 /**

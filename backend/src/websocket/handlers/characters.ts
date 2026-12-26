@@ -25,6 +25,7 @@ import { characterInCampaign } from '../../utils/characterCampaign';
 import { applyHitPointChange, currentOrMaximum, grantTemporaryHitPoints } from '../../utils/rules/hitPoints';
 import type { SystemRules } from '../../utils/rules/systemRules';
 import { CharacterTemporaryHpSchema, TEMPORARY_HP_PAYLOAD_REFUSAL } from '../../validators/characters';
+import { changeThatWaits } from '../../services/changeThatWaits';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage } from '../../services/gameSystemAccess';
 
 /** The largest change of hit points one event may make, either way. */
@@ -242,7 +243,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       // Read and written under the row's lock, afresh. Reading before the
       // lock and writing the whole sheet back undid any save that landed in
       // between; a save arriving now waits for this one instead.
-      const outcome = await prisma.$transaction(async (tx) => {
+      const outcome = await changeThatWaits(async (tx) => {
         const fresh = await lockedToChange(tx, character, member, HP_NOT_YOURS);
         if ('error' in fresh) return fresh;
         // A Horror d100 sheet still in the shape before 1.7.0 is converted,
@@ -309,7 +310,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
 
       // Under the row's lock and read afresh, for the reason given for hit
       // points above.
-      const outcome = await prisma.$transaction(async (tx) => {
+      const outcome = await changeThatWaits(async (tx) => {
         const fresh = await lockedToChange(tx, character, member, HP_NOT_YOURS);
         if ('error' in fresh) return fresh;
         const entry = systemEntry(character.gameSystem);
@@ -372,7 +373,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
 
       // Under the row's lock and read afresh, for the reason given for hit
       // points above.
-      const outcome = await prisma.$transaction(async (tx) => {
+      const outcome = await changeThatWaits(async (tx) => {
         const fresh = await lockedToChange(tx, character, member, HIT_DICE_NOT_YOURS);
         if ('error' in fresh) return fresh;
         const spent = spendHitDie(fresh.data, index);

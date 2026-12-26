@@ -9,6 +9,7 @@ import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignMember } from '../middleware/compose';
 import { prisma } from '../config/database';
+import { changeThatWaits } from '../services/changeThatWaits';
 import { CreateDiceMacroSchema, UpdateDiceMacroSchema, MAX_MACROS_PER_CAMPAIGN } from '../validators/diceMacros';
 import logger from '../utils/logger';
 
@@ -61,7 +62,7 @@ router.post('/:campaignId/macros', campaignMember, async (req: AuthenticatedRequ
       });
     }
 
-    const macro = await prisma.diceMacro.create({
+    const macro = await changeThatWaits((tx) => tx.diceMacro.create({
       data: {
         campaignId,
         userId,
@@ -70,7 +71,7 @@ router.post('/:campaignId/macros', campaignMember, async (req: AuthenticatedRequ
         characterName: parsed.data.characterName ?? null,
         purpose: parsed.data.purpose ?? null,
       },
-    });
+    }));
 
     return res.status(201).json({ macro });
   } catch (error) {
@@ -134,7 +135,7 @@ router.put('/:campaignId/macros/:macroId', campaignMember, async (req: Authentic
       return res.status(404).json({ error: 'Not Found', message: 'Macro not found' });
     }
 
-    const macro = await prisma.diceMacro.update({
+    const macro = await changeThatWaits((tx) => tx.diceMacro.update({
       where: { id: owned.id },
       data: {
         ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
@@ -142,7 +143,7 @@ router.put('/:campaignId/macros/:macroId', campaignMember, async (req: Authentic
         ...(parsed.data.characterName !== undefined ? { characterName: parsed.data.characterName } : {}),
         ...(parsed.data.purpose !== undefined ? { purpose: parsed.data.purpose } : {}),
       },
-    });
+    }));
 
     return res.status(200).json({ macro });
   } catch (error) {
@@ -159,13 +160,13 @@ router.delete('/:campaignId/macros/:macroId', campaignMember, async (req: Authen
   try {
     // deleteMany rather than delete: the whole ownership scope goes into the
     // one statement, so there is no window between checking and deleting.
-    const { count } = await prisma.diceMacro.deleteMany({
+    const { count } = await changeThatWaits((tx) => tx.diceMacro.deleteMany({
       where: {
         id: req.params.macroId,
         campaignId: req.params.campaignId,
         userId: req.session.userId!,
       },
-    });
+    }));
 
     if (count === 0) {
       return res.status(404).json({ error: 'Not Found', message: 'Macro not found' });

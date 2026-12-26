@@ -7,6 +7,7 @@ import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
 import { prisma } from '../config/database';
+import { changeThatWaits } from '../services/changeThatWaits';
 import { broadcastToCampaign } from '../websocket/utils';
 import logger from '../utils/logger';
 import { acceptInvitationSchema } from '../validators/invitations';
@@ -156,49 +157,47 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
     // the writes themselves: the invitation is accepted only while it is still
     // pending, and a character is brought only while it is still in no
     // campaign. Either failing undoes the rest.
-    const result = await prisma
-      .$transaction(async (tx) => {
-        const accepted = await tx.campaignInvitation.updateMany({
-          where: { id: invitationId, status: 'PENDING' },
-          data: { status: 'ACCEPTED' },
-        });
-        if (accepted.count === 0) throw new AcceptRefused('Invitation already processed');
+    const result = await changeThatWaits(async (tx) => {
+      const accepted = await tx.campaignInvitation.updateMany({
+        where: { id: invitationId, status: 'PENDING' },
+        data: { status: 'ACCEPTED' },
+      });
+      if (accepted.count === 0) throw new AcceptRefused('Invitation already processed');
 
-        // Create campaign membership
-        const membership = await tx.campaignMembership.create({
-          data: {
+      // Create campaign membership
+      const membership = await tx.campaignMembership.create({
+        data: {
+          userId,
+          campaignId: invitation.campaignId,
+          role: 'PLAYER',
+          characterIds,
+        },
+      });
+
+      // Assign characters to campaign. Each leaves any GM's Notes
+      // behind: they belong to the GM of a campaign it was in before.
+      if (characterIds.length > 0) {
+        for (const characterId of characterIds) await clearGmNotes(tx, characterId);
+        const assigned = await tx.character.updateMany({
+          where: {
+            id: { in: characterIds },
             userId,
+            campaignId: null,
+          },
+          data: {
             campaignId: invitation.campaignId,
-            role: 'PLAYER',
-            characterIds,
           },
         });
-
-        // Assign characters to campaign. Each leaves any GM's Notes
-        // behind: they belong to the GM of a campaign it was in before.
-        if (characterIds.length > 0) {
-          for (const characterId of characterIds) await clearGmNotes(tx, characterId);
-          const assigned = await tx.character.updateMany({
-            where: {
-              id: { in: characterIds },
-              userId,
-              campaignId: null,
-            },
-            data: {
-              campaignId: invitation.campaignId,
-            },
-          });
-          if (assigned.count !== characterIds.length) {
-            throw new AcceptRefused('A selected character has just been assigned to a campaign');
-          }
+        if (assigned.count !== characterIds.length) {
+          throw new AcceptRefused('A selected character has just been assigned to a campaign');
         }
+      }
 
-        return membership;
-      })
-      .catch((error: unknown) => {
-        if (error instanceof AcceptRefused) return error;
-        throw error;
-      });
+      return membership;
+    }).catch((error: unknown) => {
+      if (error instanceof AcceptRefused) return error;
+      throw error;
+    });
     if (result instanceof AcceptRefused) return res.status(400).json({ message: result.message });
 
     // Broadcast roster.updated to campaign members
@@ -248,10 +247,10 @@ router.post('/:id/decline', authenticated, async (req: AuthenticatedRequest, res
     }
 
     // Update invitation status
-    await prisma.campaignInvitation.update({
+    await changeThatWaits((tx) => tx.campaignInvitation.update({
       where: { id: invitationId },
       data: { status: 'DECLINED' },
-    });
+    }));
 
     return res.json({ message: 'Invitation declined' });
   } catch (error) {
