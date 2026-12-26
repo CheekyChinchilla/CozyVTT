@@ -734,7 +734,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     mapWidth: currentMap?.width || 20,
     mapHeight: currentMap?.height || 20,
     gridType,
-    minZoom: 0.1, // Allow large maps to fully fit
+    canvas: canvasSize,
+    minZoom: 0.1,
     maxZoom: 3,
   });
 
@@ -4290,7 +4291,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // the toolbar's gaps smaller, so the row ends inside a 320-pixel screen.
   const zoomReadout = (
     <span className="text-xs text-stone-gray font-mono min-w-16 pointer-coarse:min-w-12 pointer-coarse:max-[24rem]:min-w-10 text-center">
-      {Math.round(mapControls.zoom * 100)}%
+      {Math.round(mapControls.zoom * 100) || '<1'}%
     </span>
   );
   const zoomInButton = (

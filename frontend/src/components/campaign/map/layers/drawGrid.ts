@@ -4,7 +4,7 @@
 // ============================================
 
 import { gridSquaresToPx, hasGridLines, isHex, type PxRect } from '../coords';
-import { drawHexGrid, type KeptHexLines } from './drawHexGrid';
+import { drawHexGrid, HEX_GRID_LIMITS, type KeptHexLines } from './drawHexGrid';
 import { mapSizePx, viewportGrid, type Viewport } from './types';
 
 export interface GridDrawState {
@@ -21,6 +21,8 @@ export function drawGrid(
   viewport: Viewport
 ): void {
   if (!hasGridLines(viewport.gridType)) return;
+  // Closer than this the lines of squares run together too, as they do on a very large map shown whole.
+  if (gridSquaresToPx(viewport.zoom, viewport.gridSize) < HEX_GRID_LIMITS.leastAcrossPx) return;
   const { w: mapWidthPx, h: mapHeightPx } = mapSizePx(viewport);
 
   ctx.strokeStyle = state.gridColor === 'black' ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.6)';

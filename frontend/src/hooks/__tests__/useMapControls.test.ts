@@ -217,3 +217,72 @@ describe('panning by an amount', () => {
     expect(result.current.panOffset).toEqual({ x: 15, y: 5 });
   });
 });
+
+// The largest maps the server stores: a side of 500 squares, each up to 500 pixels.
+describe('a map larger than 10% shows whole', () => {
+  const fitted = (config: Partial<Parameters<typeof useMapControls>[0]>, canvas: { width: number; height: number }) => {
+    const hook = renderHook(() => useMapControls({ ...CONFIG, minZoom: 0.1, canvas, ...config }));
+    act(() => { hook.result.current.fitToScreen(canvas.width, canvas.height); });
+    return hook.result;
+  };
+  const LARGE = { mapWidth: 500, mapHeight: 500, gridSize: 20 };
+  const VIEW = { width: 753, height: 800 };
+
+  it.each([
+    [LARGE, VIEW],
+    [{ mapWidth: 500, mapHeight: 500, gridSize: 500 }, { width: 320, height: 380 }],
+    [{ mapWidth: 1, mapHeight: 500, gridSize: 500 }, { width: 1920, height: 1080 }],
+    [{ mapWidth: 500, mapHeight: 2, gridSize: 100, gridType: 'none' as const }, { width: 844, height: 200 }],
+    [{ ...LARGE, gridType: 'hex-rows' as const }, VIEW],
+  ])('is fitted into the view, in its middle (%o in %o)', (map, view) => {
+    const { zoom, panOffset } = fitted(map, view).current;
+    const [w, h] = [map.mapWidth * map.gridSize * zoom, map.mapHeight * map.gridSize * zoom];
+    expect(w).toBeLessThanOrEqual(view.width);
+    expect(h).toBeLessThanOrEqual(view.height);
+    // Nine tenths of the view one way or the other: as large as it goes.
+    expect(Math.max(w / view.width, h / view.height)).toBeCloseTo(0.9);
+    expect(panOffset.x).toBeCloseTo((view.width - w) / 2);
+    expect(panOffset.y).toBeCloseTo((view.height - h) / 2);
+  });
+
+  it('can be zoomed out to that and no further, by the wheel, the button and a pinch', () => {
+    const result = fitted(LARGE, VIEW);
+    const whole = result.current.zoom;
+    expect(result.current.minZoom).toBe(whole);
+    const outBy: Array<() => void> = [
+      () => { for (let i = 0; i < 12; i += 1) result.current.handleWheel(wheel(100), RECT); },
+      () => { for (let i = 0; i < 12; i += 1) result.current.zoomOut({ x: 400, y: 300 }); },
+      () => { result.current.pinchStart(); result.current.pinchBy(0.001, { x: 400, y: 300 }, 0, 0); },
+    ];
+    for (const out of outBy) {
+      act(() => { result.current.setZoomLevel(1); });
+      act(out);
+      expect(result.current.zoom).toBe(whole);
+    }
+  });
+
+  it('is zoomed by at most double or half a step below 10%, and stops there on the way out', () => {
+    const result = fitted({ ...LARGE, gridSize: 500 }, VIEW);
+    const whole = result.current.zoom;
+    act(() => { result.current.handleWheel(wheel(-100), RECT); });
+    expect(result.current.zoom).toBeCloseTo(whole * 2);
+    act(() => { result.current.zoomIn(); });
+    expect(result.current.zoom).toBeCloseTo(whole * 4);
+    // A trackpad's small turns are what they are on any map.
+    act(() => { result.current.handleWheel(wheel(-2), RECT); });
+    expect(result.current.zoom).toBeCloseTo(whole * 4 + 0.002);
+    act(() => { result.current.setZoomLevel(0.25); });
+    for (const zoom of [0.1, 0.05, 0.025]) {
+      act(() => { result.current.zoomOut(); });
+      expect(result.current.zoom).toBeCloseTo(zoom);
+    }
+  });
+
+  it('leaves 10% the lowest zoom of a map that shows whole at more', () => {
+    const result = fitted({}, VIEW);
+    expect(result.current.zoom).toBeGreaterThan(0.1);
+    expect(result.current.minZoom).toBe(0.1);
+    act(() => { for (let i = 0; i < 12; i += 1) result.current.handleWheel(wheel(100), RECT); });
+    expect(result.current.zoom).toBe(0.1);
+  });
+});

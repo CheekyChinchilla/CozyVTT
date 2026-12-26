@@ -341,6 +341,19 @@ describe('the toolbar on a narrow map', () => {
     expect(classesOf(toolbar)).toContain('flex-wrap');
   });
 
+  it('says a zoom under 1%, which the largest maps are fitted at, is less than that', () => {
+    const width = vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0, toJSON: () => ({}) });
+    try {
+      h.set({ currentMap: mapWith({ width: 500, height: 500, gridSize: 500 }) });
+      render(<MapCanvas />);
+      fireEvent.click(screen.getByRole('button', { name: 'Fit to Screen' }));
+      expect(screen.getByText(/^.*%$/)).toHaveTextContent('<1%');
+      expect(screen.getByRole('button', { name: 'Zoom Out' })).toBeDisabled();
+    } finally {
+      width.mockRestore();
+    }
+  });
+
   // At 44 pixels a button, a GM's toolbar was 3 pixels too wide for one row
   // on an iPad Pro 11 in landscape with both side panels at their minimums.
   // Its zoom readout, 64 pixels for at most "300%", is 48 there.
