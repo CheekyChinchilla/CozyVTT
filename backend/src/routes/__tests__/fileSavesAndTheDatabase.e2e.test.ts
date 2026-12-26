@@ -22,8 +22,10 @@ import type { AssetType, Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { prisma as appPrisma } from '../../config/database';
 import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
+import { WAITING_TRANSACTION } from '../../services/gmNow';
 import { getFilePath } from '../../utils/fileUtils';
 import * as thumbnails from '../../utils/thumbnails';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
@@ -215,6 +217,32 @@ describe.each(SAVES)('a save of %s whose change cannot be stored once its file i
     // The document is read again for the pictures it shows by whoever asks next.
     expect(await prisma.asset.findUniqueOrThrow({ where: { id: its.id } })).toMatchObject({ fileSize: onDisk.length, ...(type === 'DOCUMENT' ? { picturesReadAt: null } : {}) });
   });
+});
+
+it('a change of a file gives its connection back where the row is held for longer than any change waits', async () => {
+  const its = await file('DOCUMENT');
+  jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 1_500);
+  let letGo!: () => void;
+  const free = new Promise<void>((resolve) => { letGo = resolve; });
+  let held!: (pid: number) => void;
+  const session = new Promise<number>((resolve) => { held = resolve; });
+  const holding = prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${its.id} FOR UPDATE`;
+    held(await sessionOf(tx));
+    await free;
+  }, { timeout: 15_000 });
+  try {
+    const pid = await session;
+    const saving = saveText(its);
+    await untilBlockedBy(prisma, pid, 'the save');
+    expect((await saving).status).toBe(500);
+    const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+    expect(waiting).toBe(0);
+  } finally {
+    letGo();
+    await holding;
+  }
 });
 
 it('a save the database never answers gives the document up too, and writes nothing over the next one', async () => {
