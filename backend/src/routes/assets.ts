@@ -1042,7 +1042,7 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     const updated = await saveInTurn(asset.id, (turn) => savingText(asset.id, assetIdsNamedInBytes(bytes), async (names) => {
       // On the disk before the transaction, which then holds a connection for a rename and no longer.
       const text = await turn.written(writeBeside(documentPath, bytes));
-      // A picture the new text does not show is kept from players from here on, whatever becomes of the rest.
+      // Players are shown nothing the text in place does not name from here on, whatever becomes of the rest.
       await changeAsJudged(judged, names.leaveUnread);
       // With its row held, so who may change it is as it was judged, and a delete waits and then removes what is put here.
       return changeAsJudged(judged, async (tx) => {
@@ -1058,7 +1058,7 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
         // The new text is there all the same, and may be in the place of a newer one (saveInTurn).
         if (text.placed) {
           await keepWhatIsThere(asset.id, async (tx) => {
-            await names.leaveUnread(tx);
+            await names.textIsThere(tx);
             await tx.asset.updateMany({ where: { id: asset.id }, data: { fileSize: text.size } });
           });
         }

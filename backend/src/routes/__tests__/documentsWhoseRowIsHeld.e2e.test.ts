@@ -73,7 +73,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-  await prisma.asset.deleteMany({ where: { uploadedById: gmId } });
+  await prisma.asset.deleteMany({ where: { uploadedById: { in: [gmId, playerId] } } });
   await cleanupCampaigns([campaignId]);
   await cleanupUsers([gmId, playerId]);
   await prisma.$disconnect();
@@ -83,14 +83,14 @@ afterAll(async () => {
 const showing = (...ids: string[]) => ids.map((id) => `![Seen](/api/assets/maps/${id})`).join('\n');
 
 /** A file of the campaign's on disk, and its row. A document's says it was read, and what it names is kept. */
-async function file(type: AssetType, names: string[] = []) {
+async function file(type: AssetType, names: string[] = [], uploadedById = gmId) {
   const folder = getFilePath(type, 'CAMPAIGN', campaignId);
   const name = `${randomUUID()}.${type === 'DOCUMENT' ? 'md' : 'png'}`;
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(`${folder}/${name}`, type === 'DOCUMENT' ? showing(...names) : PNG);
   return prisma.asset.create({
     data: {
-      type, scope: 'CAMPAIGN', campaignId, uploadedById: gmId, filename: name, originalName: name, fileSize: 9, filePath: `${folder}/${name}`, name: 'Cellar',
+      type, scope: 'CAMPAIGN', campaignId, uploadedById, filename: name, originalName: name, fileSize: 9, filePath: `${folder}/${name}`, name: 'Cellar',
       mimeType: type === 'DOCUMENT' ? 'text/markdown' : 'image/png', tags: type === 'MAP' ? [DRAWN_MAP_TAG] : [],
       picturesReadAt: type === 'DOCUMENT' ? new Date() : null,
       picturesNamed: { create: names.map((pictureId) => ({ pictureId })) },
@@ -128,6 +128,68 @@ function transactions(instead: (nth: number, run: () => Promise<unknown>, work: 
   }) as never);
 }
 
+/** A save whose document someone takes between its two changes, and keeps. */
+function saveHeldUp(id: string, content: string): { saving: Promise<request.Response>; taken: () => Promise<number>; letGo: () => Promise<void> } {
+  let hold: RowsTaken | undefined;
+  let has!: (pid: Promise<number>) => void;
+  const taken = new Promise<number>((resolve) => { has = resolve; });
+  transactions(async (nth, run, work, rerun) => {
+    if (nth === 2) await taken;
+    if (nth !== 1) return run();
+    return rerun(async (tx) => {
+      await work(tx);
+      // In line behind the first change, so nobody else has the row in between.
+      hold = take([id]);
+      has(hold.taken());
+      await hold.asked();
+    });
+  });
+  return { saving: save(id, content), taken: () => taken, letGo: async () => { await hold?.letGo(); } };
+}
+
+describe('what a document showed before a save that is held up between its changes', () => {
+  const USED_BY_OTHERS = { status: 403, body: { error: 'Forbidden', message: "Others in the campaign use this asset, so only the campaign's GM can delete it" } };
+
+  it('is kept from its uploader and from a delete that asks first, during the save and after it gave up', async () => {
+    const theirs = (await file('TOKEN', [], playerId)).id;
+    const [own] = await pictures(1);
+    const doc = await file('DOCUMENT', [theirs, own]);
+    const held = saveHeldUp(doc.id, 'Nothing to see.');
+    const refused = async () => {
+      expect(await player.delete(`/api/assets/${theirs}`)).toMatchObject(USED_BY_OTHERS);
+      for (const id of [theirs, own]) expect(await gm.delete(`/api/assets/${id}`)).toMatchObject({ status: 409, body: { code: 'ASSET_IN_USE', usage: [{ kind: 'document', name: 'Cellar' }] } });
+    };
+    try {
+      await held.taken();
+      await refused();
+      expect(await answeredInTime(held.saving)).toMatchObject({ status: 500 });
+      expect(fs.readFileSync(doc.filePath, 'utf8')).toBe(showing(theirs, own));
+      expect(await gm.delete(`/api/assets/${own}`)).toMatchObject({ status: 409 });
+    } finally {
+      await held.letGo();
+      await held.saving;
+    }
+    await read(doc.id);
+    await refused();
+    expect([await seenByPlayer(own), fs.existsSync(doc.filePath)]).toEqual([true, true]);
+  });
+
+  it('is not offered for deletion with the campaign', async () => {
+    const [own, unused] = await pictures(2);
+    const doc = await file('DOCUMENT', [own]);
+    const held = saveHeldUp(doc.id, 'Nothing to see.');
+    try {
+      await held.taken();
+      const { files } = (await gm.get(`/api/campaigns/${campaignId}/deletion-files`)).body as { files: { id: string }[] };
+      expect(files.map(({ id }) => id)).toContain(unused);
+      expect(files.map(({ id }) => id)).not.toContain(own);
+    } finally {
+      await held.letGo();
+      await held.saving;
+    }
+  });
+});
+
 describe('a save of a document', () => {
   it('waits for nobody once its text is stored, and shows players what that names', async () => {
     const [before, after] = await pictures(2);
@@ -153,34 +215,23 @@ describe('a save of a document', () => {
     }
   });
 
-  it('gives up where its row is taken before the text is stored, and shows players nothing the new text does not', async () => {
+  it('gives up where its row is taken before the text is stored, and shows players what the text before names', async () => {
     const [goes, stays, comes] = await pictures(3);
     const doc = await file('DOCUMENT', [goes, stays]);
-    let hold: RowsTaken | undefined;
-    transactions(async (nth, run, work, rerun) => {
-      if (nth === 2) await hold!.taken();
-      if (nth !== 1) return run();
-      return rerun(async (tx) => {
-        await work(tx);
-        // In line behind the first change, so nobody else has the row in between.
-        hold = take([doc.id]);
-        await hold.asked();
-      });
-    });
-    const saving = save(doc.id, showing(stays, comes));
+    const held = saveHeldUp(doc.id, showing(stays, comes));
     try {
-      const answer = await answeredInTime(saving);
+      const answer = await answeredInTime(held.saving);
       expect(answer).toMatchObject({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save document' } });
-      expect(await waitingFor(prisma, await hold!.taken())).toEqual([]);
+      expect(await waitingFor(prisma, await held.taken())).toEqual([]);
       expect(await readAt(doc.id)).toBeNull();
-      expect([await seenByPlayer(goes), await seenByPlayer(stays), await seenByPlayer(comes)]).toEqual([false, true, false]);
+      expect(fs.readFileSync(doc.filePath, 'utf8')).toBe(showing(goes, stays));
+      expect([await seenByPlayer(goes), await seenByPlayer(stays), await seenByPlayer(comes)]).toEqual([true, true, false]);
     } finally {
-      await hold?.letGo();
-      await saving;
+      await held.letGo();
+      await held.saving;
     }
     // Its text is as it was, and is read again by whoever asks next.
     await read(doc.id);
-    expect(fs.readFileSync(doc.filePath, 'utf8')).toBe(showing(goes, stays));
     expect([await seenByPlayer(goes), await seenByPlayer(stays), await seenByPlayer(comes)]).toEqual([true, true, false]);
   });
 

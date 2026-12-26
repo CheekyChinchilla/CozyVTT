@@ -43,10 +43,12 @@
 // Someone else may have the document's row, or that of a picture it names,
 // for as long as the deletion of a campaign takes. No request here waits in
 // the database for them (keepNames): it asks a few times (ROWS_ASKED_FOR)
-// and leaves the document unread, for a later one. What is
-// kept of a document is never more than its text names, so nobody is shown a
-// picture meanwhile that was taken out of it: a save takes such a picture off
-// before its text is there (savingText), and one not kept yet shows nothing.
+// and leaves the document unread, for a later one.
+//
+// What is kept of a document not read may be what its text named before a
+// save (savingText). It keeps a picture from being deleted, since the text
+// may still be the one before, and it shows a player a picture only while
+// the text there names it too (picturesInSharedDocuments).
 //
 // The check that keeps an uploader who does not run a campaign from
 // deleting a picture others there use cannot wait for that: it reads the
@@ -165,22 +167,25 @@ export async function keepNames(tx: Prisma.TransactionClient, documentId: string
 
 /**
  * The saves of documents under way in this process. Each leaves its document
- * unread for a moment (savingText): no request reads it then, and one that
- * `wasRead` before counts as read, since what is kept of it is still so.
+ * unread for a moment (savingText): no request keeps what it names then, and
+ * one that `wasRead` before counts as read for the check of a removal, since
+ * all its text names is still kept.
  */
 const saves = new Set<{ readonly documentId: string; wasRead: boolean }>();
 
-/** What a save of a document does about what the document names. Both are given a transaction that has its row. */
+/** What a save of a document does about what the document names. Each is given a transaction that has its row. */
 export interface NamesOfNewText {
   /**
-   * Leave the document unread, and take off what its new text does not name.
-   * Stored before the new text is in place, so that whatever becomes of the
-   * change that puts it there, or of the server, no more is kept than the
-   * text there names, and nobody has to write that it is to be read.
+   * Leave the document unread, and what is kept of it as it is. Stored
+   * before the new text is in place, so that whatever becomes of the change
+   * that puts it there, or of the server, players are shown nothing the text
+   * there does not name, and nobody has to write that it is to be read.
    */
   leaveUnread(tx: Prisma.TransactionClient): Promise<void>;
   /** Keep what the new text names. False where the document was read since it was left unread, by another process: from its text before, so it is to be left unread again. */
   keep(tx: Prisma.TransactionClient): Promise<boolean>;
+  /** Leave the document unread where its new text is in place and what that names is not kept. */
+  textIsThere(tx: Prisma.TransactionClient): Promise<void>;
 }
 
 /** Run `save`, which puts a text that names `named` in a document's place. */
@@ -188,18 +193,22 @@ export async function savingText<T>(documentId: string, named: ReadonlySet<strin
   const mine = { documentId, wasRead: false };
   const isRead = async (tx: Prisma.TransactionClient): Promise<boolean> =>
     (await tx.asset.findUnique({ where: { id: documentId }, select: { picturesReadAt: true } }))?.picturesReadAt != null;
+  const unread = (tx: Prisma.TransactionClient) => tx.asset.updateMany({ where: { id: documentId }, data: { picturesReadAt: null } });
   try {
     return await save({
       async leaveUnread(tx) {
         mine.wasRead ||= await isRead(tx);
         saves.add(mine);
-        await tx.asset.updateMany({ where: { id: documentId }, data: { picturesReadAt: null } });
-        await tx.documentPicture.deleteMany({ where: { documentId, pictureId: { notIn: [...named] } } });
+        await unread(tx);
       },
       async keep(tx) {
         if (await isRead(tx)) return false;
         await keepNames(tx, documentId, named);
         return true;
+      },
+      async textIsThere(tx) {
+        mine.wasRead = false;
+        await unread(tx);
       },
     });
   } finally {
@@ -404,6 +413,11 @@ function countsFor(doc: SharedDocument, campaignId: string, gms: ReadonlySet<str
  * pictures for every candidate, minutes a call. What it reads grows with
  * the documents shared with the campaigns and the pictures they name, never
  * with anything else.
+ *
+ * Where a document is still not read once this has read what it could, as
+ * one is while its new text is being saved, what is kept of it may be of the
+ * text before, so its text is asked whether it names the picture too: of
+ * DOCUMENTS_READ_PER_REQUEST such documents, and any other shows nothing.
  */
 export async function picturesInSharedDocuments(
   campaignIds: string[],
@@ -421,7 +435,7 @@ export async function picturesInSharedDocuments(
   for (const seat of seats) gmsOf.set(seat.campaignId, (gmsOf.get(seat.campaignId) ?? new Set<string>()).add(seat.userId));
   if (gmsOf.size === 0) return result;
   const gmIds = [...new Set(seats.map((seat) => seat.userId))];
-  const select = { id: true, scope: true, campaignId: true, uploadedById: true } as const;
+  const select = { id: true, scope: true, campaignId: true, uploadedById: true, picturesReadAt: true, filePath: true } as const;
 
   // The documents that count for each campaign, by document.
   const [written, links] = await Promise.all([
@@ -458,9 +472,14 @@ export async function picturesInSharedDocuments(
     where: { pictureId: { in: [...campaignOf.keys()] }, documentId: { in: [...counts.keys()] } },
     select: { documentId: true, pictureId: true },
   });
+  const keptOf = new Set(named.map(({ documentId }) => documentId));
+  const unread = new Map([...written, ...linkedDocs].filter((doc) => doc.picturesReadAt === null && keptOf.has(doc.id)).map((doc) => [doc.id, doc.filePath]));
+  const inText = new Map(await Promise.all([...unread].slice(0, DOCUMENTS_READ_PER_REQUEST)
+    .map(async ([id, filePath]) => [id, await assetIdsNamedInFile(id, filePath)] as const)));
   for (const { documentId, pictureId } of named) {
     const campaignId = campaignOf.get(pictureId);
     if (!campaignId || !counts.get(documentId)?.has(campaignId)) continue;
+    if (unread.has(documentId) && !inText.get(documentId)?.has(pictureId)) continue;
     result.set(campaignId, (result.get(campaignId) ?? new Set<string>()).add(pictureId));
   }
   return result;

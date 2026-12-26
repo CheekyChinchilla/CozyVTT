@@ -200,16 +200,35 @@ describe('what a document names, kept', () => {
     expect(await prisma.documentPicture.count({ where: { documentId: docId } })).toBe(0);
   });
 
-  // What is left is right for the text before and for the new one, whichever of them is there in the end.
-  it('is only what both texts name, and the document unread, from before a new text is there until it is kept', async () => {
+  // A delete goes by what is kept, and a player is shown what the text there names of that, whichever text it is.
+  it('is what the text before named until the new one is kept, and shows players nothing the text there does not name', async () => {
     const [goes, stays, comes] = await pictures(3);
+    const words = [stays, comes].map(address).join('\n');
     const docId = await campaignDocument([goes, stays].map(address).join('\n'));
+    const { filePath } = await prisma.asset.findUniqueOrThrow({ where: { id: docId }, select: { filePath: true } });
     await keep(docId, [goes, stays]);
-    await savingText(docId, new Set([stays, comes]), (names) => appPrisma.$transaction(async (tx) => {
-      await names.leaveUnread(tx);
-      expect(await tx.documentPicture.findMany({ where: { documentId: docId } })).toEqual([{ documentId: docId, pictureId: stays }]);
-      expect(await tx.asset.findUnique({ where: { id: docId }, select: { picturesReadAt: true } })).toEqual({ picturesReadAt: null });
-    }));
+    const shown = async () => (await picturesInSharedDocuments([campaignId], new Set([goes, stays, comes]))).get(campaignId);
+    await savingText(docId, new Set([stays, comes]), async (names) => {
+      let hold: RowsTaken | undefined;
+      try {
+        await appPrisma.$transaction(async (tx) => {
+          await names.leaveUnread(tx);
+          // In line behind it, so no other test file's request reads the document in between.
+          hold = takeFiles(prisma, [docId]);
+          await hold.asked();
+        });
+        expect([await readAt(docId), await named(docId), await shown()]).toEqual([null, new Set([goes, stays]), new Set([goes, stays])]);
+        fs.writeFileSync(filePath, words);
+        expect([await readAt(docId), await named(docId), await shown()]).toEqual([null, new Set([goes, stays]), new Set([stays])]);
+      } finally {
+        await hold?.letGo();
+      }
+      await appPrisma.$transaction(async (tx) => {
+        await tx.asset.updateMany({ where: { id: docId }, data: { picturesReadAt: null } });
+        await names.keep(tx);
+      });
+    });
+    expect([await named(docId), await shown()]).toEqual([new Set([stays, comes]), new Set([stays, comes])]);
   });
 
   it('is asked for again where another server read the text before in between', async () => {
