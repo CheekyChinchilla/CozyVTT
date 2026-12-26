@@ -46,6 +46,7 @@ import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
 type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
+  id: string;
   emit(event: 'initiative.state', state: CombatState): unknown;
   emit(event: 'dice.rolled' | 'dice.rolled.secret', roll: Record<string, unknown>): unknown;
 };
@@ -737,10 +738,13 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const named = { ...kept, characterName: token.name, purpose: `${token.name} Initiative` };
       const recipients = (await campaignSockets(io, campaignId)).map((s) => s as unknown as Recipient);
       for (const r of stillInCampaign(recipients, campaignId)) {
-        // The roller is told of their own, wherever its token stands.
-        if (r.userId === userId) r.emit('dice.rolled', named);
+        // The roller is told of their own, wherever its token stands. A GM's
+        // secret one is only listed on their other pages, as dice.roll's is:
+        // this event opens the window that says it landed.
+        const own = r.userId === userId;
+        if (own && (r.id === socket.id || !secret || r.role !== 'GM')) r.emit('dice.rolled', named);
         else if (r.role === 'GM') {
-          if (secret) r.emit('dice.rolled.secret', { ...kept, originalRoller: userId, isAuditView: true });
+          if (secret) r.emit('dice.rolled.secret', { ...(own ? named : kept), originalRoller: userId, isAuditView: true });
           else r.emit('dice.rolled', rollData);
         } else if (r.userId && told.has(r.userId) && (byGm || !secret)) r.emit('dice.rolled', rollData);
       }

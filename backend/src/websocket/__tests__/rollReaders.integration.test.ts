@@ -254,6 +254,39 @@ describe('an initiative roll', () => {
     expect(await log('player')).toEqual([table.player.events('dice.rolled')[0].data]);
   });
 
+  it.each<[string, () => Promise<void>]>([
+    ['no order lists', () => table.set({ tokens: [of('player'), goblin(5, 5)] })],
+    ['some orders list', spirits],
+  ])('the GM makes for one %s is listed on their other pages, without the window the page it was made on opens', async (_what, set) => {
+    const second = await table.connect('gm');
+    try {
+      await set();
+      second.clear();
+      await initiative('gm', GOBLIN);
+      const [mine] = table.gm.events('dice.rolled', 'dice.rolled.secret');
+      expect(mine).toMatchObject({ event: 'dice.rolled', data: { characterName: NAME, secret: true } });
+      expect(second.events('dice.rolled', 'dice.rolled.secret')).toEqual([
+        { event: 'dice.rolled.secret', data: { ...(mine.data as Record<string, unknown>), originalRoller: table.ids.gm, isAuditView: true } },
+      ]);
+      expect(table.gm.events('dice.rolled', 'dice.rolled.secret')).toHaveLength(1);
+    } finally {
+      second.client.disconnect();
+    }
+  });
+
+  it('the GM makes that everyone is told of is an open one on each of their pages', async () => {
+    const second = await table.connect('gm');
+    try {
+      await table.set({ tokens: [of('player'), goblin(5, 5)], fogEnabled: false });
+      second.clear();
+      await initiative('gm', GOBLIN);
+      expect(second.events('dice.rolled', 'dice.rolled.secret')).toEqual(table.gm.events('dice.rolled', 'dice.rolled.secret'));
+      expect(second.events('dice.rolled')).toHaveLength(1);
+    } finally {
+      second.client.disconnect();
+    }
+  });
+
   it('the GM makes for one no order lists is the GM’s alone', async () => {
     await table.set({ tokens: [of('player'), goblin(5, 5)] });
     await initiative('gm', GOBLIN);
