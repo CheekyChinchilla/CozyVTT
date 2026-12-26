@@ -469,42 +469,64 @@ function hexesAbout(type: HexLayout, { x, y }: Point, { width, height }: Size): 
 
 // ── A place that is free ────────────────────────────────────────────────────
 
-/** How far from a point a free place is looked for first, in cells. */
-const FIRST_LOOK = 4;
+/** A hex by its line and by how far along that it is in halves of a hex, in which every line is alike. */
+interface HexByHalves { line: number; halves: number }
+
+function byHalves(type: HexLayout, hex: Hex): HexByHalves {
+  const { line, place } = lineOf(type, hex);
+  return { line, halves: 2 * place + offsetOf(line) };
+}
+
+/** One number for each hex, past any map's edges too. */
+const numberOf = ({ line, halves }: HexByHalves): number => line * 2 ** 20 + halves;
 
 /**
  * The centre nearest to a point that a token of `size` can have, whole on the
  * map, where it shares no hex with any of `others` (hexesUnder) and neither
  * stands on the other (standsOnOther), which one that was put on no hex may.
  * Null where the map has none.
+ *
+ * It goes out from the point line by line, and both ways along each, and
+ * stops where nothing nearer is left, so a place is tried once at most.
  */
 export function nearestFreeStand(map: HexMap, at: Point, size: Size, others: readonly CentredToken[]): Point | null {
   const { type, cols, rows } = map;
   const to = keptCentre(map, inCells(map, at), size);
-  const nameOf = ({ col, row }: Hex): string => `${col},${row}`;
-  const taken = new Set(others.flatMap((other) => hexesUnder(map, other)).map(nameOf));
-  const isTaken = (hex: Hex): boolean => taken.has(nameOf(hex));
-  const isFree = (site: Site): boolean => {
-    // Its own hex first, which it always covers: on a crowded map that settles most of them.
-    if (isTaken(site.hex) || !hasRoom(map, site, size) || hexesAbout(type, site.at, size).some(isTaken)) return false;
+  const taken = new Set(others.flatMap((other) => hexesUnder(map, other)).map((hex) => numberOf(byHalves(type, hex))));
+  // What the token covers from each part of the first hex, its own hex first: on a crowded map that settles most places.
+  const first = { col: 0, row: 0 };
+  const parts = partsFor(size).map((part) => {
+    const from = siteOf(type, first, part).at;
+    const own = middleUnder(type, from).hex;
+    const covers = [own, ...hexesAbout(type, from, size)].map((hex) => byHalves(type, hex));
+    return { part, covers };
+  });
+  const isFree = (site: Site, covers: readonly HexByHalves[]): boolean => {
+    const hex = byHalves(type, site.hex);
+    if (covers.some(({ line, halves }) => taken.has(numberOf({ line: hex.line + line, halves: hex.halves + halves }))) || !hasRoom(map, site, size)) return false;
     const token = { position: storedAbout(map, site.at, size), size };
     return !others.some((other) => standsOnOther(other, token));
   };
-  for (let reach = FIRST_LOOK; ; reach *= 2) {
-    const left = Math.max(0, to.x - reach);
-    const top = Math.max(0, to.y - reach);
-    const box = { x: left, y: top, w: Math.min(cols, to.x + reach) - left, h: Math.min(rows, to.y + reach) - top };
-    const sites = hexesInBox(type, box)
-      .flatMap((hex) => partsFor(size).map((part) => siteOf(type, hex, part)))
-      .map((site) => ({ site, far: Math.hypot(site.at.x - to.x, site.at.y - to.y) }))
-      // Past the reach there may be a nearer one outside the box.
-      .filter(({ far }) => far <= reach)
-      .sort((a, b) => a.far - b.far);
-    const first = sites.find(({ site }) => isFree(site));
-    if (first) {
-      const asNear = sites.filter(({ site, far }) => Math.abs(far - first.far) < NEARLY && isFree(site));
-      return inPx(map, nearestSite(asNear.map(({ site }) => site), to).at);
+
+  const { x: along, y: across } = pointOf(type, to.x, to.y);
+  const { x: length, y: depth } = pointOf(type, cols, rows);
+  const lines = Array.from({ length: Math.floor(depth / LINE_APART) + 1 }, (_, line) => line)
+    .flatMap((line) => parts.map((part) => ({ line, ...part, away: Math.abs(line * LINE_APART + PART_ACROSS[part.part] - across) })))
+    .sort((a, b) => a.away - b.away);
+  let best: { site: Site; far: number } | null = null;
+  for (const { line, part, covers, away } of lines) {
+    if (best && away > best.far + NEARLY) break;
+    const before = Math.floor(along - (1 + offsetOf(line)) / 2);
+    for (const [start, step] of [[before, -1], [before + 1, 1]]) {
+      for (let place = start; place >= 0 && place <= length; place += step) {
+        const site: Site = siteOf(type, hexIn(type, line, place), part);
+        const far = Math.hypot(site.at.x - to.x, site.at.y - to.y);
+        if (best && far > best.far + NEARLY) break;
+        if (!isFree(site, covers)) continue;
+        best = { site: best ? nearestSite([best.site, site], to) : site, far };
+        break;
+      }
     }
-    if (reach >= cols + rows) return null;
   }
+  return best && inPx(map, best.site.at);
 }

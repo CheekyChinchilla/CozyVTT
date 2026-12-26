@@ -596,6 +596,30 @@ describe('the nearest free place', () => {
     expect(nearestFreeStand(mapOf('hex-columns', 1, 1), { x: 50, y: 50 }, square(1), [])).toBeNull();
   });
 
+  // Every distance the search works out, of a place from the point or of a hex from a place, is a Math.hypot.
+  it.each([
+    ['hex-rows', 'one place left', [5150, 5138.417]],
+    ['hex-columns', 'one place left', [5138.417, 5150]],
+    ['hex-rows', 'none', null],
+    ['hex-columns', 'none', null],
+  ] as const)('tries each place of a crowded map once (%s, %s)', (type, left, expected) => {
+    const map = mapOf(type, 72, 72);
+    const crowd = Array.from({ length: 36 }, (_, i) => putAt(map, { x: 600 + (i % 6) * 1200, y: 600 + Math.floor(i / 6) * 1200 }, square(10)));
+    const others = left === 'none' ? crowd : crowd.filter((_, i) => i !== 28);
+    const real = Math.hypot;
+    let measured = 0;
+    Math.hypot = (...sides) => { measured += 1; return real(...sides); };
+    let free: Point | null;
+    try {
+      free = nearestFreeStand(map, { x: 600, y: 600 }, square(10), others);
+    } finally {
+      Math.hypot = real;
+    }
+    expect(free && rounded(free)).toEqual(expected);
+    // Two corners to a hex, and what each token covers.
+    expect(measured).toBeLessThanOrEqual(2 * hexesOfMap(map).length + 36 * 150);
+  });
+
   it('asks nothing of a token with no place', () => {
     const map = mapOf('hex-rows', 8, 8);
     const at = hexCentre(map, { col: 3, row: 3 });
