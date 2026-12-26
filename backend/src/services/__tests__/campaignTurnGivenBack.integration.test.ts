@@ -11,7 +11,7 @@
 
 import { prisma as appPrisma } from '../../config/database';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
-import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
+import { sessionOf, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { lockWaitRanOut } from '../../utils/errors';
 import { CAMPAIGN_TURN_LIMITS, WAITING_TRANSACTION, campaignChangesWaitingFor, changeCampaignAsGm } from '../gmNow';
 import { REPLACING_TRANSACTION } from '../installedGameSystems';
@@ -117,9 +117,7 @@ describe('the turn of a change of the campaign’s row', () => {
       const change = failure(changeCampaignAsGm(sender(), async () => 'made'));
       await untilBlockedBy(prisma, pid, 'the change');
       expect(lockWaitRanOut(await change)).toBe(true);
-      const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
-        SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
-      expect(waiting).toBe(0);
+      expect(await waitingFor(prisma, pid)).toEqual([]);
     });
   });
 

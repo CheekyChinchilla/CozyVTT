@@ -71,7 +71,7 @@ const seat = ({ id: userId }: Person, id: string, role: 'GM' | 'PLAYER' | null):
   : prisma.campaignMembership.upsert({ where: { userId_campaignId: { userId, campaignId: id } }, update: { role }, create: { userId, campaignId: id, role, characterIds: [] } }));
 
 const TEXT = 'as it was';
-/** A file on disk and its row, in the campaign unless it says otherwise. */
+/** A file on disk and its row, in the campaign unless it says otherwise. A document's is as read for its pictures, so no other test file's request waits where one here is awaited (waitingFor). */
 async function file(type: AssetType, owner: Pick<Person, 'id'>, scope: AssetScope = 'CAMPAIGN') {
   const folder = getFilePath(type, scope === 'CAMPAIGN' ? 'CAMPAIGN' : 'GLOBAL', scope === 'CAMPAIGN' ? campaignId : undefined);
   const name = `${randomUUID()}.${type === 'DOCUMENT' ? 'md' : 'png'}`;
@@ -81,7 +81,7 @@ async function file(type: AssetType, owner: Pick<Person, 'id'>, scope: AssetScop
     data: {
       type, scope, campaignId: scope === 'CAMPAIGN' ? campaignId : null, uploadedById: owner.id, filename: name, originalName: name,
       mimeType: type === 'DOCUMENT' ? 'text/markdown' : 'image/png', fileSize: TEXT.length, filePath: `${folder}/${name}`, name: 'Cellar',
-      tags: type === 'MAP' ? [DRAWN_MAP_TAG] : [],
+      tags: type === 'MAP' ? [DRAWN_MAP_TAG] : [], picturesReadAt: type === 'DOCUMENT' ? new Date() : null,
     },
   });
 }
