@@ -98,7 +98,9 @@ const sent = (): UpdateMapRequest => {
   expect(h.updateMap).toHaveBeenCalledTimes(1);
   return h.updateMap.mock.calls[0][2] as UpdateMapRequest;
 };
-const found = (cellSize: number): GridDetectionResult => ({ cellSize, confidence: 0.68 });
+const found = (cellSize: number, firstLine: GridDetectionResult['firstLine'] = null): GridDetectionResult => ({ cellSize, confidence: 0.68, firstLine });
+/** A paragraph of the page with this in it, some of it in bold. */
+const words = (said: string) => screen.getByText((_t, at) => at?.tagName === 'P' && (at.textContent ?? '').includes(said));
 
 beforeEach(() => {
   h.createMap.mockReset().mockResolvedValue(stored());
@@ -414,6 +416,56 @@ describe('the grid found in the picture', () => {
     expect(h.createMap).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ width: 21, height: 12, gridSize: 70, imageCellSize: 70.4, imageOffsetX: 0, imageOffsetY: 0 }));
   });
 
+  it('fills in the offsets with the size where it knows where the first line lies, and says so', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
+    await openCreate();
+    expect(words('The first whole one starts 26 px from the left and 0 px from the top. Apply fills in the size and both offsets.')).toBeInTheDocument();
+    await press('Apply');
+    expect([SIZE, LEFT, TOP].map((name) => box(name).value)).toEqual(['70.4', '26', '0']);
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    await press('Create Map');
+    expect(h.createMap).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ width: 22, height: 12, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 }));
+  });
+
+  it('says that it fills in the size alone where it knows no more', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4));
+    await openCreate();
+    expect(words('Apply fills in the size alone, so set the offsets by hand.')).toBeInTheDocument();
+    expect(screen.queryByText(/first whole one starts/)).toBeNull();
+  });
+
+  it('is what Line the grid up starts from, offsets and all', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 3 }));
+    await openCreate();
+    await tick();
+    expect([SIZE, LEFT, TOP].map((name) => box(name).value)).toEqual(['70.4', '26', '3']);
+    expect(screen.queryByText('Grid detected')).toBeNull();
+  });
+
+  it('is offered while an offset is a pixel or more from the one found, and puts it right', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
+    await openCreate();
+    await tick();
+    type(LEFT, '26.4');
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    type(LEFT, '40');
+    expect(screen.getByText('Grid detected')).toBeInTheDocument();
+    await press('Apply');
+    expect(box(LEFT)).toHaveValue('26');
+  });
+
+  it('gives a map in Edit Map its offsets too', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
+    await openEdit(stored());
+    await tick();
+    expect(box(LEFT)).toHaveValue('0');
+    await press('Apply');
+    expect([SIZE, LEFT, TOP].map((name) => box(name).value)).toEqual(['70.4', '26', '0']);
+    await save();
+    await press('Move and Save');
+    expect(sent()).toMatchObject({ imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 });
+  });
+
   it('is the size Line the grid up starts from, and leaves Grid Size alone then', async () => {
     h.detectMapGrid.mockResolvedValue(found(70.4));
     await openCreate();
@@ -436,7 +488,7 @@ describe('the grid found in the picture', () => {
     expect(box(SIZE)).toHaveValue('71');
   });
 
-  it('keeps an offset that was set when it is applied', async () => {
+  it('keeps an offset that was set when it is applied without one', async () => {
     h.detectMapGrid.mockResolvedValue(found(70.4));
     await openCreate();
     await tick();

@@ -25,6 +25,7 @@ import { api } from '@/services/api';
 import { toHundredths } from '@/utils/distance';
 import { GRID_REPEAT, type GridType } from '@/utils/rules/mapGrid';
 import { squareSizeAcross, squaresToHold, toFirstLine } from '@/utils/mapSize';
+import type { GridDetectionResult } from '@/utils/detectMapGrid';
 import type { PicturePlacement } from './map/picturePlacement';
 import { useMapPicture, type MapPicture } from './useMapPicture';
 
@@ -32,6 +33,9 @@ type LinedUp = NonNullable<PicturePlacement>;
 export type OffsetSide = 'offsetX' | 'offsetY';
 
 interface Size { width: number; height: number }
+
+/** The grid found in the picture. */
+type Found = Pick<GridDetectionResult, 'cellSize' | 'firstLine'>;
 
 /** How a map's picture lies, and the kind of grid it lies under. */
 interface Lie { placement: PicturePlacement; gridType: GridType }
@@ -77,11 +81,11 @@ export interface LineUp {
   reading: boolean;
   /** The picture was changed: for one of the same size, which stays lined up as it was, or of another, which is not. */
   changedPicture: 'same size' | 'other size' | null;
-  /** Lined up from now on, with the size `found` in the picture where nothing was entered for it before. */
-  tick: (found: number | null) => void;
+  /** Lined up from now on, with the grid `found` in the picture where nothing was entered for it before. */
+  tick: (found: Found | null) => void;
   untick: () => void;
-  /** Lined up with this size, whatever was entered. */
-  apply: (cellSize: number) => void;
+  /** Lined up with the grid found, whatever was entered. Offsets are kept where it says nothing of the first line. */
+  apply: (found: Found) => void;
   setCellSize: (cellSize: number) => void;
   setOffset: (side: OffsetSide, offset: number) => void;
   /** One press of a box's − or +. */
@@ -167,17 +171,18 @@ export function useLineUp({ picture, pictureId, squaresAcross, gridType, drawn, 
     const now = { ...under(before, gridType), cellSize: before.cellSize ?? cellSize, ...(own || compared || before.cellSize === null ? thisPicture : {}) };
     return { ...now, ...made(now) };
   });
-  /** Ticked: with the values from before where they fit this picture, a size given as `sure` over them, and otherwise from `found` or the squares across. */
-  const start = (sure: number | null, found: number | null) => change((before) => {
+  /** Ticked: with the values from before where they fit this picture, a grid given as `sure` over them, and otherwise from `found` or the squares across. */
+  const start = (sure: Found | null, found: Found | null) => change((before) => {
     const again = before.cellSize !== null && !otherSize && (own || before.pictureSize !== null);
-    const size = sure ?? (again ? before.cellSize : found);
+    const grid = sure ?? (again ? null : found);
+    const size = grid ? grid.cellSize : again ? before.cellSize : null;
     return atFirstLines({
       ...before,
       ...(again ? {} : thisPicture),
       on: true,
       cellSize: size !== null ? withinSize(size) : loaded ? squareSizeAcross(width, squaresAcross) : null,
-      offsetX: again ? before.offsetX : 0,
-      offsetY: again ? before.offsetY : 0,
+      offsetX: grid?.firstLine?.x ?? (again ? before.offsetX : 0),
+      offsetY: grid?.firstLine?.y ?? (again ? before.offsetY : 0),
     });
   });
 
@@ -201,7 +206,7 @@ export function useLineUp({ picture, pictureId, squaresAcross, gridType, drawn, 
     changedPicture: !held.on || own || !loaded ? null : otherSize ? 'other size' : on && held.pictureSize !== null ? 'same size' : null,
     tick: (found) => start(null, found),
     untick: () => setHeld((before) => ({ ...atFirstLines(before), on: false })),
-    apply: (size) => start(size, null),
+    apply: (found) => start(found, null),
     setCellSize: (size) => change(() => ({ cellSize: size })),
     setOffset: (side, offset) => change(() => ({ [side]: offset })),
     stepCellSize: (by) => change((before) => atFirstLines({ ...before, cellSize: withinSize((before.cellSize ?? 0) + by) })),

@@ -141,8 +141,7 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 - **A token smaller than a cell.** A token's size is a whole number of cells. A smaller one needs a place inside its cell, and its size also feeds what a player is sent, placing at the nearest free square, blocking, templates, creatures, the campaign archive and the four size pickers.
 - **Fog of war kept in pixels, free of the grid.** The fog is one cell per square of the map's scale, which paints squares under a hex map or a map with no grid. Fog held as a picture of its own could follow a brush, a hex or a wall, and needs its storage, the reveal by sight, the fog tools and the archive reworked.
 - **A unit of distance typed freely.** A map's unit is feet, metres, miles or kilometres. A unit of the table's own ("paces", "leagues") needs a checked text field that is drawn safely wherever a distance is shown.
-- **Finding the hexes printed on a picture.** CozyVTT finds the size of printed squares by itself, and hexes have to be measured. The same search sees how far apart the columns and rows of hexes are, which would give their size and their direction. It needs trying on many real pictures first.
-- **Finding a picture's grid offset automatically.** The grid detector works out the size of a picture's printed cells and not where the first one starts, so an offset would be set by hand. Finding it needs the detector to read the phase of the printed lines, with pictures to test it against.
+- **Finding the hexes printed on a picture.** CozyVTT finds printed squares by itself, and hexes have to be measured. The same search sees how far apart the columns and rows of hexes are, which would give their size and their direction. It needs trying on many real pictures first.
 
 ### Polish / tech debt
 

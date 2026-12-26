@@ -240,10 +240,11 @@ You need two things about the picture: how large one of its squares is, and wher
 
 1. Open **Create Map** and pick your picture, or open **Edit Map** (the **pencil** in the Map Library) on a map you have
 2. Tick **Line the grid up**. The **Width** and **Height** boxes give way to three others, since CozyVTT now works out the map's size itself
-3. Set **Square Size in Picture**. If a **Grid detected** suggestion shows, click **Apply** to fill it in. **Apply** also ticks **Line the grid up** when it is not ticked yet, and in **Create Map** sets a matching **Grid Size**; in **Edit Map** it leaves **Grid Size** alone. Otherwise open the picture in any image program, measure across ten printed squares and divide by ten: that is closer than measuring one. The box takes decimals, such as 70.4
-4. Set **Offset from Left** and **Offset from Top**: how far the first whole square starts from the picture's left edge and from its top. Leave both at 0 when a square starts right in the corner
-5. Check it in the preview. Click **Top left**, zoom in, and use the **−** and **+** beside each box until CozyVTT's lines sit on the printed ones. Then click **Bottom right** and check there, where a small error in the size shows most
-6. Click **Create Map** or **Save Changes**
+3. If a **Grid detected** suggestion shows, click **Apply**. It fills in **Square Size in Picture**, and also **Offset from Left** and **Offset from Top** where it is sure of where the squares start; the suggestion says which. **Apply** also ticks **Line the grid up** when it is not ticked yet, and in **Create Map** sets a matching **Grid Size**; in **Edit Map** it leaves **Grid Size** alone. When the grid was found before you tick the box, ticking it fills in the same numbers
+4. Set **Square Size in Picture** yourself if it was not filled in. Open the picture in any image program, measure across ten printed squares and divide by ten: that is closer than measuring one. The box takes decimals, such as 70.4
+5. Set **Offset from Left** and **Offset from Top** if they were not filled in: how far the first whole square starts from the picture's left edge and from its top. Leave both at 0 when a square starts right in the corner
+6. Check it in the preview. Click **Top left**, zoom in, and use the **−** and **+** beside each box until CozyVTT's lines sit on the printed ones. Then click **Bottom right** and check there, where a small error in the size shows most
+7. Click **Create Map** or **Save Changes**
 
 You should see one set of lines on the map. If there are two, this table says what to change:
 

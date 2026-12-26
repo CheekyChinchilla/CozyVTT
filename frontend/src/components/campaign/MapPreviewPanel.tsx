@@ -9,6 +9,7 @@
 
 import { useState } from 'react';
 import { Loader2, Sparkles, ZoomIn, ZoomOut } from 'lucide-react';
+import type { GridDetectionResult } from '@/utils/detectMapGrid';
 import { squaresAlong } from '@/utils/mapSize';
 import type { GridType } from '@/utils/rules/mapGrid';
 import BoldNames from './BoldNames';
@@ -31,6 +32,12 @@ const LEAST_ZOOM = -3.3;
 const USUAL_ZOOM = 4;
 const doublings = (zoom: number) => Math.ceil(Math.log2(zoom) * 10) / 10;
 
+/** Whether the picture lies as the grid found would lay it, each offset to a pixel. */
+function isLaidBy({ cellSize, firstLine }: GridDetectionResult, placement: PicturePlacement): boolean {
+  if (placement?.cellSize !== cellSize) return false;
+  return firstLine === null || (Math.abs(placement.offsetX - firstLine.x) < 1 && Math.abs(placement.offsetY - firstLine.y) < 1);
+}
+
 const hint = 'text-xs text-stone-gray/50 text-center leading-relaxed';
 
 export default function MapPreviewPanel({ title, picture, width, height, gridType, placement, liningUp, detection, onApply }: {
@@ -43,8 +50,8 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
   /** The form's Line the grid up is ticked. */
   liningUp: boolean;
   detection: GridDetection;
-  /** Line the grid up with squares of this size, the one found. */
-  onApply: (cellSize: number) => void;
+  /** Line the grid up with the one found. */
+  onApply: (found: GridDetectionResult) => void;
 }) {
   const [zoom, setZoom] = useState(1);
   const [part, setPart] = useState(PARTS[0]);
@@ -58,7 +65,7 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
   const mostZoom = close ? Math.max(USUAL_ZOOM, Math.max(width, height) / 2) : USUAL_ZOOM;
   const shown = Math.min(zoom, mostZoom);
   const { grid } = detection;
-  const suggested = isSquares && grid && picture.state === 'ready' && !detection.settled && !(liningUp && placement?.cellSize === grid.cellSize)
+  const suggested = isSquares && grid && picture.state === 'ready' && !detection.settled && !(liningUp && isLaidBy(grid, placement))
     ? grid
     : null;
 
@@ -132,13 +139,16 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
             <p className="text-xs font-medium text-warning-ink">Grid detected</p>
             <p className="text-xs text-warning-ink mt-0.5">
               Squares of {suggested.cellSize} px in the picture, about {squaresAlong(picture.width, suggested.cellSize)} across
-              and {squaresAlong(picture.height, suggested.cellSize)} down ({Math.round(suggested.confidence * 100)}% confidence)
+              and {squaresAlong(picture.height, suggested.cellSize)} down ({Math.round(suggested.confidence * 100)}% confidence).{' '}
+              {suggested.firstLine
+                ? <>The first whole one starts {suggested.firstLine.x} px from the left and {suggested.firstLine.y} px from the top. <BoldNames text="**Apply** fills in the size and both offsets." /></>
+                : <BoldNames text="**Apply** fills in the size alone, so set the offsets by hand." />}
             </p>
           </div>
           <div className="flex gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => onApply(suggested.cellSize)}
+              onClick={() => onApply(suggested)}
               className="touch-target text-xs px-2 py-1 bg-warning/15 border border-warning/30 text-warning-ink rounded-sm hover:bg-warning/25 transition-colors"
             >
               Apply

@@ -15,6 +15,7 @@ import { MAP_LIMITS } from '@/constants/mapLimits';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { Button, Modal } from '@/components/ui';
 import { extractAssetId } from '@/utils/assetUrl';
+import type { GridDetectionResult } from '@/utils/detectMapGrid';
 import { isDrawnPicture, usePictureIsDrawn } from './map/paint/mapPicture';
 import { movedASquare, movedByGridType, placementFields, placementOf } from './map/picturePlacement';
 import MapPreviewPanel from './MapPreviewPanel';
@@ -236,13 +237,12 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
   };
 
   const handleTick = () => {
-    const found = gridType === 'square' && !detection.settled ? detection.grid : null;
-    lineUp.tick(found?.cellSize ?? null);
+    lineUp.tick(gridType === 'square' && !detection.settled ? detection.grid : null);
     setTicked(true);
   };
 
-  const applyDetectedGrid = (cellSize: number) => {
-    lineUp.apply(cellSize);
+  const applyDetectedGrid = (found: GridDetectionResult) => {
+    lineUp.apply(found);
     detection.settle();
   };
 

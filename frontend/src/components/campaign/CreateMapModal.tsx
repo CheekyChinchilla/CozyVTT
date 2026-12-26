@@ -15,6 +15,7 @@ import { newMapSettings } from '@/constants/game-systems';
 import type { GridType } from '@/utils/rules/mapGrid';
 import AssetPicker from '@/components/assets/AssetPicker';
 import { MAP_LIMITS } from '@/constants/mapLimits';
+import type { GridDetectionResult } from '@/utils/detectMapGrid';
 import { gridSizeNearest } from '@/utils/mapSize';
 import { Button, Modal } from '@/components/ui';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
@@ -133,13 +134,12 @@ export default function CreateMapModal({
   };
 
   const handleTick = () => {
-    const found = gridType === 'square' && !detection.settled ? detection.grid : null;
-    lineUp.tick(found?.cellSize ?? null);
+    lineUp.tick(gridType === 'square' && !detection.settled ? detection.grid : null);
   };
 
-  const applyDetectedGrid = (cellSize: number) => {
-    lineUp.apply(cellSize);
-    setGridSize(gridSizeNearest(cellSize));
+  const applyDetectedGrid = (found: GridDetectionResult) => {
+    lineUp.apply(found);
+    setGridSize(gridSizeNearest(found.cellSize));
     detection.settle();
   };
 

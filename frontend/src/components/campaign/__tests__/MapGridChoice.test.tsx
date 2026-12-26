@@ -164,7 +164,7 @@ describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
   });
 
   it('offers no grid found in the picture with hexes chosen, and says they are measured', async () => {
-    h.detectMapGrid.mockResolvedValue({ cellSize: 70, confidence: 0.9 });
+    h.detectMapGrid.mockResolvedValue({ cellSize: 70, confidence: 0.9, firstLine: null });
     open();
     await pickPicture();
     fireEvent.click(grid(HEX_ROWS));
@@ -202,7 +202,7 @@ describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
   });
 
   it('offers a grid found in the picture on Square alone, and again when Square is chosen back', async () => {
-    h.detectMapGrid.mockResolvedValue({ cellSize: 70, confidence: 0.9 });
+    h.detectMapGrid.mockResolvedValue({ cellSize: 70, confidence: 0.9, firstLine: null });
     open();
     await pickPicture();
     expect(await screen.findByText('Grid detected')).toBeInTheDocument();
