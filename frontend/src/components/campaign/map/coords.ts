@@ -29,7 +29,7 @@ import type { FogState } from '@/types/walls';
 import { gridTypeOf, HEX_GRID_TYPES, roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
 import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { ArrowKey, PxRect } from './gridUnits';
-import { hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type HexMap } from './hexGrid';
+import { hexAt, hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type HexMap } from './hexGrid';
 import type { Point } from './mapGeometry';
 
 export { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
@@ -430,6 +430,30 @@ export function stepFrom(cells: GridCells, from: Position, key: ArrowKey, steps:
   const dx = key === 'ArrowLeft' ? -steps : key === 'ArrowRight' ? steps : 0;
   const dy = key === 'ArrowDown' ? -steps : key === 'ArrowUp' ? steps : 0;
   return keptOnMap(cells, { x: from.x + dx, y: from.y + dy }, size);
+}
+
+/** How far a token's middle may be from the place it stands on, in cells: a position is kept to a thousandth of one. */
+const AS_STORED = 0.002;
+
+/**
+ * Whether a point is on one of the hexes a token covers (hexesUnder). Null for
+ * a token that stands on none, as one left where it was when the map was
+ * changed to hexes, and on any other map: it is drawn away from the hexes it
+ * would go to, so where it is is its box's to say.
+ */
+export function onItsHexes(cells: GridCells, token: CentredToken, at: Position): boolean | null {
+  const hexes = hexesOf(cells);
+  const place = placeOf(token.position);
+  if (!hexes || !place) return null;
+  const size = sizeInCells(token.size);
+  const middle = middleIn(hexes, place, size);
+  const point = { x: at.x, y: cells.rows - at.y };
+  // Too far for its hexes and its box alike, which spares the rest for most tokens of a map.
+  if (Math.hypot(point.x - middle.x, point.y - middle.y) > Math.max(size.width, size.height) + 1) return false;
+  const stand = standWithin(hexes, middle, size);
+  if (Math.hypot(stand.x - middle.x, stand.y - middle.y) > AS_STORED) return null;
+  const { col, row } = hexAt(hexes, point);
+  return hexesUnder(hexes, token).some((hex) => hex.col === col && hex.row === row);
 }
 
 /** How much of a square two tokens may share, across or up, and still stand side by side where there is no grid. */

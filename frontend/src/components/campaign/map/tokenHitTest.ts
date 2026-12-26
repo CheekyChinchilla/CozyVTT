@@ -7,7 +7,7 @@
 import type { Token } from '@/types';
 import { TokenLayer } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
-import { footprintsOverlap, mapCells, tokenFogCell, type CellsOfMap } from './coords';
+import { footprintsOverlap, isHex, mapCells, onItsHexes, tokenFogCell, type CellsOfMap } from './coords';
 
 /**
  * Whether a position falls inside a token's footprint: a whole square on a
@@ -127,24 +127,39 @@ export function visibleTokenHp(
 }
 
 /**
+ * The topmost of the tokens `takes` accepts that a position is on. Array order
+ * is z-order, so this walks backwards.
+ *
+ * The boxes of two tokens on neighbouring hexes overlap, so on a map of hexes
+ * one that stands on a hex is first judged by the hexes it covers, as the
+ * corner of the map names the hex under the pointer. Where that finds none,
+ * and on every other map, it goes by the boxes.
+ */
+function topmostAt(tokens: readonly Token[], gridX: number, gridY: number, map: CellsOfMap, takes: (token: Token) => boolean): Token | null {
+  const cells = mapCells(map);
+  const inBox = (token: Token) => tokenCoversCell(token, gridX, gridY);
+  const topmost = (isUnder: (token: Token) => boolean): Token | null => {
+    for (let i = tokens.length - 1; i >= 0; i--) if (isUnder(tokens[i]) && takes(tokens[i])) return tokens[i];
+    return null;
+  };
+  const byHex = isHex(cells.type) ? topmost((token) => onItsHexes(cells, token, { x: gridX, y: gridY }) ?? inBox(token)) : null;
+  return byHex ?? topmost(inBox);
+}
+
+/**
  * The token a click at this position should act on: the topmost drawn there.
  *
- * Array order is z-order, so this walks backwards. `view` filters to what the
- * caller can actually see; omit it only where visibility has already been
- * decided.
+ * `view` filters to what the caller can actually see; omit it only where
+ * visibility has already been decided.
  */
 export function pickTokenAt(
   tokens: readonly Token[],
   gridX: number,
   gridY: number,
+  map: CellsOfMap,
   view?: TokenVisibility
 ): Token | null {
-  for (let i = tokens.length - 1; i >= 0; i--) {
-    const token = tokens[i];
-    if (view ? !isTokenVisibleTo(token, view) : !token.visible) continue;
-    if (tokenCoversCell(token, gridX, gridY)) return token;
-  }
-  return null;
+  return topmostAt(tokens, gridX, gridY, map, (token) => (view ? isTokenVisibleTo(token, view) : token.visible));
 }
 
 /**
@@ -161,15 +176,11 @@ export function pickMovableTokenAt(
   tokens: readonly Token[],
   gridX: number,
   gridY: number,
+  map: CellsOfMap,
   canMove: (token: Token) => boolean,
   view?: TokenVisibility
 ): Token | null {
-  for (let i = tokens.length - 1; i >= 0; i--) {
-    const token = tokens[i];
-    if (view ? !isTokenVisibleTo(token, view) : !token.visible) continue;
-    if (tokenCoversCell(token, gridX, gridY) && canMove(token)) return token;
-  }
-  return null;
+  return topmostAt(tokens, gridX, gridY, map, (token) => (view ? isTokenVisibleTo(token, view) : token.visible) && canMove(token));
 }
 
 /**

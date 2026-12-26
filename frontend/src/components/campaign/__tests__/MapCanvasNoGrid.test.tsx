@@ -785,6 +785,17 @@ describe('on a map of hexes', () => {
     expect(positionOf('tok-goblin')).toEqual(to);
   });
 
+  it('a click takes the token of the hex it is in, where the box of the one above it is over it too', () => {
+    const [above, below] = [onHex(0, 0), onHex(1, 0)];
+    render(<MapCanvas />);
+    show(token('tok-heron', 'Heron', below.x, below.y), goblin(above.x, above.y));
+
+    // Nine tenths of a cell across and 1.05 down.
+    click(at(0.9, 18.95));
+
+    expect(sentOf('token.move.start')).toEqual([{ tokenId: 'tok-heron', mapId: 'map-a' }]);
+  });
+
   it('a token added with no drop goes to the hex in the middle of the view, by the exact point', async () => {
     const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600));
     // Cells of 57 pixels, so the middle of the view is a part of one from a line both ways.

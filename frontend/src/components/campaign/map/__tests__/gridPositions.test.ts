@@ -168,7 +168,7 @@ describe('the token under a square', () => {
   it.each([1, 2, 3])('is found on every square a token of size %i covers, and on none beside it', (size) => {
     const heron = token({ x: 4, y: 3 }, sized(size));
     const found: string[] = [];
-    for (let x = 2; x < 9; x++) for (let y = 1; y < 8; y++) if (pickTokenAt([heron], x, y)) found.push(`${x},${y}`);
+    for (let x = 2; x < 9; x++) for (let y = 1; y < 8; y++) if (pickTokenAt([heron], x, y, { width: 20, height: 15, gridType: 'square' })) found.push(`${x},${y}`);
     const covered: string[] = [];
     for (let x = 4; x < 4 + size; x++) for (let y = 3; y < 3 + size; y++) covered.push(`${x},${y}`);
     expect(found).toEqual(covered);

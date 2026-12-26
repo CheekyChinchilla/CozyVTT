@@ -2531,11 +2531,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const getHoverTokenAt = useCallback(
     (gridX: number, gridY: number): Token | null => {
       if (!currentMap) return null;
-      if (!previewing) return pickTokenAt(tokens, gridX, gridY, tokenView);
+      if (!previewing) return pickTokenAt(tokens, gridX, gridY, currentMap, tokenView);
       const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
       const rule = (currentMap.lightingEnabled ?? false) ? ruleFor(tokens.filter(viewerOwn), viewport) : null;
       const shown = previewTokens(tokens, viewerOwn, previewControls, rule?.canSee ?? null, viewport, previewedPlane);
-      return pickTokenAt(shown, gridX, gridY, {
+      return pickTokenAt(shown, gridX, gridY, currentMap, {
         isGM: false,
         revealedCells: viewerRevealed,
         isOwnToken: viewerOwn,
@@ -2550,7 +2550,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const getTokenAtPosition = useCallback(
     (gridX: number, gridY: number): Token | null => {
       if (!currentMap) return null;
-      return pickTokenAt(tokens, gridX, gridY, tokenView);
+      return pickTokenAt(tokens, gridX, gridY, currentMap, tokenView);
     },
     [tokens, currentMap, tokenView]
   );
@@ -2593,10 +2593,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const getMovableTokenAtPosition = useCallback(
     (gridX: number, gridY: number): Token | null => {
       if (!currentMap) return null;
-      if (!previewing) return pickMovableTokenAt(tokens, gridX, gridY, canMoveToken, tokenView);
+      if (!previewing) return pickMovableTokenAt(tokens, gridX, gridY, currentMap, canMoveToken, tokenView);
       // The drawn list holds the tokens as the viewer is sent them; the one
       // taken is the token as it is.
-      const hit = pickMovableTokenAt(drawnTokens, gridX, gridY, canMoveToken);
+      const hit = pickMovableTokenAt(drawnTokens, gridX, gridY, currentMap, canMoveToken);
       return hit ? tokens.find((t) => t.id === hit.id) ?? null : null;
     },
     [tokens, currentMap, canMoveToken, tokenView, previewing, drawnTokens]
