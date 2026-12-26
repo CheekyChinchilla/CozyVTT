@@ -6,7 +6,6 @@ import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
 import { prisma } from '../config/database';
 import { positiveIntegerFromEnv } from '../config/env';
-import { createTurnQueue } from '../utils/turnQueue';
 import { storedFilePath } from '../utils/storedPath';
 import { UploadRequest, uploadGeneric, handleUploadError } from '../middleware/upload';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
@@ -21,7 +20,6 @@ import {
   generateUniqueFilename,
   writeBeside,
   copyBeside,
-  type WrittenBeside,
   SERVER_BUILT_PATH,
 } from '../utils/fileUtils';
 import {
@@ -33,6 +31,7 @@ import {
   canReadAsset, type AssetAccessFacts, canPlaceAssetAtScope, type ScopeDecision, mayChangeAsset, mapPictureAssetIdsHiddenFrom,
   assetChangeFactsFor,
 } from '../services/permissions';
+import { saveInTurn } from '../services/fileSaves';
 import { isAdminNow, WAITING_TRANSACTION } from '../services/gmNow';
 import { changeAsJudged, groundsFor } from '../services/assetGrounds';
 import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
@@ -991,9 +990,6 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
  * A PDF cannot be edited here; it is a file, not text. The size recorded on
  * the row is updated so the library keeps telling the truth about it.
  */
-/** Each document's saves, in turn: see the route below. */
-const documentSaveTurns = createTurnQueue();
-
 router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, res) => {
   try {
     const parsed = UpdateDocumentContentSchema.safeParse(req.body);
@@ -1033,29 +1029,23 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     // together. Two at once each replaced the whole file, but their size
     // updates could land the other way round and record the size of the text
     // that lost.
-    const done = await documentSaveTurns.turnFor(asset.id);
-    let updated: Prisma.AssetGetPayload<{ select: typeof ASSET_PUBLIC_SELECT }>;
-    let written: WrittenBeside | undefined;
-    try {
+    const updated = await saveInTurn(asset.id, async (turn) => {
       // On the disk before the transaction, which then holds a connection for a rename and no longer.
-      const text = await writeBeside(documentPath, bytes);
-      written = text;
+      const text = await turn.written(writeBeside(documentPath, bytes));
       // With its row held, so who may change it is as it was judged, and a delete waits and then removes what is put here.
-      updated = await changeAsJudged(judged, async (tx) => {
-        const saved = await tx.asset.update({
+      const saved = await changeAsJudged(judged, async (tx) => {
+        const row = await tx.asset.update({
           where: { id: asset.id },
           data: { fileSize: text.size },
           select: ASSET_PUBLIC_SELECT,
         });
         await text.place();
-        return saved;
+        return row;
       });
       // Within the document's turn, so saves keep what each names in order.
       await recordDocumentPictures(asset.id, assetIdsNamedInBytes(bytes));
-    } finally {
-      await written?.discard();
-      done();
-    }
+      return saved;
+    });
 
     return res.status(200).json({ asset: updated });
   } catch (error) {
@@ -1087,9 +1077,6 @@ async function pictureSaveRefused(asset: Asset | null, req: Pick<AuthenticatedRe
   });
   return membership?.role === 'GM' ? null : [403, { error: 'Forbidden', message: "Only the campaign's GM can save over its drawn pictures" }];
 }
-
-/** Each drawn picture's saves, in turn: see the route below. */
-const pictureSaveTurns = createTurnQueue();
 
 /**
  * PUT /api/assets/:id/picture
@@ -1148,55 +1135,50 @@ router.put(
     const upload = req.file!.path;
     let thumbnail: string | null = null;
     /** The save, as the status and body to answer with. */
-    const save = async (): Promise<[number, object]> => {
-      const done = await pictureSaveTurns.turnFor(req.replacing!);
-      const written: WrittenBeside[] = [];
-      try {
-        // Asked again in the picture's turn: a save, a delete or a move may
-        // have landed since the upload began, and its sender stopped being the GM.
-        const judged = await groundsFor({ assetId: req.replacing!, userId: req.session.userId!, isAdmin: false, removes: false });
-        const asset = await prisma.asset.findUnique({ where: { id: req.replacing! } });
-        const refused = await pictureSaveRefused(asset, req);
-        if (refused) return refused;
-        if (!asset || asset.campaignId !== req.campaignId) {
-          return [400, { error: 'Validation Error', message: NOT_A_DRAWN_PICTURE }];
-        }
-        const target = storedFilePath(asset.filePath);
-        const format = path.extname(target).toLowerCase();
-        if (path.extname(upload).toLowerCase() !== format) {
-          return [400, {
-            error: 'Validation Error',
-            message: `The new picture must be a ${format.slice(1).toUpperCase()} file, as the picture it replaces is.`,
-          }];
-        }
-
-        thumbnail ??= await generateThumbnail(upload);
-        // The thumbnail's name as stored, or one beside the picture for a picture that had none.
-        const thumbnailPath = thumbnail
-          ? (asset.thumbnailPath ?? path.posix.join(path.posix.dirname(asset.filePath), `thumb_${path.posix.basename(asset.filePath)}`))
-          : null;
-        // On the disk before the transaction, which then holds a connection for two renames and no longer.
-        const painting = await copyBeside(upload, target);
-        written.push(painting);
-        if (thumbnail && thumbnailPath) written.push(await copyBeside(thumbnail, storedFilePath(thumbnailPath)));
-        // With its row held, so whose it is is as it was judged, and a delete waits and then removes what is put here.
-        const updated = await changeAsJudged(judged, async (tx) => {
-          const saved = await tx.asset.update({
-            where: { id: asset.id },
-            data: { fileSize: painting.size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath },
-            select: ASSET_PUBLIC_SELECT,
-          });
-          for (const file of written) await file.place();
-          // One of the picture before would show it in the library: none is better.
-          if (!thumbnailPath && asset.thumbnailPath) await deleteFile(storedFilePath(asset.thumbnailPath));
-          return saved;
-        });
-        return [200, { message: 'Picture saved', asset: updated, imageUrl: mapPictureAddress(asset.id, Date.now()) }];
-      } finally {
-        for (const file of written) await file.discard();
-        done();
+    const save = (): Promise<[number, object]> => saveInTurn(req.replacing!, async (turn) => {
+      // Asked again in the picture's turn: a save, a delete or a move may
+      // have landed since the upload began, and its sender stopped being the GM.
+      const judged = await groundsFor({ assetId: req.replacing!, userId: req.session.userId!, isAdmin: false, removes: false });
+      const asset = await prisma.asset.findUnique({ where: { id: req.replacing! } });
+      const refused = await pictureSaveRefused(asset, req);
+      if (refused) return refused;
+      if (!asset || asset.campaignId !== req.campaignId) {
+        return [400, { error: 'Validation Error', message: NOT_A_DRAWN_PICTURE }];
       }
-    };
+      const target = storedFilePath(asset.filePath);
+      const format = path.extname(target).toLowerCase();
+      if (path.extname(upload).toLowerCase() !== format) {
+        return [400, {
+          error: 'Validation Error',
+          message: `The new picture must be a ${format.slice(1).toUpperCase()} file, as the picture it replaces is.`,
+        }];
+      }
+
+      thumbnail ??= await generateThumbnail(upload);
+      // The thumbnail's name as stored, or one beside the picture for a picture that had none.
+      const thumbnailPath = thumbnail
+        ? (asset.thumbnailPath ?? path.posix.join(path.posix.dirname(asset.filePath), `thumb_${path.posix.basename(asset.filePath)}`))
+        : null;
+      // On the disk before the transaction, which then holds a connection for two renames and no longer.
+      const [painting, small] = await Promise.all([
+        turn.written(copyBeside(upload, target)),
+        thumbnail && thumbnailPath ? turn.written(copyBeside(thumbnail, storedFilePath(thumbnailPath))) : null,
+      ]);
+      // With its row held, so whose it is is as it was judged, and a delete waits and then removes what is put here.
+      const updated = await changeAsJudged(judged, async (tx) => {
+        const saved = await tx.asset.update({
+          where: { id: asset.id },
+          data: { fileSize: painting.size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath },
+          select: ASSET_PUBLIC_SELECT,
+        });
+        await painting.place();
+        await small?.place();
+        // One of the picture before would show it in the library: none is better.
+        if (!thumbnailPath && asset.thumbnailPath) await deleteFile(storedFilePath(asset.thumbnailPath));
+        return saved;
+      });
+      return [200, { message: 'Picture saved', asset: updated, imageUrl: mapPictureAddress(asset.id, Date.now()) }];
+    });
 
     let answer: [number, object] | null = null;
     try {

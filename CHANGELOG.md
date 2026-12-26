@@ -185,6 +185,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token whose stored darkvision is damaged counts as having none.** Its player's map could stop drawing on a map with lighting.
 
+- **A save the server's disk never finishes no longer blocks the next one.** With the uploads folder on a network drive that had stopped answering, a document or drawn map being saved then could not be saved again until the backend was restarted. The stuck save now fails within four minutes.
+
 - **A chat message that cannot be stored no longer stops the server.** If the database was away for a moment, one message sent then was enough, and every table was disconnected until the backend had started again. The message is now answered as not sent, and can be sent again.
 
 ### Security

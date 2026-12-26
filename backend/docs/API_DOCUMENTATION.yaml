@@ -7935,7 +7935,9 @@ paths:
         picture and its thumbnail as they were, and nothing behind. The
         thumbnail is made again, `fileSize` and `mimeType` are updated, and
         the picture is then served with a new ETag (see
-        `GET /api/assets/maps/{id}`). Saves of one picture run one at a time.
+        `GET /api/assets/maps/{id}`). Saves of one picture run one at a time;
+        one whose file is not written after 60 seconds answers 500, and the
+        next has its turn.
         The answer's `imageUrl` is the address to give the map with
         `PUT /api/campaigns/{campaignId}/maps/{id}`: the picture's address with
         `?v=<the time in ms>`, which changes on every save, so each open table
@@ -8209,7 +8211,9 @@ paths:
         400: it is a file, and is replaced by uploading a new one. The recorded
         size is updated. Not counted against the upload rate limit. The new
         text replaces the old whole: a save that fails partway leaves the
-        previous text, and of two saves at once the later one wins. A document
+        previous text, and of two saves at once the later one wins; one whose
+        file is not written after 60 seconds answers 500, and the next has its
+        turn. A document
         deleted while it is being saved answers 404, and nothing of it is kept.
       operationId: updateDocumentContent
       security:

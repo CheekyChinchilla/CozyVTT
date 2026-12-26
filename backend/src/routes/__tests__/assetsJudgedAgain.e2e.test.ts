@@ -17,6 +17,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { prisma as appPrisma } from '../../config/database';
+import { fileSavesWaitingFor } from '../../services/fileSaves';
 import { getFilePath } from '../../utils/fileUtils';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
 
@@ -150,7 +151,7 @@ describe.each(CHANGES)('%s, by the GM, of a file a player brought to the campaig
 it('writes nothing over a document taken to Personal while the save was in line behind another', async () => {
   const its = await file('DOCUMENT', player);
   const save = (content: string) => gm.agent.put(`/api/assets/documents/${its.id}/content`).send({ content }).then((res) => res);
-  // The first save holds the document's turn, and fails, while the second waits for it.
+  // The first save has the document's turn while it writes, and fails; the second, judged already, waits for the turn.
   let letGo!: () => void;
   const free = new Promise<void>((resolve) => { letGo = resolve; });
   let writing!: () => void;
@@ -163,16 +164,15 @@ it('writes nothing over a document taken to Personal while the save was in line 
   const first = save('First.');
   await started;
   const second = save('Second.');
-  await new Promise((resolve) => { setTimeout(resolve, 200); });
-  const moved = player.agent.patch(`/api/assets/${its.id}/scope`).send({ scope: 'USER' }).then((res) => res);
-  await new Promise((resolve) => { setTimeout(resolve, 200); });
-  letGo();
+  try {
+    for (let tries = 0; fileSavesWaitingFor(its.id) === 0 && tries < 200; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 25); });
+    expect(fileSavesWaitingFor(its.id)).toBe(1);
+    expect((await player.agent.patch(`/api/assets/${its.id}/scope`).send({ scope: 'USER' })).status).toBe(200);
+  } finally {
+    letGo();
+  }
   expect((await first).status).toBe(500);
-  expect((await moved).status).toBe(200);
-  const { status } = await second;
-  // Whichever of the two had the document next: a save made before the move stands, one after it is refused.
-  const text = fs.readFileSync(its.filePath, 'utf8');
-  expect([[404, TEXT], [200, 'Second.']]).toContainEqual([status, text]);
+  expect([(await second).status, fs.readFileSync(its.filePath, 'utf8')]).toEqual([404, TEXT]);
 });
 
 describe('a player’s file that only they use', () => {
