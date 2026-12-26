@@ -32,12 +32,6 @@ const LEAST_ZOOM = -3.3;
 const USUAL_ZOOM = 4;
 const doublings = (zoom: number) => Math.ceil(Math.log2(zoom) * 10) / 10;
 
-/** Whether the picture lies as the grid found would lay it, each offset to a pixel. */
-function isLaidBy({ cellSize, firstLine }: GridDetectionResult, placement: PicturePlacement): boolean {
-  if (placement?.cellSize !== cellSize) return false;
-  return firstLine === null || (Math.abs(placement.offsetX - firstLine.x) < 1 && Math.abs(placement.offsetY - firstLine.y) < 1);
-}
-
 const hint = 'text-xs text-stone-gray/50 text-center leading-relaxed';
 
 export default function MapPreviewPanel({ title, picture, width, height, gridType, placement, liningUp, detection, onApply }: {
@@ -64,10 +58,7 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
   // Lined up, until two squares fill the preview.
   const mostZoom = close ? Math.max(USUAL_ZOOM, Math.max(width, height) / 2) : USUAL_ZOOM;
   const shown = Math.min(zoom, mostZoom);
-  const { grid } = detection;
-  const suggested = isSquares && grid && picture.state === 'ready' && !detection.settled && !(liningUp && isLaidBy(grid, placement))
-    ? grid
-    : null;
+  const suggested = isSquares && picture.state === 'ready' && !detection.settled ? detection.grid : null;
 
   return (
     <div className="space-y-3">

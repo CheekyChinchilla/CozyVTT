@@ -98,7 +98,7 @@ export default function CreateMapModal({
   const drawnPicture = isDrawnPicture(mapAsset, campaignId);
   const offersLineUp = !drawing && mapAssetId !== null && !drawnPicture;
   const lineUp = useLineUp({ picture, pictureId: mapAssetId, squaresAcross: width, gridType, drawn: drawnPicture });
-  const detection = useGridDetection(picture, offersLineUp);
+  const detection = useGridDetection(picture, offersLineUp, offersLineUp && gridType === 'square' ? lineUp.placement : null);
   const { reset: resetLineUp } = lineUp;
   const liningUp = offersLineUp && lineUp.on;
   const placement = liningUp ? lineUp.placement : STRETCHED;

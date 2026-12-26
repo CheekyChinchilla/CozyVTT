@@ -442,16 +442,47 @@ describe('the grid found in the picture', () => {
     expect(screen.queryByText('Grid detected')).toBeNull();
   });
 
-  it('is offered while an offset is a pixel or more from the one found, and puts it right', async () => {
+  it('is not offered again once Line the grid up has started from it, whatever is set by hand after', async () => {
     h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
     await openCreate();
     await tick();
+    await press('Offset from Left: 1 more');
+    expect(box(LEFT)).toHaveValue('27');
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    type(LEFT, '40');
+    type(SIZE, '60');
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    // Unticked and ticked again, it is lined up as it was left.
+    await tick();
+    expect(screen.queryByText('Grid detected')).toBeNull();
+    await tick();
+    expect([box(SIZE).value, box(LEFT).value]).toEqual(['60', '40']);
+    expect(screen.queryByText('Grid detected')).toBeNull();
+  });
+
+  it('is offered while an offset is a pixel or more from the one found, and not again once it was set by hand', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 26, y: 0 }));
+    await openEdit(stored());
+    await tick();
+    type(SIZE, '70.4');
+    type(LEFT, '40');
+    expect(screen.getByText('Grid detected')).toBeInTheDocument();
     type(LEFT, '26.4');
     expect(screen.queryByText('Grid detected')).toBeNull();
     type(LEFT, '40');
+    expect(screen.queryByText('Grid detected')).toBeNull();
+  });
+
+  it('is what the picture is lined up with where an offset is just short of the next line', async () => {
+    h.detectMapGrid.mockResolvedValue(found(70.4, { x: 0, y: 3 }));
+    await openEdit(stored());
+    await tick();
+    type(SIZE, '70.4');
+    type(LEFT, '69');
+    type(TOP, '3');
     expect(screen.getByText('Grid detected')).toBeInTheDocument();
-    await press('Apply');
-    expect(box(LEFT)).toHaveValue('26');
+    type(LEFT, '70');
+    expect(screen.queryByText('Grid detected')).toBeNull();
   });
 
   it('gives a map in Edit Map its offsets too', async () => {
@@ -490,7 +521,7 @@ describe('the grid found in the picture', () => {
 
   it('keeps an offset that was set when it is applied without one', async () => {
     h.detectMapGrid.mockResolvedValue(found(70.4));
-    await openCreate();
+    await openEdit(stored());
     await tick();
     type(SIZE, '60');
     type(LEFT, '26');

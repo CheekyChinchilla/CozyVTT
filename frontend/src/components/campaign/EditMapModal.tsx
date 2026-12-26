@@ -186,7 +186,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
   const lineUp = useLineUp({ picture, pictureId: mapAssetId, squaresAcross: width, gridType, drawn: drawn === true, saved: savedLie });
   const offersLineUp = mapAssetId !== null && (drawn === null ? lineUp.on : !drawn);
   const liningUp = offersLineUp && lineUp.on;
-  const detection = useGridDetection(picture, offersLineUp && (newPicture || ticked));
+  const detection = useGridDetection(picture, offersLineUp && (newPicture || ticked), offersLineUp && gridType === 'square' ? lineUp.placement : null);
 
   /** The GM changed the picture, or how it lies, from what a map saved like this has. */
   const lieChanged = (from: MapValues, lie: SavedLie) =>
