@@ -195,7 +195,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **On a map with dynamic lighting, players no longer hear of a move they do not see.** Putting down a creature out of a player's sight told their browser that it had gone, though it had never been there, and moving their own token named every creature out of its sight.
 
-- **Hiding a creature while it is being dragged stops its position reaching players at once.** One more position could still reach them, and for up to a second after you hid the spirit layer they were sent where a spirit was carried.
+- **A creature that goes out of your players' sight while it is being dragged is gone for them at once.** For up to a second they could still be sent where it was carried, after you hid it or the spirit layer, closed a door on it, or put out the light it was in.
 
 - **The picture of a creature your players do not see is kept from them too.** A picture from your **Personal** library opened for anyone at the table who had its address, while a token had it or it was in the **Creature Library**. It now opens for a player once they are shown a token with it, or it is listed in their initiative order. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
 

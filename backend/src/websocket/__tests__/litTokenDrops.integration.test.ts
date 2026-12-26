@@ -23,7 +23,7 @@ const SCOUT = 'scout';
 const GUARD = 'guard';
 
 /** A wall from top to bottom of the map, between columns 9 and 10. */
-const WALL = { id: 'wall-1', x1: 500, y1: 0, x2: 500, y2: 500, type: 'wall' };
+const WALL = { id: '11111111-1111-4111-8111-111111111111', x1: 500, y1: 0, x2: 500, y2: 500, type: 'wall' };
 
 /**
  * The player's scout and a goblin on the left of the wall, the other player's
@@ -109,6 +109,49 @@ describe('a player’s own token put down', () => {
     await drop('gm', SCOUT, 3, 3);
     expect(table.player.storyOf(GOBLIN)).toEqual(['appeared 5,3']);
     for (const id of [LURKER, GUARD]) expect(table.player.storyOf(id)).toEqual(['gone']);
+  });
+});
+
+describe('a token carried while what they see of it changes', () => {
+  const carryTo = async (x: number, y: number) => {
+    say('gm', 'token.move', { tokenId: GOBLIN, x, y });
+    await pause(80);
+  };
+  /** Pick the goblin up in the scout's sight, make the change, and carry it on. */
+  const carriedThrough = async (change: () => void, on: [number, number]) => {
+    say('gm', 'token.move.start', { tokenId: GOBLIN });
+    await pause(80);
+    await carryTo(on[0], on[1] + 1);
+    expect(table.player.storyOf(GOBLIN)).toEqual(['start', `moved ${on[0]},${on[1] + 1}`]);
+    table.player.clear();
+    change();
+    // The change itself is told by now, and the map as they now see it not yet.
+    await pause(60);
+    await carryTo(...on);
+  };
+
+  it.each<[string, Partial<Parameters<FoggedTable['set']>[0]>, () => void]>([
+    ['a door closes between', { wallSegments: [{ ...WALL, type: 'door-open' }] }, () => say('gm', 'wall:update', { segment: { ...WALL, type: 'door-closed' } })],
+    ['the light on it goes out', {
+      wallSegments: [], globalIllumination: false, lights: [{ id: 'torch', x: 650, y: 325, brightRadius: 4, dimRadius: 8, color: '#ffcc66', enabled: true }],
+    }, () => say('gm', 'light:remove', { lightId: 'torch' })],
+  ])('is gone at the next frame once %s', async (_what, over, change) => {
+    await start({ ...over, tokens: [token(SCOUT, 3, 3, { controlledBy: table.ids.player }), token(GOBLIN, 13, 3)] });
+    await carriedThrough(change, [12, 3]);
+    expect(table.player.storyOf(GOBLIN)).toEqual(['gone']);
+  });
+
+  it('is not followed by a player whose own token has gone where it is not seen', async () => {
+    await start();
+    await carriedThrough(() => say('player', 'token.move.end', { tokenId: SCOUT, x: 12, y: 3 }), [5, 3]);
+    expect(table.player.storyOf(GOBLIN)).toContain('gone');
+    expect(table.player.storyOf(GOBLIN)).not.toContain('moved 5,3');
+  });
+
+  it('nor by one whose own token the GM took elsewhere with an edit', async () => {
+    await start();
+    await carriedThrough(() => { void table.rest.gm.put(at(`/${SCOUT}`)).send({ position: { x: 12, y: 3 } }).then(() => undefined); }, [5, 3]);
+    expect(table.player.storyOf(GOBLIN)).not.toContain('moved 5,3');
   });
 });
 

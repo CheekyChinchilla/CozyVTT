@@ -14,7 +14,8 @@ import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapLockedFor, type Refused } from '../mapAccess';
 import { getState as getCombatState } from '../initiativeState';
 import { orderFollows, resendInitiativeState } from './initiative';
-import { noteSightChange, tokenNews } from '../fogTokens';
+import { tokenNews } from '../fogTokens';
+import { noteSightChange } from '../sightChanges';
 import { bestEffort } from '../utils';
 
 const TOGGLE_GM_ONLY = 'Only the GM can toggle token visibility';

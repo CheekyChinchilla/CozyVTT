@@ -24,6 +24,7 @@ import { emitNewestState } from './outgoingQueue';
 import { tellInMapTurn, type MapTelling, type MapTurn } from '../utils/mapTokens';
 import { preparedMapSettings } from './mapNews';
 import { exploredOf, sendAsRead, tableOf, toldApart } from './readAgain';
+import { noteSightChange } from './sightChanges';
 
 /**
  * A token as stored in the `Map.tokens` JSON column.
@@ -945,12 +946,13 @@ export async function resendDrawings(campaignId: string, mapId: string): Promise
  *
  * Changes come in bursts (a wall drawn as two segments, a replace after a
  * drag), so one re-send per map follows the last change of a burst by
- * SIGHT_RESEND_MS.
+ * SIGHT_RESEND_MS. The frames of a drag go by the change at once.
  */
 const SIGHT_RESEND_MS = 150;
 const pendingSightResends = new Map<string, WaitingWork>();
 
 export function resendSightAfterChange(io: Server, campaignId: string, mapId: string): void {
+  noteSightChange(mapId);
   const key = `${campaignId}:${mapId}`;
   pendingSightResends.get(key)?.cancel();
   pendingSightResends.set(key, inBackgroundAfter('sight re-sent after a light or wall change', SIGHT_RESEND_MS, async () => {

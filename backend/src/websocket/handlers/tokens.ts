@@ -20,7 +20,8 @@ import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } fr
 import { bestEffort, campaignSockets, oncePerMember, stillInCampaign } from '../utils';
 import { roleNow } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
-import { orderCrossedBy, sightChangesOf, tokenNews, tokensAsTold } from '../fogTokens';
+import { orderCrossedBy, tokenNews, tokensAsTold } from '../fogTokens';
+import { noteSightChange, sightChangesOf } from '../sightChanges';
 import { noteCarriedPicture } from '../../utils/carriedPictures';
 import { getState as getCombatState } from '../initiativeState';
 import { orderFollows, resendInitiativeState } from './initiative';
@@ -94,12 +95,12 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * tests its position against it. The decision is reused until
    * token.move.end clears it, or until the token is hidden, shown or moved to
    * the other plane mid-drag, which changes who may see it and so decides
-   * again. Who may see it also turns on each player's plane, their role, the
-   * map on screen, and on a lit map the walls, lights and their own tokens,
-   * which can change mid-drag without touching the token, so the decision is
-   * made again at least every DRAG_DECISION_MS as well. A role that changed
-   * is noticed at once (decidedFor), and so is a change of the fog, or of
-   * the token by the GM (sightChangesOf).
+   * again. Who may see it also turns on the fog, on each player's plane, on
+   * a lit map on the walls, lights and their own tokens, which can change
+   * mid-drag without touching the token: each such change is counted, and
+   * the decision made again at the next frame (sightChangesOf). A role that
+   * changed is noticed at once too (decidedFor). It is made again at least
+   * every DRAG_DECISION_MS as well, for the map on screen.
    */
   const drags = new Map<string, { seenAs: string; at: number; mapId: string; changes: number; deciding: Promise<DragAudience> }>();
   const seenAs = (token: Pick<Token, 'visible' | 'layer'>) => `${token.visible !== false}|${token.layer}`;
@@ -885,6 +886,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           // above are. A token deleted meanwhile has gone from every screen
           // already.
           if ('refused' in result) return result.stands ? puttingBack : null;
+          // What its player sees goes with it, of a token somebody else is carrying too.
+          if (result.stored.lightingEnabled && result.written.controlledBy) noteSightChange(mapId);
           return tellingOr(io, campaignId, mapId, { map: toldLater(result.stored, [result.was]), tokens: [tokenId] }, (turn) => (
             tellOfDrop(turn, campaignId, mapId, result, sawTheDrag)
           ));
