@@ -15732,7 +15732,9 @@ paths:
         of it as it was made, whose `secret` is false as it was then. Nobody
         else is given it: not a member who is shown the creature or joins
         later, nor the GM who made it once they no longer are one. A GM's
-        entry has `heardBySome` where there are such members.
+        entry has `heardBySome` where there are such members. One made while
+        the campaign had no player or spectator is public where one with no
+        token there would have been told of it, and otherwise the GM's alone.
 
 
         Rolls older than the last history clear are omitted; the rows

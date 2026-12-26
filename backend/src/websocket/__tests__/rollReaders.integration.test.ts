@@ -134,6 +134,32 @@ describe('a roll some members were told of', () => {
     }
   });
 
+  it('is read again by one who was told of it, removed and then added back', async () => {
+    const seat = { userId: table.ids.player, campaignId: table.campaignId };
+    await seenByOne();
+    await roll();
+    const before = await log('player');
+    expect(before).toMatchObject([{ secret: false }]);
+    await prisma.campaignMembership.delete({ where: { userId_campaignId: seat } });
+    await prisma.campaignMembership.create({ data: { ...seat, role: 'PLAYER', characterIds: [] } });
+    expect(await log('player')).toEqual(before);
+    expect(await logged()).toEqual(['gm', 'player']);
+  });
+
+  it('stays in the log of a player who was told of it and is a spectator now', async () => {
+    const seat = { userId_campaignId: { userId: table.ids.player, campaignId: table.campaignId } };
+    await seenByOne();
+    await roll();
+    const before = await log('player');
+    await prisma.campaignMembership.update({ where: seat, data: { role: 'SPECTATOR' } });
+    try {
+      expect(await log('player')).toEqual(before);
+      expect(await logged()).toEqual(['gm', 'player']);
+    } finally {
+      await prisma.campaignMembership.update({ where: seat, data: { role: 'PLAYER' } });
+    }
+  });
+
   it('keeps to the GM and its roller on 1.9.0, which does not read who else may', async () => {
     await seenByOne();
     await roll();
@@ -168,6 +194,49 @@ describe('when the GM’s seat goes to another member', () => {
     await roll({ secret: true });
     expect((await seat(table.ids.other)).status).toBe(200);
     expect(await logged()).toEqual(['gm', 'other']);
+  });
+});
+
+describe('with nobody but the GM in the campaign yet', () => {
+  const others = () => ({ campaignId: table.campaignId, userId: { not: table.ids.gm } });
+  const alone = async (map: Parameters<FoggedTable['set']>[0]) => {
+    await table.set(map);
+    await prisma.campaignMembership.deleteMany({ where: others() });
+  };
+  const back = () => prisma.campaignMembership.createMany({
+    data: (['player', 'other', 'spectator'] as const).map((who) => ({ userId: table.ids[who], campaignId: table.campaignId, role: ROLES[who], characterIds: [] })), skipDuplicates: true,
+  });
+  afterEach(async () => { await back(); });
+  const kinds: Array<[string, () => Promise<void>]> = [['a roll', () => roll()], ['an initiative roll', () => initiative('gm', GOBLIN)]];
+
+  it.each(kinds)('%s for a creature in the clear is an open one, which those who come later read', async (_what, make) => {
+    await alone({ tokens: [goblin(5, 5)], fogEnabled: false });
+    await make();
+    expect(table.gm.events('dice.rolled')).toMatchObject([{ data: { secret: false } }]);
+    await back();
+    expect(await logged()).toEqual(EVERYONE);
+    expect(await withoutReaders()).toBe(1);
+  });
+
+  it.each(kinds.flatMap(([what, make]) => ([
+    [what, 'under the fog', make, { tokens: [goblin(5, 5)] }],
+    [what, 'the GM has hidden', make, { tokens: [goblin(5, 5, { visible: false })], fogEnabled: false }],
+    [what, 'on the spirit plane', make, { tokens: [goblin(5, 5, { layer: 'spirit' })], fogEnabled: false }],
+  ] as Array<[string, string, () => Promise<void>, Parameters<FoggedTable['set']>[0]]>)))('%s for one %s stays the GM’s', async (_what, _where, make, map) => {
+    await alone(map);
+    await make();
+    expect(table.gm.events('dice.rolled')).toMatchObject([{ data: { secret: true } }]);
+    await back();
+    expect(await logged()).toEqual(['gm']);
+  });
+
+  it('a roll in the dark of a lit map stays the GM’s, and one for a creature in the order is open', async () => {
+    await alone({ tokens: [goblin(5, 5)], ...LIT });
+    await roll();
+    await initiative('gm', GOBLIN);
+    await roll({ purpose: 'Claw' });
+    await back();
+    expect((await log('other')).map((r) => r.purpose)).toEqual(['Claw', `${NAME} Initiative`]);
   });
 });
 

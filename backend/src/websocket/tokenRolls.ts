@@ -21,12 +21,18 @@ export function storedForTold({ told, everyone }: ToldOfRoll): { secret: boolean
   return everyone ? { secret: false } : { secret: true, readerIds: [...told] };
 }
 
+/** A player with no token yet, as one who comes to an empty table is. */
+const NEWCOMER = { userId: 'nobody yet', role: 'PLAYER' } as const;
+
 /**
  * The players and spectators a roll the GM makes from a token is told to:
  * those sent the token as it stands (tokensSentTo), and of a combatant those
  * whose order lists it (listedInOrder), which names it to them in the dark of
  * a lit map too. `everyone` is whether that is all of them. Nobody is told of
- * one on a map the table is not on, or of one that is not there.
+ * one on a map the table is not on, or of one that is not there. While the
+ * GM is alone in the campaign, `everyone` is whether a player who came to it
+ * now would be: a roll for a creature in the clear is then an open one, in the
+ * dice log of those who come later.
  *
  * An initiative roll, a player's too, goes by the order whether or not the
  * token is still in it (`byOrder`).
@@ -34,13 +40,14 @@ export function storedForTold({ told, everyone }: ToldOfRoll): { secret: boolean
 export async function playersToldOfRoll(campaignId: string, mapId: string, tokenId: string, { byOrder = false } = {}): Promise<ToldOfRoll> {
   const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
   if (!map || map.campaign.currentMapId !== map.id) return { told: new Set(), everyone: false };
-  const seesSpirits = planesOn(map.tokens, map.campaign);
+  const players = map.campaign.memberships.filter((m) => m.role !== 'GM');
+  const asked = players.length > 0 ? players : [NEWCOMER];
+  const seesSpirits = planesOn(map.tokens, { ...map.campaign, memberships: [...asked] });
   const fighting = byOrder || getCombatState(campaignId).combatants.some((c) => c.tokenId === tokenId && c.mapId === mapId);
   const token = readTokens(map.tokens).filter((t) => t.id === tokenId);
-  const players = map.campaign.memberships.filter((m) => m.role !== 'GM');
-  const told = players.filter(({ role, userId }) => {
+  const told = asked.filter(({ role, userId }) => {
     const has = fighting ? listedInOrder(map, token, role, seesSpirits(userId), userId) : tokensSentTo(map, role, seesSpirits(userId), userId);
     return has.some((t) => t.id === tokenId);
   });
-  return { told: new Set(told.map((m) => m.userId)), everyone: players.length > 0 && told.length === players.length };
+  return { told: new Set(players.length > 0 ? told.map((m) => m.userId) : []), everyone: told.length === asked.length };
 }

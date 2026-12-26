@@ -1540,6 +1540,8 @@ A token under fog also stays out of the players' browsers: it is sent when you r
 
 **When only some players see it.** A creature on the spirit layer, or one that only some characters can see on a map with dynamic lighting, shares its rolls with the players who see it, its initiative included. They stay in those players' dice logs, and nobody else gets them, not even once everyone sees the creature. In your log they are marked **Secret**. If someone else becomes the GM, these rolls and the ones for creatures no player saw are in the new GM's log and no longer in yours. A creature in the initiative order is listed for every player, in their sight or not, so its rolls go to all of them, unless it is hidden, under fog or on the spirit layer.
 
+**While you are alone in the campaign,** your rolls for a creature a player would see are in the log of everyone who joins later. For one they would not see, and for any creature on a map with dynamic lighting that is not in the initiative order, they stay yours.
+
 A roll from the **Campaign Roster** goes to everyone, wherever the character's token stands.
 
 A **hidden** token is never sent to anyone but you, whatever is revealed.

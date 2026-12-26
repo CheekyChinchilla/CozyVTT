@@ -365,8 +365,9 @@ state of no fight.
 Any other roll the GM makes from a token (`dice.roll` with its `tokenId` and
 `mapId`) reaches the members who are sent the token, or whose order lists it
 (`playersToldOfRoll` in `websocket/tokenRolls.ts`). It is stored as an open roll
-only where that is all of them. The page's own `secret` adds to this and never
-replaces it.
+only where that is all of them, or, in a campaign with no player or spectator,
+where one with no token there would hear it. The page's own `secret` adds to
+this and never replaces it.
 
 A roll the GM makes for a creature that is not told to all of them, an
 initiative roll included, is stored with the ids of those who are
