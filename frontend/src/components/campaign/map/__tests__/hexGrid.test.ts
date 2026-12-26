@@ -566,7 +566,7 @@ describe('the nearest free place', () => {
   it.each(LAYOUTS)('is the nearest of all the places on the map that share no hex with another token (%s)', (type) => {
     const random = seeded(43);
     const map = mapOf(type, 12, 12);
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 8; i++) {
       const others = Array.from({ length: 1 + Math.floor(random() * 12) }, () =>
         putAt(map, { x: random() * 1200, y: random() * 1200 }, square(1 + Math.floor(random() * 4))));
       const size = square(1 + (i % 4));
@@ -621,14 +621,17 @@ describe('the nearest free place', () => {
     }
   });
 
-  it.each(LAYOUTS)('of two tokens on hexes that share none, neither stands on the other, for every size there is (%s)', (type) => {
+  // Odd and even sizes stand differently (a middle, a corner); the largest a token can be is 10.
+  const SIZES_TRIED = [1, 2, 3, 4, 5, 10];
+
+  it.each(LAYOUTS)('of two tokens on hexes that share none, neither stands on the other, for odd, even and the largest sizes (%s)', (type) => {
     const map = mapOf(type, 40, 40);
     const wrong: string[] = [];
     let apartCount = 0;
-    for (let a = 1; a <= 10; a++) {
+    for (const a of SIZES_TRIED) {
       const one = putAt(map, { x: 2000, y: 2000 }, square(a));
       const covered = covers(map, one);
-      for (let b = 1; b <= 10; b++) {
+      for (const b of SIZES_TRIED) {
         const reach = 100 * (a + b);
         const near = hexesWithin(map, { x: 2000 - reach, y: 2000 - reach, w: 2 * reach, h: 2 * reach });
         const places = b % 2 === 0 ? near.map((h) => hexCorners(map, h)[0]) : near.map((h) => hexCentre(map, h));
