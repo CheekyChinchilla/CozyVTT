@@ -106,8 +106,9 @@ function CampaignPageContent() {
 
   // A player changing their character's token image rewrites the image on every
   // token bound to that character, server-side — tokens hold their own copy. The
-  // map has to refetch to show it, but only when tokens really changed: this
-  // event also fires for every HP tweak and sheet save.
+  // GM's map has to refetch to show it, but only when tokens really changed:
+  // this event also fires for every HP tweak and sheet save. Only the GM is
+  // told so here. A player who is sent such a token gets the map with it.
   useEffect(() => {
     if (!socket) return;
     const handleCharacterUpdated = (data: { tokensChanged?: boolean }) => {

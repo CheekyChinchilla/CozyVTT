@@ -20,7 +20,9 @@ import {
 } from '../validators/game-systems';
 import { CreateCharacterSchema, UpdateCharacterSchema } from '../validators/characters';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
-import { broadcastToCampaign, emitCharacterUpdated } from '../websocket/utils';
+import { broadcastToCampaign, emitCharacterUpdated, emitTokenPicturesChanged, getSocketInstance, hasSocketInstance } from '../websocket/utils';
+import { tellingNews, type Token } from '../websocket/shared';
+import { tokenNews } from '../websocket/fogTokens';
 import {
   characterForReader, clearGmNotes, hasGmNotes, isGmOf, sheetKeepingGmNotes, sheetUnavailable, sheetWithGmDefaults, sheetWithoutGmNotes,
 } from '../utils/gmNotes';
@@ -949,20 +951,28 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
           if (!mayRepaint(map.campaignId)) continue;
           // Rewritten from the list as it is under the map's lock, like every
           // other write to a map's tokens; the list the query above returned
-          // only says which maps to visit.
-          const mapChanged = await withMapsLocked([map.id], async (tx) => {
-            const fresh = await tx.map.findUniqueOrThrow({ where: { id: map.id }, select: { tokens: true } });
-            let changed = false;
+          // only says which maps to visit. Players who are sent one of these
+          // tokens are sent the map again, as for any other change of a token,
+          // and the GM is told below.
+          const repainted = await withMapsLocked([map.id], async (tx) => {
+            const fresh = await tx.map.findUniqueOrThrow({
+              where: { id: map.id }, select: { tokens: true, fogEnabled: true, fogData: true, width: true, height: true },
+            });
+            const changed: Token[] = [];
             const nextTokens = changeTokens(fresh.tokens, (token) => {
               if (token.characterId !== updatedCharacter.id) return token;
-              changed = true;
+              changed.push(token);
               return { ...token, imageUrl: updateData.tokenImageUrl ?? '' };
             });
-            if (changed) await tx.map.update({ where: { id: map.id }, data: { tokens: toJson(nextTokens) } });
-            return changed;
+            if (changed.length === 0) return null;
+            await tx.map.update({ where: { id: map.id }, data: { tokens: toJson(nextTokens) } });
+            return tokenNews(fresh, changed);
+          }, {
+            telling: (news) => (news && hasSocketInstance()
+              ? tellingNews(getSocketInstance(), map.campaignId, map.id, { map: { ...news, gm: false } }) : null),
           });
 
-          if (mapChanged) {
+          if (repainted) {
             tokensChanged = true;
             campaignsWithChangedTokens.add(map.campaignId);
           }
@@ -992,8 +1002,9 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
         await emitCharacterUpdated(sheetCampaignId, updatedCharacter, {
           characterId: updatedCharacter.id,
           userId,
-          // Lets the map refetch only when a token actually changed, rather
-          // than on every sheet save — HP edits broadcast through here too.
+          // Lets the GM's map refetch only when a token actually changed,
+          // rather than on every sheet save — HP edits broadcast through here
+          // too. Players are never told (emitCharacterUpdated).
           tokensChanged,
         });
 
@@ -1024,22 +1035,20 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       }
     }
 
-    // A campaign whose map holds a token for this character still needs to
-    // repaint it, even when the character does not belong to that campaign —
-    // which is the ordinary case once `campaignId` is null, and the reason the
-    // token used to sit on the old picture until it was removed and re-added.
+    // The GM of a campaign whose map holds a token for this character still
+    // needs to repaint it, even when the character does not belong to that
+    // campaign — which is the ordinary case once `campaignId` is null, and the
+    // reason the token used to sit on the old picture until it was removed and
+    // re-added.
     //
     // The sheet itself is deliberately NOT sent here. Membership of the
     // character's campaign is what entitles someone to read it, and these
-    // campaigns are by definition not that one; they get the id and the fact
+    // campaigns are by definition not that one; the GM gets the id and the fact
     // that a token moved on, which is all a repaint needs.
     try {
       for (const affectedCampaignId of campaignsWithChangedTokens) {
         if (affectedCampaignId === sheetCampaignId) continue;
-        broadcastToCampaign(affectedCampaignId, 'character.updated', {
-          characterId: updatedCharacter.id,
-          tokensChanged: true,
-        });
+        await emitTokenPicturesChanged(affectedCampaignId, updatedCharacter.id);
       }
     } catch (error) {
       logger.error('Failed to broadcast token repaint', { err: error });

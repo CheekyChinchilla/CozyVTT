@@ -542,7 +542,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
 
   // Read the map on screen again, with its tokens: a character's new token
   // picture is written onto its tokens on the server (character.updated with
-  // tokensChanged). A reconnect reads it in catchUpAfterReconnect. Cheaper
+  // tokensChanged, for the GM). A reconnect reads it in catchUpAfterReconnect. Cheaper
   // than a full campaign reload, and it leaves the atmosphere and audio alone.
   const refreshCurrentMap = useCallback(async () => {
     const shown = preparedRef.current ?? tableMapRef.current;

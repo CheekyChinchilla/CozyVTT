@@ -191,7 +191,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A creature under fog of war stays out of your players' initiative tracker until you reveal it.** It was listed for them with its name and picture, and its initiative roll was in their dice log. While it takes its turn, they see the round and nobody's turn. See [Managing Turn Order](docs/GM_GUIDE.md#managing-turn-order).
 
-- **Changing a token your players do not see no longer tells their browsers that something changed.** Editing, adding or deleting a creature that is hidden, or out of a player's sight on a lit map, sent them the whole map again, without the creature in it.
+- **Changing a token your players do not see no longer tells their browsers that something changed.** Editing, adding or deleting a hidden creature, or one out of a player's sight on a lit map, sent them the whole map again, without it. Giving a character a new token picture told them it had a token, even a hidden one.
 
 - **A security advisory against a library the backend's database migration tool installs is cleared.** CozyVTT does not use that library, and the update changes nothing in how the app behaves.
 
