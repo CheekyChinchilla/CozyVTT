@@ -54,6 +54,8 @@ afterEach(async () => {
   const mine = { uploadedById: { in: [gm.id, player.id] } };
   for (const { filePath } of await prisma.asset.findMany({ where: mine })) fs.rmSync(filePath, { force: true });
   await prisma.asset.deleteMany({ where: mine });
+  // Of a save that was refused or judged again, nothing it wrote is left.
+  expect(onDisk().filter((name) => name.endsWith('.tmp'))).toEqual([]);
   await prisma.user.updateMany({ where: { id: { in: [gm.id, player.id] } }, data: { platformRole: 'USER', globalAssetManager: false } });
 });
 

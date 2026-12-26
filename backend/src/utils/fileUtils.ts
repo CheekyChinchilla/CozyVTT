@@ -240,44 +240,54 @@ export async function deleteFile(filePath: string): Promise<boolean> {
   }
 }
 
+/** A file's new contents, whole and on the disk beside it. */
+export interface WrittenBeside {
+  readonly size: number;
+  /** Put them in the file's place. */
+  place(): Promise<void>;
+  /** Remove them if they were not put there. It never fails. */
+  discard(): Promise<void>;
+}
+
 /**
- * Replace a file's contents so that a reader, or the server after a crash,
+ * Write a file's new contents so that a reader, or the server after a crash,
  * finds either the old contents or the new, never part of either.
  *
  * Writing over a file empties it before the new bytes go in. Here they go to
- * a new file beside it, which is flushed to disk and then renamed over the
- * original; a rename within one directory takes effect all at once. Two saves
- * at the same moment each rename a complete file, so the later one wins whole.
- * If anything fails, the new file is removed and the original is untouched.
+ * a new file beside it, which is flushed to disk; `place` then renames it
+ * over the original, and a rename within one directory takes effect all at
+ * once. Two saves at the same moment each rename a complete file, so the
+ * later one wins whole. If the writing fails, the new file is removed.
+ *
+ * The two are apart because the writing takes as long as the disk does, and
+ * is not to be waited for with a transaction open. `discard` whatever became
+ * of it.
  */
-export async function writeFileAtomically(filePath: string, data: Buffer): Promise<void> {
+export function writeBeside(filePath: string, data: Buffer): Promise<WrittenBeside> {
   // `wx`: a new file, never one that is already there.
-  await renameIntoPlace(filePath, (temporary) => fs.writeFile(temporary, data, { flag: 'wx' }));
+  return fillBeside(filePath, (temporary) => fs.writeFile(temporary, data, { flag: 'wx' }));
 }
 
-/**
- * Replace a file with a copy of `source`, as writeFileAtomically does: the
- * copy is made beside the file, flushed and renamed over it. `source` is
- * left where it is.
- */
-export async function copyFileAtomically(source: string, filePath: string): Promise<void> {
-  await renameIntoPlace(filePath, (temporary) => fs.copyFile(source, temporary, fsConstants.COPYFILE_EXCL));
+/** A copy of `source` to put in a file's place, as writeBeside makes one. `source` is left where it is. */
+export function copyBeside(source: string, filePath: string): Promise<WrittenBeside> {
+  return fillBeside(filePath, (temporary) => fs.copyFile(source, temporary, fsConstants.COPYFILE_EXCL));
 }
 
-/** Fill a new file beside `filePath`, flush it and rename it over `filePath`; on any failure remove it. */
-async function renameIntoPlace(filePath: string, fill: (temporary: string) => Promise<void>): Promise<void> {
+async function fillBeside(filePath: string, fill: (temporary: string) => Promise<void>): Promise<WrittenBeside> {
   const temporary = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${randomUUID()}.tmp`);
+  const discard = (): Promise<void> => fs.rm(temporary, { force: true }).catch(() => undefined);
   try {
     await fill(temporary);
     const handle = await fs.open(temporary, 'r+');
     try {
       await handle.sync();
+      const { size } = await handle.stat();
+      return { size, place: () => fs.rename(temporary, filePath), discard };
     } finally {
       await handle.close();
     }
-    await fs.rename(temporary, filePath);
   } catch (error) {
-    await fs.rm(temporary, { force: true }).catch(() => undefined);
+    await discard();
     throw error;
   }
 }

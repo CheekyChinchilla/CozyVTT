@@ -91,22 +91,22 @@ it('replaces the text whole on a save that completes', async () => {
 it('leaves no file behind when the document is deleted while the save is writing', async () => {
   const agent = await signedIn();
   const { id, filePath } = await documentWith(agent, 'about to go');
+  const others = fs.readdirSync(path.dirname(filePath)).filter((name) => name !== path.basename(filePath)).sort();
 
-  // The delete is asked for as the save writes. It waits for the row, which
-  // the save holds until it is done, and then takes what the save wrote.
+  // The delete is made as the save writes, before the save has the row: the
+  // save then finds no document, and takes away what it wrote.
   const realWriteFile = fs.promises.writeFile.bind(fs.promises);
-  let deleting: Promise<request.Response> | undefined;
+  let deleted: request.Response | undefined;
   jest.spyOn(fs.promises, 'writeFile').mockImplementationOnce(async (target, data, options) => {
-    deleting = agent.delete(`/api/assets/${id}`).then((asked) => asked);
-    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    deleted = await agent.delete(`/api/assets/${id}`);
     return realWriteFile(target, data, options);
   });
 
   const res = await agent.put(`/api/assets/documents/${id}/content`).send({ content: 'written before the delete' });
-  expect(res.status).toBe(200);
-  expect((await deleting)?.status).toBe(200);
+  expect(deleted?.status).toBe(200);
+  expect(res.status).toBe(404);
   expect(await prisma.asset.findUnique({ where: { id } })).toBeNull();
-  expect(fs.existsSync(filePath)).toBe(false);
+  expect(fs.readdirSync(path.dirname(filePath)).sort()).toEqual(others);
 });
 
 it('records the size of the text that is kept when two saves overlap', async () => {

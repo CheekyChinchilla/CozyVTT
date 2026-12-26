@@ -19,8 +19,9 @@ import {
   getFilePath,
   ensureDirectory,
   generateUniqueFilename,
-  writeFileAtomically,
-  copyFileAtomically,
+  writeBeside,
+  copyBeside,
+  type WrittenBeside,
   SERVER_BUILT_PATH,
 } from '../utils/fileUtils';
 import {
@@ -1034,19 +1035,25 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     // that lost.
     const done = await documentSaveTurns.turnFor(asset.id);
     let updated: Prisma.AssetGetPayload<{ select: typeof ASSET_PUBLIC_SELECT }>;
+    let written: WrittenBeside | undefined;
     try {
-      // With its row held, so who may change it is as it was judged, and a delete waits and then removes what is written here.
+      // On the disk before the transaction, which then holds a connection for a rename and no longer.
+      const text = await writeBeside(documentPath, bytes);
+      written = text;
+      // With its row held, so who may change it is as it was judged, and a delete waits and then removes what is put here.
       updated = await changeAsJudged(judged, async (tx) => {
-        await writeFileAtomically(documentPath, bytes);
-        return tx.asset.update({
+        const saved = await tx.asset.update({
           where: { id: asset.id },
-          data: { fileSize: bytes.length },
+          data: { fileSize: text.size },
           select: ASSET_PUBLIC_SELECT,
         });
+        await text.place();
+        return saved;
       });
       // Within the document's turn, so saves keep what each names in order.
       await recordDocumentPictures(asset.id, assetIdsNamedInBytes(bytes));
     } finally {
+      await written?.discard();
       done();
     }
 
@@ -1143,6 +1150,7 @@ router.put(
     /** The save, as the status and body to answer with. */
     const save = async (): Promise<[number, object]> => {
       const done = await pictureSaveTurns.turnFor(req.replacing!);
+      const written: WrittenBeside[] = [];
       try {
         // Asked again in the picture's turn: a save, a delete or a move may
         // have landed since the upload began, and its sender stopped being the GM.
@@ -1163,27 +1171,29 @@ router.put(
         }
 
         thumbnail ??= await generateThumbnail(upload);
-        // With its row held, so whose it is is as it was judged, and a delete waits and then removes what is written here.
+        // The thumbnail's name as stored, or one beside the picture for a picture that had none.
+        const thumbnailPath = thumbnail
+          ? (asset.thumbnailPath ?? path.posix.join(path.posix.dirname(asset.filePath), `thumb_${path.posix.basename(asset.filePath)}`))
+          : null;
+        // On the disk before the transaction, which then holds a connection for two renames and no longer.
+        const painting = await copyBeside(upload, target);
+        written.push(painting);
+        if (thumbnail && thumbnailPath) written.push(await copyBeside(thumbnail, storedFilePath(thumbnailPath)));
+        // With its row held, so whose it is is as it was judged, and a delete waits and then removes what is put here.
         const updated = await changeAsJudged(judged, async (tx) => {
-          await copyFileAtomically(upload, target);
-          // The thumbnail's name as stored, or one beside the picture for a picture that had none.
-          const thumbnailPath = thumbnail
-            ? (asset.thumbnailPath ?? path.posix.join(path.posix.dirname(asset.filePath), `thumb_${path.posix.basename(asset.filePath)}`))
-            : null;
-          if (thumbnail && thumbnailPath) {
-            await copyFileAtomically(thumbnail, storedFilePath(thumbnailPath));
-          } else if (asset.thumbnailPath) {
-            // One of the picture before would show it in the library: none is better.
-            await deleteFile(storedFilePath(asset.thumbnailPath));
-          }
-          return tx.asset.update({
+          const saved = await tx.asset.update({
             where: { id: asset.id },
-            data: { fileSize: (await fs.promises.stat(target)).size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath },
+            data: { fileSize: painting.size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath },
             select: ASSET_PUBLIC_SELECT,
           });
+          for (const file of written) await file.place();
+          // One of the picture before would show it in the library: none is better.
+          if (!thumbnailPath && asset.thumbnailPath) await deleteFile(storedFilePath(asset.thumbnailPath));
+          return saved;
         });
         return [200, { message: 'Picture saved', asset: updated, imageUrl: mapPictureAddress(asset.id, Date.now()) }];
       } finally {
+        for (const file of written) await file.discard();
         done();
       }
     };
