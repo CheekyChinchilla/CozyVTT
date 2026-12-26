@@ -11,7 +11,7 @@ import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
 import {
-  canActOnTokenPlane, filterMapData, filterTokensByRole, getSpiritVisibility, lightChangeReachesPlayers, lightChangeSentTo,
+  canActOnTokenPlane, filterMapData, getSpiritVisibility, lightChangeReachesPlayers, lightChangeSentTo,
   lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, mapSelectFor, planesOn, PLANES_SELECT, TOKEN_SIGHT_SELECT, tokenKnownTo, tokenNamed,
   wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo, type TokenChanged,
 } from '../utils/spirit-layer';
@@ -2062,14 +2062,14 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // carries every token, hidden ones included, with notes, stat blocks and
     // hit points, plus the fog grid and the spirit layer, and a player moving
     // their own token could read all of it here.
-    // The token too: a player is sent it only if the map would send it to
-    // them (visible, on their plane), with the fields they may see, and
-    // otherwise null, so the reply never holds what the map beside it leaves out.
-    const spiritVisible = await getSpiritVisibility(campaignId, userId);
+    // The token too: a player's is taken from the map they are answered with,
+    // null where that leaves it out, so the reply never holds what the map
+    // beside it does not.
+    const mapSent = filterMapData(updatedMap, role, await getSpiritVisibility(campaignId, userId), userId);
     return res.status(200).json({
       message: 'Token updated successfully',
-      token: role === 'GM' ? updatedToken : (filterTokensByRole([updatedToken], role, spiritVisible, userId)[0] ?? null),
-      map: filterMapData(updatedMap, role, spiritVisible, userId),
+      token: role === 'GM' ? updatedToken : (readTokens(mapSent.tokens).find((t) => t.id === tokenId) ?? null),
+      map: mapSent,
     });
   } catch (error) {
     const conflict = statBlockConflict(error);
