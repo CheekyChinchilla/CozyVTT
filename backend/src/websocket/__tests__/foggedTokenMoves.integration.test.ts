@@ -393,7 +393,8 @@ describe('a token carried while what players see keeps changing', () => {
     expect(second.storyOf(GOBLIN).filter((told) => told.startsWith('moved')).length).toBeGreaterThan(1);
     for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual([]);
     // Not worked out again back to back: a few times, a wait, and a few more.
-    expect(decided.calls).toBeLessThan(10);
+    // About seven in this second, and more on a slow machine; back to back would be seventeen.
+    expect(decided.calls).toBeLessThan(15);
     await pause(350);
     await carryOn('gm', GOBLIN, [6, 3]);
     await pause(100);

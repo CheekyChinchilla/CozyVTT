@@ -13,6 +13,7 @@ jest.setTimeout(30000);
 
 let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('sight-window'); });
+afterEach(() => { jest.restoreAllMocks(); });
 afterAll(async () => { await table?.close(); });
 
 const GOBLIN = 'goblin';
@@ -38,7 +39,6 @@ const doorTold = async () => {
 
 describe('a token a door has just opened onto', () => {
   beforeEach(sightSentLater);
-  afterEach(() => { jest.restoreAllMocks(); });
   const mapSent = async () => {
     await pause(LATER_MS);
     await table.settled();
@@ -98,16 +98,25 @@ describe('a token a door has just opened onto', () => {
 });
 
 it('a player who keeps opening and closing a door does not keep the map from being sent', async () => {
+  sightSentLater();
   await start(false);
-  const sent = () => table.other.events('map.changed').length + table.player.events('map.changed').length;
-  // Nine changes 60 ms apart: each inside the wait the one before it began.
-  for (let turn = 0; turn < 9; turn += 1) {
-    turnDoor('player', turn % 2 === 0 ? 'door-open' : 'door-closed');
+  const turned = () => table.player.events('wall:updated').length;
+  const sent = () => [table.other, table.player].every((listener) => listener.events('map.changed').length > 0);
+  // Turned well inside the wait the turn before it began, on a slow machine
+  // too, until the map has come to both, and for a few waits at most.
+  let turns = 0;
+  const from = Date.now();
+  while (!sent() && Date.now() - from < 4 * LATER_MS) {
+    turns += 1;
+    turnDoor('player', turns % 2 === 1 ? 'door-open' : 'door-closed');
+    for (let waited = 0; waited < LATER_MS / 2 && turned() < turns; waited += 10) await pause(10);
     await pause(60);
   }
   expect(table.player.events('error')).toEqual([]);
-  expect(table.player.events('wall:updated').length).toBeGreaterThan(4);
-  expect(sent()).toBeGreaterThanOrEqual(2);
+  expect(turned()).toBeGreaterThan(4);
+  expect(sent()).toBe(true);
+  if (turns % 2 === 0) turnDoor('player', 'door-open');
+  await pause(LATER_MS);
   await table.settled();
   // The last one is the map with the door as it was left: open.
   expect(table.player.holds(GOBLIN)).toBe(true);
