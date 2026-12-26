@@ -764,6 +764,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const [drawingCache] = useState(createDrawingCache);
   // The lines of a hex map with many hexes in view, kept while it is moved.
   const hexLinesRef = useRef<HexLinesCache['current']>(null);
+  useEffect(() => () => dropHexLines(hexLinesRef), []);
 
   // Whether this member may draw now (utils/drawingRules.ts, the server's
   // rule), on a map whose picture shows: nothing is drawn on one without it.

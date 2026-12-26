@@ -200,10 +200,11 @@ function load(src: string, naturalWidth: number, naturalHeight: number) {
 
 async function show(map: CampaignMap, size: [number, number], userRole = 'PLAYER') {
   h.set({ userRole, currentMap: map });
-  render(<MapCanvas />);
+  const shown = render(<MapCanvas />);
   act(() => { useGameStore.getState().setTokens([mine]); });
   load(PICTURE, ...size);
   await nextFrame();
+  return shown;
 }
 
 /** Every picture drawn on any canvas since the last look, the ones off the screen included. */
@@ -291,8 +292,11 @@ describe('the hexes over it', () => {
     expect(second.copies).not.toEqual(first.copies);
   });
 
-  it('are kept no longer once Toggle Grid hides them', async () => {
-    await show(mapWith({ gridType: 'hex-rows', width: 100, height: 100, gridSize: 10 }), [1000, 1000]);
+  it.each<[string, (shown: Awaited<ReturnType<typeof show>>) => void]>([
+    ['Toggle Grid hides them', () => { fireEvent.click(screen.getByRole('button', { name: 'Toggle Grid' })); }],
+    ['the map is left', ({ unmount }) => { unmount(); }],
+  ])('are kept no longer once %s', async (_when, end) => {
+    const shown = await show(mapWith({ gridType: 'hex-rows', width: 100, height: 100, gridSize: 10 }), [1000, 1000]);
     const surface = document.querySelector('canvas[class*="cursor-"]');
     if (!surface) throw new Error('no input canvas');
     mouse.down(surface, { clientX: 500, clientY: 350 });
@@ -302,7 +306,7 @@ describe('the hexes over it', () => {
     // The one canvas drawn on that is on no page.
     const kept = [...drawing.recorded].filter(([canvas, calls]) => !canvas.isConnected && canvas.width > 0 && calls.some(({ method }) => method === 'stroke')).map(([canvas]) => canvas);
     expect(kept).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle Grid' }));
+    end(shown);
     await nextFrame();
     expect([kept[0].width, kept[0].height]).toEqual([0, 0]);
   });
