@@ -520,7 +520,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     rulerOrigin, rulerEnd, rulerStartByTouch, rulerColor, setRulerColor,
     aoeConfig, setAoEConfig, aoeAnchor, setAoEAnchor, aoeAltHeldRef, aoeAimRef, aoeSnap, setAoESnap,
   } = useMeasureTools({
-    isGM, markDirty, gridType, scale,
+    isGM, markDirty, scale,
+    cells: currentMap ? mapCells(currentMap) : null,
     // Asked at a press, by when all three are known.
     measuresFromToken: () => effectiveRulerOrigin !== null,
     picksUpAt: (at) => getMovableTokenAtPosition(at.x, at.y) !== null,

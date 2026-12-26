@@ -14,15 +14,16 @@
 //
 // A press gives the ruler a square, or the exact point on a map with no
 // grid or with hexes, as the pointer's own position is (coords.ts
-// positionAt). The ruler is drawn from hex to hex all the same (measuredAt).
+// positionAt). The ruler is drawn from hex to hex all the same (measuredAt),
+// and a pen's press is a tap for as long as it stays in one hex.
 // ============================================
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AoEAnchor, AoEConfig } from '../layers';
-import { takesFractions } from '../coords';
+import { measuredAt, standsAnywhere, takesFractions, type GridCells } from '../coords';
 import { TAP_SLOP_PX } from '../gestures';
 import { areaSizes, areaOnScale } from '../aoeSize';
-import type { GridType, MapScale } from '@/utils/rules/mapGrid';
+import { gridTypeOf, type MapScale } from '@/utils/rules/mapGrid';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapTool, PointerAt } from './types';
 
@@ -31,8 +32,8 @@ type Place = { x: number; y: number };
 
 interface UseMeasureToolsArgs {
   isGM: boolean;
-  /** The map's kind of grid. */
-  gridType: GridType;
+  /** The map's grid; null while no map is on. */
+  cells: GridCells | null;
   /** The map's scale, which a spell area's size is in. */
   scale: MapScale;
   markDirty: (...layers: MapLayer[]) => void;
@@ -44,9 +45,10 @@ interface UseMeasureToolsArgs {
   holdsToken?: () => boolean;
 }
 
-const sameSquare = (a: Place, b: Place) => a.x === b.x && a.y === b.y;
+const samePlace = (a: Place, b: Place) => a.x === b.x && a.y === b.y;
 
-export function useMeasureTools({ isGM, gridType, scale, markDirty, measuresFromToken = () => false, picksUpAt = () => false, holdsToken = () => false }: UseMeasureToolsArgs) {
+export function useMeasureTools({ isGM, cells, scale, markDirty, measuresFromToken = () => false, picksUpAt = () => false, holdsToken = () => false }: UseMeasureToolsArgs) {
+  const gridType = gridTypeOf(cells?.type);
   const [measureTool, setMeasureTool] = useState<'ruler' | 'aoe' | null>(null);
   const showRuler = measureTool === 'ruler';
   const showAoE = measureTool === 'aoe';
@@ -227,11 +229,12 @@ export function useMeasureTools({ isGM, gridType, scale, markDirty, measuresFrom
       const press = rulerPressRef.current;
       rulerPressRef.current = null;
       if (!press || !at || !showRuler) return;
-      // A drag, or a pen's press that moved off its square, ends where it
-      // lifted. With no squares, a pen moved once it is past a tap's slop.
-      const moved = takesFractions(gridType)
+      // A drag, or a pen's press that moved off its square or its hex, ends
+      // where it lifted. With neither, a pen moved once it is past a tap's slop.
+      const measured = (place: Place) => (cells ? measuredAt(cells, place) : place);
+      const moved = standsAnywhere(gridType)
         ? Math.hypot(at.screenX - press.from.screenX, at.screenY - press.from.screenY) >= TAP_SLOP_PX
-        : !sameSquare(press.from.gridCoords, at.gridCoords);
+        : !samePlace(measured(press.from.gridCoords), measured(at.gridCoords));
       if (press.via === 'drag' || (press.via === 'mouse' && moved)) {
         setRulerEnd(at.gridCoords);
         setRulerStartByTouch(false);
