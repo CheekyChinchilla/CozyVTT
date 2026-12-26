@@ -6247,7 +6247,13 @@ paths:
           an array answers 400. An omitted `data` is stored as `{}`.
         - If `campaignId` is provided, it must be a campaign the caller is
           already a member of; one that does not exist and one they are not in
-          both answer 404 `Campaign not found`, and nothing is created. The character is added to the caller's membership as well
+          both answer 404 `Campaign not found`, and nothing is created. The
+          caller's membership and role are asked again as the character is
+          stored: one taken out of the campaign by then is answered that 404,
+          and one who is not its GM any more stores nothing that is the GM's
+          alone. Where they have changed each of the five times it is about
+          to be stored, the answer is 409 with `code: CHARACTER_CHANGED`. The
+          character is added to the caller's membership as well
           as carrying the `campaignId` column, in one transaction, because the
           campaign roster and the token permission checks read the membership;
           the campaign is then sent `roster.updated` with `action`
@@ -6672,7 +6678,7 @@ paths:
         Owner only. Deletes the character, takes it off every membership's
         list of characters, and sends the campaign it was in `roster.updated`
         with `action` `character.deleted`, `characterId`, `userId` and
-        `campaignId`. Map tokens placed from the character stay on their maps.
+        `campaignId`, where the owner is a member of it. Map tokens placed from the character stay on their maps.
       operationId: deleteCharacter
       security:
         - cookieAuth: []
@@ -6849,6 +6855,8 @@ paths:
           `character.unassigned` to that one. Unassigning a character that had a campaign
           broadcasts `roster.updated` to that campaign, with `action` set to
           `character.unassigned` and `characterId`, `userId` and `campaignId`.
+          The campaign it left is told only where the character's owner is a
+          member of it.
       operationId: assignCharacterToCampaign
       security:
         - cookieAuth: []

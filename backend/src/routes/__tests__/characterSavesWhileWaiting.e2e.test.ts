@@ -16,6 +16,7 @@ import { gmOnlySheet, withGmOnlyParts } from '../../__tests__/helpers/gmOnlyPack
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { getCharacterTemplate } from '../../utils/character-templates';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import { holdOwnerCreates } from '../../utils/ownerLimit';
 import { toJson } from '../../utils/prisma-json';
 import { prisma as appPrisma } from '../../config/database';
 
@@ -216,5 +217,37 @@ describe('a new picture, which the tokens of the character are to show', () => {
       await holding;
       await prisma.map.delete({ where: { id: mapId } });
     }
+  });
+});
+
+describe('a character created in a campaign', () => {
+  /** Create one as the GM of the campaign, whose creates are held, and make a change once it waits for its turn. */
+  const createdWhen = async (meanwhile: () => Promise<unknown>) => {
+    const { status, body } = await askedWhileHeld(prisma, {
+      lock: (tx) => holdOwnerCreates(tx, 'characters', gm.id),
+      ask: () => gm.agent.post('/api/characters').send({ name: 'Maren', campaignId, data: horrorSheet('Owes the harbour master.') }).timeout(12_000),
+      meanwhile,
+    });
+    return { status, body: body as { character?: { data: { notes?: string } } } };
+  };
+  beforeAll(() => prisma.campaign.update({ where: { id: campaignId }, data: { gameSystem: HORROR } }));
+  afterAll(() => prisma.campaign.update({ where: { id: campaignId }, data: { gameSystem: null } }));
+  const kept = async () => (await prisma.character.findMany({ where: { userId: gm.id } })).map(({ data }) => (data as { notes?: string }).notes ?? null);
+
+  it('is not, once its maker has been taken out', async () => {
+    expect(await createdWhen(() => seat(gm, null))).toEqual({ status: 404, body: { error: 'Not Found', message: 'Campaign not found' } });
+    expect(await kept()).toEqual([]);
+  });
+
+  it('holds no GM’s Notes, once its maker is no longer the GM', async () => {
+    const { status, body } = await createdWhen(() => seat(gm, 'PLAYER'));
+    expect(status).toBe(201);
+    expect(body.character?.data.notes).toBeUndefined();
+    expect((await kept()).filter(Boolean)).toEqual([]);
+  });
+
+  it('is as it was sent, where nothing changed while it waited', async () => {
+    expect((await createdWhen(async () => undefined)).status).toBe(201);
+    expect(await kept()).toEqual(['Owes the harbour master.']);
   });
 });

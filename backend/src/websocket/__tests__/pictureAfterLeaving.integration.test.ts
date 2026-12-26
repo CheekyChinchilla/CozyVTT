@@ -2,7 +2,9 @@
  * The tokens a character left in a campaign are that campaign's once its
  * owner is no longer in it, whether the GM removed them or they left. A new
  * picture for the character was put on those tokens all the same, took each
- * of the maps' turns, and was told to the table.
+ * of the maps' turns, and was told to the table. A character still naming a
+ * campaign its owner was removed from, as removals once left them, is no news
+ * for that table either.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -235,5 +237,28 @@ describe('a new picture for the character of an owner', () => {
     await prisma.character.update({ where: { id: characterId }, data: { campaignId: null } });
     expect((await save()).status).toBe(200);
     expect(await pictures(left)).toEqual([OLD, OLD]);
+  });
+});
+
+describe('a character still naming a campaign its owner is not in', () => {
+  const MOVES: [string, () => request.Test][] = [
+    ['deleted', () => owner.agent.delete(`/api/characters/${characterId}`)],
+    ['taken out of it', () => owner.agent.post(`/api/characters/${characterId}/assign`).send({ campaignId: null })],
+    ['moved to another campaign', () => owner.agent.post(`/api/characters/${characterId}/assign`).send({ campaignId: kept.campaignId })],
+  ];
+
+  it.each(MOVES)('is %s without its table being told', async (_what, move) => {
+    const table = await watching(left);
+    await prisma.campaignMembership.delete({ where: { userId_campaignId: { userId: owner.id, campaignId: left.campaignId } } });
+    expect((await move()).status).toBe(200);
+    await settled();
+    expect(table.heard()).toEqual([]);
+  });
+
+  it.each(MOVES)('is %s and its table told, where its owner is there', async (_what, move) => {
+    const table = await watching(left);
+    expect((await move()).status).toBe(200);
+    await settled();
+    expect(table.heard().map(([who, event]) => `${who} ${event}`).sort()).toEqual(['GM roster.updated', 'player roster.updated']);
   });
 });

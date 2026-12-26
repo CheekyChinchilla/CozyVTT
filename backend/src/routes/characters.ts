@@ -85,15 +85,18 @@ function judgedAsItIsNow(answer: (req: AuthenticatedRequest, res: Response) => P
 
 /**
  * Tell a campaign's open pages that one of its characters came, went or was
- * deleted; they refetch the roster. Never throws: the change is saved.
+ * deleted; they refetch the roster. Nothing is told of a character whose
+ * owner, `userId`, is not in the campaign: it was not on its roster
+ * (ownerStillIn). Never throws: the change is saved.
  */
-function announceCharacter(
+async function announceCharacter(
   campaignId: string,
   action: 'character.assigned' | 'character.unassigned' | 'character.deleted',
   characterId: string,
   userId: string,
-): void {
+): Promise<void> {
   try {
+    if (!(await ownerStillIn(userId, campaignId))) return;
     // campaignId as every roster.updated carries it: a page follows the event
     // only for its own campaign.
     broadcastToCampaign(campaignId, 'roster.updated', { action, characterId, userId, campaignId });
@@ -191,7 +194,7 @@ const CHARACTER_SUMMARY_SELECT = {
  * Create a new character
  * Requires: Authentication
  */
-router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/', authenticated, judgedAsItIsNow(async (req, res) => {
   try {
     const userId = req.session.userId!;
 
@@ -215,7 +218,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     // a player may move a token. Writing only the column left a character that
     // was in the campaign but invisible in it, and whose own owner could not
     // move its token. POST /:id/assign has always written both; this mirrors it.
-    let membershipToJoin: { userId: string } | null = null;
+    let membershipToJoin: { role: string } | null = null;
 
     if (campaignId) {
       const campaign = await prisma.campaign.findUnique({
@@ -232,7 +235,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
 
       membershipToJoin = await prisma.campaignMembership.findUnique({
         where: { userId_campaignId: { userId, campaignId } },
-        select: { userId: true },
+        select: { role: true },
       });
 
       // A campaign the caller is not in answers as one that is not there.
@@ -398,7 +401,12 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
         },
       });
 
-      if (campaignId && membershipToJoin) await addToMemberCharacters(tx, userId, campaignId, created.id);
+      if (campaignId && membershipToJoin) {
+        await addToMemberCharacters(tx, userId, campaignId, created.id);
+        // Their membership's row is held from here: one taken out while this waited has none, and one who is not the GM any more writes no GM's Notes.
+        const { role } = membershipToJoin;
+        if ((await roleNow(tx, { campaignId, userId, role })) !== role) throw new JudgedByWhatWas();
+      }
       // A package replaced while this was checked against it: nothing is created.
       await holdToLoadedPackage(tx, entry);
 
@@ -406,7 +414,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     });
 
     // The campaign's open pages bring the new character into their roster.
-    if (campaignId) announceCharacter(campaignId, 'character.assigned', character.id, userId);
+    if (campaignId) await announceCharacter(campaignId, 'character.assigned', character.id, userId);
 
     return res.status(201).json({
       message: 'Character created successfully',
@@ -415,6 +423,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       ...(fromFile ? { valuesMoved: retired === null ? 0 : Object.keys(retired).length } : {}),
     });
   } catch (error) {
+    if (error instanceof JudgedByWhatWas) throw error;
     if (error instanceof CharacterLimitReached) {
       return res.status(400).json({ error: 'Validation Error', message: CHARACTER_LIMIT_REACHED });
     }
@@ -427,7 +436,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       message: 'Failed to create character',
     });
   }
-});
+}));
 
 /**
  * GET /api/characters
@@ -1222,7 +1231,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
       await tx.character.delete({ where: { id } });
       return held?.campaignId ?? null;
     });
-    if (deletedFrom) announceCharacter(deletedFrom, 'character.deleted', id, userId);
+    if (deletedFrom) await announceCharacter(deletedFrom, 'character.deleted', id, userId);
 
     return res.status(200).json({
       message: 'Character deleted successfully',
@@ -1326,7 +1335,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
         return { updatedCharacter, leftCampaignId };
       });
 
-      if (leftCampaignId) announceCharacter(leftCampaignId, 'character.unassigned', id, ownerId);
+      if (leftCampaignId) await announceCharacter(leftCampaignId, 'character.unassigned', id, ownerId);
 
       return res.status(200).json({
         message: 'Character unassigned from campaign successfully',
@@ -1414,8 +1423,8 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
     });
 
     // Both campaigns' open pages follow: the one it left, and the one it joined.
-    if (fromCampaignId && fromCampaignId !== campaignId) announceCharacter(fromCampaignId, 'character.unassigned', id, userId);
-    announceCharacter(campaignId, 'character.assigned', id, userId);
+    if (fromCampaignId && fromCampaignId !== campaignId) await announceCharacter(fromCampaignId, 'character.unassigned', id, userId);
+    await announceCharacter(campaignId, 'character.assigned', id, userId);
 
     return res.status(200).json({
       message: 'Character assigned to campaign successfully',
