@@ -382,12 +382,14 @@ export function filterTokensByLighting(
 const litCache = new WeakMap<object, WeakMap<object, { key: string; lits: Lit[] }>>();
 
 /**
- * What each light reaches, kept from one read of the map to the next. Every
- * token move reads the map again, with the same walls and lights as the move
- * before, and raycasting each light afresh was most of what a move cost on a
- * lit map. Keyed by everything the reach is worked out from: every wall's
- * type and ends, in order, the map's size, and the light's place and dim
- * radius, so a changed wall or a moved light is worked out again. The
+ * What each light reaches and each player's token looks out on, kept from one
+ * read of the map to the next. Every token move reads the map again, with the
+ * same walls and lights as the move before, and raycasting each light afresh
+ * was most of what a move cost on a lit map; and a page that opens a map asks
+ * for each picture on it, which is answered by its player's sight. Keyed by
+ * everything the reach is worked out from: every wall's type and ends, in
+ * order, the map's size, and the point and radius it is taken from, so a
+ * changed wall or a moved light or token is worked out again. The
  * LIGHT_REACHES_KEPT used most recently are kept, and fewer when together
  * they pass LIGHT_REACH_POINTS_KEPT points: a wide light on a map of
  * thousands of walls reaches tens of thousands of points, at about 80 bytes
@@ -399,21 +401,29 @@ export const LIGHT_REACH_POINTS_KEPT = 1_000_000;
 const lightReaches = new Map<string, VisibilityPolygon>();
 let lightReachPoints = 0;
 
-/** The walls as far as sight is concerned, in a few bytes. */
-function wallsFingerprint(walls: WallSegment[]): string {
+/** Each read's walls as wallsFingerprint gives them, by the read's own array, as litCache is. */
+const fingerprints = new WeakMap<object, string>();
+
+/** The walls as far as sight is concerned, in a few bytes. `stored` is the array they were read from. */
+function wallsFingerprint(stored: unknown, walls: WallSegment[]): string {
+  const known = Array.isArray(stored) ? fingerprints.get(stored) : undefined;
+  if (known !== undefined) return known;
   const ends = walls.map((w) => [w.type, w.x1, w.y1, w.x2, w.y2]);
-  return createHash('sha256').update(JSON.stringify(ends)).digest('base64');
+  const fingerprint = createHash('sha256').update(JSON.stringify(ends)).digest('base64');
+  if (Array.isArray(stored)) fingerprints.set(stored, fingerprint);
+  return fingerprint;
 }
 
-function lightReach(
-  light: LightSource,
-  dimRadiusPx: number,
+/** What is in line of sight of a point, as far as `radiusPx`, or without end for 0 (lightReaches). */
+function reachFrom(
+  from: { x: number; y: number },
+  radiusPx: number,
   wallsKey: string,
   wallSegs: WallSegment[],
   mapWidthPx: number,
   mapHeightPx: number
 ): VisibilityPolygon {
-  const key = JSON.stringify([wallsKey, mapWidthPx, mapHeightPx, light.x, light.y, dimRadiusPx]);
+  const key = JSON.stringify([wallsKey, mapWidthPx, mapHeightPx, from.x, from.y, radiusPx]);
   const kept = lightReaches.get(key);
   if (kept) {
     // Most recently used goes last, so the first is the one to let go.
@@ -421,7 +431,7 @@ function lightReach(
     lightReaches.set(key, kept);
     return kept;
   }
-  const reach = computeVisibility({ x: light.x, y: light.y }, wallSegs, mapWidthPx, mapHeightPx, dimRadiusPx);
+  const reach = computeVisibility({ x: from.x, y: from.y }, wallSegs, mapWidthPx, mapHeightPx, radiusPx);
   if (reach.points.length > LIGHT_REACH_POINTS_KEPT) return reach;
   lightReaches.set(key, reach);
   lightReachPoints += reach.points.length;
@@ -449,13 +459,13 @@ function litsFor(
   if (hit && hit.key === key) return hit.lits;
   // Light positions are already in map-space pixels (Y=0 at top), so no flip
   // is needed.
-  const wallsKey = enabledLights.length > 0 ? wallsFingerprint(wallSegs) : '';
+  const wallsKey = enabledLights.length > 0 ? wallsFingerprint(walls, wallSegs) : '';
   const lits: Lit[] = enabledLights.map((light) => {
     const dimRadiusPx = light.dimRadius * gridSize;
     return {
       cx: light.x,
       cy: light.y,
-      reach: lightReach(light, dimRadiusPx, wallsKey, wallSegs, mapWidthPx, mapHeightPx),
+      reach: reachFrom(light, dimRadiusPx, wallsKey, wallSegs, mapWidthPx, mapHeightPx),
       brightPx: light.brightRadius * gridSize,
       dimPx: dimRadiusPx,
     };
@@ -531,6 +541,7 @@ export function playerSightOnLitMap(
    * than baked into the polygon, and the polygon answers only "is there a wall
    * in the way".
    */
+  const wallsKey = wallsFingerprint(walls, wallSegs);
   const viewers: Viewer[] = myTokens.flatMap((t) => {
     // Token grid coords use Y=0 at bottom (VTT standard); wall pixel coords use
     // Y=0 at top. tokenCentre puts both in the same pixel space, at the point
@@ -541,7 +552,7 @@ export function playerSightOnLitMap(
     return [{
       cx,
       cy,
-      sight: computeVisibility({ x: cx, y: cy }, wallSegs, mapWidthPx, mapHeightPx, 0),
+      sight: reachFrom(centre, 0, wallsKey, wallSegs, mapWidthPx, mapHeightPx),
       // 0 means none: a token with no sight radius makes nothing out in the
       // dark and relies on light (or global illumination).
       darkvisionPx: sightRadiusInCells(t.sightRadius) * gridSize,
