@@ -65,18 +65,18 @@ async function holdToJudgement(tx: Prisma.TransactionClient, { id, campaignId }:
 
 /**
  * Tell a campaign's open pages that one of its characters came, went or was
- * deleted; they refetch the roster. Nothing is told of a character whose
- * owner, `userId`, is not in the campaign: it was not on its roster
- * (ownerStillIn). Never throws: the change is saved.
+ * deleted; they refetch the roster. A character whose owner, `userId`, is not
+ * in the campaign was not on its roster and is not told of: that is read in
+ * the change's transaction (ownerStillIn), so nothing is read once it is
+ * saved that could keep the news from them. Never throws: the change is saved.
  */
-async function announceCharacter(
+function announceCharacter(
   campaignId: string,
   action: 'character.assigned' | 'character.unassigned' | 'character.deleted',
   characterId: string,
   userId: string,
-): Promise<void> {
+): void {
   try {
-    if (!(await ownerStillIn(userId, campaignId))) return;
     // campaignId as every roster.updated carries it: a page follows the event
     // only for its own campaign.
     broadcastToCampaign(campaignId, 'roster.updated', { action, characterId, userId, campaignId });
@@ -403,7 +403,7 @@ router.post('/', authenticated, judgedAsItIsNow(async (req, res) => {
     });
 
     // The campaign's open pages bring the new character into their roster.
-    if (campaignId) await announceCharacter(campaignId, 'character.assigned', character.id, userId);
+    if (campaignId) announceCharacter(campaignId, 'character.assigned', character.id, userId);
 
     return res.status(201).json({
       message: 'Character created successfully',
@@ -962,12 +962,14 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
         //
         // `@>` is jsonb containment, so this is one indexable query rather than
         // reading every map in the campaign.
-        const boundMaps = await prisma.$queryRaw<
-          Array<{ id: string; campaignId: string; tokens: Prisma.JsonValue }>
-        >`
-          SELECT id, "campaignId", tokens
-          FROM "Map"
-          WHERE tokens @> ${JSON.stringify([{ characterId: updatedCharacter.id }])}::jsonb
+        // Only where the sender is a member, which is asked in the same
+        // query: tokens left in a campaign they are out of are not found, and
+        // change nothing about how the save goes.
+        const boundMaps = await prisma.$queryRaw<Array<{ id: string; campaignId: string; role: string }>>`
+          SELECT m.id, m."campaignId", cm.role::text AS role
+          FROM "Map" m
+          JOIN "CampaignMembership" cm ON cm."campaignId" = m."campaignId" AND cm."userId" = ${userId}
+          WHERE m.tokens @> ${JSON.stringify([{ characterId: updatedCharacter.id }])}::jsonb
         `;
 
         // Whose tokens this edit may repaint. The owner's: every campaign
@@ -977,12 +979,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
         // a player's character: only the campaigns that GM runs. The tokens a
         // character left in another campaign are that campaign's, and its GM
         // did not choose the picture.
-        const editorRoles = new Map<string, string | undefined>(
-          (await prisma.campaignMembership.findMany({
-            where: { userId, campaignId: { in: boundMaps.map((m) => m.campaignId) } },
-            select: { campaignId: true, role: true },
-          })).map((m) => [m.campaignId, m.role])
-        );
+        const editorRoles = new Map<string, string | undefined>(boundMaps.map((m) => [m.campaignId, m.role]));
         const isOwner = character.userId === userId;
         const mayRepaint = (role: string | undefined) => role === 'GM' || (isOwner && role === 'PLAYER');
 
@@ -1215,12 +1212,13 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
     // Off every member's list as it goes, so no list names a character that
     // is not there, and the campaign's open pages take it off their roster.
     const deletedFrom = await prisma.$transaction(async (tx) => {
-      const held = await holdCharacter(tx, id);
+      const campaignId = (await holdCharacter(tx, id))?.campaignId;
+      const onRoster = campaignId && (await ownerStillIn(userId, campaignId, tx));
       await removeFromEveryMemberCharacters(tx, id);
       await tx.character.delete({ where: { id } });
-      return held?.campaignId ?? null;
+      return onRoster ? campaignId : null;
     });
-    if (deletedFrom) await announceCharacter(deletedFrom, 'character.deleted', id, userId);
+    if (deletedFrom) announceCharacter(deletedFrom, 'character.deleted', id, userId);
 
     return res.status(200).json({
       message: 'Character deleted successfully',
@@ -1302,11 +1300,12 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
     if (unassigning) {
       // Out of the campaign the character is in as it stands under its lock,
       // and off the owner's list there, whoever asked.
-      const { updatedCharacter, leftCampaignId } = await prisma.$transaction(async (tx) => {
+      const { updatedCharacter, leftRosterOf } = await prisma.$transaction(async (tx) => {
         const held = await holdCharacter(tx, id);
         // Its owner may, wherever it is by now; anyone else asked as the GM of the campaign it was in.
         if (ownerId !== userId) await holdToJudgement(tx, character, userId, 'GM');
         const leftCampaignId = held?.campaignId ?? null;
+        const leftRosterOf = leftCampaignId && (await ownerStillIn(ownerId, leftCampaignId, tx)) ? leftCampaignId : null;
         if (leftCampaignId) await removeFromMemberCharacters(tx, ownerId, leftCampaignId, id);
         const updatedCharacter = await tx.character.update({
           where: { id },
@@ -1321,10 +1320,10 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
             },
           },
         });
-        return { updatedCharacter, leftCampaignId };
+        return { updatedCharacter, leftRosterOf };
       });
 
-      if (leftCampaignId) await announceCharacter(leftCampaignId, 'character.unassigned', id, ownerId);
+      if (leftRosterOf) announceCharacter(leftRosterOf, 'character.unassigned', id, ownerId);
 
       return res.status(200).json({
         message: 'Character unassigned from campaign successfully',
@@ -1387,9 +1386,10 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
     // from another campaign, or from none, it leaves the GM's Notes
     // behind: they are the last GM's, and the owner may be this
     // campaign's GM.
-    const { updatedCharacter, fromCampaignId } = await prisma.$transaction(async (tx) => {
+    const { updatedCharacter, leftRosterOf } = await prisma.$transaction(async (tx) => {
       const held = await holdCharacter(tx, id);
       const fromCampaignId = held?.campaignId ?? null;
+      const leftRosterOf = fromCampaignId && fromCampaignId !== campaignId && (await ownerStillIn(userId, fromCampaignId, tx)) ? fromCampaignId : null;
       if (fromCampaignId && fromCampaignId !== campaignId) await removeFromMemberCharacters(tx, userId, fromCampaignId, id);
       await addToMemberCharacters(tx, userId, campaignId, id);
       // Listed on their membership, whose row is held from here: one taken out while this waited has none.
@@ -1408,12 +1408,12 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
           },
         },
       });
-      return { updatedCharacter, fromCampaignId };
+      return { updatedCharacter, leftRosterOf };
     });
 
     // Both campaigns' open pages follow: the one it left, and the one it joined.
-    if (fromCampaignId && fromCampaignId !== campaignId) await announceCharacter(fromCampaignId, 'character.unassigned', id, userId);
-    await announceCharacter(campaignId, 'character.assigned', id, userId);
+    if (leftRosterOf) announceCharacter(leftRosterOf, 'character.unassigned', id, userId);
+    announceCharacter(campaignId, 'character.assigned', id, userId);
 
     return res.status(200).json({
       message: 'Character assigned to campaign successfully',

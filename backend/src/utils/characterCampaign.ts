@@ -2,6 +2,7 @@
 // Which characters are a campaign's
 // ============================================
 
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 
 /**
@@ -9,8 +10,8 @@ import { prisma } from '../config/database';
  * member removed before removals took their characters out of the campaign
  * left characters naming it; those are the owner's alone.
  */
-export async function ownerStillIn(ownerId: string, campaignId: string): Promise<boolean> {
-  const owner = await prisma.campaignMembership.findUnique({
+export async function ownerStillIn(ownerId: string, campaignId: string, db: Prisma.TransactionClient = prisma): Promise<boolean> {
+  const owner = await db.campaignMembership.findUnique({
     where: { userId_campaignId: { userId: ownerId, campaignId } },
     select: { userId: true },
   });
