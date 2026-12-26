@@ -44,9 +44,10 @@ const CLIENT_ID_MEMORY_SIZE = 10_000;
  * a message sends it again with the same `clientId`; this answers it with the
  * first message's id, so it is stored and sent once. The promise is kept
  * while the first is being written, so a resend arriving meanwhile waits for
- * it.
+ * it. It is null for one that could not be stored, and never rejects: with no
+ * resend waiting, nothing would hear that, which stops the server.
  */
-const sentByClientId = new Map<string, { id: Promise<string>; at: number }>();
+const sentByClientId = new Map<string, { id: Promise<string | null>; at: number }>();
 
 function forgetOldClientIds(now: number): void {
   for (const [key, entry] of sentByClientId) {
@@ -94,7 +95,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         const key = `${socket.userId}:${clientId}`;
         const earlier = sentByClientId.get(key);
         if (earlier && Date.now() - earlier.at < CLIENT_ID_MEMORY_MS) {
-          const id = await earlier.id.catch(() => null);
+          const id = await earlier.id;
           if (id) {
             ack?.({ ok: true, id });
             return;
@@ -159,7 +160,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
       if (rememberedKey) {
         const now = Date.now();
         forgetOldClientIds(now);
-        sentByClientId.set(rememberedKey, { id: write.then(({ message }) => message.id), at: now });
+        sentByClientId.set(rememberedKey, { id: write.then(({ message }) => message.id, () => null), at: now });
       }
 
       let written: Awaited<typeof write>;
