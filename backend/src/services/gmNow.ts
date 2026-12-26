@@ -13,6 +13,7 @@ import { prisma } from '../config/database';
 import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from '../middleware/rbac';
 import { createTurnQueue } from '../utils/turnQueue';
 import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
+import { CAMPAIGN_DELETION_TIMEOUT_MS } from './campaignDeletion';
 
 /** Who sent a request, by the role it came in with (middleware/rbac.ts), for a change that asks it again once it has waited. */
 export const senderOf = (req: AuthenticatedRequest): MapMember => ({
@@ -44,8 +45,13 @@ export async function holdToGm(tx: Prisma.TransactionClient, sender: MapMember):
   if (role !== 'GM') throw new NotTheGmNow(role);
 }
 
-/** Longer than Prisma's own two and five seconds: these were single statements, which waited as long as they had to. */
-export const WAITING_TRANSACTION = { maxWait: 10_000, timeout: 20_000 } as const;
+/**
+ * How long a change here may wait for a connection, and run. These were
+ * single statements once, which waited as long as they had to, so a change
+ * is given longer than anything it may wait for is held: the deletion of a
+ * campaign holds its rows the longest.
+ */
+export const WAITING_TRANSACTION = { maxWait: 10_000, timeout: CAMPAIGN_DELETION_TIMEOUT_MS + 30_000 } as const;
 
 /** Changes of the campaign's row waiting their turn in this process, by campaign (see utils/turnQueue.ts). */
 const campaignTurns = createTurnQueue();

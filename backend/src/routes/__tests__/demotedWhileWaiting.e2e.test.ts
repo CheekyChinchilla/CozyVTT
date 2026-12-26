@@ -16,6 +16,10 @@ import { backgroundWork } from '../../utils/backgroundWork';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { toJson } from '../../utils/prisma-json';
+import { ACCOUNT_DELETION_TIMEOUT_MS } from '../../services/accountDeletion';
+import { CAMPAIGN_DELETION_TIMEOUT_MS } from '../../services/campaignDeletion';
+import { WAITING_TRANSACTION } from '../../services/gmNow';
+import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
 
 jest.setTimeout(20000);
 
@@ -272,6 +276,21 @@ describe('a change that waits for the campaign', () => {
     );
     expect(answer.status).toBe(403);
     expect((await stored()).sessions[0].notes).toBeNull();
+  });
+
+  it('writes the recap of a GM who is one still, however long the session was held', async () => {
+    // Longer than the five seconds a transaction is given by default: the change was a single statement once, which waited.
+    const { status } = await askedWhileHeld(prisma, {
+      lock: (tx) => tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${sessionId} FOR UPDATE`,
+      ask: () => sender.put(at(`/sessions/${sessionId}/notes`)).send({ notes: 'The mill burnt down.' }).timeout(12_000),
+      meanwhile: () => new Promise((resolve) => { setTimeout(resolve, 5_500); }),
+    });
+    expect(status).toBe(200);
+    expect((await stored()).sessions[0].notes).toBe('The mill burnt down.');
+  });
+
+  it('gives a change that waits longer than a deletion may hold what it waits for', () => {
+    expect(WAITING_TRANSACTION.timeout).toBeGreaterThan(Math.max(CAMPAIGN_DELETION_TIMEOUT_MS, ACCOUNT_DELETION_TIMEOUT_MS, REPLACING_TRANSACTION.timeout));
   });
 
   it('ends the same way for the deletion of a map, which waits for a change of it', async () => {

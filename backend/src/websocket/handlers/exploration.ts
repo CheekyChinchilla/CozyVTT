@@ -27,7 +27,7 @@ import { emitNewestState } from '../outgoingQueue';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { roleIn, roleSince } from '../mapAccess';
-import { gmEventRefusal, holdToGm } from '../../services/gmNow';
+import { gmEventRefusal, holdToGm, WAITING_TRANSACTION } from '../../services/gmNow';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
 
 const MAP_SELECT = {
@@ -212,9 +212,14 @@ export async function deleteExplored(tx: Prisma.TransactionClient, mapId: string
 /**
  * deleteExplored in a transaction of its own, which is undone where `isWanted`
  * says no, or throws, by the time it would be saved. It is asked before
- * anything is forgotten too.
+ * anything is forgotten too. `limits` are the transaction's, where Prisma's
+ * own are too short.
  */
-export async function deleteExploredNow(mapId: string, isWanted: (tx: Prisma.TransactionClient) => boolean | Promise<boolean> = () => true): Promise<void> {
+export async function deleteExploredNow(
+  mapId: string,
+  isWanted: (tx: Prisma.TransactionClient) => boolean | Promise<boolean> = () => true,
+  limits: { maxWait?: number; timeout?: number } = {},
+): Promise<void> {
   const askWanted = async (tx: Prisma.TransactionClient) => {
     if (!(await isWanted(tx))) throw new Error('The explored areas are no longer to be deleted');
   };
@@ -224,7 +229,7 @@ export async function deleteExploredNow(mapId: string, isWanted: (tx: Prisma.Tra
       await askWanted(tx);
       putBack = await deleteExplored(tx, mapId);
       await askWanted(tx);
-    });
+    }, limits);
   } catch (error) {
     putBack?.();
     throw error;
@@ -381,7 +386,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
       await deleteExploredNow(mapId, async (tx) => {
         await holdToGm(tx, { campaignId, userId, role });
         return true;
-      });
+      }, WAITING_TRANSACTION);
       // In the map's turn, after any telling that read them before this.
       await tellNews(io, campaignId, mapId, { explored: true });
     } catch (error) {

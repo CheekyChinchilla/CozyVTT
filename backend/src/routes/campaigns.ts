@@ -1995,16 +1995,11 @@ router.put('/:campaignId/sessions/:sessionId/notes', campaignGM, async (req: Aut
     // the caller runs *this* campaign, and looking the session up separately
     // would leave a window between the check and the write. A session belonging
     // to someone else's campaign matches nothing and answers 404 — a 403 would
-    // confirm the id exists.
-    const updated = await prisma.$transaction(async (tx) => {
-      // A pause or an end of the session under way holds it.
-      await tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${sessionId} AND "campaignId" = ${campaignId} FOR UPDATE`;
-      await holdToGm(tx, senderOf(req));
-      return tx.session.updateMany({
-        where: { id: sessionId, campaignId },
-        data: { notes: trimmed.length > 0 ? trimmed : null },
-      });
-    });
+    // confirm the id exists. A pause or an end of the session under way holds it.
+    const updated = await writeAsGm(senderOf(req), (tx) => tx.session.updateMany({
+      where: { id: sessionId, campaignId },
+      data: { notes: trimmed.length > 0 ? trimmed : null },
+    }));
 
     if (updated.count === 0) {
       return res.status(404).json({ error: 'Not Found', message: 'Session not found' });

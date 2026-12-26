@@ -110,7 +110,7 @@ export async function campaignFilesOnDeletion(
 }
 
 /** How long the deletion may take: a large campaign's cascade is a long write. */
-const DELETION_TIMEOUT_MS = 120_000;
+export const CAMPAIGN_DELETION_TIMEOUT_MS = 120_000;
 const DELETION_MAX_WAIT_MS = 10_000;
 
 /**
@@ -153,7 +153,7 @@ export async function deleteCampaignAndFiles(
     await tx.asset.updateMany({ where: { campaignId, scope: 'CAMPAIGN' }, data: { scope: 'USER', campaignId: null } });
     await tx.campaign.delete({ where: { id: campaignId } });
     return doomed;
-  }, { timeout: DELETION_TIMEOUT_MS, maxWait: DELETION_MAX_WAIT_MS });
+  }, { timeout: CAMPAIGN_DELETION_TIMEOUT_MS, maxWait: DELETION_MAX_WAIT_MS });
 
   // The rows are gone; a file that cannot be removed is left for the Admin
   // Panel's leftover files check.
