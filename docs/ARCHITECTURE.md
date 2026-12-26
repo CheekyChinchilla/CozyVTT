@@ -1420,6 +1420,14 @@ they control and their own documents use it (`usedByOthersThan` in
 `services/assetUsage.ts`). A GM who handed the seat over therefore cannot
 delete the pictures the new GM's maps use.
 
+A delete of an asset in use is answered with where it is used, and that list
+is read from what the caller may see alone (`assetUsageFor`). Every use is
+looked at only where that finds nothing, and then the answer says that there
+is one and no more (`USED_OUT_OF_SIGHT`). So a player who asks over and over
+about a picture their own character has is told nothing when a creature under
+the fog takes it up. Only a delete that would otherwise succeed, or a move,
+can still show that something they are not sent uses a picture.
+
 ---
 
 ## Game Systems Architecture

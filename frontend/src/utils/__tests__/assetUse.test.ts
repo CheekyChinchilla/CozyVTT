@@ -25,12 +25,12 @@ describe('describeAssetUse', () => {
     expect(describeAssetUse(entry)).toBe(text);
   });
 
-  it('counts what the viewer may not see without naming it', () => {
-    const hidden = { name: null, campaignId: null, campaignName: null };
-    expect(describeAssetUse(use({ ...hidden, count: 1 }))).toBe('1 map you cannot see');
-    expect(describeAssetUse(use({ ...hidden, kind: 'tokenTemplate', count: 4 }))).toBe('4 token templates you cannot see');
-    expect(describeAssetUse(use({ ...hidden, kind: 'vibePeriod', count: 2 }))).toBe('2 time-of-day sounds you cannot see');
-    expect(describeAssetUse(use({ ...hidden, kind: 'document', count: 3 }))).toBe('3 documents you cannot see');
+  it('says of what the viewer may not see that it is there and no more', () => {
+    expect(describeAssetUse({ kind: null, name: null, campaignId: null, campaignName: null, count: null })).toBe('Somewhere you cannot see');
+  });
+
+  it('describes a time of day stored without a name', () => {
+    expect(describeAssetUse(use({ kind: 'vibePeriod', name: null }))).toBe('Sound of a time of day with no name (The Hollow Crown)');
   });
 });
 
@@ -44,7 +44,7 @@ describe('apiAssetInUse', () => {
         { kind: 'map', name: 'Cave', campaignId: 'c1', campaignName: 'Mine', count: 1 },
         { kind: 'bogus', name: 'x' },
         'not an entry',
-        { kind: 'token', name: null, campaignId: null, campaignName: null, count: 2 },
+        { kind: null, name: null, campaignId: null, campaignName: null, count: null },
         { kind: 'vibePeriod', name: 'Dawn', campaignId: 'c1', campaignName: 'Mine', count: 1 },
         { kind: 'document', name: 'Handout', campaignId: 'c1', campaignName: 'Mine', count: 1 },
       ],
@@ -53,7 +53,7 @@ describe('apiAssetInUse', () => {
     expect(parsed).toEqual({
       usage: [
         { kind: 'map', name: 'Cave', campaignId: 'c1', campaignName: 'Mine', count: 1 },
-        { kind: 'token', name: null, campaignId: null, campaignName: null, count: 2 },
+        { kind: null, name: null, campaignId: null, campaignName: null, count: null },
         { kind: 'vibePeriod', name: 'Dawn', campaignId: 'c1', campaignName: 'Mine', count: 1 },
         { kind: 'document', name: 'Handout', campaignId: 'c1', campaignName: 'Mine', count: 1 },
       ],

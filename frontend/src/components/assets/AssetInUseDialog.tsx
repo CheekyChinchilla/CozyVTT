@@ -47,6 +47,9 @@ export default function AssetInUseDialog({
         ))}
         {omitted > 0 && <li>and {omitted} more</li>}
       </ul>
+      {usage.some((use) => use.kind !== null) && (
+        <p className="mt-2 text-sm text-ink-muted">Places you cannot see are not listed.</p>
+      )}
     </ConfirmDialog>
   );
 }

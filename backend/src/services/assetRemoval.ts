@@ -18,19 +18,18 @@
 // first (readUnreadDocumentsBy, at most MAX_UNREAD_DOCUMENTS_READ_FOR_REMOVAL
 // of them), and refuses while any stays unread: past the cap, being read by
 // another request, or with a file that could not be read, which keeps it
-// the GM's until the file can be read. Once none is left the uses are
-// looked at again, since any request may have read one meanwhile.
+// the GM's until the file can be read.
 
 import type { AssetScope } from '@prisma/client';
 import { prisma } from '../config/database';
 import { mayChangeAsset } from './permissions';
-import { usedByOthersThan } from './assetUsage';
+import { usedByATemplate, usedByOthersThan } from './assetUsage';
 import { readUnreadDocumentsBy } from './sharedDocumentPictures';
 
 /**
- * Why a removal is refused: not the caller's to change, used by others in
- * the campaign, by a character template alone, or older documents of the
- * campaign's members not read yet for the pictures they show.
+ * Why a removal is refused: not the caller's to change, used by a character
+ * template, older documents of the campaign's members not read yet for the
+ * pictures they show, or used by others in the campaign.
  */
 export type AssetRemovalVerdict =
   | { allowed: true }
@@ -49,9 +48,11 @@ export async function mayRemoveAsset(
     select: { role: true },
   });
   if (membership?.role === 'GM') return { allowed: true };
-  // The uploader, a member who does not run the campaign.
-  let using = await usedByOthersThan(asset.id, userId);
-  if (using === 'others') return { allowed: false, reason: 'used-by-others' };
+  // The uploader, a member who does not run the campaign. The reasons they
+  // may know of come first, so that asking again does not tell them when
+  // something they are not sent, such as a token under the fog, takes up the
+  // picture.
+  if (await usedByATemplate(asset.id)) return { allowed: false, reason: 'used-by-a-template' };
   // Their own documents are theirs to lose, so only the other members' are read.
   const others = await prisma.campaignMembership.findMany({
     where: { campaignId: asset.campaignId, userId: { not: userId } },
@@ -60,8 +61,6 @@ export async function mayRemoveAsset(
   if ((await readUnreadDocumentsBy(others.map((m) => m.userId))) === 'some-unread') {
     return { allowed: false, reason: 'documents-unread' };
   }
-  using = await usedByOthersThan(asset.id, userId);
-  if (using === 'others') return { allowed: false, reason: 'used-by-others' };
-  if (using === 'character-template') return { allowed: false, reason: 'used-by-a-template' };
-  return { allowed: true };
+  // Looked at last, since any request may have read a document meanwhile.
+  return (await usedByOthersThan(asset.id, userId)) ? { allowed: false, reason: 'used-by-others' } : { allowed: true };
 }

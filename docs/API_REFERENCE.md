@@ -1693,7 +1693,7 @@ Who may delete depends on the asset's scope:
 |---|---|
 | `GLOBAL` | A platform admin, or the uploader if they hold `globalAssetManager`. The permission covers your own global uploads — it does not let you remove another manager's |
 | `USER` | The owner, or a platform admin |
-| `CAMPAIGN` | Its GM, a platform admin, or the uploader while still a member of that campaign and while nothing but their own characters, the tokens they control and the documents they wrote uses it (otherwise 403, "Others in the campaign use this asset, so only the campaign's GM can delete it", or "A character template uses this asset, so only the campaign's GM can delete it" when a character template, which everyone on the instance is offered, is the only other use) |
+| `CAMPAIGN` | Its GM, a platform admin, or the uploader while still a member of that campaign and while nothing but their own characters, the tokens they control and the documents they wrote uses it (otherwise 403: "A character template uses this asset, so only the campaign's GM can delete it" while a character template, which everyone on the instance is offered, uses it, whatever else does, and "Others in the campaign use this asset, so only the campaign's GM can delete it" for anything else) |
 
 `globalAssetManager` is read from the database on each request rather than the
 session, so revoking it takes effect immediately.
@@ -1704,11 +1704,16 @@ times of day still uses the asset, or a text or Markdown document names it by
 its address and its writer, the asset's uploader or a member of its campaign,
 can read the asset now, the route
 answers `409` with `code: "ASSET_IN_USE"` and a `usage` list, and deletes
-nothing. Send `?force=true` to delete it anyway. Names in the list are limited to
-what the caller may see: an admin sees everything, anyone else sees only the
-campaigns they are the GM of, their own characters and shared character
+nothing. Send `?force=true` to delete it anyway. The list holds what the caller
+may see: an admin sees everything, anyone else sees only the
+campaigns they are the GM of, their own characters, the tokens they control on
+the map their table is on, shared character
 templates, and documents of their own, global ones and those of campaigns they
-run, and the rest is counted without names.
+run. Where something else uses the asset too, the answer does not say so. Where
+only something else does, the list is one entry whose every field is null.
+
+An uploader who does not run the campaign is answered with this `409` for what
+is their own before the 403 above, which they get once they send `force=true`.
 
 ---
 

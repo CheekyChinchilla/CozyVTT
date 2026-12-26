@@ -1184,17 +1184,17 @@ export type AssetUseKind =
   | 'document';
 
 /**
- * One place an asset is used, from the server's refusal to delete it. `name`
- * and the campaign are null where the viewer may not see the record, and then
- * `count` is how many of that kind are folded into the entry. For a map's
- * tokens `count` is how many tokens carry the picture.
+ * One place an asset is used, from the server's refusal to delete it. A map's
+ * tokens are one entry, and `count` is how many of them carry the picture.
+ * Every field is null in the one entry of a list that says only that
+ * something the viewer cannot see uses it.
  */
 export interface AssetUse {
-  kind: AssetUseKind;
+  kind: AssetUseKind | null;
   name: string | null;
   campaignId: string | null;
   campaignName: string | null;
-  count: number;
+  count: number | null;
 }
 
 export interface AssetListResponse {

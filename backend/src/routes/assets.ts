@@ -32,7 +32,7 @@ import {
   canReadAsset, type AssetAccessFacts, canPlaceAssetAtScope, mayChangeAsset, mapPictureAssetIdsHiddenFrom,
   assetChangeFactsFor,
 } from '../services/permissions';
-import { assetUsageFor } from '../services/assetUsage';
+import { assetUsageFor, isUsedAnywhere, USED_OUT_OF_SIGHT, type AssetUsageView } from '../services/assetUsage';
 import { mayRemoveAsset } from '../services/assetRemoval';
 import { recordDocumentPictures, assetIdsNamedInBytes, assetIdsNamedInFile } from '../services/sharedDocumentPictures';
 import { UpdateAssetScopeSchema } from '../validators/assetScope';
@@ -687,7 +687,7 @@ const USED_BY_OTHERS = {
   move: "Others in the campaign use this asset, so only the campaign's GM can move it out of the campaign",
 };
 
-/** The same, when the only such use is a character template, which everyone on the instance is offered. */
+/** The same, when a character template uses it, which everyone on the instance is offered. */
 const USED_BY_A_TEMPLATE = {
   delete: "A character template uses this asset, so only the campaign's GM can delete it",
   move: "A character template uses this asset, so only the campaign's GM can move it out of the campaign",
@@ -698,6 +698,16 @@ const DOCUMENTS_UNREAD = {
   delete: "Some older documents have not yet been checked for the pictures they show, so for now only the campaign's GM can delete this asset. Try again later.",
   move: "Some older documents have not yet been checked for the pictures they show, so for now only the campaign's GM can move this asset out of the campaign. Try again later.",
 };
+
+/** The answer to a delete of an asset that something uses, unless it asks for it anyway. */
+const assetInUse = ({ usage, omitted }: { usage: AssetUsageView['usage'] | [typeof USED_OUT_OF_SIGHT]; omitted: number }) => ({
+  error: 'Conflict',
+  // Clients branch on the code, never the wording.
+  code: 'ASSET_IN_USE',
+  message: 'This asset is still in use. Deleting it leaves those places without it. Send force=true to delete it anyway.',
+  usage,
+  omitted,
+});
 
 /**
  * DELETE /api/assets/:id
@@ -710,7 +720,9 @@ const DOCUMENTS_UNREAD = {
  *
  * Answers 409 with code ASSET_IN_USE and the list of uses while a map, token,
  * character, template, creature or campaign setting still names the asset,
- * unless the request carries `?force=true`.
+ * unless the request carries `?force=true`. The list holds what the caller
+ * may see, and what is theirs is answered before a refusal: the rest is
+ * looked at only where there is nothing of theirs to answer with.
  */
 router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -733,6 +745,13 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
     // Scope-based permission matrix, shared with the scope move
     // (mayRemoveAsset, which narrows mayChangeAsset for a campaign asset's
     // uploader who does not run the campaign).
+    // Whatever shows this asset is not told when it goes, and a deleted file
+    // cannot come back. Say where it is used and delete only when asked to
+    // anyway. The list goes only to someone who may change the asset.
+    const force = req.query.force === 'true';
+    const seen = !force && await mayChangeAsset(asset, userId, isAdmin) ? await assetUsageFor(asset.id, { userId, isAdmin }) : null;
+    if (seen?.theirs) return res.status(409).json(assetInUse(seen));
+
     const removal = await mayRemoveAsset(asset, userId, isAdmin);
     if (!removal.allowed) {
       if (removal.reason === 'used-by-others') {
@@ -751,23 +770,8 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
       return res.status(403).json({ error: 'Forbidden', message: DELETE_REFUSALS[asset.scope] });
     }
 
-    // Whatever shows this asset is not told when it goes, and a deleted file
-    // cannot come back. Say where it is used and delete only when asked to
-    // anyway. Permissions were decided above, so the list goes only to someone
-    // who may delete the asset, and names only what they may see.
-    if (req.query.force !== 'true') {
-      const { usage, omitted } = await assetUsageFor(asset.id, { userId, isAdmin });
-      if (usage.length > 0) {
-        return res.status(409).json({
-          error: 'Conflict',
-          // Clients branch on the code, never the wording.
-          code: 'ASSET_IN_USE',
-          message: 'This asset is still in use. Deleting it leaves those places without it. Send force=true to delete it anyway.',
-          usage,
-          omitted,
-        });
-      }
-    }
+    if (seen && seen.usage.length > 0) return res.status(409).json(assetInUse(seen));
+    if (!force && await isUsedAnywhere(asset.id)) return res.status(409).json(assetInUse({ usage: [USED_OUT_OF_SIGHT], omitted: 0 }));
 
     // The record first: a delete that fails leaves the file for the record
     // that still names it.

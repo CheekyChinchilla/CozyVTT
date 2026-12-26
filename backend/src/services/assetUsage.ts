@@ -25,7 +25,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { extractAssetId } from '../utils/asset-urls';
-import { readJsonObject, tokenPictures } from '../utils/prisma-json';
+import { readJsonObject, readTokens, tokenPictures } from '../utils/prisma-json';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
 import { readSomeUnreadDocuments } from './sharedDocumentPictures';
 import { canReadAsset } from './permissions';
@@ -41,11 +41,7 @@ export type AssetUseKind =
   | 'vibePeriod'
   | 'document';
 
-/**
- * One thing that uses an asset. `name` and the campaign are null when the
- * caller may not see them; `count` is how many such things were merged into
- * the entry (a map's tokens, or the redacted ones of one kind).
- */
+/** One thing that uses an asset. `count` is how many were merged into the entry: a map's tokens, and 1 of anything else. */
 export interface AssetUse {
   kind: AssetUseKind;
   name: string | null;
@@ -54,7 +50,14 @@ export interface AssetUse {
   count: number;
 }
 
-/** A use before the caller's view of it is decided: who owns it, as well as what it is. */
+/**
+ * What a caller is told where nothing they may see uses the asset and
+ * something else does: that alone. Not what it is or how many there are, or
+ * a player would learn of a creature the GM is keeping from them.
+ */
+export const USED_OUT_OF_SIGHT = { kind: null, name: null, campaignId: null, campaignName: null, count: null } as const;
+
+/** A use, and who owns it. */
 export interface FoundUse extends AssetUse {
   /** The user who owns the record, for the ones a player owns (a character). */
   ownerId: string | null;
@@ -65,6 +68,12 @@ export interface FoundUse extends AssetUse {
 /** The most entries a refusal lists. Past this, the rest are only counted. */
 export const MAX_LISTED_USES = 100;
 
+/** Whose uses are looked for: a user's own, and those of the campaigns they run. */
+interface UsesOf {
+  userId: string;
+  runs: readonly string[];
+}
+
 interface MapTokenRow {
   id: string;
   name: string;
@@ -74,41 +83,62 @@ interface MapTokenRow {
 }
 
 /**
- * The maps whose tokens mention `assetId`, with the tokens. Tokens are JSON
- * on the map, so the search is on the column read as text; the id is a UUID
- * read from the asset row, and is bound as a parameter.
+ * The maps whose tokens mention `assetId`, with the tokens: of every
+ * campaign, or of those in `runs`. Tokens are JSON on the map, so the search
+ * is on the column read as text; the id is a UUID read from the asset row,
+ * and is bound as a parameter.
  */
-function mapsWithTokensMentioning(assetId: string, db: Prisma.TransactionClient = prisma): Promise<MapTokenRow[]> {
+function mapsWithTokensMentioning(assetId: string, db: Prisma.TransactionClient = prisma, runs?: readonly string[]): Promise<MapTokenRow[]> {
   return db.$queryRaw<MapTokenRow[]>`
     SELECT m.id, m.name, m."campaignId", c.name AS "campaignName", m.tokens
     FROM "Map" m
     JOIN "Campaign" c ON c.id = m."campaignId"
-    WHERE m.tokens::text LIKE ${`%${assetId}%`}
+    WHERE m.tokens::text LIKE ${`%${assetId}%`} ${runs ? Prisma.sql`AND m."campaignId" = ANY(${[...runs]})` : Prisma.empty}
   `;
+}
+
+/**
+ * The maps a player is at the table of, with their own tokens there that
+ * have the picture and are shown. Every such map is read, whatever is on it,
+ * so that asking takes the same time whether or not another token there has it.
+ */
+async function theirTokensOnTables(assetId: string, userId: string): Promise<FoundUse[]> {
+  const plays = await prisma.campaignMembership.findMany({
+    where: { userId, role: 'PLAYER' }, select: { campaign: { select: { name: true, currentMapId: true } } },
+  });
+  const tables = new Map(plays.flatMap(({ campaign }) => (campaign.currentMapId ? [[campaign.currentMapId, campaign.name] as const] : [])));
+  const maps = await prisma.map.findMany({ where: { id: { in: [...tables.keys()] } }, select: { id: true, name: true, campaignId: true, tokens: true } });
+  return maps.flatMap((m) => {
+    const count = readTokens(m.tokens).filter((t) => t.controlledBy === userId && t.visible && extractAssetId(t.imageUrl) === assetId).length;
+    return count === 0 ? [] : [{ kind: 'token' as const, name: m.name, campaignId: m.campaignId, campaignName: tables.get(m.id) ?? null, count, ownerId: userId, public: false }];
+  });
 }
 
 /**
  * Every record that stores an address naming `assetId`, read through `db`
  * (a transaction's client, when the caller decides inside one), with who owns
  * each: for what a caller is shown (assetUsageFor), and for what becomes of a
- * deleted account's personal file (services/accountDeletion).
+ * deleted account's personal file (services/accountDeletion). Given `of`,
+ * only that user's characters, the campaigns they run and the shared
+ * character templates are read.
  */
-export async function findUses(assetId: string, db: Prisma.TransactionClient = prisma): Promise<FoundUse[]> {
+export async function findUses(assetId: string, db: Prisma.TransactionClient = prisma, of?: UsesOf): Promise<FoundUse[]> {
   const names = (address: string | null | undefined): boolean => extractAssetId(address) === assetId;
   const mentions = { contains: assetId };
+  const inTheirs = of ? { campaignId: { in: [...of.runs] } } : {};
 
   const [maps, mapsWithTokens, characters, characterTemplates, creatures, tokenTemplates, campaigns] =
     await Promise.all([
       db.map.findMany({
-        where: { OR: [{ imageUrl: mentions }, { baseLayerUrl: mentions }, { spiritLayerUrl: mentions }] },
+        where: { ...inTheirs, OR: [{ imageUrl: mentions }, { baseLayerUrl: mentions }, { spiritLayerUrl: mentions }] },
         select: {
           id: true, name: true, campaignId: true, imageUrl: true, baseLayerUrl: true, spiritLayerUrl: true,
           campaign: { select: { name: true } },
         },
       }),
-      mapsWithTokensMentioning(assetId, db),
+      mapsWithTokensMentioning(assetId, db, of?.runs),
       db.character.findMany({
-        where: { tokenImageUrl: mentions },
+        where: { tokenImageUrl: mentions, ...(of ? { OR: [{ userId: of.userId }, inTheirs] } : {}) },
         select: { name: true, userId: true, campaignId: true, tokenImageUrl: true, campaign: { select: { name: true } } },
       }),
       db.characterTemplate.findMany({
@@ -116,17 +146,18 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
         select: { name: true, tokenImageUrl: true },
       }),
       db.creatureTemplate.findMany({
-        where: { imageUrl: mentions },
+        where: { ...inTheirs, imageUrl: mentions },
         select: { name: true, campaignId: true, imageUrl: true, campaign: { select: { name: true } } },
       }),
       db.tokenTemplate.findMany({
-        where: { imageUrl: mentions },
+        where: { ...inTheirs, imageUrl: mentions },
         select: { name: true, campaignId: true, imageUrl: true, campaign: { select: { name: true } } },
       }),
       // The track a campaign is playing, and the tracks its time-of-day
       // periods play when the GM switches to them, inside its vibe settings.
       db.campaign.findMany({
         where: {
+          ...(of ? { id: { in: [...of.runs] } } : {}),
           OR: [
             { vibeSettings: { path: ['atmosphereAudio', 'assetId'], equals: assetId } },
             { vibeSettings: { path: ['periods'], array_contains: [{ audio: assetId }] } },
@@ -209,6 +240,8 @@ export interface AssetUsageView {
   usage: AssetUse[];
   /** Entries past the listing cap, not shown. */
   omitted: number;
+  /** Whether any is their own, or of a campaign they run. */
+  theirs: boolean;
 }
 
 /**
@@ -251,19 +284,18 @@ async function documentsShowing(assetId: string): Promise<Array<{ id: string; na
 }
 
 /**
- * The documents that can show an asset (documentsShowing), as the caller
- * may see them: by name where it is their own, a global one, or one of a
- * campaign they run, written in it or shared with it, at most
- * MAX_LISTED_USES of those, by name; the rest only counted. Read from what
- * each document names, never its file.
+ * The documents that can show an asset (documentsShowing) and the caller may
+ * see: their own, a global one, or one of a campaign they run, written in it
+ * or shared with it, at most MAX_LISTED_USES of those, by name; the rest only
+ * counted. Read from what each document names, never its file.
  */
 async function documentUses(
   assetId: string,
   viewer: { userId: string; isAdmin: boolean },
   runs: ReadonlySet<string>
-): Promise<{ named: AssetUse[]; notListed: number; unseen: number }> {
+): Promise<{ named: AssetUse[]; notListed: number; theirs: boolean }> {
   const showing = await documentsShowing(assetId);
-  if (showing.length === 0) return { named: [], notListed: 0, unseen: 0 };
+  if (showing.length === 0) return { named: [], notListed: 0, theirs: false };
   const linkedToRun = viewer.isAdmin || runs.size === 0 ? new Set<string>() : new Set((await prisma.campaignDocument.findMany({
     where: { assetId: { in: showing.map((doc) => doc.id) }, campaignId: { in: [...runs] } },
     select: { assetId: true },
@@ -285,65 +317,55 @@ async function documentUses(
       campaignName: ofCampaign && doc.campaignId ? campaignNames.get(doc.campaignId) ?? null : null,
     };
   });
-  return { named, notListed: mayName.length - listed.length, unseen: showing.length - mayName.length };
+  return {
+    named,
+    notListed: mayName.length - listed.length,
+    theirs: mayName.some((doc) => viewer.isAdmin || doc.scope !== 'GLOBAL' || doc.uploadedById === viewer.userId),
+  };
 }
 
 /**
- * The places an asset is used, as the caller may see them.
+ * The places an asset is used that the caller may see, each by name.
  *
- * An admin sees everything. Anyone else sees a record's name and campaign only
- * where they run the campaign it belongs to, own the character, or it is a
- * shared template; the rest are folded into one nameless entry per kind, so the
- * list says what would go blank without reading other people's campaigns. The
- * documents that name it are listed as documentUses says.
+ * An admin sees everything. Anyone else sees what is in a campaign they run,
+ * their own characters, their own shown tokens on the map their table is on,
+ * the shared character templates, and the documents documentUses gives them.
+ * Nothing else is read, so neither the answer nor the time it takes says that
+ * the asset is used somewhere they may not see: a player could ask over and
+ * over whether the GM has given it to a creature they are not sent.
  */
 export async function assetUsageFor(
   assetId: string,
   viewer: { userId: string; isAdmin: boolean }
 ): Promise<AssetUsageView> {
-  let runs = new Set<string>();
-  if (!viewer.isAdmin) {
-    const gmOf = await prisma.campaignMembership.findMany({
-      where: { userId: viewer.userId, role: 'GM' },
-      select: { campaignId: true },
-    });
-    runs = new Set(gmOf.map((m) => m.campaignId));
-  }
+  const gmOf = viewer.isAdmin ? [] : await prisma.campaignMembership.findMany({
+    where: { userId: viewer.userId, role: 'GM' },
+    select: { campaignId: true },
+  });
+  const runs = gmOf.map((m) => m.campaignId);
   // What the documents from before name is read first, a few at a time:
   // the caller's own, then those of the campaigns they run, then any other.
-  await readSomeUnreadDocuments({ ownerId: viewer.userId, campaignIds: [...runs], othersToo: true });
-  const [uses, documents] = await Promise.all([findUses(assetId), documentUses(assetId, viewer, runs)]);
-  if (uses.length === 0 && documents.named.length === 0 && documents.unseen === 0) return { usage: [], omitted: 0 };
-
-  const visible: AssetUse[] = [];
-  const hidden = new Map<AssetUseKind, number>();
-  for (const use of uses) {
-    const mayName =
-      viewer.isAdmin ||
-      use.public ||
-      use.ownerId === viewer.userId ||
-      (use.campaignId !== null && runs.has(use.campaignId));
-    if (mayName) {
-      visible.push({
-        kind: use.kind, name: use.name, campaignId: use.campaignId, campaignName: use.campaignName, count: use.count,
-      });
-    } else {
-      hidden.set(use.kind, (hidden.get(use.kind) ?? 0) + use.count);
-    }
-  }
-
-  visible.push(...documents.named);
-  if (documents.unseen > 0) hidden.set('document', documents.unseen);
-
-  const folded: AssetUse[] = [...hidden].map(([kind, count]) => ({
-    kind, name: null, campaignId: null, campaignName: null, count,
-  }));
-
-  const all = [...visible, ...folded];
+  await readSomeUnreadDocuments({ ownerId: viewer.userId, campaignIds: runs, othersToo: true });
+  const [found, tokens, documents] = await Promise.all([
+    findUses(assetId, prisma, viewer.isAdmin ? undefined : { userId: viewer.userId, runs }),
+    viewer.isAdmin ? [] : theirTokensOnTables(assetId, viewer.userId),
+    documentUses(assetId, viewer, new Set(runs)),
+  ]);
+  const uses = [...found, ...tokens];
+  const all = [
+    ...uses.map(({ kind, name, campaignId, campaignName, count }): AssetUse => ({ kind, name, campaignId, campaignName, count })),
+    ...documents.named,
+  ];
   return {
     usage: all.slice(0, MAX_LISTED_USES),
     omitted: Math.max(0, all.length - MAX_LISTED_USES) + documents.notListed,
+    theirs: uses.some((use) => !use.public) || documents.theirs,
   };
+}
+
+/** Whether anything uses the asset at all, a document that can show it included. */
+export async function isUsedAnywhere(assetId: string): Promise<boolean> {
+  return (await isAssetInUse(assetId)) || (await documentsShowing(assetId)).length > 0;
 }
 
 /**
@@ -356,23 +378,28 @@ export async function isAssetInUse(assetId: string): Promise<boolean> {
 }
 
 /**
- * Whether anything but `userId`'s own things uses the asset, and what:
- * `others` for anything findUses finds other than their characters and a
- * character template, a token on a map that they do not control, or a
- * document that can show it (documentsShowing) written by someone else;
- * `character-template` when the only such use is a character template,
- * which is offered to everyone on the instance, theirs included; null for
- * none. Their own characters, the tokens they control and their own
- * documents are theirs to lose.
+ * Whether a character template uses the asset. Each is offered to everyone on
+ * the instance, so anyone may know of it.
  */
-export async function usedByOthersThan(assetId: string, userId: string): Promise<'others' | 'character-template' | null> {
+export async function usedByATemplate(assetId: string): Promise<boolean> {
+  const templates = await prisma.characterTemplate.findMany({ where: { tokenImageUrl: { contains: assetId } }, select: { tokenImageUrl: true } });
+  return templates.some((t) => extractAssetId(t.tokenImageUrl) === assetId);
+}
+
+/**
+ * Whether anything but `userId`'s own things and a character template uses
+ * the asset: anything findUses finds other than their characters, a token on
+ * a map that they do not control, or a document that can show it
+ * (documentsShowing) written by someone else. Their own characters, the
+ * tokens they control and their own documents are theirs to lose.
+ */
+export async function usedByOthersThan(assetId: string, userId: string): Promise<boolean> {
   const uses = await findUses(assetId);
-  if (uses.some((use) => use.kind !== 'token' && use.kind !== 'characterTemplate' && !(use.kind === 'character' && use.ownerId === userId))) return 'others';
+  if (uses.some((use) => use.kind !== 'token' && use.kind !== 'characterTemplate' && !(use.kind === 'character' && use.ownerId === userId))) return true;
   if (uses.some((use) => use.kind === 'token')) {
     const names = (address: string | null | undefined): boolean => extractAssetId(address) === assetId;
     const maps = await mapsWithTokensMentioning(assetId);
-    if (maps.some((m) => tokenPictures(m.tokens).some((t) => names(t.imageUrl) && t.controlledBy !== userId))) return 'others';
+    if (maps.some((m) => tokenPictures(m.tokens).some((t) => names(t.imageUrl) && t.controlledBy !== userId))) return true;
   }
-  if ((await documentsShowing(assetId)).some((doc) => doc.uploadedById !== userId)) return 'others';
-  return uses.some((use) => use.kind === 'characterTemplate') ? 'character-template' : null;
+  return (await documentsShowing(assetId)).some((doc) => doc.uploadedById !== userId);
 }

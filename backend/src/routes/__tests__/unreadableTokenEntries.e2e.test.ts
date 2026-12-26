@@ -352,7 +352,7 @@ describe('what else reads the tokens', () => {
 
   it('a picture on a token is found', async () => {
     expect(await canReadAssetById(assetId, playerId, false)).toBe(true);
-    expect(await usedByOthersThan(assetId, gmId)).toBe('others');
+    expect(await usedByOthersThan(assetId, gmId)).toBe(true);
     expect((await findUses(assetId)).length).toBeGreaterThan(0);
   });
 
