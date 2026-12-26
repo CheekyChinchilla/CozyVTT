@@ -260,6 +260,32 @@ describe('the hexes over it', () => {
     await nextFrame();
     expect(linesDrawn()).toBeGreaterThan(3 * 22 * 20);
   });
+
+  it('are not drawn again while a map of many is moved, but copied', async () => {
+    // Fitted at 54%: more than 11,000 hexes in view, 5.4 pixels across.
+    await show(mapWith({ gridType: 'hex-rows', width: 100, height: 100, gridSize: 10 }), [1000, 1000]);
+    const since = () => {
+      const calls = [...drawing.recorded.values()].flatMap((own) => own.splice(0));
+      return {
+        lines: calls.filter(({ method }) => method === 'lineTo').length,
+        copies: calls.filter(({ method, args }) => method === 'drawImage' && args[0] instanceof HTMLCanvasElement).map(({ args }) => args.slice(1)),
+      };
+    };
+    expect(since().lines).toBeGreaterThan(3 * 11_000);
+    const surface = document.querySelector('canvas[class*="cursor-"]');
+    if (!surface) throw new Error('no input canvas');
+    mouse.down(surface, { clientX: 500, clientY: 350 });
+    mouse.move(surface, { clientX: 520, clientY: 361 }, 1);
+    await nextFrame();
+    const first = since();
+    mouse.move(surface, { clientX: 547, clientY: 380 }, 1);
+    await nextFrame();
+    const second = since();
+    mouse.up(surface, { clientX: 547, clientY: 380 });
+    expect([first.lines, second.lines]).toEqual([0, 0]);
+    expect([first.copies.length, second.copies.length]).toEqual([1, 1]);
+    expect(second.copies).not.toEqual(first.copies);
+  });
 });
 
 describe('a picture larger than its map, to a player', () => {

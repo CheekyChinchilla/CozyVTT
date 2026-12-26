@@ -5,15 +5,32 @@
 // ============================================
 
 import { gridExtentPx, gridSquaresToPx, type PxRect } from '../coords';
-import { hexCentre, hexCorners, hexesWithin, hexRepeatPx, type HexMap } from '../hexGrid';
+import { hexCentre, hexCorners, hexesWithin, hexRepeatPx, type HexGrid, type HexMap } from '../hexGrid';
+import type { Point } from '../mapGeometry';
 
 /**
- * Past either of these no lines are drawn: more hexes in view than
- * `mostInView`, which take too long at each step of a pan, or hexes under
+ * Past either of the first two no lines are drawn: more hexes in view than
+ * `mostInView`, which take too long at each step of a zoom, or hexes under
  * `leastAcrossPx` across on screen, in CSS pixels, whose lines, two pixels
- * wide, would run together.
+ * wide, would run together. With more in view than `mostEachFrame` the lines
+ * are kept and copied, where the caller has somewhere to keep them.
  */
-export const HEX_GRID_LIMITS = { mostInView: 30_000, leastAcrossPx: 4 };
+export const HEX_GRID_LIMITS = { mostInView: 30_000, leastAcrossPx: 4, mostEachFrame: 5_000 };
+
+/**
+ * How many repeats of the pattern the kept lines are longer and wider than
+ * what they cover: the choice there is of where to copy them, one of which
+ * lies nearest to whole pixels.
+ */
+const SPARE_REPEATS = 4;
+
+/** The lines as they were last drawn, and what they were drawn for (a React ref works). `start` is where in them the pattern starts, in canvas pixels. */
+export interface HexLinesCache {
+  current: { canvas: HTMLCanvasElement; key: readonly unknown[]; start: Point } | null;
+}
+
+/** Somewhere to keep the lines, and how the canvas they are for shows the map: canvas pixels to a CSS pixel, and the pan in CSS pixels. */
+export interface KeptHexLines { cache: HexLinesCache; dpr: number; pan: Point }
 
 /** About how many hexes an area holds: two to each repeat of the pattern. */
 function hexesIn(map: HexMap, { w, h }: PxRect): number {
@@ -21,40 +38,113 @@ function hexesIn(map: HexMap, { w, h }: PxRect): number {
   return (2 * w * h) / (repeat.w * repeat.h);
 }
 
-/**
- * Draws the sides of the hexes in `view`, a part of the pattern in map
- * pixels, in the canvas's own stroke colour and width, and nothing past the
- * map's edge. `scale` is how many CSS pixels a map pixel is on screen.
- */
-export function drawHexGrid(ctx: CanvasRenderingContext2D, map: HexMap, view: PxRect, scale: number): void {
-  const { w: mapW, h: mapH } = gridExtentPx(map);
-  const x = Math.max(view.x, 0);
-  const y = Math.max(view.y, 0);
-  const seen = { x, y, w: Math.min(view.x + view.w, mapW) - x, h: Math.min(view.y + view.h, mapH) - y };
-  if (!(seen.w > 0 && seen.h > 0)) return;
-  if (gridSquaresToPx(scale, map.cellPx) < HEX_GRID_LIMITS.leastAcrossPx || hexesIn(map, seen) > HEX_GRID_LIMITS.mostInView) return;
-
+/** Strokes every side of the hexes with any of them in `area`, once each and as one path. */
+function strokeSides(ctx: CanvasRenderingContext2D, grid: HexGrid, area: PxRect): void {
   // Three sides in a row of every hex are each side of the pattern once: the
   // other three are a neighbour's. A cell's margin holds the neighbours whose
-  // sides are at the edge of the view.
+  // sides are at the edge of the area.
   const first = { col: 0, row: 0 };
-  const middle = hexCentre(map, first);
-  const corners = hexCorners(map, first).slice(0, 4).map((corner) => ({ x: corner.x - middle.x, y: corner.y - middle.y }));
-  const margin = gridSquaresToPx(1, map.cellPx);
-  const drawn = hexesWithin(map, { x: seen.x - margin, y: seen.y - margin, w: seen.w + 2 * margin, h: seen.h + 2 * margin });
+  const middle = hexCentre(grid, first);
+  const corners = hexCorners(grid, first).slice(0, 4).map((corner) => ({ x: corner.x - middle.x, y: corner.y - middle.y }));
+  const margin = gridSquaresToPx(1, grid.cellPx);
+  const drawn = hexesWithin(grid, { x: area.x - margin, y: area.y - margin, w: area.w + 2 * margin, h: area.h + 2 * margin });
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, mapW, mapH);
-  ctx.clip();
   ctx.beginPath();
   for (const hex of drawn) {
-    const at = hexCentre(map, hex);
+    const at = hexCentre(grid, hex);
     corners.forEach((corner, i) => {
       if (i === 0) ctx.moveTo(at.x + corner.x, at.y + corner.y);
       else ctx.lineTo(at.x + corner.x, at.y + corner.y);
     });
   }
   ctx.stroke();
+}
+
+/**
+ * The place nearest to a whole pixel among those a whole number of repeats
+ * from `from`, between `least` and `most`, rounded to it. The pattern is the
+ * same at each, so lines copied there lie at most half a pixel off.
+ */
+function wholeRepeatsFrom(from: number, repeat: number, least: number, most: number): number {
+  let nearest = from;
+  let off = Infinity;
+  for (let at = from + Math.ceil((least - from) / repeat) * repeat; at <= most; at += repeat) {
+    const miss = Math.abs(at - Math.round(at));
+    if (miss >= off) continue;
+    nearest = at;
+    off = miss;
+  }
+  return Math.round(nearest);
+}
+
+/**
+ * Copies the lines on from a canvas that holds them, for the part of the map
+ * on `ctx`. They are stroked only for another zoom, layout, colour or size of
+ * the screen: a pan copies the same ones from elsewhere, so it costs the same
+ * however many hexes there are. False where no canvas can be made for them.
+ */
+function copyKeptLines(ctx: CanvasRenderingContext2D, map: HexMap, scale: number, { cache, dpr, pan }: KeptHexLines): boolean {
+  const canvas = cache.current?.canvas ?? ctx.canvas.ownerDocument.createElement('canvas');
+  const off = canvas.getContext('2d');
+  if (!off) return false;
+
+  // From here on in canvas pixels. `origin` is where the map's top left is.
+  const perMapPx = scale * dpr;
+  const origin = { x: pan.x * dpr, y: pan.y * dpr };
+  const extent = gridExtentPx(map);
+  const mapPx = { w: extent.w * perMapPx, h: extent.h * perMapPx };
+  const repeat = hexRepeatPx(map);
+  const step = { w: repeat.w * perMapPx, h: repeat.h * perMapPx };
+  const w = Math.ceil(Math.min(ctx.canvas.width, mapPx.w) + SPARE_REPEATS * step.w);
+  const h = Math.ceil(Math.min(ctx.canvas.height, mapPx.h) + SPARE_REPEATS * step.h);
+
+  const key = [map.type, map.cellPx, perMapPx, ctx.strokeStyle, ctx.lineWidth, w, h];
+  let kept = cache.current;
+  if (!kept || kept.key.some((part, i) => part !== key[i])) {
+    // A canvas's size set, even to what it was, clears it and its state.
+    canvas.width = w;
+    canvas.height = h;
+    const start = { x: origin.x - Math.floor(origin.x), y: origin.y - Math.floor(origin.y) };
+    off.setTransform(perMapPx, 0, 0, perMapPx, start.x, start.y);
+    off.strokeStyle = ctx.strokeStyle;
+    off.lineWidth = ctx.lineWidth;
+    strokeSides(off, map, { x: -start.x / perMapPx, y: -start.y / perMapPx, w: w / perMapPx, h: h / perMapPx });
+    // A canvas whose GPU context was lost is blank once it has it back.
+    if (!kept) canvas.addEventListener('contextrestored', () => { cache.current = null; });
+    kept = { canvas, key, start };
+    cache.current = kept;
+  }
+
+  // Anywhere the copy reaches both ends of what is seen of the map.
+  const placed = (from: number, along: number, length: number, seen: number, repeats: number, started: number) =>
+    wholeRepeatsFrom(from - started, repeats, Math.min(seen, from + along) - length + 0.5, Math.max(0, from) - 0.5);
+  const x = placed(origin.x, mapPx.w, w, ctx.canvas.width, step.w, kept.start.x);
+  const y = placed(origin.y, mapPx.h, h, ctx.canvas.height, step.h, kept.start.y);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(kept.canvas, x, y);
+  return true;
+}
+
+/**
+ * Draws the sides of the hexes in `view`, a part of the pattern in map
+ * pixels, in the canvas's own stroke colour and width, and nothing past the
+ * map's edge. `scale` is how many CSS pixels a map pixel is on screen. With
+ * somewhere to keep them, the lines of many hexes are drawn once for a zoom
+ * and copied while the map is moved.
+ */
+export function drawHexGrid(ctx: CanvasRenderingContext2D, map: HexMap, view: PxRect, scale: number, kept?: KeptHexLines): void {
+  const { w: mapW, h: mapH } = gridExtentPx(map);
+  const x = Math.max(view.x, 0);
+  const y = Math.max(view.y, 0);
+  const seen = { x, y, w: Math.min(view.x + view.w, mapW) - x, h: Math.min(view.y + view.h, mapH) - y };
+  if (!(seen.w > 0 && seen.h > 0)) return;
+  const many = hexesIn(map, seen);
+  if (gridSquaresToPx(scale, map.cellPx) < HEX_GRID_LIMITS.leastAcrossPx || many > HEX_GRID_LIMITS.mostInView) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, mapW, mapH);
+  ctx.clip();
+  if (!(kept && many > HEX_GRID_LIMITS.mostEachFrame && copyKeptLines(ctx, map, scale, kept))) strokeSides(ctx, map, seen);
   ctx.restore();
 }

@@ -4,13 +4,15 @@
 // ============================================
 
 import { gridSquaresToPx, hasGridLines, isHex, type PxRect } from '../coords';
-import { drawHexGrid } from './drawHexGrid';
+import { drawHexGrid, type KeptHexLines } from './drawHexGrid';
 import { mapSizePx, viewportGrid, type Viewport } from './types';
 
 export interface GridDrawState {
   gridColor: 'black' | 'white';
   /** The part of the map on screen, in map pixels, which hexes are drawn for; null while the screen's size is not known. */
   view: PxRect | null;
+  /** Where the lines of many hexes are kept while only the pan changes, and the canvas's pixels to a CSS pixel; without it they are stroked each time. */
+  kept?: Pick<KeptHexLines, 'cache' | 'dpr'>;
 }
 
 export function drawGrid(
@@ -26,7 +28,8 @@ export function drawGrid(
 
   const { type, ...cells } = viewportGrid(viewport);
   if (isHex(type)) {
-    drawHexGrid(ctx, { type, ...cells }, state.view ?? { x: 0, y: 0, w: mapWidthPx, h: mapHeightPx }, viewport.zoom);
+    const view = state.view ?? { x: 0, y: 0, w: mapWidthPx, h: mapHeightPx };
+    drawHexGrid(ctx, { type, ...cells }, view, viewport.zoom, state.kept && { ...state.kept, pan: viewport.panOffset });
     return;
   }
 

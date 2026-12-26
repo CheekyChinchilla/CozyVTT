@@ -69,6 +69,7 @@ import {
 import { createVisionCache } from './map/vision';
 import { lightsThatShine, sightRadiusInCells } from '@/utils/storedGeometry';
 import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, isTokenVisibleTo, tokenCoversCell } from './map/tokenHitTest';
+import type { HexLinesCache } from './map/layers/drawHexGrid';
 import { cachedTokenImage } from './map/layers/drawTokens';
 import { revealedSetFromFogState } from './map/fogSelection';
 import { exploredCellsFromCoverage, diffNew } from './map/exploration';
@@ -760,6 +761,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     onRefused: (message) => showToast(message, 'error'),
   });
   const [drawingCache] = useState(createDrawingCache);
+  // The lines of a hex map with many hexes in view, kept while it is moved.
+  const hexLinesRef = useRef<HexLinesCache['current']>(null);
 
   // Whether this member may draw now (utils/drawingRules.ts, the server's
   // rule), on a map whose picture shows: nothing is drawn on one without it.
@@ -2019,7 +2022,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       // 2. Grid overlay
       if (showGrid) {
         const view = visible && { x: visible.minX, y: visible.minY, w: visible.maxX - visible.minX, h: visible.maxY - visible.minY };
-        drawGrid(ctx, { gridColor, view }, viewport);
+        drawGrid(ctx, { gridColor, view, kept: { cache: hexLinesRef, dpr } }, viewport);
       }
 
       // 3. The GM's translucent fog, under the spirit layer and tokens so they

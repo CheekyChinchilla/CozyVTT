@@ -4,11 +4,12 @@
  * be told apart.
  */
 import { describe, it, expect } from 'vitest';
-import { recordingContext, type Call } from '@/test/recordingCanvas';
+import { recordDrawing, recordingContext, type Call } from '@/test/recordingCanvas';
 import { HEX_GRID_TYPES, type HexLayout } from '@/utils/rules/mapGrid';
-import { hexCorners, hexesOfMap, hexesWithin, type HexMap } from '../hexGrid';
-import { drawGrid } from '../layers/drawGrid';
-import { drawHexGrid, HEX_GRID_LIMITS } from '../layers/drawHexGrid';
+import { hexCorners, hexesOfMap, hexesWithin, hexRepeatPx, type HexMap } from '../hexGrid';
+import { applyViewport } from '../layerCanvas';
+import { drawGrid, type GridDrawState } from '../layers/drawGrid';
+import { drawHexGrid, HEX_GRID_LIMITS, type HexLinesCache } from '../layers/drawHexGrid';
 import type { Viewport } from '../layers/types';
 
 const mapOf = (type: HexLayout, cols = 6, rows = 5, cellPx = 50): HexMap => ({ type, cols, rows, cellPx });
@@ -113,5 +114,102 @@ describe('drawGrid', () => {
     const { ctx, calls } = recordingContext(document.createElement('canvas'));
     drawGrid(ctx, { gridColor: 'black', view: null }, viewport('hex-rows'));
     expect(calls).toEqual(drawn(mapOf('hex-rows')));
+  });
+});
+
+/** A map of 500 by 500 on a canvas of its own, drawn frame by frame as the map's page draws it. */
+function largeMap(gridType: HexLayout) {
+  const map = mapOf(gridType, 500, 500, 20);
+  const canvas = document.createElement('canvas');
+  const { ctx, calls } = recordingContext(canvas);
+  const cache: HexLinesCache = { current: null };
+  const size = { w: 700, h: 500 };
+  const drawFrame = (zoom: number, pan: { x: number; y: number }, { dpr = 1, gridColor = 'black' }: { dpr?: number; gridColor?: GridDrawState['gridColor'] } = {}): Call[] => {
+    canvas.width = size.w * dpr;
+    canvas.height = size.h * dpr;
+    calls.length = 0;
+    const viewport: Viewport = { zoom, panOffset: pan, gridSize: map.cellPx, mapWidth: map.cols, mapHeight: map.rows, gridType };
+    applyViewport(ctx, viewport, dpr);
+    const view = { x: -pan.x / zoom, y: -pan.y / zoom, w: size.w / zoom, h: size.h / zoom };
+    drawGrid(ctx, { gridColor, view, kept: { cache, dpr } }, viewport);
+    return calls.slice();
+  };
+  return { map, canvas, cache, size, drawFrame };
+}
+const numbers = (call: Call | undefined): number[] => (call?.args ?? []).filter((arg) => typeof arg === 'number');
+
+describe.each(HEX_GRID_TYPES)('the lines of many hexes in view, of %s', (gridType) => {
+  const { recorded } = recordDrawing();
+  /** The calls the kept lines were drawn with since the last look. */
+  const keptCalls = (): Call[] => [...recorded.values()].flatMap((calls) => calls.splice(0));
+  const strokesIn = (calls: Call[]) => calls.filter(({ method }) => method === 'stroke').length;
+
+  it('are drawn once, and copied in whole pixels however far the map is moved', () => {
+    const { drawFrame } = largeMap(gridType);
+    expect(linesIn(drawFrame(0.35, { x: -2100, y: -700 }))).toEqual([]);
+    expect(strokesIn(keptCalls())).toBe(1);
+    for (let i = 1; i <= 40; i += 1) {
+      const frame = drawFrame(0.35, { x: -2100 + i * 31, y: -700 - i * 17.25 });
+      const copies = frame.filter(({ method }) => method === 'drawImage');
+      expect(copies).toHaveLength(1);
+      expect(numbers(copies[0]).every(Number.isInteger)).toBe(true);
+      expect([strokesIn(frame), linesIn(frame).length, strokesIn(keptCalls())]).toEqual([0, 0, 0]);
+    }
+  });
+
+  it.each([1, 2, 1.5])('lie within half a pixel of their place and cover the map to its edges, at %s pixels to one', (dpr) => {
+    const { map, canvas, cache, size, drawFrame } = largeMap(gridType);
+    const zoom = 0.35;
+    const mapPx = map.cols * map.cellPx * zoom * dpr;
+    const repeat = hexRepeatPx({ ...map, cellPx: map.cellPx * zoom * dpr });
+    let started: number[] | undefined;
+    // The middle, each edge of the map in view, and parts of a pixel.
+    for (const pan of [{ x: -900, y: -700 }, { x: 60, y: 40 }, { x: -2900.5, y: -3050.25 }, { x: 12.75, y: -3100 }, { x: -1234.4, y: -987.6 }, { x: 3, y: 5 }]) {
+      const frame = drawFrame(zoom, pan, { dpr });
+      started ??= numbers(keptCalls().filter(({ method, args }) => method === 'setTransform' && args[0] !== 1)[0]).slice(4);
+      const at = numbers(frame.find(({ method }) => method === 'drawImage'));
+      const kept = cache.current?.canvas;
+      for (const [i, from, length, within] of [[0, pan.x, kept?.width, size.w], [1, pan.y, kept?.height, size.h]] as const) {
+        const origin = from * dpr;
+        const apart = (at[i] + started[i] - origin) / [repeat.w, repeat.h][i];
+        expect(Math.abs(apart - Math.round(apart)) * [repeat.w, repeat.h][i]).toBeLessThanOrEqual(0.5 + 1e-6);
+        expect(at[i]).toBeLessThanOrEqual(Math.max(0, origin));
+        expect(at[i] + (length ?? 0)).toBeGreaterThanOrEqual(Math.min(within * dpr, origin + mapPx));
+      }
+      expect(frame.find(({ method }) => method === 'rect')?.args).toEqual([0, 0, 10_000, 10_000]);
+      expect(canvas.width).toBe(size.w * dpr);
+    }
+  });
+
+  it('are drawn again for another zoom, colour, pixel ratio or size of the screen, and for no other reason', () => {
+    const { size, drawFrame } = largeMap(gridType);
+    const pan = { x: -900, y: -700 };
+    const again = (...frame: Parameters<typeof drawFrame>) => { drawFrame(...frame); return strokesIn(keptCalls()); };
+    expect(again(0.35, pan)).toBe(1);
+    expect(again(0.35, pan)).toBe(0);
+    expect(again(0.36, pan)).toBe(1);
+    expect(again(0.36, pan, { gridColor: 'white' })).toBe(1);
+    expect(again(0.36, pan, { gridColor: 'white', dpr: 2 })).toBe(1);
+    size.w = 720;
+    expect(again(0.36, pan, { gridColor: 'white', dpr: 2 })).toBe(1);
+    expect(again(0.36, pan, { gridColor: 'white', dpr: 2 })).toBe(0);
+  });
+
+  it('are drawn again once the browser has given the kept ones back blank', () => {
+    const { cache, drawFrame } = largeMap(gridType);
+    drawFrame(0.35, { x: -900, y: -700 });
+    keptCalls();
+    cache.current?.canvas.dispatchEvent(new Event('contextrestored'));
+    drawFrame(0.35, { x: -900, y: -700 });
+    expect(strokesIn(keptCalls())).toBe(1);
+  });
+
+  it("are drawn straight on the map where few are in view, or where no canvas can be made to keep them", () => {
+    const { cache, drawFrame } = largeMap(gridType);
+    const few = drawFrame(1, { x: -900, y: -700 });
+    expect([strokesIn(few), few.filter(({ method }) => method === 'drawImage').length, cache.current]).toEqual([1, 0, null]);
+    HTMLCanvasElement.prototype.getContext = () => null;
+    const many = drawFrame(0.35, { x: -900, y: -700 });
+    expect([strokesIn(many), many.filter(({ method }) => method === 'drawImage').length]).toEqual([1, 0]);
   });
 });
