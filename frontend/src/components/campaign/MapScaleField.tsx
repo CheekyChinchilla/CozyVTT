@@ -21,7 +21,7 @@ interface MapScaleFieldProps {
   hint: string;
 }
 
-const scaleButton = (chosen: boolean) => `px-3 py-1.5 rounded-lg text-sm transition-colors border ${
+const scaleButton = (chosen: boolean) => `touch-target px-3 py-1.5 rounded-lg text-sm transition-colors border ${
   chosen
     ? 'bg-moss-green text-brand-text border-moss-green'
     : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60'
@@ -41,7 +41,7 @@ export default function MapScaleField({ value, onChange, saved, hint }: MapScale
             const chosen = DISTANCE_UNITS.find((u) => u === e.target.value);
             if (chosen) onChange(choiceInUnit(chosen, saved));
           }}
-          className="input-cozy"
+          className="input-cozy touch-target"
         >
           {DISTANCE_UNITS.map((u) => <option key={u} value={u}>{UNIT_NAMES[u]}</option>)}
         </select>
@@ -73,7 +73,7 @@ export default function MapScaleField({ value, onChange, saved, hint }: MapScale
               min={MAP_LIMITS.minDistancePerCell}
               max={MAP_LIMITS.maxDistancePerCell}
               onChange={(typed) => onChange({ perCell: typed, unit, custom: true })}
-              className="input-cozy w-28"
+              className="input-cozy touch-target w-28"
               placeholder={unit}
               aria-label={`Grid Scale in ${UNIT_NAMES[unit].toLowerCase()}`}
               aria-describedby={`${id}-limits`}

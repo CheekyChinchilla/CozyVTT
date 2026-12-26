@@ -75,7 +75,7 @@ export default function MapLineUpField({ lineUp, picture, map, gridType, scale, 
   return (
     <div className="space-y-3">
       <div>
-        <label className="flex items-start gap-3 cursor-pointer">
+        <label className="touch-target flex items-start gap-3 cursor-pointer">
           <input
             type="checkbox"
             checked={on}

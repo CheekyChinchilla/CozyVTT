@@ -23,7 +23,7 @@ export default function MapGridTypeField({ value, onChange }: { value: GridType;
       <span id={`${id}-label`} className="block text-xs font-medium text-stone-gray mb-2">Grid</span>
       <div role="radiogroup" aria-labelledby={`${id}-label`} aria-describedby={`${id}-meaning`} className="flex flex-wrap gap-x-6 gap-y-2">
         {GRID_TYPES.map((gridType) => (
-          <label key={gridType} className="flex items-center gap-3 cursor-pointer group">
+          <label key={gridType} className="touch-target flex items-center gap-3 cursor-pointer group">
             <input
               type="radio"
               name={`${id}-gridType`}

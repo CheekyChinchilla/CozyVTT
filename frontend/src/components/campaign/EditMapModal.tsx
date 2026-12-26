@@ -491,7 +491,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                   <div>
                     {/* Dynamic Lighting */}
                     <div className="py-2">
-                      <label className="flex items-center gap-3 cursor-pointer group">
+                      <label className="touch-target flex items-center gap-3 cursor-pointer group">
                         <input
                           type="checkbox"
                           checked={lightingEnabled}
@@ -509,7 +509,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                     </div>
                     {/* Global Illumination */}
                     <div className="py-2">
-                      <label className={`flex items-center gap-3 group ${lightingEnabled ? 'cursor-pointer' : 'opacity-50'}`}>
+                      <label className={`touch-target flex items-center gap-3 group ${lightingEnabled ? 'cursor-pointer' : 'opacity-50'}`}>
                         <input
                           type="checkbox"
                           checked={globalIllumination}
@@ -528,7 +528,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                     </div>
                     {/* Explored memory */}
                     <div className="py-2">
-                      <label className={`flex items-center gap-3 group ${lightingEnabled ? 'cursor-pointer' : 'opacity-50'}`}>
+                      <label className={`touch-target flex items-center gap-3 group ${lightingEnabled ? 'cursor-pointer' : 'opacity-50'}`}>
                         <input
                           type="checkbox"
                           checked={explorationEnabled}
@@ -549,7 +549,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
                   <div>
                     {/* Fog of War */}
                     <div className="py-2">
-                      <label className="flex items-center gap-3 cursor-pointer group">
+                      <label className="touch-target flex items-center gap-3 cursor-pointer group">
                         <input
                           type="checkbox"
                           checked={fogEnabled}
