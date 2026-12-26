@@ -80,6 +80,9 @@ interface DragDecision {
   changes: number;
   deciding: Promise<DragAudience>;
   before: Promise<DragAudience | null>;
+  undecided: boolean;
+  /** Until when it is kept though the map has changed since: it was decided DRAG_DECIDED_AT_MOST times without keeping up. */
+  keptUntil: number;
 }
 
 /** Why a socket may not move a token, in the words the client already shows. */
@@ -96,6 +99,16 @@ const moveRefusal = (role: string | undefined): string =>
  * is worked out again no more often than this.
  */
 export const DRAG_DECISION_MS = 1000;
+
+/**
+ * How often who may see a token being dragged is decided for one frame, where
+ * what players are sent of the map changes each time before that is done. A
+ * player can open and close a door, or move their own token, many times a
+ * second, so the frame then goes to the GM's pages alone, and players' wait
+ * DRAG_UNSETTLED_MS before it is decided again.
+ */
+const DRAG_DECIDED_AT_MOST = 3;
+const DRAG_UNSETTLED_MS = 250;
 
 export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -170,7 +183,11 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const now = Date.now();
     const changes = sightChangesOf(mapId);
     const sameSight = cached !== undefined && cached.mapId === mapId && cached.seenAs === seenAs(token);
-    if (sameSight && cached.changes === changes && now - cached.at < DRAG_DECISION_MS) return cached.deciding;
+    // One still being worked out is waited for though the map has changed
+    // since, or each frame that comes meanwhile would work out its own.
+    if (sameSight && cached.undecided) return cached.deciding;
+    const kept = cached !== undefined && (cached.changes === changes || now < cached.keptUntil);
+    if (sameSight && kept && now - cached.at < DRAG_DECISION_MS) return cached.deciding;
     // The promise is cached, not its result, so frames that arrive while the
     // first one is still being decided wait for it instead of deciding again.
     // Decided again for the same drag, who has the token is what the frames
@@ -191,10 +208,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       }
       return audience;
     });
-    const decision: DragDecision = { seenAs: seenAs(token), at: now, mapId, changes, deciding, before };
+    const decision: DragDecision = { seenAs: seenAs(token), at: now, mapId, changes, deciding, before, undecided: true, keptUntil: 0 };
     drags.set(token.id, decision);
     // One that failed is not kept: the next frame decides again.
-    deciding.catch(() => { decision.at = 0; });
+    deciding.then(() => { decision.undecided = false; }, () => { decision.undecided = false; decision.at = 0; });
     return deciding;
   }
   async function decideDragAudience(campaignId: string, mapId: string, tokenId: string, changes: number): Promise<DragAudience> {
@@ -367,18 +384,25 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * token changed while they were read. `token` is as the caller read it when
    * the map's count of changes was `readAt`; where one has come since, it is
    * answered as the decision read it, or a name the GM has just covered would
-   * go out with it.
+   * go out with it. Where the map keeps changing first, `settled` is false:
+   * what was decided is then good for the GM alone, who is sent every token
+   * wherever it is.
    */
-  async function dragTold(campaignId: string, mapId: string, token: Token, readAt: number): Promise<{ audience: DragAudience; token: Token; members: Awaited<ReturnType<typeof campaignSockets>> }> {
-    for (;;) {
+  async function dragTold(
+    campaignId: string, mapId: string, token: Token, readAt: number
+  ): Promise<{ audience: DragAudience; token: Token; members: Awaited<ReturnType<typeof campaignSockets>>; settled: boolean }> {
+    for (let tries = 1; ; tries += 1) {
       const audience = await dragAudienceFor(campaignId, mapId, token);
       // Decided once for the whole drag, so each event goes only to those of
       // them still in this campaign: a socket that authenticated into another
       // since is not sent its old table's token positions. Reading the room
       // is in memory, with no database work per frame.
       const members = await campaignSockets(io, campaignId);
-      if (audience.changes === sightChangesOf(mapId)) {
-        return { audience, members, token: audience.changes === readAt ? token : audience.token ?? token };
+      const settled = audience.changes === sightChangesOf(mapId);
+      if (settled || tries === DRAG_DECIDED_AT_MOST) {
+        const decided = drags.get(token.id);
+        if (!settled && decided && Date.now() >= decided.keptUntil) decided.keptUntil = Date.now() + DRAG_UNSETTLED_MS;
+        return { audience, members, token: audience.changes === readAt ? token : audience.token ?? token, settled };
       }
     }
   }
@@ -388,9 +412,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * where it stands.
    */
   async function emitDragStart(campaignId: string, asRead: Token, readAt: number, mapId: string): Promise<void> {
-    const { audience, token, members } = await dragTold(campaignId, mapId, asRead, readAt);
+    const { audience, token, members, settled } = await dragTold(campaignId, mapId, asRead, readAt);
     for (const s of members) {
       const member = s as unknown as AuthenticatedSocket;
+      if (!settled && member.role !== 'GM') continue;
       if (decidedFor(member, audience, token.id) && audience.holding.has(s.id)) {
         s.emit('token.move.start', { tokenId: token.id, mapId, movedBy: moverShownTo(token, member) });
       }
@@ -407,20 +432,23 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * kept for up to DRAG_DECISION_MS, and a map the table has left since is
    * the GM's again from the next frame on. The frame is `drag`'s, its
    * `turn`th: it goes out only while that drag goes on (`carrying`), and not
-   * once a later one has. Each frame does its own reads, so one read slowly
+   * once a later one has. Where what players see keeps changing before it is
+   * decided (dragTold), it goes to the GM's pages, and the others catch up at a
+   * later frame or the drop. Each frame does its own reads, so one read slowly
    * was sent after the next, and a hold let go, whose last frame has the
    * token at home, was left drawn wherever that slow one had it.
    */
   async function emitDragFrame(campaignId: string, asRead: Token, readAt: number, mapId: string, currentMapId: string | null, x: number, y: number, drag: Drag, turn: number): Promise<void> {
     const goesOn = () => carrying.get(asRead.id) === drag && turn > drag.sent;
     if (!goesOn()) return;
-    const { audience, token, members } = await dragTold(campaignId, mapId, asRead, readAt);
+    const { audience, token, members, settled } = await dragTold(campaignId, mapId, asRead, readAt);
     // The last wait is over: what follows is sent before anything else runs.
     if (!goesOn()) return;
     const there: Token = { ...token, position: { x, y } };
     drag.sent = turn;
     for (const s of members) {
       const member = s as unknown as AuthenticatedSocket;
+      if (!settled && member.role !== 'GM') continue;
       const recipient = decidedFor(member, audience, token.id);
       if (!recipient) continue;
       // Their page is on the new map, and holds nothing of this one to put back.

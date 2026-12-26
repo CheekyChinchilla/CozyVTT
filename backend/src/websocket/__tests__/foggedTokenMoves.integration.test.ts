@@ -11,6 +11,7 @@
 import { toJson } from '../../utils/prisma-json';
 import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
 import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
+import { noteSightChange } from '../sightChanges';
 
 jest.setTimeout(30000);
 
@@ -365,6 +366,33 @@ describe('a token carried when who sees it cannot be read once', () => {
     expect(stories(table.members(), GOBLIN)).toEqual(each(table.members(), []));
     await drop('gm', GOBLIN, 5, 3);
     expect(stories(table.members(), GOBLIN)).toEqual(each(table.members(), ['moved 5,3', 'appeared 5,3']));
+  });
+});
+
+describe('a token carried while what players see keeps changing', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('is followed by the GM’s other pages, and by players once it stops', async () => {
+    await table.set({ tokens: goblinAt(3, 3), revealed: CLEAR });
+    const second = await table.connect('gm');
+    // Who sees it takes longer to work out than the next change takes to come.
+    const decided = whenPagesAreRead(async (read) => { await pause(60); return read(); });
+    const changing = setInterval(() => noteSightChange(table.mapId), 15);
+    try {
+      await carry('gm', GOBLIN, [4, 3], [5, 3]);
+      for (let i = 0; i < 10; i += 1) await carryOn('gm', GOBLIN, [4 + (i % 2), 3]);
+    } finally {
+      clearInterval(changing);
+    }
+    expect(second.storyOf(GOBLIN).filter((told) => told.startsWith('moved')).length).toBeGreaterThan(1);
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual([]);
+    // Not worked out again back to back: a few times, a wait, and a few more.
+    expect(decided.calls).toBeLessThan(10);
+    await pause(350);
+    await carryOn('gm', GOBLIN, [6, 3]);
+    await pause(100);
+    for (const member of table.members()) expect(member.storyOf(GOBLIN).at(-1)).toBe('moved 6,3');
+    second.client.disconnect();
   });
 });
 
