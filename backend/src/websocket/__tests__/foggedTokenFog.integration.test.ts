@@ -11,7 +11,8 @@
 import { prisma } from '../../__tests__/helpers/db';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
-import { CELL, COLS, foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+import { CELL, COLS, fogWith, foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+import { whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 
 jest.setTimeout(30000);
 
@@ -310,6 +311,88 @@ describe('changes that come right after one another', () => {
     expect((await table.rest.gm.put(`${mapPath()}/tokens/${GOBLIN}`).send({ name: 'Renamed' })).status).toBe(200);
     await operate({ op: 'hide_all' });
     for (const member of table.members()) expect(member.holds(GOBLIN, true)).toBe(false);
+  });
+});
+
+// The map is read, and only then sent: one read before the fog covered it and
+// sent after would put its tokens back on a page that had been told they went.
+describe('a map on its way to the pages while its fog is covered', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+  /** Cover the whole of this map once the next telling has read it, and before anyone is told. */
+  const coverMeanwhile = (mapId = table.mapId) => whenPagesAreRead(async (read) => {
+    const answer = await read();
+    table.gm.client.emit('fog:operation', { mapId, operation: { op: 'hide_all' } });
+    // Long enough for it to be saved and told, where nothing holds it back.
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    return answer;
+  }, 1);
+  /** Left with every square covered, and without the goblin, which they were sent on the way. */
+  const expectLeftCovered = (had: boolean) => {
+    for (const member of table.members()) {
+      expect(member.events('fog:cells').at(-1)?.data).toMatchObject({ revealedCells: [] });
+      expect(member.storyOf(GOBLIN)).toContain('map');
+      expect(member.holds(GOBLIN, had)).toBe(false);
+    }
+  };
+
+  it.each<[string, () => Promise<unknown>, boolean]>([
+    ['a token is changed by a script', () => table.rest.gm.put(`${mapPath()}/tokens/${GOBLIN}`).send({ name: 'Renamed' }), true],
+    ['one hidden is shown', async () => { table.gm.client.emit('spirit_layer.token.toggle', { mapId: table.mapId, tokenId: GOBLIN, visible: true }); }, false],
+    ['the GM sends the map', async () => { table.gm.client.emit('map.change', { mapId: table.mapId }); }, true],
+  ])('takes nothing back when %s', async (_what, change, had) => {
+    await table.set({ tokens: [token(GOBLIN, 3, 3, { visible: had })], revealed: box(3, 3) });
+    const reads = coverMeanwhile();
+    await change();
+    await table.settled();
+    await table.settled();
+    expect(reads.calls).toBe(1);
+    expectLeftCovered(had);
+  });
+
+  it('takes nothing back when a token comes from another map', async () => {
+    await table.set({ tokens: [], revealed: box(3, 3) });
+    const { id: from } = await table.anotherMap({ tokens: toJson([token(GOBLIN, 3, 3)]) });
+    // The map it leaves is not the table's: the second telling is of the one it comes to.
+    let reads = 0;
+    whenPagesAreRead(async (read) => {
+      const answer = await read();
+      reads += 1;
+      if (reads === 2) {
+        table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op: 'hide_all' } });
+        await new Promise((resolve) => { setTimeout(resolve, 200); });
+      }
+      return answer;
+    }, 2);
+    expect((await table.rest.gm.post(`/api/campaigns/${table.campaignId}/maps/${from}/tokens/move`).send({ tokenIds: [GOBLIN], targetMapId: table.mapId })).status).toBe(200);
+    await table.settled();
+    await table.settled();
+    expectLeftCovered(false);
+  });
+
+  it('takes nothing back when the table goes to a map as the GM covers it', async () => {
+    await table.set({ tokens: [] });
+    const { id: next } = await table.anotherMap({ tokens: toJson([token(GOBLIN, 3, 3)]), fogData: toJson(fogWith(box(3, 3))) });
+    const reads = coverMeanwhile(next);
+    expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${next}/set-current`).send({})).status).toBe(200);
+    await table.settled();
+    await table.settled();
+    expect(reads.calls).toBe(1);
+    expectLeftCovered(false);
+  });
+
+  it('and gives nothing when the GM covers a map just before the table goes to it', async () => {
+    await table.set({ tokens: [] });
+    const { id: next } = await table.anotherMap({ tokens: toJson([token(GOBLIN, 3, 3)]), fogData: toJson(fogWith(box(3, 3))) });
+    table.gm.client.emit('fog:operation', { mapId: next, operation: { op: 'hide_all' } });
+    const covered = async () => {
+      const row = await prisma.map.findUniqueOrThrow({ where: { id: next }, select: { fogData: true } });
+      return !JSON.stringify(row.fogData).includes('true');
+    };
+    while (!(await covered())) await new Promise((resolve) => { setTimeout(resolve, 5); });
+    expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${next}/set-current`).send({})).status).toBe(200);
+    await table.settled();
+    for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['map without']);
+    expectNothingOf(table.members(), GOBLIN);
   });
 });
 
