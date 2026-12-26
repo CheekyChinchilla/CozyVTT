@@ -10,6 +10,7 @@
 import { prisma } from '../../__tests__/helpers/db';
 import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
 import type { CombatState } from '../initiativeState';
+import * as spiritLayer from '../../utils/spirit-layer';
 
 jest.setTimeout(30000);
 
@@ -295,4 +296,29 @@ describe('an order that is the same for a player', () => {
       page.client.disconnect();
     }
   });
+});
+
+it('the order a page asks for comes, whatever the GM does as it is read', async () => {
+  await fight();
+  forget();
+  // The answer waits at its last read until the GM's change of a combatant
+  // the page is not sent has been told to everyone.
+  const real = spiritLayer.getSpiritVisibilityBatch;
+  let told = () => {};
+  const change = new Promise<void>((resolve) => { told = resolve; });
+  jest.spyOn(spiritLayer, 'getSpiritVisibilityBatch').mockImplementationOnce(async (...args) => {
+    await change;
+    return real(...args);
+  });
+  try {
+    table.other.client.emit('initiative.request_state');
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    await send('initiative.set', { tokenId: GOBLIN, value: 19 });
+    told();
+    await table.settled();
+  } finally {
+    jest.restoreAllMocks();
+  }
+  expect(listed(table.other)).toEqual([[ALLY]]);
+  expect(table.player.events()).toEqual([]);
 });

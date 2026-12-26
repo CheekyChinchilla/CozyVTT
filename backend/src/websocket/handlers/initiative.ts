@@ -79,7 +79,8 @@ function tokensForOrder(map: MapTokenSight | undefined, role: string, spiritVisi
  * text, and of which campaign. The same one is not sent to them twice: it
  * arriving would tell them that something had changed which they are not
  * sent, such as a combatant the GM has hidden, or one under the fog, that was
- * rolled for or given its turn.
+ * rolled for or given its turn. One forgotten here is sent the next that goes
+ * out, whatever it holds.
  */
 const lastOrders = new WeakMap<Recipient, { campaignId: string; order: string }>();
 
@@ -104,6 +105,8 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
   // send with the newer state or tokens; this one would arrive after it and
   // show the older, so it is dropped instead. Checked before every emit.
   const overtaken = () => getVersion(campaignId) !== version || latestSend(campaignId) !== sendNumber;
+  // Whoever asked is answered by the send that overtakes this one, if one does.
+  for (const r of only ?? []) lastOrders.delete(r);
   const recipients: Recipient[] = only ?? (await campaignSockets(io, campaignId)).map((s) => s as unknown as Recipient);
   if (recipients.length === 0 || overtaken()) return;
   const give = (r: Recipient, tokens: ReadonlyMap<string, CombatantSource>) => {
