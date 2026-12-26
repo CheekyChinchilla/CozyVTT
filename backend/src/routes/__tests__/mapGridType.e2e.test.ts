@@ -22,7 +22,7 @@ import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/
 
 jest.setTimeout(30000);
 
-const GRID_TYPE_MESSAGE = 'Grid type must be square or none';
+const GRID_TYPE_MESSAGE = 'Grid type must be square, none, hex-rows or hex-columns';
 const UNIT_MESSAGE = 'Distance unit must be ft, m, mi or km';
 const SCALE_MESSAGE = 'Distance per cell must be a number from 0.1 to 1000';
 
@@ -100,7 +100,7 @@ const stored = (mapId: string) =>
     select: { name: true, gridType: true, distanceUnit: true, distancePerCell: true, feetPerSquare: true },
   });
 
-const NOT_GRID_TYPES = ['hexes', 'Square', ' none', '', 1, true, null, ['none'], { type: 'none' }];
+const NOT_GRID_TYPES = ['hexes', 'Square', ' none', 'hex', 'hex_rows', 'Hex-Columns', 'hex-rows ', '', 1, true, null, ['none'], { type: 'none' }];
 const NOT_UNITS = ['feet', 'M', 'ft ', '<b>ft</b>', '', 5, false, null, ['ft'], {}];
 const NOT_SCALES = [0, -1.5, 0.09, 1000.01, 1e9, '1.5', '', true, [1.5], {}];
 
@@ -117,17 +117,22 @@ describe('a map made with none of the three', () => {
 });
 
 describe('the grid type', () => {
-  it('is stored on create and on update, and given back with the map', async () => {
-    const made = await create({ gridType: 'none' });
+  it.each(['none', 'hex-rows', 'hex-columns'])('is stored as %s on create and on update, and given back with the map', async (gridType) => {
+    const made = await create({ gridType });
     expect(made.status).toBe(201);
-    expect(made.body.map.gridType).toBe('none');
+    expect(made.body.map.gridType).toBe(gridType);
     const mapId: string = made.body.map.id;
-    expect((await gm.get(`${maps()}/${mapId}`)).body.map.gridType).toBe('none');
+    expect((await gm.get(`${maps()}/${mapId}`)).body.map.gridType).toBe(gridType);
 
     const back = await put(mapId, { gridType: 'square' });
     expect(back.status).toBe(200);
     expect(back.body.map.gridType).toBe('square');
     expect((await stored(mapId)).gridType).toBe('square');
+
+    const again = await put(mapId, { gridType });
+    expect(again.status).toBe(200);
+    expect(again.body.map.gridType).toBe(gridType);
+    expect((await stored(mapId)).gridType).toBe(gridType);
   });
 
   it.each(NOT_GRID_TYPES)('is refused as %p on create, and no map is made', async (gridType) => {

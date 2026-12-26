@@ -143,9 +143,12 @@ describe('a campaign exported and imported again', () => {
       { gridType: 'none', distanceUnit: 'm', distancePerCell: 1.5, feetPerSquare: 2, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 },
       { gridType: 'square', distanceUnit: 'km', distancePerCell: 1000, feetPerSquare: 100, imageCellSize: 2000, imageOffsetX: 0, imageOffsetY: 1999.99 },
       { gridType: 'none', distanceUnit: 'mi', distancePerCell: 0.1, feetPerSquare: 1, imageCellSize: 4, imageOffsetX: 3.99, imageOffsetY: 0.01 },
+      // An offset runs up to one repeat of the hexes: √3 cells on one side.
+      { gridType: 'hex-rows', distanceUnit: 'mi', distancePerCell: 6, feetPerSquare: 6, imageCellSize: 70, imageOffsetX: 69.99, imageOffsetY: 121.24 },
+      { gridType: 'hex-columns', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5, imageCellSize: 2000, imageOffsetX: 3464.1, imageOffsetY: 1999.99 },
     ];
-    // A token on a map with no grid stands where it was put down.
-    const spots = (gridType: string) => (gridType === 'none' ? [{ x: 3.5, y: 4.257 }, { x: 0, y: 0.001 }] : [{ x: 3, y: 4 }, { x: 7, y: 5 }]);
+    // A token on a map that is not square stands where it was put down.
+    const spots = (gridType: string) => (gridType !== 'square' ? [{ x: 3.5, y: 4.257 }, { x: 0, y: 0.001 }] : [{ x: 3, y: 4 }, { x: 7, y: 5 }]);
     for (const [i, layout] of fields.entries()) {
       const tokens = spots(layout.gridType).map((position) => ({ id: randomUUID(), ...token({ position, layer: 'token', visible: true, type: 'npc' }) }));
       await prisma.map.create({
@@ -158,7 +161,7 @@ describe('a campaign exported and imported again', () => {
     await prepared.writeTo(fs.createWriteStream(file));
     const result = await importCampaign(file, userId);
 
-    expect(result).toMatchObject({ mapCount: 4, tokenCount: 8, warnings: [], skipped: [] });
+    expect(result).toMatchObject({ mapCount: 6, tokenCount: 12, warnings: [], skipped: [] });
     const byName = (await importedMaps(result.campaignId)).sort((a, b) => a.name.localeCompare(b.name));
     expect(byName.map(({ gridType, distanceUnit, distancePerCell, feetPerSquare, imageCellSize, imageOffsetX, imageOffsetY }) => (
       { gridType, distanceUnit, distancePerCell, feetPerSquare, imageCellSize, imageOffsetX, imageOffsetY }))).toEqual(fields);
@@ -444,6 +447,7 @@ describe('how the picture of a map in an archive lies under its grid', () => {
     ['a cell size alone', { imageCellSize: 70.4 }, { ...stretched, imageCellSize: 70.4 }],
     ['all three, to two decimal places', { imageCellSize: 70.456, imageOffsetX: 26.004, imageOffsetY: 70.45 }, { imageCellSize: 70.46, imageOffsetX: 26, imageOffsetY: 70.45 }],
     ['all three on a map with no grid', { gridType: 'none', imageCellSize: 112, imageOffsetX: 26 }, { imageCellSize: 112, imageOffsetX: 26, imageOffsetY: 0 }],
+    ['an offset past a cell on the longer side of a hex map', { gridType: 'hex-rows', imageCellSize: 70, imageOffsetX: 26, imageOffsetY: 121 }, { imageCellSize: 70, imageOffsetX: 26, imageOffsetY: 121 }],
     ['all three on a map whose grid type is unknown', { gridType: null, imageCellSize: 112, imageOffsetX: 26 }, { imageCellSize: 112, imageOffsetX: 26, imageOffsetY: 0 }],
   ])('is kept with %s', async (_what, fields, stored) => {
     expect(await placedBy(fields)).toEqual({ stored, warnings: 'gridType' in fields && fields.gridType === null ? [expect.stringContaining('square grid')] : [] });
@@ -454,6 +458,9 @@ describe('how the picture of a map in an archive lies under its grid', () => {
     ...[3.99, 0, -70, 2000.01, 1e300, '70', true, [70], {}].map((value): [string, Record<string, unknown>] => [`a cell size of ${JSON.stringify(value)}`, { ...good, imageCellSize: value }]),
     ...[-1, 70, 1e300, '26', null, false, [26], {}].map((value): [string, Record<string, unknown>] => [`an offset of ${JSON.stringify(value)}`, { ...good, imageOffsetY: value }]),
     ['an offset that rounds to the cell size', { ...good, imageOffsetX: 69.996 }],
+    ['an offset past a cell on a map of squares', { ...good, imageOffsetY: 121 }],
+    ['an offset past a cell on the shorter side of a hex map', { ...good, gridType: 'hex-rows', imageOffsetX: 71 }],
+    ['an offset of the whole repeat of a hex map', { ...good, gridType: 'hex-columns', imageOffsetX: 121.25 }],
     ['an offset with no cell size', { imageOffsetX: 26 }],
     ['an offset beside a cell size of null', { ...good, imageCellSize: null }],
     ['three bad values', { imageCellSize: 'a', imageOffsetX: 'b', imageOffsetY: 'c' }],

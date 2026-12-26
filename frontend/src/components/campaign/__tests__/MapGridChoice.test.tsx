@@ -65,7 +65,9 @@ function openEdit(gridType: GridType) {
 
 const FORMS: [string, () => void][] = [['Create Map', openCreate], ['Edit Map', () => openEdit('square')]];
 
-const grid = (name: 'Square' | 'None') => screen.getByRole<HTMLInputElement>('radio', { name });
+const HEX_ROWS = 'Hexes in rows (points up)';
+const HEX_COLUMNS = 'Hexes in columns (flat sides up)';
+const grid = (name: 'Square' | 'None' | typeof HEX_ROWS | typeof HEX_COLUMNS) => screen.getByRole<HTMLInputElement>('radio', { name });
 /** Picks a picture of 1680 by 1260 pixels, which then loads. */
 const pickPicture = async () => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pick Map Image' })); });
@@ -98,6 +100,18 @@ describe.each(FORMS)('the Grid choice in %s', (_form, open) => {
     expect(grid('None').checked).toBe(true);
     expect(screen.getByText(ANYWHERE)).toBeInTheDocument();
     expect(screen.queryByText(ON_SQUARES)).toBeNull();
+  });
+
+  it.each([
+    [HEX_ROWS, 'Each hex has a point at the top. Tokens stand on hexes.'],
+    [HEX_COLUMNS, 'Each hex has a flat side at the top. Tokens stand on hexes.'],
+  ] as const)('offers %s, and says what it means', (name, meaning) => {
+    open();
+    expect(screen.getAllByRole('radio', { name: /^(Square|None|Hexes)/ }).map((radio) => (radio as HTMLInputElement).value)).toEqual(['square', 'none', 'hex-rows', 'hex-columns']);
+    fireEvent.click(grid(name));
+    expect(grid(name).checked).toBe(true);
+    expect(screen.getByRole('radiogroup', { name: 'Grid' })).toHaveAccessibleDescription(meaning);
+    expect(screen.queryByText('Diagonal Movement')).toBeNull();
   });
 
   it('names the size boxes after the scale with None chosen, whatever the scale is', () => {

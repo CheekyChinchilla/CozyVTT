@@ -373,7 +373,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const mapGridType = GridTypeSchema.optional().safeParse(gridType);
     const mapDistanceUnit = DistanceUnitSchema.optional().safeParse(distanceUnit);
     const mapDistancePerCell = DistancePerCellSchema.nullish().safeParse(distancePerCell);
-    const mapPlacement = PicturePlacementSentSchema.safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
+    const mapPlacement = PicturePlacementSentSchema(gridTypeOf(mapGridType.data)).safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
     for (const sent of [mapGridType, mapDistanceUnit, mapDistancePerCell, mapPlacement]) {
       if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: sent.error.issues[0].message });
     }
@@ -864,6 +864,7 @@ router.get(
             width: true,
             height: true,
             gridSize: true,
+            gridType: true,
             imageCellSize: true,
             imageOffsetX: true,
             imageOffsetY: true,
@@ -1091,9 +1092,10 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     }
 
     // How the picture lies under the grid: each field's own limits here, and
-    // whether an offset fits the cell size under the lock, where the cell
-    // size is the one this write leaves.
-    const placementSent = PicturePlacementSentSchema.safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
+    // whether an offset fits the cell size and the kind of grid under the
+    // lock, where both are the ones this write leaves.
+    const askedType = gridTypeOf(typeof updateData.gridType === 'string' ? updateData.gridType : existingMap.gridType);
+    const placementSent = PicturePlacementSentSchema(askedType).safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
     if (!placementSent.success) return res.status(400).json({ error: 'Validation Error', message: placementSent.error.issues[0].message });
     const sendsPlacement = Object.values(placementSent.data).some((value) => value !== undefined);
 
@@ -1234,7 +1236,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // what was read, of the picture at that address; where the map under the
     // lock has another by then, this answers which to measure and writes
     // nothing.
-    type EditedFrom = PicturedMap & Pick<MapRow, 'imageUrl' | 'gridType'>;
+    type EditedFrom = PicturedMap & Pick<MapRow, 'imageUrl'>;
     const edited = (from: EditedFrom) => {
       const size = (field: 'width' | 'height' | 'gridSize') =>
         typeof updateData[field] === 'number' ? (updateData[field] as number) : from[field];
@@ -1261,7 +1263,8 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     const save = (measured: Awaited<ReturnType<typeof measure>> | null) => withMapsLockedForGm(req, [id], async (tx) => {
       const current = scaleInStep(await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ }));
       const next = edited(current);
-      const problem = sendsPlacement ? picturePlacementProblem(next, gridTypeOf(next.gridType)) : null;
+      // Another kind of grid may take a shorter offset than the one stored.
+      const problem = sendsPlacement || next.gridType !== current.gridType ? picturePlacementProblem(next, gridTypeOf(next.gridType)) : null;
       if (problem) return { refused: problem };
 
       const linedUp = current.imageCellSize !== null || next.imageCellSize !== null;

@@ -195,7 +195,7 @@ Once your map is in the asset library:
 
 1. Inside your campaign, click **Map Library** (the map icon) in the header
 2. The Map Library panel opens
-3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)). If your picture has squares printed on it, tick **Line the grid up** to lay the grid over them (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)). **Distance Unit** and **Grid Scale** start at 5 ft a square; a map can also be in metres, miles or kilometres (see [A map's unit and scale](#a-maps-unit-and-scale)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
+3. Click **Create Map**, pick your uploaded image (or click **Upload New** to add one, choosing where it goes as below) and check the grid settings. **Grid** starts on **Square**, for a map played on squares; choose **None** for one where tokens go exactly where you put them (see [Maps with no grid](#maps-with-no-grid)), or one of the two **Hexes** choices for a map played on hexes (see [Hex maps](#hex-maps)). If your picture has squares printed on it, tick **Line the grid up** to lay the grid over them (see [Lining the grid up with your picture](#lining-the-grid-up-with-your-picture)). **Distance Unit** and **Grid Scale** start at 5 ft a square; a map can also be in metres, miles or kilometres (see [A map's unit and scale](#a-maps-unit-and-scale)). The diagonal rule starts on your campaign's game system's own (**Alternating** for Fantasy d20, **Flat** otherwise). Or click **Draw a map** at the top of that window to draw one in CozyVTT (see [Drawing a map](#drawing-a-map))
 4. The map is now available to switch to at any time
 
 With the campaign open in more than one tab or device, a map you create, import, rename or delete in one of them shows in the Map Library of the others at once. Your players are told nothing of it, unless it is the map they are on. An **Edit Map** window you have open follows along: a box you have not changed shows what was saved in the other tab, and one you have changed keeps what you entered, until the other tab saves the same value. If the map's picture, or how it lies on the map, was changed there while you have a change to it that is not saved, the window says so.
@@ -306,12 +306,39 @@ A map does not need squares. Set **Grid** to **None** in **Create Map** or **Edi
 
 **The map keeps its scale.** The squares are not drawn, but the map is still sized by them: a token's size, its darkvision, lights, fog and the arrow keys all count in squares. **Distance Unit** and **Grid Scale** say how far one is (see [A map's unit and scale](#a-maps-unit-and-scale)). The other boxes in the form are named after it: at 5 ft, **Grid Size** becomes **Pixels per 5 ft**, and the map's sides are in **squares of 5 ft**; at 1.5 m they are **Pixels per 1.5 m** and **squares of 1.5 m**. The [size limits](#adding-maps-to-your-campaign) are the same.
 
-**Changing a map later.** Open **Edit Map** (the **pencil** in the Map Library) and choose the other setting under **Grid**.
+**Changing a map later.** Open **Edit Map** (the **pencil** in the Map Library) and choose another setting under **Grid**. For hexes see [Changing a map to hexes or from them](#changing-a-map-to-hexes-or-from-them).
 
 - **From None to Square**, every token moves to the nearest whole square when you save. Two tokens that stood close together may land on the same square, so look over the map afterwards. The form tells you this before you save.
 - **From Square to None**, nothing moves.
 
 The map's walls, lights, drawings and fog stay as they are both ways. A token somebody is holding as you save goes back to its place, to be picked up again. A token you bring from a map with no grid to one with squares goes to the nearest whole square there.
+
+### Hex maps
+
+A map can be laid out in hexes. In **Create Map** or **Edit Map**, set **Grid** to the kind your picture has:
+
+- **Hexes in rows (points up)**: each hex has a point at the top, and the hexes stand side by side in straight rows
+- **Hexes in columns (flat sides up)**: each hex has a flat side at the top, and the hexes stand one under another in straight columns
+
+Each map has its own setting, so a campaign can have a country on hexes and a cellar on squares.
+
+| What | On a hex map |
+|---|---|
+| **Diagonal Movement** | Not offered: every step to a neighbouring hex is one hex |
+| Fog of war | Painted in squares, not hexes (see below) |
+
+**One hex is one step of the map's scale.** **Grid Scale** is the distance from the middle of one hex to the middle of the next: 5 ft for a battle, 6 mi for a country. Darkvision and lights are counted in the same steps.
+
+**The map's size is in squares.** **Width** and **Height** are counted in squares of the map's scale, as on a map with no grid. Rows of hexes sit closer together than rows of squares, so a map 20 high holds 22 rows of hexes.
+
+**Fog of war is painted in squares** on every map, so the edge of what you reveal cuts through hexes. A creature shows once the square under its middle is revealed. In every second row that middle is on the line between two squares, and the left one decides; on a map in columns it is the lower one. Reveal every square a hex touches and you need not think about it.
+
+#### Changing a map to hexes or from them
+
+- **From hexes to Square**, every token moves to the nearest whole square when you save, and two that stood close together may land on the same one. The form says so before you save.
+- **To hexes, or from hexes to None**, tokens stay where they are.
+
+Walls, lights, drawings and fog stay as they are.
 
 ### Drawing a map
 

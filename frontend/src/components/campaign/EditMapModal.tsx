@@ -255,7 +255,7 @@ function EditMapForm({ map, campaignId, onClose, onUpdated }: Omit<EditMapModalP
   const wasLinedUp = saved.imageCellSize !== null;
   const from = { width: saved.width, height: saved.height };
   const bySquare = movedASquare(
-    { ...from, placement: savedLie.placement }, { ...size, placement: lineUp.placement }, picture.state === 'ready' ? picture : null,
+    { ...from, gridType: saved.gridType, placement: savedLie.placement }, { ...size, gridType, placement: lineUp.placement }, picture.state === 'ready' ? picture : null,
   );
   const moves = { gridType, scale, from, to: size, bySquare };
   const movesContent = moved && !newPicture;

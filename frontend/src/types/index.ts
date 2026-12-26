@@ -1018,7 +1018,7 @@ export interface CampaignMap {
   /** Where the first whole cell starts in the picture, from its left and its top, in its own pixels. */
   imageOffsetX: number;
   imageOffsetY: number;
-  /** How the map is laid out: a grid of squares, or no grid. */
+  /** How the map is laid out: a grid of squares, no grid, or hexes in rows or in columns. */
   gridType: GridType;
   /** The unit its distances are shown in. mapScale (utils/rules/mapGrid.ts) reads it with the two scales below. */
   distanceUnit: DistanceUnit;

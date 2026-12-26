@@ -7,13 +7,14 @@
 import { describe, it, expect } from 'vitest';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import type { Position, Size } from '@/types';
+import type { HexLayout } from '@/utils/rules/mapGrid';
 import { clampTokenPosition, tokenCentre } from '@/utils/tokenCentre';
 import type { ArrowKey } from '../coords';
 import type { Point } from '../mapGeometry';
 import {
   hexAt, hexCentre, hexCorners, hexesBetween, hexesOfMap, hexesUnder, hexesWithin, hexExitPoint, hexName, hexNeighbours, hexOfToken, hexRepeatPx,
   hexStep, hexSteps, isHexOnMap, nearestHexCentre, nearestHexCorner, nearestStand, standAfterSteps, standPosition, standsOnCorner, standWithin,
-  type Hex, type HexGrid, type HexLayout, type HexMap,
+  type Hex, type HexGrid, type HexMap,
 } from '../hexGrid';
 
 const ROWS: HexGrid = { type: 'hex-rows', cellPx: 100 };

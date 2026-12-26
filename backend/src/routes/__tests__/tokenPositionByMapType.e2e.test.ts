@@ -3,9 +3,9 @@
  * token routes: a token added, moved, and sent to another map.
  *
  * A square map stores whole squares and refuses a fraction. A map with no
- * grid stores a fraction, to a thousandth of a cell. Neither stores
- * anything that is not a finite number, and both keep the whole footprint
- * on the map. The map's type is read under its lock, so a change of type
+ * grid or one of hexes stores a fraction, to a thousandth of a cell. None
+ * stores anything that is not a finite number, and all keep the whole
+ * footprint on the map. The map's type is read under its lock, so a change of type
  * landing while a request waits decides what that request may store.
  *
  * Requires PostgreSQL at DATABASE_URL.
@@ -27,7 +27,9 @@ let campaignId: string;
 let gm: ReturnType<typeof request.agent>;
 let player: ReturnType<typeof request.agent>;
 
-type GridType = 'square' | 'none';
+const FREE = ['none', 'hex-rows', 'hex-columns'] as const;
+const TYPES = ['square', ...FREE] as const;
+type GridType = (typeof TYPES)[number];
 const token = (over: Record<string, unknown> = {}) => ({
   id: randomUUID(), name: 'Heron', imageUrl: '', position: { x: 1, y: 1 }, size: { width: 1, height: 1 },
   layer: 'token', visible: true, controlledBy: null, rotation: 0, conditions: [], metadata: {}, ...over,
@@ -85,18 +87,20 @@ const TWO = { width: 2, height: 2 };
 const stored: [GridType, string, Sent, typeof ONE, Sent][] = [
   ['square', 'a whole square', { x: 3, y: 4 }, ONE, { x: 3, y: 4 }],
   ['square', 'a footprint past the far edges, brought inside', { x: 9, y: 9 }, TWO, { x: 8, y: 8 }],
-  ['none', 'a whole cell', { x: 3, y: 4 }, ONE, { x: 3, y: 4 }],
-  ['none', 'a fraction, as sent', { x: 3.5, y: 4.25 }, ONE, { x: 3.5, y: 4.25 }],
-  ['none', 'more than three decimals, to a thousandth', { x: 3.12345, y: 4 }, ONE, { x: 3.123, y: 4 }],
-  ['none', 'a sum a computer cannot hold exactly', { x: 0.1 + 0.2, y: 1.0005 }, ONE, { x: 0.3, y: 1.001 }],
-  ['none', 'a footprint past the far edges, brought inside', { x: 8.6, y: 9.99999 }, TWO, { x: 8, y: 8 }],
-  ['none', 'a footprint as large as the map, at its corner', { x: 0.7, y: 0.2 }, { width: 10, height: 10 }, { x: 0, y: 0 }],
+  ...FREE.flatMap((type): [GridType, string, Sent, typeof ONE, Sent][] => [
+    [type, 'a whole cell', { x: 3, y: 4 }, ONE, { x: 3, y: 4 }],
+    [type, 'a fraction, as sent', { x: 3.5, y: 4.25 }, ONE, { x: 3.5, y: 4.25 }],
+    [type, 'more than three decimals, to a thousandth', { x: 3.12345, y: 4 }, ONE, { x: 3.123, y: 4 }],
+    [type, 'a sum a computer cannot hold exactly', { x: 0.1 + 0.2, y: 1.0005 }, ONE, { x: 0.3, y: 1.001 }],
+    [type, 'a footprint past the far edges, brought inside', { x: 8.6, y: 9.99999 }, TWO, { x: 8, y: 8 }],
+    [type, 'a footprint as large as the map, at its corner', { x: 0.7, y: 0.2 }, { width: 10, height: 10 }, { x: 0, y: 0 }],
+  ]),
 ];
 const refused: [GridType, string, string, string, string][] = [
   ['square', '3.5', '4', 'x', WHOLE],
   ['square', '3', '4.25', 'y', WHOLE],
   ['square', '3.0000001', '4', 'x', WHOLE],
-  ...(['square', 'none'] as const).flatMap((type): [GridType, string, string, string, string][] => [
+  ...TYPES.flatMap((type): [GridType, string, string, string, string][] => [
     [type, '1e999', '4', 'x', NUMBER],
     [type, '3', '-1e999', 'y', NUMBER],
     [type, '"3"', '4', 'x', NUMBER],
@@ -126,7 +130,7 @@ describe('POST /tokens', () => {
     expect(await storedTokens(mapId)).toEqual([]);
   });
 
-  it.each(['square', 'none'] as const)('a %s map refuses a corner off it, however large the number', async (type) => {
+  it.each(TYPES)('a %s map refuses a corner off it, however large the number', async (type) => {
     const mapId = await newMap(type);
     for (const [x, y] of [['-1', '0'], ['0', '10'], ['1e300', '0'], ['0', '-1e300']]) {
       const res = await add(mapId, withPosition(x, y, ',"name":"Heron"'));
@@ -199,7 +203,9 @@ describe('PUT /tokens/:tokenId', () => {
   // holds, while the map's type changes.
   it.each([
     ['square', 'none', 400, { x: 1, y: 1 }],
+    ['square', 'hex-rows', 400, { x: 1, y: 1 }],
     ['none', 'square', 200, { x: 3.5, y: 4 }],
+    ['hex-columns', 'square', 200, { x: 3.5, y: 4 }],
   ] as const)('is judged by the type the map has under its lock: %s by then', async (then, before, status, at) => {
     const there = token();
     const mapId = await newMap(before, [there]);
@@ -272,6 +278,9 @@ describe('POST /tokens/move', () => {
     ['none', 'square', 'to the nearest whole square', { x: 3.5, y: 4.25 }, ONE, { x: 4, y: 4 }],
     ['none', 'square', 'to a whole square inside', { x: 8.7, y: 9 }, ONE, { x: 5, y: 5 }],
     ['none', 'none', 'as it stands', { x: 3.5, y: 4.257 }, ONE, { x: 3.5, y: 4.257 }],
+    ['hex-rows', 'square', 'to the nearest whole square', { x: 3.5, y: 4.25 }, ONE, { x: 4, y: 4 }],
+    ['hex-columns', 'hex-rows', 'as it stands', { x: 3.366, y: 4.257 }, ONE, { x: 3.366, y: 4.257 }],
+    ['square', 'hex-columns', 'as it stands', { x: 3, y: 4 }, ONE, { x: 3, y: 4 }],
     ['none', 'none', 'inside the smaller map', { x: 4.6, y: 0.2 }, TWO, { x: 4, y: 0.2 }],
     ['square', 'none', 'as it stands', { x: 3, y: 4 }, ONE, { x: 3, y: 4 }],
     ['square', 'square', 'inside the smaller map', { x: 9, y: 2 }, TWO, { x: 4, y: 2 }],

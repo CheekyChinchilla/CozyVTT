@@ -99,7 +99,7 @@ export default function MapGridPreview({
     const offsetY = startOf(drawH, y);
 
     // The picture, drawn as far as the map and the preview both go
-    const area = pictureArea({ width: columns, height: rows, gridSize: cellSize }, placement, picture);
+    const area = pictureArea({ width: columns, height: rows, gridType, gridSize: cellSize }, placement, picture);
     const [left, across] = shownOf(offsetX, drawW);
     const [top, down] = shownOf(offsetY, drawH);
     drawPictureOver(ctx, picture.image, { ...area, x: offsetX + area.x, y: offsetY + area.y }, { x: left, y: top, w: across, h: down });

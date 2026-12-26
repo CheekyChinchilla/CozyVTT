@@ -15,13 +15,30 @@
  * projects hold too, and which takes those of the whole number from here.
  */
 
+/** The kinds of grid made of hexes: in rows with their points up, and in columns with a flat side up. */
+export const HEX_GRID_TYPES = ['hex-rows', 'hex-columns'] as const;
+export type HexLayout = (typeof HEX_GRID_TYPES)[number];
+
 /**
  * How a map may be laid out, as it is stored. `square`: a grid of squares,
  * and a token stands on a whole square. `none`: no grid; a token stands
- * anywhere, and its position may hold a fraction of a cell.
+ * anywhere, and its position may hold a fraction of a cell. On hexes it may
+ * hold one too: the page puts a token on a hex, and the server stores where.
  */
-export const GRID_TYPES = ['square', 'none'] as const;
+export const GRID_TYPES = ['square', 'none', ...HEX_GRID_TYPES] as const;
 export type GridType = (typeof GRID_TYPES)[number];
+
+/**
+ * How far a grid goes, across and down, before it repeats, in cells: on
+ * hexes one of them along a line, and two lines from line to line. An offset
+ * of the map's picture stays under it.
+ */
+export const GRID_REPEAT: Record<GridType, { x: number; y: number }> = {
+  square: { x: 1, y: 1 },
+  none: { x: 1, y: 1 },
+  'hex-rows': { x: 1, y: Math.sqrt(3) },
+  'hex-columns': { x: Math.sqrt(3), y: 1 },
+};
 
 /** The units a map's distances may be shown in: feet, metres, miles and kilometres. */
 export const DISTANCE_UNITS = ['ft', 'm', 'mi', 'km'] as const;

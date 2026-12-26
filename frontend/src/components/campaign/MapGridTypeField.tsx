@@ -1,8 +1,9 @@
 // ============================================
 // MapGridTypeField
 // The Grid choice of Create Map and Edit Map, first in their Grid
-// Settings: a map of squares, or one with no grid. The line under it
-// says what the one chosen means for the map's tokens.
+// Settings: a map of squares, one with no grid, or one of hexes in
+// either layout. The line under it says what the one chosen means for
+// the map's tokens.
 // ============================================
 
 import { useId } from 'react';
@@ -11,6 +12,8 @@ import { GRID_TYPES, type GridType } from '@/utils/rules/mapGrid';
 const CHOICES: Record<GridType, { name: string; meaning: string }> = {
   square: { name: 'Square', meaning: 'Tokens stand on whole squares.' },
   none: { name: 'None', meaning: 'No grid is drawn, and tokens go exactly where they are put.' },
+  'hex-rows': { name: 'Hexes in rows (points up)', meaning: 'Each hex has a point at the top. Tokens stand on hexes.' },
+  'hex-columns': { name: 'Hexes in columns (flat sides up)', meaning: 'Each hex has a flat side at the top. Tokens stand on hexes.' },
 };
 
 export default function MapGridTypeField({ value, onChange }: { value: GridType; onChange: (gridType: GridType) => void }) {

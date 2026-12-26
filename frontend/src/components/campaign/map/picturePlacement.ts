@@ -5,7 +5,7 @@
 // one it keeps its own shape, each cell of the grid over that many of its
 // pixels, and its first whole square on a line of the grid: where an offset
 // is above 0, the part of a square before it takes a column, or a row, of its
-// own. The server moves walls, lights and tokens by the same rule
+// own. On hexes that is up to one repeat of them (GRID_REPEAT). The server moves walls, lights and tokens by the same rule
 // (backend/src/utils/picturePlacement.ts), and keepInStep.test.ts there holds
 // the two together.
 //
@@ -19,10 +19,12 @@
 
 import type { CampaignMap } from '@/types';
 import { MAP_LIMITS } from '@/constants/mapLimits';
+import { GRID_REPEAT, gridTypeOf, type GridType } from '@/utils/rules/mapGrid';
 import type { PxRect } from './coords';
 
-/** The three stored fields, as the server sends them. They are checked here before anything is worked out from them. */
+/** The three stored fields and the kind of grid they are for, as the server sends them. They are checked here before anything is worked out from them. */
 export interface StoredPlacement {
+  gridType?: string;
   imageCellSize?: unknown;
   imageOffsetX?: unknown;
   imageOffsetY?: unknown;
@@ -46,8 +48,10 @@ const isNumberWithin = (value: unknown, min: number, max: number): value is numb
 export function placementOf(map: StoredPlacement | null | undefined): PicturePlacement {
   const { imageCellSize: cellSize, imageOffsetX: offsetX, imageOffsetY: offsetY } = map ?? {};
   if (!isNumberWithin(cellSize, MAP_LIMITS.minImageCellSize, MAP_LIMITS.maxImageCellSize)) return STRETCHED;
-  if (!isNumberWithin(offsetX, 0, cellSize) || !isNumberWithin(offsetY, 0, cellSize)) return STRETCHED;
-  return offsetX < cellSize && offsetY < cellSize ? { cellSize, offsetX, offsetY } : STRETCHED;
+  const repeat = GRID_REPEAT[gridTypeOf(map?.gridType)];
+  const [endX, endY] = [repeat.x * cellSize, repeat.y * cellSize];
+  if (!isNumberWithin(offsetX, 0, endX) || !isNumberWithin(offsetY, 0, endY)) return STRETCHED;
+  return offsetX < endX && offsetY < endY ? { cellSize, offsetX, offsetY } : STRETCHED;
 }
 
 /** A placement as a save sends it: all three fields, since one alone would be stored beside the others as the server has them. */
@@ -60,7 +64,7 @@ export function placementFields(placement: PicturePlacement): { imageCellSize: n
  * reach past the map's edge; one with no size of its own covers the map.
  */
 export function pictureArea(
-  map: Pick<CampaignMap, 'width' | 'height' | 'gridSize'>,
+  map: Pick<CampaignMap, 'width' | 'height' | 'gridSize' | 'gridType'>,
   placement: PicturePlacement,
   picture: PictureSize,
 ): PxRect {
@@ -68,9 +72,10 @@ export function pictureArea(
     return { x: 0, y: 0, w: map.width * map.gridSize, h: map.height * map.gridSize };
   }
   const { cellSize, offsetX, offsetY } = placement;
-  const start = (offset: number) => (offset === 0 ? 0 : ((cellSize - offset) * map.gridSize) / cellSize);
+  const repeat = GRID_REPEAT[gridTypeOf(map.gridType)];
+  const start = (offset: number, cells: number) => (offset === 0 ? 0 : ((cells * cellSize - offset) * map.gridSize) / cellSize);
   const drawn = (pixels: number) => (pixels * map.gridSize) / cellSize;
-  return { x: start(offsetX), y: start(offsetY), w: drawn(picture.width), h: drawn(picture.height) };
+  return { x: start(offsetX, repeat.x), y: start(offsetY, repeat.y), w: drawn(picture.width), h: drawn(picture.height) };
 }
 
 /** What decides which place a numbered square of a map is, and which part of the picture it shows. */
@@ -85,8 +90,8 @@ export function drawnMapOf({ width, height, imageCellSize, imageOffsetX, imageOf
   return { width, height, imageCellSize: imageCellSize ?? null, imageOffsetX: imageOffsetX ?? 0, imageOffsetY: imageOffsetY ?? 0 };
 }
 
-/** A map as its picture lies on it: its size in squares, and the placement. */
-export interface PictureLying extends PictureSize { placement: PicturePlacement }
+/** A map as its picture lies on it: its size in squares, its kind of grid, and the placement. */
+export interface PictureLying extends PictureSize { gridType: GridType; placement: PicturePlacement }
 
 /** How far from one square a move of one may come out, worked out in fractions. */
 const NEARLY = 1e-6;
@@ -102,8 +107,8 @@ export function movedASquare(before: PictureLying, after: PictureLying, picture:
   if (!picture && before.placement?.cellSize !== after.placement?.cellSize) return true;
   // At one square size any picture gives the same answer: all of it moves alike.
   const size = picture ?? { width: 1, height: 1 };
-  const edges = ({ width, height, placement }: PictureLying) => {
-    const { x, y, w, h } = pictureArea({ width, height, gridSize: 1 }, placement, size);
+  const edges = ({ width, height, gridType, placement }: PictureLying) => {
+    const { x, y, w, h } = pictureArea({ width, height, gridType, gridSize: 1 }, placement, size);
     return [x, y, x + w, y + h];
   };
   const to = edges(after);

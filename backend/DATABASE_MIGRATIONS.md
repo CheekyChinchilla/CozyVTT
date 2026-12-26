@@ -413,7 +413,8 @@ about; the list is not exhaustive.
   `src/__tests__/migrationsUndoneAsWhole.test.ts` checks the file's shape.
 
 - `20261224223123_add_map_grid_type_and_distance` - How a map is laid out, and the
-  unit and scale of its distances: `Map.gridType` (`square` or `none`),
+  unit and scale of its distances: `Map.gridType` (`square`, `none`,
+  `hex-rows` or `hex-columns`),
   `Map.distanceUnit` (`ft`, `m`, `mi` or `km`) and `Map.distancePerCell`, how
   far one cell is in that unit. One `ALTER TABLE ... ADD COLUMN` for the
   three. The first two are `TEXT NOT NULL` with a constant default, `square`
@@ -444,8 +445,8 @@ about; the list is not exhaustive.
   to the whole number already stored, 2 on a map at 1.5, is no change, and
   the map is at 1.5 after the upgrade.
 
-  1.9.0 reads every map as one of squares, a map with no grid included,
-  whose tokens may stand on a fraction of a cell. It moves none of them on
+  1.9.0 reads every map as one of squares, a map with no grid or of hexes
+  included, whose tokens may stand on a fraction of a cell. It moves none of them on
   its own: it sends, draws and works out sight from the position as stored,
   and an update of a token that sends no `position` keeps the fraction. It
   accepts only whole squares in a drop or an update, so until such a token
@@ -460,8 +461,8 @@ about; the list is not exhaustive.
   - Sent to another map, it keeps its fraction there, on a map of squares
     too.
 
-  A later upgrade finds `gridType` as it was, so a map with no grid is one
-  again and takes the fractions its tokens still have. A token that 1.9.0
+  A later upgrade finds `gridType` as it was, so a map with no grid or
+  of hexes is one again and takes the fractions its tokens still have. A token that 1.9.0
   sent to a map of squares stays on its fraction there until it is dragged,
   its size is changed, it is sent to another map of squares, or an edit makes
   its map smaller. Each of these puts it on a whole square.

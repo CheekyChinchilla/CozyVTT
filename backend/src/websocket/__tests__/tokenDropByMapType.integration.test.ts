@@ -22,7 +22,7 @@ jest.setTimeout(30000);
 const runId = randomUUID().slice(0, 8);
 const OWN = 'own-token';
 const HIDDEN = 'hidden-token';
-const TYPES = ['square', 'none'] as const;
+const TYPES = ['square', 'none', 'hex-rows', 'hex-columns'] as const;
 type GridType = (typeof TYPES)[number];
 type Moved = { tokenId: string; mapId: string; x: number; y: number; movedBy: string | null; dragging?: boolean };
 
@@ -103,6 +103,10 @@ describe('a drop a map takes', () => {
     ['none', { x: 3.5, y: 4.25 }, { x: 3.5, y: 4.25 }],
     ['none', { x: 3.12345, y: 4 }, { x: 3.123, y: 4 }],
     ['none', { x: 9.6, y: 0.0001 }, { x: 9, y: 0 }],
+    // The second hex of the second row, and the second of the second column, of a map 10 cells high.
+    ['hex-rows', { x: 1.5, y: 8.0566 }, { x: 1.5, y: 8.057 }],
+    ['hex-columns', { x: 0.943, y: 7.5 }, { x: 0.943, y: 7.5 }],
+    ['hex-columns', { x: 9.6, y: 0.0001 }, { x: 9, y: 0 }],
   ] as const)('on a %s map, at %j, is stored and told as %j', async (type, sent, at) => {
     await layOut(type);
     const told = [player, gm, other].map((s) => waitForEvent<Moved>(s, 'token.moved'));

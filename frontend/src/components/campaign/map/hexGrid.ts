@@ -38,12 +38,10 @@
 // ============================================
 
 import type { Position, Size } from '@/types';
-import { roundPosition } from '@/utils/rules/mapGrid';
+import { GRID_REPEAT, roundPosition, type HexLayout } from '@/utils/rules/mapGrid';
 import { clampTokenPosition, footprintOf, sizeInCells, tokenCentre, type CentredToken } from '@/utils/tokenCentre';
 import { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
 import type { Point } from './mapGeometry';
-
-export type HexLayout = 'hex-rows' | 'hex-columns';
 
 /** A pattern of hexes: its layout, and the distance between two neighbours' centres in map pixels, above 0. */
 export interface HexGrid { type: HexLayout; cellPx: number }
@@ -150,9 +148,9 @@ export function nearestHexCorner(grid: HexGrid, at: Point): Point {
   return inPx(grid, nearestSite(cornersOf(grid.type, middleUnder(grid.type, to).hex), to).at);
 }
 
-/** How far the pattern goes before it repeats, across and down, in map pixels: one hex one way, two lines the other. */
+/** How far the pattern goes before it repeats, across and down, in map pixels: one hex one way, two lines the other (GRID_REPEAT). */
 export function hexRepeatPx(grid: HexGrid): { w: number; h: number } {
-  const { x, y } = inPx(grid, pointOf(grid.type, 1, 2 * LINE_APART));
+  const { x, y } = inPx(grid, GRID_REPEAT[grid.type]);
   return { w: x, h: y };
 }
 

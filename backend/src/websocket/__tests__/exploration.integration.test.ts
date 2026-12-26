@@ -142,6 +142,7 @@ describe('exploration:reveal', () => {
     ['an object', { imageCellSize: { valueOf: 'x' } }],
     ['a cell size of nothing', { imageCellSize: 0 }],
     ['an offset below 0', { imageOffsetX: -1 }],
+    ['an offset longer than any map has', { imageOffsetY: 3464.11 }],
     ['a list', { imageOffsetY: [0] }],
     ['null for a side', { width: null }],
   ])('stores nothing of one that says something no map is: %s', async (_what, odd) => {
@@ -151,6 +152,25 @@ describe('exploration:reveal', () => {
     await refused;
     expect(await prisma.mapExploration.count({ where: { mapId } })).toBe(0);
     p1.disconnect();
+  });
+
+  // The longest offsets there are: hexes repeat every √3 cells on one side.
+  it.each([
+    ['hex-rows', { imageOffsetX: 1999.99, imageOffsetY: 3464.1 }],
+    ['hex-columns', { imageOffsetX: 3464.1, imageOffsetY: 1999.99 }],
+  ])('is taken of a %s map whose picture starts as far in as it can', async (gridType, offsets) => {
+    const placed = { imageCellSize: 2000, ...offsets };
+    const hexes = await prisma.map.create({ data: { campaignId, name: 'Hexes', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50, gridType, ...placed, tokens: [], annotations: [], explorationEnabled: true } });
+    await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: hexes.id } });
+    try {
+      const p1 = await server.connectAndAuth(p1Cookie, campaignId);
+      const state = waitForEvent<StateEvent>(p1, 'exploration:state');
+      p1.emit('exploration:reveal', { mapId: hexes.id, cells: [7], ...DRAWN, ...placed });
+      expect((await state).cells).toEqual([7]);
+      p1.disconnect();
+    } finally {
+      await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
+    }
   });
 
   // One stored before the size limits: longer than a map can be made now, and still small enough to remember.

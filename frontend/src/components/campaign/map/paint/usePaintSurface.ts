@@ -875,7 +875,7 @@ export function usePaintSurface(options: PaintSurfaceOptions) {
       ctx.fillRect(0, 0, width, height);
     }
     if (ownPicture) {
-      const squares = { width: map.width, height: map.height, gridSize: size.pixelsPerSquare };
+      const squares = { width: map.width, height: map.height, gridType: map.gridType, gridSize: size.pixelsPerSquare };
       drawPictureOver(ctx, ownPicture.image, pictureArea(squares, placement, sizeOfPicture(ownPicture.image)), { x: 0, y: 0, w: width, h: height });
     }
     // Each tile as the picture saved had it, as a change first reaches it:

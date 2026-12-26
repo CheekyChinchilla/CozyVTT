@@ -20,7 +20,7 @@
 
 import type { WallSegment, LightSource } from '../types/walls';
 import logger from '../utils/logger';
-import { pictureStart, type PictureSize } from '../utils/picturePlacement';
+import { pictureStart, type PicturedMap, type PictureSize } from '../utils/picturePlacement';
 import { lightAsRead, lightHasPlace, wallEnds } from '../utils/storedGeometry';
 import { toHundredths, type PicturePlacement } from '../validators/maps';
 
@@ -73,8 +73,8 @@ export interface UVTTExportInput {
   imageBuffer: Buffer;     // raw image file bytes
   /** The picture's size as it is shown, in its own pixels */
   picture: PictureSize;
-  /** How the picture lies under the grid */
-  placement: PicturePlacement;
+  /** How the picture lies under the grid, and which kind of grid it is */
+  placement: Pick<PicturedMap, 'gridType' | keyof PicturePlacement>;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

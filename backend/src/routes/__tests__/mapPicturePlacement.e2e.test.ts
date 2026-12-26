@@ -287,6 +287,84 @@ describe('the three on an update of a lined-up map', () => {
   });
 });
 
+// Hexes repeat every √3 cells from line to line, so on that side the first
+// whole hex may start further into the picture than a cell.
+describe('an offset on a map of hexes', () => {
+  const LONG_X = 'Image offset (x) must be a number from 0 to less than 1.732 times the image cell size';
+  const LONG_Y = 'Image offset (y) must be a number from 0 to less than 1.732 times the image cell size';
+  /** `along` is the side a line of hexes runs, `across` the one from line to line. */
+  const layouts = [
+    ['hex-rows', { along: 'imageOffsetX', across: 'imageOffsetY', alongMessage: X_MESSAGE, acrossMessage: LONG_Y }],
+    ['hex-columns', { along: 'imageOffsetY', across: 'imageOffsetX', alongMessage: Y_MESSAGE, acrossMessage: LONG_X }],
+  ] as const;
+
+  it.each(layouts)('is taken up to one repeat of them, on create and on update: %s', async (gridType, { along, across }) => {
+    // 121.24 of the 121.2436 the hexes of 70 repeat in.
+    const longest = { imageCellSize: 70, [along]: 69.99, [across]: 121.24 };
+    const made = await create({ gridType, ...longest });
+    expect(made.status).toBe(201);
+    expect(await stored(made.body.map.id)).toEqual(longest);
+
+    const mapId = await newMap({ gridType });
+    expect((await put(mapId, longest)).status).toBe(200);
+    expect(await stored(mapId)).toEqual(longest);
+  });
+
+  it.each(layouts)('is refused past it on either side, in the words of that side: %s', async (gridType, { along, across, alongMessage, acrossMessage }) => {
+    const mapId = await newMap({ gridType });
+    for (const [body, message] of [
+      [{ imageCellSize: 70, [along]: 70 }, alongMessage],
+      [{ imageCellSize: 70, [across]: 121.25 }, acrossMessage],
+      [{ imageCellSize: 70, [across]: 121.246 }, acrossMessage],
+      [{ imageCellSize: 70, [across]: -1 }, acrossMessage],
+      [{ imageCellSize: 70, [across]: '100' }, acrossMessage],
+      [{ imageCellSize: 70, [along]: null }, alongMessage],
+    ] as const) {
+      refusedWith(await create({ gridType, ...body }), message);
+      refusedWith(await put(mapId, { name: 'Renamed', ...body }), message);
+      // The type the request gives the map decides, whatever it was.
+      refusedWith(await put(await newMap(), { gridType, ...body }), message);
+    }
+    expect(await stored(mapId)).toEqual(STRETCHED);
+    expect(await nameOf(mapId)).toBe('Fen');
+  });
+
+  it.each(layouts)('that no map of squares can have is refused when the type alone is changed: %s', async (gridType, { across }) => {
+    const at = { ...placed(70), [across]: 105 };
+    const mapId = await newMap({ gridType, ...at });
+    for (const to of ['square', 'none', gridType === 'hex-rows' ? 'hex-columns' : 'hex-rows']) {
+      refusedWith(await put(mapId, { name: 'Renamed', gridType: to }), across === 'imageOffsetX' ? X_MESSAGE : Y_MESSAGE);
+    }
+    expect(await stored(mapId)).toEqual(at);
+    expect(await prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { name: true, gridType: true } })).toEqual({ name: 'Fen', gridType });
+
+    // The same type sent back changes nothing, and with an offset that fits the new type the change is taken.
+    expect((await put(mapId, { gridType })).status).toBe(200);
+    expect((await put(mapId, { gridType: 'square', [across]: 35 })).status).toBe(200);
+    expect(await stored(mapId)).toEqual({ ...placed(70), [across]: 35 });
+  });
+
+  // Each reads the map before it has the lock, where the offset it sends
+  // still fits the type.
+  it('is compared with the type the save before it left', async () => {
+    const mapId = await newMap({ gridType: 'hex-rows', ...placed(70) });
+    const waiting = async (count: number) => {
+      while (writersWaitingFor(mapId) < count) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    };
+    const answers: Promise<request.Response>[] = [];
+    await withMapsLocked([mapId], async () => {
+      answers.push(put(mapId, { gridType: 'square' }).then((res) => res));
+      await waiting(1);
+      answers.push(put(mapId, { imageOffsetY: 105 }).then((res) => res));
+      await waiting(2);
+    });
+    const [first, second] = await Promise.all(answers);
+    expect(first.status).toBe(200);
+    refusedWith(second, Y_MESSAGE);
+    expect(await stored(mapId)).toEqual(placed(70));
+  });
+});
+
 describe('who is sent the three', () => {
   it('every member who may read the map, on opening it, in the lists and on every edit', async () => {
     const mapId = await newMap();

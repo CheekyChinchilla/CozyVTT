@@ -1094,7 +1094,7 @@ Three more fields say how the map is laid out and measured. Each may be left out
 
 | Field | Values | Left out on create | A refused value's `message` |
 |---|---|---|---|
-| `gridType` | `square` (a grid of squares) or `none` (no grid) | `square` | `Grid type must be square or none` |
+| `gridType` | `square` (a grid of squares), `none` (no grid), `hex-rows` (hexes with a point at the top, side by side in rows, every second row half a hex to the right) or `hex-columns` (hexes with a flat side at the top, one under another in columns, every second column half a hex down). On hexes one cell is the distance between the centres of two neighbours, and the first hex touches the map's top and left edges | `square` | `Grid type must be square, none, hex-rows or hex-columns` |
 | `distanceUnit` | `ft`, `m`, `mi` or `km`: the unit the map's distances are shown in, a label only | `ft` | `Distance unit must be ft, m, mi or km` |
 | `distancePerCell` | How far one cell is in that unit: a number from 0.1 to 1,000, rounded to two decimal places, or `null` | `null` | `Distance per cell must be a number from 0.1 to 1000` |
 
@@ -1107,12 +1107,14 @@ Three more fields place the map's picture under its grid. Each may be left out, 
 | Field | Values | Left out on create | A refused value's `message` |
 |---|---|---|---|
 | `imageCellSize` | The size of one cell in the picture's own pixels: a number from 4 to 2,000, rounded to two decimal places, or `null` for a picture stretched across the whole map | `null` | `Image cell size must be a number from 4 to 2000 pixels` |
-| `imageOffsetX` | Where the first whole cell starts in the picture, from its left, in its own pixels: from 0 to less than `imageCellSize` | `0` | `Image offset (x) must be a number from 0 to less than the image cell size` |
-| `imageOffsetY` | The same, from the picture's top | `0` | `Image offset (y) must be a number from 0 to less than the image cell size` |
+| `imageOffsetX` | Where the first whole cell starts in the picture, from its left, in its own pixels: from 0 to less than `imageCellSize`, or on `hex-columns` to less than 1.732 times it | `0` | `Image offset (x) must be a number from 0 to less than the image cell size` |
+| `imageOffsetY` | The same, from the picture's top; the longer limit is that of `hex-rows` | `0` | `Image offset (y) must be a number from 0 to less than the image cell size` |
+
+Hexes repeat every 1.732 cells from line to line, so on that side an offset may be longer than a cell. Past it, `imageOffsetY` on `hex-rows` answers `Image offset (y) must be a number from 0 to less than 1.732 times the image cell size`, and the same with `(x)` on `hex-columns`.
 
 An offset above 0 on a map with no `imageCellSize` answers `400` with `An image offset needs an image cell size`. `imageCellSize: null` on an update sets both offsets to 0. `gridSize` stays the size a cell is drawn at, so a picture whose cells are 70.4 pixels on a map with a `gridSize` of 70 is drawn at 70 / 70.4 of its size.
 
-`width` and `height` are stored as sent. To hold a whole picture, a map needs its width divided by `imageCellSize`, plus `1 - imageOffsetX / imageCellSize` when `imageOffsetX` is above 0, rounded up; and the same down. A map smaller than that shows the part of the picture that fits.
+`width` and `height` are stored as sent. To hold a whole picture, a map needs its width divided by `imageCellSize`, plus `r - imageOffsetX / imageCellSize` when `imageOffsetX` is above 0, rounded up; and the same down. `r` is 1, and 1.732 for `imageOffsetX` on `hex-columns` and `imageOffsetY` on `hex-rows`. A map smaller than that shows the part of the picture that fits.
 
 A Universal VTT import (`POST /api/campaigns/:id/maps/import-uvtt`) works out the three, and `width` and `height`, from the file. Where the file's square size does not fit its picture, `imageCellSize` is `null` and the answer's `warnings` says why.
 
@@ -1129,6 +1131,8 @@ An update that changes `imageUrl` on a map lined up before or after it leaves wa
 
 A token's `position` is in cells from the map's bottom-left corner. On a `square` map the server accepts and stores only whole numbers for `x` and `y`. On a map of any other type they may hold a fraction, kept to a thousandth of a cell (3.12345 is stored as 3.123). On every map the whole footprint is kept inside the map: an update that sends a `size` and no `position` moves the token back from the far edge until it fits, and on a `square` map puts one that stood on a fraction on the nearest whole square. This holds for a token added, updated or moved to another map, and for a drop at the live table (`token.move.end`). `Invalid token position (x): must be a whole number of squares` answers a fraction on a `square` map, and `Invalid token position (x): must be a number` anything that is not a finite number, on any map; both are `400`, naming the side.
 
+On a hex map the web page puts a token on a hex and the server does not, so a program that places one works the position out. On `hex-rows`, counting rows and hexes from 0 at the top left, hex `h` of row `r` has its centre `h + 0.5` cells from the left (`h + 1` in an odd row) and `r * 0.8660254 + 0.5773503` cells from the top. A token of size 1 or 3 stands with its middle there: its `x` is that distance less half its width, and its `y` the map's `height` less that distance less half its height. One of size 2 stands with its middle on a corner, where three hexes meet. On `hex-columns` across and down change places.
+
 An entry of the stored token list that is no token (null, text, a number, a list, or an object with no `id` or no `position`) is left out of every answer, and stays stored as it is through every change of the map and its tokens. A side of a stored token's `size` that is not a number above 0 counts as one cell wherever the token is seen from, seen or placed; the answers carry it as it is stored. A stored `sightRadius` is read as a number by the rule for a wall's ends below; one that gives none, or is below 0, is 0, no darkvision. The answers carry it as it is stored too.
 
 A stored token whose `position` has a side that is not a finite number has no place on the map. The GM is sent it as it is stored, and no player or spectator is, its own controller included; it sees nothing on a lit map, and takes no square from a token placed at the nearest free one. A change of the map or a move to another keeps its `position` as it is stored; a `position` sent for it, or a `token.move.end`, puts it down like any other.
@@ -1139,7 +1143,7 @@ A stored wall's `x1`, `y1`, `x2` and `y2` are read as numbers where they give on
 
 A stored light's `x`, `y`, `brightRadius` and `dimRadius` are read as numbers by the same rule, and sent as the numbers they are read as. With no `dimRadius` stored, or null, a light reaches as far as its `brightRadius`, and 3 cells with neither; with no `brightRadius` it is 0. A radius that gives no number, or is below 0, is 0. A light whose `x` or `y` gives no number has no place: that side is sent as it is stored, and the light is left out of a Universal VTT export. Such a light lights nothing, and nor does one whose radii are both 0 or whose `enabled` is not `true`. An `enabled` stored as anything but `true` or `false` is sent as `false`, and the light goes into a Universal VTT export as switched off.
 
-Changing `gridType` from `none` to `square` moves every token on the map to the nearest whole square inside the map, in the same write. Changing it from `square` to `none` moves nothing. A smaller `width` or `height` moves every token past the new edge inside it, in the same write.
+Changing `gridType` to `square` moves every token on the map to the nearest whole square inside the map, in the same write. Any other change of it moves no token by itself. On a map with an `imageCellSize` it can change where the picture is drawn, and what stands on the picture then moves with it. A change that leaves an offset too long for the new type answers `400` with that offset's sentence. A smaller `width` or `height` moves every token past the new edge inside it, in the same write.
 
 The answer's `map` carries the new positions. Who else is told depends on the map. If it is the one the table is on, every member is sent the map again, once (`map.changed`), and no `token.moved`. If it is any other, players are told nothing, and each of the GM's open pages is sent one `token.moved` for each token that moved, with its new `x` and `y` and `movedBy` null.
 
