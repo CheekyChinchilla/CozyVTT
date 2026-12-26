@@ -8,7 +8,9 @@
 
 import { foggedTable, square, token, type FoggedTable, type Listener, type StoredToken } from '../../__tests__/helpers/foggedTable';
 import { prisma } from '../../__tests__/helpers/db';
+import { prisma as appPrisma } from '../../config/database';
 import { clearState } from '../initiativeState';
+import { applyRoleToLiveSockets } from '../utils';
 
 jest.setTimeout(30000);
 
@@ -156,6 +158,61 @@ describe('a roll from a creature some players are sent', () => {
     await bite();
     expect(heard()).toEqual(['gm', 'player']);
     expect(await logged()).toEqual(['gm']);
+  });
+});
+
+describe('a roll whose GM hands the seat over while it waits', () => {
+  const seat = (userId: string) => table.rest.gm.put(`/api/campaigns/${table.campaignId}/gm`).send({ userId });
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await prisma.campaignMembership.updateMany({ where: { campaignId: table.campaignId, role: 'GM' }, data: { role: 'PLAYER' } });
+    await prisma.campaignMembership.update({ where: { userId_campaignId: { userId: table.ids.gm, campaignId: table.campaignId } }, data: { role: 'GM' } });
+    for (const who of EVERYONE) await applyRoleToLiveSockets(table.ids[who], table.campaignId, who === 'gm' ? 'GM' : who === 'spectator' ? 'SPECTATOR' : 'PLAYER');
+  });
+
+  /** The GM's roll, whose next read of `from` answers once `newGm` has the seat. */
+  async function biteAsTheSeatGoesTo(newGm: Who, from: 'user' | 'map'): Promise<void> {
+    const model: { findUnique: (...args: never[]) => unknown } = appPrisma[from];
+    const read = model.findUnique.bind(model);
+    jest.spyOn(model, 'findUnique').mockImplementationOnce(async (...args) => {
+      const answer = await read(...args);
+      expect((await seat(table.ids[newGm])).status).toBe(200);
+      return answer;
+    });
+    expect(await bite()).toMatchObject({ ok: true });
+  }
+
+  /** The events of the roll one page had. */
+  const rolls = (who: Who) => table[who].events('dice.rolled', 'dice.rolled.secret').map(({ event }) => event);
+
+  it.each(['user', 'map'] as const)('stays with them and the new GM, for a creature no player is sent (at the read of the %s)', async (from) => {
+    await table.set({ tokens: [scout(), goblin(5, 5)] });
+    await biteAsTheSeatGoesTo('other', from);
+    expect(heard()).toEqual(['gm', 'other']);
+    expect(rolls('gm')).toEqual(['dice.rolled']);
+    expect(rolls('other')).toEqual(['dice.rolled.secret']);
+    for (const who of ['player', 'spectator'] as const) expect(table[who].heardOf(NAME)).toBe(false);
+    expect(await logged()).toEqual(['gm', 'other']);
+  });
+
+  it.each(['user', 'map'] as const)('goes to the players who see the creature, for one some of them are sent (at the read of the %s)', async (from) => {
+    // The old GM has a token of their own there, which sees it too.
+    await table.set({ tokens: [scout(), token('guide', 3, 5, { controlledBy: table.ids.gm }), goblin(5, 5)], ...LIT });
+    await biteAsTheSeatGoesTo('other', from);
+    expect(heard()).toEqual(['gm', 'player', 'other']);
+    expect(rolls('gm')).toEqual(['dice.rolled']);
+    expect(rolls('player')).toEqual(['dice.rolled']);
+    expect(rolls('other')).toEqual(['dice.rolled.secret']);
+    expect(table.spectator.heardOf(NAME)).toBe(false);
+    expect(await logged()).toEqual(['gm', 'other']);
+  });
+
+  it('is a secret roll to a player who has the seat by then, though they were sent the creature', async () => {
+    await table.set({ tokens: [scout(), goblin(5, 5)], ...LIT });
+    await biteAsTheSeatGoesTo('player', 'map');
+    expect(heard()).toEqual(['gm', 'player']);
+    expect(rolls('player')).toEqual(['dice.rolled.secret']);
+    expect(await logged()).toEqual(['gm', 'player']);
   });
 });
 

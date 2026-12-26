@@ -154,11 +154,11 @@ export function stillInCampaign<T>(sockets: readonly T[], campaignId: string): T
 }
 
 /**
- * Send one of a map's live edits (its walls, lights, fog, settings, pings,
- * the explored-memory reset) to everyone who may read that map
- * (canReadMap): the whole campaign while it is the map on screen, the GM's
+ * Send an event of a map that is stored nowhere, a ping, to everyone who may
+ * read that map (canReadMap): the whole campaign while it is the map on screen, the GM's
  * sockets for any other. A prepared map's layout is the GM's until they
- * switch to it, on the live connection as on its fetch.
+ * switch to it, on the live connection as on its fetch. What a change of the
+ * map tells goes in the map's turn (tellMap and tellingChange in shared.ts).
  * `exceptSocketId` leaves out the sender where the event is not echoed.
  * Best-effort: a failure is logged and goes no further.
  */

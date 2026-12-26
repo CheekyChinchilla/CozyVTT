@@ -18,7 +18,7 @@ import { tellInMapTurn, withMapsLocked, positionOnMap, type MapTurn } from '../.
 import { placeOf } from '../../utils/tokenCentre';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
 import { bestEffort, campaignSockets, oncePerMember, stillInCampaign } from '../utils';
-import { roleNow } from '../mapAccess';
+import { NOT_IN_CAMPAIGN, roleIn, roleNow, roleSince } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
 import { orderCrossedBy, tokenNews, tokensAsTold } from '../fogTokens';
 import { noteSightChange, sightChangesOf } from '../sightChanges';
@@ -163,7 +163,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       return before;
     });
   }
-  function dragAudienceFor(mapId: string, token: Token): Promise<DragAudience> {
+  function dragAudienceFor(campaignId: string, mapId: string, token: Token): Promise<DragAudience> {
     const cached = drags.get(token.id);
     const now = Date.now();
     const changes = sightChangesOf(mapId);
@@ -177,7 +177,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     // change of the fog, which goes by where the token is stored, so either
     // may be true of a page then.
     const before = sameSight ? leftBy(cached) : Promise.resolve(null);
-    const deciding = decideDragAudience(mapId, token.id, changes).then(async (audience) => {
+    const deciding = decideDragAudience(campaignId, mapId, token.id, changes).then(async (audience) => {
       const left = await before;
       if (left && left.changes === changes) {
         audience.holding = left.holding;
@@ -194,15 +194,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     deciding.catch(() => { decision.at = 0; });
     return deciding;
   }
-  async function decideDragAudience(mapId: string, tokenId: string, changes: number): Promise<DragAudience> {
+  async function decideDragAudience(campaignId: string, mapId: string, tokenId: string, changes: number): Promise<DragAudience> {
     const audience = nobodyYet(changes);
-    const campaignId = socket.campaignId;
-    if (!campaignId) return audience;
     const members = await campaignSockets(io, campaignId);
     const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: PLANES_SELECT } } });
-    // The frame's own check of the map was against the campaign the socket
-    // was in then; one that waited while the socket joined another is sent
-    // to nobody there.
     if (!map || map.campaignId !== campaignId) return audience;
     const tokens = readTokens(map.tokens);
     const token = tokens.find((t) => t.id === tokenId);
@@ -361,14 +356,14 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * answered as the decision read it, or a name the GM has just covered would
    * go out with it.
    */
-  async function dragTold(mapId: string, token: Token, readAt: number): Promise<{ audience: DragAudience; token: Token; members: Awaited<ReturnType<typeof campaignSockets>> }> {
+  async function dragTold(campaignId: string, mapId: string, token: Token, readAt: number): Promise<{ audience: DragAudience; token: Token; members: Awaited<ReturnType<typeof campaignSockets>> }> {
     for (;;) {
-      const audience = await dragAudienceFor(mapId, token);
+      const audience = await dragAudienceFor(campaignId, mapId, token);
       // Decided once for the whole drag, so each event goes only to those of
       // them still in this campaign: a socket that authenticated into another
       // since is not sent its old table's token positions. Reading the room
       // is in memory, with no database work per frame.
-      const members = await campaignSockets(io, socket.campaignId!);
+      const members = await campaignSockets(io, campaignId);
       if (audience.changes === sightChangesOf(mapId)) {
         return { audience, members, token: audience.changes === readAt ? token : audience.token ?? token };
       }
@@ -379,8 +374,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * The start of a drag, to the members decided for it who have the token
    * where it stands.
    */
-  async function emitDragStart(asRead: Token, readAt: number, mapId: string): Promise<void> {
-    const { audience, token, members } = await dragTold(mapId, asRead, readAt);
+  async function emitDragStart(campaignId: string, asRead: Token, readAt: number, mapId: string): Promise<void> {
+    const { audience, token, members } = await dragTold(campaignId, mapId, asRead, readAt);
     for (const s of members) {
       const member = s as unknown as AuthenticatedSocket;
       if (decidedFor(member, audience, token.id) && audience.holding.has(s.id)) {
@@ -403,10 +398,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * was sent after the next, and a hold let go, whose last frame has the
    * token at home, was left drawn wherever that slow one had it.
    */
-  async function emitDragFrame(asRead: Token, readAt: number, mapId: string, currentMapId: string | null, x: number, y: number, drag: Drag, turn: number): Promise<void> {
+  async function emitDragFrame(campaignId: string, asRead: Token, readAt: number, mapId: string, currentMapId: string | null, x: number, y: number, drag: Drag, turn: number): Promise<void> {
     const goesOn = () => carrying.get(asRead.id) === drag && turn > drag.sent;
     if (!goesOn()) return;
-    const { audience, token, members } = await dragTold(mapId, asRead, readAt);
+    const { audience, token, members } = await dragTold(campaignId, mapId, asRead, readAt);
     // The last wait is over: what follows is sent before anything else runs.
     if (!goesOn()) return;
     const there: Token = { ...token, position: { x, y } };
@@ -546,6 +541,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // drag. A drag sends one, so it has a budget of its own, apart from
       // the frames.
       if (!withinCeiling(socket, 'token.move.start')) return;
+      const { campaignId, userId, role: sentAs } = socket;
 
       const { tokenId, mapId } = data;
 
@@ -577,17 +573,23 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // and its current map: a map the GM is preparing is not a player's to
       // touch until it is shown (canReadMap, the rule its fetch applies)
       const map = await prisma.map.findUnique({
-        where: { id: mapId, campaignId: socket.campaignId },
+        where: { id: mapId, campaignId },
         include: { campaign: { select: { status: true, currentMapId: true } } },
       });
 
-      if (!map || map.campaignId !== socket.campaignId || !canReadMap(socket.role, mapId, map.campaign.currentMapId)) {
+      // Asked again of a member whose role or campaign changed meanwhile.
+      const role = await roleSince(socket, { campaignId, userId, role: sentAs });
+      if (role === undefined) {
+        socket.emit('error', { message: NOT_IN_CAMPAIGN });
+        return;
+      }
+      if (!map || map.campaignId !== campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) {
         socket.emit('error', { message: 'Map not found' });
         return;
       }
 
       // One a player is not sent and does not control is no token to them.
-      const token = await tokenNamed(map, socket.role, socket.userId, tokenId);
+      const token = await tokenNamed(map, role, userId, tokenId);
       if (!token) {
         socket.emit('error', { message: 'Token not found' });
         return;
@@ -597,26 +599,28 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // The same rule the REST update route applies, so the channels cannot
       // drift: the GM, or a player (never a spectator) who controls it.
-      if (!canControlToken(socket.role, token.controlledBy, socket.userId)) {
-        socket.emit('error', { message: moveRefusal(socket.role) });
+      if (!canControlToken(role, token.controlledBy, userId)) {
+        socket.emit('error', { message: moveRefusal(role) });
         return;
       }
 
       // The same plane rule the REST update route applies.
-      if (!(await canActOnTokenPlane(socket.role, token, socket.campaignId, socket.userId!))) {
+      if (!(await canActOnTokenPlane(role, token, campaignId, userId!))) {
         socket.emit('error', { message: OTHER_PLANE_REFUSAL });
         return;
       }
 
       // And the same session rule: a player's drag waits for the session.
-      if (!canMoveTokensNow(socket.role, map.campaign.status)) {
+      if (!canMoveTokensNow(role, map.campaign.status)) {
         socket.emit('error', { message: PAUSED_MOVE_REFUSAL });
         return;
       }
 
-      await emitDragStart(token, readAt, mapId);
+      // The table it has left meanwhile has the token put back (releaseHeldTokens).
+      if (roleIn(socket, campaignId) === undefined) return;
+      await emitDragStart(campaignId, token, readAt, mapId);
 
-      logger.debug('token.move.start', { tokenId, userId: socket.userId, mapId });
+      logger.debug('token.move.start', { tokenId, userId, mapId });
     } catch (error) {
       logger.error('token.move.start failed', { err: error });
       socket.emit('error', { message: 'Failed to start token movement' });
@@ -630,13 +634,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * TOKEN.MOVE - Position updates during drag (throttled to 60/s)
    * Validates coordinates and broadcasts to campaign
    */
-  const handleTokenMove = throttle(async (socket: AuthenticatedSocket, data: { tokenId: string; mapId: string; x: number; y: number }, drag: Drag) => {
+  const handleTokenMove = throttle(async (socket: AuthenticatedSocket, campaignId: string, data: { tokenId: string; mapId: string; x: number; y: number }, drag: Drag) => {
     const turn = ++drag.taken;
     try {
-      if (!socket.campaignId) {
-        return; // Silently ignore if not authenticated
-      }
-
       // Flood ceiling: drop excess frames silently — the 16ms throttle
       // already paces legitimate drags well under this limit. Frames have
       // this budget to themselves; the start and the drop have their own.
@@ -657,11 +657,12 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // (this handler fires up to ~60×/s during a drag, so one query per frame
       // instead of two is the meaningful per-frame win).
       const map = await prisma.map.findUnique({
-        where: { id: mapId, campaignId: socket.campaignId },
+        where: { id: mapId, campaignId },
         select: { width: true, height: true, campaignId: true, tokens: true, campaign: { select: { status: true, currentMapId: true } } },
       });
 
-      if (!map || map.campaignId !== socket.campaignId || !canReadMap(socket.role, mapId, map.campaign.currentMapId)) {
+      const role = roleIn(socket, campaignId);
+      if (!map || map.campaignId !== campaignId || role === undefined || !canReadMap(role, mapId, map.campaign.currentMapId)) {
         return; // Silently ignore invalid map during rapid updates
       }
 
@@ -688,7 +689,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         return;
       }
 
-      if (!canControlToken(socket.role, movingToken.controlledBy, socket.userId)) {
+      if (!canControlToken(role, movingToken.controlledBy, socket.userId)) {
         // Until its pick-up is judged (drag.named), the sender may not be
         // sent this token at all: the drag ends as one of no token does, or
         // the frames that go on taking from their allowance would tell.
@@ -698,13 +699,15 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // The plane rule, as on the start and the drop. It reads the database
       // only for a spirit-layer token moved by someone other than the GM.
-      if (!(await canActOnTokenPlane(socket.role, movingToken, socket.campaignId, socket.userId!))) {
+      // Its sender's role or campaign may change meanwhile: the next frame is
+      // judged by it.
+      if (!(await canActOnTokenPlane(role, movingToken, campaignId, socket.userId!)) || roleIn(socket, campaignId) !== role) {
         return;
       }
 
       // A player's frames are dropped through a pause too, or the token
       // would still wander on everyone else's screen.
-      if (!canMoveTokensNow(socket.role, map.campaign.status)) {
+      if (!canMoveTokensNow(role, map.campaign.status)) {
         return;
       }
 
@@ -713,7 +716,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // draws the token where it is being carried but leaves where it
       // stands, which decides sight and explored memory, until the drop, so
       // carrying a player's token about reveals nothing on the way.
-      await emitDragFrame(movingToken, readAt, mapId, map.campaign.currentMapId, x, y, drag, turn);
+      await emitDragFrame(campaignId, movingToken, readAt, mapId, map.campaign.currentMapId, x, y, drag, turn);
     } catch (error) {
       logger.error('token.move failed', { err: error });
     }
@@ -722,7 +725,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
   socket.on('token.move', (data: { tokenId: string; mapId: string; x: number; y: number } | null | undefined) => {
     // Outside a drag, or naming no token: dropped before it costs a read.
     const drag = data ? carrying.get(data.tokenId) : undefined;
-    if (data && drag) handleTokenMove(socket, data, drag);
+    // A connection that leaves its campaign carries nothing any more, so one in a drag is in one.
+    if (data && drag && socket.campaignId) handleTokenMove(socket, socket.campaignId, data, drag);
   });
 
   /**
@@ -740,13 +744,14 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // The drag ends here for its frames, whatever becomes of the drop: one
       // refused below has still put the token down.
       const carried = typeof data?.tokenId === 'string' && carrying.delete(data.tokenId) ? data.tokenId : null;
+      const { campaignId, userId, role: sentAs } = socket;
 
       // Flood ceiling, before any work: each drop is a write under the
       // map's lock and, on a lit map, line of sight for every player. A drag
       // ends with one, so the drops have a budget of their own; the frames
       // keep theirs.
       if (!withinCeiling(socket, 'token.move.end')) {
-        if (carried) await putBackUnjudged(socket.campaignId, carried);
+        if (carried) await putBackUnjudged(campaignId, carried);
         return;
       }
 
@@ -766,16 +771,22 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // and its current map, for whether this socket may move tokens on it
       // and who is told
       const map = await prisma.map.findUnique({
-        where: { id: mapId, campaignId: socket.campaignId },
+        where: { id: mapId, campaignId },
         include: { campaign: { select: { status: true, currentMapId: true } } },
       });
 
-      if (!map || map.campaignId !== socket.campaignId || !canReadMap(socket.role, mapId, map.campaign.currentMapId)) {
+      // Asked again of a member whose role or campaign changed meanwhile.
+      const role = await roleSince(socket, { campaignId, userId, role: sentAs });
+      if (role === undefined) {
+        socket.emit('error', { message: NOT_IN_CAMPAIGN });
+        return;
+      }
+      if (!map || map.campaignId !== campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) {
         socket.emit('error', { message: 'Map not found' });
         return;
       }
 
-      const token = await tokenNamed(map, socket.role, socket.userId, tokenId);
+      const token = await tokenNamed(map, role, userId, tokenId);
       if (!token && !readTokens(map.tokens).some((t) => t.id === tokenId)) {
         forgetAudience(tokenId, mapId);
         socket.emit('error', { message: 'Token not found' });
@@ -787,7 +798,6 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       const decided = drags.get(tokenId);
       const sawTheDrag = decided ? await leftBy(decided) : null;
       drags.delete(tokenId);
-      const campaignId = socket.campaignId;
       /** Whom this is told to where it can only be told later, by the map: with whoever is sent the token, those whose pages the drag left it on. */
       const toldLater = (on: Parameters<typeof tokenNews>[0], was: readonly Token[]): TokenNews => ({ ...tokenNews(on, was, [tokenId]), pages: sawTheDrag?.holding });
 
@@ -843,14 +853,14 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // See token.move.start: one rule, shared with the REST update route.
       // Control can be taken away mid-drag (a demotion, a new controller).
-      if (!canControlToken(socket.role, token.controlledBy, socket.userId)) {
-        socket.emit('error', { message: moveRefusal(socket.role) });
+      if (!canControlToken(role, token.controlledBy, userId)) {
+        socket.emit('error', { message: moveRefusal(role) });
         await putBackAsItStands();
         return;
       }
 
       // The same plane rule the REST update route applies.
-      if (!(await canActOnTokenPlane(socket.role, token, socket.campaignId, socket.userId!))) {
+      if (!(await canActOnTokenPlane(role, token, campaignId, userId!))) {
         socket.emit('error', { message: OTHER_PLANE_REFUSAL });
         await putBackAsItStands();
         return;
@@ -858,7 +868,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // And the same session rule: a player's move waits for the session.
       // A pause can land after the token was picked up.
-      if (!canMoveTokensNow(socket.role, map.campaign.status)) {
+      if (!canMoveTokensNow(role, map.campaign.status)) {
         socket.emit('error', { message: PAUSED_MOVE_REFUSAL });
         await putBackAsItStands();
         return;
@@ -875,7 +885,6 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // and on a lit map what each player sees, is judged by the token and
       // the map as they are there too: a token the GM hid, a map the GM lit
       // or a door the GM closed meanwhile was judged as it had been.
-      const { userId, role } = socket;
       const dropped = await withMapsLocked([mapId], async (tx) => {
         const fresh = await tx.map.findUniqueOrThrow({
           where: { id: mapId },
@@ -883,18 +892,19 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         });
         const tokens = readTokens(fresh.tokens);
         const index = tokens.findIndex((t) => t.id === tokenId);
-        if (index === -1) return { refused: 'Token not found', stands: false };
-        // The rules above, asked again of a mover who may do less by now.
-        const now = await roleNow(tx, { campaignId, userId, role });
-        if (now !== role) {
-          const seesSpirits = planesOn(tokens, fresh.campaign)(userId);
-          const refused = !canReadMap(now, mapId, fresh.campaign.currentMapId) ? 'Map not found'
-            : !tokenKnownTo(fresh, now, seesSpirits, userId, tokenId) ? 'Token not found'
-              : !canControlToken(now, tokens[index].controlledBy, userId) ? moveRefusal(now)
-                : tokens[index].layer === 'spirit' && !seesSpirits ? OTHER_PLANE_REFUSAL
-                  : !canMoveTokensNow(now, fresh.campaign.status) ? PAUSED_MOVE_REFUSAL : null;
-          if (refused) return { refused, stands: true };
-        }
+        // The rules above, asked again of the mover, the token and the session
+        // as they are now: the token may have been given to someone else, or
+        // be one they are not sent any more, which is said before anything of it.
+        const now = await roleNow(tx, { campaignId, userId, role: sentAs });
+        const seesSpirits = planesOn(tokens, fresh.campaign)(userId);
+        const refused = now === undefined ? NOT_IN_CAMPAIGN
+          : !canReadMap(now, mapId, fresh.campaign.currentMapId) ? 'Map not found'
+            : index === -1 || !tokenKnownTo(fresh, now, seesSpirits, userId, tokenId) ? 'Token not found'
+              : now === 'GM' ? null
+                : !canControlToken(now, tokens[index].controlledBy, userId) ? moveRefusal(now)
+                  : tokens[index].layer === 'spirit' && !seesSpirits ? OTHER_PLANE_REFUSAL
+                    : !canMoveTokensNow(now, fresh.campaign.status) ? PAUSED_MOVE_REFUSAL : null;
+        if (refused) return { refused, stands: index !== -1 };
         const { position, problem } = positionOnMap(fresh, { x: dropX, y: dropY }, tokens[index].size);
         if (problem) {
           return {
@@ -940,7 +950,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         || (dropped.stored.lightingEnabled && getCombatState(campaignId).combatants.length > 0 && orderFollows(campaignId, dropped.stored, [dropped.written]));
       if (changesOrder) await resendInitiativeState(io, campaignId);
 
-      logger.debug('token.move.end', { tokenId, ...dropped.written.position, userId: socket.userId });
+      logger.debug('token.move.end', { tokenId, ...dropped.written.position, userId });
     } catch (error) {
       logger.error('token.move.end failed', { err: error });
       socket.emit('error', { message: 'Failed to finalize token movement' });

@@ -8,6 +8,7 @@ import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import { sendSystemMessage } from '../utils';
 import logger from '../../utils/logger';
+import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { isValidSpiritStyle } from '../../utils/styleAllowlists';
 import { Token, broadcastMapData, keepNews, tellMap, withinCeiling, type TokenNews } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
@@ -18,6 +19,7 @@ import { tokenNews } from '../fogTokens';
 import { noteSightChange } from '../sightChanges';
 import { bestEffort } from '../utils';
 
+const LAYER_GM_ONLY = 'Only the GM can toggle the spirit layer';
 const TOGGLE_GM_ONLY = 'Only the GM can toggle token visibility';
 
 export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket): void {
@@ -34,7 +36,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
 
       // GM only
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only the GM can toggle the spirit layer' });
+        socket.emit('error', { message: LAYER_GM_ONLY });
         return;
       }
 
@@ -45,25 +47,22 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         return;
       }
 
-      // Update campaign in database
-      const { currentMapId } = await prisma.campaign.update({
-        where: { id: socket.campaignId },
-        data: { spiritLayerEnabled: visible },
-        select: { currentMapId: true },
-      });
+      const { campaignId, userId, role } = socket;
+
+      const { currentMapId } = await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
+        tx.campaign.update({ where: { id: campaignId }, data: { spiritLayerEnabled: visible }, select: { currentMapId: true } }));
       if (currentMapId) noteSightChange(currentMapId);
 
       // Broadcast to all campaign members (including sender for confirmation)
-      io.to(socket.campaignId).emit('spirit_layer.toggled', {
+      io.to(campaignId).emit('spirit_layer.toggled', {
         visible,
-        toggledBy: socket.userId,
+        toggledBy: userId,
         timestamp: new Date().toISOString(),
       });
 
       // Also broadcast updated filtered map data so clients update their spirit layer rendering.
       // The change is saved by now: a failure to tell the table is logged,
       // and the chat notice below still goes out.
-      const campaignId = socket.campaignId;
       await bestEffort('spirit_layer.toggle re-send', async () => {
         const campaignForMap = await prisma.campaign.findUnique({
           where: { id: campaignId },
@@ -79,15 +78,20 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
 
       // Send system message
       await sendSystemMessage(
-        socket.campaignId,
+        campaignId,
         visible
           ? 'The spirit layer has been revealed...'
           : 'The spirit layer has been hidden.',
-        { userId: socket.userId, action: 'spirit_layer.toggle', visible }
+        { userId, action: 'spirit_layer.toggle', visible }
       );
 
-      logger.info('spirit_layer.toggle', { visible, userId: socket.userId, campaignId: socket.campaignId });
+      logger.info('spirit_layer.toggle', { visible, userId, campaignId });
     } catch (error) {
+      const refused = gmEventRefusal(error, LAYER_GM_ONLY);
+      if (refused) {
+        socket.emit('error', { message: refused });
+        return;
+      }
       logger.error('spirit_layer.toggle failed', { err: error });
       socket.emit('error', { message: 'Failed to toggle spirit layer' });
     }

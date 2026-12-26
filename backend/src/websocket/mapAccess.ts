@@ -7,8 +7,9 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import { MAP_TURN_LIMITS, within, withMapsLocked, type MapChange } from '../utils/mapTokens';
+import { SERIALIZABLE_ATTEMPTS } from '../utils/serializable';
 import { createTurnQueue } from '../utils/turnQueue';
-import type { AuthenticatedFields } from './auth';
+import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
 
 /** Who names a map: the campaign, the user and the role their connection has. */
 export type MapMember = { campaignId: string } & Pick<AuthenticatedFields, 'userId' | 'role'>;
@@ -42,6 +43,39 @@ export async function roleNow(tx: Prisma.TransactionClient, { campaignId, userId
   return ROLES_BY_REACH.indexOf(membership.role) < ROLES_BY_REACH.indexOf(role) ? membership.role : role;
 }
 
+/** What an event is answered on a connection that is in no campaign, and what one is whose sender has left it, or been taken out, while it waited. */
+export const NOT_IN_CAMPAIGN = 'Not authenticated to a campaign';
+
+/** The refusal of a sender whose role is `role` by now: `refusal`, or that they are not in the campaign any more. */
+export const refusalFor = (role: string | undefined, refusal: string): string => (role === undefined ? NOT_IN_CAMPAIGN : refusal);
+
+/**
+ * The role a connection has in a campaign now, undefined once it has left it
+ * or joined another. A handler asks this where it answers the connection after
+ * a wait: what `socket.role` says by then may be of another campaign
+ * (askedBeforeTheWait.test.ts).
+ */
+export function roleIn(socket: Pick<AuthenticatedFields, 'campaignId' | 'role'>, campaignId: string): string | undefined {
+  return socket.campaignId === campaignId ? socket.role : undefined;
+}
+
+/**
+ * How many times a change is judged again where what it was judged by is not
+ * so any more once it is to be made, as a transaction refused for overlapping
+ * another is run again (utils/serializable.ts). Someone changing it back and
+ * forth would otherwise keep the change going round.
+ */
+export const JUDGED_AGAIN_AT_MOST = SERIALIZABLE_ATTEMPTS;
+
+/**
+ * The role an event sent as `sent` is judged by after a wait, where nothing
+ * is locked: roleNow, asked of the database only where the connection says
+ * something has changed.
+ */
+export async function roleSince(socket: AuthenticatedSocket, sent: MapMember): Promise<string | undefined> {
+  return roleIn(socket, sent.campaignId) === sent.role ? sent.role : roleNow(prisma, sent);
+}
+
 /**
  * The line for the question of whose map it is, for each map as one campaign's
  * members name it. Events sent together ask it one after another, so they go
@@ -52,7 +86,7 @@ const asking = createTurnQueue();
 
 /** How withMapLockedFor makes a change. */
 export interface MemberChange<T> extends MapChange<T> {
-  /** For an event only the GM may send: what anyone else is answered, a GM who is not one any more by the time the change is made included. */
+  /** For an event only the GM may send: what any other member is answered, a GM who is not one any more by the time the change is made included. */
   gmOnly?: string;
 }
 
@@ -76,8 +110,8 @@ export async function withMapLockedFor<T>(
     // Takes its place in the map's line as it is called, before the next event asks.
     changing = withMapsLocked<{ made: T } | Refused>([mapId], async (tx) => {
       const role = await roleNow(tx, member);
+      if (role === undefined) return { refused: NOT_IN_CAMPAIGN };
       if (gmOnly !== undefined && role !== 'GM') return { refused: gmOnly };
-      if (role === undefined) return NOT_THEIR_MAP;
       return { made: await fn(tx, role) };
     }, {
       ...change,

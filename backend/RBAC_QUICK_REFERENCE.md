@@ -151,9 +151,12 @@ and spectators may send it, whispers included (see
 `character.hitdice.spend` and `PUT /api/characters/:id` refuse a spectator outright, even for a
 character they own, because a token bound to it follows the sheet on every
 screen. The token-image sync that route runs repaints tokens only where the
-editor may: the owner's change reaches every campaign bound to the character
-except one where the owner is a spectator, and a GM's change to a player's
-character reaches only the campaigns that GM runs. `controlledBy` may only name a player
+editor may: the owner's change reaches the tokens of the character in every
+campaign the owner is a player or the GM of, and a GM's change to a player's
+character reaches only the campaigns that GM runs. An owner who has left a
+campaign, or was removed from it, changes nothing there: the save succeeds, and
+the tokens left on its maps keep their picture. This is asked again once the save
+has each map's lock. `controlledBy` may only name a player
 (`canHoldTokens`): a token cannot be created for or handed to a spectator, a
 spectator's character is placed with no controller, and what a spectator is
 sent never treats a token as theirs (`viewerIdFor` in `utils/spirit-layer.ts`),
@@ -568,9 +571,10 @@ too: a player's `PUT .../maps/:id/tokens/:tokenId`
 toggled with `wall:update`, `exploration:reveal`, `initiative.roll` and the
 drawing events (answered with `error`, frames dropped) all refuse
 any map but the current one, even a token the player controls on it. And it
-gates what is broadcast: a map's live wall, light, fog, settings, ping,
-drawing and explored-memory-reset events go through `emitToMapReaders` in
-`websocket/utils.ts`, or its per-role form `emitToMapReadersAs`, which send
+gates what is broadcast: a map's live wall, light, fog, settings, drawing and
+explored-memory-reset events go through `tellingChange` and `tellMap` in
+`websocket/shared.ts`, and its pings through `emitToMapReaders` in
+`websocket/utils.ts`, which send
 them to the whole campaign for the current map and to the GM's sockets for any
 other (`drawing:previewed` applies the same rule in its own loop, which skips
 the sender's socket). A map the GM has prepared but not
@@ -1385,7 +1389,30 @@ router.get('/', campaignMember, handler);
 router.post('/notes', campaignMember, handler); // always 400
 ```
 
-### 4. TypeScript Types
+### 4. A Change That Waits Asks the Role Again
+A guard reads the role as the request arrives. A change that then waits, for a
+lock, a queue or a package's row, asks it again in the transaction that makes
+it, and the refusal undoes the transaction. A map's change goes through
+`withMapsLockedForGm` (routes) or `withMapLockedFor` (events); a change of the
+campaign's own row through `changeCampaignAsGm`, and any other write of the
+GM's through `writeAsGm`, which asks once it is written (`services/gmNow.ts`);
+a transaction of its own calls `holdToGm`. Placing a file asks
+`canPlaceAssetAtScope` again (`placeAsset` in `routes/assets.ts`). A
+character's owner may also change it, so its routes run again from the start
+where the sender's role or the character's campaign has changed (`judgedAsItIsNow` in `routes/characters.ts`).
+
+```typescript
+// ✅ CORRECT - the role is asked once the campaign's row is held
+try {
+  await changeCampaignAsGm(senderOf(req), (tx) => tx.campaign.update({ where: { id }, data }));
+} catch (error) {
+  const refused = gmRefusal(error);
+  if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+  throw error;
+}
+```
+
+### 5. TypeScript Types
 ```typescript
 // ✅ CORRECT - Use AuthenticatedRequest
 router.get('/', campaignMember, async (req: AuthenticatedRequest, res: Response) => {

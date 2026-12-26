@@ -80,6 +80,8 @@ A sign-in that is still waiting for its two-factor code gets the same body with 
 ```
 HTTP status: `403 Forbidden`. `message` says what was missing, for example `This action requires the GM role`.
 
+A change can wait for another being made: of the same map, the campaign's own settings, a session, or an update of the campaign's game system. Your role is read again once the wait is over. A GM who handed the role over meanwhile, or a member who has left, is answered as they would be any day, and nothing is changed.
+
 ---
 
 ## Scope of this document
@@ -959,6 +961,10 @@ A character that had the value of an unreleased game system before 1.7.0 now has
 
 Send `updatedAt` exactly as `GET /api/characters/:id` gave it, and the save is refused with **409 Conflict** if the character has changed since (another save, or hit points changed at the table). Nothing is written; load the character again and make the change on the new version. Leave `updatedAt` out and the save is made whatever changed in between. A successful save returns the character with its new `updatedAt`.
 
+A save waits for another change of the same character. Where the campaign's GM has handed the role over by then, or the character has left the campaign, it is answered as if it had come then. The same goes for discarding a kept value and for assigning a character. One whose campaign has changed each of the five times it is about to be made is answered `409` with `code: "CHARACTER_CHANGED"`, and nothing is changed.
+
+A new `tokenImageUrl` is also put on the character's tokens, in every campaign the caller is a player or the GM of; for a GM saving a player's character, only in campaigns that GM runs. Tokens left in a campaign the owner is no longer in keep their picture, and the answer does not mention them.
+
 Send `gameSystem` as the sheet was loaded, and for a character on an installed game system `systemChecksum`, the `checksum` `GET /api/game-systems` lists it by, and a sheet loaded before an administrator removed or updated the system is refused with **409 Conflict**, `code` `GAME_SYSTEM_CHANGED`, before `updatedAt` is compared: removing a system turns its characters into Flexible sheets, and an update may take away a field the sheet still holds. Nothing is written; load the character again. A `gameSystem` the character was never on answers `400`, since a character keeps the system it was made with.
 
 **Request:**
@@ -1146,7 +1152,7 @@ Two things name a token that light or sight keeps from a player or a spectator, 
 
 A change of a token on the map the table is on sends that map again (`map.changed`) to the GM and to each member to whom what they are sent of the token is not what it was. Nobody else is sent anything for it: not a member who is not sent the token, nor one when only a field they are not sent changed, such as its notes.
 
-A change of a map, its tokens, walls, lights and fog included, waits for the changes of that map ahead of it, and its sender's role is read again when it is made. A GM who handed the role over meanwhile, or a member who has left, is answered `403` as they would be any day, and nothing is changed.
+A change of a map, its tokens, walls, lights and fog included, waits for the changes of that map ahead of it, and its sender's role is read again when it is made. A GM who handed the role over meanwhile, or a member who has left, is answered `403` as they would be any day, and nothing is changed. A player's change of a token is judged again too, by whether the token is one they are sent, who controls it, whether the session is paused and which map the table is on by then.
 
 The live table is told of changes in the order they are stored. A request that changes the map itself, its walls, lights or fog is answered once it has been told, once a first try to tell it has failed, or a second after the change is stored, whichever comes first; one that adds, changes or deletes a token is answered at once, and told up to 100 ms later. So the answer can come before the event. What the server cannot tell in two tries reaches the table later as the map then stands: `walls:replaced` or `lights:replaced` with the whole list, `drawings:state`, the whole fog, `map.changed` or `map:settings:updated` (`token:appeared` or `token:disappeared` to the GM for a map the table is not on), `map.deleted`. A client that keeps a copy of a map takes these at any time.
 
@@ -1561,6 +1567,8 @@ Upload a new asset. Uses `multipart/form-data`.
 - `tags` — comma-separated list of tags, at most 50 of at most 50 characters each (optional)
 
 A `name`, `description` or `tags` over its limit, or sent more than once, is refused with `400` and a message naming the field, and the file is not kept.
+
+Whether you may place a file at that scope is asked again once it is stored. A GM who handed the role over while their file was on its way is answered `403`, and the file is not kept.
 
 A request may carry at most 100 text fields. A field name is at most 100 bytes, a field's value at most 16 KB, and a name written like `a[b][c]` may go no more than five levels deep, with no number above 1000 between the brackets. The other upload routes share these limits: the campaign import and its preview, the Universal VTT import and a backup restore. A body that breaks them is refused with `400` and `error: "Upload Error"` (`"Invalid Backup"` on a restore), and so is one that is cut off or malformed, on every route but the restore.
 

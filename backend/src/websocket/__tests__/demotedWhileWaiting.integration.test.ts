@@ -10,13 +10,18 @@
  */
 
 import { randomUUID } from 'crypto';
+import type { Prisma } from '@prisma/client';
 import type { Socket } from 'socket.io-client';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
+import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
-import { applyRoleToLiveSockets } from '../utils';
+import { prisma as appPrisma } from '../../config/database';
+import { NOT_IN_CAMPAIGN } from '../mapAccess';
+import { getState, clearState, markPlayerRolled, playerHasRolled, setState } from '../initiativeState';
+import { applyRoleToLiveSockets, clearCampaignFromLiveSockets } from '../utils';
 
 jest.setTimeout(20000);
 
@@ -76,11 +81,25 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-/** The sender's role, as the routes that change one leave it. */
-async function become(role: 'GM' | 'PLAYER' | 'SPECTATOR'): Promise<void> {
-  await prisma.campaignMembership.update({ where: { userId_campaignId: { userId: gmId, campaignId } }, data: { role } });
+/** The sender's role, as the routes that change one, or take a member out, leave it. */
+async function become(role: 'GM' | 'PLAYER' | 'SPECTATOR' | null): Promise<void> {
+  const seat = { userId_campaignId: { userId: gmId, campaignId } };
+  if (role === null) {
+    await prisma.campaignMembership.delete({ where: seat });
+    await clearCampaignFromLiveSockets(gmId, campaignId);
+    hasLeft = true;
+    return;
+  }
+  await prisma.campaignMembership.upsert({ where: seat, update: { role }, create: { userId: gmId, campaignId, role, characterIds: [] } });
+  if (hasLeft) {
+    sender.disconnect();
+    sender = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
+    hasLeft = false;
+  }
   await applyRoleToLiveSockets(gmId, campaignId, role);
 }
+/** Whether the sender has been taken out, and their connection is in no campaign. */
+let hasLeft = false;
 
 type Event = [event: string, data: object, acknowledged: boolean];
 
@@ -93,18 +112,21 @@ async function answerOf(socket: Socket, [event, data, acknowledged]: Event): Pro
 }
 
 /** Send `event` as the GM, and take the seat away while it waits for the map. */
-async function answerWhenDemoted(event: Event, role: 'PLAYER' | 'SPECTATOR' = 'PLAYER'): Promise<unknown> {
+const answerWhenDemoted = (event: Event, role: 'PLAYER' | 'SPECTATOR' | null = 'PLAYER'): Promise<unknown> => answerWhile(sender, event, () => become(role));
+
+/** Send `event`, and make a change once it waits for the map. */
+async function answerWhile(socket: Socket, event: Event, meanwhile: () => Promise<unknown>): Promise<unknown> {
   let letGo!: () => void;
   const free = new Promise<void>((resolve) => { letGo = resolve; });
   let holding!: Promise<void>;
   await new Promise<void>((resolve) => { holding = withMapsLocked([mapId], () => { resolve(); return free; }); });
   try {
-    const answer = answerOf(sender, event);
+    const answer = answerOf(socket, event);
     for (let tries = 0; writersWaitingFor(mapId) === 0; tries += 1) {
       if (tries > 300) throw new Error('the event never reached the line of its map');
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    await become(role);
+    await meanwhile();
     letGo();
     return await answer;
   } finally {
@@ -146,6 +168,43 @@ it.each(GM_EVENTS)('%s %j ends as a player’s once its sender is no longer the 
   expect(await everything()).toEqual(before);
 });
 
+/** `send` an event as the GM, and take the seat away while it waits for what `lock` holds. */
+async function answerWhenDemotedAtLock(send: () => Promise<unknown>, lock: (tx: Prisma.TransactionClient) => Promise<unknown>): Promise<unknown> {
+  return askedWhileHeld(prisma, { lock, ask: send, meanwhile: () => become('PLAYER') });
+}
+
+const VIBES = { enabled: true, periods: [{ name: 'dawn', hue: 30, filter: '' }] };
+const theCampaign = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
+const aReportBeingWritten = (tx: Prisma.TransactionClient) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${playerId}))`;
+
+it.each<[...Event, (tx: Prisma.TransactionClient) => Promise<unknown>]>([
+  ['spirit_layer.toggle', { visible: true }, false, theCampaign],
+  ['vibe.update', { period: 'dawn' }, false, theCampaign],
+  ['atmosphere.effect.set', { effect: 'rain' }, false, theCampaign],
+  ['atmosphere.audio.set', { assetId: null }, false, theCampaign],
+  ['exploration:reset', {}, false, aReportBeingWritten],
+])('%s %j, which waits elsewhere, ends as a player’s once its sender is no longer the GM', async (...[event, data, acknowledged, lock]) => {
+  await prisma.campaign.update({ where: { id: campaignId }, data: { vibeSettings: toJson(VIBES), currentVibe: null, spiritLayerEnabled: false } });
+  await prisma.mapExploration.create({ data: { mapId, userId: playerId, explored: toJson({ fogCols: 10, fogRows: 10, cellPx: 50, revealed: Array.from({ length: 100 }, () => true) }) } });
+  const stored = async () => {
+    const { updatedAt: _updatedAt, ...campaign } = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId }, include: { messages: true, maps: { include: { explorations: true } } } });
+    return campaign;
+  };
+  const before = await stored();
+  const answer = await answerWhenDemotedAtLock(() => answerOf(sender, [event, data, acknowledged]), lock);
+  expect(answer).toEqual(await answerOf(player, [event, data, acknowledged]));
+  await backgroundWork.finished();
+  expect(await stored()).toEqual(before);
+});
+
+it('dice.clearHistory, which waits for the campaign, ends the same way', async () => {
+  const clear = (socket: Socket): Promise<unknown> => socket.timeout(4000).emitWithAck('dice.clearHistory');
+  const cleared = () => prisma.campaign.findUniqueOrThrow({ where: { id: campaignId }, select: { rollHistoryClearedAt: true } });
+  const before = await cleared();
+  expect(await answerWhenDemotedAtLock(() => clear(sender), theCampaign)).toEqual(await clear(player));
+  expect(await cleared()).toEqual(before);
+});
+
 it('leaves a door its sender may open as a player to them, and shows them a locked one as a player is', async () => {
   const [opened, shown]: [unknown[], unknown[]] = [[], []];
   player.on('wall:updated', ({ segment }: { segment: { type: string } }) => { opened.push(segment.type); });
@@ -172,6 +231,206 @@ it.each<Event>([
   expect(answer).toEqual(await answerOf(sender, event));
   await backgroundWork.finished();
   expect(await everything()).toEqual(before);
+});
+
+it.each<Event>([
+  ...GM_EVENTS,
+  ['drawing:clear_mine', {}, true],
+])('%s %j is answered as one from a connection in no campaign once its sender has been taken out', async (...event) => {
+  const before = await everything();
+  const [, , acknowledged] = event;
+  expect(await answerWhenDemoted(event, null)).toEqual(acknowledged ? { ok: false, error: NOT_IN_CAMPAIGN } : { message: NOT_IN_CAMPAIGN });
+  await backgroundWork.finished();
+  expect(await everything()).toEqual(before);
+});
+
+it('is held to the role it was sent with where its sender may do more by then', async () => {
+  const promoted = async () => {
+    await prisma.campaignMembership.update({ where: { userId_campaignId: { userId: playerId, campaignId } }, data: { role: 'GM' } });
+    await applyRoleToLiveSockets(playerId, campaignId, 'GM');
+  };
+  try {
+    const opened = waitForEvent(player, 'wall:updated', 4000);
+    // Answered with nothing where it is made, which the wait for an answer ends as a failure.
+    const answer = answerWhile(player, ['wall:update', { segment: { ...DOOR, x1: 0, type: 'door-open' } }, false], promoted).catch(() => undefined);
+    await opened;
+    expect(((await everything()).wallSegments as Array<{ id: string }>).find(({ id }) => id === DOOR.id)).toEqual({ ...DOOR, type: 'door-open' });
+    await answer;
+  } finally {
+    await prisma.campaignMembership.update({ where: { userId_campaignId: { userId: playerId, campaignId } }, data: { role: 'PLAYER' } });
+    await applyRoleToLiveSockets(playerId, campaignId, 'PLAYER');
+  }
+});
+
+it.each<[...Event, string]>([
+  ['wall:add', { segment: { ...WALL, id: randomUUID() } }, true, 'Failed to add wall segment'],
+  ['token.move.end', { tokenId: TOKEN.id, x: 5, y: 5 }, false, 'Failed to finalize token movement'],
+  ['spirit_layer.toggle', { visible: true }, false, 'Failed to toggle spirit layer'],
+])('%s %j changes nothing where the role cannot be read again', async (...[event, data, acknowledged, message]) => {
+  const before = await everything();
+  const real = appPrisma.$transaction.bind(appPrisma) as (work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => Promise<unknown>;
+  const asked = jest.fn(() => Promise.reject(new Error('the database went away')));
+  const spy = jest.spyOn(appPrisma, '$transaction').mockImplementation(((work: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => real((tx) => work(new Proxy(tx, {
+    get: (target, key) => (key === 'campaignMembership' ? { findUnique: asked } : Reflect.get(target, key) as unknown),
+  })), options)) as never);
+  try {
+    expect(JSON.stringify(await answerOf(sender, [event, data, acknowledged]))).toContain(message);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(asked).toHaveBeenCalled();
+  await backgroundWork.finished();
+  expect(await everything()).toEqual(before);
+  expect((await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId } })).spiritLayerEnabled).toBe(false);
+});
+
+describe('a player’s drop of a token', () => {
+  const drop: Event = ['token.move.end', { tokenId: TOKEN.id, x: 5, y: 5 }, false];
+  const holds = (controlledBy: string | null, layer = 'token', over: Prisma.MapUpdateInput = {}) =>
+    prisma.map.update({ where: { id: mapId }, data: { ...over, tokens: toJson([{ ...TOKEN, controlledBy, layer }]) } });
+
+  it.each<[string, () => Promise<unknown>, string]>([
+    ['given to someone else', () => holds(gmId), 'You do not have permission to move this token'],
+    // Not theirs any more, it is one they are not sent, and is not said to be there.
+    ['given to someone else under the fog', () => holds(gmId, 'token', { fogEnabled: true }), 'Token not found'],
+    ['given to someone else and hidden', () => prisma.map.update({ where: { id: mapId }, data: { tokens: toJson([{ ...TOKEN, controlledBy: gmId, visible: false }]) } }), 'Token not found'],
+    ['given to someone else on the spirit plane', () => holds(gmId, 'spirit'), 'Token not found'],
+    ['taken off the map', () => prisma.map.update({ where: { id: mapId }, data: { tokens: [] } }), 'Token not found'],
+    ['of a session paused', () => prisma.campaign.update({ where: { id: campaignId }, data: { status: 'PAUSED' } }), 'session is paused'],
+    ['on a map the table has left', () => prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: null } }), 'Map not found'],
+  ])('%s while it waited is refused, and stands where it was', async (_what, meanwhile, refused) => {
+    await holds(playerId);
+    const answer = await answerWhile(player, drop, meanwhile);
+    expect((answer as { message: string }).message).toContain(refused);
+    for (const { position } of (await everything()).tokens as Array<{ position: object }>) expect(position).toEqual(TOKEN.position);
+  });
+
+  it('is refused to one who becomes a spectator while their plane is read', async () => {
+    await become('PLAYER');
+    await holds(gmId, 'spirit');
+    await prisma.campaign.update({ where: { id: campaignId }, data: { spiritLayerEnabled: true } });
+    const ask = appPrisma.campaign.findUnique.bind(appPrisma.campaign) as (args: never) => unknown;
+    let demoted = false;
+    const spy = jest.spyOn(appPrisma.campaign, 'findUnique').mockImplementation((async (args: never) => {
+      const row = await ask(args);
+      if (!demoted && JSON.stringify(args).includes('"spiritLayerEnabled":true')) {
+        demoted = true;
+        await become('SPECTATOR');
+      }
+      return row;
+    }) as never);
+    try {
+      expect(await answerOf(sender, drop)).toEqual({ message: 'Spectators cannot move tokens' });
+    } finally {
+      spy.mockRestore();
+      await prisma.campaign.update({ where: { id: campaignId }, data: { spiritLayerEnabled: false } });
+    }
+    expect(demoted).toBe(true);
+    expect(((await everything()).tokens as Array<{ position: object }>)[0].position).toEqual(TOKEN.position);
+  });
+});
+
+describe('a player’s initiative roll', () => {
+  const holds = (controlledBy: string, fogEnabled = false) => prisma.map.update({ where: { id: mapId }, data: { fogEnabled, tokens: toJson([{ ...TOKEN, controlledBy }]) } });
+  beforeEach(async () => {
+    await holds(playerId);
+    const entry = { tokenId: TOKEN.id, mapId, name: 'Rook', imageUrl: '', initiative: null, hp: null, type: 'player' as const, disposition: null, characterId: null };
+    setState(campaignId, { active: false, round: 0, currentTokenId: null, combatants: [entry] });
+  });
+  afterEach(() => clearState(campaignId));
+
+  it.each<[string, () => Promise<unknown>, string]>([
+    ['whose token was given to someone else', () => holds(gmId), 'You can only roll initiative for your own token'],
+    ['whose token was given to someone else under the fog', () => holds(gmId, true), 'Token not found'],
+    ['on a map the table has left', () => prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: null } }), 'Map not found'],
+  ])('%s while it waited is refused', async (_what, meanwhile, message) => {
+    expect(await answerWhile(player, ['initiative.roll', { tokenId: TOKEN.id }, false], meanwhile)).toEqual({ message });
+    expect(getState(campaignId).combatants[0].initiative).toBeNull();
+    expect(JSON.stringify((await everything()).tokens)).not.toContain('initiative');
+  });
+
+  it('that could not be stored may be made again', async () => {
+    const spy = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(new Error('the database went away'));
+    expect(await answerOf(player, ['initiative.roll', { tokenId: TOKEN.id }, false])).toEqual({ message: 'Failed to roll initiative' });
+    spy.mockRestore();
+    const rolled = waitForEvent(player, 'dice.rolled', 4000);
+    player.emit('initiative.roll', { mapId, tokenId: TOKEN.id });
+    await rolled;
+    expect(getState(campaignId).combatants[0].initiative).toEqual(expect.any(Number));
+  });
+
+  it('that is refused and then fails takes back its own mark alone', async () => {
+    const ask = appPrisma.map.findUnique.bind(appPrisma.map) as (args: never) => unknown;
+    let asked = 0;
+    const spy = jest.spyOn(appPrisma.map, 'findUnique').mockImplementation(((args: { include?: object }) => {
+      // The roll reads the map as it begins, and again once it is to be made as what its sender is by then.
+      if (args.include) asked += 1;
+      if (asked < 2) return ask(args as never);
+      // The token's new player rolls meanwhile.
+      markPlayerRolled(campaignId, TOKEN.id);
+      return Promise.reject(new Error('the database went away'));
+    }) as never);
+    try {
+      expect(await answerWhile(player, ['initiative.roll', { tokenId: TOKEN.id }, false], () => holds(gmId))).toEqual({ message: 'Failed to roll initiative' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(playerHasRolled(campaignId, TOKEN.id)).toBe(true);
+  });
+
+  it('is asked again no more than five times', async () => {
+    const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+    let tries = 0;
+    const spy = jest.spyOn(appPrisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+      tries += 1;
+      // Theirs as the roll begins, someone else's as it is stored, every time.
+      if (tries < 12) await holds(gmId);
+      try {
+        return await real(...args);
+      } finally {
+        await holds(playerId);
+      }
+    }) as never);
+    try {
+      expect(await answerOf(player, ['initiative.roll', { tokenId: TOKEN.id }, false])).toEqual({ message: 'Failed to roll initiative' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(tries).toBe(5);
+    expect(playerHasRolled(campaignId, TOKEN.id)).toBe(false);
+  });
+});
+
+describe('a chat message', () => {
+  /** Send one as the GM, and make a change once its sender's name has been read, the last thing it waits for. */
+  async function answerOnceNamed(meanwhile: () => Promise<unknown>): Promise<unknown> {
+    const ask = appPrisma.user.findUnique.bind(appPrisma.user) as (args: never) => Promise<unknown>;
+    const spy = jest.spyOn(appPrisma.user, 'findUnique').mockImplementation((async (args: { where: { id: string } }) => {
+      const row = await ask(args as never);
+      if (args.where.id === gmId) {
+        spy.mockRestore();
+        await meanwhile();
+      }
+      return row;
+    }) as never);
+    try {
+      return await sender.timeout(4000).emitWithAck('chat.message', { content: 'The bridge is out.', type: 'GM' });
+    } finally {
+      spy.mockRestore();
+    }
+  }
+  const sent = () => prisma.message.findMany({ where: { campaignId, type: { not: 'SYSTEM' } }, select: { type: true } });
+  afterEach(() => prisma.message.deleteMany({ where: { campaignId } }));
+
+  it('is a player’s where its sender is one by the time it is stored', async () => {
+    expect(await answerOnceNamed(() => become('PLAYER'))).toMatchObject({ ok: true });
+    expect(await sent()).toEqual([{ type: 'PLAYER' }]);
+  });
+
+  it('is not stored for one who has been taken out by then', async () => {
+    expect(await answerOnceNamed(() => become(null))).toEqual({ ok: false, error: NOT_IN_CAMPAIGN });
+    expect(await sent()).toEqual([]);
+  });
 });
 
 it('changes nothing for a GM who stays one', async () => {

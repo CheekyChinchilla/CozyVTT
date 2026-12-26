@@ -14,6 +14,7 @@ import {
   withinSocketBudget, TOO_MANY_SOCKET_EVENTS, REJOIN_EVENTS, type EventBudget,
 } from './shared';
 import { boundOutgoingQueue } from './outgoingQueue';
+import { roleIn } from './mapAccess';
 import { registerTokenHandlers } from './handlers/tokens';
 import { registerDiceHandlers } from './handlers/dice';
 import { registerChatHandlers } from './handlers/chat';
@@ -312,8 +313,9 @@ export function registerEventHandlers(io: Server): void {
       if (!socket.campaignId) return;
       if (!stateRequestAllowed(socket, 'presence.request')) return;
       try {
-        const onlineUserIds = await getOnlineUserIds(socket.campaignId);
-        socket.emit('presence.state', { campaignId: socket.campaignId, onlineUserIds });
+        const { campaignId } = socket;
+        const onlineUserIds = await getOnlineUserIds(campaignId);
+        if (roleIn(socket, campaignId) !== undefined) socket.emit('presence.state', { campaignId, onlineUserIds });
       } catch (error) {
         logger.error('presence.request failed', { err: error });
       }

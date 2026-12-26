@@ -342,7 +342,9 @@ Specific events also check role:
 - Player can only move tokens they control
 - Spectator can send chat messages, whispers among them, and map pings but cannot roll dice, roll initiative, move tokens, open or close doors, draw on the map or erase a drawing, or change a character's hit points or hit dice
 
-A change of a map waits for the changes of that map ahead of it, and its sender's role is read again when it is made. One who may do less by then (a GM who handed the role over, a player made a spectator or removed) is answered as that role is, and nothing is changed; one who may do more is held to the role they sent it with.
+A change of a map waits for the changes of that map ahead of it, and one of the campaign (its vibe, its spirit layer, its dice history) for a change of the campaign being made. Its sender's role is read again when it is made. One who may do less by then (a GM who handed the role over, a player made a spectator or removed) is answered as that role is, and nothing is changed; one who may do more is held to the role they sent it with. One who has been removed is answered `Not authenticated to a campaign`. A player's drop of a token, and their initiative roll for it, are judged again by who controls the token and which map the table is on by then, and a drop by whether the session is paused.
+
+An event belongs to the campaign its connection was in when the server received it. Where the connection joins another campaign while the event waits, the change is still made in the first one, by the role its sender has there, and only that campaign is told of it. A connection that has left the campaign is sent nothing more of it but an `error` or an acknowledgement.
 
 ---
 
@@ -1316,14 +1318,21 @@ useEffect(() => {
 ```typescript
 import { canControlToken, canReadMap } from '../services/permissions';
 
-// socket.role and socket.userId were set by the server when the socket
-// authenticated. A player may read only the campaign's current map, and a
-// spectator controls nothing, even a token still naming them.
-if (!canReadMap(socket.role, mapId, map.campaign.currentMapId)) {
+// socket.campaignId, socket.role and socket.userId were set by the server
+// when the socket authenticated. Take them before the first await: while a
+// handler waits, the connection may join another campaign or its role change.
+// Afterwards ask roleSince, roleIn or, under a lock, roleNow (websocket/mapAccess.ts).
+const { campaignId, userId, role: sentAs } = socket;
+const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: true } });
+const role = await roleSince(socket, { campaignId, userId, role: sentAs });
+
+// A player may read only the campaign's current map, and a spectator
+// controls nothing, even a token still naming them.
+if (!map || role === undefined || !canReadMap(role, mapId, map.campaign.currentMapId)) {
   socket.emit('error', { message: 'Map not found' });
   return;
 }
-if (!canControlToken(socket.role, token.controlledBy, socket.userId)) {
+if (!canControlToken(role, token.controlledBy, userId)) {
   socket.emit('error', { message: 'You do not have permission to move this token' });
   return;
 }

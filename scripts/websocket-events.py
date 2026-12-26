@@ -63,7 +63,7 @@ CALLS = (
     (r"\bsocket\.on\(", r"socket\.on\(\s*" + NAME),
     (r"\.emit\(", r"\.emit\(\s*" + NAME),
     (r"\bbroadcastTo(?:Campaign|User)\(", r"broadcastTo(?:Campaign|User)\(\s*[^,]+,\s*" + NAME),
-    (r"\b(?:emitToMapReaders|tellMapReaders(?:As)?)\(", r"(?:emitToMapReaders|tellMapReaders(?:As)?)\(\s*[^'\"()]*" + NAME),
+    (r"\b(?:emitToMapReaders|tellMapReadersAs)\(", r"(?:emitToMapReaders|tellMapReadersAs)\(\s*[^'\"()]*" + NAME),
     (r"\btellingChange\(", r"tellingChange\(\s*[^'\"()]*" + NAME),
     # A whole state, sent to one socket so that only the newest waits for it
     # (websocket/outgoingQueue.ts): the socket first, then the event.
@@ -74,7 +74,7 @@ CALLS = (
 # parameter passed on, by design, so a call there that names no event is not
 # a declaration this table misses.
 FORWARDERS = ('broadcastToCampaign', 'broadcastToUser',
-              'emitToMapReaders', 'sendToReadersAmong', 'tellMapReaders', 'tellMapReadersAs', 'tellingChange',
+              'emitToMapReaders', 'sendToReadersAmong', 'tellMapReadersAs', 'tellingChange',
               'emitNewestState')
 
 
@@ -339,8 +339,8 @@ def collect():
                 'controls': 'canControlToken(' in body,
                 'players': 'canRollDice(' in body,
                 'doors': 'canToggleDoor(' in body,
-                'owner': 'character.userId !== socket.userId' in body,
-                'spectator': "socket.role === 'SPECTATOR'" in body,
+                # handlers/characters.ts: the owner or the GM, and no spectator.
+                'owner': 'changeRefusal(' in body,
                 'paused': 'canMoveTokensNow(' in body,
                 # Drawing on a map (utils/drawingRules.ts): adding or
                 # previewing a drawing, and erasing one.
@@ -362,9 +362,8 @@ def collect():
         # Direct emits, plus the helpers in websocket/utils.ts that wrap them —
         # `broadcastToCampaign(id, 'event', data)` reaches a client just as
         # surely as `socket.emit`, so it belongs in the same table.
-        # A map's live edits go through emitToMapReaders (or the map routes'
-        # wrapper, tellMapReaders), where the name is the first quoted
-        # argument; the per-role forms, tellingChange and tellMapReadersAs
+        # A map's pings go through emitToMapReaders, where the name is the
+        # first quoted argument; the per-role forms, tellingChange and tellMapReadersAs
         # (websocket/shared.ts), take the event they stand for in the same place.
         # The handlers' own spans, and the connection callback's: `socket`
         # inside one is the client's own, and anywhere else whichever socket
@@ -389,7 +388,6 @@ HELPER_RECIPIENTS = {
     'broadcastToCampaign': 'the campaign',
     'broadcastToUser': "one user's sockets",
     'emitToMapReaders': 'map readers',
-    'tellMapReaders': 'map readers',
     'tellMapReadersAs': 'map readers, as their role sees it',
     'tellingChange': 'map readers, as their role sees it',
 }
@@ -499,7 +497,7 @@ def who_may_send(info):
     if info['erase']:
         return "GM, or the drawing's player"
     if info['owner']:
-        return "GM, or the character's owner, never a spectator" if info['spectator'] else "GM, or the character's owner"
+        return "GM, or the character's owner, never a spectator"
     if info['players']:
         return 'GM and players'
     return 'Any member'

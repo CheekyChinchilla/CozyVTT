@@ -127,7 +127,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A fog box drawn just as the map's size is saved in another tab no longer reveals the wrong squares.** The box is left out, and the fog on your screen is put right.
 
-- **Reset explored areas reaches every player's screen.** Ground a player was uncovering at that moment could stay on their map until they reloaded it, and all of it did when the server's database was busy.
+- **Reset explored areas reaches every player's screen.** Ground a player was uncovering at that moment could stay on their map, and when the server's database was busy all of it stayed until they reloaded it.
 
 - **Two quick edits of a map leave every screen on the later one.** The earlier map, or its walls and lights, could arrive last and stay until a reload. When the server's database was busy for a moment, an edit, a wall or a dropped token could also reach nobody's screen; CozyVTT now tries until it does.
 
@@ -152,6 +152,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **A screen reader names the boxes of the token template form, the creature form and Add Token.** The same goes for the asset screens, vibe periods, **End Session**, two-factor setup, **Profile** and **Edit Token**. Boxes, lists and rows of buttons there had no name or were read by their example, and clicking a label now goes to its box.
 
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
+
+- **A player whose initiative roll could not be saved can roll again.** It counted as their one roll for the fight, and only the GM could give them a number.
 
 - **A token put down stays where it was put on everyone's screen.** After a quick move, other people at the table could go on seeing it where it had been carried, until it next moved.
 
@@ -185,6 +187,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token whose stored darkvision is damaged counts as having none.** Its player's map could stop drawing on a map with lighting.
 
+- **A chat message that cannot be stored no longer stops the server.** If the database was away for a moment, one message sent then was enough, and every table was disconnected until the backend had started again. The message is now answered as not sent, and can be sent again.
+
 ### Security
 
 - **Your creatures' tokens under fog of war stay out of players' browsers until you reveal them.** They were sent before and left undrawn. On a map with dynamic lighting, a player is sent one once it is revealed and in their character's sight. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
@@ -208,6 +212,12 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **An email address written to look like one domain while being delivered to another is no longer sent to.** The mail library read some malformed addresses differently from other mail software. Such an address now gets no email.
 
 - **Nobody outside a campaign can hold up its table.** Someone running a campaign of their own on the same server could send changes naming your map, and yours waited behind them. They were always refused, and are now refused before they wait.
+
+- **A change is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM, was removed from the campaign or lost control of the token it changed went through all the same. It is now refused, and nothing is changed.
+
+- **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.
+
+- **What someone does at one table cannot land in another.** A connection that joined a second campaign while its last action was still waiting could put a roll, a combatant or a change of vibe in that campaign, without being its GM. Every action now stays in the campaign it was made in.
 
 - **The live table's connection now sends the same security headers as the rest of the backend.** Among other things, they tell a browser to stay on HTTPS once it has used it, and to treat each answer only as the kind of content it is sent as.
 

@@ -247,7 +247,7 @@ do not need to ask the GM.
 |---|---|
 | The campaign | You stop seeing it and playing in it straight away, in every tab you have it open in |
 | Your characters in it | On **My Characters**, yours as before, in no campaign |
-| Your tokens on its maps | They stay where they are; only the GM can move or remove them |
+| Your tokens on its maps | They stay where they are, with the picture they have; only the GM can move, change or remove them |
 | Your place in the initiative order | It stays until the GM removes it |
 | Your notes and saved rolls | Kept, and readable from your dashboard under **Notes From Campaigns You Have Left** (see [If you leave or are removed](#if-you-leave-or-are-removed)) |
 

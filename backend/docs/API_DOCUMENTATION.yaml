@@ -356,13 +356,35 @@ tags:
   - name: Users
     description: User management endpoints
   - name: Campaigns
-    description: Campaign management
+    description: |
+      Campaign management.
+
+      A change only the GM may make can wait for another being made: of the
+      campaign itself, a session, a map, or an update of the campaign's game
+      system. The caller's role is read again once the wait is over. A GM who
+      handed the role over meanwhile, or a member who has left, is answered
+      403 as they would be any day, and nothing is changed. The same goes for
+      Sessions, Maps, Creatures, Token Templates, Documents and Invitations.
   - name: Sessions
     description: Game session lifecycle management
   - name: Characters
-    description: Character creation and management
+    description: |
+      Character creation and management.
+
+      A save, a discard and an assignment wait for another change of the same
+      character. The caller's role in its campaign, and which campaign that
+      is, are read again once the wait is over, and the request is answered
+      as if it had come then.
   - name: Assets
-    description: File upload and asset management
+    description: |
+      File upload and asset management.
+
+      Who may place a file at a scope is asked again once the upload has
+      arrived and the file is stored, for a typed document and a move to
+      another scope too. One who was allowed as the request came and is not
+      any more is answered 403, and nothing is stored. A save over a document
+      or a drawn picture asks its own rule again once the saves of the same
+      file ahead of it are done.
   - name: Maps
     description: |
       Map management and token manipulation.
@@ -371,7 +393,9 @@ tags:
       for the changes of that map ahead of it, and the caller's role is read
       again when it is made. A GM who handed the role over meanwhile, or a
       member who has left, is answered 403 as they would be any day, and
-      nothing is changed.
+      nothing is changed. A player's change of a token is judged again too,
+      by who controls it, whether the session is paused and which map the
+      table is on by then.
 
       The live table is told of changes in the order they are stored. A
       request that changes the map itself, its walls, lights or fog is
@@ -6223,7 +6247,13 @@ paths:
           an array answers 400. An omitted `data` is stored as `{}`.
         - If `campaignId` is provided, it must be a campaign the caller is
           already a member of; one that does not exist and one they are not in
-          both answer 404 `Campaign not found`, and nothing is created. The character is added to the caller's membership as well
+          both answer 404 `Campaign not found`, and nothing is created. The
+          caller's membership and role are asked again as the character is
+          stored: one taken out of the campaign by then is answered that 404,
+          and one who is not its GM any more stores nothing that is the GM's
+          alone. Where they have changed each of the five times it is about
+          to be stored, the answer is 409 with `code: CHARACTER_CHANGED`. The
+          character is added to the caller's membership as well
           as carrying the `campaignId` column, in one transaction, because the
           campaign roster and the token permission checks read the membership;
           the campaign is then sent `roster.updated` with `action`
@@ -6465,11 +6495,12 @@ paths:
           carries the new `updatedAt` for the next save.
         - When the saved `tokenImageUrl` actually changes, every map token
           bound to this character (found by its `characterId`, in any
-          campaign, not only this character's own) has its picture set to the
-          new address, or to an empty string when it was cleared, except in a
-          campaign where the caller is a spectator. When the caller is not the
+          campaign the caller is a player or the GM of, not only this
+          character's own) has its picture set to the new address, or to an
+          empty string when it was cleared. When the caller is not the
           owner (the GM of the character's campaign), only tokens in
-          campaigns the caller is GM of are changed. The token's name is not
+          campaigns the caller is GM of are changed. The answer does not say
+          whether any token was changed or left as it was. The token's name is not
           touched. Each campaign whose tokens changed has its initiative
           state resent. A failure here is logged and does not fail the save.
         - If the character is in a campaign and its owner is still a member,
@@ -6618,7 +6649,9 @@ paths:
             character changed after the `updatedAt` sent, or, with or without
             `updatedAt`, it is no longer on the game system its sheet was
             checked against: an administrator removed the package it was on,
-            converting it to a Flexible sheet (`code: CHARACTER_CHANGED`); or
+            converting it to a Flexible sheet, or it was put into a campaign or
+            taken out of one each of the five times the save was about to be
+            made (`code: CHARACTER_CHANGED`); or
             an administrator replaced its game system package while the save
             was being made (`code: GAME_SYSTEM_CHANGED`, "This game system was
             updated while your change was being saved. Nothing was saved. Try
@@ -6649,7 +6682,7 @@ paths:
         Owner only. Deletes the character, takes it off every membership's
         list of characters, and sends the campaign it was in `roster.updated`
         with `action` `character.deleted`, `characterId`, `userId` and
-        `campaignId`. Map tokens placed from the character stay on their maps.
+        `campaignId`, where the owner is a member of it. Map tokens placed from the character stay on their maps.
       operationId: deleteCharacter
       security:
         - cookieAuth: []
@@ -6770,6 +6803,15 @@ paths:
               example:
                 error: Not Found
                 message: No such value is kept on this sheet.
+        '409':
+          description: >-
+            The character was put into a campaign or taken out of one each
+            time this change was about to be made (`code: CHARACTER_CHANGED`).
+            Nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Unexpected server error.
           content:
@@ -6817,6 +6859,8 @@ paths:
           `character.unassigned` to that one. Unassigning a character that had a campaign
           broadcasts `roster.updated` to that campaign, with `action` set to
           `character.unassigned` and `characterId`, `userId` and `campaignId`.
+          The campaign it left is told only where the character's owner is a
+          member of it.
       operationId: assignCharacterToCampaign
       security:
         - cookieAuth: []
@@ -6883,6 +6927,15 @@ paths:
             of with the given `campaignId` (`Campaign not found`). A record the
             caller may not read is answered the same way as an id that names
             nothing.
+        '409':
+          description: >-
+            The character was put into a campaign or taken out of one each
+            time this change was about to be made (`code: CHARACTER_CHANGED`).
+            Nothing is changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/GameSystemNotAvailable'
 
@@ -19305,17 +19358,20 @@ components:
             message: Something on this game system is being saved right now. Nothing was changed. Try again in a moment.
     StatBlockGameSystemChanged:
       description: >-
-        Conflict - The stat block is labelled with the campaign's installed
-        game system package, and was drawn with a definition the package no
-        longer has (`systemChecksum`), would lose a value the request does
-        not carry (see StatBlockSystemChecksum), or an administrator updated
-        or restored the package while the request was being saved
-        (`code: GAME_SYSTEM_CHANGED`): read the stat block again as it is
-        stored now, and make the change on it. Or a change of the package
-        being made held the write back for more than a few seconds, or the
-        database ended its wait as a deadlock (no `code`, "Something on this
-        game system is being saved right now. Nothing was changed. Try again
-        in a moment."): send it again in a moment. Nothing was written.
+        Conflict - Nothing was written, for one of two reasons. With `code`
+        GAME_SYSTEM_CHANGED, the stat block is labelled with the campaign's
+        installed game system package, and was drawn with a definition the
+        package no longer has (`systemChecksum`), would lose a value the
+        request does not carry (see StatBlockSystemChecksum), or an
+        administrator updated or restored the package while the request was
+        being saved: read the stat block again as it is stored now, and make
+        the change on it. With no `code`, and "Something on this game system
+        is being saved right now. Nothing was changed. Try again in a
+        moment.", a change of a package being made held the write back too
+        long, or the database ended its wait as a deadlock: send it again in
+        a moment. A change of a package holds the maps its creatures stand
+        on, so a write of a token is answered this way whatever its stat
+        block is, or with none.
       content:
         application/json:
           schema:
