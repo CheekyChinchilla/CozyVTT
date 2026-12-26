@@ -259,7 +259,8 @@ describe('character token image sync', () => {
  * campaign the player played before belong to that campaign: its own GM
  * placed them, and another GM's choice of picture is not theirs to make. A
  * GM's change now repaints tokens only in campaigns that GM runs; the
- * owner's own change still repaints every token bound to the character.
+ * owner's own change repaints every token of it in the campaigns they play in
+ * or run (websocket/__tests__/pictureAfterLeaving.integration.test.ts).
  */
 describe('a GM changing a player character\'s token picture', () => {
   const OLD_IMAGE = '/api/assets/tokens/00000000-0000-4000-8000-00000000c01d';

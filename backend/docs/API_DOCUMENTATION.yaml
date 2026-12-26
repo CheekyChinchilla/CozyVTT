@@ -6489,11 +6489,12 @@ paths:
           carries the new `updatedAt` for the next save.
         - When the saved `tokenImageUrl` actually changes, every map token
           bound to this character (found by its `characterId`, in any
-          campaign, not only this character's own) has its picture set to the
-          new address, or to an empty string when it was cleared, except in a
-          campaign where the caller is a spectator. When the caller is not the
+          campaign the caller is a player or the GM of, not only this
+          character's own) has its picture set to the new address, or to an
+          empty string when it was cleared. When the caller is not the
           owner (the GM of the character's campaign), only tokens in
-          campaigns the caller is GM of are changed. The token's name is not
+          campaigns the caller is GM of are changed. The answer does not say
+          whether any token was changed or left as it was. The token's name is not
           touched. Each campaign whose tokens changed has its initiative
           state resent. A failure here is logged and does not fail the save.
         - If the character is in a campaign and its owner is still a member,

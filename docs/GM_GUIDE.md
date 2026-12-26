@@ -607,7 +607,7 @@ On a [map with no grid](#maps-with-no-grid) the sizes are the same, counted in s
 
 The map updates immediately for everyone at the table — no one needs to refresh. This changes only that one token; to change the image every future placement uses, edit the creature template instead (see [Creature Token Images](#creature-token-images)).
 
-A player's character carries a token picture of its own, on its sheet. When its player changes it, every token of that character follows, except in a campaign where they are a spectator. When you change it, with **Edit Character Sheet** from the roster's right-click menu, only the character's tokens on the maps of campaigns you run change; tokens it left in a campaign someone else runs keep their picture.
+A player's character carries a token picture of its own, on its sheet. When its player changes it, every token of that character follows in the campaigns they play in or run. Tokens left in a campaign where they are a spectator, or which they have left or been removed from, keep their picture. When you change it, with **Edit Character Sheet** from the roster's right-click menu, only the character's tokens on the maps of campaigns you run change; tokens it left in a campaign someone else runs keep their picture.
 
 #### Saving an Image to a Creature Template
 

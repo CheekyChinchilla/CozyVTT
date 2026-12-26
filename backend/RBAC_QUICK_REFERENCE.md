@@ -151,9 +151,12 @@ and spectators may send it, whispers included (see
 `character.hitdice.spend` and `PUT /api/characters/:id` refuse a spectator outright, even for a
 character they own, because a token bound to it follows the sheet on every
 screen. The token-image sync that route runs repaints tokens only where the
-editor may: the owner's change reaches every campaign bound to the character
-except one where the owner is a spectator, and a GM's change to a player's
-character reaches only the campaigns that GM runs. `controlledBy` may only name a player
+editor may: the owner's change reaches the tokens of the character in every
+campaign the owner is a player or the GM of, and a GM's change to a player's
+character reaches only the campaigns that GM runs. An owner who has left a
+campaign, or was removed from it, changes nothing there: the save succeeds, and
+the tokens left on its maps keep their picture. This is asked again once the save
+has each map's lock. `controlledBy` may only name a player
 (`canHoldTokens`): a token cannot be created for or handed to a spectator, a
 spectator's character is placed with no controller, and what a spectator is
 sent never treats a token as theirs (`viewerIdFor` in `utils/spirit-layer.ts`),

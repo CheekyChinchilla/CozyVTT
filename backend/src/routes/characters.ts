@@ -973,20 +973,20 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
         `;
 
         // Whose tokens this edit may repaint. The owner's: every campaign
-        // bound to the character, except one where the owner is only a
-        // spectator, since spectators change nothing at the table and this is
-        // the one write of theirs that would otherwise reach it. A GM editing
+        // bound to the character that the owner plays in or runs. Spectators
+        // change nothing at the table, and the tokens left in a campaign the
+        // owner has gone out of are that table's. A GM editing
         // a player's character: only the campaigns that GM runs. The tokens a
         // character left in another campaign are that campaign's, and its GM
         // did not choose the picture.
-        const editorRoles = new Map(
+        const editorRoles = new Map<string, string | undefined>(
           (await prisma.campaignMembership.findMany({
             where: { userId, campaignId: { in: boundMaps.map((m) => m.campaignId) } },
             select: { campaignId: true, role: true },
           })).map((m) => [m.campaignId, m.role])
         );
         const isOwner = character.userId === userId;
-        const mayRepaint = (role: string | undefined) => (isOwner ? role !== 'SPECTATOR' : role === 'GM');
+        const mayRepaint = (role: string | undefined) => role === 'GM' || (isOwner && role === 'PLAYER');
 
         for (const map of boundMaps) {
           const role = editorRoles.get(map.campaignId);
@@ -996,7 +996,10 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
           // only says which maps to visit.
           const mapChanged = await withMapsLocked([map.id], async (tx) => {
             // Asked again of who they are by then: another change of the map may have been ahead of this one.
-            if (!mayRepaint(await roleNow(tx, { campaignId: map.campaignId, userId, role }))) return false;
+            // What they are is kept for the campaign's other maps, which one taken out does not wait for.
+            const now = await roleNow(tx, { campaignId: map.campaignId, userId, role });
+            editorRoles.set(map.campaignId, now);
+            if (!mayRepaint(now)) return false;
             const fresh = await tx.map.findUniqueOrThrow({ where: { id: map.id }, select: { tokens: true } });
             let changed = false;
             const nextTokens = changeTokens(fresh.tokens, (token) => {
