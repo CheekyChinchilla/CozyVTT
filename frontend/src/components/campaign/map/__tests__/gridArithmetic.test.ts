@@ -25,6 +25,7 @@ import ts from 'typescript';
 import { GRID_TYPES } from '@/utils/rules/mapGrid';
 
 const ALLOWED: Record<string, { count: number; why: string }> = {
+  'map/gridUnits.ts': { count: 2, why: 'the two lengths coords.ts and hexGrid.ts share' },
   'map/fogSelection.ts': { count: 10, why: 'the fog is a raster with a cell size of its own' },
   'map/layers/drawFog.ts': { count: 6, why: 'the fog is a raster with a cell size of its own' },
   'map/layers/drawOverlays.ts': { count: 2, why: "the fog box's square is a cell of the fog's raster" },
@@ -99,6 +100,36 @@ function gridArithmetic(file: string, text: string): string[] {
   scan(source);
   return found;
 }
+
+/** The files a file imports from or exports on from, types included, as they are written. */
+function importsOf(text: string): string[] {
+  const source = ts.createSourceFile('read.ts', text, ts.ScriptTarget.Latest, true);
+  return source.statements.flatMap((node) =>
+    (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)
+      ? [node.moduleSpecifier.text]
+      : []);
+}
+
+describe('the files coords.ts is built on', () => {
+  const read = (name: string): string => MAP_CODE.find(([file]) => file === `map/${name}.ts`)?.[1] ?? '';
+
+  it('do not import it back, so each is whole before it is read', () => {
+    expect(importsOf(read('coords'))).toContain('./gridUnits');
+    expect(importsOf(read('hexGrid'))).toContain('./gridUnits');
+    expect(importsOf(read('hexGrid'))).not.toContain('./coords');
+    expect(read('gridUnits')).not.toBe('');
+    expect(importsOf(read('gridUnits'))).toEqual([]);
+  });
+
+  it.each([
+    ["import { a } from './coords';", ['./coords']],
+    ["import type { A } from './coords';", ['./coords']],
+    ["export { a } from './coords';", ['./coords']],
+    ["const a = './coords';", []],
+  ])('are read from %s', (code, files) => {
+    expect(importsOf(code)).toEqual(files);
+  });
+});
 
 const GRID_KINDS: ReadonlySet<string> = new Set(GRID_TYPES);
 

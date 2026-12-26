@@ -27,7 +27,10 @@ import type { CampaignMap, Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
 import { gridTypeOf, roundPosition, type GridType } from '@/utils/rules/mapGrid';
 import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
+import type { ArrowKey, PxRect } from './gridUnits';
 import type { Point } from './mapGeometry';
+
+export { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
 
 /** A map's grid, which every conversion here is made by. */
 export interface MapGrid {
@@ -41,11 +44,6 @@ export interface MapGrid {
 
 /** A grid's kind and cells, for what is worked out in positions alone. */
 export type GridCells = Omit<MapGrid, 'cellPx'>;
-
-/** A rectangle in map pixels, by its top left corner. */
-export interface PxRect { x: number; y: number; w: number; h: number }
-
-export type ArrowKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 
 const ONE_CELL: Size = { width: 1, height: 1 };
 
@@ -152,16 +150,6 @@ export function cellsUnder(cells: Pick<MapGrid, 'cols' | 'rows'>, position: Posi
 }
 
 // ── Positions and pixels ────────────────────────────────────────────────────
-
-/** A length in cells, in map pixels: a radius, a width, a tolerance. */
-export function gridSquaresToPx(squares: number, cellPx: number): number {
-  return squares * cellPx;
-}
-
-/** A length in map pixels, in cells. */
-export function pxToGridSquares(px: number, cellPx: number): number {
-  return px / cellPx;
-}
 
 /** The size of the whole map, in map pixels. */
 export function gridExtentPx(grid: MapGrid): { w: number; h: number } {

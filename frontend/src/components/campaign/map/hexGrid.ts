@@ -40,7 +40,7 @@
 import type { Position, Size } from '@/types';
 import { roundPosition } from '@/utils/rules/mapGrid';
 import { clampTokenPosition, footprintOf, sizeInCells, tokenCentre, type CentredToken } from '@/utils/tokenCentre';
-import { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './coords';
+import { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
 import type { Point } from './mapGeometry';
 
 export type HexLayout = 'hex-rows' | 'hex-columns';
