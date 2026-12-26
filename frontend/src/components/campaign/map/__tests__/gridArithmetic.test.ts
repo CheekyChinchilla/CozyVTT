@@ -202,6 +202,7 @@ const MAY_NAME_HEXES = ['components/campaign/map/hexGrid.ts'];
 /** The files that may take the geometry of hexes itself, each for what coords.ts does not answer. */
 const MAY_TAKE_HEXES: Record<string, string> = {
   'components/campaign/map/coords.ts': 'answers for hexes to the rest of the map',
+  'components/campaign/map/layers/drawHexGrid.ts': 'draws their sides',
 };
 
 describe('hexes', () => {

@@ -14,6 +14,9 @@ import type { MapPicture } from '../useMapPicture';
 import { recordDrawing } from '@/test/recordingCanvas';
 import type { PicturePlacement } from '../map/picturePlacement';
 import type { PreviewPart } from '../MapGridPreview';
+import { drawHexGrid } from '../map/layers/drawHexGrid';
+import { recordingContext } from '@/test/recordingCanvas';
+import { HEX_GRID_TYPES } from '@/utils/rules/mapGrid';
 import createSource from '../CreateMapModal.tsx?raw';
 import editSource from '../EditMapModal.tsx?raw';
 
@@ -124,5 +127,31 @@ describe('the preview of a lined-up picture', () => {
   it('draws no more lines than the largest map has, for a square size on its way to being typed', () => {
     const { lines } = drawn({ width: 4096, height: 4096, placement: { cellSize: 4, offsetX: 0, offsetY: 0 }, pixels: [16384, 16384] });
     expect(lines).toBe(1002);
+  });
+});
+
+describe.each(HEX_GRID_TYPES)('the preview of a map of hexes (%s)', (gridType) => {
+  function lines(width: number, height: number, zoom: number, part?: PreviewPart) {
+    const { unmount } = render(<MapGridPreview picture={picture} width={width} height={height} gridType={gridType} placement={null} zoom={zoom} part={part} />);
+    const calls = drawing.take(screen.getByLabelText<HTMLCanvasElement>('Grid alignment preview'));
+    unmount();
+    return calls;
+  }
+
+  it('has the lines the map itself draws, from where the map starts in it', () => {
+    // 14 pixels a cell, and 28 pixels bare above and below it.
+    const calls = lines(20, 16, 1);
+    const at = calls.findIndex(({ method }) => method === 'translate');
+    expect(calls[at].args).toEqual([0, 28]);
+    const own = recordingContext(document.createElement('canvas'));
+    drawHexGrid(own.ctx, { type: gridType, cols: 20, rows: 16, cellPx: 14 }, { x: 0, y: -28, w: 280, h: 280 }, 1);
+    expect(own.calls.length).toBeGreaterThan(300);
+    expect(calls.slice(at + 1, at + 1 + own.calls.length)).toEqual(own.calls);
+  });
+
+  it('has none on a map so large that they would be a tint, until it is zoomed into', () => {
+    const drawnLines = (zoom: number) => lines(200, 200, zoom, { x: 'left', y: 'top' }).filter(({ method }) => method === 'lineTo').length;
+    expect(drawnLines(1)).toBe(0);
+    expect(drawnLines(10)).toBeGreaterThan(300);
   });
 });

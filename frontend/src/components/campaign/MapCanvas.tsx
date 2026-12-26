@@ -1999,7 +1999,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         gmViewBothPlanes,
       }, viewport);
 
-      // The part of the map on screen, which the drawings are culled to.
+      // The part of the map on screen, which the drawings and hexes are culled to.
       const visible = canvasSize.width > 0 && canvasSize.height > 0
         ? {
           minX: -mapControls.panOffset.x / mapControls.zoom,
@@ -2014,7 +2014,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
       // 2. Grid overlay
       if (showGrid) {
-        drawGrid(ctx, { gridColor }, viewport);
+        const view = visible && { x: visible.minX, y: visible.minY, w: visible.maxX - visible.minX, h: visible.maxY - visible.minY };
+        drawGrid(ctx, { gridColor, view }, viewport);
       }
 
       // 3. The GM's translucent fog, under the spirit layer and tokens so they

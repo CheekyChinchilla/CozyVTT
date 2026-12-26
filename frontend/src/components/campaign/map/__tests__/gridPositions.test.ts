@@ -207,7 +207,7 @@ describe('the size of a map in pixels', () => {
 
   it('has a grid line at each square and at both edges', () => {
     const { ctx, calls } = recordingContext(document.createElement('canvas'));
-    drawGrid(ctx, { gridColor: 'black' }, { ...odd, mapWidth: 2, mapHeight: 1 });
+    drawGrid(ctx, { gridColor: 'black', view: null }, { ...odd, mapWidth: 2, mapHeight: 1 });
     const lines = calls.filter((c) => c.method === 'moveTo' || c.method === 'lineTo').map((c) => c.args);
     expect(lines).toEqual([
       [0, 0], [0, 57], [57, 0], [57, 57], [114, 0], [114, 57],

@@ -17,8 +17,9 @@
 import { useEffect, useRef } from 'react';
 import { MAP_LIMITS } from '@/constants/mapLimits';
 import type { GridType } from '@/utils/rules/mapGrid';
-import { hasGridLines } from './map/coords';
+import { hasGridLines, isHex } from './map/coords';
 import { effectiveDpr } from './map/layerCanvas';
+import { drawHexGrid } from './map/layers/drawHexGrid';
 import { drawPictureOver, pictureArea, type PicturePlacement } from './map/picturePlacement';
 import type { MapPicture } from './useMapPicture';
 
@@ -106,14 +107,22 @@ export default function MapGridPreview({
 
     if (!hasGridLines(gridType)) return;
 
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.lineWidth = 1;
+
+    if (isHex(gridType)) {
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      drawHexGrid(ctx, { type: gridType, cols: columns, rows, cellPx: cellSize }, { x: -offsetX, y: -offsetY, w: PREVIEW_PX, h: PREVIEW_PX }, 1);
+      ctx.restore();
+      return;
+    }
+
     // Grid overlay, clipped to the map bounds so lines don't bleed outside
     ctx.save();
     ctx.beginPath();
     ctx.rect(offsetX, offsetY, drawW, drawH);
     ctx.clip();
-
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
-    ctx.lineWidth = 1;
 
     for (let column = 0; column <= columns; column++) {
       ctx.beginPath();
