@@ -15573,7 +15573,9 @@ paths:
         Secret rolls are filtered server-side before anything is
         sent: a player receives public rolls plus their own secret ones, a GM
         receives everything. Initiative rolls that threw dice are included,
-        as a secret roll when the token was not sent to every player. Rolls
+        as a secret roll when the token was not sent to every player, and so
+        is any other roll the GM made from such a token. A roll stored secret
+        stays secret when the token is shown later. Rolls
         older than the last history clear are omitted; the rows themselves
         are kept, so a GM can still audit them.
       operationId: getCampaignDiceRolls

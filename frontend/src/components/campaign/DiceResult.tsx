@@ -22,7 +22,7 @@ interface DiceResultProps {
  * Display a single dice roll result with breakdown and animations
  */
 export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = false }: DiceResultProps) {
-  const { userName, characterName, expression, result, breakdown, purpose, timestamp, secret } = roll;
+  const { userName, characterName, expression, result, breakdown, purpose, timestamp, secret, heardBySome } = roll;
 
   /**
    * A roll is about a character or a creature; the person who pressed the
@@ -100,9 +100,11 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
   // A secret roll's mark. The wording differs because the cases mean
   // different things: yours is hidden from the other players (from the
   // players, when you are the GM, who has no GM to see it), and the one you
-  // are reading as GM is somebody else's.
+  // are reading as GM is somebody else's. One you made as GM from a creature
+  // some players see was shown to those.
+  const own = rollerIsGM ? 'Hidden from the players' : 'Hidden from the other players - your GM can still see it';
   const secretTitle = isCurrentUser
-    ? rollerIsGM ? 'Hidden from the players' : 'Hidden from the other players - your GM can still see it'
+    ? heardBySome ? 'Shown only to the players who can see this creature' : own
     : 'A player rolled this secretly; you see it as GM';
   const secretWhose = isCurrentUser ? '' : ' (GM view)';
 

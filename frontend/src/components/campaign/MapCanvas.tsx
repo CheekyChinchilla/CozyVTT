@@ -11,7 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { campaignHasCharacter as campaignHasTokenCharacter, canRollTokenCharacter } from '@/utils/tokenCharacter';
 import { tokenTemporaryHp, type TemporaryHpTarget } from '@/utils/temporaryHp';
 import { useTableRoll } from '@/hooks/useTableRoll';
-import { secretRoll } from '@/utils/secretRolls';
+import { fromToken, secretRoll } from '@/utils/secretRolls';
 import { useGameStore, useTokenList, useCurrentTurnTokenId, useMapPeekTokenId, useCharacterHp, useSelectedTokenId } from '@/stores/gameStore';
 import { useMapControls } from '@/hooks/useMapControls';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -5562,10 +5562,11 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             character={viewingSheet.character}
             campaignId={campaign.id}
             membership={membership}
-            // Rolls from it reach the whole table, as from Roll... below,
-            // or the GM alone from a map being prepared.
+            // Rolls from it reach the players who are sent the token, as
+            // from Roll... below, or the GM alone from a map being prepared.
             publicName={characterRollPublicName(tokens.find((t) => t.id === viewingSheet.tokenId), user?.id)}
             secretRolls={isPreparing}
+            rolledFrom={fromToken(viewingSheet.tokenId, currentMap?.id)}
             onClose={() => setViewingSheet(null)}
           />
         );
@@ -5580,8 +5581,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           }
           anchorX={rollPicker.at.x}
           anchorY={rollPicker.at.y}
-          // The dice log goes to the whole table, so an obscured token's
-          // rolls are filed under the name everyone may see.
+          // The dice log goes to whoever is sent the token, so an obscured
+          // one's rolls are filed under the name everyone may see.
           publicName={characterRollPublicName(tokens.find((t) => t.id === rollPicker.tokenId), user?.id)}
           readerIsGm={isGM}
           // A roll that read a number that goes back after a roll sets it back with a save, so only for a reader who may save the character, as its sheet's window decides.
@@ -5593,7 +5594,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           // its rolls are secret while the GM prepares that map.
           // A roll of a part of a package's sheet for the GM alone is secret wherever.
           onRoll={(expression, purpose, characterName, secret) =>
-            tableRoll({ expression, purpose, characterName, ...secretRoll(isPreparing, secret) })
+            tableRoll({ expression, purpose, characterName, ...fromToken(rollPicker.tokenId, currentMap?.id), ...secretRoll(isPreparing, secret) })
           }
           // Only offered when this token is already in the initiative order and
           // this viewer may roll for it — the GM for anyone, a player for a
@@ -5618,7 +5619,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             anchorX={npcRollPicker.at.x}
             anchorY={npcRollPicker.at.y}
             onRoll={(expression, purpose, characterName) =>
-              tableRoll({ expression, purpose, characterName, ...(isPreparing ? { secret: true } : {}) })
+              tableRoll({ expression, purpose, characterName, ...fromToken(npcToken.id, currentMap?.id), ...secretRoll(isPreparing, false) })
             }
             onClose={() => setNpcRollPicker(null)}
           />

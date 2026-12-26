@@ -358,6 +358,12 @@ initiative roll names such a one as well. A roll for a combatant some member's
 order leaves off is secret. A member whose order lists nobody is sent the state
 of no fight.
 
+Any other roll the GM makes from a token (`dice.roll` with its `tokenId` and
+`mapId`) reaches the members who are sent the token, or whose order lists it
+(`playersToldOfRoll` in `websocket/tokenRolls.ts`). It is stored as an open roll
+only where that is all of them. The page's own `secret` adds to this and never
+replaces it.
+
 `fogData` on a map is GM-only likewise (`filterMapData`), and so is `updatedAt`,
 which moves with every change of what a player is not sent; `spiritLayerUrl` goes
 to a player only while they can see the spirit layer (crossed over, or the GM

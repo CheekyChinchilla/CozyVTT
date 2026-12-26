@@ -79,7 +79,7 @@ vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => 
 vi.mock('@/contexts/CampaignContext', async () => {
   const { useSyncExternalStore } = await import('react');
   const noop = () => undefined;
-  const campaign = { id: 'campaign-1', name: 'Test', status: 'ACTIVE', spiritLayerEnabled: false, memberships: [], characters: [], gameSystem: 'FIFTH_EDITION' };
+  const campaign = { id: 'campaign-1', name: 'Test', status: 'ACTIVE', spiritLayerEnabled: false, memberships: [{ userId: 'me', role: 'GM', characterIds: [] }], characters: [{ id: 'char-lich', userId: 'me', name: 'Lich' }], gameSystem: 'FIFTH_EDITION' };
   return {
     useCampaign: () => {
       useSyncExternalStore(h.subscribe, h.snapshot);
@@ -152,10 +152,19 @@ vi.mock('@/services/api', () => {
       prop === 'updateToken' ? h.updateToken
       : prop === 'deleteToken' ? h.deleteToken
       : prop === 'addToken' ? h.addToken
+      : prop === 'getCharacter' ? vi.fn().mockResolvedValue({ character: { id: 'char-lich', userId: 'me', name: 'Lich', campaignId: 'campaign-1', gameSystem: 'FIFTH_EDITION', data: {} } })
       : vi.fn().mockResolvedValue({}),
   });
   return { api: client, default: client };
 });
+
+// A character's sheet and its Roll... are drawn apart; what a roll of theirs is sent with is the map's.
+vi.mock('@/components/character/CharacterSheetViewerModal', () => ({
+  default: ({ rolledFrom }: { rolledFrom?: unknown }) => <div role="dialog" aria-label="Sheet">{JSON.stringify(rolledFrom)}</div>,
+}));
+vi.mock('../CharacterRollPicker', () => ({
+  default: ({ onRoll }: { onRoll: (expression: string, purpose: string) => void }) => <button type="button" onClick={() => onRoll('1d20', 'Stealth')}>Stealth</button>,
+}));
 
 import MapCanvas from '../MapCanvas';
 import { useGameStore } from '@/stores/gameStore';
@@ -468,7 +477,7 @@ describe('on a map being prepared', () => {
     fireEvent.click(screen.getByText('Roll...'));
     fireEvent.change(screen.getByPlaceholderText('e.g. 2d6+3'), { target: { value: '1d20' } });
     await act(async () => { fireEvent.click(screen.getByTitle('Roll')); });
-    expect(sentOf('dice.roll')).toEqual([expect.objectContaining({ expression: '1d20', secret: true })]);
+    expect(sentOf('dice.roll')).toEqual([expect.objectContaining({ expression: '1d20', secret: true, tokenId: 'tok-lich', mapId: PREPARED.id })]);
   });
 });
 
@@ -484,6 +493,20 @@ describe("on the table's map", () => {
     await act(async () => { fireEvent.click(screen.getByTitle('Roll')); });
     const [roll] = sentOf('dice.roll') as Array<{ secret?: boolean }>;
     expect(roll.secret).toBeUndefined();
+    expect(roll).toMatchObject({ tokenId: 'tok-lich', mapId: TABLE.id });
+  });
+
+  it("names a character's token in its rolls, from Roll... and from its sheet", async () => {
+    render(<MapCanvas />);
+    show({ ...token('tok-lich', 0, 19), characterId: 'char-lich' });
+    fireEvent.contextMenu(surface(), square(0, 19));
+    fireEvent.click(screen.getByText('Roll...'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stealth' })); });
+    expect(sentOf('dice.roll')).toEqual([{ expression: '1d20', purpose: 'Stealth', tokenId: 'tok-lich', mapId: TABLE.id }]);
+
+    fireEvent.contextMenu(surface(), square(0, 19));
+    await act(async () => { fireEvent.click(screen.getByText('View Character Sheet')); });
+    expect(await screen.findByRole('dialog', { name: 'Sheet' })).toHaveTextContent(JSON.stringify({ tokenId: 'tok-lich', mapId: TABLE.id }));
   });
 
   it('offers Player Preview', () => {

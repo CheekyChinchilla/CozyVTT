@@ -104,6 +104,10 @@
  * fields to both. And the chat message the client sends, whose fields and
  * types are the ones ChatMessageSchema takes.
  *
+ * The dice roll the client sends. The server ignores a field it does not
+ * know, so the token a roll is made from, sent under another name, would put
+ * the roll of a creature under fog in everyone's dice log.
+ *
  * The campaign archive format version. The import window reads an archive's
  * manifest in the browser and shows it only for the version the server
  * imports; for any other it asks the server, sending the archive twice.
@@ -245,6 +249,7 @@ import { DistanceUnitSchema, GridTypeSchema, MAP_LIMITS, PicturePlacementSentSch
 import { movedASquare, pictureMove, pictureStart, squaresToHold } from '../utils/picturePlacement';
 import { DrawnMapSchema, WallSegmentSchema, LightSourceSchema } from '../validators/walls';
 import { CHAT_TYPES, ChatMessageSchema } from '../validators/chat';
+import { DiceRollSchema } from '../validators/dice';
 import { DRAWING_AUDIENCES, DRAWING_KINDS, DRAWING_LAYERS } from '../validators/drawingLimits';
 import {
   NewDrawingSchema, DrawingPreviewSchema, DrawingAddEventSchema, DrawingRemoveEventSchema, DrawingClearMineEventSchema,
@@ -564,6 +569,13 @@ describe('gameSystem.changed, which the server sends and the client reads', () =
   it('names the same changes on both sides', () => {
     const line = (source: string) => /export type GameSystemChange = .*;/.exec(source)?.[0] ?? 'missing';
     expect(line(client)).toBe(line(server));
+  });
+});
+
+describe('dice.roll, which the client sends and the server checks', () => {
+  it('names the fields DiceRollSchema takes, and no others', () => {
+    const declared = interfaceFields(read('frontend/src/types/index.ts'), 'DiceRollEvent').map((line) => /^(\w+)\??:/.exec(line)?.[1] ?? line);
+    expect(declared.sort()).toEqual(Object.keys(DiceRollSchema.shape).sort());
   });
 });
 

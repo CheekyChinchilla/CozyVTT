@@ -88,6 +88,12 @@ describe('DiceResult', () => {
     expect(screen.queryByTitle(/your GM/)).toBeNull();
   });
 
+  it('says that the players who are sent the token heard the GM\'s roll from it, where only some are', () => {
+    render(<DiceResult roll={{ ...wellFormed(), secret: true, heardBySome: true }} isCurrentUser rollerIsGM />);
+    expect(screen.getByTitle('Shown only to the players who can see this creature')).toBeInTheDocument();
+    expect(screen.queryByTitle('Hidden from the players')).toBeNull();
+  });
+
   it('marks a natural 20 as a critical', () => {
     const crit = wellFormed();
     crit.breakdown.rolls[0].results = [20];

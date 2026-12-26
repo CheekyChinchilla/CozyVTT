@@ -1587,6 +1587,9 @@ export interface DiceRollEvent {
   characterName?: string;
   purpose?: string;
   secret?: boolean;
+  /** The token it is made from and the map that is on, both or neither: the server lets only the players who are sent that token hear the GM's roll. */
+  tokenId?: string;
+  mapId?: string;
 }
 
 /** The server's answer to a `dice.roll` sent with an acknowledgement: the stored roll's id, or why not. */
@@ -1614,6 +1617,8 @@ export interface DiceRolledEvent {
   purpose: string | null;
   timestamp: string;
   secret?: boolean;
+  /** On the GM's copy of a secret roll made from a token only some players are sent: they heard it as it was made. The dice history does not carry it. */
+  heardBySome?: true;
 }
 
 export interface DiceRolledSecretEvent extends DiceRolledEvent {
