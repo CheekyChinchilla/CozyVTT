@@ -13,12 +13,12 @@
 // stays with mayChangeAsset.
 //
 // A document shows a picture by what was read from its text and kept. The
-// documents stored before that was kept are read a few at a time as the
-// table plays, so this reads the campaign's other members' unread ones
+// ones not read yet (sharedDocumentPictures.ts says which) are read a few at
+// a time as the table plays, so this reads the campaign's other members'
 // first (readUnreadDocumentsBy, at most MAX_UNREAD_DOCUMENTS_READ_FOR_REMOVAL
 // of them), and refuses while any stays unread: past the cap, being read by
-// another request, or with a file that could not be read, which keeps it
-// the GM's until the file can be read.
+// another request, held by someone, or with a file that could not be read,
+// which keeps it the GM's until the file can be read.
 
 import type { AssetScope } from '@prisma/client';
 import { prisma } from '../config/database';
@@ -28,7 +28,7 @@ import { readUnreadDocumentsBy } from './sharedDocumentPictures';
 
 /**
  * Why a removal is refused: not the caller's to change, used by a character
- * template, older documents of the campaign's members not read yet for the
+ * template, documents of the campaign's members not read yet for the
  * pictures they show, or used by others in the campaign.
  */
 export type AssetRemovalVerdict =

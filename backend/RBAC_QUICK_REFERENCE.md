@@ -605,9 +605,9 @@ as a player, delete a picture the new GM's maps use, `force=true` or not. The
 campaign's GM and a platform admin are not narrowed, and editing a document's
 text stays with `mayChangeAsset`.
 
-A document counts by what was read from its text and kept. The documents
-stored before 1.6.0 are read a few at a time as the table plays, so for that
-uploader the check first reads the campaign's other members' unread documents
+A document counts by what was read from its text and kept. The ones not read
+yet (those stored before 1.6.0, and one whose last save did not finish) are read
+a few at a time as the table plays, so for that uploader the check first reads the campaign's other members' unread documents
 (`readUnreadDocumentsBy` in `services/sharedDocumentPictures.ts`), at most
 `MAX_UNREAD_DOCUMENTS_READ_FOR_REMOVAL` (100) a request, and refuses with 403
 while any is still unread: past the cap, being read by another request, held

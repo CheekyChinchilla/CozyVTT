@@ -78,10 +78,12 @@ export const DOCUMENTS_READ_PER_REQUEST = 5;
 /** How long a document whose file could not be read waits before it is read again. */
 export const DOCUMENT_READ_RETRY_MS = 10 * 60 * 1000;
 /**
- * How often one request asks for the rows it needs while someone else has
+ * How often one look at the documents not read yet (readSomeUnreadDocuments,
+ * readUnreadDocumentsBy) asks for the rows it needs while someone else has
  * them, in all, and how long it waits in between, on no connection: enough
  * for a row someone is changing, as a rename does, and no wait to speak of
- * for one that is held for longer.
+ * for one that is held for longer. A request that looks twice, as a delete
+ * may, waits that long for each.
  */
 export const ROWS_ASKED_FOR = { times: 5, everyMs: 50 };
 /** The most documents not read yet that one delete's or move's check reads (readUnreadDocumentsBy); any left past it refuse the uploader. */
@@ -255,16 +257,16 @@ const readAgainAt = new Map<string, number>();
 const MAX_WAITING_TO_READ_AGAIN = 1000;
 
 /**
- * Read up to DOCUMENTS_READ_PER_REQUEST documents stored before what they
- * name was kept, newest first, and keep what each names: those `ownerId`
+ * Read up to DOCUMENTS_READ_PER_REQUEST documents not read yet for what they
+ * name, newest first, and keep what each names: those `ownerId`
  * uploaded, then those shared with `campaignIds` (written in one or linked
  * to one), and with `othersToo` any other after them. A request that reads
  * only those campaigns' documents (the handout grant) asks for theirs; the
  * list of an asset's uses (assetUsageFor) asks for the caller's own first,
  * then any. Each request
- * that reads what documents name asks this first, so the documents from
- * before are read once each, by the requests that need them; once none is
- * left, it is a query or two that find none. Answers what those it read name
+ * that reads what documents name asks this first, so each document is read
+ * once, by a request that needs it; once none is left, it is a query or two
+ * that find none. Answers what those it read name
  * where that could not be kept, and with `othersToo` those another request is
  * reading.
  */
@@ -318,7 +320,7 @@ type TextRead = Readonly<{ writtenBy: string; named: ReadonlySet<string> }>;
 
 /**
  * Read each of `docs` and keep what it names, asking again for a row someone
- * else has as often as `asks` has left for the request (ROWS_ASKED_FOR). One
+ * else has as often as `asks` has left for this look (ROWS_ASKED_FOR). One
  * whose file could not be read waits DOCUMENT_READ_RETRY_MS before a request
  * that reads a few picks it again. Answers what those name that it could not
  * keep.

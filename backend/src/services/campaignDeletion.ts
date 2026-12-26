@@ -13,7 +13,7 @@
  *   character outlives the campaign, a character template is everyone's,
  *   and another campaign's map is not this one's, so each keeps the file;
  * - no document shows it and no other campaign has it shared, which the
- *   uses above do not cover. Documents stored before 1.6.0 are read for the
+ *   uses above do not cover. Documents not read yet are read for the
  *   pictures they show first: every one of the campaign's members and the
  *   files' uploaders, and while any of those is still to be read no file is
  *   offered or deleted (as mayRemoveAsset holds an uploader to); others'

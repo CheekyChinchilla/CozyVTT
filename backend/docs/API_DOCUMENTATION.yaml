@@ -3218,9 +3218,10 @@ paths:
         goes with the campaign (its maps and their tokens, creatures, token
         templates and its own settings), with no character, character
         template, document or other campaign using or sharing them. While
-        documents stored before 1.6.0 by the campaign's members or the
-        assets' uploaders are still to be read for the pictures they show,
-        none is offered. `kept` counts the campaign's other assets.
+        documents by the campaign's members or the assets' uploaders are
+        still to be read for the pictures they show (those stored before
+        1.6.0, and one whose last save did not finish), none is offered.
+        `kept` counts the campaign's other assets.
       operationId: getCampaignDeletionFiles
       security:
         - cookieAuth: []
@@ -7683,9 +7684,10 @@ paths:
             character template uses this asset, so only the campaign's GM can
             delete it", whatever else does. Without `force`, a use of their
             own is answered with the 409 first. Before deciding, the route reads the documents of
-            the campaign's other members stored before 1.6.0 (a PDF among
-            them, which names nothing) that have not yet been read for the
-            assets they name, newest first, at most 100 of them a request;
+            the campaign's other members (a PDF among them, which names
+            nothing) that have not yet been read for the assets they name,
+            those stored before 1.6.0 and one whose last save did not
+            finish, newest first, at most 100 of them a request;
             while any is still unread (more were waiting, another request is
             reading it, someone else kept changing it or an asset it names for
             the quarter of a second the route asks for it, or its file could
@@ -7911,7 +7913,7 @@ paths:
             campaign", or "A character template uses this asset, so only the
             campaign's GM can move it out of the campaign" when a character
             template is the only such use, or, while documents of the campaign's
-            other members stored before 1.6.0 are still to be read for the assets
+            other members are still to be read for the assets
             they name, as for `DELETE /api/assets/{id}`, "Some older documents
             have not yet been checked for the pictures they show, so for now
             only the campaign's GM can move this asset out of the campaign. Try
