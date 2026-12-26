@@ -14,7 +14,7 @@ import type { Socket } from 'socket.io-client';
 import { prisma } from '../../config/database';
 import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
-import { resendSightAfterChange } from '../shared';
+import { resendSightAfterChange } from '../sightResend';
 import { backgroundWork } from '../../utils/backgroundWork';
 
 jest.setTimeout(20000);

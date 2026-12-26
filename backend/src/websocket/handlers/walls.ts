@@ -15,7 +15,8 @@ import {
   filterTokensByRole, getSpiritVisibility, playerSightOnLitMap, viewerIdFor, wallChangeReachesPlayers, wallChangeSentTo,
   wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo, type PlayerSight,
 } from '../../utils/spirit-layer';
-import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed, resendSightAfterChange, loadFogState, FogTooLargeError, tellingChange } from '../shared';
+import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed, loadFogState, FogTooLargeError, tellingChange } from '../shared';
+import { resendSightAfterChange } from '../sightResend';
 import { emitNewestState } from '../outgoingQueue';
 import { readJsonArray, readWalls, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
 import { canReadMap, canToggleDoor } from '../../services/permissions';

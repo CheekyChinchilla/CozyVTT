@@ -64,9 +64,10 @@ import {
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client';
-import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap, tellNews, keepNews, type MapNews, type TokenNews, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
+import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap, tellNews, keepNews, type MapNews, type TokenNews, type Token, broadcastMapData, fogFits, FogTooLargeError } from '../websocket/shared';
 import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, type FogCrossings } from '../websocket/fogTokens';
 import { noteSightChange } from '../websocket/sightChanges';
+import { resendSightAfterChange } from '../websocket/sightResend';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
@@ -2063,9 +2064,12 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     tellOfTokensSoon(campaignId, mapId, userId, tokenNews(updatedMap, [was]));
 
     // A combatant's own change follows the token. A layer, visibility or
-    // controller change on a player's token may move them between planes,
-    // which changes what they are sent of the whole order.
-    if ((updates.layer !== undefined || shapes.value.visible !== undefined || updates.controlledBy !== undefined) && orderFollows(campaignId, updatedMap, [was, updatedToken])) {
+    // controller change on a player's token may move them between planes, and
+    // on a lit map its place, its size and how far it sees decide what is in
+    // their sight, which changes what they are sent of the whole order.
+    const changesPlane = updates.layer !== undefined || shapes.value.visible !== undefined || updates.controlledBy !== undefined;
+    const changesSight = updatedMap.lightingEnabled && (requested !== undefined || shapes.value.size !== undefined || updates.sightRadius !== undefined);
+    if ((changesPlane || changesSight) && orderFollows(campaignId, updatedMap, [was, updatedToken])) {
       await resendInitiative(campaignId);
     } else {
       await resendInitiativeFor(campaignId, tokenId);
