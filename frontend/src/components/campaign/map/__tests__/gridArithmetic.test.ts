@@ -114,6 +114,13 @@ function importsOf(text: string): string[] {
       : []);
 }
 
+/** Which of some files import a module by its file's name. One without that name in its text imports it nowhere, and is not parsed. */
+function importersOf(name: string, files: readonly (readonly [file: string, text: string])[]): string[] {
+  return files
+    .filter(([, text]) => text.includes(name) && importsOf(text).some((from) => from === name || from.endsWith(`/${name}`)))
+    .map(([file]) => file);
+}
+
 describe('the files coords.ts is built on', () => {
   const read = (name: string): string => MAP_CODE.find(([file]) => file === `map/${name}.ts`)?.[1] ?? '';
 
@@ -214,13 +221,21 @@ describe('hexes', () => {
   });
 
   it('are taken from the file both projects hold by hexGrid.ts alone, for the page', () => {
-    const takes = APP.filter(([, text]) => importsOf(text).some((from) => /(^|\/)hexPlaces$/.test(from))).map(([file]) => file);
-    expect(takes).toEqual(['components/campaign/map/hexGrid.ts']);
+    expect(importersOf('hexPlaces', APP)).toEqual(['components/campaign/map/hexGrid.ts']);
   });
 
   it('are worked out by hexGrid.ts for the files listed, and no other', () => {
-    const takes = APP.filter(([, text]) => importsOf(text).some((from) => /(^|\/)hexGrid$/.test(from))).map(([file]) => file);
-    expect(takes.sort()).toEqual(Object.keys(MAY_TAKE_HEXES).sort());
+    expect(importersOf('hexGrid', APP).sort()).toEqual(Object.keys(MAY_TAKE_HEXES).sort());
+  });
+
+  it.each([
+    ["import { hexAt } from './hexGrid';", true],
+    ["import type { Hex } from '@/components/campaign/map/hexGrid';", true],
+    ["export * from '../hexGrid';", true],
+    ["import { drawHexGrid } from './layers/drawHexGrid';", false],
+    ["// './hexGrid' has them\nconst file = './hexGrid';", false],
+  ])('are found taken in %s: %s', (code, taken) => {
+    expect(importersOf('hexGrid', [['made.ts', code]])).toEqual(taken ? ['made.ts'] : []);
   });
 
   it.each([
