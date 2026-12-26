@@ -103,9 +103,19 @@ export class Listener {
    */
   async toldOf(tokenId: string, count: number): Promise<string[]> {
     const told = () => this.storyOf(tokenId).filter((entry) => !entry.startsWith('map'));
-    for (let waited = 0; waited < 3000 && told().length < count; waited += 10) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    await soon(() => told().length >= count);
     return told();
   }
+
+  /** Wait until there are `count` events, of these names or of any, or three seconds have passed. */
+  async came(count: number, ...names: string[]): Promise<void> {
+    await soon(() => this.events(...names).length >= count);
+  }
+}
+
+/** Wait until this is so, or three seconds have passed: what a test then finds missing never came. */
+async function soon(isSo: () => boolean): Promise<void> {
+  for (let waited = 0; waited < 3000 && !isSo(); waited += 10) await new Promise((resolve) => { setTimeout(resolve, 10); });
 }
 
 /** How long sightSentLater puts between a change of a map's walls or lights and the map being sent again for it. */
@@ -138,6 +148,12 @@ export interface FoggedTable {
   set(map: { tokens: StoredToken[]; revealed?: readonly number[] } & Omit<Prisma.MapUncheckedUpdateInput, 'tokens'>): Promise<void>;
   /** Wait until everything a change sets off has been sent. */
   settled(): Promise<void>;
+  /**
+   * Make a change the GM is told of, and wait until they have been and
+   * everything else it sets off has been sent. The wait starts with what the
+   * GM is told, so on a slow machine it is not over before the change is made.
+   */
+  told(change: () => unknown): Promise<void>;
   /** The map as each player and spectator fetches it: by itself, in the map list and with the campaign. */
   fetched(): Promise<unknown[]>;
   /** The stored token, for where it stands. */
@@ -193,8 +209,15 @@ export async function foggedTable(label: string): Promise<FoggedTable> {
   const everyone = [gm, player, other, spectator];
   const settled = () => new Promise<void>((resolve) => { setTimeout(resolve, SETTLE_MS); });
 
+  const told = async (change: () => unknown) => {
+    const before = gm.events().length;
+    await change();
+    await gm.came(before + 1);
+    await settled();
+  };
+
   return {
-    server, app, campaignId: campaign.id, mapId: map.id, ids, gm, player, other, spectator, rest, settled, connect, anotherMap,
+    server, app, campaignId: campaign.id, mapId: map.id, ids, gm, player, other, spectator, rest, settled, told, connect, anotherMap,
     members: () => [player, other, spectator],
     async set({ tokens, revealed = [], ...over }) {
       await prisma.campaign.update({ where: { id: campaign.id }, data: { currentMapId: map.id, status: 'ACTIVE', spiritLayerEnabled: false } });

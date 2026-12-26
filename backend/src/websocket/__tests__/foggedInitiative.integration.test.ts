@@ -32,19 +32,19 @@ const SCOUT = 'scout';
 const CLEAR = [2, 3, 4, 5, 6].map((x) => square(x, 3));
 
 type Setting = Omit<Parameters<FoggedTable['set']>[0], 'tokens'>;
-const send = async (event: string, data: Record<string, unknown> = {}) => {
+const send = (event: string, data: Record<string, unknown> = {}) => table.told(() => table.gm.client.emit(event, { mapId: table.mapId, ...data }));
+/** A part of a drag, which the page that sends it is not told of. */
+const drag = async (event: 'token.move.start' | 'token.move', data: Record<string, unknown>) => {
   table.gm.client.emit(event, { mapId: table.mapId, ...data });
   await table.settled();
 };
 const fog = (operation: Record<string, unknown>) => send('fog:operation', { operation });
-const put = async (tokenId: string, body: Record<string, unknown>) => {
+const put = (tokenId: string, body: Record<string, unknown>) => table.told(async () => {
   expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/${tokenId}`).send(body)).status).toBe(200);
-  await table.settled();
-};
-const editMap = async (body: Record<string, unknown>) => {
+});
+const editMap = (body: Record<string, unknown>) => table.told(async () => {
   expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${table.mapId}`).send(body)).status).toBe(200);
-  await table.settled();
-};
+});
 
 const orders = (listener: Listener) => listener.events('initiative.state').map(({ data }) => data as CombatState);
 /** Who each order a member was sent listed, one after another. */
@@ -57,6 +57,12 @@ const asked = async (listener: Listener): Promise<CombatState> => {
   const answered = orders(listener).slice(before);
   expect(answered).toHaveLength(1);
   return answered[0];
+};
+/** The player rolls for the scout, and it has reached them and the GM. */
+const rollOfTheirs = async () => {
+  table.player.client.emit('initiative.roll', { mapId: table.mapId, tokenId: SCOUT });
+  await Promise.all([table.player.came(1, 'dice.rolled'), table.gm.came(1, 'dice.rolled.secret')]);
+  await table.settled();
 };
 const nothingSent = () => { for (const member of table.members()) expect(member.events()).toEqual([]); };
 
@@ -129,8 +135,7 @@ describe('while a combatant is under the fog', () => {
   it('a player’s roll for their own there is theirs and the GM’s', async () => {
     await fight();
     forget();
-    table.player.client.emit('initiative.roll', { mapId: table.mapId, tokenId: SCOUT });
-    await table.settled();
+    await rollOfTheirs();
     expect(table.player.events('dice.rolled')).toHaveLength(1);
     expect(table.gm.events('dice.rolled.secret')).toHaveLength(1);
     expect([table.other.events(), table.spectator.events()]).toEqual([[], []]);
@@ -150,10 +155,12 @@ describe('as the fog comes off it and goes over it', () => {
   it('it takes its place in the order when its square is revealed, and leaves it when it is hidden', async () => {
     await fight();
     forget();
-    await fog({ op: 'reveal', cells: [square(13, 7)] });
-    await fog({ op: 'hide', cells: [square(13, 7)] });
-    await fog({ op: 'reveal_all' });
-    await fog({ op: 'hide_all' });
+    const changes = [{ op: 'reveal', cells: [square(13, 7)] }, { op: 'hide', cells: [square(13, 7)] }, { op: 'reveal_all' }, { op: 'hide_all' }];
+    for (const [n, change] of changes.entries()) {
+      await fog(change);
+      await Promise.all(table.members().map((member) => member.came(n + 1, 'initiative.state')));
+    }
+    await table.settled();
     expect(listed(table.other)).toEqual([WITH, WITHOUT, [GOBLIN, ALLY, SCOUT, LURKER], []]);
     expect(listed(table.player).at(-1)).toEqual([SCOUT]);
     // The token comes with its square, before the order names it.
@@ -171,8 +178,8 @@ describe('as the fog comes off it and goes over it', () => {
   it('it comes in when it is dropped in the clear, not before, and goes when it is dropped under the fog', async () => {
     await fight();
     forget();
-    await send('token.move.start', { tokenId: GOBLIN });
-    await send('token.move', { tokenId: GOBLIN, x: 5, y: 3 });
+    await drag('token.move.start', { tokenId: GOBLIN });
+    await drag('token.move', { tokenId: GOBLIN, x: 5, y: 3 });
     expect(table.other.storyOf(GOBLIN)).toEqual(['appeared 5,3', 'moved 5,3']);
     expect(orders(table.other)).toEqual([]);
     await send('token.move.end', { tokenId: GOBLIN, x: 5, y: 3 });
@@ -493,8 +500,7 @@ it('a player’s roll for a token of theirs the GM has hidden is told to them an
   await fight();
   await put(SCOUT, { visible: false });
   forget();
-  table.player.client.emit('initiative.roll', { mapId: table.mapId, tokenId: SCOUT });
-  await table.settled();
+  await rollOfTheirs();
   expect(table.player.events('dice.rolled')).toHaveLength(1);
   expect(table.gm.events('dice.rolled.secret')).toHaveLength(1);
   expect([table.other.events(), table.spectator.events()]).toEqual([[], []]);

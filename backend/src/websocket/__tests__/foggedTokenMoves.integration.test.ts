@@ -31,8 +31,11 @@ const say = (who: Mover, event: string, body: Record<string, unknown>) =>
   table[who].client.emit(event, { mapId: table.mapId, ...body });
 const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-async function drop(who: Mover, tokenId: string, x: number, y: number): Promise<void> {
-  say(who, 'token.move.end', { tokenId, x, y });
+const drop = (who: Mover, tokenId: string, x: number, y: number): Promise<void> =>
+  table.told(() => say(who, 'token.move.end', { tokenId, x, y }));
+/** Wait until each of them has been told `count` things of the token, and anything more that was on its way has come. */
+async function allTold(listeners: Listener[], tokenId: string, count: number): Promise<void> {
+  await Promise.all(listeners.map((listener) => listener.toldOf(tokenId, count)));
   await table.settled();
 }
 /** Pick a token up and carry it over these places, each frame past the throttle's wait. */
@@ -47,10 +50,8 @@ async function carryOn(who: Mover, tokenId: string, ...places: Array<[number, nu
     await pause(80);
   }
 }
-async function fog(op: string, cells?: number[]): Promise<void> {
-  table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op, cells } });
-  await table.settled();
-}
+const fog = (op: string, cells?: number[]): Promise<void> =>
+  table.told(() => table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op, cells } }));
 const stories = (listeners: Listener[], id: string) => listeners.map((listener) => listener.storyOf(id));
 const each = <T>(listeners: Listener[], story: T) => listeners.map(() => story);
 const others = () => [table.other, table.spectator];
@@ -71,6 +72,7 @@ describe('a token put down', () => {
   it('out of the fog is given to them as the map fetch gives it', async () => {
     await table.set({ tokens: goblinAt(13, 7), revealed: CLEAR });
     await drop('gm', GOBLIN, 4, 3);
+    await allTold(table.members(), GOBLIN, 2);
     for (const member of table.members()) {
       expect(member.storyOf(GOBLIN)).toEqual(['moved 4,3', 'appeared 4,3']);
       expect(member.events('token:appeared')[0].data).toMatchObject({ mapId: table.mapId, token: { name: 'Name of goblin' } });
@@ -174,6 +176,7 @@ describe('a token carried', () => {
       expect(member.heardOf('GM notes')).toBe(false);
     }
     await drop('gm', GOBLIN, 12, 7);
+    await allTold(table.members(), GOBLIN, 3);
     for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['appeared 5,3', 'moved 5,3', 'gone']);
   });
 
