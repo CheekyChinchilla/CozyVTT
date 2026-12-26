@@ -10,15 +10,15 @@
 // back, and the other way round. Each writer here changes its own part in
 // one statement, so neither can undo the other.
 
-import { prisma } from '../config/database';
+import type { Prisma } from '@prisma/client';
 
 /** The parts the table's live controls own, which a period save leaves as stored. */
 const LIVE_KEYS = ['atmosphereAudio', 'atmosphereEffect'] as const;
 type LiveKey = (typeof LIVE_KEYS)[number];
 
 /** Set the ambient track or the weather, leaving the rest of the column as it stands. */
-export async function setVibeSettingsLiveKey(campaignId: string, key: LiveKey, value: unknown): Promise<void> {
-  await prisma.$executeRaw`
+export async function setVibeSettingsLiveKey(db: Prisma.TransactionClient, campaignId: string, key: LiveKey, value: unknown): Promise<void> {
+  await db.$executeRaw`
     UPDATE "Campaign"
     SET "vibeSettings" = jsonb_set(
           CASE WHEN jsonb_typeof("vibeSettings") = 'object' THEN "vibeSettings" ELSE '{}'::jsonb END,
@@ -36,10 +36,10 @@ export async function setVibeSettingsLiveKey(campaignId: string, key: LiveKey, v
  * stored at that moment. The caller's own values for those are ignored: only
  * the live controls set them, after checking the track may be played.
  */
-export async function replaceVibeSettingsKeepingLive(campaignId: string, settings: Record<string, unknown>): Promise<void> {
+export async function replaceVibeSettingsKeepingLive(db: Prisma.TransactionClient, campaignId: string, settings: Record<string, unknown>): Promise<void> {
   const incoming: Record<string, unknown> = { ...settings };
   for (const key of LIVE_KEYS) delete incoming[key];
-  await prisma.$executeRaw`
+  await db.$executeRaw`
     UPDATE "Campaign"
     SET "vibeSettings" = ${JSON.stringify(incoming)}::jsonb || (
           SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb)

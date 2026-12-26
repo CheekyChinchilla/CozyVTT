@@ -8,6 +8,7 @@ import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import { sendSystemMessage } from '../utils';
 import logger from '../../utils/logger';
+import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { isValidSpiritStyle } from '../../utils/styleAllowlists';
 import { Token, broadcastMapData, keepNews, tellMap, withinCeiling } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
@@ -16,6 +17,7 @@ import { getState as getCombatState } from '../initiativeState';
 import { resendInitiativeState } from './initiative';
 import { bestEffort } from '../utils';
 
+const LAYER_GM_ONLY = 'Only the GM can toggle the spirit layer';
 const TOGGLE_GM_ONLY = 'Only the GM can toggle token visibility';
 
 export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket): void {
@@ -32,7 +34,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
 
       // GM only
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only the GM can toggle the spirit layer' });
+        socket.emit('error', { message: LAYER_GM_ONLY });
         return;
       }
 
@@ -43,13 +45,10 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
         return;
       }
 
-      const { campaignId, userId } = socket;
+      const { campaignId, userId, role } = socket;
 
-      // Update campaign in database
-      await prisma.campaign.update({
-        where: { id: campaignId },
-        data: { spiritLayerEnabled: visible },
-      });
+      await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
+        tx.campaign.update({ where: { id: campaignId }, data: { spiritLayerEnabled: visible } }));
 
       // Broadcast to all campaign members (including sender for confirmation)
       io.to(campaignId).emit('spirit_layer.toggled', {
@@ -85,6 +84,11 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
 
       logger.info('spirit_layer.toggle', { visible, userId, campaignId });
     } catch (error) {
+      const refused = gmEventRefusal(error, LAYER_GM_ONLY);
+      if (refused) {
+        socket.emit('error', { message: refused });
+        return;
+      }
       logger.error('spirit_layer.toggle failed', { err: error });
       socket.emit('error', { message: 'Failed to toggle spirit layer' });
     }

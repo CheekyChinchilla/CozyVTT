@@ -24,6 +24,7 @@ import { toJson } from '../utils/prisma-json';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
+import { gmRefusal, holdToGm, senderOf, WAITING_TRANSACTION } from '../services/gmNow';
 import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { heldPackage } from '../game-systems/registry';
@@ -281,7 +282,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
-    const template = await writeHolding(hold, labelledFor(hold, sentBlock), async (db) => {
+    const template = await writeHolding(senderOf(req), hold, labelledFor(hold, sentBlock), async (db) => {
       return db.creatureTemplate.create({ data: {
         id: randomUUID(),
         name: data.name,
@@ -304,6 +305,8 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
 
     return res.status(201).json(template);
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
@@ -371,7 +374,7 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
-    const updated = await writeHolding(hold, labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock), async (db) => {
+    const updated = await writeHolding(senderOf(req), hold, labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock), async (db) => {
       if (labelledFor(hold, sentBlock)) {
         // What it would lose, of the stat block as it is now that nothing can change it but this save.
         const now = await db.creatureTemplate.findUnique({ where: { id: creatureId }, select: { statBlock: true } });
@@ -394,6 +397,8 @@ router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     return res.json(updated);
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);
@@ -428,10 +433,16 @@ router.delete('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res:
       return res.status(403).json({ error: 'Forbidden', message: 'Cannot delete creatures from another campaign' });
     }
 
-    await prisma.creatureTemplate.delete({ where: { id: creatureId } });
+    // It may wait for a change of the creature being made, and ends as nothing where the sender is not the GM by then.
+    await prisma.$transaction(async (tx) => {
+      await tx.creatureTemplate.delete({ where: { id: creatureId } });
+      await holdToGm(tx, senderOf(req));
+    }, WAITING_TRANSACTION);
 
     return res.json({ message: 'Creature template deleted' });
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error deleting creature template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete creature template' });
   }
@@ -472,7 +483,7 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
     const gameSystem = source.gameSystem === null || isSupportedGameSystem(source.gameSystem) || source.gameSystem === campaignSystem ? source.gameSystem : null;
 
     const sourceLabelled = labelledFor(hold, source.statBlock);
-    const duplicate = await writeHolding(hold, sourceLabelled, async (db) => {
+    const duplicate = await writeHolding(senderOf(req), hold, sourceLabelled, async (db) => {
       // Read again holding the package, so what is copied is the stat block as its last change of the package left it.
       const fresh = sourceLabelled ? await db.creatureTemplate.findUnique({ where: { id: creatureId }, select: { statBlock: true } }) : null;
       const statBlock = statBlockCopyIn((fresh ?? source).statBlock, campaignSystem);
@@ -496,6 +507,8 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
 
     return res.status(201).json(duplicate);
   } catch (error) {
+    const refused = gmRefusal(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
     const unknownSystem = unknownGameSystemRefusal(error);

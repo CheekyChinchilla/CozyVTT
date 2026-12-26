@@ -101,6 +101,6 @@ it('keeps periods saved while a track was being set', async () => {
 it('keeps periods saved while the weather was being set', async () => {
   await store({ enabled: true, periods: [dawn, dusk] });
   staleRead('vibeSettings', { enabled: true, periods: [dawn] });
-  await setCampaignAtmosphereEffect(campaignId, 'snow');
+  await setCampaignAtmosphereEffect({ campaignId, userId: gmId, role: 'GM' }, 'snow');
   expect(await stored()).toMatchObject({ periods: [dawn, dusk], atmosphereEffect: 'snow' });
 });

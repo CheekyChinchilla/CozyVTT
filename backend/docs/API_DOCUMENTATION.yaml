@@ -356,7 +356,15 @@ tags:
   - name: Users
     description: User management endpoints
   - name: Campaigns
-    description: Campaign management
+    description: |
+      Campaign management.
+
+      A change only the GM may make can wait for another being made: of the
+      campaign itself, a session, a map, or an update of the campaign's game
+      system. The caller's role is read again once the wait is over. A GM who
+      handed the role over meanwhile, or a member who has left, is answered
+      403 as they would be any day, and nothing is changed. The same goes for
+      Sessions, Maps, Creatures and Token Templates.
   - name: Sessions
     description: Game session lifecycle management
   - name: Characters

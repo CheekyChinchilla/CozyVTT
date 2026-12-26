@@ -22,6 +22,8 @@
  *   the save names the fingerprint of the stat block it was drawn from
  *   (`drawnFrom`), and only one drawn from the stat block as stored now may
  *   leave out what it holds;
+ * - one whose sender stops being the GM while it waits for the package is
+ *   answered as a player's is, nothing written;
  * - a wait for the package's row that runs out, and a deadlock, answer that
  *   the game system is busy, nothing written.
  *
@@ -35,12 +37,14 @@ import { randomBytes } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { withCreature } from '../../__tests__/helpers/creaturePackage';
 import { push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import * as statBlockInCampaign from '../../services/statBlockInCampaign';
+import { GM_ROLE_NEEDED_MESSAGE } from '../../middleware/rbac';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { prisma as appPrisma } from '../../config/database';
@@ -425,6 +429,67 @@ async function waitingForPackageRow(): Promise<void> {
   }
   throw new Error('No write waited for the package row');
 }
+
+describe('a save whose sender stops being the GM while it waits for the package', () => {
+  const NOT_THE_GM = { status: 403, message: GM_ROLE_NEEDED_MESSAGE };
+  const roleIn = (campaignId: string, role: 'GM' | 'PLAYER') => prisma.campaignMembership.updateMany({ where: { campaignId, userId: gmId }, data: { role } });
+
+  /** Send a save while the package's row is held, and take the seat in `campaignId` away once it waits for the row. */
+  const demotedWhileWaiting = <T>(campaignId: string, send: () => Promise<T>): Promise<T> => rowHeldDuring(1_500, async () => {
+    const saving = send();
+    await waitingForPackageRow();
+    await roleIn(campaignId, 'PLAYER');
+    return saving;
+  });
+
+  it.each(WRITERS)('%s: is refused, nothing written', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const held = before();
+    const written = await demotedWhileWaiting(campaignId, () => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held));
+    // The map is not the one the table is on, which is all a player is told of it.
+    expect({ status: written.status, message: written.body.message }).toEqual(_name === 'token update' ? { status: 404, message: 'Map not found' } : NOT_THE_GM);
+    expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
+  });
+
+  it('a copy is refused, by the role in either campaign', async () => {
+    const campaignId = await campaignOn(ID);
+    const target = await campaignOn(ID);
+    const creature = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', gameSystem: ID, source: 'custom', statBlock: toJson(before()), campaignId, createdById: gmId } });
+    const template = await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(before()), campaignId, createdById: gmId } });
+    const copy = async () => gm.post(`/api/campaigns/${campaignId}/token-templates/${template.id}/copy-to/${target}`).send({});
+    const answers = [await demotedWhileWaiting(campaignId, async () => gm.post(`/api/campaigns/${campaignId}/creatures/${creature.id}/duplicate`).send({}))];
+    await roleIn(campaignId, 'GM');
+    answers.push(await demotedWhileWaiting(campaignId, copy));
+    await roleIn(campaignId, 'GM');
+    answers.push(await demotedWhileWaiting(target, copy));
+    expect(answers.map((res) => ({ status: res.status, message: res.body.message }))).toEqual([
+      NOT_THE_GM, NOT_THE_GM, { status: 403, message: 'You must be a GM in the target campaign to copy templates there' },
+    ]);
+    expect(await prisma.creatureTemplate.count({ where: { campaignId } })).toBe(1);
+    expect(await prisma.tokenTemplate.count({ where: { campaignId: target } })).toBe(0);
+  });
+
+  it('a deletion that waits for a change of what it deletes is refused, and it stays', async () => {
+    const campaignId = await campaignOn(ID);
+    const creature = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', gameSystem: ID, source: 'custom', statBlock: toJson(before()), campaignId, createdById: gmId } });
+    const template = await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(before()), campaignId, createdById: gmId } });
+    for (const path of [`creatures/${creature.id}`, `token-templates/${template.id}`]) {
+      const answer = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "CreatureTemplate" WHERE id = ${creature.id} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM "TokenTemplate" WHERE id = ${template.id} FOR UPDATE`;
+        const deleting = gm.delete(`/api/campaigns/${campaignId}/${path}`).then((res) => res);
+        await untilBlockedBy(prisma, await sessionOf(tx), 'the deletion');
+        await roleIn(campaignId, 'PLAYER');
+        return { deleting };
+      }, { timeout: 15_000 });
+      const res = await answer.deleting;
+      expect({ status: res.status, message: res.body.message }).toEqual(NOT_THE_GM);
+      await roleIn(campaignId, 'GM');
+    }
+    expect(await prisma.creatureTemplate.count({ where: { campaignId } })).toBe(1);
+    expect(await prisma.tokenTemplate.count({ where: { campaignId } })).toBe(1);
+  });
+});
 
 describe('a save meeting a change of the package being made', () => {
   it.each(WRITERS)('%s: answers busy where its wait for the package runs out, nothing written', async (_name, write) => {

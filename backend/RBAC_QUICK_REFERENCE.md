@@ -1348,7 +1348,26 @@ router.get('/', campaignMember, handler);
 router.post('/notes', campaignMember, handler); // always 400
 ```
 
-### 4. TypeScript Types
+### 4. A Change That Waits Asks the Role Again
+A guard reads the role as the request arrives. A change that then waits, for a
+lock, a queue or a package's row, asks it again in the transaction that makes
+it, and the refusal undoes the transaction. A map's change goes through
+`withMapsLockedForGm` (routes) or `withMapLockedFor` (events); a change of the
+campaign's own row through `changeCampaignAsGm`, and any other through
+`holdToGm` (`services/gmNow.ts`).
+
+```typescript
+// ✅ CORRECT - the role is asked once the campaign's row is held
+try {
+  await changeCampaignAsGm(senderOf(req), (tx) => tx.campaign.update({ where: { id }, data }));
+} catch (error) {
+  const refused = gmRefusal(error);
+  if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+  throw error;
+}
+```
+
+### 5. TypeScript Types
 ```typescript
 // ✅ CORRECT - Use AuthenticatedRequest
 router.get('/', campaignMember, async (req: AuthenticatedRequest, res: Response) => {

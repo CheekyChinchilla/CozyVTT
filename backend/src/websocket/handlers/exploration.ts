@@ -27,6 +27,7 @@ import { emitNewestState } from '../outgoingQueue';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { roleIn, roleSince } from '../mapAccess';
+import { gmEventRefusal, holdToGm } from '../../services/gmNow';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
 
 const MAP_SELECT = {
@@ -210,23 +211,27 @@ export async function deleteExplored(tx: Prisma.TransactionClient, mapId: string
 
 /**
  * deleteExplored in a transaction of its own, which is undone where `isWanted`
- * says no by the time it would be saved. It is asked before anything is
- * forgotten too.
+ * says no, or throws, by the time it would be saved. It is asked before
+ * anything is forgotten too.
  */
-export async function deleteExploredNow(mapId: string, isWanted: () => boolean = () => true): Promise<void> {
-  const notWanted = () => new Error('The explored areas are no longer to be deleted');
-  if (!isWanted()) throw notWanted();
+export async function deleteExploredNow(mapId: string, isWanted: (tx: Prisma.TransactionClient) => boolean | Promise<boolean> = () => true): Promise<void> {
+  const askWanted = async (tx: Prisma.TransactionClient) => {
+    if (!(await isWanted(tx))) throw new Error('The explored areas are no longer to be deleted');
+  };
   let putBack: (() => void) | undefined;
   try {
     await prisma.$transaction(async (tx) => {
+      await askWanted(tx);
       putBack = await deleteExplored(tx, mapId);
-      if (!isWanted()) throw notWanted();
+      await askWanted(tx);
     });
   } catch (error) {
     putBack?.();
     throw error;
   }
 }
+
+const RESET_GM_ONLY = 'Only GMs can reset explored areas';
 
 export function registerExplorationHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -358,7 +363,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
       if (!socket.campaignId) return;
       if (!withinCeiling(socket, 'exploration:reset')) return;
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only GMs can reset explored areas' });
+        socket.emit('error', { message: RESET_GM_ONLY });
         return;
       }
       const mapId = typeof data?.mapId === 'string' ? data.mapId : null;
@@ -366,16 +371,25 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         socket.emit('error', { message: 'mapId required' });
         return;
       }
-      const { campaignId } = socket;
+      const { campaignId, userId, role } = socket;
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { campaignId: true } });
       if (!map || map.campaignId !== campaignId) {
         socket.emit('error', { message: 'Map not found' });
         return;
       }
-      await deleteExploredNow(mapId);
+      // It waits for the reports being written (deleteExplored).
+      await deleteExploredNow(mapId, async (tx) => {
+        await holdToGm(tx, { campaignId, userId, role });
+        return true;
+      });
       // In the map's turn, after any telling that read them before this.
       await tellNews(io, campaignId, mapId, { explored: true });
     } catch (error) {
+      const refused = gmEventRefusal(error, RESET_GM_ONLY);
+      if (refused) {
+        socket.emit('error', { message: refused });
+        return;
+      }
       logger.error('exploration:reset failed', { err: error });
       socket.emit('error', { message: 'Failed to reset explored areas' });
     }

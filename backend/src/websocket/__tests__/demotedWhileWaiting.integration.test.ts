@@ -10,8 +10,10 @@
  */
 
 import { randomUUID } from 'crypto';
+import type { Prisma } from '@prisma/client';
 import type { Socket } from 'socket.io-client';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
+import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
@@ -144,6 +146,43 @@ it.each(GM_EVENTS)('%s %j ends as a player’s once its sender is no longer the 
   expect(answer).toEqual(await answerOf(player, event));
   await backgroundWork.finished();
   expect(await everything()).toEqual(before);
+});
+
+/** `send` an event as the GM, and take the seat away while it waits for what `lock` holds. */
+async function answerWhenDemotedAtLock(send: () => Promise<unknown>, lock: (tx: Prisma.TransactionClient) => Promise<unknown>): Promise<unknown> {
+  return askedWhileHeld(prisma, { lock, ask: send, meanwhile: () => become('PLAYER') });
+}
+
+const VIBES = { enabled: true, periods: [{ name: 'dawn', hue: 30, filter: '' }] };
+const theCampaign = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
+const aReportBeingWritten = (tx: Prisma.TransactionClient) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${playerId}))`;
+
+it.each<[...Event, (tx: Prisma.TransactionClient) => Promise<unknown>]>([
+  ['spirit_layer.toggle', { visible: true }, false, theCampaign],
+  ['vibe.update', { period: 'dawn' }, false, theCampaign],
+  ['atmosphere.effect.set', { effect: 'rain' }, false, theCampaign],
+  ['atmosphere.audio.set', { assetId: null }, false, theCampaign],
+  ['exploration:reset', {}, false, aReportBeingWritten],
+])('%s %j, which waits elsewhere, ends as a player’s once its sender is no longer the GM', async (...[event, data, acknowledged, lock]) => {
+  await prisma.campaign.update({ where: { id: campaignId }, data: { vibeSettings: toJson(VIBES), currentVibe: null, spiritLayerEnabled: false } });
+  await prisma.mapExploration.create({ data: { mapId, userId: playerId, explored: toJson({ fogCols: 10, fogRows: 10, cellPx: 50, revealed: Array.from({ length: 100 }, () => true) }) } });
+  const stored = async () => {
+    const { updatedAt: _updatedAt, ...campaign } = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId }, include: { messages: true, maps: { include: { explorations: true } } } });
+    return campaign;
+  };
+  const before = await stored();
+  const answer = await answerWhenDemotedAtLock(() => answerOf(sender, [event, data, acknowledged]), lock);
+  expect(answer).toEqual(await answerOf(player, [event, data, acknowledged]));
+  await backgroundWork.finished();
+  expect(await stored()).toEqual(before);
+});
+
+it('dice.clearHistory, which waits for the campaign, ends the same way', async () => {
+  const clear = (socket: Socket): Promise<unknown> => socket.timeout(4000).emitWithAck('dice.clearHistory');
+  const cleared = () => prisma.campaign.findUniqueOrThrow({ where: { id: campaignId }, select: { rollHistoryClearedAt: true } });
+  const before = await cleared();
+  expect(await answerWhenDemotedAtLock(() => clear(sender), theCampaign)).toEqual(await clear(player));
+  expect(await cleared()).toEqual(before);
 });
 
 it('leaves a door its sender may open as a player to them, and shows them a locked one as a player is', async () => {

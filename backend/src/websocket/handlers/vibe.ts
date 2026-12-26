@@ -10,7 +10,10 @@ import { vibePeriodAudioAssetId } from '../../utils/vibeAudio';
 import { lastAmbientVolume, setCampaignAmbientAudio } from '../../services/atmosphereAudio';
 import { sendSystemMessage } from '../utils';
 import { withinCeiling } from '../shared';
+import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import logger from '../../utils/logger';
+
+const VIBE_GM_ONLY = 'Only the GM can change the vibe';
 
 export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -28,7 +31,7 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
 
       // GM only
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only the GM can change the vibe' });
+        socket.emit('error', { message: VIBE_GM_ONLY });
         return;
       }
 
@@ -39,7 +42,7 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
         return;
       }
 
-      const { campaignId, userId } = socket;
+      const { campaignId, userId, role } = socket;
 
       // Fetch campaign vibe settings
       const campaign = await prisma.campaign.findUnique({
@@ -73,10 +76,8 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
       }
 
       // Update campaign currentVibe
-      await prisma.campaign.update({
-        where: { id: campaignId },
-        data: { currentVibe: vibePeriod.name },
-      });
+      await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
+        tx.campaign.update({ where: { id: campaignId }, data: { currentVibe: vibePeriod.name } }));
 
       // Broadcast to all campaign members (including sender for confirmation)
       io.to(campaignId).emit('vibe.updated', {
@@ -112,6 +113,11 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
 
       logger.info('vibe.update', { period: vibePeriod.name, userId, campaignId });
     } catch (error) {
+      const refused = gmEventRefusal(error, VIBE_GM_ONLY);
+      if (refused) {
+        socket.emit('error', { message: refused });
+        return;
+      }
       logger.error('vibe.update failed', { err: error });
       socket.emit('error', { message: 'Failed to update vibe' });
     }

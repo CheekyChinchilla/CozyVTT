@@ -1,0 +1,66 @@
+// ============================================
+// Whether the one who asked for a GM's change is still the GM, asked once the
+// change has what it waited for.
+//
+// A change can wait: for its campaign's row, for a session step ahead of it,
+// for the package its stat block is of. The route or the event asked the role
+// as it arrived. Here it is asked again (roleNow, websocket/mapAccess.ts),
+// inside the change's transaction, which the refusal undoes.
+// ============================================
+
+import type { Prisma } from '@prisma/client';
+import { prisma } from '../config/database';
+import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from '../middleware/rbac';
+import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
+
+/** Who sent a request, by the role it came in with (middleware/rbac.ts), for a change that asks it again once it has waited. */
+export const senderOf = (req: AuthenticatedRequest): MapMember => ({
+  campaignId: req.params.campaignId, userId: req.session.userId, role: req.campaignMembership?.role,
+});
+
+/** Thrown where the sender is not the GM any more, with the role they have: undefined where they have left the campaign. */
+export class NotTheGmNow extends Error {
+  constructor(readonly role: string | undefined) {
+    super('The sender is no longer the GM of the campaign');
+  }
+}
+
+export const NOT_THE_GM = { status: 403, error: 'Forbidden', message: GM_ROLE_NEEDED_MESSAGE } as const;
+export const NOT_A_MEMBER = { status: 403, error: 'Forbidden', message: NOT_A_MEMBER_MESSAGE } as const;
+
+/** What a route answers a sender who is not the GM any more: what campaignGM answers them (middleware/rbac.ts). */
+export const gmRefusalFor = (role: string | undefined): typeof NOT_THE_GM | typeof NOT_A_MEMBER => (role === undefined ? NOT_A_MEMBER : NOT_THE_GM);
+
+/** That answer, for an error a route caught; null for any other error. */
+export const gmRefusal = (error: unknown): ReturnType<typeof gmRefusalFor> | null => (error instanceof NotTheGmNow ? gmRefusalFor(error.role) : null);
+
+/** What an event answers, for an error its handler caught: `gmOnly`, or that they are in no campaign; null for any other error. */
+export const gmEventRefusal = (error: unknown, gmOnly: string): string | null => (error instanceof NotTheGmNow ? refusalFor(error.role, gmOnly) : null);
+
+/** Ask, in a transaction that has the lock it waited for, that `sender` is still the GM. Throws NotTheGmNow otherwise. */
+export async function holdToGm(tx: Prisma.TransactionClient, sender: MapMember): Promise<void> {
+  const role = await roleNow(tx, sender);
+  if (role !== 'GM') throw new NotTheGmNow(role);
+}
+
+/** Longer than Prisma's own two and five seconds: these were single statements, which waited as long as they had to. */
+export const WAITING_TRANSACTION = { maxWait: 10_000, timeout: 20_000 } as const;
+
+/** Make a change of the campaign's row as its GM, once whoever holds the row has let it go. Throws NotTheGmNow, having changed nothing. */
+export function changeCampaignAsGm<T>(sender: MapMember, change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    // The lock an update of the row takes: a new row that names the campaign does not wait for it.
+    await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${sender.campaignId} FOR NO KEY UPDATE`;
+    await holdToGm(tx, sender);
+    return change(tx);
+  }, WAITING_TRANSACTION);
+}
+
+/** Store something new of the campaign's as its GM. It names the campaign, and waits for a holder of the campaign's row as the foreign key would. */
+export function addToCampaignAsGm<T>(sender: MapMember, add: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${sender.campaignId} FOR KEY SHARE`;
+    await holdToGm(tx, sender);
+    return add(tx);
+  }, WAITING_TRANSACTION);
+}

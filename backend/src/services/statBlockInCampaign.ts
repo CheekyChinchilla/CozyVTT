@@ -54,6 +54,8 @@ import { isDeepStrictEqual } from 'util';
 import type { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { prisma } from '../config/database';
+import type { MapMember } from '../websocket/mapAccess';
+import { holdToGm } from './gmNow';
 import { heldPackage, namesAnotherPackage, statBlockEntry } from '../game-systems/registry';
 import { droppedBy } from '../game-systems/creatureValues';
 import type { SystemPackage } from '../utils/rules/packageDefinition';
@@ -262,13 +264,15 @@ export async function holdToPackage(tx: Prisma.TransactionClient, hold: PackageH
  * Runs `write` as a write of a stat block: where it is `labelled` with the
  * package of `hold` (the stat block sent, or the one stored), in a
  * transaction given GUARDED_TRANSACTION_MS that first holds to the package
- * (holdToPackage); otherwise as any other write, with no transaction, lock
- * or refusal of the package's.
+ * (holdToPackage) and then asks that `sender`, whose write it is, is still
+ * the GM (holdToGm, services/gmNow.ts); otherwise as any other write, with
+ * no transaction, lock or refusal of the package's.
  */
-export function writeHolding<T>(hold: PackageHold | null, labelled: boolean, write: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export function writeHolding<T>(sender: MapMember, hold: PackageHold | null, labelled: boolean, write: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   if (hold === null || !labelled) return write(prisma);
   return untilPackageFree(() => prisma.$transaction(async (tx) => {
     await holdToPackage(tx, hold);
+    await holdToGm(tx, sender);
     return write(tx);
   }, { timeout: GUARDED_TRANSACTION_MS }));
 }

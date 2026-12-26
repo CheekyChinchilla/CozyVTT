@@ -11,9 +11,12 @@ import { withinCeiling } from '../shared';
 import { toJson } from '../../utils/prisma-json';
 import { canRollDice } from '../../services/permissions';
 import { campaignSockets } from '../utils';
+import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { DiceRollSchema } from '../../validators/dice';
 import { ackFrom, refuseRequest } from '../ack';
 import { NOT_IN_CAMPAIGN, refusalFor, roleIn, roleSince } from '../mapAccess';
+
+const CLEAR_GM_ONLY = 'Only the GM can clear roll history';
 
 export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -184,7 +187,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       // ownership here refused the actual GM after a handover and let the former
       // GM, now a player, keep clearing the panel for everyone.
       if (socket.role !== 'GM') {
-        refuse('Only the GM can clear roll history');
+        refuse(CLEAR_GM_ONLY);
         return;
       }
 
@@ -195,11 +198,9 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       //
       // A watermark, not a delete: secret rolls are stored deliberately for
       // audit, and clearing the panel should not destroy that record.
-      const { campaignId, userId } = socket;
-      await prisma.campaign.update({
-        where: { id: campaignId },
-        data: { rollHistoryClearedAt: new Date() },
-      });
+      const { campaignId, userId, role } = socket;
+      await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
+        tx.campaign.update({ where: { id: campaignId }, data: { rollHistoryClearedAt: new Date() } }));
 
       // Broadcast to all campaign members (including GM)
       io.to(campaignId).emit('dice.historyCleared');
@@ -207,6 +208,11 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
 
       logger.info('dice.clearHistory', { campaignId, userId });
     } catch (error) {
+      const refused = gmEventRefusal(error, CLEAR_GM_ONLY);
+      if (refused) {
+        refuse(refused);
+        return;
+      }
       logger.error('dice.clearHistory failed', { err: error });
       refuse('Failed to clear dice history');
     }

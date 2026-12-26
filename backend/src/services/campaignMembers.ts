@@ -11,6 +11,8 @@
 import { inSerializableTransaction } from '../utils/serializable';
 import { clearCampaignFromLiveSockets, announceRosterChange, broadcastPresence, type MemberLeftReason } from '../websocket/utils';
 import { rememberDeparture } from '../websocket/memberDepartures';
+import type { MapMember } from '../websocket/mapAccess';
+import { holdToGm } from './gmNow';
 import logger from '../utils/logger';
 
 /** Why a member was not taken out: not a member, the GM, or the campaign's owner. */
@@ -34,15 +36,18 @@ export type TakeOutRefusal = 'not-member' | 'gm' | 'owner';
  * Who the member is, and the change, are one serializable transaction
  * (utils/serializable.ts): a GM hand-over landing in between could otherwise
  * give this member the seat just before they were taken out, leaving the
- * campaign with no GM.
+ * campaign with no GM. The GM who removes someone (`removedBy`) is asked
+ * there to be the GM still (services/gmNow.ts).
  */
 export async function takeMemberOut(
   campaignId: string,
   userId: string,
-  reason: MemberLeftReason
+  reason: MemberLeftReason,
+  removedBy?: MapMember,
 ): Promise<TakeOutRefusal | null> {
   const checkFirst = reason === 'left' ? 'owner' : 'gm';
   return inSerializableTransaction(async (tx): Promise<TakeOutRefusal | null> => {
+    if (removedBy) await holdToGm(tx, removedBy);
     const membership = await tx.campaignMembership.findUnique({
       where: { userId_campaignId: { userId, campaignId } },
       select: { role: true },

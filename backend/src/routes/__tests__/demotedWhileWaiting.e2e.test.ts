@@ -8,11 +8,13 @@
  */
 
 import { randomUUID } from 'crypto';
+import type { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(20000);
@@ -176,5 +178,91 @@ describe('an edit of a token', () => {
     await prisma.campaign.update({ where: { id: campaignId }, data: { status: 'PAUSED' } });
     const asked = edit(HELD, { position: { x: 5, y: 5 } });
     expect(await answerWhenDemoted(asked)).toEqual(await answerOf(sender, asked));
+  });
+});
+
+/** Hold the rows `lock` takes, send a request as the GM, and take the seat away while the request waits for them. */
+async function answerWhenDemotedAtRow(asked: () => request.Test, lock: (tx: Prisma.TransactionClient) => Promise<unknown>, role: 'PLAYER' | null = 'PLAYER') {
+  const { status, body } = await askedWhileHeld(prisma, { lock, ask: () => asked().timeout(12_000), meanwhile: () => become(role) });
+  return { status, body: body as unknown };
+}
+
+describe('a change that waits for the campaign', () => {
+  const campaignHeld = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
+  const at = (path: string) => `/api/campaigns/${campaignId}${path}`;
+  let sessionId: string;
+  let imageId: string;
+
+  beforeEach(async () => {
+    sessionId = (await prisma.session.create({ data: { campaignId, sessionNumber: 1 } })).id;
+    imageId = (await prisma.asset.create({
+      data: { type: 'MAP', scope: 'CAMPAIGN', campaignId, uploadedById: gmId, filename: 'm.png', originalName: 'm.png', mimeType: 'image/png', fileSize: 1, filePath: 'uploads/none.png', name: 'Picture', tags: [] },
+    })).id;
+  });
+  afterEach(async () => {
+    await prisma.session.deleteMany({ where: { campaignId } });
+    await prisma.asset.deleteMany({ where: { campaignId } });
+    await prisma.message.deleteMany({ where: { campaignId } });
+  });
+
+  const stored = async () => {
+    const { updatedAt: _updatedAt, ...campaign } = await prisma.campaign.findUniqueOrThrow({
+      where: { id: campaignId },
+      include: { sessions: true, messages: true, assets: { select: { id: true } }, maps: { select: { id: true, name: true }, orderBy: { id: 'asc' } } },
+    });
+    return campaign;
+  };
+
+  const UVTT = Buffer.from(JSON.stringify({
+    format: 0.3, resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: 1, y: 1 }, pixels_per_grid: 70 }, line_of_sight: [], portals: [], lights: [],
+    image: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  }));
+
+  const CHANGES: [what: string, asked: (agent: Agent) => request.Test, status?: 'PAUSED' | 'INACTIVE'][] = [
+    ['switching the table to a map', (agent) => agent.put(at(`/maps/${otherMapId}/set-current`)).send({})],
+    ['deleting a map', (agent) => agent.delete(at(`/maps/${otherMapId}`))],
+    ['making a map', (agent) => agent.post(at('/maps')).send({ name: 'Made', imageUrl: imageId, width: 10, height: 10 })],
+    ['importing a map', (agent) => agent.post(at('/maps/import-uvtt')).attach('file', UVTT, 'imported.uvtt')],
+    ['naming the campaign', (agent) => agent.put(at('')).send({ name: 'Renamed' })],
+    ['setting its status', (agent) => agent.put(at('')).send({ status: 'COMPLETED' }), 'PAUSED'],
+    ['its vibe periods', (agent) => agent.put(at('/vibe')).send({ vibeSettings: { enabled: true, periods: [{ name: 'dusk', hue: '#AA5500', filter: 'brightness(0.9)', audio: null }] } })],
+    ['starting a session', (agent) => agent.post(at('/sessions')).send({}), 'INACTIVE'],
+    ['pausing a session', (agent) => agent.put(at(`/sessions/${sessionId}/pause`)).send({})],
+    ['ending a session', (agent) => agent.put(at(`/sessions/${sessionId}/end`)).send({})],
+    ['resuming a session', (agent) => agent.put(at('/resume')).send({}), 'PAUSED'],
+  ];
+
+  it.each(CHANGES)('%s ends as a player’s once its sender is no longer the GM', async (...[what, asked, status]) => {
+    // A status is set, and a session started, with none open.
+    if (what === 'setting its status' || status === 'INACTIVE') await prisma.session.update({ where: { id: sessionId }, data: { endedAt: new Date() } });
+    if (status) await prisma.campaign.update({ where: { id: campaignId }, data: { status } });
+    const before = await stored();
+    const answer = await answerWhenDemotedAtRow(() => asked(sender), campaignHeld);
+    const { status: playersStatus, body } = await asked(player);
+    expect(answer).toEqual({ status: playersStatus, body: body as unknown });
+    expect(answer.status).toBe(403);
+    expect(await stored()).toEqual(before);
+  });
+
+  it('is refused to a GM who has been taken out as it is to anyone outside', async () => {
+    const asked = (agent: Agent) => agent.put(at('')).send({ name: 'Renamed' });
+    const answer = await answerWhenDemotedAtRow(() => asked(sender), campaignHeld, null);
+    const { status, body } = await asked(sender);
+    expect(answer).toEqual({ status, body: body as unknown });
+  });
+
+  it('ends the same way for a session’s recap, which waits for the session', async () => {
+    const answer = await answerWhenDemotedAtRow(
+      () => sender.put(at(`/sessions/${sessionId}/notes`)).send({ notes: 'The mill burnt down.' }),
+      (tx) => tx.$queryRaw`SELECT id FROM "Session" WHERE id = ${sessionId} FOR UPDATE`,
+    );
+    expect(answer.status).toBe(403);
+    expect((await stored()).sessions[0].notes).toBeNull();
+  });
+
+  it('ends the same way for the deletion of a map, which waits for a change of it', async () => {
+    const answer = await answerWhenDemotedAtRow(() => sender.delete(at(`/maps/${otherMapId}`)), (tx) => tx.$queryRaw`SELECT id FROM "Map" WHERE id = ${otherMapId} FOR UPDATE`);
+    expect(answer.status).toBe(403);
+    expect(await prisma.map.count({ where: { id: otherMapId } })).toBe(1);
   });
 });
