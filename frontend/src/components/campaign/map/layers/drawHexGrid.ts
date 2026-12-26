@@ -14,10 +14,10 @@ import type { Point } from '../mapGeometry';
  * `mostInView`, which take too long at each step of a zoom, or hexes under
  * `leastAcrossPx` across on screen, in CSS pixels, whose lines, two pixels
  * wide, would run together. With more in view than `mostEachFrame` the lines
- * are kept and copied, where the caller has somewhere to keep them. What is in
- * view is counted as if the map filled the view, so lines come and go with the
- * zoom alone, and what is kept, which is as large as the view, is never of
- * many more than `mostInView`.
+ * are kept and copied, where the caller has somewhere to keep them. Those in
+ * view are counted for as much of the map as fits in it, wherever the map is
+ * moved to, so lines come and go with the zoom alone, and what is kept, which
+ * is little larger, is never of many more than `mostInView`.
  */
 export const HEX_GRID_LIMITS = { mostInView: 30_000, leastAcrossPx: 4, mostEachFrame: 5_000 };
 
@@ -41,7 +41,7 @@ export interface HexLinesCache {
 /** Somewhere to keep the lines, and how the canvas they are for shows the map: canvas pixels to a CSS pixel, and the pan in CSS pixels. */
 export interface KeptHexLines { cache: HexLinesCache; dpr: number; pan: Point }
 
-/** Lets the kept lines go, where they are not drawn: their canvas may be as large as the screen's own, and a browser can hold its pixels until it is emptied. */
+/** Lets the kept lines go, where none are to be kept or the map is left: their canvas may be as large as the screen's own, and a browser can hold its pixels until it is emptied. */
 export function dropHexLines(cache: HexLinesCache): void {
   if (cache.current?.canvas) Object.assign(cache.current.canvas, { width: 0, height: 0 });
   cache.current = null;
