@@ -286,6 +286,22 @@ describe('the hexes over it', () => {
     expect([first.copies.length, second.copies.length]).toEqual([1, 1]);
     expect(second.copies).not.toEqual(first.copies);
   });
+
+  it('are kept no longer once Toggle Grid hides them', async () => {
+    await show(mapWith({ gridType: 'hex-rows', width: 100, height: 100, gridSize: 10 }), [1000, 1000]);
+    const surface = document.querySelector('canvas[class*="cursor-"]');
+    if (!surface) throw new Error('no input canvas');
+    mouse.down(surface, { clientX: 500, clientY: 350 });
+    mouse.move(surface, { clientX: 520, clientY: 361 }, 1);
+    await nextFrame();
+    mouse.up(surface, { clientX: 520, clientY: 361 });
+    // The one canvas drawn on that is on no page.
+    const kept = [...drawing.recorded].filter(([canvas, calls]) => !canvas.isConnected && canvas.width > 0 && calls.some(({ method }) => method === 'stroke')).map(([canvas]) => canvas);
+    expect(kept).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Grid' }));
+    await nextFrame();
+    expect([kept[0].width, kept[0].height]).toEqual([0, 0]);
+  });
 });
 
 describe('a picture larger than its map, to a player', () => {

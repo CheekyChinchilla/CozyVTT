@@ -69,7 +69,7 @@ import {
 import { createVisionCache } from './map/vision';
 import { lightsThatShine, sightRadiusInCells } from '@/utils/storedGeometry';
 import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, isTokenVisibleTo, tokenCoversCell } from './map/tokenHitTest';
-import type { HexLinesCache } from './map/layers/drawHexGrid';
+import { dropHexLines, type HexLinesCache } from './map/layers/drawHexGrid';
 import { cachedTokenImage } from './map/layers/drawTokens';
 import { revealedSetFromFogState } from './map/fogSelection';
 import { exploredCellsFromCoverage, diffNew } from './map/exploration';
@@ -1979,7 +1979,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
     // No map, or no picture yet: the page's own message over the canvas
     // says which (shownImageState).
-    if (!currentMap || !terrainSource) return;
+    if (!currentMap || !terrainSource) {
+      dropHexLines(hexLinesRef);
+      return;
+    }
 
     const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
 
@@ -2024,6 +2027,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       if (showGrid) {
         const view = visible && { x: visible.minX, y: visible.minY, w: visible.maxX - visible.minX, h: visible.maxY - visible.minY };
         drawGrid(ctx, { gridColor, view, kept: { cache: hexLinesRef, dpr } }, viewport);
+      } else {
+        dropHexLines(hexLinesRef);
       }
 
       // 3. The GM's translucent fog, under the spirit layer and tokens so they

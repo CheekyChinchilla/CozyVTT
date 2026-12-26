@@ -6,6 +6,7 @@
 
 import { gridExtentPx, gridSquaresToPx, type PxRect } from '../coords';
 import { hexCentre, hexCorners, hexesWithin, hexRepeatPx, type HexGrid, type HexMap } from '../hexGrid';
+import { MAX_BACKING_PIXELS } from '../layerCanvas';
 import type { Point } from '../mapGeometry';
 
 /**
@@ -34,6 +35,13 @@ export interface HexLinesCache {
 
 /** Somewhere to keep the lines, and how the canvas they are for shows the map: canvas pixels to a CSS pixel, and the pan in CSS pixels. */
 export interface KeptHexLines { cache: HexLinesCache; dpr: number; pan: Point }
+
+/** Lets the kept lines go, where they are not drawn: their canvas may be as large as the screen's own, and a browser can hold its pixels until it is emptied. */
+export function dropHexLines(cache: HexLinesCache): void {
+  if (!cache.current) return;
+  Object.assign(cache.current.canvas, { width: 0, height: 0 });
+  cache.current = null;
+}
 
 /** About how many hexes an area holds: two to each repeat of the pattern. */
 function hexesIn(map: HexMap, { w, h }: PxRect): number {
@@ -84,13 +92,10 @@ function wholeRepeatsFrom(from: number, repeat: number, least: number, most: num
  * Copies the lines on from a canvas that holds them, for the part of the map
  * on `ctx`. They are stroked only for another zoom, layout, colour or size of
  * the screen: a pan copies the same ones from elsewhere, so it costs the same
- * however many hexes there are. False where no canvas can be made for them.
+ * however many hexes there are. False where no canvas can be made for them, or
+ * only one larger than a browser may draw (MAX_BACKING_PIXELS).
  */
 function copyKeptLines(ctx: CanvasRenderingContext2D, map: HexMap, scale: number, { cache, dpr, pan }: KeptHexLines): boolean {
-  const canvas = cache.current?.canvas ?? ctx.canvas.ownerDocument.createElement('canvas');
-  const off = canvas.getContext('2d');
-  if (!off) return false;
-
   // From here on in canvas pixels. `origin` is where the map's top left is.
   const perMapPx = scale * dpr;
   const origin = { x: pan.x * dpr, y: pan.y * dpr };
@@ -100,7 +105,11 @@ function copyKeptLines(ctx: CanvasRenderingContext2D, map: HexMap, scale: number
   const step = { w: repeat.w * perMapPx, h: repeat.h * perMapPx };
   const w = Math.ceil(Math.min(ctx.canvas.width, mapPx.w) + SPARE_REPEATS * step.w);
   const h = Math.ceil(Math.min(ctx.canvas.height, mapPx.h) + SPARE_REPEATS * step.h);
+  if (w * h > MAX_BACKING_PIXELS) return false;
 
+  const canvas = cache.current?.canvas ?? ctx.canvas.ownerDocument.createElement('canvas');
+  const off = canvas.getContext('2d');
+  if (!off) return false;
   const key = [map.type, map.cellPx, perMapPx, ctx.strokeStyle, ctx.lineWidth, w, h];
   let kept = cache.current;
   if (!kept || kept.key.some((part, i) => part !== key[i])) {
@@ -113,7 +122,7 @@ function copyKeptLines(ctx: CanvasRenderingContext2D, map: HexMap, scale: number
     off.lineWidth = ctx.lineWidth;
     strokeSides(off, map, { x: -start.x / perMapPx, y: -start.y / perMapPx, w: w / perMapPx, h: h / perMapPx });
     // A canvas whose GPU context was lost is blank once it has it back.
-    if (!kept) canvas.addEventListener('contextrestored', () => { cache.current = null; });
+    if (!kept) canvas.addEventListener('contextrestored', () => { if (cache.current?.canvas === canvas) cache.current = null; });
     kept = { canvas, key, start };
     cache.current = kept;
   }
@@ -142,12 +151,19 @@ export function drawHexGrid(ctx: CanvasRenderingContext2D, map: HexMap, view: Px
   const seen = { x, y, w: Math.min(view.x + view.w, mapW) - x, h: Math.min(view.y + view.h, mapH) - y };
   if (!(seen.w > 0 && seen.h > 0)) return;
   const many = hexesIn(map, { ...seen, w: Math.min(view.w, mapW), h: Math.min(view.h, mapH) });
-  if (gridSquaresToPx(scale, map.cellPx) < HEX_GRID_LIMITS.leastAcrossPx || many > HEX_GRID_LIMITS.mostInView) return;
+  const isDrawn = gridSquaresToPx(scale, map.cellPx) >= HEX_GRID_LIMITS.leastAcrossPx && many <= HEX_GRID_LIMITS.mostInView;
+  if (!isDrawn) {
+    if (kept) dropHexLines(kept.cache);
+    return;
+  }
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, mapW, mapH);
   ctx.clip();
-  if (!(kept && many > HEX_GRID_LIMITS.mostEachFrame && copyKeptLines(ctx, map, scale, kept))) strokeSides(ctx, map, seen);
+  if (!(kept && many > HEX_GRID_LIMITS.mostEachFrame && copyKeptLines(ctx, map, scale, kept))) {
+    if (kept) dropHexLines(kept.cache);
+    strokeSides(ctx, map, seen);
+  }
   ctx.restore();
 }

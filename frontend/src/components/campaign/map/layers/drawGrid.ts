@@ -4,7 +4,7 @@
 // ============================================
 
 import { gridSquaresToPx, hasGridLines, isHex, type PxRect } from '../coords';
-import { drawHexGrid, HEX_GRID_LIMITS, type KeptHexLines } from './drawHexGrid';
+import { drawHexGrid, dropHexLines, HEX_GRID_LIMITS, type KeptHexLines } from './drawHexGrid';
 import { mapSizePx, viewportGrid, type Viewport } from './types';
 
 export interface GridDrawState {
@@ -20,15 +20,16 @@ export function drawGrid(
   state: GridDrawState,
   viewport: Viewport
 ): void {
-  if (!hasGridLines(viewport.gridType)) return;
+  const { type, ...cells } = viewportGrid(viewport);
+  if (state.kept && !isHex(type)) dropHexLines(state.kept.cache);
+  if (!hasGridLines(type)) return;
   // Closer than this the lines of squares run together too, as they do on a very large map shown whole.
-  if (gridSquaresToPx(viewport.zoom, viewport.gridSize) < HEX_GRID_LIMITS.leastAcrossPx) return;
+  if (!isHex(type) && gridSquaresToPx(viewport.zoom, viewport.gridSize) < HEX_GRID_LIMITS.leastAcrossPx) return;
   const { w: mapWidthPx, h: mapHeightPx } = mapSizePx(viewport);
 
   ctx.strokeStyle = state.gridColor === 'black' ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.6)';
   ctx.lineWidth = 2 / viewport.zoom; // constant on-screen width regardless of zoom
 
-  const { type, ...cells } = viewportGrid(viewport);
   if (isHex(type)) {
     const view = state.view ?? { x: 0, y: 0, w: mapWidthPx, h: mapHeightPx };
     drawHexGrid(ctx, { type, ...cells }, view, viewport.zoom, state.kept && { ...state.kept, pan: viewport.panOffset });
