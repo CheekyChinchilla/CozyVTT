@@ -1365,7 +1365,9 @@ a transaction of its own calls `holdToGm`. Placing a file asks
 character's owner may also change it, and a file has a rule for each scope, so
 those routes run again from the start where what they were judged by has
 changed (`judgedAsItIsNow` in `services/judgedAgain.ts`; `changeAsJudged` in
-`services/assetGrounds.ts` for a delete, a move or a save of a file).
+`services/assetGrounds.ts` for a delete, a move or a save of a file). The
+deletion of a campaign asks for its owner and for `isAdminNow`
+(`services/permissions.ts`) once it has the row (`deleteCampaignAndFiles`).
 
 ```typescript
 // ✅ CORRECT - the role is asked once the campaign's row is held

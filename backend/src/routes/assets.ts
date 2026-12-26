@@ -29,10 +29,10 @@ import {
 } from '../validators/documents';
 import {
   canReadAsset, type AssetAccessFacts, canPlaceAssetAtScope, type ScopeDecision, mayChangeAsset, mapPictureAssetIdsHiddenFrom,
-  assetChangeFactsFor,
+  assetChangeFactsFor, isAdminNow,
 } from '../services/permissions';
 import { saveInTurn } from '../services/fileSaves';
-import { isAdminNow, WAITING_TRANSACTION } from '../services/gmNow';
+import { WAITING_TRANSACTION } from '../services/gmNow';
 import { changeAsJudged, groundsFor } from '../services/assetGrounds';
 import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
 import { JUDGED_AGAIN_AT_MOST } from '../websocket/mapAccess';

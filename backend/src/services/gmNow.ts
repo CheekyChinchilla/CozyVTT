@@ -46,11 +46,6 @@ export async function holdToGm(tx: Prisma.TransactionClient, sender: MapMember):
   if (role !== 'GM') throw new NotTheGmNow(role);
 }
 
-/** Whether one judged as an administrator still is one. An API key's request is judged as an ordinary user's, whoever owns it, so nobody becomes one here. */
-export async function isAdminNow(db: Prisma.TransactionClient, userId: string, asAdmin: boolean): Promise<boolean> {
-  return asAdmin && (await db.user.findUnique({ where: { id: userId }, select: { platformRole: true } }))?.platformRole === 'ADMIN';
-}
-
 /**
  * How long a change here may wait for a connection, and run. These were
  * single statements once, which waited as long as they had to, so a change

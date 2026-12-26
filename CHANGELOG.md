@@ -197,7 +197,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Nobody outside a campaign can hold up its table.** Someone running a campaign of their own on the same server could send changes naming your map, and yours waited behind them. They were always refused, and are now refused before they wait.
 
-- **A change is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM, was removed from the campaign or lost their right to the token or file it changed went through all the same. It is now refused, and nothing is changed.
+- **A change is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM, was removed from the campaign or lost their right to the token, file or campaign it changed or deleted went through all the same. It is now refused, and nothing is changed.
 
 - **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.
 

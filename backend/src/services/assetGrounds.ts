@@ -15,8 +15,9 @@ import { prisma } from '../config/database';
 import { extractAssetId } from '../utils/asset-urls';
 import { tokenPictures } from '../utils/prisma-json';
 import { documentsThatMayShow, findUses } from './assetUsage';
-import { isAdminNow, WAITING_TRANSACTION } from './gmNow';
+import { WAITING_TRANSACTION } from './gmNow';
 import { JudgedByWhatWas } from './judgedAgain';
+import { isAdminNow } from './permissions';
 
 /** Who asked to change a file, and what for. */
 export interface AssetChange {

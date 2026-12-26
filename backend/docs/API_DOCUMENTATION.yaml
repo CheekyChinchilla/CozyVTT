@@ -3143,7 +3143,11 @@ paths:
         every open connection in the campaign leaves it and receives
         `campaign.access.revoked` (`{ campaignId, reason: 'campaign-deleted',
         message: 'This campaign was deleted.' }`), and its combat state is
-        discarded. An admin naming a campaign that does not exist gets a 500.
+        discarded. The deletion may wait for another change of the campaign,
+        and who the caller is is asked again after that: one who is neither
+        its owner nor an admin by then gets 403 and nothing is deleted, and
+        one whose role changed but who still may delete it deletes none of
+        the assets in `deleteFiles`.
       operationId: deleteCampaign
       security:
         - cookieAuth: []
@@ -3183,6 +3187,14 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          description: >-
+            The campaign was deleted while the request waited, or an admin
+            named one that does not exist ("Campaign not found").
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
   /api/campaigns/{campaignId}/deletion-files:
     get:

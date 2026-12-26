@@ -26,7 +26,7 @@ import { ArchiveRefusedError } from '../utils/archive';
 import { packageUnavailableMessage } from '../services/archiveSystemPackage';
 import { ImportSystemCheckSchema } from '../validators/gameSystem';
 import { CreateCampaignSchema, UpdateCampaignSchema, TransferGMSchema, CampaignInviteSchema, VibeSettingsSchema, DeleteCampaignSchema } from '../validators/campaigns';
-import { campaignFilesOnDeletion, deleteCampaignAndFiles } from '../services/campaignDeletion';
+import { campaignFilesOnDeletion, deleteCampaignAndFiles, NotDeleted } from '../services/campaignDeletion';
 import { CreatePersonalNoteSchema, UpdatePersonalNoteSchema, MAX_NOTES_PER_CAMPAIGN } from '../validators/personalNotes';
 import { UpdateSessionNotesSchema, EndSessionSchema } from '../validators/sessionNotes';
 import { listLeftCampaigns, getLeftCampaign, getLeftCampaignNote, getLeftCampaignNotes } from './leftCampaigns';
@@ -668,11 +668,13 @@ router.get('/:campaignId/deletion-files', authenticated, async (req: Authenticat
   }
 });
 
+const NOT_THEIRS_TO_DELETE = { error: 'Forbidden', message: 'Only the campaign owner or admin can delete this campaign' };
+
 /**
  * DELETE /api/campaigns/:campaignId
  * Delete a campaign. With `deleteFiles`, the files named there that only the
  * campaign uses, and the caller may delete, go with it.
- * Requires: Campaign owner or Admin
+ * Requires: Campaign owner or Admin, as they are once nothing else holds the campaign
  */
 router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -684,10 +686,7 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
     const hasPermission = await canDeleteCampaign(userId, campaignId, platformRole);
 
     if (!hasPermission) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'Only the campaign owner or admin can delete this campaign',
-      });
+      return res.status(403).json(NOT_THEIRS_TO_DELETE);
     }
 
     const parsed = DeleteCampaignSchema.safeParse(req.body);
@@ -724,6 +723,11 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
       deletedFiles,
     });
   } catch (error) {
+    if (error instanceof NotDeleted) {
+      return error.why === 'gone'
+        ? res.status(404).json({ error: 'Not Found', message: 'Campaign not found' })
+        : res.status(403).json(NOT_THEIRS_TO_DELETE);
+    }
     logger.error('Error deleting campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
