@@ -613,7 +613,7 @@ function bothAudiences(older: MapAudience | undefined, news: MapAudience | undef
 }
 
 /** Whom two changes of a map's tokens are told to, as one. */
-export function bothTokenNews(older: TokenNews, news: TokenNews): TokenNews {
+function bothTokenNews(older: TokenNews, news: TokenNews): TokenNews {
   return { gm: older.gm || news.gm, tokens: [...older.tokens, ...news.tokens], pages: new Set([...(older.pages ?? []), ...(news.pages ?? [])]) };
 }
 

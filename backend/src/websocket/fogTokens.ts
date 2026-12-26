@@ -12,7 +12,7 @@ import type { Server } from 'socket.io';
 import type { Map as MapRow } from '@prisma/client';
 import type { FogState } from '../types/walls';
 import type { AuthenticatedSocket } from './auth';
-import { filterTokensByRole, inSight, outOfFog, planesOn, TOKEN_SIGHT_SELECT, tokensSentTo, viewerIdFor, type MapSeen, type TokenAsItStood } from '../utils/spirit-layer';
+import { filterTokensByRole, inSight, outOfFog, planesOn, TOKEN_SIGHT_SELECT, tokensSentTo, viewerIdFor, type MapSeen, type TokenAsItStood, type TokenChanged } from '../utils/spirit-layer';
 import { canReadMap } from '../services/permissions';
 import { readTokens } from '../utils/prisma-json';
 import { prisma } from '../config/database';
@@ -43,16 +43,16 @@ export function tokenNews(map: Pick<MapRow, 'fogEnabled' | 'fogData' | 'width' |
 }
 
 /**
- * By a map's id, the tokens of it changed a moment ago, and whom the map is
- * about to be sent to again for them (tellOfTokensSoon). Until it is, players
- * may not have one of them that now stands in the clear.
+ * By a map's id, the tokens of it changed a moment ago, in order, and by
+ * whom: the map is about to be sent again for them (tellOfTokensSoon). Until
+ * it is, players may not have one of them that now stands in the clear.
  */
-export const tokensToTell = new Map<string, { changed: Set<string>; news: TokenNews }>();
+export const tokensToTell = new Map<string, ReadonlyArray<TokenChanged & { asker: string }>>();
 
 /** A map's tokens as its pages were last told of them: each changed a moment ago (tokensToTell) as it was before, and one added since left out. */
 export function tokensAsTold(mapId: string, tokens: readonly Token[]): Token[] {
   const before = new Map<string, Token | null>();
-  for (const { id, was } of tokensToTell.get(mapId)?.news.tokens ?? []) {
+  for (const { id, was } of tokensToTell.get(mapId) ?? []) {
     if (!before.has(id)) before.set(id, was);
   }
   return [...tokens.filter((token) => !before.has(token.id)), ...[...before.values()].filter((token) => token !== null)];
@@ -163,7 +163,7 @@ function tellCrossings(member: AuthenticatedSocket, map: MapSeen, { uncovered, c
   const sent = new Map(tokensSentTo(map, role, spiritVisible, member.userId).map((t) => [t.id, t]));
   // The map on its way for one of these takes it from those who had it, and
   // says nothing to those who never did.
-  const due = tokensToTell.get(map.id)?.news.tokens ?? [];
+  const due = tokensToTell.get(map.id) ?? [];
   const leftToMap = (id: string) => due.some((changed) => changed.id === id);
   // Only tokens the role filter keeps for them: no word names a hidden one,
   // or one on the other plane. Their own they had all along. One covered out

@@ -189,6 +189,21 @@ describe('what the GM alone is sent of a token the others are sent', () => {
   });
 });
 
+it('a change of their own reaches them as long after it as ever, whatever the GM changed a moment before', async () => {
+  await startWith([scout(), goblin(5, 5, { visible: false })], PLAIN);
+  const told = new Promise<number>((resolve) => { table.player.client.once('map.changed', () => resolve(performance.now())); });
+  await put({ name: 'Renamed' });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  const asked = performance.now();
+  expect((await table.rest.player.put(at(`/${SCOUT}`)).send({ rotation: 90 })).status).toBe(200);
+  expect((await told) - asked).toBeGreaterThanOrEqual(99);
+  await table.settled();
+  expect(table.player.storyOf(SCOUT)).toEqual(['map']);
+  // The GM has each of the two, and the others the one they are sent.
+  expect(table.gm.storyOf(SCOUT)).toEqual(['map', 'map']);
+  expect(table.other.storyOf(SCOUT)).toEqual(['map']);
+});
+
 describe('told later', () => {
   afterEach(() => jest.restoreAllMocks());
   const toldLater = async () => {

@@ -13,7 +13,7 @@ import { prisma } from '../config/database';
 import {
   canActOnTokenPlane, filterMapData, filterTokensByRole, getSpiritVisibility, lightChangeReachesPlayers, lightChangeSentTo,
   lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, mapSelectFor, planesOn, PLANES_SELECT, TOKEN_SIGHT_SELECT, tokenKnownTo, tokenNamed,
-  wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo,
+  wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo, type TokenChanged,
 } from '../utils/spirit-layer';
 import { bestEffort, getSocketInstance, hasSocketInstance } from '../websocket/utils';
 import { normalizeAssetUrl, extractAssetId, isSamePicture } from '../utils/asset-urls';
@@ -63,7 +63,7 @@ import {
 } from '../services/statBlockInCampaign';
 import { nearestFreePosition, numberedName } from '../utils/tokenPlacement';
 import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client';
-import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap, tellNews, keepNews, bothTokenNews, type MapNews, type TokenNews, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
+import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap, tellNews, keepNews, type MapNews, type TokenNews, type Token, broadcastMapData, resendSightAfterChange, fogFits, FogTooLargeError } from '../websocket/shared';
 import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, type FogCrossings } from '../websocket/fogTokens';
 import { noteSightChange } from '../websocket/sightChanges';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
@@ -263,45 +263,46 @@ function temporaryHitPointsRefused(hp: { temp: number } | null | undefined, stat
 }
 
 /**
- * Tell those who may read a map that `tokenIds` changed on it: the table is
- * sent the map again when it is the one on screen, and the GM's connections
- * those tokens when it is another (tellMap).
+ * Tell those who may read a map of a change `asker` made to its tokens
+ * (`news`, from tokenNews): the table is sent the map again when it is the one
+ * on screen, and the GM's connections those tokens when it is another
+ * (tellMap).
  *
  * A player may call the token routes for a token they control as often as
  * the request limit allows. Each re-send builds the map for every member,
  * with sight on a lit map, so these routes ask for one and it goes at most
- * once per TOKEN_RESEND_MS for each map, read as it stands when it goes: a
- * burst of changes reaches the table as one map carrying them all. The
- * window is fixed from the first request, so a steady stream cannot put the
- * re-send off, or multiply it. `news` is whom each change is told to
- * (tokenNews), and the map goes to all whom any of the burst is.
+ * once per TOKEN_RESEND_MS for each map and asker, read as it stands when it
+ * goes: a burst of changes reaches the table as one map carrying them all.
+ * The window is fixed from the first request, so a steady stream cannot put
+ * the re-send off, or multiply it. It is the asker's own: in one shared with
+ * another's change, how soon a player's own came back to them told them that
+ * someone had just changed a token they are not sent.
  */
 const TOKEN_RESEND_MS = 100;
 
-function tellOfTokensSoon(campaignId: string, mapId: string, tokenIds: readonly string[], news: TokenNews): void {
-  const waiting = tokensToTell.get(mapId);
-  if (waiting) {
-    for (const id of tokenIds) waiting.changed.add(id);
-    waiting.news = bothTokenNews(waiting.news, news);
-    return;
-  }
-  const told = { changed: new Set(tokenIds), news };
-  tokensToTell.set(mapId, told);
+function tellOfTokensSoon(campaignId: string, mapId: string, asker: string, news: TokenNews): void {
+  const due = tokensToTell.get(mapId) ?? [];
+  tokensToTell.set(mapId, [...due, ...news.tokens.map((change) => ({ ...change, asker }))]);
+  if (due.some((change) => change.asker === asker)) return;
+  // Taken out in the map's turn, as the map goes: until then a change of the
+  // fog told ahead of it leaves these tokens to it. A second try sends the same.
+  const taken: TokenChanged[] = [];
+  const take = (): MapNews => {
+    const [theirs, others] = [true, false].map((mine) => (tokensToTell.get(mapId) ?? []).filter((change) => (change.asker === asker) === mine));
+    if (others.length > 0) tokensToTell.set(mapId, others);
+    else tokensToTell.delete(mapId);
+    taken.push(...theirs.map(({ id, was }) => ({ id, was })));
+    return { map: { gm: true, tokens: taken }, tokens: [...new Set(taken.map(({ id }) => id))] };
+  };
   inBackgroundAfter('the map re-sent after a token change', TOKEN_RESEND_MS, async () => {
     if (!hasSocketInstance()) {
-      tokensToTell.delete(mapId);
+      take();
       return;
     }
-    // Taken out in the map's turn, as the map goes: until then a change of
-    // the fog told ahead of it leaves these tokens to it.
     const io = getSocketInstance();
-    const taken = (): MapNews => {
-      if (tokensToTell.get(mapId) === told) tokensToTell.delete(mapId);
-      return { map: told.news, tokens: [...told.changed] };
-    };
     await tellInMapTurn(mapId, {
-      tell: (turn) => tellMap(io, campaignId, mapId, turn, taken()),
-      missed: () => keepNews(io, campaignId, mapId, taken()),
+      tell: (turn) => tellMap(io, campaignId, mapId, turn, take()),
+      missed: () => keepNews(io, campaignId, mapId, take()),
     });
   });
 }
@@ -1765,7 +1766,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     }, { first: labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS }));
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken } = appended.done;
-    tellOfTokensSoon(campaignId, mapId, [addedToken.id], tokenNews(updatedMap, [], [addedToken.id]));
+    tellOfTokensSoon(campaignId, mapId, req.session.userId!, tokenNews(updatedMap, [], [addedToken.id]));
 
     // A player's spirit-layer token placed on the map the table is on moves
     // them to the spirit plane, which changes what they are sent of the
@@ -2046,7 +2047,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     if (!('done' in written)) return sendRefusal(res, written);
     const { was, token: updatedToken, map: updatedMap, role } = written.done;
     if (gmTokenFieldIn(updates) || (updatedMap.lightingEnabled && updatedToken.controlledBy)) noteSightChange(mapId);
-    tellOfTokensSoon(campaignId, mapId, [tokenId], tokenNews(updatedMap, [was]));
+    tellOfTokensSoon(campaignId, mapId, userId, tokenNews(updatedMap, [was]));
 
     // A combatant's own change follows the token. A layer, visibility or
     // controller change on a player's token may move them between planes,
@@ -2248,7 +2249,7 @@ router.delete('/:id/tokens/:tokenId', campaignGM, async (req: AuthenticatedReque
     if (!('done' in outcome)) return sendRefusal(res, outcome);
     const { updatedMap, removed } = outcome.done;
     noteSightChange(mapId);
-    tellOfTokensSoon(campaignId, mapId, [tokenId], tokenNews(updatedMap, removed));
+    tellOfTokensSoon(campaignId, mapId, req.session.userId!, tokenNews(updatedMap, removed));
 
     // The entry goes with the token, and the order is sent again without it.
     // The deletion of any other token of a player's can move them between

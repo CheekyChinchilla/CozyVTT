@@ -9304,9 +9304,9 @@ paths:
         nothing. When it is any other map, players are
         told nothing, and each of the GM's connections is sent `token:appeared`
         with the token as it is stored. Either goes up to 100 ms later, at most
-        once in that time for each map, as it stands then, so a burst of token
-        changes is sent as one map, or as each changed token once. Every field
-        is checked against
+        once in that time for each map and each user who changes its tokens,
+        as it stands then, so a burst of token changes by one user is sent as
+        one map, or as each changed token once. Every field is checked against
         the token schema and stored as parsed: a position keeps only `x` and
         `y`, `rotation` is 0 to 360, the flags are booleans and the ids are
         UUIDs. A `characterId` must name a character of this campaign, or the
@@ -9422,7 +9422,8 @@ paths:
         GM and every other member to whom the change changes what the map
         sends of the token are then sent `map.changed` with the map as they
         may see it, a player's own change included, up to 100 ms later and at
-        most once in that time for each map (as for adding a token). Nobody
+        most once in that time for each map and each user who changes its
+        tokens (as for adding a token). Nobody
         else is sent anything: not a member the map does not send the token
         to, nor one when only a field they are not sent changed (its notes,
         its stat block, hit points whose bar is off). When it is any other map, the GM's
