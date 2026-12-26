@@ -35,30 +35,27 @@ async function fight(over: Partial<Parameters<FoggedTable['set']>[0]> = {}, scou
     tokens: [token(GOBLIN, 15, 5, { characterId: CHARACTER }), token(SCOUT, 5, 5, { controlledBy: table.ids.player, ...scout })],
     ...over,
   });
-  table.gm.client.emit('initiative.add', { mapId: table.mapId, tokenId: GOBLIN });
-  await table.settled();
+  await table.told(() => table.gm.client.emit('initiative.add', { mapId: table.mapId, tokenId: GOBLIN }));
   forget();
 }
 const forget = () => { for (const listener of [table.gm, ...table.members()]) listener.clear(); };
-const send = async (event: string, data: Record<string, unknown>) => {
-  table.gm.client.emit(event, { mapId: table.mapId, ...data });
-  await table.settled();
-};
+const send = (event: string, data: Record<string, unknown>, who: 'gm' | 'player' = 'gm') => { table[who].client.emit(event, { mapId: table.mapId, ...data }); };
 const maps = () => `/api/campaigns/${table.campaignId}/maps/${table.mapId}`;
 const put = async (path: string, body: object, who: 'gm' | 'player' = 'gm') => {
   expect((await table.rest[who].put(`${maps()}${path}`).send(body)).status).toBe(200);
-  await table.settled();
 };
 
 /** Which character each order a member was sent gave the goblin, one after another. */
 const characters = (listener: Listener) => listener.events('initiative.state').map(({ data }) => (data as CombatState).combatants.find((c) => c.tokenId === GOBLIN)?.characterId);
 /** The change puts the goblin in the player's sight, and what undoes it takes it out again; nobody else's order is another for either. */
-async function followed(change: () => Promise<void>, undo: () => Promise<void>): Promise<void> {
-  await change();
-  await table.settled();
+async function followed(change: () => unknown, undo: () => unknown): Promise<void> {
+  const orderAfter = (done: () => unknown, count: number) => table.told(async () => {
+    await done();
+    await table.player.came(count, 'initiative.state');
+  });
+  await orderAfter(change, 1);
   expect(characters(table.player)).toEqual([CHARACTER]);
-  await undo();
-  await table.settled();
+  await orderAfter(undo, 2);
   expect(characters(table.player)).toEqual([CHARACTER, null]);
   // Neither has a token to see by.
   for (const member of [table.other, table.spectator]) {
@@ -75,10 +72,7 @@ it('names its character to a player as a door opens on it, and no more once it i
 
 it('follows a door a player opens themselves', async () => {
   await fight();
-  const door = async (type: string) => {
-    table.player.client.emit('wall:update', { mapId: table.mapId, segment: { ...DOOR, type } });
-    await table.settled();
-  };
+  const door = (type: string) => send('wall:update', { segment: { ...DOOR, type } }, 'player');
   await followed(() => door('door-open'), () => door('door-closed'));
 });
 
@@ -113,15 +107,15 @@ it('follows an edit of where the combatant stands', async () => {
 
 it('says nothing to a player of a change that puts nobody in their sight', async () => {
   await fight();
-  await send('wall:add', { segment: { ...wall(0, CELL), x1: CELL, x2: CELL } });
-  await put(`/tokens/${SCOUT}`, { position: { x: 6, y: 5 } });
+  await table.told(() => send('wall:add', { segment: { ...wall(0, CELL), x1: CELL, x2: CELL } }), 2);
+  await table.told(() => put(`/tokens/${SCOUT}`, { position: { x: 6, y: 5 } }), { player: 1 });
   for (const member of table.members()) expect(characters(member)).toEqual([]);
 });
 
 it('sends no order where there is no fight', async () => {
   await fight();
   clearState(table.campaignId);
-  await send('wall:update', { segment: { ...DOOR, type: 'door-open' } });
-  await put(`/tokens/${SCOUT}`, { position: { x: COLS - 2, y: 5 } });
+  await table.told(() => send('wall:update', { segment: { ...DOOR, type: 'door-open' } }), 2);
+  await table.told(() => put(`/tokens/${SCOUT}`, { position: { x: COLS - 2, y: 5 } }), { player: 1 });
   for (const listener of [table.gm, ...table.members()]) expect(characters(listener)).toEqual([]);
 });

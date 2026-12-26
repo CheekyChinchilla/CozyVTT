@@ -7,7 +7,7 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
-import { foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+import { foggedTable, soon, square, token, type FoggedTable, type Listener, type Sent } from '../../__tests__/helpers/foggedTable';
 import { failReadsOfTellings } from '../../__tests__/helpers/tellingReads';
 import { mapHeld } from '../../__tests__/helpers/lockWaits';
 import { statementsBeforeAnswer } from '../../__tests__/helpers/statements';
@@ -46,14 +46,17 @@ const raven = (over: Record<string, unknown> = {}) => token(RAVEN, 15, 5, { char
 /** The player's other token, on the left of the wall. */
 const scout = () => token('scout', 3, 3, { controlledBy: table.ids.player });
 
-/** Give the character another token picture as its player does, and wait for what it sets off. */
-const change = async (who: 'player' | 'gm' = 'player') => {
+/** Give the character another token picture as its player does, and wait for what each is sent of it. */
+const change = async (sent: Sent, who: 'player' | 'gm' = 'player') => {
   const tokenImageUrl = anotherPicture();
-  const res = await table.rest[who].put(`/api/characters/${characterId}`).send({ tokenImageUrl });
+  const res = await table.told(() => table.rest[who].put(`/api/characters/${characterId}`).send({ tokenImageUrl }), sent);
   expect(res.status).toBe(200);
-  await table.settled();
   return tokenImageUrl;
 };
+/** The sheet for everyone, and for the GM that tokens have its picture. */
+const SHEET = { gm: 2, player: 1, other: 1, spectator: 1 };
+/** And the map for everyone but them. */
+const SHEET_AND_MAP = { gm: 2, player: 2, other: 2, spectator: 2 };
 const inCampaign = (campaignId: string | null) => prisma.character.update({ where: { id: characterId }, data: { campaignId, tokenImageUrl: OLD } });
 beforeEach(() => inCampaign(table.campaignId));
 
@@ -81,7 +84,7 @@ const UNSENT: ReadonlyArray<[string, () => Parameters<FoggedTable['set']>[0]]> =
 describe.each(UNSENT)('a character whose only token is %s', (_what, map) => {
   it('has its picture changed, and players hear of the sheet alone', async () => {
     await table.set(map());
-    await change();
+    await change(SHEET);
     expect(toldOf(table.gm)).toEqual(SHEET_THEN_TOKENS);
     for (const member of table.members()) {
       expect(toldOf(member)).toEqual([{ sheet: true, tokensChanged: false }]);
@@ -94,7 +97,7 @@ describe.each(UNSENT)('a character whose only token is %s', (_what, map) => {
   it('has its picture changed from outside the campaign without a word to anyone but the GM', async () => {
     await table.set(map());
     await inCampaign(null);
-    await change();
+    await change({ gm: 1 });
     expect(toldOf(table.gm)).toEqual([{ sheet: false, tokensChanged: true }]);
     for (const member of table.members()) expect(member.events()).toEqual([]);
   });
@@ -103,7 +106,7 @@ describe.each(UNSENT)('a character whose only token is %s', (_what, map) => {
 it('a character’s token on a map being prepared is not told of to players', async () => {
   const { id: prepared } = await table.anotherMap({ tokens: [raven({ id: 'raven-elsewhere' })] as never, fogEnabled: false });
   await table.set({ tokens: [scout()] });
-  await change();
+  await change(SHEET);
   expect(toldOf(table.gm)).toEqual(SHEET_THEN_TOKENS);
   for (const member of table.members()) {
     expect(toldOf(member)).toEqual([{ sheet: true, tokensChanged: false }]);
@@ -116,7 +119,7 @@ it('a character’s token on a map being prepared is not told of to players', as
 describe('the new picture reaches', () => {
   it.each(['player', 'gm'] as const)('everyone who is sent the token, changed by the %s', async (who) => {
     await table.set({ tokens: [scout(), raven()], revealed: [square(15, 5)] });
-    const picture = await change(who);
+    const picture = await change(SHEET_AND_MAP, who);
     expect(toldOf(table.gm)).toEqual(SHEET_THEN_TOKENS);
     expect(pictures(table.gm)).toEqual([]);
     for (const member of table.members()) {
@@ -128,7 +131,7 @@ describe('the new picture reaches', () => {
   it('a table whose character it is not', async () => {
     await table.set({ tokens: [scout(), raven()], revealed: [square(15, 5)] });
     await inCampaign(null);
-    const picture = await change();
+    const picture = await change(1);
     for (const member of table.members()) {
       expect(pictures(member)).toEqual([picture]);
       expect(toldOf(member)).toEqual([]);
@@ -137,7 +140,7 @@ describe('the new picture reaches', () => {
 
   it('the player alone whose token it is, under the fog', async () => {
     await table.set({ tokens: [scout(), raven({ controlledBy: table.ids.player })] });
-    const picture = await change();
+    const picture = await change({ ...SHEET, player: 2 });
     expect(pictures(table.player)).toEqual([picture]);
     for (const member of [table.other, table.spectator]) {
       expect(member.events().map(({ event }) => event)).toEqual(['character.updated']);
@@ -148,7 +151,7 @@ describe('the new picture reaches', () => {
   it('those who are sent the token, later, where they could not be told at once', async () => {
     await table.set({ tokens: [scout(), raven({ controlledBy: table.ids.player })] });
     const failing = failReadsOfTellings(2);
-    const picture = await change();
+    const picture = await change({ ...SHEET, player: 2 });
     expect(failing.calls).toBe(2);
     for (let tries = 0; mapsWithUntoldNews().includes(table.mapId); tries += 1) {
       if (tries > 80) throw new Error('never told');
@@ -163,8 +166,7 @@ describe('the new picture reaches', () => {
 
 it('a sheet saved with no change of its picture sends nobody the map', async () => {
   await table.set({ tokens: [scout(), raven()], revealed: [square(15, 5)] });
-  expect((await table.rest.player.put(`/api/characters/${characterId}`).send({ name: 'Raven' })).status).toBe(200);
-  await table.settled();
+  expect((await table.told(() => table.rest.player.put(`/api/characters/${characterId}`).send({ name: 'Raven' }), 1)).status).toBe(200);
   for (const listener of [table.gm, ...table.members()]) {
     expect(toldOf(listener)).toEqual([{ sheet: true, tokensChanged: false }]);
     expect(listener.events('map.changed')).toEqual([]);
@@ -187,16 +189,15 @@ describe('the save of a new picture', () => {
   const save = (picture = anotherPicture()) => table.rest.player.put(`/api/characters/${characterId}`).send({ tokenImageUrl: picture });
 
   it.each(UNSENT)('asks the database the same before its answer with %s as with no token', async (_what, map) => {
-    const asked = async () => {
-      const { result, statements } = await statementsBeforeAnswer(() => save());
+    const asked = async (sent: Sent) => {
+      const { result, statements } = await table.told(() => statementsBeforeAnswer(() => save()), sent);
       expect(result.status).toBe(200);
-      await table.settled();
       return statements;
     };
     await table.set({ ...map(), tokens: [scout()] });
-    const without = await asked();
+    const without = await asked({ ...SHEET, gm: 1 });
     await table.set(map());
-    expect(await asked()).toEqual(without);
+    expect(await asked(SHEET)).toEqual(without);
     expect((await table.stored(RAVEN))?.imageUrl).not.toBe(OLD);
   });
 
@@ -215,6 +216,7 @@ describe('the save of a new picture', () => {
       await held.letGo();
     }
     await backgroundWork.finished();
+    await table.gm.came(2);
     await table.settled();
     expect(toldOf(table.gm)).toEqual(SHEET_THEN_TOKENS);
     for (const member of table.members()) expect(toldOf(member)).toEqual([{ sheet: true, tokensChanged: false }]);
@@ -239,11 +241,14 @@ describe('the save of a new picture', () => {
       expect((await save(first).timeout(4000)).status).toBe(200);
       await until('the search for its maps', () => slow > 0);
       expect((await save(second).timeout(4000)).status).toBe(200);
+      // Both sheets, and time for the second to find its maps, were it not to wait for the first.
+      await Promise.all(table.members().map((member) => member.came(2)));
       await table.settled();
     } finally {
       letGo();
     }
     await backgroundWork.finished();
+    await soon(() => table.members().every((member) => pictures(member).at(-1) === second));
     await table.settled();
     expect((await table.stored(RAVEN))?.imageUrl).toBe(second);
     for (const member of table.members()) expect(pictures(member).at(-1)).toBe(second);
@@ -259,9 +264,8 @@ describe('the save of a new picture', () => {
       refused = true;
       return Promise.reject(new Error('canceling statement due to lock timeout'));
     }) as never);
-    const picture = await change();
+    const picture = await change({ ...SHEET_AND_MAP, gm: 3 });
     await backgroundWork.finished();
-    await table.settled();
     const stored = await prisma.map.findMany({ where: { id: { in: [table.mapId, other.id] } }, select: { tokens: true } });
     expect(stored.flatMap(({ tokens }) => (tokens as Array<{ characterId?: string; imageUrl: string }>).filter((t) => t.characterId === characterId).map((t) => t.imageUrl))).toEqual([picture, picture]);
     expect(pictures(table.player)).toEqual([picture]);

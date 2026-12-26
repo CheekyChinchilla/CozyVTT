@@ -11,7 +11,7 @@
 import { prisma } from '../../__tests__/helpers/db';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
-import { CELL, COLS, fogWith, foggedTable, square, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
+import { CELL, COLS, fogWith, foggedTable, square, token, type FoggedTable, type Listener, type Sent } from '../../__tests__/helpers/foggedTable';
 import { whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 
 jest.setTimeout(30000);
@@ -34,12 +34,14 @@ const tokens = () => [
 const box = (x: number, y: number, w = 1, h = 1) =>
   Array.from({ length: w * h }, (_, i) => square(x + (i % w), y + Math.floor(i / w)));
 
-async function operate(operation: { op: string; cells?: number[] }): Promise<void> {
-  table.gm.client.emit('fog:operation', { mapId: table.mapId, operation });
-  await table.settled();
-}
+/** Change the fog, and wait for what each is sent of it: the fog itself, and each token that comes or goes with it. */
+const operate = (operation: { op: string; cells?: number[] }, sent: Sent) =>
+  table.told(() => table.gm.client.emit('fog:operation', { mapId: table.mapId, operation }), sent);
 
 const mapPath = () => `/api/campaigns/${table.campaignId}/maps/${table.mapId}`;
+const editMap = (body: Record<string, unknown>, sent: Sent) => table.told(async () => {
+  expect((await table.rest.gm.put(mapPath()).send(body)).status).toBe(200);
+}, sent);
 const names = (listener: Listener) => listener.events().map(({ event }) => event);
 const expectNothingOf = (listeners: Listener[], ...ids: string[]) => {
   for (const listener of listeners) for (const id of ids) expect(listener.heardOf(id)).toBe(false);
@@ -48,7 +50,7 @@ const expectNothingOf = (listeners: Listener[], ...ids: string[]) => {
 describe('revealing squares', () => {
   it('shows the tokens on them, after the fog, and names no other', async () => {
     await table.set({ tokens: tokens() });
-    await operate({ op: 'reveal', cells: box(2, 2, 3, 3) });
+    await operate({ op: 'reveal', cells: box(2, 2, 3, 3) }, 2);
     for (const member of table.members()) {
       expect(names(member)).toEqual(['fog:cells', 'token:appeared']);
       expect(member.storyOf(GOBLIN)).toEqual(['appeared 3,3']);
@@ -62,15 +64,15 @@ describe('revealing squares', () => {
 
   it('judges a large token by the square its centre is in', async () => {
     await table.set({ tokens: tokens() });
-    await operate({ op: 'reveal', cells: [...box(9, 3), ...box(8, 4), ...box(9, 4)] });
+    await operate({ op: 'reveal', cells: [...box(9, 3), ...box(8, 4), ...box(9, 4)] }, 1);
     expectNothingOf(table.members(), OGRE);
-    await operate({ op: 'reveal', cells: box(8, 3) });
+    await operate({ op: 'reveal', cells: box(8, 3) }, 2);
     for (const member of table.members()) expect(member.storyOf(OGRE)).toEqual(['appeared 8,3']);
   });
 
   it('shows every token when the whole map is revealed, but what the GM hid, what is on the other plane, and one’s own again', async () => {
     await table.set({ tokens: tokens() });
-    await operate({ op: 'reveal_all' });
+    await operate({ op: 'reveal_all' }, { player: 3, other: 4, spectator: 4 });
     for (const member of table.members()) {
       expect(names(member)[0]).toBe('fog:cells');
       expect([GOBLIN, OGRE].map((id) => member.storyOf(id))).toEqual([['appeared 3,3'], ['appeared 8,3']]);
@@ -83,15 +85,14 @@ describe('revealing squares', () => {
 
   it('says nothing of a token already in the clear, and nothing of any where none stands', async () => {
     await table.set({ tokens: tokens(), revealed: box(3, 3) });
-    await operate({ op: 'reveal', cells: box(3, 3, 4, 1) });
+    await operate({ op: 'reveal', cells: box(3, 3, 4, 1) }, 1);
     for (const member of table.members()) expect(names(member)).toEqual(['fog:cells']);
   });
 
   it('works the same from a script', async () => {
     await table.set({ tokens: tokens() });
-    const res = await table.rest.gm.post(`${mapPath()}/fog/operation`).send({ op: 'reveal', cells: box(3, 3) });
+    const res = await table.told(() => table.rest.gm.post(`${mapPath()}/fog/operation`).send({ op: 'reveal', cells: box(3, 3) }), 2);
     expect(res.status).toBe(200);
-    await table.settled();
     for (const member of table.members()) {
       expect(names(member)).toEqual(['fog:cells', 'token:appeared']);
       expect(member.storyOf(GOBLIN)).toEqual(['appeared 3,3']);
@@ -102,7 +103,7 @@ describe('revealing squares', () => {
   it('shows someone on the spirit plane what is there alone', async () => {
     await table.set({ tokens: tokens() });
     await prisma.campaign.update({ where: { id: table.campaignId }, data: { spiritLayerEnabled: true } });
-    await operate({ op: 'reveal', cells: box(3, 3) });
+    await operate({ op: 'reveal', cells: box(3, 3) }, 2);
     for (const member of table.members()) expect(member.storyOf(GHOST)).toEqual(['appeared 3,3']);
     expectNothingOf(table.members(), GOBLIN);
   });
@@ -111,7 +112,7 @@ describe('revealing squares', () => {
 describe('covering squares', () => {
   it('takes away the tokens on them, after the fog', async () => {
     await table.set({ tokens: tokens(), revealed: box(3, 3, 10, 1) });
-    await operate({ op: 'hide', cells: box(3, 3, 2, 1) });
+    await operate({ op: 'hide', cells: box(3, 3, 2, 1) }, 2);
     for (const member of table.members()) {
       expect(names(member)).toEqual(['fog:cells', 'token:disappeared']);
       expect(member.events('token:disappeared')[0].data).toEqual({ tokenId: GOBLIN, mapId: table.mapId });
@@ -121,7 +122,7 @@ describe('covering squares', () => {
 
   it('takes every token away with the whole map but a player’s own, and says nothing of what they never had', async () => {
     await table.set({ tokens: tokens(), revealed: [...box(3, 3), ...box(12, 3)] });
-    await operate({ op: 'hide_all' });
+    await operate({ op: 'hide_all' }, { player: 2, other: 3, spectator: 3 });
     for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['gone']);
     expect(table.player.storyOf(SCOUT)).toEqual([]);
     expect(table.other.storyOf(SCOUT)).toEqual(['gone']);
@@ -135,6 +136,7 @@ describe('covering squares', () => {
       table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op: 'reveal_all' } });
       table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op: 'hide_all' } });
     }
+    await Promise.all(table.members().map((member) => member.came(8, 'fog:cells')));
     await table.settled();
     for (const member of table.members()) {
       expect(member.holds(GOBLIN)).toBe(false);
@@ -147,10 +149,9 @@ describe('covering squares', () => {
 describe('a page that has just joined', () => {
   it('is given the fog it asks for and the tokens it may see', async () => {
     await table.set({ tokens: tokens(), revealed: box(3, 3) });
-    table.player.client.emit('fog:request_state', { mapId: table.mapId });
-    table.spectator.client.emit('fog:request_state', { mapId: table.mapId });
-    table.gm.client.emit('fog:request_state', { mapId: table.mapId });
-    await table.settled();
+    await table.told(() => {
+      for (const who of ['player', 'spectator', 'gm'] as const) table[who].client.emit('fog:request_state', { mapId: table.mapId });
+    }, { player: 3, spectator: 2 });
     expect(names(table.player)).toEqual(['fog:cells', 'token:appeared', 'token:appeared']);
     expect(table.player.storyOf(GOBLIN)).toEqual(['appeared 3,3']);
     expect(table.player.storyOf(SCOUT)).toEqual(['appeared 12,3']);
@@ -162,8 +163,7 @@ describe('a page that has just joined', () => {
 
   it('is given the fog alone on a lit map where they see nothing', async () => {
     await table.set({ tokens: tokens(), revealed: box(3, 3), lightingEnabled: true });
-    table.spectator.client.emit('fog:request_state', { mapId: table.mapId });
-    await table.settled();
+    await table.told(() => table.spectator.client.emit('fog:request_state', { mapId: table.mapId }), { gm: 0, spectator: 1 });
     expect(names(table.spectator)).toEqual(['fog:cells']);
   });
 });
@@ -171,8 +171,7 @@ describe('a page that has just joined', () => {
 describe('the map’s own settings', () => {
   it('fog switched on covers the map before the tokens are taken away', async () => {
     await table.set({ tokens: tokens(), revealed: box(3, 3), fogEnabled: false });
-    expect((await table.rest.gm.put(mapPath()).send({ fogEnabled: true })).status).toBe(200);
-    await table.settled();
+    await editMap({ fogEnabled: true }, 3);
     for (const member of table.members()) {
       expect(names(member)).toEqual(['map:settings:updated', 'fog:cells', 'map.changed']);
       expect(member.storyOf(GOBLIN)).toEqual(['map']);
@@ -185,8 +184,7 @@ describe('the map’s own settings', () => {
 
   it('fog switched off sends the tokens it covered', async () => {
     await table.set({ tokens: tokens() });
-    expect((await table.rest.gm.put(mapPath()).send({ fogEnabled: false })).status).toBe(200);
-    await table.settled();
+    await editMap({ fogEnabled: false }, 2);
     for (const member of table.members()) {
       expect(names(member)).toEqual(['map:settings:updated', 'map.changed']);
       expect([GOBLIN, OGRE, SCOUT].map((id) => member.storyOf(id))).toEqual([['map'], ['map'], ['map']]);
@@ -199,8 +197,7 @@ describe('the map’s own settings', () => {
     ['PUT /maps/:id/lighting', () => table.rest.gm.put(`${mapPath()}/lighting`).send({ enabled: true })],
   ])('dynamic lighting switched on by %s hands over to sight in one send', async (_route, light) => {
     await table.set({ tokens: tokens() });
-    expect((await light()).status).toBe(200);
-    await table.settled();
+    expect((await table.told(() => light(), 2)).status).toBe(200);
     for (const member of table.members()) expect(names(member)).toEqual(['map:settings:updated', 'map.changed']);
     expect(table.player.storyOf(SCOUT)).toEqual(['map']);
     expectNothingOf(table.members(), GOBLIN, OGRE, AMBUSHER, GHOST);
@@ -208,8 +205,7 @@ describe('the map’s own settings', () => {
 
   it('dynamic lighting switched off hands back to the fog in one send', async () => {
     await table.set({ tokens: tokens(), revealed: box(3, 3), lightingEnabled: true, globalIllumination: true });
-    expect((await table.rest.gm.put(mapPath()).send({ lightingEnabled: false })).status).toBe(200);
-    await table.settled();
+    await editMap({ lightingEnabled: false }, 2);
     for (const member of table.members()) {
       expect(names(member)).toEqual(['map:settings:updated', 'map.changed']);
       expect(member.storyOf(GOBLIN)).toEqual(['map']);
@@ -222,8 +218,7 @@ describe('the map’s own settings', () => {
     ['a picture moved by squares', { imageCellSize: CELL * 2 }],
   ])('%s covers the map again and takes the tokens away', async (_what, change) => {
     await table.set({ tokens: tokens(), revealed: box(3, 3), imageCellSize: CELL });
-    expect((await table.rest.gm.put(mapPath()).send(change)).status).toBe(200);
-    await table.settled();
+    await editMap(change, 2);
     for (const member of table.members()) {
       expect(names(member).slice(0, 2)).toEqual(['fog:cells', 'map.changed']);
       expect(member.events('fog:cells')[0].data).toMatchObject({ revealedCells: [] });
@@ -236,7 +231,7 @@ describe('the map’s own settings', () => {
 // Each change is saved while the one before it may still be on its way to the
 // players, so what a change covers is not always what they were given.
 describe('changes that come right after one another', () => {
-  /** Have these changes waiting for the map in this order, then let them go one straight after the other. */
+  /** Have these changes waiting for the map in this order, then let them go one straight after the other. The GM is told of each. */
   async function together(...changes: Array<() => void>): Promise<void> {
     let letGo!: () => void;
     const held = new Promise<void>((resolve) => { letGo = resolve; });
@@ -255,6 +250,7 @@ describe('changes that come right after one another', () => {
       letGo();
       await holding;
     }
+    await table.gm.came(changes.length);
     await table.settled();
   }
   const fog = (op: string, cells?: number[]) => () => { table.gm.client.emit('fog:operation', { mapId: table.mapId, operation: { op, ...(cells && { cells }) } }); };
@@ -301,7 +297,7 @@ describe('changes that come right after one another', () => {
   it('nor does a hide over a token a script has just moved there, which the map sent next leaves out', async () => {
     await table.set({ tokens: [token(GOBLIN, 13, 7)], revealed: box(3, 3) });
     expect((await table.rest.gm.put(`${mapPath()}/tokens/${GOBLIN}`).send({ position: { x: 3, y: 3 } })).status).toBe(200);
-    await operate({ op: 'hide_all' });
+    await operate({ op: 'hide_all' }, { gm: 2, player: 1, other: 1, spectator: 1 });
     expectNoneNamedInVain(GOBLIN);
     expectNothingOf(table.members(), GOBLIN);
   });
@@ -309,7 +305,7 @@ describe('changes that come right after one another', () => {
   it('but a token they had goes though a script has just changed it', async () => {
     await table.set({ tokens: [token(GOBLIN, 3, 3)], revealed: box(3, 3) });
     expect((await table.rest.gm.put(`${mapPath()}/tokens/${GOBLIN}`).send({ name: 'Renamed' })).status).toBe(200);
-    await operate({ op: 'hide_all' });
+    await operate({ op: 'hide_all' }, { gm: 2, player: 2, other: 2, spectator: 2 });
     for (const member of table.members()) expect(member.holds(GOBLIN, true)).toBe(false);
   });
 });
@@ -326,6 +322,11 @@ describe('a map on its way to the pages while its fog is covered', () => {
     await new Promise((resolve) => { setTimeout(resolve, 200); });
     return answer;
   }, 1);
+  const goTo = async (mapId: string) => {
+    expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${mapId}/set-current`).send({})).status).toBe(200);
+  };
+  /** Make the change, and wait until they have each been sent the map, the fog over it and word that the goblin has gone. */
+  const coveredBy = (change: () => Promise<unknown>) => table.told(change, 3);
   /** Left with every square covered, and without the goblin, which they were sent on the way. */
   const expectLeftCovered = (had: boolean) => {
     for (const member of table.members()) {
@@ -342,9 +343,7 @@ describe('a map on its way to the pages while its fog is covered', () => {
   ])('takes nothing back when %s', async (_what, change, had) => {
     await table.set({ tokens: [token(GOBLIN, 3, 3, { visible: had })], revealed: box(3, 3) });
     const reads = coverMeanwhile();
-    await change();
-    await table.settled();
-    await table.settled();
+    await coveredBy(change);
     expect(reads.calls).toBe(1);
     expectLeftCovered(had);
   });
@@ -363,9 +362,9 @@ describe('a map on its way to the pages while its fog is covered', () => {
       }
       return answer;
     }, 2);
-    expect((await table.rest.gm.post(`/api/campaigns/${table.campaignId}/maps/${from}/tokens/move`).send({ tokenIds: [GOBLIN], targetMapId: table.mapId })).status).toBe(200);
-    await table.settled();
-    await table.settled();
+    await coveredBy(async () => {
+      expect((await table.rest.gm.post(`/api/campaigns/${table.campaignId}/maps/${from}/tokens/move`).send({ tokenIds: [GOBLIN], targetMapId: table.mapId })).status).toBe(200);
+    });
     expectLeftCovered(false);
   });
 
@@ -373,9 +372,7 @@ describe('a map on its way to the pages while its fog is covered', () => {
     await table.set({ tokens: [] });
     const { id: next } = await table.anotherMap({ tokens: toJson([token(GOBLIN, 3, 3)]), fogData: toJson(fogWith(box(3, 3))) });
     const reads = coverMeanwhile(next);
-    expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${next}/set-current`).send({})).status).toBe(200);
-    await table.settled();
-    await table.settled();
+    await coveredBy(() => goTo(next));
     expect(reads.calls).toBe(1);
     expectLeftCovered(false);
   });
@@ -389,8 +386,7 @@ describe('a map on its way to the pages while its fog is covered', () => {
       return !JSON.stringify(row.fogData).includes('true');
     };
     while (!(await covered())) await new Promise((resolve) => { setTimeout(resolve, 5); });
-    expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${next}/set-current`).send({})).status).toBe(200);
-    await table.settled();
+    await table.told(() => goTo(next), 1);
     for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['map without']);
     expectNothingOf(table.members(), GOBLIN);
   });
@@ -402,16 +398,15 @@ it('the order names a combatant and its character once the fog is off it, and no
   type Order = { combatants: { characterId: string | null }[] };
   const lastOrder = (listener: Listener) => listener.events('initiative.state').map(({ data }) => (data as Order).combatants[0]?.characterId).at(-1);
   try {
-    table.gm.client.emit('initiative.add', { tokenId: 'orla', mapId: table.mapId });
-    await table.settled();
+    await table.told(() => table.gm.client.emit('initiative.add', { tokenId: 'orla', mapId: table.mapId }), 1);
     expect([lastOrder(table.player), lastOrder(table.other)]).toEqual([undefined, characterId]);
-    await operate({ op: 'reveal', cells: box(3, 3) });
+    // The fog, the token and the order.
+    await operate({ op: 'reveal', cells: box(3, 3) }, { gm: 2, player: 3, other: 1, spectator: 3 });
     expect(lastOrder(table.player)).toBe(characterId);
-    await operate({ op: 'hide', cells: box(3, 3) });
+    await operate({ op: 'hide', cells: box(3, 3) }, { gm: 2, player: 3, other: 1, spectator: 3 });
     expect([lastOrder(table.player), lastOrder(table.other)]).toEqual([undefined, characterId]);
   } finally {
-    table.gm.client.emit('initiative.end');
-    await table.settled();
+    await table.told(() => table.gm.client.emit('initiative.end'));
     await prisma.character.delete({ where: { id: characterId } });
   }
 });
@@ -419,8 +414,7 @@ it('the order names a combatant and its character once the fog is off it, and no
 it('fog changed on a map the GM is preparing reaches the GM alone', async () => {
   await table.set({ tokens: tokens() });
   const prepared = await table.anotherMap({ tokens: toJson([token('sentry', 3, 3)]) });
-  table.gm.client.emit('fog:operation', { mapId: prepared.id, operation: { op: 'reveal_all' } });
-  await table.settled();
+  await table.told(() => table.gm.client.emit('fog:operation', { mapId: prepared.id, operation: { op: 'reveal_all' } }));
   expect(names(table.gm)).toEqual(['fog:updated']);
   for (const member of table.members()) expect(names(member)).toEqual([]);
 });

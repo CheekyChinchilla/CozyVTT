@@ -20,8 +20,7 @@ let table: FoggedTable;
 beforeAll(async () => { table = await foggedTable('spirit-layer-told'); });
 beforeEach(async () => {
   await table.set({ tokens: [token('scout', 3, 3, { controlledBy: table.ids.player }), wraith()], fogEnabled: false });
-  table.gm.client.emit('initiative.add', { tokenId: WRAITH, mapId: table.mapId });
-  await table.settled();
+  await table.told(() => table.gm.client.emit('initiative.add', { tokenId: WRAITH, mapId: table.mapId }));
   clear();
 });
 afterEach(async () => {
@@ -40,14 +39,16 @@ const WAYS: [string, (visible: boolean) => Promise<unknown>][] = [
   }],
 ];
 
+/** The switch itself, the map, the order and the notice in the chat. */
+const SENT = { gm: 4, player: 4, other: 4, spectator: 4 };
+
 /** What each connection was sent, in order, without what differs from one time to the next. */
 const told = () => everyone().map((listener) => listener.events().map(({ event, data }) => [
   event, JSON.stringify(data).replace(/"(id|timestamp|createdAt|updatedAt)":"[^"]*"/g, '"$1"'),
 ]));
 
 it.each(WAYS)('%s gives every player the tokens of the other plane, and takes them away again', async (_way, change) => {
-  await change(true);
-  await table.settled();
+  await table.told(() => change(true), SENT);
   for (const member of table.members()) {
     expect(member.storyOf(WRAITH)).toEqual(['map']);
     expect(member.events('initiative.state')).toEqual([{ event: 'initiative.state', data: expect.objectContaining({ combatants: [expect.objectContaining({ tokenId: WRAITH })] }) }]);
@@ -55,8 +56,7 @@ it.each(WAYS)('%s gives every player the tokens of the other plane, and takes th
   }
 
   clear();
-  await change(false);
-  await table.settled();
+  await table.told(() => change(false), SENT);
   for (const member of table.members()) {
     expect(member.storyOf(WRAITH)).toEqual(['map without']);
     expect(member.events('initiative.state')).toEqual([{ event: 'initiative.state', data: expect.objectContaining({ combatants: [] }) }]);
@@ -68,37 +68,33 @@ it('is told the same, word for word, either way', async () => {
   const heard: ReturnType<typeof told>[] = [];
   for (const [, change] of WAYS) {
     clear();
-    await change(true);
-    await table.settled();
+    await table.told(() => change(true), SENT);
     heard.push(told());
-    await change(false);
-    await table.settled();
+    await table.told(() => change(false), SENT);
   }
   expect(heard[1]).toEqual(heard[0]);
   expect(heard[0].map((events) => events.map(([event]) => event))).toEqual(everyone().map(() => ['spirit_layer.toggled', 'map.changed', 'initiative.state', 'chat.system']));
 });
 
 it('sent as it is with the campaign’s other settings, is no news', async () => {
-  expect((await table.rest.gm.put(`/api/campaigns/${table.campaignId}`).send({ spiritLayerEnabled: false, description: 'Rain all week.' })).status).toBe(200);
-  await table.settled();
+  expect((await table.told(() => table.rest.gm.put(`/api/campaigns/${table.campaignId}`).send({ spiritLayerEnabled: false, description: 'Rain all week.' }), 1)).status).toBe(200);
   for (const listener of everyone()) expect(listener.events().map(({ event }) => event)).toEqual(['campaign.settings.updated']);
 });
 
 it('no frame of a drag reaches a player once the layer is hidden by the settings', async () => {
   await prisma.campaign.update({ where: { id: table.campaignId }, data: { spiritLayerEnabled: true } });
   const at = (x: number) => table.gm.client.emit('token.move', { tokenId: WRAITH, mapId: table.mapId, x, y: 5 });
-  table.gm.client.emit('token.move.start', { tokenId: WRAITH, mapId: table.mapId });
-  at(6);
-  await table.settled();
+  await table.told(() => {
+    table.gm.client.emit('token.move.start', { tokenId: WRAITH, mapId: table.mapId });
+    at(6);
+  }, { gm: 0, player: 2 });
   expect(table.player.holds(WRAITH, true)).toBe(true);
-  await WAYS[1][1](false);
-  await table.settled();
+  await table.told(() => WAYS[1][1](false), 3);
   expect(table.player.holds(WRAITH, true)).toBe(false);
   clear();
   at(7);
-  await table.settled();
+  await table.received('gm');
   expect(table.player.events()).toEqual([]);
-  table.gm.client.emit('token.move.end', { tokenId: WRAITH, mapId: table.mapId, x: 7, y: 5 });
-  await table.settled();
+  await table.told(() => table.gm.client.emit('token.move.end', { tokenId: WRAITH, mapId: table.mapId, x: 7, y: 5 }));
   expect(table.player.storyOf(WRAITH)).toEqual([]);
 });

@@ -68,8 +68,7 @@ describe.each<[string, () => ReturnType<typeof token>[], Setting]>([
 ])('%s', (_what, tokens, setting) => {
   it.each(CHANGES)('is changed in %s without a word to anyone but the GM', async (_change, change) => {
     await startWith(tokens(), setting);
-    await change();
-    await table.settled();
+    await table.told(change);
     expect(table.gm.events().length).toBeGreaterThan(0);
     await expectNobodyTold();
   });
@@ -78,9 +77,8 @@ describe.each<[string, () => ReturnType<typeof token>[], Setting]>([
     const [mine, theirs] = tokens();
     await startWith([mine], setting);
     const { visible, layer, position } = theirs;
-    const res = await table.rest.gm.post(at('')).send({ name: 'Lurker', position, visible, layer });
+    const res = await table.told(() => table.rest.gm.post(at('')).send({ name: 'Lurker', position, visible, layer }));
     expect(res.status).toBe(201);
-    await table.settled();
     expect(table.gm.storyOf(res.body.token.id)).toEqual(['map']);
     await expectNobodyTold();
   });
@@ -92,28 +90,23 @@ describe('a token the GM hides, shows or moves out of their sight', () => {
 
   it('leaves their pages as it is hidden, and comes back as it is shown', async () => {
     await startWith([scout(), goblin(5, 5)], PLAIN);
-    toggle(false);
-    await table.settled();
+    await table.told(() => toggle(false), 1);
     expect(stories()).toEqual([['map without'], ['map without'], ['map without']]);
-    toggle(true);
-    await table.settled();
+    await table.told(() => toggle(true), 1);
     expect(stories()).toEqual([['map without', 'map'], ['map without', 'map'], ['map without', 'map']]);
   });
 
   it('is told to those whose sight it leaves, and to nobody who never had it', async () => {
     await startWith([scout(), goblin(5, 5)], LIT);
-    await put({ position: { x: 15, y: 5 } });
-    await table.settled();
+    await table.told(() => put({ position: { x: 15, y: 5 } }), { player: 1 });
     expect(stories()).toEqual([['map without'], [], []]);
-    await put({ position: { x: 5, y: 5 } });
-    await table.settled();
+    await table.told(() => put({ position: { x: 5, y: 5 } }), { player: 1 });
     expect(stories()).toEqual([['map without', 'map'], [], []]);
   });
 
   it('takes the map to them when a token they are sent changed with it', async () => {
     await startWith([scout(), goblin(5, 5, { visible: false }), token('ally', 4, 4)], PLAIN);
-    await Promise.all([put({ name: 'Renamed' }), put({ name: 'Friend' }, 'ally')]);
-    await table.settled();
+    await table.told(() => Promise.all([put({ name: 'Renamed' }), put({ name: 'Friend' }, 'ally')]), 1);
     for (const member of table.members()) {
       expect(member.storyOf('ally')).toEqual(['map']);
       expect(member.heardOf(GOBLIN)).toBe(false);
@@ -123,14 +116,12 @@ describe('a token the GM hides, shows or moves out of their sight', () => {
 
 it('a token of theirs shown or hidden is told to the player whose it is', async () => {
   await startWith([scout(), goblin(5, 5)], LIT);
-  await put({ visible: false }, SCOUT);
-  await table.settled();
+  await table.told(() => put({ visible: false }, SCOUT), { player: 1 });
   // The goblin goes with it: they have nothing left to see it by.
   expect(table.player.storyOf(SCOUT)).toEqual(['map without']);
   expect(table.player.storyOf(GOBLIN)).toEqual(['map without']);
   expect([table.other.events(), table.spectator.events()]).toEqual([[], []]);
-  await put({ visible: true }, SCOUT);
-  await table.settled();
+  await table.told(() => put({ visible: true }, SCOUT), { player: 1 });
   expect(table.player.storyOf(SCOUT)).toEqual(['map without', 'map']);
   expect([table.other.events(), table.spectator.events()]).toEqual([[], []]);
 });
@@ -145,8 +136,7 @@ describe('what the GM alone is sent of a token the others are sent', () => {
   ])('is changed in %s without a word to them', async (_what, body) => {
     for (const setting of [PLAIN, LIT]) {
       await startWith([scout(), goblin(5, 5)], setting);
-      await put(body);
-      await table.settled();
+      await table.told(() => put(body));
       expect(table.gm.storyOf(GOBLIN)).toEqual(['map']);
       await expectNobodyTold();
     }
@@ -154,34 +144,29 @@ describe('what the GM alone is sent of a token the others are sent', () => {
 
   it('is changed under a name they are not shown without a word to them', async () => {
     await startWith([scout(), goblin(5, 5, { obscured: true })], PLAIN);
-    await put({ name: 'The Duke', disposition: 'friendly', creatureTemplateId: null, conditions: ['prone'] });
-    await table.settled();
+    await table.told(() => put({ name: 'The Duke', disposition: 'friendly', creatureTemplateId: null, conditions: ['prone'] }));
     await expectNobodyTold();
   });
 
   it('is told to the player whose token it is, where it is theirs to know', async () => {
     await startWith([scout({ creatureTemplateId: TEMPLATE }), goblin(5, 5)], PLAIN);
-    await put({ hp: { current: 2, max: 7, temp: 0 } }, SCOUT);
-    await table.settled();
+    await table.told(() => put({ hp: { current: 2, max: 7, temp: 0 } }, SCOUT), { player: 1 });
     expect(table.player.storyOf(SCOUT)).toEqual(['map']);
     expect([table.other.events(), table.spectator.events()]).toEqual([[], []]);
     table.player.clear();
-    await put({ notes: 'Cursed' }, SCOUT);
-    await table.settled();
+    await table.told(() => put({ notes: 'Cursed' }, SCOUT));
     expect(table.player.events()).toEqual([]);
   });
 
   it('is left alone by a toggle that changes nothing', async () => {
     await startWith([scout(), goblin(5, 5)], PLAIN);
-    table.gm.client.emit('spirit_layer.token.toggle', { mapId: table.mapId, tokenId: GOBLIN, visible: true });
-    await table.settled();
+    await table.told(() => table.gm.client.emit('spirit_layer.token.toggle', { mapId: table.mapId, tokenId: GOBLIN, visible: true }));
     await expectNobodyTold();
   });
 
   it('takes nothing from what is told of it beside', async () => {
     await startWith([scout(), goblin(5, 5)], PLAIN);
-    await Promise.all([put({ notes: 'It is not what it seems' }), put({ name: 'Renamed' }), put({ notes: 'Or is it' })]);
-    await table.settled();
+    await table.told(() => Promise.all([put({ notes: 'It is not what it seems' }), put({ name: 'Renamed' }), put({ notes: 'Or is it' })]), 1);
     for (const member of table.members()) {
       expect(member.storyOf(GOBLIN)).toEqual(['map']);
       expect(member.heardOf('Renamed')).toBe(true);
@@ -197,6 +182,7 @@ it('a change of their own reaches them as long after it as ever, whatever the GM
   const asked = performance.now();
   expect((await table.rest.player.put(at(`/${SCOUT}`)).send({ rotation: 90 })).status).toBe(200);
   expect((await told) - asked).toBeGreaterThanOrEqual(99);
+  await Promise.all([table.gm.came(2), table.other.came(1)]);
   await table.settled();
   expect(table.player.storyOf(SCOUT)).toEqual(['map']);
   // The GM has each of the two, and the others the one they are sent.
@@ -218,8 +204,7 @@ describe('told later', () => {
     await startWith([scout(), goblin(5, 5, { visible: false })], PLAIN);
     table.gm.clear();
     const failing = failReadsOfTellings(1);
-    await put({ name: 'Renamed' });
-    await table.settled();
+    await table.told(() => put({ name: 'Renamed' }));
     expect(failing.calls).toBe(1);
     await toldLater();
     expect(table.gm.storyOf(GOBLIN)).toEqual(['map']);
@@ -230,10 +215,9 @@ describe('told later', () => {
     await startWith([scout(), goblin(5, 5, { visible: false })], PLAIN);
     table.gm.client.emit('token.move.start', { mapId: table.mapId, tokenId: GOBLIN });
     table.gm.client.emit('token.move', { mapId: table.mapId, tokenId: GOBLIN, x: 6, y: 5 });
-    await table.settled();
+    await table.received('gm');
     const failing = failReadsOfTellings(1);
-    table.gm.client.emit('token.move.end', { mapId: table.mapId, tokenId: GOBLIN, x: 900, y: 5 });
-    await table.settled();
+    await table.told(() => table.gm.client.emit('token.move.end', { mapId: table.mapId, tokenId: GOBLIN, x: 900, y: 5 }), { gm: 2 });
     expect(failing.calls).toBe(1);
     await toldLater();
     await expectNobodyTold();
@@ -242,15 +226,14 @@ describe('told later', () => {
 
 it('a token with no place is put down as they may have it, or without a word', async () => {
   const lost = (over: Record<string, unknown> = {}) => ({ ...goblin(0, 0, over), position: { x: 'lost', y: 1 } as never });
-  const drop = async () => {
-    table.gm.client.emit('token.move.end', { mapId: table.mapId, tokenId: GOBLIN, x: 5, y: 5 });
-    await table.settled();
+  const drop = async (sent: number) => {
+    await table.told(() => table.gm.client.emit('token.move.end', { mapId: table.mapId, tokenId: GOBLIN, x: 5, y: 5 }), sent);
     expect(table.gm.storyOf(GOBLIN)).toEqual(['moved 5,5']);
   };
   await startWith([scout(), lost({ visible: false })], PLAIN);
-  await drop();
+  await drop(0);
   await expectNobodyTold();
   await startWith([scout(), lost()], PLAIN);
-  await drop();
+  await drop(2);
   for (const member of table.members()) expect(member.storyOf(GOBLIN)).toEqual(['moved 5,5', 'map']);
 });

@@ -14,7 +14,7 @@ import path from 'path';
 const UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-token-pictures-'));
 process.env.UPLOAD_DIR = UPLOAD_DIR;
 
-import { foggedTable, square, token, type FoggedTable, type StoredToken } from '../../__tests__/helpers/foggedTable';
+import { foggedTable, square, token, type FoggedTable, type Sent, type StoredToken } from '../../__tests__/helpers/foggedTable';
 import { prisma } from '../../__tests__/helpers/db';
 import { prisma as appPrisma } from '../../config/database';
 import { canReadAsset } from '../../services/permissions';
@@ -112,10 +112,9 @@ describe('the picture of a token on the table’s map is fetched', () => {
 
   it('as the GM reveals and covers it', async () => {
     await table.set({ tokens: [scout(), goblin(5, 5)] });
-    const operate = async (operation: Record<string, unknown>) => {
-      table.gm.client.emit('fog:operation', { mapId: table.mapId, operation });
-      await table.settled();
-    };
+    // The fog, and each token that comes or goes with it.
+    const operate = (operation: Record<string, unknown>) => (
+      table.told(() => table.gm.client.emit('fog:operation', { mapId: table.mapId, operation }), { player: 2, other: 3, spectator: 3 }));
     await operate({ op: 'reveal_all' });
     expect(table.player.storyOf(GOBLIN)).toEqual([expect.stringContaining('appeared')]);
     expect(await readers()).toEqual(EVERYONE);
@@ -216,23 +215,25 @@ describe('many pictures asked for at once', () => {
 });
 
 describe('a token carried into sight', () => {
-  const carry = async (frames: Array<[number, number]>) => {
-    table.gm.client.emit('token.move.start', { mapId: table.mapId, tokenId: GOBLIN });
-    for (const [x, y] of frames) {
-      table.gm.client.emit('token.move', { mapId: table.mapId, tokenId: GOBLIN, x, y });
-      await new Promise((resolve) => setTimeout(resolve, 60));
-    }
-    await table.settled();
+  /** Carry it over these places, and wait for what each is sent of it: of its coming and its place, where it comes into their sight. */
+  const carry = async (frames: Array<[number, number]>, sent: Exclude<Sent, number> = {}) => {
+    await table.told(async () => {
+      table.gm.client.emit('token.move.start', { mapId: table.mapId, tokenId: GOBLIN });
+      for (const [x, y] of frames) {
+        table.gm.client.emit('token.move', { mapId: table.mapId, tokenId: GOBLIN, x, y });
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }
+      await table.received('gm');
+    }, { gm: 0, ...sent });
   };
 
   it('has its picture fetched before it is put down, by those it was shown to', async () => {
     await table.set({ tokens: [scout(), goblin(15, 5)], ...LIT });
-    await carry([[14, 5], [5, 5]]);
+    await carry([[14, 5], [5, 5]], { player: 2 });
     expect(table.player.storyOf(GOBLIN)[0]).toBe('appeared 5,5');
     expect(table.other.heardOf(GOBLIN)).toBe(false);
     expect(await readers()).toEqual(['gm', 'player']);
-    table.gm.client.emit('token.move.end', { mapId: table.mapId, tokenId: GOBLIN, x: 5, y: 5 });
-    await table.settled();
+    await table.told(() => table.gm.client.emit('token.move.end', { mapId: table.mapId, tokenId: GOBLIN, x: 5, y: 5 }));
     expect(await readers()).toEqual(['gm', 'player']);
   });
 
@@ -240,28 +241,25 @@ describe('a token carried into sight', () => {
     await table.set({ tokens: [scout(), goblin(15, 5)], revealed: [square(5, 5)] });
     await carry([[14, 5], [13, 5]]);
     expect(await readers()).toEqual(['gm']);
-    await carry([[5, 5]]);
+    await carry([[5, 5]], { player: 2, other: 2, spectator: 2 });
     expect(await readers()).toEqual(EVERYONE);
   });
 
   it('has it kept from them where it is obscured', async () => {
     await table.set({ tokens: [scout(), goblin(15, 5, { obscured: true })], revealed: [square(5, 5)] });
-    await carry([[5, 5]]);
+    await carry([[5, 5]], { player: 2 });
     expect(table.player.holds(GOBLIN)).toBe(true);
     expect(await readers()).toEqual(['gm']);
   });
 });
 
 describe('a combatant’s picture is fetched', () => {
-  const join = async () => {
-    table.gm.client.emit('initiative.add', { tokenId: GOBLIN, mapId: table.mapId });
-    await table.settled();
-  };
+  const join = (sent: Sent = {}) => table.told(() => table.gm.client.emit('initiative.add', { tokenId: GOBLIN, mapId: table.mapId }), sent);
 
   it('by everyone whose order lists it, out of their sight on a lit map too', async () => {
     await table.set({ tokens: [scout(), goblin(15, 5)], ...LIT });
     expect(await readers()).toEqual(['gm']);
-    await join();
+    await join(1);
     for (const member of table.members()) expect(member.heardOf(address(picture))).toBe(true);
     expect(await readers()).toEqual(EVERYONE);
   });

@@ -114,11 +114,11 @@ export class Listener {
 }
 
 /** Wait until this is so, or three seconds have passed: what a test then finds missing never came. */
-async function soon(isSo: () => boolean): Promise<void> {
+export async function soon(isSo: () => boolean): Promise<void> {
   for (let waited = 0; waited < 3000 && !isSo(); waited += 10) await new Promise((resolve) => { setTimeout(resolve, 10); });
 }
 
-/** How long sightSentLater puts between a change of a map's walls or lights and the map being sent again for it. */
+/** How long sightSentLater puts between a change of a map's walls, lights or tokens and the map being sent again for it. */
 export const LATER_MS = 800;
 
 /**
@@ -127,21 +127,25 @@ export const LATER_MS = 800;
  */
 export function sightSentLater(): void {
   const after = background.inBackgroundAfter;
-  jest.spyOn(background, 'inBackgroundAfter').mockImplementation((what, ms, work) => after(what, what.startsWith('sight re-sent') ? LATER_MS : ms, work));
+  jest.spyOn(background, 'inBackgroundAfter').mockImplementation((what, ms, work) => after(what, /^(sight|the map) re-sent/.test(what) ? LATER_MS : ms, work));
 }
+
+export type Who = 'gm' | 'player' | 'other' | 'spectator';
+/** How many events a change sends each of these. A number alone is for each player and the spectator; the GM is sent one where nothing is said of them. */
+export type Sent = number | Partial<Record<Who, number>>;
 
 export interface FoggedTable {
   server: WsTestServer;
   app: ReturnType<typeof createTestApp>;
   campaignId: string;
   mapId: string;
-  ids: { gm: string; player: string; other: string; spectator: string };
+  ids: Record<Who, string>;
   gm: Listener;
   player: Listener;
   other: Listener;
   spectator: Listener;
   /** Signed-in REST callers. */
-  rest: Record<'gm' | 'player' | 'other' | 'spectator', ReturnType<typeof request.agent>>;
+  rest: Record<Who, ReturnType<typeof request.agent>>;
   /** Everyone at the table who is not the GM. */
   members(): Listener[];
   /** Put the map back as a test needs it, tell nobody, and forget what was sent before. */
@@ -149,11 +153,18 @@ export interface FoggedTable {
   /** Wait until everything a change sets off has been sent. */
   settled(): Promise<void>;
   /**
-   * Make a change the GM is told of, and wait until they have been and
-   * everything else it sets off has been sent. The wait starts with what the
-   * GM is told, so on a slow machine it is not over before the change is made.
+   * Make a change, and wait until each has been sent what `sent` says it sends
+   * them and everything else it sets off has been sent. That last wait starts
+   * with what they, or the GM alone, are told, so on a slow machine it is not
+   * over before the change is made. Returns what the change does.
    */
-  told(change: () => unknown): Promise<void>;
+  told<T>(change: () => T, sent?: Sent): Promise<Awaited<T>>;
+  /**
+   * Wait until the server has had all this member's page has sent it, and
+   * everything that sets off has been sent: after what nobody is told of, such
+   * as a frame of a drag under the fog.
+   */
+  received(who: Who): Promise<void>;
   /** The map as each player and spectator fetches it: by itself, in the map list and with the campaign. */
   fetched(): Promise<unknown[]>;
   /** The stored token, for where it stands. */
@@ -161,7 +172,7 @@ export interface FoggedTable {
   /** A map of the campaign beside the table's, with fog on and nothing revealed or on it. */
   anotherMap(over?: Partial<Prisma.MapUncheckedCreateInput>): Promise<MapRow>;
   /** Another connection of a member, listened to from its first event. */
-  connect(who: 'gm' | 'player' | 'other' | 'spectator'): Promise<Listener>;
+  connect(who: Who): Promise<Listener>;
   close(): Promise<void>;
 }
 
@@ -204,20 +215,30 @@ export async function foggedTable(label: string): Promise<FoggedTable> {
   };
 
   const server = await createWsTestServer();
-  const connect = async (who: keyof typeof ids) => new Listener(await server.connectAndAuth(await server.loginAs(ids[who]), campaign.id));
+  const connect = async (who: Who) => new Listener(await server.connectAndAuth(await server.loginAs(ids[who]), campaign.id));
   const [gm, player, other, spectator] = [await connect('gm'), await connect('player'), await connect('other'), await connect('spectator')];
   const everyone = [gm, player, other, spectator];
   const settled = () => new Promise<void>((resolve) => { setTimeout(resolve, SETTLE_MS); });
 
-  const told = async (change: () => unknown) => {
-    const before = gm.events().length;
-    await change();
-    await gm.came(before + 1);
+  const listeners = { gm, player, other, spectator };
+  const told = async <T>(change: () => T, sent: Sent = {}): Promise<Awaited<T>> => {
+    const counts: Partial<Record<Who, number>> = typeof sent === 'number' ? { player: sent, other: sent, spectator: sent } : sent;
+    const expected = roles.map((who) => listeners[who].events().length + (counts[who] ?? (who === 'gm' ? 1 : 0)));
+    const result = await change();
+    await Promise.all(roles.map((who, i) => listeners[who].came(expected[i])));
+    // The map sent again a moment later, for one.
+    await soon(() => background.backgroundWork.count === 0);
+    await settled();
+    return result;
+  };
+  const received = async (who: Who) => {
+    // Refused in its turn, and to nobody but the page that asks.
+    await listeners[who].client.timeout(3000).emitWithAck('dice.roll', {});
     await settled();
   };
 
   return {
-    server, app, campaignId: campaign.id, mapId: map.id, ids, gm, player, other, spectator, rest, settled, told, connect, anotherMap,
+    server, app, campaignId: campaign.id, mapId: map.id, ids, gm, player, other, spectator, rest, settled, told, received, connect, anotherMap,
     members: () => [player, other, spectator],
     async set({ tokens, revealed = [], ...over }) {
       await prisma.campaign.update({ where: { id: campaign.id }, data: { currentMapId: map.id, status: 'ACTIVE', spiritLayerEnabled: false } });
