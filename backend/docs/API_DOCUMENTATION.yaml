@@ -17679,7 +17679,10 @@ components:
             would be put on at `position`: a hex's middle, or for an even
             size a corner of three hexes, where the token is whole on the
             map; of several as near, the one with the lowest `y`, then the
-            lowest `x`.
+            lowest `x`. On any map, a token larger than the map one way has
+            its corner at 0 that way and goes along the other; on a map of
+            hexes so does one no hex leaves whole, as on a map one cell high,
+            and it then stands a little off its hex.
             Anything but a boolean is refused (400), and
             `position` must still be on the map. Omitted or `false`, the token
             stands where `position` puts it, under the name sent, as before.
@@ -17696,9 +17699,11 @@ components:
             tenth of a square both across and up on `none`, and on
             `hex-rows` and `hex-columns` as `autoPlace` counts it. The
             nearest place is a whole number of squares across and up from
-            `position` on `square` and `none`; of several as near, the one
-            with the highest `x`, then the highest `y`. On a map of hexes it
-            is the one `autoPlace` finds. With no such place, the token goes
+            `position` on `square`, and on `none` that or a place against an
+            edge of the map; of several as near, the one with the highest
+            `x`, then the highest `y`. On a map of hexes it is the one
+            `autoPlace` finds. A token larger than the map one way goes along
+            the other, as with `autoPlace`. With no such place, the token goes
             at `position`. The name is kept as sent. Anything but a boolean
             is refused (400). With `autoPlace: true` too, that decides.
         sightRadius:

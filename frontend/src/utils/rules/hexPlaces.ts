@@ -29,7 +29,9 @@
  * evenly: rows of hexes are √3/2 of a cell apart, an odd row has half a hex at
  * each end, and the edges cut others. A token may stand where its own box, as
  * wide and high as its size, is whole on the map, which is what the server
- * keeps it to (clampTokenPosition).
+ * keeps it to (clampTokenPosition). One larger than the map one way, or as
+ * large as it with no line of hexes in its middle, is kept to the map's edge
+ * that way, a little off the hex it stands on (heldWays).
  *
  * Points are in cells from the top left. A token's position is in cells from
  * the bottom left, and is a CentredToken's or what positionAbout gives.
@@ -45,7 +47,7 @@
 
 import { roundPosition, type HexLayout } from './mapGrid';
 import { addUpRuns, isMarked, markRun, noRuns } from './markedRuns';
-import { clampTokenPosition, ownReach, sizeInCells, standsOnCorner, standsOnOther, tokenCentre, WIDEST_SIDE, type CentredToken } from '../tokenCentre';
+import { clampTokenPosition, footprintOf, ownReach, sizeInCells, standsOnCorner, standsOnOther, tokenCentre, WIDEST_SIDE, type CentredToken } from '../tokenCentre';
 
 export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
@@ -147,17 +149,59 @@ export function positionAbout(map: HexCells, at: Point, size: Size): Point {
   return { x: roundPosition(x), y: roundPosition(y) };
 }
 
-/** Whether a token of `size` centred on a site is whole on the map, by the position it is stored at. */
-export function hasRoom(map: HexCells, { at }: Site, size: Size): boolean {
-  const { x, y } = positionAbout(map, at, size);
-  const kept = clampTokenPosition({ x, y }, size, { width: map.cols, height: map.rows });
-  return kept.x === x && kept.y === y;
+/** The map's box, as clampTokenPosition takes it. */
+const boxOf = ({ cols, rows }: HexCells): Size => ({ width: cols, height: rows });
+
+/** A point moved, by no more than it must be, so that a token of `size` centred there is whole on the map, or at its corner the way it is larger. */
+export function keptCentre(map: HexCells, at: Point, size: Size): Point {
+  const position = clampTokenPosition(positionOf(map, at, size), size, boxOf(map));
+  return { x: position.x + size.width / 2, y: map.rows - position.y - size.height / 2 };
 }
 
-/** A point moved, by no more than it must be, so that a token of `size` centred there is whole on the map. */
-export function keptCentre(map: HexCells, at: Point, size: Size): Point {
-  const position = clampTokenPosition(positionOf(map, at, size), size, { width: map.cols, height: map.rows });
-  return { x: position.x + size.width / 2, y: map.rows - position.y - size.height / 2 };
+/** The most that rounding a position to a thousandth of a cell moves it. */
+const HALF_A_THOUSANDTH = 0.0005;
+
+/** The ways a map has no hex that leaves a token whole on it: along the lines, and from line to line. */
+interface Held { along: boolean; across: boolean }
+
+/**
+ * Which way no hex of the map leaves a token of `size` whole on it: along the
+ * lines where it is longer than they are, and from line to line where it is
+ * larger than the map, or as large with none of the lines in the map's middle.
+ */
+function heldWays(map: HexCells, size: Size): Held {
+  const covers = footprintOf(size);
+  // How far it may go each way; below 0 it is larger than the map.
+  const { x: along, y: across } = pointOf(map.type, map.cols - covers.width, map.rows - covers.height);
+  const [least, most] = [-Infinity, Infinity].map((end) => { const at = keptCentre(map, { x: end, y: end }, size); return pointOf(map.type, at.x, at.y).y; });
+  const isWhole = partsFor(size).some((part) => {
+    const lines = ((least + most) / 2 - PART_ACROSS[part]) / LINE_APART;
+    return Math.abs(lines - Math.round(lines)) * LINE_APART <= across / 2 + HALF_A_THOUSANDTH;
+  });
+  return { along: along < 0, across: !isWhole };
+}
+
+/** Where the centre of a token of `size` on a site is: there, or the way the map holds it (heldWays) where it is kept. */
+export function centreOn(map: HexCells, { at }: Site, size: Size, held: Held = heldWays(map, size)): Point {
+  const [there, kept] = [at, keptCentre(map, at, size)].map(({ x, y }) => pointOf(map.type, x, y));
+  return pointOf(map.type, held.along ? kept.x : there.x, held.across ? kept.y : there.y);
+}
+
+/**
+ * Whether there is room for a token of `size` on a site: it is whole on the
+ * map there, by the position it is stored at. The way no hex leaves it whole
+ * (heldWays) it is kept to the map, and has room on the site it is nearest to
+ * then, so the same place never stands for two.
+ */
+export function hasRoom(map: HexCells, { hex, part, at }: Site, size: Size): boolean {
+  const { x, y } = positionAbout(map, at, size);
+  const kept = clampTokenPosition({ x, y }, size, boxOf(map));
+  if (kept.x === x && kept.y === y) return true;
+  const { x: along, y: across } = pointOf(map.type, kept.x - x, kept.y - y);
+  const held = heldWays(map, size);
+  if ((along !== 0 && !held.along) || (across !== 0 && !held.across)) return false;
+  const under = siteUnder(map.type, keptCentre(map, at, size), size);
+  return under.part === part && under.hex.col === hex.col && under.hex.row === hex.row;
 }
 
 /** How many lines, and places in a line, from the hex under a point on the map the nearest one with room can be. */
@@ -357,8 +401,15 @@ export function nearestFreePlace(map: HexCells, at: Point, size: Size, others: r
   if (!start) return null;
   // Every line and every place of one that a centre whole on the map can be on, and one more at each end; hasRoom says which are. Those of a token wider than the map are past its edges.
   const [least, most] = [-Infinity, Infinity].map((end) => keptCentre(map, { x: end, y: end }, size)).map(({ x, y }) => pointOf(type, x, y));
+  const held = heldWays(map, size);
+  const isHeld = held.along || held.across;
   const [firstLine, lastLine] = [Math.floor((least.y - 2 * CENTRE_TO_CORNER) / LINE_APART), Math.ceil(most.y / LINE_APART)];
   const [firstPlace, lastPlace] = [Math.floor(least.x) - 1, Math.ceil(most.x)];
+
+  const reachOf = (other: Standing): number => Math.max(ownReach(size), ownReach(other.size)) + ROUNDED_OFF;
+  // Kept off its hex by the map, it has few places, a line or two of them, and each is asked for itself whether it stands on another.
+  const isOnOther = (centre: Point): boolean =>
+    isHeld && others.some((other) => Math.hypot(centre.x - other.centre.x, centre.y - other.centre.y) < reachOf(other));
 
   const parts = partsFor(size).map((part) => {
     const taken = noRuns(lastLine - firstLine + 1, lastPlace - firstPlace + 1);
@@ -370,36 +421,42 @@ export function nearestFreePlace(map: HexCells, at: Point, size: Size, others: r
         const line = from.line + run.line;
         markRun(taken, line - firstLine, (along + run.first - offsetOf(line)) / 2 - firstPlace, (along + run.last - offsetOf(line)) / 2 - firstPlace);
       }
-      if (other.isItsHexes && isAllHexes(size)) continue;
-      const reach = Math.max(ownReach(size), ownReach(other.size)) + ROUNDED_OFF;
-      for (const run of runsWithin(type, part, other.centre, reach, [firstLine, lastLine])) markRun(taken, run.line - firstLine, run.first - firstPlace, run.last - firstPlace);
+      if (isHeld || (other.isItsHexes && isAllHexes(size))) continue;
+      for (const run of runsWithin(type, part, other.centre, reachOf(other), [firstLine, lastLine])) markRun(taken, run.line - firstLine, run.first - firstPlace, run.last - firstPlace);
     }
     addUpRuns(taken);
     return { part, isTaken: (line: number, place: number): boolean => isMarked(taken, line - firstLine, place - firstPlace) };
   });
 
   const own = lineOf(type, start.hex);
-  if (parts.some(({ part, isTaken }) => part === start.part && !isTaken(own.line, own.place))) return start.at;
+  const startCentre = centreOn(map, start, size, held);
+  if (parts.some(({ part, isTaken }) => part === start.part && !isTaken(own.line, own.place)) && !isOnOther(startCentre)) return startCentre;
 
   const { x: along, y: across } = pointOf(type, to.x, to.y);
+  const awayOf = (line: number, part: Site['part']): number => {
+    const { x, y } = centreOn(map, siteOf(type, hexIn(type, line, 0), part), size, held);
+    return Math.abs(pointOf(type, x, y).y - across);
+  };
   const lines = wholesFrom(firstLine, lastLine)
-    .flatMap((line) => parts.map((part) => ({ line, ...part, away: Math.abs(line * LINE_APART + PART_ACROSS[part.part] - across) })))
+    .flatMap((line) => parts.map((part) => ({ line, ...part, away: awayOf(line, part.part) })))
     .sort((a, b) => a.away - b.away);
   let best: { at: Point; far: number } | null = null;
   for (const { line, part, isTaken, away } of lines) {
     if (best && away > best.far + NEARLY) break;
     const nearest = along - startOf(line);
     for (const [from, step] of [[Math.floor(nearest), -1], [Math.floor(nearest) + 1, 1]]) {
-      // No further along than the best yet is from the point.
-      const reach = best ? Math.sqrt(Math.max(0, (best.far + NEARLY) ** 2 - away ** 2)) : Infinity;
+      // No further along than the best yet is from the point. Held along its line, it is as far wherever its hex is.
+      const reach = best && !held.along ? Math.sqrt(Math.max(0, (best.far + NEARLY) ** 2 - away ** 2)) : Infinity;
       for (let place = from; place >= firstPlace && place <= lastPlace && Math.abs(place - nearest) <= reach; place += step) {
         if (isTaken(line, place)) continue;
         const site = siteOf(type, hexIn(type, line, place), part);
         if (!hasRoom(map, site, size)) continue;
-        const far = Math.hypot(place - nearest, away);
+        const centre = centreOn(map, site, size, held);
+        if (isOnOther(centre)) continue;
+        const far = Math.hypot(centre.x - to.x, centre.y - to.y);
         const isBefore: boolean = !best || far < best.far - NEARLY
-          || (far < best.far + NEARLY && (site.at.y > best.at.y + NEARLY || (site.at.y > best.at.y - NEARLY && site.at.x < best.at.x)));
-        if (isBefore) best = { at: site.at, far };
+          || (far < best.far + NEARLY && (centre.y > best.at.y + NEARLY || (centre.y > best.at.y - NEARLY && centre.x < best.at.x)));
+        if (isBefore) best = { at: centre, far };
         break;
       }
     }

@@ -1,9 +1,9 @@
 /**
  * Where a copy goes on a map of squares or with no grid when the place beside
- * its original is taken: the nearest clear one by whole squares, found by
- * comparing each token with a line of them and never with every place, since
- * the page stands still meanwhile. And where it goes on a map of hexes
- * narrower than the token.
+ * its original is taken: the nearest clear one by whole squares, or with no
+ * grid against an edge of the map, found by comparing each token with a line
+ * of them and never with every place, since the page stands still meanwhile.
+ * And where it goes on a map narrower than the token.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Position, Size } from '@/types';
@@ -32,17 +32,21 @@ function numbers(seed: number): () => number {
 beforeEach(() => { work.rounded = 0; });
 
 describe('the nearest clear place to an original', () => {
-  /** By the rule alone: every place whole squares from it, asked of each token. */
+  /** By the rule alone: every place whole squares from it, and with no grid against the map's edges, asked of each token. */
   function byTheRule(gridType: (typeof TYPES)[number], from: Placed, others: Placed[], width: number, height: number): Position | null {
     const cells = mapCells({ width, height, gridType });
     const side = from.size.width;
+    const thousandths = (value: number): number => Math.round(value * 1000);
+    const along = (at: number, length: number): number[] => {
+      const whole = Array.from({ length: 2 * length + 1 }, (_, i) => thousandths(at + i - length) / 1000);
+      return [...new Set(gridType === 'none' ? [...whole, 0, length - side] : whole)].filter((to) => to >= 0 && to + side <= length);
+    };
     const places: { position: Position; far: number }[] = [];
-    for (let dx = -width; dx <= width; dx++) {
-      for (let dy = -height; dy <= height; dy++) {
-        const position = { x: Math.round((from.position.x + dx) * 1000) / 1000, y: Math.round((from.position.y + dy) * 1000) / 1000 };
-        if (position.x < 0 || position.y < 0 || position.x + side > width || position.y + side > height) continue;
+    for (const x of along(from.position.x, width)) {
+      for (const y of along(from.position.y, height)) {
+        const position = { x, y };
         if ([from, ...others].some((other) => footprintsOverlap(cells, { position, size: from.size }, other))) continue;
-        places.push({ position, far: dx * dx + dy * dy });
+        places.push({ position, far: thousandths(x - from.position.x) ** 2 + thousandths(y - from.position.y) ** 2 });
       }
     }
     return places.sort((a, b) => a.far - b.far || b.position.x - a.position.x || b.position.y - a.position.y)[0]?.position ?? null;
@@ -95,31 +99,53 @@ describe('the nearest clear place to an original', () => {
 });
 
 /**
- * With no grid the places asked are whole squares from the first one, so they
- * are other places from the original than from the place beside it, which the
- * map's edge may have moved. The server only has the place it is sent to go by.
+ * With no grid the places asked between the map's edges are whole squares from
+ * the first one, so they are other places from the original than from the place
+ * beside it, which the map's edge may have moved. The server only has the place
+ * it is sent to go by.
  */
-describe('a copy on a map with no grid where no place whole squares from its original is clear', () => {
+describe('a copy on a map with no grid where none of the places asked from its original is clear', () => {
   const cells = mapCells({ width: 5, height: 5, gridType: 'none' });
   const from = { x: 1.665, y: 3.74 };
   const size = { width: 3, height: 1 };
-  const small = at(0.888, 2.837, 1);
-  const tall = { position: { x: 3.382, y: 0.509 }, size: { width: 1, height: 3 } };
+  // As high as the map, either side of three squares.
+  const walls = [0, 4].map((x) => ({ position: { x, y: 0 }, size: { width: 1, height: 5 } }));
 
   it('goes to the nearest clear one whole squares from the place beside it', () => {
     expect(besidePosition(cells, from, size, [])).toEqual({ x: 1.665, y: 2.74 });
-    expect(besidePosition(cells, from, size, [small, tall])).toEqual({ x: 0, y: 1.74 });
+    expect(besidePosition(cells, from, size, walls)).toEqual({ x: 1, y: 2.74 });
   });
 
   it('goes beside it with none there either', () => {
-    expect(besidePosition(cells, from, size, [small, tall, at(1, 1, 1)])).toEqual({ x: 2, y: 3.74 });
+    expect(besidePosition(cells, from, size, [...walls, at(2, 0, 1), at(2, 1, 1), at(2, 2, 1)])).toEqual({ x: 2, y: 3.74 });
+  });
+});
+
+// Such a token has its bottom left corner on the map's, whichever way it hangs over, and may still go along the other side.
+describe('copies of one token larger than its map along one side', () => {
+  it.each([
+    ['square', { width: 9, height: 2 }, 3, [[3, 0], [6, 0], [1, 0]]],
+    ['none', { width: 9, height: 2 }, 3, [[3, 0], [6, 0], [3, 0]]],
+    ['hex-rows', { width: 9, height: 2 }, 3, [[3, 0], [6, 0], [3, 0]]],
+    ['hex-rows', { width: 11, height: 3 }, 4, [[4, 0], [4, 0]]],
+    ['hex-columns', { width: 3, height: 9 }, 4, [[0, 3.5], [0, 0]]],
+    ['hex-columns', { width: 2, height: 7 }, 3, [[0, 3.5], [0, 0.5]]],
+    ['hex-columns', { width: 9, height: 2 }, 3, [[3.407, 0]]],
+  ] as const)('go to places of their own while there are any (%s, %j, size %i)', (gridType, map, side, places) => {
+    const cells = mapCells({ ...map, gridType });
+    const placed: Placed[] = [];
+    for (const [x, y] of places) {
+      const to = besidePosition(cells, { x: 0, y: 0 }, { width: side, height: side }, placed);
+      expect(to).toEqual({ x, y });
+      placed.push(at(to.x, to.y, side));
+    }
   });
 });
 
 describe('the place beside an original wider than its map of hexes', () => {
   it.each([
     ['hex-columns', { width: 13, height: 1 }, 2, { x: 7.949, y: 0 }, { x: 6.217, y: 0 }],
-    ['hex-rows', { width: 1, height: 13 }, 5, { x: 0, y: 6.459 }, { x: 0, y: 1.262 }],
+    ['hex-rows', { width: 1, height: 13 }, 5, { x: 0, y: 6.459 }, { x: 0, y: 2.128 }],
   ] as const)('is clear of it (%s)', (gridType, map, side, from, expected) => {
     expect(besidePosition(mapCells({ ...map, gridType }), from, { width: side, height: side })).toEqual(expected);
   });

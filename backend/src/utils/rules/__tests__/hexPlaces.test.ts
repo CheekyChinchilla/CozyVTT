@@ -8,7 +8,8 @@
 
 import { readFileSync } from 'fs';
 import path from 'path';
-import { hexesCovered, isFreePlace, nearestFreePlace, positionAbout, tokenSite, tokensStanding, type HexCells } from '../hexPlaces';
+import { clampTokenPosition } from '../../tokenCentre';
+import { centreOn, hasRoom, hexesCovered, isFreePlace, nearestFreePlace, positionAbout, tokenSite, tokensStanding, type HexCells } from '../hexPlaces';
 import { addUpRuns, isMarked, markRun, noRuns } from '../markedRuns';
 import { HEX_GRID_TYPES } from '../mapGrid';
 
@@ -94,7 +95,39 @@ describe.each(HEX_GRID_TYPES)('on a map of %s', (type) => {
     expect(site && nearestFreePlace(map, site.at, one, [])).toEqual(site?.at);
     const next = site && nearestFreePlace(map, site.at, one, tokensStanding(map, [there]));
     expect(next && site && Math.hypot(next.x - site.at.x, next.y - site.at.y)).toBeCloseTo(1, 9);
-    expect(nearestFreePlace({ type, cols: 1, rows: 1 }, { x: 0.5, y: 0.5 }, one, [])).toBeNull();
+  });
+
+  it('there is none on a map with one place, once it is taken', () => {
+    const [one, tiny] = [{ width: 1, height: 1 }, { type, cols: 1, rows: 1 }];
+    expect(nearestFreePlace(tiny, { x: 0.5, y: 0.5 }, one, [])).toEqual({ x: 0.5, y: 0.5 });
+    expect(nearestFreePlace(tiny, { x: 0.5, y: 0.5 }, one, tokensStanding(tiny, [token(0, 0)]))).toBeNull();
+  });
+
+  // The way no hex leaves it whole, the map keeps it to its edge, so it is a little off the hex it stands on.
+  it('a token as large as its map one way, or larger, stands on one hex wherever it is put, and is kept there', () => {
+    const wrong: string[] = [];
+    let held = 0;
+    for (let cols = 1; cols <= 11; cols++) {
+      for (let rows = 1; rows <= 11; rows++) {
+        for (const side of [1, 2, 3, 4, 7, 10].filter((wide) => wide >= Math.min(cols, rows))) {
+          const small = { type, cols, rows };
+          const size = { width: side, height: side };
+          const box = { width: cols, height: rows };
+          for (const [x, y] of [[0, 0], [cols / 2, rows / 2], [cols, rows]]) {
+            const site = tokenSite(small, { position: clampTokenPosition({ x, y }, size, box), size });
+            const position = site && positionAbout(small, centreOn(small, site, size), size);
+            const again = position && tokenSite(small, { position, size });
+            const isOnMap = position && JSON.stringify(clampTokenPosition(position, size, box)) === JSON.stringify(position);
+            held += 1;
+            // As large both ways, or larger, it has one place, which may be between the hexes, and so may two by two with a cell to spare.
+            const isAlone = Math.max(cols, rows) <= (side === 2 ? 3 : side);
+            if (!isAlone && !(isOnMap && site && hasRoom(small, site, size) && JSON.stringify(again) === JSON.stringify(site))) wrong.push(`${cols} by ${rows}, size ${side}, from ${x},${y}`);
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(held).toBeGreaterThan(500);
   });
 });
 

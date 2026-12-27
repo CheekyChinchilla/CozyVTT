@@ -7,7 +7,7 @@
  */
 
 import { GRID_TYPES, HEX_GRID_TYPES, roundPosition, type HexLayout } from '../rules/mapGrid';
-import { nearestFreePosition, numberedName, placeWithNoDrop } from '../tokenPlacement';
+import { nearestFreePosition, numberedName, placeKeptClear, placeWithNoDrop } from '../tokenPlacement';
 
 // The search marks the places each token takes, a run of them at a time, and then asks of places whether they are marked.
 const mockWork = { marked: 0, asked: 0 };
@@ -142,7 +142,7 @@ describe('nearestFreePosition', () => {
     expect(mockWork.asked).toBeLessThanOrEqual(99 * 99);
   });
 
-  it('keeps a token larger than the map at the start', () => {
+  it('keeps a token larger than the map at the start where another is in its only way', () => {
     expect(nearestFreePosition({ x: 3, y: 3 }, { width: 10, height: 3 }, 'token', { width: 4, height: 4 }, [at(1, 1)])).toEqual({ x: 0, y: 1 });
   });
 });
@@ -397,6 +397,45 @@ describe('placeWithNoDrop', () => {
       expect(placeWithNoDrop({ x: 4, y: 5.077 }, one, 'token', other, [])).toEqual({ x: 4, y: 5 });
       expect(placeWithNoDrop({ x: 4, y: 5 }, one, 'token', other, [at(4, 5)])).toEqual(nearestFreePosition({ x: 4, y: 5 }, one, 'token', other, [at(4, 5)]));
     });
+});
+
+// Such a token has its bottom left corner on the map's, whichever way it hangs over, and may still go along the other side.
+describe('a token as large as its map along one side, or larger', () => {
+  it.each([
+    ['square', [9, 2], 3, [[3, 0], [6, 0]]],
+    ['none', [9, 2], 3, [[3, 0], [6, 0]]],
+    ['square', [2, 9], 3, [[0, 3], [0, 6]]],
+    ['none', [2, 9], 3, [[0, 3], [0, 6]]],
+    ['hex-rows', [9, 2], 3, [[3, 0], [6, 0]]],
+    ['hex-rows', [11, 3], 4, [[3.5, 0], [7, 0]]],
+    ['hex-rows', [9, 3], 3, [[3.5, 0]]],
+    ['hex-rows', [4, 1], 1, [[1, 0], [2, 0], [3, 0]]],
+    ['hex-columns', [3, 9], 4, [[0, 3.5]]],
+    ['hex-columns', [2, 7], 3, [[0, 3.5]]],
+    ['hex-columns', [1, 4], 1, [[0, 1], [0, 2], [0, 3]]],
+  ] as const)('goes to the nearest free place, on a map of the type %s of %j at size %i', (gridType, [width, height], side, places) => {
+    const larger = { width, height, gridType };
+    const size = { width: side, height: side };
+    for (const place of [placeKeptClear, placeWithNoDrop]) {
+      const placed = [at(0, 0, size)];
+      for (const [x, y] of places) {
+        const got = place({ x: 0, y: 0 }, size, 'token', larger, placed);
+        expect(got).toEqual({ x, y });
+        placed.push(at(got.x, got.y, size));
+      }
+      // With no other left it stays where it was asked for.
+      expect(place({ x: 0, y: 0 }, size, 'token', larger, placed)).toEqual({ x: 0, y: 0 });
+    }
+  });
+});
+
+describe('placeKeptClear with no grid', () => {
+  it('finds the one free place against the edges of the map, whatever the fraction asked for', () => {
+    const cells = { width: 4, height: 3, gridType: 'none' };
+    const asked = { x: 2.96, y: 1.93 };
+    const everywhereElse = Array.from({ length: 11 }, (_, i) => at((i + 1) % 4, Math.floor((i + 1) / 4)));
+    expect(placeKeptClear(asked, one, 'token', cells, everywhereElse)).toEqual({ x: 0, y: 0 });
+  });
 });
 
 describe('numberedName', () => {

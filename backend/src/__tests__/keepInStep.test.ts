@@ -2493,4 +2493,34 @@ describe('where the page puts a token and where the server does', () => {
     expect(Math.min(counted.beside, counted.further)).toBeGreaterThan(20);
     if (type === 'none') expect(counted.fromBeside).toBeGreaterThan(3);
   });
+
+  // It is kept to the map's corner the way it is larger, and copies of it go along the other side.
+  it.each(GRID_TYPES)('is one place for a copy of a token larger than a map of the type %s along one side, clear of the rest while there is one', (type) => {
+    const next = numbers(33);
+    const upTo = (most: number): number => 1 + Math.floor(next() * most);
+    const counted = { maps: 0, moved: 0, differ: 0, sharing: 0 };
+    for (let round = 0; round < 120; round++) {
+      const [length, side] = [8 + upTo(8), 2 + upTo(3)];
+      const cells = round % 2 === 0 ? { type, cols: length, rows: side - 1 } : { type, cols: side - 1, rows: length };
+      const map = { width: cells.cols, height: cells.rows, gridType: type };
+      const size = { width: side, height: side };
+      const placed: Placed[] = [{ position: page.keptOnMap(cells, { x: next() * cells.cols, y: next() * cells.rows }, size), size, layer: 'token' }];
+      for (let copies = 0; copies < 2; copies++) {
+        const sent = page.besidePosition(cells, placed[0].position, size, placed.slice(1));
+        const stored = placeKeptClear(sent, size, 'token', map, placed);
+        if (stored.x !== sent.x || stored.y !== sent.y) counted.differ += 1;
+        const hexes = HEX_GRID_TYPES.find((hex) => hex === type);
+        const apart = (other: Placed): number => Math.max(Math.abs(stored.x - other.position.x), Math.abs(stored.y - other.position.y));
+        // As much again beside each token there, and at both ends, is room enough for one more. With no grid two may share a tenth of a square.
+        const isRoomy = length >= side * (2 + 2 * placed.length);
+        const isShared = hexes ? shared({ type: hexes, cellPx: 10, cols: cells.cols, rows: cells.rows }, [...placed, { position: stored, size, layer: 'token' }]) > 0 : placed.some((other) => apart(other) < side - (type === 'none' ? 0.1005 : 0));
+        if (isRoomy) counted.moved += 1;
+        if (isRoomy && isShared) counted.sharing += 1;
+        placed.push({ position: stored, size, layer: 'token' });
+      }
+      counted.maps += 1;
+    }
+    expect(counted).toMatchObject({ maps: 120, differ: 0, sharing: 0 });
+    expect(counted.moved).toBeGreaterThan(20);
+  });
 });

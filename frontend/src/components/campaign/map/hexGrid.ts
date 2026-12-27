@@ -9,7 +9,7 @@
 // steps, counts and names.
 //
 // A hex with any of its area in the map's box covers the map; a token may
-// stand where its own box is whole on it.
+// stand where its own box is whole on it, or as near as the map leaves it.
 //
 // Points are in map pixels from the top left, as walls and fog are. A token's
 // position, in cells from the bottom left, is taken only by `hexOfToken`,
@@ -25,7 +25,7 @@
 
 import type { Position, Size } from '@/types';
 import {
-  CENTRE_TO_CORNER, cornersOf, hasRoom, hexesCovered, hexIn, isFreePlace, keptCentre, LINE_APART, lineOf, middleUnder, nearestFreePlace, NEARLY, nearestSite,
+  CENTRE_TO_CORNER, centreOn, cornersOf, hasRoom, hexesCovered, hexIn, isFreePlace, keptCentre, LINE_APART, lineOf, middleUnder, nearestFreePlace, NEARLY, nearestSite,
   offsetOf, pointOf, positionAbout, siteOf, siteUnder, siteWithRoom, tokenSite, tokensStanding, wholesFrom, type Hex, type HexCells, type Site,
 } from '@/utils/rules/hexPlaces';
 import { GRID_REPEAT, roundPosition, type HexLayout } from '@/utils/rules/mapGrid';
@@ -242,22 +242,24 @@ export function nearestStand(grid: HexGrid, at: Point, size: Size): Point {
 /**
  * The centre of a token of `size` put down at a point, whole on the map: the
  * nearest hex's centre, or corner, that leaves it so. A point too near an
- * edge, or past it, is first moved in by as much as it must be. Where no
- * hex leaves room, as on a map one cell high, it stands at that point. Of
- * several as near, one that has it counted from the hex `own` (hexOfToken) is
- * taken where there is one: of a hex's six corners, its top one.
+ * edge, or past it, is first moved in by as much as it must be. The way no
+ * hex leaves it whole, as on a map one cell high, it is kept to the map and
+ * stands a little off the hex (centreOn). Of several as near, one that has it
+ * counted from the hex `own` (hexOfToken) is taken where there is one: of a
+ * hex's six corners, its top one.
  */
 export function standWithin(map: HexMap, at: Point, size: Size, own: Hex | null = null): Point {
   const kept = keptCentre(map, inCells(map, at), size);
-  return inPx(map, siteWithRoom(map, kept, size, own)?.at ?? kept);
+  const site = siteWithRoom(map, kept, size, own);
+  return inPx(map, site ? centreOn(map, site, size) : kept);
 }
 
 /**
  * The centre of a token of `size` centred at a point after `steps` presses of
- * an arrow (hexStep), whole on the map. Where the hex the key goes to has no
- * room for it, as the half hex at the end of an odd row has none, it goes to
- * the one on the other side in the same direction, and with no room there
- * either it stops.
+ * an arrow (hexStep), kept on the map as standWithin keeps it. Where the hex
+ * the key goes to has no room for it, as the half hex at the end of an odd row
+ * has none, it goes to the one on the other side in the same direction, and
+ * with no room there either it stops.
  */
 export function standAfterSteps(map: HexMap, at: Point, key: ArrowKey, steps: number, size: Size): Point {
   const { type } = map;
@@ -274,7 +276,7 @@ export function standAfterSteps(map: HexMap, at: Point, key: ArrowKey, steps: nu
     if (!next) break;
     site = next;
   }
-  return inPx(map, site.at);
+  return inPx(map, centreOn(map, site, size));
 }
 
 /** The position a token of `size` centred on a point is sent and stored with, to a thousandth of a cell. */
