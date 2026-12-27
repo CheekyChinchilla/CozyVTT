@@ -443,7 +443,7 @@ describe('a new account', () => {
     });
     const left = await invite();
     await hold?.letGo();
-    expect([left.status, left.body, await there()]).toEqual([502, { error: failed, message: 'The invitation could not be emailed, and the account made for it could not be removed. Check your SMTP settings, then use Resend Invite on it in the Users list, or delete it there.' }, 1]);
+    expect([left.status, left.body, await there()]).toEqual([502, { error: failed, message: 'The invitation could not be emailed, and the account made for it could not be removed. Check your SMTP settings, then use Invite on it in the Users tab, or delete it there.' }, 1]);
     await prisma.user.deleteMany({ where: { email: newcomer } });
   });
 

@@ -13525,7 +13525,7 @@ paths:
           description: >-
             The invitation email could not be delivered; no account was
             created. Where the account made for it could not be removed again,
-            the message says that it is in the Users list.
+            the message says that it is in the Users tab.
         '429':
           $ref: '#/components/responses/HashingAtOnce'
         '503':

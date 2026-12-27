@@ -523,7 +523,7 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
         error: 'Email Delivery Failed',
         message: isGone
           ? 'The invitation could not be emailed, so the account was not created. Check your SMTP settings and try again.'
-          : 'The invitation could not be emailed, and the account made for it could not be removed. Check your SMTP settings, then use Resend Invite on it in the Users list, or delete it there.',
+          : 'The invitation could not be emailed, and the account made for it could not be removed. Check your SMTP settings, then use Invite on it in the Users tab, or delete it there.',
       });
     }
 
