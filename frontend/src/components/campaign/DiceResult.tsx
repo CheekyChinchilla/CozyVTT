@@ -290,10 +290,10 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                       {roll.results?.length === 0 && <span className="font-mono text-xs">no dice</span>}
                       {roll.results?.map((r, rIdx) => {
                         const mark = roll.marks[rIdx];
-                        // Only a d20 that adds up has a critical.
-                        // TODO(ui): a dropped 1 or 20 on a d20 keeps its fumble or critical colour under the strike-through; a dropped die should take neither.
-                        const isCrit20 = r === 20 && roll.sides === 20 && !roll.counting;
-                        const isCrit1 = r === 1 && roll.sides === 20 && !roll.counting;
+                        // Only a d20 that adds up has a critical, and not once dropped.
+                        const crits = roll.sides === 20 && !roll.counting && mark !== 'dropped';
+                        const isCrit20 = crits && r === 20;
+                        const isCrit1 = crits && r === 1;
 
                         return (
                           <span
@@ -301,9 +301,9 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                             data-die
                             className={cn(
                               'font-mono text-xs px-1 rounded whitespace-nowrap',
-                              mark === 'dropped' && 'line-through opacity-40',
+                              mark === 'dropped' && 'line-through',
                               COUNTED.has(mark) && 'font-bold text-ink',
-                              mark === 'not counted' && 'text-ink-muted',
+                              (mark === 'dropped' || mark === 'not counted') && 'text-ink-muted',
                               isCrit20 && 'bg-success/15 text-success-ink font-bold',
                               isCrit1 && 'bg-danger/15 text-danger-ink font-bold'
                             )}
@@ -423,9 +423,8 @@ function groupText(group: ShownGroup, signed: boolean): ReactNode {
   if (faces === undefined) return group.total === undefined ? null : `[${group.total}]`;
   // A term that rolled no dice, as 0d6 does, says so: "[0]" read as a die showing 0.
   if (faces.length === 0) return `[no dice${group.counting && group.total !== undefined ? ` ${successesText(group.total)}` : ''}]`;
-  // Only a d20 that adds up has a critical.
-  // TODO(ui): a dropped 1 or 20 keeps its fumble or critical colour under the strike-through; a dropped die should take neither.
-  const crits = group.sides === 20 && !group.counting;
+  // Only a d20 that adds up has a critical, and not once dropped.
+  const crits = (mark: DieMark) => group.sides === 20 && !group.counting && mark !== 'dropped';
   return (
     <>
       [
@@ -440,11 +439,11 @@ function groupText(group: ShownGroup, signed: boolean): ReactNode {
               <span
                 data-die
                 className={cn(
-                  mark === 'dropped' && 'line-through opacity-60',
+                  mark === 'dropped' && 'line-through',
                   COUNTED.has(mark) && 'font-bold text-ink',
-                  mark === 'not counted' && 'text-ink-muted',
-                  crits && face === 20 && 'font-bold text-success-ink',
-                  crits && face === 1 && 'font-bold text-danger-ink'
+                  (mark === 'dropped' || mark === 'not counted') && 'text-ink-muted',
+                  crits(mark) && face === 20 && 'font-bold text-success-ink',
+                  crits(mark) && face === 1 && 'font-bold text-danger-ink'
                 )}
               >
                 {face}
