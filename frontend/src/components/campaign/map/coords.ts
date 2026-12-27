@@ -429,14 +429,17 @@ export function resizedPosition(cells: GridCells, token: CentredToken, size: Siz
  * Where a copy of a token goes: beside it (nextTo) while that is clear of the
  * token itself and of `others`, and else the nearest place to it that is, by
  * whole squares, or on hexes as the server finds one (nearestFreeStand). With
- * none left on the map, beside it all the same.
+ * no grid, whole squares from the place beside it can be other places, where
+ * the map's edge moved that one. They are asked last, as the server asks them
+ * (placeKeptClear), so what is sent is what is stored. With none left there
+ * either, beside it all the same.
  */
 export function besidePosition(cells: GridCells, from: Position, size: Size, others: readonly CentredToken[] = []): Position {
   const all: readonly CentredToken[] = [{ position: from, size }, ...others];
   const next = nextTo(cells, from, size);
   if (isClearOf(cells, next, size, all)) return next;
   const hexes = hexesOf(cells);
-  if (!hexes) return nearestClearPlace(cells, keptOnMap(cells, from, size), size, all) ?? next;
+  if (!hexes) return nearestClearPlace(cells, keptOnMap(cells, from, size), size, all) ?? nearestClearPlace(cells, next, size, all) ?? next;
   // From the hex itself: its place as stored is rounded, which would pick between places as near.
   const free = nearestFreeStand(hexes, standWithin(hexes, middleIn(hexes, from, size), size), size, all);
   return free ? standPosition(hexes, free, size) : next;

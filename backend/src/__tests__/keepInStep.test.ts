@@ -2465,4 +2465,32 @@ describe('where the page puts a token and where the server does', () => {
     expect(counted).toMatchObject({ maps: 80, differ: 0 });
     expect(Math.min(counted.beside, counted.further)).toBeGreaterThan(15);
   });
+
+  // With no grid a search asks other places from the original than from beside it, where the map's edge moved that.
+  it.each(GRID_TYPES)('is one place for a copy on a small map of the type %s with little room left, or none', (type) => {
+    const next = numbers(21);
+    const upTo = (most: number): number => 1 + Math.floor(next() * most);
+    const isWhole = (steps: number): boolean => Math.abs(steps - Math.round(steps)) < 0.0005;
+    const counted = { maps: 0, beside: 0, further: 0, fromBeside: 0, differ: 0 };
+    for (let round = 0; round < 300; round++) {
+      const cells = { type, cols: 3 + upTo(3), rows: 3 + upTo(3) };
+      const put = (): Placed => {
+        const size = { width: upTo(3), height: upTo(3) };
+        return { position: page.keptOnMap(cells, { x: next() * cells.cols, y: next() * cells.rows }, size), size, layer: 'token' };
+      };
+      const original = put();
+      const others = Array.from({ length: 1 + (round % 6) }, put);
+      const alone = page.besidePosition(cells, original.position, original.size, []);
+      const sent = page.besidePosition(cells, original.position, original.size, others);
+      const stored = placeKeptClear(sent, original.size, 'token', { width: cells.cols, height: cells.rows, gridType: type }, [original, ...others]);
+      const isBeside = sent.x === alone.x && sent.y === alone.y;
+      counted.maps += 1;
+      counted[isBeside ? 'beside' : 'further'] += 1;
+      if (!isBeside && !isWhole(sent.x - original.position.x)) counted.fromBeside += 1;
+      if (stored.x !== sent.x || stored.y !== sent.y) counted.differ += 1;
+    }
+    expect(counted).toMatchObject({ maps: 300, differ: 0 });
+    expect(Math.min(counted.beside, counted.further)).toBeGreaterThan(20);
+    if (type === 'none') expect(counted.fromBeside).toBeGreaterThan(3);
+  });
 });

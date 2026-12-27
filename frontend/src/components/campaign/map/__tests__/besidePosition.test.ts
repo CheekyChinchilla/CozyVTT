@@ -94,6 +94,28 @@ describe('the nearest clear place to an original', () => {
   });
 });
 
+/**
+ * With no grid the places asked are whole squares from the first one, so they
+ * are other places from the original than from the place beside it, which the
+ * map's edge may have moved. The server only has the place it is sent to go by.
+ */
+describe('a copy on a map with no grid where no place whole squares from its original is clear', () => {
+  const cells = mapCells({ width: 5, height: 5, gridType: 'none' });
+  const from = { x: 1.665, y: 3.74 };
+  const size = { width: 3, height: 1 };
+  const small = at(0.888, 2.837, 1);
+  const tall = { position: { x: 3.382, y: 0.509 }, size: { width: 1, height: 3 } };
+
+  it('goes to the nearest clear one whole squares from the place beside it', () => {
+    expect(besidePosition(cells, from, size, [])).toEqual({ x: 1.665, y: 2.74 });
+    expect(besidePosition(cells, from, size, [small, tall])).toEqual({ x: 0, y: 1.74 });
+  });
+
+  it('goes beside it with none there either', () => {
+    expect(besidePosition(cells, from, size, [small, tall, at(1, 1, 1)])).toEqual({ x: 2, y: 3.74 });
+  });
+});
+
 describe('the place beside an original wider than its map of hexes', () => {
   it.each([
     ['hex-columns', { width: 13, height: 1 }, 2, { x: 7.949, y: 0 }, { x: 6.217, y: 0 }],
