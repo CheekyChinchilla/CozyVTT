@@ -58,12 +58,50 @@ describe('how many may wait', () => {
     expect(room.waiting('ada')).toBe(2);
   });
 
-  it('refuses anyone who would wait past the limit of all of them, and still lets a change that need not wait be tried', () => {
-    const room = createWaitingRoom({ each: 3, all: 5 });
-    for (const sender of ['ada', 'ada', 'bo', 'bo', 'cy']) waitingChange(room, sender);
-    const place = room.enter('di');
+  it('refuses one past the limit of all of them where nobody has more waiting, and still lets a change that need not wait be tried', () => {
+    const room = createWaitingRoom({ each: 3, all: 4 });
+    for (const sender of ['ada', 'bo', 'cy', 'di']) waitingChange(room, sender);
+    const place = room.enter('ed');
     expect(refusal(() => place.waits())).toMatchObject({ theirs: false });
-    expect(room.waiting()).toBe(5);
+    expect(room.waiting()).toBe(4);
+  });
+
+  it('has whoever has the most waiting give up their latest for one who has few, until they are even', async () => {
+    const room = createWaitingRoom({ each: 6, all: 12 });
+    const flood = ['ada', 'bo'].flatMap((sender) => Array.from({ length: 6 }, () => waitingChange(room, sender)));
+    const paused = flood.map((place) => place.pause(300).then(() => 'waited', (error: unknown) => (error instanceof TooManyWaiting ? error.theirs : error)));
+    const few = Array.from({ length: 6 }, () => refusal(() => waitingChange(room, 'cy')));
+    expect(few.map((refused) => refused === null)).toEqual([true, true, true, true, false, false]);
+    expect([room.waiting('ada'), room.waiting('bo'), room.waiting('cy'), room.waiting()]).toEqual([4, 4, 4, 12]);
+    // Told at once that it was theirs that were too many, and only of the latest.
+    expect(await Promise.all(paused)).toEqual([...Array(4).fill('waited'), true, true, ...Array(4).fill('waited'), true, true]);
+    for (const place of flood) place.leave();
+    expect([room.waiting('ada'), room.waiting('bo'), room.waiting()]).toEqual([0, 0, 4]);
+  });
+
+  it('has one give way wherever it waits, and none that may never be refused', async () => {
+    const outcome = (work: Promise<unknown>) => work.then(() => 'went on', (error: unknown) => (error instanceof TooManyWaiting ? 'gave way' : error));
+    const room = createWaitingRoom({ each: 4, all: 4 });
+    const own = room.enter('ada', undefined, true);
+    own.waits();
+    const [asking, first, second] = [room.enter('ada'), room.enter('ada', 'smith'), room.enter('ada', 'smith')];
+    asking.waits();
+    first.waits();
+    const release = await asking.turn(soon());
+    const [turn, behind] = [outcome(first.turn(soon())), outcome(second.first(soon()))];
+    await settle();
+    expect(room.waiting('ada')).toBe(4);
+    waitingChange(room, 'bo');
+    expect(await behind).toBe('gave way');
+    waitingChange(room, 'bo');
+    expect(await turn).toBe('gave way');
+    // Two each: nobody gives way to a third, nor would the one that may not be refused.
+    expect(refusal(() => waitingChange(room, 'bo'))).toMatchObject({ theirs: false });
+    waitingChange(room, 'cy');
+    release?.();
+    expect(refusal(() => asking.waits())).toMatchObject({ theirs: true });
+    expect([room.waiting('ada'), room.waiting()]).toEqual([1, 4]);
+    expect(refusal(() => own.waits())).toBeNull();
   });
 });
 

@@ -12,6 +12,8 @@
 // What waits is in this process's memory, and one member can send many changes
 // a second. So one sender may have so many waiting, and all of them together so
 // many (WAITING_AT_ONCE); one past that is refused, having changed nothing.
+// Where all the places are taken whoever has the most waiting gives up their
+// latest for one who has fewer, so a few accounts keep nobody else out.
 // They ask again by turns, sender after sender (utils/waitingRoom.ts). A change
 // that waits keeps what its caller's closure names, so a caller keeps ids and
 // what is to be changed there, and no row it has read.
@@ -80,8 +82,9 @@ const gaveUp = (why: string): WaitedTooLong => {
 };
 
 /**
- * How many changes may wait at once: of one sender, and of all of them. One
- * who changes things by hand has a few waiting at most. A request's body is
+ * How many changes may wait at once: of one sender, and of all of them, shared
+ * out evenly where more would. One who changes things by hand has a few
+ * waiting at most. A request's body is
  * at most a megabyte, so all of them together hold no more than a hundred.
  */
 export const WAITING_AT_ONCE = { each: 20, all: 100 };
@@ -114,15 +117,13 @@ export async function untilFree<T>(
       } catch (error) {
         if (!isHeld(error) || Date.now() + pauseMs > until) throw error;
         place.waits();
-        await pauseFor(pauseMs);
+        await place.pause(pauseMs);
       }
     }
   } finally {
     place.leave();
   }
 }
-
-const pauseFor = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 /** Wait `ms` at most for each lock the transaction takes from here on. */
 export const waitAtMost = async (tx: Prisma.TransactionClient, ms: number): Promise<void> => {
@@ -208,7 +209,7 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
         const pause = Math.min(ASKING.longestPauseMs, ASKING.firstPauseMs * 2 ** nth) * (0.75 + Math.random() / 4);
         if (Date.now() + pause > until) throw gaveUp(errorMessage(error) ?? 'Someone else has a row it needs');
         place.waits();
-        await pauseFor(pause);
+        await place.pause(pause);
       }
     }
   } finally {
@@ -228,10 +229,11 @@ export async function turnThatIsWaitedFor(sender: string | undefined, turns: Tur
   try {
     if (turns.isTaken(key)) place.waits();
     const turn = turns.turnFor(key);
-    const release = await by(until, turn, null);
+    // Where it is not had it goes to the next as soon as it comes.
+    const passOn = () => { void turn.then((late) => { late(); }); };
+    const release = await place.unlessItGivesWay(by(until, turn, null)).catch((error: unknown) => { passOn(); throw error; });
     if (release !== null) return release;
-    // It goes to the next as soon as it comes.
-    void turn.then((late) => { late(); });
+    passOn();
     throw gaveUp('It was not its turn in time');
   } finally {
     place.leave();

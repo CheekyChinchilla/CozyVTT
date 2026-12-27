@@ -41,9 +41,10 @@ export function writersWaitingFor(mapId: string): number {
 
 /**
  * How many changes may wait their turn at a map at once: of one sender, and of
- * everyone. They are counted apart from the other changes that wait
- * (WAITING_AT_ONCE), and there may be more: a GM erasing walls sends one for
- * each, and a turn takes as long as the players' pages take to be told.
+ * everyone, shared out evenly where more would (utils/waitingRoom.ts). They
+ * are counted apart from the other changes that wait (WAITING_AT_ONCE), and
+ * there may be more: a GM erasing walls sends one for each, and a turn takes
+ * as long as the players' pages take to be told.
  */
 export const MAP_CHANGES_WAITING = { each: 100, all: 400 };
 export const mapChangesWaiting = createWaitingRoom(MAP_CHANGES_WAITING);

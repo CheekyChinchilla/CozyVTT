@@ -38,6 +38,22 @@ it('is refused to a sender who has as many waiting as they may, and not to the o
   expect([changesWaiting(), turns.waitingFor('map'), turns.isTaken('map')]).toEqual([0, 0, false]);
 });
 
+it('is had by one with nothing else waiting though others have all the places there are, and by none of theirs that gave way', async () => {
+  const turns = createTurnQueue();
+  const flooders = Array.from({ length: WAITING_AT_ONCE.all / WAITING_AT_ONCE.each }, (_, n) => `flooder ${n}`);
+  const held = await Promise.all([...flooders, 'cy'].map((sender) => turnThatIsWaitedFor(sender, turns, `${sender}'s file`, inAWhile())));
+  const flood = flooders.map((sender) => Array.from({ length: WAITING_AT_ONCE.each }, () => turnThatIsWaitedFor(sender, turns, `${sender}'s file`, inAWhile()).then((release) => { release(); return 'had'; }, (error: unknown) => (error instanceof TooManyWaiting ? 'gave way' : error))));
+  expect(changesWaiting()).toBe(WAITING_AT_ONCE.all);
+  const hers = turnThatIsWaitedFor('cy', turns, "cy's file", inAWhile());
+  expect(changesWaiting()).toBe(WAITING_AT_ONCE.all);
+  for (const release of held) release();
+  (await hers)();
+  const came = (await Promise.all(flood.map((theirs) => Promise.all(theirs)))).map((theirs) => theirs.filter((what) => what === 'gave way').length);
+  expect(came.reduce((all, one) => all + one)).toBe(1);
+  expect(flooders.map((sender) => turns.isTaken(`${sender}'s file`))).toEqual(flooders.map(() => false));
+  expect(changesWaiting()).toBe(0);
+});
+
 it('is given up when its time is over, and goes to the next when it comes', async () => {
   const turns = createTurnQueue();
   const release = await turnThatIsWaitedFor('ada', turns, 'map', inAWhile());

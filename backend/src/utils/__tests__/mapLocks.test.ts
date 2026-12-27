@@ -161,6 +161,29 @@ describe('changes that wait for their turn at a map', () => {
     expect(mapChangesWaiting.waiting()).toBe(0);
   });
 
+  it('never cost a table its own because others have all the places there are', async () => {
+    const flooders = [1, 2, 3, 4].map((n) => ({ sender: `flooder ${n}`, mapId: randomUUID() }));
+    const letGo = pending<void>();
+    const holding = flooders.map(({ sender, mapId }) => tellInMapTurn(mapId, { tell: () => letGo.promise, missed: () => undefined }).then(() => sender));
+    const flood = ({ sender, mapId }: typeof flooders[number]) => withMapsLocked([mapId], async () => 'made', { sender }).catch((error: unknown) => error);
+    const flooded = flooders.flatMap((flooder) => Array.from({ length: MAP_CHANGES_WAITING.each }, () => flood(flooder)));
+    expect(mapChangesWaiting.waiting()).toBe(MAP_CHANGES_WAITING.all);
+
+    const table = randomUUID();
+    let made = 0;
+    for (let round = 0; round < 20; round += 1) {
+      const three = [1, 2, 3].map(() => withMapsLocked([table], async () => { made += 1; }, { sender: 'gm' }).catch(() => 'refused'));
+      // The flood goes on: each takes back any place that came free.
+      flooded.push(...flooders.map(flood));
+      await Promise.all(three);
+    }
+    expect(made).toBe(60);
+    expect(mapChangesWaiting.waiting()).toBeLessThanOrEqual(MAP_CHANGES_WAITING.all);
+    letGo.settle();
+    await Promise.all([...holding, ...flooded]);
+    expect(mapChangesWaiting.waiting()).toBe(0);
+  });
+
   it('give back the turn they had at one map where they may not wait for another', async () => {
     const [one, two] = [randomUUID(), randomUUID()].sort();
     const letGo = pending<void>();

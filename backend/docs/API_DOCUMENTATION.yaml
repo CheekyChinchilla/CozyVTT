@@ -101,9 +101,11 @@ info:
     changes waiting at once, over REST and at the live table together; past
     that, a request that could wait answers 429 `You have too many changes
     waiting already. This one was not made: try again in a moment.` All
-    accounts together may have 100, and one that would have to wait past that
-    answers 503 `The server has too many changes waiting already. This one
-    was not made: try again in a moment.`; one that need not wait is made.
+    accounts together may have 100. Where all those places are taken, the
+    account with the most waiting gives up its latest, which answers that
+    429, for one from an account with fewer; where none has more, the one
+    sent answers 503 `The server has too many changes waiting already. This
+    one was not made: try again in a moment.` One that need not wait is made.
     Changes that wait for their turn at a map are counted apart, 100 of one
     account and 400 of all accounts together, with the same answers.
 
