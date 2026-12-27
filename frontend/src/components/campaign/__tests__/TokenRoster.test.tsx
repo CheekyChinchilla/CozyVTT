@@ -208,6 +208,17 @@ describe('duplicating a token beside another', () => {
   });
 });
 
+describe('duplicating a token larger than there may be now', () => {
+  it('makes the copy as large as may be, and says so', async () => {
+    useGameStore.getState().setTokens([{ ...goblin, size: { width: 14, height: 14 } }], 'map-1');
+    api.addToken.mockResolvedValueOnce({ message: 'ok', token: { ...goblin, id: 'goblin-2' } });
+    render(<TokenRoster />);
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Goblin' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('The copy is 10×10. Each side of a token is a whole number, 10 at most.', 'warning'));
+    expect(api.addToken.mock.calls[0][2]).toMatchObject({ size: { width: 10, height: 10 } });
+  });
+});
+
 describe('duplicating a token of a package creature', () => {
   afterEach(() => clearInstalledSystems());
 

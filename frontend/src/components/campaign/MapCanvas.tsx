@@ -137,6 +137,7 @@ import { publishViewCentre, forgetViewCentre } from './map/viewCentre';
 import { tokenMenuHasItems, tokenMenuItems, type TokenMenuActions, type TokenMenuView } from './map/tokenMenuItems';
 import { doorMenuItems } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
+import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
 import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { useRenderLoop, type MapLayer } from './map/useRenderLoop';
@@ -3788,6 +3789,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           conditions: [],
         });
         useGameStore.getState().addToken(result.token, currentMap.id);
+        const note = newSizeNote(token.size, 'copy');
+        if (note) showToast(note, 'warning');
       } catch (err) {
         // Copied as the table held it before an update of the game system: the map is read again, as the update left it.
         if (await readAgainAfterUpdate(err, token.statBlock?.gameSystem, refreshCurrentMap)) {
@@ -3808,7 +3811,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           type: token.type,
           disposition: token.disposition,
           displayMode: token.displayMode || 'pog',
-          size: token.size,
+          size: sizeOfNew(token.size),
           notes: token.notes || null,
           hp: token.hp || null,
           showHpBar: token.showHpBar,
@@ -3816,6 +3819,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           sightRadius: token.sightRadius == null ? null : sightRadiusInCells(token.sightRadius),
         });
         showToast(`Saved ${tokenDisplayName(token)} as a template`, 'success');
+        const note = newSizeNote(token.size, 'template');
+        if (note) showToast(note, 'warning');
       } catch (err) {
         showToast(apiErrorMessage(err) || 'Could not save the token as a template', 'error');
       }

@@ -92,6 +92,15 @@ describe('a package creature\'s token template', () => {
     expect(sent.statBlock).toEqual(eelBlock);
   });
 
+  // Held since before there was a limit on a size, which the server takes for no new token.
+  it('is placed as large as a token may be where it is larger, which is said', async () => {
+    api.listTokenTemplates.mockResolvedValue({ templates: [{ ...eel, size: { width: 3, height: 14 } }], total: 1, limit: 100, offset: 0 });
+    await expand();
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    expect(await screen.findByText('The token is 3×10. Each side of a token is a whole number, 10 at most.')).toBeInTheDocument();
+    expect(api.addToken.mock.calls[0][2]).toMatchObject({ size: { width: 3, height: 10 } });
+  });
+
   it('is edited in the package\'s own editor and saved with the values changed', async () => {
     await expand();
     await userEvent.click(screen.getByTitle('Edit template'));

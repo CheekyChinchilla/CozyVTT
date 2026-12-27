@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { footprintsOverlap, mapCells } from '@/components/campaign/map/coords';
 import { useGameStore } from '@/stores/gameStore';
+import { newSizeNote, sizeOfNew } from '../newTokenSize';
 import { tokenCopyRequest, copyController, copyPosition, tokenControllerStanding } from '../tokenCopy';
 import type { Position, Size, Token } from '@/types';
 import { CampaignRole, TokenLayer, TokenType, TokenDisposition } from '@/types';
@@ -67,6 +68,40 @@ describe('tokenCopyRequest', () => {
 
   it('never carries the id, so the copy is its own token', () => {
     expect((tokenCopyRequest(full, { x: 0, y: 0 }) as unknown as Record<string, unknown>).id).toBeUndefined();
+  });
+});
+
+/** A map may hold a token stored before sizes had a limit, and the server takes no new one like it. */
+describe('a copy of a token as large as none may be now', () => {
+  const sized = (width: unknown, height: unknown) => ({ ...full, size: { width, height } }) as Token;
+
+  it.each([
+    [14, 14, { width: 10, height: 10 }],
+    [14, 3, { width: 10, height: 3 }],
+    [2, 1e300, { width: 2, height: 10 }],
+    [1.5, 2, { width: 2, height: 2 }],
+    [0, 2, { width: 1, height: 2 }],
+    [10, 10, { width: 10, height: 10 }],
+  ])('%s by %s is as near to it as one may be', (width, height, size) => {
+    expect(sizeOfNew(sized(width, height).size)).toEqual(size);
+    expect(tokenCopyRequest(sized(width, height), { x: 0, y: 0 }).size).toEqual(size);
+  });
+
+  it('is said to be of that size, and nothing is said of one as large as its original', () => {
+    expect(newSizeNote(sized(14, 3).size, 'copy')).toBe('The copy is 10×3. Each side of a token is a whole number, 10 at most.');
+    expect(newSizeNote(sized(14, 3).size, 'template')).toBe('The template is 10×3. Each side of a token is a whole number, 10 at most.');
+    expect(newSizeNote({ width: 10, height: 1 }, 'copy')).toBeNull();
+    // Nothing readable is one square wherever the table shows it.
+    expect(newSizeNote(sized(0, 'wide').size, 'copy')).toBeNull();
+  });
+
+  it.each(['square', 'none', 'hex-rows', 'hex-columns'] as const)('is clear of its original (%s)', (gridType) => {
+    const on = { id: 'map-1', width: 40, height: 30, gridType };
+    const original = { ...sized(14, 14), position: { x: 10, y: 10 } };
+    const position = copyPosition(original, on) as Position;
+    const size = { width: 10, height: 10 };
+    expect(footprintsOverlap(mapCells(on), { position, size }, original)).toBe(false);
+    expect([position.x >= 0, position.y >= 0, position.x <= 30, position.y <= 20]).toEqual([true, true, true, true]);
   });
 });
 

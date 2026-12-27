@@ -7,7 +7,8 @@
  * One placed from a list read before an update is refused the same way, and
  * the list is read again so it can be placed as the update left it. A new
  * creature's form drawn before an update is redrawn on the new version,
- * keeping what was typed where it has a place.
+ * keeping what was typed where it has a place. One stored larger than a token
+ * may be now is placed as large as one may.
  */
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -169,6 +170,17 @@ it('places a package creature naming the definition the list was read with, unti
   await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
   await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(3));
   expect(api.addToken.mock.calls[2][2]).toMatchObject({ statBlock: asUpdated, systemChecksum: UPDATED_CHECKSUM });
+});
+
+// Held since before there was a limit on a size, which the server takes for no new token.
+it('places a creature larger than a token may be as large as one may, and says so', async () => {
+  api.addToken.mockResolvedValue({ message: 'ok', token: { id: 'token-1' } });
+  api.listCreatures.mockResolvedValue({ creatures: [{ ...creature(eelBlock, EXAMPLE_ID), size: { width: 14, height: 3 } }], total: 1 });
+  render(<CreatureLibrary isOpen onClose={() => {}} />);
+  await userEvent.click(await screen.findByText('Harbour Eel'));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+  expect(await screen.findByText('The token is 10×3. Each side of a token is a whole number, 10 at most.')).toBeInTheDocument();
+  expect(api.addToken.mock.calls[0][2]).toMatchObject({ size: { width: 10, height: 3 } });
 });
 
 it('places a favourite naming the definition the favourites were read with', async () => {

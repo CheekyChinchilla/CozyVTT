@@ -67,6 +67,7 @@ import AssetPicker from '@/components/assets/AssetPicker';
 import { extractAssetId } from '@/utils/assetUrl';
 import { cn } from '@/utils/cn';
 import { sizeInCells } from '@/utils/tokenCentre';
+import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
 import { BackToList, useLibraryFormStep } from './libraryFormStep';
 import { sameData, useCloseWhenSaved, useReportUnsaved, useUnsavedForm } from './libraryFormUnsaved';
 import TokenDisplayModeField from './TokenDisplayModeField';
@@ -336,7 +337,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
     // HP from the creature's stat block; creatures saved before HP was tracked
     // fall back to 10, which the GM can adjust via NpcQuickEditor
     const hpMax = creature.statBlock?.hpMax ?? 10;
-    const size = creature.size || { width: 1, height: 1 };
+    const size = sizeOfNew(creature.size);
 
     try {
       const tokenPayload = {
@@ -365,6 +366,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
         tokenPayload
       );
       useGameStore.getState().addToken(result.token, viewedMap.id);
+      setPlaceNotice(newSizeNote(creature.size, 'token'));
     } catch (err) {
       // Placed from a list read before an update of the game system: the list and the favourites are read again, as the update left them.
       const readAgain = async () => {

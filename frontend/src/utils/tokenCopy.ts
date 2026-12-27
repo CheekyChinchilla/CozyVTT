@@ -2,7 +2,8 @@ import { CampaignRole, type CampaignMembership, type CreateTokenRequest, type Po
 import { extractAssetId } from './assetUrl';
 import { besidePosition, mapCells, type CellsOfMap } from '@/components/campaign/map/coords';
 import { tokensOnLayer } from '@/components/campaign/map/viewCentre';
-import { placeOf, sizeInCells } from './tokenCentre';
+import { sizeOfNew } from './newTokenSize';
+import { placeOf } from './tokenCentre';
 
 /**
  * The request that puts an existing token somewhere else.
@@ -26,6 +27,8 @@ export function tokenCopyRequest(token: Token, position: Position): CreateTokenR
     // The server stores an asset id and builds the serving path itself, so
     // send what it stores instead of a path it would have to unpick.
     imageUrl: extractAssetId(imageUrl) ?? imageUrl,
+    // One stored before sizes had a limit is copied as large as a new one may be (newSizeNote says so).
+    size: sizeOfNew(token.size),
     position,
     // Another tab may have put a copy there since this one looked (copyPosition).
     keepClear: true,
@@ -42,8 +45,9 @@ export function tokenCopyRequest(token: Token, position: Position): CreateTokenR
  */
 export function copyPosition(token: Token, map: CellsOfMap & { id: string }): Position | null {
   const place = placeOf(token.position);
-  const others = tokensOnLayer(map.id, token.layer).filter(({ id }) => id !== token.id);
-  return place && besidePosition(mapCells(map), place, sizeInCells(token.size), others);
+  // With the token itself as large as it is, which its copy may not be.
+  const there = [token, ...tokensOnLayer(map.id, token.layer).filter(({ id }) => id !== token.id)];
+  return place && besidePosition(mapCells(map), place, sizeOfNew(token.size), there);
 }
 
 export const NO_PLACE_TO_COPY = 'This token has no place on the map, so it cannot be duplicated.';
