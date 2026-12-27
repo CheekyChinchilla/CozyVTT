@@ -473,6 +473,8 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
     const unusablePassword = crypto.randomBytes(32).toString('hex');
     const passwordHash = await hashPassword(unusablePassword);
 
+    // Its email may follow, and then taking the account back, and the page
+    // waits as long for the three as for one: this has as long as the last.
     let user, token;
     try {
       ({ user, token } = await changeAsAdmin(req.session.userId!, async (tx) => {
@@ -489,7 +491,7 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
         });
         // Stored as its hash; the token itself goes only into the email.
         return { user: made, token: await issueResetToken(made.id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000, tx) };
-      }, beforeAnEmail()));
+      }, LIVE_CHANGE));
     } catch (error) {
       // Another request made an account with this address since the check.
       if (isAddressTaken(error)) return res.status(409).json(ADDRESS_TAKEN);

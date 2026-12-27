@@ -411,9 +411,10 @@ it('gives up on a game system package whose importer something has', async () =>
 });
 
 describe('a new account', () => {
+  const making: Lock = (tx) => tx.user.create({ data: { email: newcomer, displayName: 'Newcomer' } });
+
   it('is not made by an administrator while someone else is making one with its address', async () => {
-    jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 400);
-    const making: Lock = (tx) => tx.user.create({ data: { email: newcomer, displayName: 'Newcomer' } });
+    for (const change of [WAITING_TRANSACTION, LIVE_CHANGE]) jest.replaceProperty(change, 'timeout', 400);
     for (const path of ['/api/admin/users', '/api/admin/users/invite']) {
       const hold = takeRows(prisma, making);
       const pid = await hold.taken();
@@ -423,6 +424,19 @@ describe('a new account', () => {
       expect({ path, status, waiting }).toEqual({ path, status: 503, waiting: [] });
       await prisma.user.deleteMany({ where: { email: newcomer } });
     }
+  });
+
+  it('that an administrator invites waits as long as an event does, since its email and taking it back may follow', async () => {
+    jest.replaceProperty(LIVE_CHANGE, 'timeout', 200);
+    const hold = takeRows(prisma, making);
+    await hold.taken();
+    const began = Date.now();
+    const { status } = await agents.admin.post('/api/admin/users/invite').send({ email: newcomer, displayName: 'Newcomer' }).timeout(4_000).then((given) => given, (error: unknown) => ({ status: String(error) }));
+    const took = Date.now() - began;
+    await hold.letGo();
+    await prisma.user.deleteMany({ where: { email: newcomer } });
+    expect(status).toBe(503);
+    expect(took).toBeLessThan(2_000);
   });
 
   it('that an administrator invited and could not be emailed is taken back, or said to be there', async () => {

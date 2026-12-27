@@ -6,7 +6,7 @@
  */
 
 import { createServer, type AddressInfo, type Server, type Socket } from 'net';
-import { longestChange } from '../changeThatWaits';
+import { LIVE_CHANGE, longestChange } from '../changeThatWaits';
 import { EMAIL_LIMITS, EmailTookTooLong, beforeAnEmail, sendPasswordResetEmail, sendTestEmail } from '../email';
 
 jest.mock('../systemSettings', () => ({ getSystemSettings: async () => ({ instanceName: 'The Cosy Cellar' }) }));
@@ -59,4 +59,6 @@ it('leaves a request that sends one after its change with no more time than its 
   await silentAfter('');
   // Thirty seconds, with a little for all the rest.
   expect(longestChange(beforeAnEmail()) + EMAIL_LIMITS.answeredMs).toBeLessThanOrEqual(28_000);
+  // An invitation, whose account is made with the first of these and taken back with the last.
+  expect(longestChange(LIVE_CHANGE) + EMAIL_LIMITS.answeredMs + longestChange(LIVE_CHANGE)).toBeLessThanOrEqual(28_000);
 });
