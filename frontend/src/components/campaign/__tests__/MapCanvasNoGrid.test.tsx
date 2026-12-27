@@ -153,6 +153,10 @@ vi.mock('../map/useMapAnimations', async (original) => {
   };
 });
 
+/** The pictures the page has loaded, by token; none unless a test puts one here. */
+const pictures = vi.hoisted(() => ({ now: new Map<string, HTMLImageElement>() }));
+vi.mock('../map/useTokenImages', () => ({ useTokenImages: () => pictures.now }));
+
 import MapCanvas from '../MapCanvas';
 import { droppedPosition, mapCells } from '../map/coords';
 import { autoPlacement } from '../map/viewCentre';
@@ -228,6 +232,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   h.sent.length = 0;
+  pictures.now = new Map();
   h.handlers.clear();
   h.addToken.mockReset().mockResolvedValue({ token: token('tok-new', 'Aria', 0, 0) });
   act(() => { useGameStore.getState().clearGameState(); });
@@ -916,5 +921,86 @@ describe('on a map of hexes', () => {
     expect(sentOf('token.move').pop()).toEqual(goblinAt(3, 4));
     click(at(9.2, 12.5));
     expect(sentOf('token.move.end')).toEqual([]);
+  });
+});
+
+// A Full Art picture is a rectangle that turns with its token. The banner is
+// five squares long and stood on end: up and down through (7.5, 9.5).
+describe.each(['square', 'none', 'hex-rows'] as const)('a turned picture on a map of kind %s', (gridType) => {
+  const banner = () => token('tok-banner', 'Banner', 5, 9, { size: { width: 5, height: 1 }, rotation: 90, imageUrl: '/api/assets/tokens/b' });
+  const [end, side] = [at(7.4, 11.8), at(5.2, 9.5)];
+  /** Whom the card over the map names. */
+  const card = () => ['Banner', 'Goblin'].filter((name) => screen.queryAllByText(name).some((found) => found.closest('.glass-panel')));
+
+  beforeEach(() => {
+    h.set({ currentMap: mapWith(gridType) });
+    pictures.now = new Map([['tok-banner', document.createElement('img')]]);
+  });
+
+  it('is named by the card where it is drawn, over a creature under it, and not beside it', () => {
+    render(<MapCanvas />);
+    show(goblin(7, 11), banner());
+    mouse.move(surface(), end);
+    expect(card()).toEqual(['Banner']);
+    mouse.move(surface(), side);
+    expect(card()).toEqual([]);
+  });
+
+  it('is picked up by its visible end, and leaves a click beside it to the map', () => {
+    render(<MapCanvas />);
+    show(banner());
+    click(side);
+    expect(sentOf('token.move.start')).toEqual([]);
+    click(end);
+    expect(sentOf('token.move.start')).toEqual([{ tokenId: 'tok-banner', mapId: 'map-a' }]);
+  });
+
+  it('has its menu opened there too', () => {
+    render(<MapCanvas />);
+    show(banner());
+    fireEvent.contextMenu(surface(), side);
+    expect(screen.queryByText('Duplicate Token')).toBeNull();
+    fireEvent.contextMenu(surface(), end);
+    expect(screen.getByText('Duplicate Token')).toBeInTheDocument();
+  });
+
+  it('held by a tap, is carried by a finger that lands on its visible end', () => {
+    render(<MapCanvas />);
+    show(banner());
+    const finger = contact('touch', 5);
+    finger.down(surface(), end);
+    finger.up(surface(), end);
+    finger.leave(surface());
+    expect(sentOf('token.move.start')).toHaveLength(1);
+    CARRIES['a finger'](end, at(10.4, 11.8));
+    expect(sentOf('token.move.end')).toHaveLength(1);
+    expect(positionOf('tok-banner')?.x).toBeGreaterThan(7);
+  });
+
+  // The page holds the picture; the preview draws the token as the players
+  // are sent it, a circle with no picture, facing up.
+  it('of a token kept from the players is not under the pointer in Player Preview', () => {
+    h.set({
+      currentMap: { ...mapWith(gridType), lightingEnabled: true },
+      memberships: [{ userId: 'alice', role: 'PLAYER', user: { displayName: 'Alice' } }],
+    });
+    render(<MapCanvas />);
+    show({ ...banner(), obscured: true }, token('tok-alya', 'Alya', 12, 9, { type: TokenType.PLAYER, controlledBy: 'alice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Player View' }));
+    mouse.move(surface(), end);
+    expect(card()).toEqual([]);
+    expect(useGameStore.getState().peekTokenId).toBeNull();
+    mouse.move(surface(), side);
+    expect(useGameStore.getState().peekTokenId).toBe('tok-banner');
+
+    // Taken by a tap and tapped again, it is still judged so.
+    for (let taps = 0; taps < 2; taps += 1) {
+      const finger = contact('touch', 5);
+      finger.down(surface(), side);
+      finger.up(surface(), side);
+      finger.leave(surface());
+    }
+    expect(sentOf('token.move.start')).toHaveLength(1);
+    if (gridType !== 'square') expect(sentOf('token.move.end')).toEqual([]);
   });
 });

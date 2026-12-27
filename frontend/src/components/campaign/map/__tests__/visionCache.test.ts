@@ -94,6 +94,16 @@ describe('createVisionCache', () => {
     expect(second.lightVision[0]).not.toBe(first.lightVision[0]);
   });
 
+  // An edit of the map's size alone leaves its walls as they were, the same list.
+  it.each([['wider', { mapWidth: 16 }], ['narrower', { mapWidth: 8 }], ['taller', { mapHeight: 16 }], ['shorter', { mapHeight: 8 }]])('works everything out again once the map is %s, with the same walls', (_how, size) => {
+    const cache = createVisionCache();
+    const walls = [wall];
+    const [tokens, lights] = [[token('a', 5, 5)], [{ ...light, dimRadius: 12 }]];
+    cache.compute(tokens, lights, walls, viewport);
+    const resized = { ...viewport, ...size };
+    expect(cache.compute(tokens, lights, walls, resized)).toEqual(computeVisionState(tokens, lights, walls, resized));
+  });
+
   it('drops cache entries for removed sources', () => {
     const cache = createVisionCache();
     const walls = [wall];

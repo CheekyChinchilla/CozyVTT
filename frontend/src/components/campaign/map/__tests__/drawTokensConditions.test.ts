@@ -34,8 +34,9 @@ function recordingContext() {
   return { ctx: ctx as unknown as CanvasRenderingContext2D, calls };
 }
 
+/** A token 4 squares wide, with room for every badge (what a narrower one shows: drawTokensBadgeRow.test.ts). */
 const token = (conditions: string[]): Token => ({
-  id: 't1', name: 'Wolf', characterId: null, imageUrl: '', position: { x: 2, y: 2 }, size: { width: 1, height: 1 },
+  id: 't1', name: 'Wolf', characterId: null, imageUrl: '', position: { x: 2, y: 2 }, size: { width: 4, height: 4 },
   layer: TokenLayer.TOKEN, visible: true, controlledBy: null, rotation: 0, conditions, metadata: {},
   type: TokenType.NPC, disposition: null, hp: null, showHpBar: false, notes: '', initiative: null,
 } as Token);

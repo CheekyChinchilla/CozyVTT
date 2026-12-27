@@ -4,10 +4,12 @@
 // click acts on, and which tokens stand in the way of a move.
 // ============================================
 
-import type { Token } from '@/types';
+import type { Position, Token } from '@/types';
 import { TokenLayer } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
-import { footprintsOverlap, isHex, mapCells, onItsHexes, tokenFogCell, type CellsOfMap } from './coords';
+import { isOnTurned, type Turn } from '@/utils/tokenRotation';
+import { footprintsOverlap, isHex, mapCells, onItsHexes, takesFractions, tokenFogCell, type CellsOfMap } from './coords';
+import { turnOffItsBox, type PlacedToken, type TokenImages } from './tokenPicture';
 
 /**
  * Whether a position falls inside a token's footprint: a whole square on a
@@ -126,44 +128,75 @@ export function visibleTokenHp(
   return isGM || token.showHpBar ? token.hp : null;
 }
 
+/** Where a pointer is, for the tokens under it, and the pictures they are drawn with. */
+export interface TokenPointer {
+  /** Its position, as `positionAt` (coords.ts) gives it: a whole square on a map of squares. */
+  position: Position;
+  /** The very point it is at (exactPositionAt), on every kind of map. */
+  point: Position;
+  images: TokenImages;
+}
+
+/** Whether a point is on a token's picture, turned as it is drawn. */
+const isOnPicture = ({ position, size }: PlacedToken, turn: Turn, at: Position): boolean =>
+  isOnTurned(size, turn, at.x - position.x - size.width / 2, position.y + size.height / 2 - at.y);
+
 /**
- * The topmost of the tokens `takes` accepts that a position is on. Array order
- * is z-order, so this walks backwards.
+ * How a token is judged to be under a pointer. Each way is asked of every
+ * token before the next is tried, so the first that finds one decides.
+ *
+ * A token is its box, or the turned picture it is drawn as (turnOffItsBox).
  *
  * The boxes of two tokens on neighbouring hexes overlap, so on a map of hexes
  * one that stands on a hex is first judged by the hexes it covers, as the
- * corner of the map names the hex under the pointer. Where that finds none,
- * and on every other map, it goes by the boxes.
+ * corner of the map names the hex under the pointer, and only then by what is
+ * drawn at the point. On a map of squares it is what is drawn there first: a
+ * turned picture is over parts of squares. Where nothing is, a square whose
+ * middle a picture is over is its own to the corners, as every token's is.
  */
-function topmostAt(tokens: readonly Token[], gridX: number, gridY: number, map: CellsOfMap, takes: (token: Token) => boolean): Token | null {
+function waysUnder(map: CellsOfMap, { position, point, images }: TokenPointer): Array<(token: PlacedToken) => boolean> {
   const cells = mapCells(map);
-  const inBox = (token: Token) => tokenCoversCell(token, gridX, gridY);
-  const topmost = (isUnder: (token: Token) => boolean): Token | null => {
-    for (let i = tokens.length - 1; i >= 0; i--) if (isUnder(tokens[i]) && takes(tokens[i])) return tokens[i];
-    return null;
+  const drawnHere = (token: PlacedToken): boolean => {
+    const turn = turnOffItsBox(token, images);
+    return turn ? isOnPicture(token, turn, point) : tokenCoversCell(token, position.x, position.y);
   };
-  const byHex = isHex(cells.type) ? topmost((token) => onItsHexes(cells, token, { x: gridX, y: gridY }) ?? inBox(token)) : null;
-  return byHex ?? topmost(inBox);
+  if (isHex(cells.type)) return [(token) => onItsHexes(cells, token, position, turnOffItsBox(token, images)) ?? drawnHere(token), drawnHere];
+  if (takesFractions(cells.type)) return [drawnHere];
+  const middle = { x: position.x + 0.5, y: position.y + 0.5 };
+  return [drawnHere, (token) => {
+    const turn = turnOffItsBox(token, images);
+    return turn !== null && isOnPicture(token, turn, middle);
+  }];
 }
 
 /**
- * The token a click at this position should act on: the topmost drawn there.
+ * The topmost of the tokens `takes` accepts that a pointer is on (waysUnder).
+ * Array order is z-order, so this walks backwards.
+ */
+function topmostAt(tokens: readonly Token[], pointer: TokenPointer, map: CellsOfMap, takes: (token: Token) => boolean): Token | null {
+  for (const isUnder of waysUnder(map, pointer)) {
+    for (let i = tokens.length - 1; i >= 0; i--) if (isUnder(tokens[i]) && takes(tokens[i])) return tokens[i];
+  }
+  return null;
+}
+
+/**
+ * The token a click here should act on: the topmost drawn under the pointer.
  *
  * `view` filters to what the caller can actually see; omit it only where
  * visibility has already been decided.
  */
 export function pickTokenAt(
   tokens: readonly Token[],
-  gridX: number,
-  gridY: number,
+  pointer: TokenPointer,
   map: CellsOfMap,
   view?: TokenVisibility
 ): Token | null {
-  return topmostAt(tokens, gridX, gridY, map, (token) => (view ? isTokenVisibleTo(token, view) : token.visible));
+  return topmostAt(tokens, pointer, map, (token) => (view ? isTokenVisibleTo(token, view) : token.visible));
 }
 
 /**
- * The topmost token at this position that `canMove` accepts.
+ * The topmost token under the pointer that `canMove` accepts.
  *
  * Taking the topmost token outright is what lost players their tokens: an NPC
  * standing on the same square is drawn later, so the hit test returned the NPC,
@@ -174,13 +207,17 @@ export function pickTokenAt(
  */
 export function pickMovableTokenAt(
   tokens: readonly Token[],
-  gridX: number,
-  gridY: number,
+  pointer: TokenPointer,
   map: CellsOfMap,
   canMove: (token: Token) => boolean,
   view?: TokenVisibility
 ): Token | null {
-  return topmostAt(tokens, gridX, gridY, map, (token) => (view ? isTokenVisibleTo(token, view) : token.visible) && canMove(token));
+  return topmostAt(tokens, pointer, map, (token) => (view ? isTokenVisibleTo(token, view) : token.visible) && canMove(token));
+}
+
+/** Whether the pointer is on this token, as a click that picks it up finds it. */
+export function isPointerOn(token: PlacedToken, pointer: TokenPointer, map: CellsOfMap): boolean {
+  return waysUnder(map, pointer).some((isUnder) => isUnder(token));
 }
 
 /**

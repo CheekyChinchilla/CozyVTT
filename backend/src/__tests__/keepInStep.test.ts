@@ -2351,7 +2351,7 @@ describe('where the page puts a token and where the server does', () => {
 
   interface CoordsModule {
     keptOnMap(cells: CellsOfMap, position: At, size: Placed['size']): At;
-    besidePosition(cells: CellsOfMap, from: At, size: Placed['size'], others: Placed[]): At;
+    besidePosition(cells: CellsOfMap, original: Pick<Placed, 'position' | 'size'>, size: Placed['size'], others: Placed[]): At;
   }
 
   const compiledFiles = new Map<string, Record<string, unknown>>();
@@ -2381,6 +2381,7 @@ describe('where the page puts a token and where the server does', () => {
     expect([...compiledFiles.keys()].sort()).toEqual([
       'components/campaign/map/coords', 'components/campaign/map/gridUnits', 'components/campaign/map/hexGrid',
       'utils/rules/clearPlaces', 'utils/rules/hexPlaces', 'utils/rules/mapGrid', 'utils/rules/markedRuns', 'utils/tokenCentre',
+      'utils/tokenRotation',
     ]);
   });
 
@@ -2455,8 +2456,8 @@ describe('where the page puts a token and where the server does', () => {
       const put = (size: Placed['size']): Placed => ({ position: page.keptOnMap(cells, { x: next() * cells.cols, y: next() * cells.rows }, size), size, layer: 'token' });
       const original = put(round % 3 === 0 ? { width: upTo(10), height: upTo(10) } : { width: upTo(3), height: upTo(3) });
       const others = Array.from({ length: round % 20 }, () => put({ width: upTo(3), height: upTo(3) }));
-      const alone = page.besidePosition(cells, original.position, original.size, []);
-      const sent = page.besidePosition(cells, original.position, original.size, others);
+      const alone = page.besidePosition(cells, original, original.size, []);
+      const sent = page.besidePosition(cells, original, original.size, others);
       const stored = placeKeptClear(sent, original.size, 'token', { width: cells.cols, height: cells.rows, gridType: type }, [original, ...others]);
       counted.maps += 1;
       counted[sent.x === alone.x && sent.y === alone.y ? 'beside' : 'further'] += 1;
@@ -2480,8 +2481,8 @@ describe('where the page puts a token and where the server does', () => {
       };
       const original = put();
       const others = Array.from({ length: 1 + (round % 6) }, put);
-      const alone = page.besidePosition(cells, original.position, original.size, []);
-      const sent = page.besidePosition(cells, original.position, original.size, others);
+      const alone = page.besidePosition(cells, original, original.size, []);
+      const sent = page.besidePosition(cells, original, original.size, others);
       const stored = placeKeptClear(sent, original.size, 'token', { width: cells.cols, height: cells.rows, gridType: type }, [original, ...others]);
       const isBeside = sent.x === alone.x && sent.y === alone.y;
       counted.maps += 1;
@@ -2492,5 +2493,58 @@ describe('where the page puts a token and where the server does', () => {
     expect(counted).toMatchObject({ maps: 300, differ: 0 });
     expect(Math.min(counted.beside, counted.further)).toBeGreaterThan(20);
     if (type === 'none') expect(counted.fromBeside).toBeGreaterThan(3);
+  });
+
+  // Its copy is as near to it as a new token may be, so the two cover different hexes from one corner.
+  it.each(GRID_TYPES)('is one place for a copy of a token wider than there may be now, or with a side of no whole squares, on a map of the type %s', (type) => {
+    const next = numbers(1);
+    const upTo = (most: number): number => 1 + Math.floor(next() * most);
+    const counted = { maps: 0, beside: 0, further: 0, differ: 0 };
+    for (let round = 0; round < 400; round++) {
+      const cells = { type, cols: 20 + upTo(5), rows: 20 + upTo(5) };
+      const put = (size: Placed['size']): Placed => ({ position: page.keptOnMap(cells, { x: next() * cells.cols, y: next() * cells.rows }, size), size, layer: 'token' });
+      const original = put(round % 4 === 0 ? { width: upTo(8) / 2, height: upTo(8) / 2 } : { width: 10 + upTo(6), height: upTo(14) });
+      const size = { width: Math.min(Math.ceil(original.size.width), 10), height: Math.min(Math.ceil(original.size.height), 10) };
+      const others = Array.from({ length: upTo(4) }, () => put({ width: upTo(6), height: upTo(6) }));
+      if (round % 8 === 1) others.push(put({ width: upTo(3), height: 10 + upTo(4) }));
+      const alone = page.besidePosition(cells, original, size, []);
+      const sent = page.besidePosition(cells, original, size, others);
+      const stored = placeKeptClear(sent, size, 'token', { width: cells.cols, height: cells.rows, gridType: type }, [original, ...others]);
+      counted.maps += 1;
+      counted[sent.x === alone.x && sent.y === alone.y ? 'beside' : 'further'] += 1;
+      if (stored.x !== sent.x || stored.y !== sent.y) counted.differ += 1;
+    }
+    expect(counted).toMatchObject({ maps: 400, differ: 0 });
+    expect(Math.min(counted.beside, counted.further)).toBeGreaterThan(50);
+  });
+
+  // It is kept to the map's corner the way it is larger, and copies of it go along the other side.
+  it.each(GRID_TYPES)('is one place for a copy of a token larger than a map of the type %s along one side, clear of the rest while there is one', (type) => {
+    const next = numbers(33);
+    const upTo = (most: number): number => 1 + Math.floor(next() * most);
+    const counted = { maps: 0, moved: 0, differ: 0, sharing: 0 };
+    for (let round = 0; round < 120; round++) {
+      const [length, side] = [8 + upTo(8), 2 + upTo(3)];
+      const cells = round % 2 === 0 ? { type, cols: length, rows: side - 1 } : { type, cols: side - 1, rows: length };
+      const map = { width: cells.cols, height: cells.rows, gridType: type };
+      const size = { width: side, height: side };
+      const placed: Placed[] = [{ position: page.keptOnMap(cells, { x: next() * cells.cols, y: next() * cells.rows }, size), size, layer: 'token' }];
+      for (let copies = 0; copies < 2; copies++) {
+        const sent = page.besidePosition(cells, placed[0], size, placed.slice(1));
+        const stored = placeKeptClear(sent, size, 'token', map, placed);
+        if (stored.x !== sent.x || stored.y !== sent.y) counted.differ += 1;
+        const hexes = HEX_GRID_TYPES.find((hex) => hex === type);
+        const apart = (other: Placed): number => Math.max(Math.abs(stored.x - other.position.x), Math.abs(stored.y - other.position.y));
+        // As much again beside each token there, and at both ends, is room enough for one more. With no grid two may share a tenth of a square.
+        const isRoomy = length >= side * (2 + 2 * placed.length);
+        const isShared = hexes ? shared({ type: hexes, cellPx: 10, cols: cells.cols, rows: cells.rows }, [...placed, { position: stored, size, layer: 'token' }]) > 0 : placed.some((other) => apart(other) < side - (type === 'none' ? 0.1005 : 0));
+        if (isRoomy) counted.moved += 1;
+        if (isRoomy && isShared) counted.sharing += 1;
+        placed.push({ position: stored, size, layer: 'token' });
+      }
+      counted.maps += 1;
+    }
+    expect(counted).toMatchObject({ maps: 120, differ: 0, sharing: 0 });
+    expect(counted.moved).toBeGreaterThan(20);
   });
 });

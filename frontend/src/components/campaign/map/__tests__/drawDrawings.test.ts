@@ -5,13 +5,13 @@
  * with which look, not pixels.
  */
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   drawDrawings, drawDrawingPreviews, drawMarkupLayer, createDrawingCache, previewOpacity, laserPointOpacity,
   type ActivePreview, type DrawingsDrawState,
 } from '../layers/drawDrawings';
 import { watchLabelFonts } from '../drawingGeometry';
-import { recordDrawing } from '@/test/recordingCanvas';
+import { recordDrawing, RecordedPath } from '@/test/recordingCanvas';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import type { Viewport } from '../layers/types';
 import type { Drawing } from '@/types/drawings';
@@ -222,49 +222,38 @@ describe('a drawing for the GM alone', () => {
 });
 
 describe('the drawing cache', () => {
-  /** A Path2D that records what it is given; jsdom has none. */
-  class FakePath {
-    static made = 0;
-    ops: unknown[][] = [];
-    constructor() { FakePath.made += 1; }
-    moveTo(...a: unknown[]) { this.ops.push(['moveTo', ...a]); }
-    lineTo(...a: unknown[]) { this.ops.push(['lineTo', ...a]); }
-    closePath() { this.ops.push(['closePath']); }
-    rect(...a: unknown[]) { this.ops.push(['rect', ...a]); }
-    ellipse(...a: unknown[]) { this.ops.push(['ellipse', ...a]); }
-  }
+  beforeEach(() => {
+    RecordedPath.made = [];
+    vi.stubGlobal('Path2D', RecordedPath);
+  });
 
   it('traces each drawing once and strokes the same path on every repaint, as a pan makes', () => {
-    FakePath.made = 0;
-    vi.stubGlobal('Path2D', FakePath);
     const cache = createDrawingCache();
     const drawings = [drawing({ kind: 'pen', points: [[0, 0], [10, 10], [20, 0]] }), drawing({ kind: 'arrow' })];
 
     const first = recorder();
     drawDrawings(first.ctx, { drawings, layer: 'MARKUP', showGmOnly: true, cache }, viewport);
-    const traced = FakePath.made;
+    const traced = RecordedPath.made.length;
     const second = recorder();
     drawDrawings(second.ctx, { drawings, layer: 'MARKUP', showGmOnly: true, cache }, { ...viewport, panOffset: { x: 300, y: -40 } });
 
     expect(traced).toBe(3); // the stroke, the arrow's shaft and its head
-    expect(FakePath.made).toBe(traced);
+    expect(RecordedPath.made.length).toBe(traced);
     const paths = (calls: Call[]) => calls.filter((c) => c.method === 'stroke' || c.method === 'fill').map((c) => c.args[0]);
     expect(paths(second.calls)).toEqual(paths(first.calls));
-    expect(paths(first.calls).every((p) => p instanceof FakePath)).toBe(true);
+    expect(paths(first.calls).every((p) => p instanceof RecordedPath)).toBe(true);
     // Traced into the path, nothing is traced into the context.
     expect(named(second.calls, 'lineTo')).toEqual([]);
   });
 
   it('traces a drawing that changed again', () => {
-    FakePath.made = 0;
-    vi.stubGlobal('Path2D', FakePath);
     const cache = createDrawingCache();
     const before = drawing({ kind: 'line' });
 
     drawDrawings(recorder().ctx, { drawings: [before], layer: 'MARKUP', showGmOnly: true, cache }, viewport);
     drawDrawings(recorder().ctx, { drawings: [{ ...before, points: [[0, 0], [5, 5]] }], layer: 'MARKUP', showGmOnly: true, cache }, viewport);
 
-    expect(FakePath.made).toBe(2);
+    expect(RecordedPath.made.length).toBe(2);
   });
 });
 

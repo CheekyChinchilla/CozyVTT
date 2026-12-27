@@ -32,11 +32,11 @@ const BESIDE: Record<GridType, { two: Point; one: Point; next: Point }> = {
   'hex-columns': { two: { x: 4.196, y: 4 }, one: { x: 3.541, y: 5 }, next: { x: 3.541, y: 4 } },
 };
 
-async function newMap(gridType: GridType, size = 10): Promise<string> {
+async function newMap(gridType: GridType, width = 10, height = width): Promise<string> {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Keep clear', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: size, height: size, gridSize: 50, gridType, tokens: toJson([]), annotations: [],
+      width, height, gridSize: 50, gridType, tokens: toJson([]), annotations: [],
     },
   });
   return map.id;
@@ -112,6 +112,19 @@ describe.each(GRID_TYPES)('POST /tokens with keepClear on a map of the type %s',
 });
 
 describe('POST /tokens with keepClear', () => {
+  // Such a token has its corner on the map's, and may still go along the other side.
+  it.each<[GridType, number[]]>([
+    ['square', [0, 3, 6]],
+    ['none', [0, 3, 6]],
+    ['hex-rows', [0, 3, 6]],
+    ['hex-columns', [0, 3.407]],
+  ])('gives copies of a token higher than the map a place each, while there is one, on a map of the type %s', async (gridType, across) => {
+    const mapId = await newMap(gridType, 9, 2);
+    for (let i = 0; i < across.length; i++) expect((await copy(mapId, { x: 0, y: 0 }, { size: { width: 3, height: 3 } })).status).toBe(201);
+
+    expect((await storedTokens(mapId)).map(({ position }) => position)).toEqual(across.map((x) => ({ x, y: 0 })));
+  });
+
   // The page puts tokens that near to each other with no grid (footprintsOverlap).
   it('keeps a place that shares a tenth of a square with another where there is no grid', async () => {
     const mapId = await newMap('none');

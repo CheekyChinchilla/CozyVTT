@@ -30,10 +30,11 @@ const NAME_MAX = 200;
 /**
  * The square nearest `start` where a token of `size` on `layer` stands on
  * squares no other token of that layer covers, the footprint wholly on the
- * map. Nearest is by straight-line distance from `start` to the square, a
- * tie going to the lower row and then the lower column. `start` is pulled
- * back onto the map first, as any placement is. With no free square left
- * the token is put at `start`, as a placement always was.
+ * map, or at the map's corner the way it is larger than the map. Nearest is
+ * by straight-line distance from `start` to the square, a tie going to the
+ * lower row and then the lower column. `start` is pulled back onto the map
+ * first, as any placement is. With no free square left the token is put at
+ * `start`, as a placement always was.
  *
  * The answer is a whole square on every map. On a map with no grid `start`
  * may be a fraction, and a token standing across two squares covers both.
@@ -46,13 +47,14 @@ export function nearestFreePosition(
   others: readonly PlacedToken[],
 ): Point {
   const from = clampTokenPosition(start, size, map);
-  const lastX = map.width - size.width;
-  const lastY = map.height - size.height;
+  // One larger than the map is kept to its corner that way (clampTokenPosition), so it has one place there.
+  const lastX = Math.max(0, map.width - size.width);
+  const lastY = Math.max(0, map.height - size.height);
 
   // The squares its bottom left one cannot be, as another token covers one it
   // would: a run on each line of them. A run costs the same however long it
   // is, and a map may hold a token stored before sizes had a limit.
-  const taken = noRuns(Math.max(0, lastY + 1), Math.max(0, lastX + 1));
+  const taken = noRuns(lastY + 1, lastX + 1);
   for (const other of others) {
     if ((other.layer ?? 'token') !== layer) continue;
     // One with no place on the map covers none of it.
@@ -126,7 +128,7 @@ export function placeWithNoDrop(
  * copy is: where it was asked for, while no token of the layer is in its way
  * there, by the page's own question (rules/clearPlaces.ts, or on a map of
  * hexes rules/hexPlaces.ts). It is otherwise the nearest place where none is,
- * by whole squares from there, and with none left where it was asked for.
+ * and with none left where it was asked for.
  */
 export function placeKeptClear(asked: Point, size: Size, layer: string, map: PlacedMap, others: readonly PlacedToken[]): Point {
   const hexes = hexLayoutOf(map);

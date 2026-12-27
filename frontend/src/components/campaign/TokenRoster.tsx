@@ -25,6 +25,7 @@ import api from '@/services/api';
 import { setTokenFlag } from '@/utils/tokenFlags';
 import type { Token } from '@/types';
 import { TokenType } from '@/types';
+import { newSizeNote } from '@/utils/newTokenSize';
 import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import { apiErrorMessage } from '@/utils/errors';
 import RemoveTokenDialog from './RemoveTokenDialog';
@@ -98,6 +99,8 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
         conditions: [],
       });
       useGameStore.getState().addToken(result.token, mapId);
+      const note = newSizeNote(token.size, 'copy');
+      if (note) showToast(note, 'warning');
     } catch (err) {
       // Copied as the table held it before an update of the game system: the map is read again, as the update left it.
       if (await readAgainAfterUpdate(err, token.statBlock?.gameSystem, refreshCurrentMap)) {

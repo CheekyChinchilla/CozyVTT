@@ -39,8 +39,8 @@ interface UseMeasureToolsArgs {
   markDirty: (...layers: MapLayer[]) => void;
   /** A player has a token on the map for their ruler to start from; asked at a press. */
   measuresFromToken?: () => boolean;
-  /** A token the viewer may move stands at this position, so a tap there picks it up; asked at a press. */
-  picksUpAt?: (at: Place) => boolean;
+  /** A token the viewer may move is under this press, so a tap there picks it up. */
+  picksUpAt?: (at: PointerAt) => boolean;
   /** A token is held, so a press puts it down; asked at a press. */
   holdsToken?: () => boolean;
 }
@@ -210,7 +210,7 @@ export function useMeasureTools({ isGM, cells, scale, markDirty, measuresFromTok
           return true;
         }
         // A player's ruler starts at their token, so a press sets its end.
-        if (pins && measuresFromToken() && !picksUpAt(gridCoords)) {
+        if (pins && measuresFromToken() && !picksUpAt(at)) {
           setRulerEnd(via === 'drag' ? null : gridCoords);
           rulerPressRef.current = { from: at, via };
           return true;
