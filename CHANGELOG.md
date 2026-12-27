@@ -249,6 +249,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A change, a message or a roll is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM or an administrator, was removed from the campaign or lost their right to the token, file or campaign it changed or deleted went through all the same. It is now refused, and nothing is changed.
 
+- **The first answer to an invitation is the one that counts.** Accepting and declining one at the same moment, in two tabs, could leave you in the campaign with the invitation declined. The second answer is now refused.
+
 - **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.
 
 - **What someone does at one table cannot land in another.** A connection that joined a second campaign while its last action was still waiting could put a roll, a combatant or a change of vibe in that campaign, without being its GM. Every action now stays in the campaign it was made in.

@@ -4795,8 +4795,9 @@ paths:
       description: |
         Marks the invitation as `DECLINED`. The invitation must belong to
         the authenticated user and currently be `PENDING`; an expired one can
-        still be declined. Does not create any campaign membership, and sends
-        no WebSocket event. A GM can invite the same user again afterwards,
+        still be declined. The first answer stored stands, so of an accept and
+        a decline sent together the second is refused with 400. Does not create
+        any campaign membership, and sends no WebSocket event. A GM can invite the same user again afterwards,
         which sets the same invitation back to `PENDING`.
       operationId: declineInvitation
       security:

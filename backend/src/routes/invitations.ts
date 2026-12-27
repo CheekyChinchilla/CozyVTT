@@ -249,11 +249,18 @@ router.post('/:id/decline', authenticated, async (req: AuthenticatedRequest, res
       return res.status(400).json({ message: 'Invitation already processed' });
     }
 
-    // Update invitation status
-    await changeThatWaits(userId, (tx) => tx.campaignInvitation.update({
-      where: { id: invitationId },
+    // Only while it is still pending, as an accept is: the first answer that
+    // is stored stands. One the GM withdrew meanwhile is not there any more.
+    const { count } = await changeThatWaits(userId, (tx) => tx.campaignInvitation.updateMany({
+      where: { id: invitationId, userId, status: 'PENDING' },
       data: { status: 'DECLINED' },
     }));
+    if (count === 0) {
+      const answered = await prisma.campaignInvitation.count({ where: { id: invitationId } });
+      return answered > 0
+        ? res.status(400).json({ message: 'Invitation already processed' })
+        : res.status(404).json({ message: 'Invitation not found' });
+    }
 
     return res.json({ message: 'Invitation declined' });
   } catch (error) {

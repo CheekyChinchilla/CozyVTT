@@ -1779,7 +1779,10 @@ Each character brought in loses a Horror d100 sheet's GM's Notes and every part 
 
 ### `POST /api/invitations/:id/decline`
 
-Decline a campaign invitation.
+Decline a campaign invitation. The first answer stored stands: a decline that
+comes to an invitation accepted meanwhile answers `400` with `Invitation already
+processed`, as an accept of one already declined does, and one the GM has
+withdrawn answers `404` with `Invitation not found`.
 
 ---
 
