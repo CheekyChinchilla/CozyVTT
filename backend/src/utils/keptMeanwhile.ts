@@ -24,17 +24,19 @@ import type { RequestHandler } from 'express';
 const came = new AsyncLocalStorage<{ bytes: number; readonly letGo: () => void }>();
 
 /**
- * What V8 gives, in bytes, each thing JSON is made of, and never less than it
- * does. Measured on Node 26 as the heap grew by, once collected, for forty
- * shapes of a few hundred to four thousand things read from JSON.
+ * What V8 gives, in bytes, each thing JSON is made of. Measured on Node 26 as
+ * the heap grew by, once collected, for fifty shapes of a few hundred to four
+ * thousand things read from JSON, and no less than it did for any of them.
  *
  * `object`: an object or a list before what it holds. `slot`: a place in one.
  * `text`: a string before its letters, of two bytes each. `number`: one with a
- * fraction, or past 31 bits. `shape`: what V8 keeps of an object's names in
- * the order they came, which others with the same share, so that ten thousand
- * walls cost their names once and as many objects with names of their own
- * each time. `loose`: a name in an object with too many for a shape, or one
- * that is a number. `numbered`: the first of those in an object.
+ * fraction, past 31 bits or -0, and any that has a name: V8 keeps a whole one
+ * so too once anything in the process has a fraction under that name. `shape`:
+ * what V8 keeps of an object's names in the order they came, which others with
+ * the same share, so that ten thousand walls cost their names once and as many
+ * objects with names of their own each time. `loose`: a name in an object with
+ * too many for a shape, or one that is a number. `numbered`: the first of
+ * those in an object.
  */
 const SIZES = { object: 56, slot: 8, text: 24, number: 16, shape: 136, loose: 72, numbered: 280 };
 /** How many names an object may have for V8 to keep them as a shape, which it does up to 128. */
@@ -46,9 +48,9 @@ const SHAPES_KNOWN = 1_000;
 const isNumbered = (name: string | undefined): boolean => name !== undefined && name >= '0' && name < ':' && String(Number(name) >>> 0) === name;
 
 /**
- * How many bytes of memory `value` takes at most, which is as JSON gives it or
- * as a schema made it of that. Many small things take far more than their text
- * does: `{}` is two characters, and sixty-four bytes in a list.
+ * How many bytes of memory `value` takes, by the sizes above, which is as JSON
+ * gives it or as a schema made it of that. Many small things take far more
+ * than their text does: `{}` is two characters, and sixty-four bytes in a list.
  */
 export function bytesOf(value: unknown): number {
   let bytes = 0;
@@ -58,7 +60,7 @@ export function bytesOf(value: unknown): number {
   while (left.length > 0) {
     const one = left.pop();
     if (typeof one === 'string') bytes += SIZES.text + 2 * one.length;
-    else if (typeof one === 'number') bytes += (one | 0) === one ? 0 : SIZES.number;
+    else if (typeof one === 'number') bytes += Object.is(one | 0, one) ? 0 : SIZES.number;
     else if (ArrayBuffer.isView(one)) bytes += SIZES.object + one.byteLength;
     else if (Array.isArray(one)) {
       bytes += SIZES.object + SIZES.slot * one.length;
@@ -70,7 +72,8 @@ export function bytesOf(value: unknown): number {
       if (isNumbered(entries[0]?.[0])) bytes += SIZES.numbered;
       let shape: number | undefined = 0;
       for (const [name, item] of entries) {
-        left.push(item);
+        if (typeof item === 'number') bytes += SIZES.number;
+        else left.push(item);
         if (isNumbered(name)) {
           bytes += SIZES.loose;
           continue;

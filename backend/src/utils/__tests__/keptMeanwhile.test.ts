@@ -38,6 +38,9 @@ describe('bytesOf', () => {
     ['objects with a small number for a name', 360, times(500, () => ({ 34: 1 }))],
     ['objects with fifty numbers for names', 3_184, times(50, () => named(50, (each) => String((each + 1) * 50)))],
     ['numbers with a fraction', 24, times(500, (n) => n + 0.5)],
+    ['whole numbers under a name that has had a fraction', 128, times(500, (n) => ({ x1: n, y1: n, x2: n, y2: n }))],
+    ['whole numbers in a list', 8, times(500, (n) => n)],
+    ['zeros below nothing', 22, times(500, () => -0)],
     ['walls', 152, times(500, (n) => ({ id: `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-000000000000`, x1: 1, y1: 0.5, x2: 3, y2: 7, type: 'wall' }))],
   ])('says no less of %s than they take', (_what, bytes, value) => {
     expect(bytesOf(value)).toBeGreaterThanOrEqual(bytes * value.length);
@@ -45,8 +48,8 @@ describe('bytesOf', () => {
 
   it('counts the names many objects share once, so that a map\'s walls come to a few megabytes', () => {
     const walls = times(500, (n) => ({ id: `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-000000000000`, x1: 1, y1: 0.5, x2: 3, y2: 7, type: 'wall' }));
-    // Ten thousand of these, two or three times over, are inside what one account may keep.
-    expect(bytesOf(walls) / walls.length).toBeLessThan(270);
+    // Five thousand of these, all a map may have, five times over are inside what one account may keep.
+    expect(bytesOf(walls) / walls.length).toBeLessThan(320);
   });
 
   it('knows so many shapes again and no more, and counts every name past those', () => {
