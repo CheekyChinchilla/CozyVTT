@@ -907,6 +907,8 @@ describe('drawDynamicLighting', () => {
     withLight: boolean; globalIllumination?: boolean; sightRadius?: number; noTokens?: boolean; withMemory?: boolean;
     /** The screen's pixel ratio, and the view; 1 and the plain view by default. */
     dpr?: number; view?: Pick<Viewport, 'zoom' | 'panOffset'>;
+    /** Whose sight it is drawn by, in place of one token; and what stops it. */
+    viewers?: Token[]; walls?: WallSegment[];
   }) {
     const at: Viewport = { ...viewport, ...opts.view };
     const main = makeOpRecorder();
@@ -919,9 +921,9 @@ describe('drawDynamicLighting', () => {
     const terrainCanvas = { width: W, height: H } as unknown as HTMLCanvasElement;
 
     const token = makeToken('a', { sightRadius: opts.sightRadius ?? 0 } as Partial<Token>);
-    const myTokens = opts.noTokens ? [] : [token];
+    const myTokens = opts.noTokens ? [] : opts.viewers ?? [token];
     const gi = opts.globalIllumination ?? false;
-    const vision = computeVisionState(myTokens, opts.withLight ? [light] : [], [], at, { globalIllumination: gi });
+    const vision = computeVisionState(myTokens, opts.withLight ? [light] : [], opts.walls ?? [], at, { globalIllumination: gi });
 
     const lightHolder = holderFor(lightOnly.ctx, W, H);
     const coverageHolder = holderFor(coverage.ctx, W, H);
@@ -982,6 +984,24 @@ describe('drawDynamicLighting', () => {
       const { main } = run({ withLight: false, sightRadius: JSON.parse(held) });
       expect(main.gradients).toEqual(run({ withLight: false, sightRadius: 0 }).main.gradients);
     });
+
+  // Each token's own, so a token on the far side of the wall does not let it through.
+  it('stops the glow round a token at the walls that stop its sight', () => {
+    const wall: WallSegment = { id: 'w1', x1: 60, y1: 0, x2: 60, y2: 150, type: 'wall' };
+    const viewers = [makeToken('a', { position: { x: 0, y: 1 } }), makeToken('b', { position: { x: 2, y: 1 } })];
+    const { main } = run({ withLight: false, viewers, walls: [wall] });
+    /** How far across the map each glow may paint: the ends of the last shape drawing was held to before it. */
+    const methods = main.ops.map((c) => c.method);
+    const heldTo = main.ops.flatMap((op, i) => {
+      if (op.method !== 'arc') return [];
+      const clip = methods.lastIndexOf('clip', i);
+      const across = main.ops.slice(methods.lastIndexOf('beginPath', clip), clip).filter((c) => c.method === 'moveTo' || c.method === 'lineTo').map((c) => Number(c.args[0]));
+      return [[op.args[0], Math.round(Math.min(...across)), Math.round(Math.max(...across))]];
+    });
+    expect(heldTo).toEqual([[25, 0, 60], [125, 60, 150]]);
+    // And lets go of the shape after it, for what is drawn next.
+    expect(main.ops.filter((c) => c.method === 'save')).toHaveLength(main.ops.filter((c) => c.method === 'restore').length);
+  });
 
   it('draws remembered ground as a grey, darker copy of the terrain, masked to what is out of sight', () => {
     const { memoryMask, memory, main } = run({ withLight: false, withMemory: true });

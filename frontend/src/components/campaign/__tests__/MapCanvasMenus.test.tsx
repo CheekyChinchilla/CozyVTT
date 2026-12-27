@@ -709,10 +709,25 @@ describe('what each item does', () => {
   it('Duplicate Token places a copy a square along and closes the menu', async () => {
     const { closed } = await chooseOn(goblin({ position: { x: 2, y: 10 } }), 'Duplicate Token');
     expect(h.api.addToken).toHaveBeenCalledWith('campaign-1', 'map-a', expect.objectContaining({
-      position: { x: 3, y: 11 }, characterId: null, conditions: [],
+      name: 'Goblin', position: { x: 3, y: 11 }, keepClear: true, characterId: null, conditions: [],
     }));
     expect(useGameStore.getState().tokens['tok-copy']).toBeDefined();
     expect(closed).toBe(true);
+  });
+
+  it('Duplicate Token shows the copy where the server put it, when another took the place meanwhile', async () => {
+    h.api.addToken.mockImplementationOnce((_c: string, _m: string, body: Partial<Token>) =>
+      Promise.resolve({ token: { ...goblin(), ...body, id: 'tok-copy', position: { x: 4, y: 11 } } }));
+    await chooseOn(goblin({ position: { x: 2, y: 10 } }), 'Duplicate Token');
+    expect(useGameStore.getState().tokens['tok-copy'].position).toEqual({ x: 4, y: 11 });
+  });
+
+  it('Duplicate Token puts a copy clear of the tokens beside its original', async () => {
+    render(<MapCanvas />);
+    show(goblin({ position: { x: 2, y: 10 } }), goblin({ id: 'tok-first', position: { x: 3, y: 11 } }));
+    rightClick(2, 10);
+    await choose('Duplicate Token');
+    expect(h.api.addToken).toHaveBeenCalledWith('campaign-1', 'map-a', expect.objectContaining({ position: { x: 3, y: 10 } }));
   });
 
   it('Duplicate Token of a token with no place on the map adds nothing, and says to put it down first', async () => {

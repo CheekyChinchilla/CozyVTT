@@ -26,10 +26,11 @@
 
 import type { CampaignMap, Position, Size } from '@/types';
 import type { FogState } from '@/types/walls';
+import { boxesOverlap, isClearPlace, nearestClearPlace } from '@/utils/rules/clearPlaces';
 import { gridTypeOf, HEX_GRID_TYPES, roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
 import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { ArrowKey, PxRect } from './gridUnits';
-import { hexAt, hexCentre, hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type Hex, type HexMap } from './hexGrid';
+import { hexAt, hexCentre, hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, isFreeStand, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type Hex, type HexMap } from './hexGrid';
 import type { Point } from './mapGeometry';
 
 export { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
@@ -394,7 +395,7 @@ export function droppedPosition(cells: GridCells, at: Position, size: Size): Pos
  * The position sent with a new token of `size` that nobody dropped, near a
  * point. On hexes it is the nearest place where it is clear of `others`, or
  * with none left the hex the point is in; the server keeps it, unless another
- * token has come to stand there. On any other map it is the square the point
+ * token has come to be in its way. On any other map it is the square the point
  * is in, and the server looks for a free one from there.
  */
 export function freePosition(cells: GridCells, at: Position, size: Size, others: readonly CentredToken[]): Position {
@@ -425,12 +426,38 @@ export function resizedPosition(cells: GridCells, token: CentredToken, size: Siz
 }
 
 /**
- * Where a copy of a token goes: on a map of squares, one along and one up
- * from it. With no grid, directly to its right, edge to edge, or to its left
- * where the map has no room on the right. On hexes, the nearest place to its
- * right, and then to its left, where the two share no hex.
+ * Where a copy of a token goes: beside it (nextTo) while that is clear of the
+ * token itself and of `others`, and else the nearest place to it that is, by
+ * whole squares, or on hexes as the server finds one (nearestFreeStand). With
+ * no grid, whole squares from the place beside it can be other places, where
+ * the map's edge moved that one. They are asked last, as the server asks them
+ * (placeKeptClear), so what is sent is what is stored. With none left there
+ * either, beside it all the same.
  */
-export function besidePosition(cells: GridCells, from: Position, size: Size): Position {
+export function besidePosition(cells: GridCells, from: Position, size: Size, others: readonly CentredToken[] = []): Position {
+  const all: readonly CentredToken[] = [{ position: from, size }, ...others];
+  const next = nextTo(cells, from, size);
+  if (isClearOf(cells, next, size, all)) return next;
+  const hexes = hexesOf(cells);
+  if (!hexes) return nearestClearPlace(cells, keptOnMap(cells, from, size), size, all) ?? nearestClearPlace(cells, next, size, all) ?? next;
+  // From the hex itself: its place as stored is rounded, which would pick between places as near.
+  const free = nearestFreeStand(hexes, standWithin(hexes, middleIn(hexes, from, size), size), size, all);
+  return free ? standPosition(hexes, free, size) : next;
+}
+
+/** Whether a token of `size` at a position is in nobody's way, as the server asks it too: isClearPlace, or on hexes isFreeStand. */
+function isClearOf(cells: GridCells, position: Position, size: Size, others: readonly CentredToken[]): boolean {
+  const hexes = hexesOf(cells);
+  return hexes ? isFreeStand(hexes, { position, size }, others) : isClearPlace(cells.type, position, size, others);
+}
+
+/**
+ * The place beside a token: on a map of squares, one along and one up from
+ * it. With no grid, directly to its right, edge to edge, or to its left where
+ * the map has no room on the right. On hexes, the nearest place to its right,
+ * and then to its left, where the two share no hex.
+ */
+function nextTo(cells: GridCells, from: Position, size: Size): Position {
   if (isHex(cells.type)) return besideOnHexes(cells, from, size);
   if (!standsAnywhere(cells.type)) return keptOnMap(cells, { x: from.x + 1, y: from.y + 1 }, size);
   const right = from.x + size.width;
@@ -491,15 +518,9 @@ export function onItsHexes(cells: GridCells, token: CentredToken, at: Position):
   return hexesUnder(hexes, token).some((hex) => hex.col === col && hex.row === row);
 }
 
-/** How much of a square two tokens may share, across or up, and still stand side by side where there is no grid. */
-const SHOULDER_ROOM = 0.1;
-
 /**
- * Whether two tokens stand in each other's space: on a map of squares, when
- * they cover a square between them, and on one of hexes, a hex (hexesUnder);
- * with no grid, when they share more than a tenth of a square both across and
- * up. What they share is counted to a thousandth, as positions are kept, so a
- * tenth is a tenth wherever they stand.
+ * Whether two tokens stand in each other's space: on a map of hexes, when a
+ * hex is under both (hexesUnder), and on any other as boxesOverlap says.
  */
 export function footprintsOverlap(
   cells: GridCells,
@@ -511,9 +532,5 @@ export function footprintsOverlap(
     const under = hexesUnder(hexes, b);
     return hexesUnder(hexes, a).some((hex) => under.some(({ col, row }) => col === hex.col && row === hex.row));
   }
-  const allowed = standsAnywhere(cells.type) ? SHOULDER_ROOM : 0;
-  const shares = (from: number, length: number, otherFrom: number, otherLength: number): boolean =>
-    roundPosition(Math.min(from + length, otherFrom + otherLength) - Math.max(from, otherFrom)) > allowed;
-  return shares(a.position.x, a.size.width, b.position.x, b.size.width)
-    && shares(a.position.y, a.size.height, b.position.y, b.size.height);
+  return boxesOverlap(cells.type, a, b);
 }

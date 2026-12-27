@@ -19,7 +19,7 @@ import { MAP_LIMITS } from '@/constants/mapLimits';
 import type { GridType } from '@/utils/rules/mapGrid';
 import { hasGridLines, isHex } from './map/coords';
 import { effectiveDpr } from './map/layerCanvas';
-import { drawHexGrid } from './map/layers/drawHexGrid';
+import { drawHexGrid, HEX_GRID_LIMITS } from './map/layers/drawHexGrid';
 import { drawPictureOver, pictureArea, type PicturePlacement } from './map/picturePlacement';
 import type { MapPicture } from './useMapPicture';
 
@@ -29,6 +29,13 @@ const PREVIEW_PX = 280;
 export interface PreviewPart { x: 'left' | 'middle' | 'right'; y: 'top' | 'middle' | 'bottom' }
 
 export const PREVIEW_MIDDLE: PreviewPart = { x: 'middle', y: 'middle' };
+
+/** A map's side as it is previewed: a size on its way to being typed may make thousands of squares. */
+const previewed = (side: number): number => Math.min(side, MAP_LIMITS.maxSide);
+
+/** The zoom from which the lines are drawn: closer than on the map itself (HEX_GRID_LIMITS) they are left out here too. */
+export const zoomWithLines = (width: number, height: number): number =>
+  (HEX_GRID_LIMITS.leastAcrossPx * Math.max(previewed(width), previewed(height))) / PREVIEW_PX;
 
 /** Where the map starts in the preview, along one side. A map that fits is centred, whichever part is asked for. */
 function startOf(drawn: number, side: PreviewPart['x'] | PreviewPart['y']): number {
@@ -87,9 +94,8 @@ export default function MapGridPreview({
     }
     if (picture.state !== 'ready') return;
 
-    // A size on its way to being typed may make thousands of squares.
-    const columns = Math.min(width, MAP_LIMITS.maxSide);
-    const rows = Math.min(height, MAP_LIMITS.maxSide);
+    const columns = previewed(width);
+    const rows = previewed(height);
 
     // Scale the entire map to fit inside PREVIEW_PX, then apply zoom on top.
     // How large a square is drawn on the map itself makes no difference here.
@@ -117,6 +123,8 @@ export default function MapGridPreview({
       ctx.restore();
       return;
     }
+
+    if (zoom < zoomWithLines(columns, rows)) return;
 
     // Grid overlay, clipped to the map bounds so lines don't bleed outside
     ctx.save();

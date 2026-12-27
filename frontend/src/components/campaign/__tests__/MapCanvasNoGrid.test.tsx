@@ -620,7 +620,7 @@ describe('a new token', () => {
     expect(placed()).toEqual([{ x: 3, y: 12 }]);
   });
 
-  it.each([['none', { x: 5.5, y: 4.24 }], ['square', { x: 4, y: 5 }]] as const)('duplicated goes beside its original, on a map of kind %s', async (gridType, lands) => {
+  it.each([['none', { x: 5.5, y: 4.24 }], ['square', { x: 5, y: 4 }]] as const)('duplicated goes beside its original, on a map of kind %s', async (gridType, lands) => {
     h.set({ currentMap: mapWith(gridType) });
     render(<MapCanvas />);
     show(goblin(gridType === 'none' ? 3.5 : 3, gridType === 'none' ? 4.24 : 4, { size: { width: 2, height: 2 } }));

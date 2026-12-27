@@ -83,6 +83,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token moved again straight away keeps up with you.** A second arrow key or drop within a moment of the first could leave the token drawn on its earlier square, before it jumped to the new one. See [Moving Your Token](docs/PLAYER_GUIDE.md#moving-your-token).
 
+- **A duplicated token lands on a free square.** It went one square along and one up whatever stood there, so two copies of a token lay on each other, and the copy of a large creature covered part of it. See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
+
 - **The arrow keys move a token that stands between two squares.** One left there by an older version or a script stayed where it was at every press, until it was dragged. A press now puts it on a whole square.
 
 - **A double click on the button that answers a question counts once.** The second click could do the same thing again as the question closed, so **Import** could make two copies of a Universal VTT map, and **Delete** could report an error for a map already gone.
@@ -110,6 +112,10 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **The Creature Library's CR filter shows the whole rating.** It was too narrow, so **All CR** read "All C".
 
 - **A creature's CR stays on one line on a phone.** Beside a long creature type in the **Creature Library**, a rating such as "CR 1/4" broke onto two lines.
+
+- **Fit to Screen shows the whole of a very large map.** It stopped at 10%, as **Zoom Out** and the mouse wheel did, so a map of 500 squares could run past the edges of the view. Grid lines too close to tell apart are left out until you zoom in, in the preview of **Create Map** and **Edit Map** too. See [Moving Around the Map](docs/USER_GUIDE.md#moving-around-the-map).
+
+- **The hints in Create Map and Edit Map are easier to read.** Those under the settings and the map preview, and the zoom figure above it, were drawn at half strength. They now have the same colour as the words beside them.
 
 - **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.
 
@@ -188,6 +194,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **A token whose stored position is damaged no longer sees from the wrong spot.** On a lit map its player could be shown what can be seen from a corner. Until the GM puts it down, only the GM is sent it, its details say **No place on the map**, and it cannot be duplicated.
 
 - **A damaged wall no longer shows players what stands behind the others.** With lighting on, one stored without readable ends could open a gap in every other wall for a player's token. CozyVTT now passes over it when it works out sight.
+
+- **The glow around a player's own token stops at a wall.** On a map with dynamic lighting, a token standing close to a closed wall lit the dark on the far side faintly. It showed nothing of what was there, and the glow now ends where the token's sight does.
 
 - **A door or light stored in a damaged form works where it is drawn.** Players could not open such a door on a map with lighting or fog, and a light could show nothing on the map while players saw by it. Exporting and importing the campaign now keeps such doors, walls and lights.
 

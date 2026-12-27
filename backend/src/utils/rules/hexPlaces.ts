@@ -1,0 +1,408 @@
+/**
+ * rules/hexPlaces.ts
+ * Where the hexes of a map are, which of them a token covers, and where there
+ * is room for one more.
+ *
+ * ---------------------------------------------------------------------------
+ * DUPLICATED FILE: these two copies must stay byte-for-byte identical:
+ *   frontend/src/utils/rules/hexPlaces.ts
+ *   backend/src/utils/rules/hexPlaces.ts
+ * ---------------------------------------------------------------------------
+ * A parity test in the backend suite (__tests__/hexPlaces.test.ts) compares
+ * the two files and fails on any difference. Edit one, copy it to the other.
+ *
+ * The page sends a new token to a free place and the server keeps it there or
+ * finds another, so both ask the same question. What only the page asks of
+ * hexes, and all of it that is in map pixels, is in its own
+ * components/campaign/map/hexGrid.ts, which is built on this.
+ *
+ * Two layouts. `hex-rows`: hexes with a point at the top, side by side in
+ * rows, each odd row half a hex further right. `hex-columns`: hexes with a
+ * flat top, one under another in columns, each odd column half a hex further
+ * down. A cell is the distance between the centres of two neighbours, so a
+ * hex is one cell wide along its row or column, and from point to point 2/√3
+ * of one.
+ *
+ * The first hex, column 0 and row 0, touches the map's top and left edges.
+ * The map is the same box as a map of squares, `cols` by `rows` cells, so its
+ * fog, picture and token positions are counted alike. Hexes do not fill it
+ * evenly: rows of hexes are √3/2 of a cell apart, an odd row has half a hex at
+ * each end, and the edges cut others. A token may stand where its own box, as
+ * wide and high as its size, is whole on the map, which is what the server
+ * keeps it to (clampTokenPosition).
+ *
+ * Points are in cells from the top left. A token's position is in cells from
+ * the bottom left, and is a CentredToken's or what positionAbout gives.
+ *
+ * A point equally near two or three hexes, on an edge or at a corner, is in
+ * the one whose centre is lowest, and of two as low the one further right, as
+ * a square's top and left edges belong to it.
+ *
+ * Both layouts are one sum: `line` is the row or the column a hex is in and
+ * `place` its number there, `along` runs down the line and `across` from line
+ * to line. Only `lineOf`, `hexIn` and `pointOf` tell the layouts apart.
+ */
+
+import { roundPosition, type HexLayout } from './mapGrid';
+import { addUpRuns, isMarked, markRun, noRuns } from './markedRuns';
+import { clampTokenPosition, ownReach, sizeInCells, standsOnCorner, standsOnOther, tokenCentre, WIDEST_SIDE, type CentredToken } from '../tokenCentre';
+
+export interface Point { x: number; y: number }
+export interface Size { width: number; height: number }
+
+/** The hexes of a map: its layout, and its width and height in cells. */
+export interface HexCells { type: HexLayout; cols: number; rows: number }
+
+/** A hex, by its column and row counted from 0 at the top left. One past the map's top or left edge is below 0. */
+export interface Hex { col: number; row: number }
+
+// Lengths in cells.
+export const CENTRE_TO_CORNER = 1 / Math.sqrt(3);
+export const LINE_APART = Math.sqrt(3) / 2;
+/** A difference below this, in a length in cells or in its square, is what the arithmetic loses and no more. */
+export const NEARLY = 1e-9;
+
+// ── The two layouts as one ──────────────────────────────────────────────────
+
+export const lineOf = (type: HexLayout, { col, row }: Hex): { line: number; place: number } => (type === 'hex-rows' ? { line: row, place: col } : { line: col, place: row });
+export const hexIn = (type: HexLayout, line: number, place: number): Hex => (type === 'hex-rows' ? { col: place, row: line } : { col: line, row: place });
+/** Its own inverse: of a point it gives `along` as x and `across` as y. */
+export const pointOf = (type: HexLayout, along: number, across: number): Point => (type === 'hex-rows' ? { x: along, y: across } : { x: across, y: along });
+
+/** 1 for a line set half a hex further along, else 0. */
+export const offsetOf = (line: number): number => Math.abs(line % 2);
+/** How far along its line the first hex of it is centred. */
+const startOf = (line: number): number => (1 + offsetOf(line)) / 2;
+
+/** The whole numbers from one up to another. As many as lie between, so it ends where they are too large to tell from the next. */
+export const wholesFrom = (first: number, last: number): number[] => Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
+
+// ── Where a token may be centred ────────────────────────────────────────────
+
+/**
+ * A place a token may be centred on, in cells: a hex's middle, or one of the
+ * two corners on the line through it from line to line. Every corner of the
+ * pattern is one of those two of exactly one hex.
+ */
+export interface Site { hex: Hex; part: 'middle' | 'first' | 'last'; at: Point }
+
+const PART_ACROSS = { middle: CENTRE_TO_CORNER, first: 0, last: 2 * CENTRE_TO_CORNER } as const;
+
+export function siteOf(type: HexLayout, hex: Hex, part: Site['part']): Site {
+  const { line, place } = lineOf(type, hex);
+  return { hex, part, at: pointOf(type, place + startOf(line), line * LINE_APART + PART_ACROSS[part]) };
+}
+
+/** The nearest of some sites, and any as near as it. */
+function nearestSites(sites: readonly Site[], to: Point): Site[] {
+  const far = sites.map(({ at }) => (at.x - to.x) ** 2 + (at.y - to.y) ** 2);
+  const least = Math.min(...far) + NEARLY;
+  // Asked this way round, a point that is no number leaves them all, and never none.
+  return sites.filter((_, i) => !(far[i] > least));
+}
+
+/** The nearest of some sites, by the rule above where two or three are equally near. */
+export const nearestSite = (sites: readonly Site[], to: Point): Site =>
+  nearestSites(sites, to).reduce((best, site) => (site.at.y > best.at.y || (site.at.y === best.at.y && site.at.x > best.at.x) ? site : best));
+
+/** The site of the hex a point is in: one of the two nearest in each of the two lines about it. */
+export function middleUnder(type: HexLayout, to: Point): Site {
+  const { x: along, y: across } = pointOf(type, to.x, to.y);
+  const above = Math.floor((across - CENTRE_TO_CORNER) / LINE_APART);
+  const middle = (line: number, further: 0 | 1): Site => siteOf(type, hexIn(type, line, Math.floor(along - startOf(line)) + further), 'middle');
+  return nearestSite([middle(above, 0), middle(above, 1), middle(above + 1, 0), middle(above + 1, 1)], to);
+}
+
+/** The six corners of a hex as sites, in order round it from its first. */
+export function cornersOf(type: HexLayout, hex: Hex): Site[] {
+  const { line, place } = lineOf(type, hex);
+  const after = place + offsetOf(line);
+  return [
+    siteOf(type, hex, 'first'),
+    siteOf(type, hexIn(type, line - 1, after), 'last'),
+    siteOf(type, hexIn(type, line + 1, after), 'first'),
+    siteOf(type, hex, 'last'),
+    siteOf(type, hexIn(type, line + 1, after - 1), 'first'),
+    siteOf(type, hexIn(type, line - 1, after - 1), 'last'),
+  ];
+}
+
+/** The parts of a hex a token of `size` may be centred on: those two of its corners, or its middle (standsOnCorner). */
+const partsFor = (size: Size): readonly Site['part'][] => (standsOnCorner(size) ? ['first', 'last'] : ['middle']);
+
+/** The site a token of `size` put down at a point goes to, the map's edges not asked. */
+export function siteUnder(type: HexLayout, to: Point, size: Size): Site {
+  const middle = middleUnder(type, to);
+  return standsOnCorner(size) ? nearestSite(cornersOf(type, middle.hex), to) : middle;
+}
+
+// ── On the map ──────────────────────────────────────────────────────────────
+
+/** The position of a token of `size` centred on a point, before it is rounded. */
+const positionOf = (map: HexCells, at: Point, { width, height }: Size): Point => ({ x: at.x - width / 2, y: map.rows - at.y - height / 2 });
+
+/** The position of a token of `size` centred on a point as it is sent and stored, to a thousandth of a cell. */
+export function positionAbout(map: HexCells, at: Point, size: Size): Point {
+  const { x, y } = positionOf(map, at, size);
+  return { x: roundPosition(x), y: roundPosition(y) };
+}
+
+/** Whether a token of `size` centred on a site is whole on the map, by the position it is stored at. */
+export function hasRoom(map: HexCells, { at }: Site, size: Size): boolean {
+  const { x, y } = positionAbout(map, at, size);
+  const kept = clampTokenPosition({ x, y }, size, { width: map.cols, height: map.rows });
+  return kept.x === x && kept.y === y;
+}
+
+/** A point moved, by no more than it must be, so that a token of `size` centred there is whole on the map. */
+export function keptCentre(map: HexCells, at: Point, size: Size): Point {
+  const position = clampTokenPosition(positionOf(map, at, size), size, { width: map.cols, height: map.rows });
+  return { x: position.x + size.width / 2, y: map.rows - position.y - size.height / 2 };
+}
+
+/** How many lines, and places in a line, from the hex under a point on the map the nearest one with room can be. */
+const ROOM_REACH = 2;
+
+/**
+ * The nearest site with room for a token of `size` to a point already kept on
+ * the map (keptCentre); null where the map has none. Of several as near it is
+ * the highest of those that leave the token on the hex `own` (tokenSite),
+ * where that is given and one does.
+ */
+export function siteWithRoom(map: HexCells, to: Point, size: Size, own: Hex | null = null): Site | null {
+  const under = siteUnder(map.type, to, size);
+  if (!own && hasRoom(map, under, size)) return under;
+  const { line, place } = lineOf(map.type, under.hex);
+  const parts = partsFor(size);
+  const sites: Site[] = [];
+  for (const l of wholesFrom(line - ROOM_REACH, line + ROOM_REACH)) {
+    for (const p of wholesFrom(place - ROOM_REACH, place + ROOM_REACH)) {
+      for (const part of parts) {
+        const site = siteOf(map.type, hexIn(map.type, l, p), part);
+        if (hasRoom(map, site, size)) sites.push(site);
+      }
+    }
+  }
+  const isOnOwn = ({ at }: Site): boolean => {
+    const { col, row } = middleUnder(map.type, at).hex;
+    return own !== null && col === own.col && row === own.row;
+  };
+  if (sites.length === 0) return null;
+  const onOwn = nearestSites(sites, to).filter(isOnOwn);
+  if (onOwn.length === 0) return nearestSite(sites, to);
+  return onOwn.reduce((best, site) => (site.at.y < best.at.y || (site.at.y === best.at.y && site.at.x > best.at.x) ? site : best));
+}
+
+/**
+ * The site a token stands on: the one it would go to if it were put down where
+ * it is, for one off the hexes and on a map with no room for it as well. Null
+ * for one with no place (placeOf).
+ */
+export function tokenSite(map: HexCells, token: CentredToken): Site | null {
+  const centre = tokenCentre(token, 1, map.rows);
+  const size = sizeInCells(token.size);
+  if (!centre) return null;
+  const kept = keptCentre(map, centre, size);
+  return siteWithRoom(map, kept, size) ?? siteUnder(map.type, kept, size);
+}
+
+// ── The hexes a token covers ────────────────────────────────────────────────
+
+/** Places of one line in a row, from the first to the last of them. */
+export interface Run { line: number; first: number; last: number }
+
+/** The sites of one part that are nearer to a point than `radius`, a run for each line; only those of the lines from one to another, where they are given. */
+function runsWithin(type: HexLayout, part: Site['part'], at: Point, radius: number, lines: [number, number] = [-Infinity, Infinity]): Run[] {
+  const { x: along, y: across } = pointOf(type, at.x, at.y);
+  const lineAt = (far: number): number => (far - PART_ACROSS[part]) / LINE_APART;
+  return wholesFrom(Math.max(lines[0], Math.ceil(lineAt(across - radius))), Math.min(lines[1], Math.floor(lineAt(across + radius)))).flatMap((line) => {
+    const off = line * LINE_APART + PART_ACROSS[part] - across;
+    const half = Math.sqrt(Math.max(0, radius ** 2 - off ** 2));
+    const [first, last] = [Math.floor(along - half - startOf(line)) + 1, Math.ceil(along + half - startOf(line)) - 1];
+    return first <= last ? [{ line, first, last }] : [];
+  });
+}
+
+/**
+ * The hexes a token of `size` covers from a site, a run for each line: those
+ * whose centres are inside a circle as wide as it is, and always the hex it is
+ * counted from, which is the one its site is in. One that is not square is as
+ * wide as its longer side, as for where it stands (standsOnCorner), so it
+ * covers as many whichever way it is turned and at every corner. A side past
+ * the widest a token may have (WIDEST_SIDE) counts as that wide, so there are
+ * never more than its hexes.
+ */
+function runsUnder(type: HexLayout, { at }: Site, { width, height }: Size): Run[] {
+  const runs = runsWithin(type, 'middle', at, Math.min(Math.max(width, height), WIDEST_SIDE) / 2 - NEARLY);
+  const { line, place } = lineOf(type, middleUnder(type, at).hex);
+  const hasOwn = runs.some((run) => run.line === line && run.first <= place && place <= run.last);
+  return hasOwn ? runs : [...runs, { line, first: place, last: place }];
+}
+
+/** The hexes a token covers (runsUnder); none for one with no place. At the map's edge some may be past it. */
+export function hexesCovered(map: HexCells, token: CentredToken): Hex[] {
+  const site = tokenSite(map, token);
+  if (!site) return [];
+  return runsUnder(map.type, site, sizeInCells(token.size)).flatMap(({ line, first, last }) => wholesFrom(first, last).map((place) => hexIn(map.type, line, place)));
+}
+
+// ── A place that is free ────────────────────────────────────────────────────
+
+/** A token on a map of hexes, as another is kept off it. */
+export interface Standing {
+  token: CentredToken;
+  size: Size;
+  /** Where its centre is as it is stored. */
+  centre: Point;
+  /** What it stands on (tokenSite). */
+  site: Site;
+  /**
+   * Whether to share no hex with it is to be clear of it: it is stored on its
+   * site, and none of its ground is past its hexes (isAllHexes). It and
+   * another such token stand on each other (standsOnOther) only where a hex is
+   * under both.
+   */
+  isItsHexes: boolean;
+}
+
+/** Whether every hex under a token of `size` is counted (runsUnder). Its ground (ownReach) goes further where it is wider than there may be now. */
+const isAllHexes = ({ width, height }: Size): boolean => Math.max(width, height) <= WIDEST_SIDE;
+
+/** The tokens of a list that have a place, and where each stands. */
+export function tokensStanding(map: HexCells, tokens: readonly CentredToken[]): Standing[] {
+  return tokens.flatMap((token) => {
+    const [site, centre] = [tokenSite(map, token), tokenCentre(token, 1, map.rows)];
+    if (!site || !centre) return [];
+    const size = sizeInCells(token.size);
+    const stored = positionAbout(map, site.at, size);
+    return [{ token, size, centre, site, isItsHexes: isAllHexes(size) && stored.x === token.position?.x && stored.y === token.position.y }];
+  });
+}
+
+/** How far along its line a hex is, in halves of a hex, in which every line is alike. */
+const halvesOf = (line: number, place: number): number => 2 * place + offsetOf(line);
+
+/** The hexes a token of `size` covers from a part of the first hex (runsUnder), counted in halves. */
+const coversFrom = (type: HexLayout, part: Site['part'], size: Size): Run[] =>
+  runsUnder(type, siteOf(type, { col: 0, row: 0 }, part), size).map(({ line, first, last }) => ({ line, first: halvesOf(line, first), last: halvesOf(line, last) }));
+
+/**
+ * Asks where a token of `size` centred on one part of a hex would share a hex
+ * with another token: a run for each line, of how far from the other one's
+ * hex its own would be, in lines and in halves of a hex. It is the same
+ * wherever the two are, so it is worked out once for each size there is.
+ */
+function sharingWith(type: HexLayout, part: Site['part'], size: Size): (other: Standing) => Run[] {
+  const own = coversFrom(type, part, size);
+  const known = new Map<string, Run[]>();
+  return (other) => {
+    const shape = `${other.site.part} ${Math.max(other.size.width, other.size.height)}`;
+    const held = known.get(shape);
+    if (held) return held;
+    // The hexes under a token lie evenly either side of its centre on every line, so what is taken of a line is one run.
+    const lines = new Map<number, Run>();
+    for (const theirs of coversFrom(type, other.site.part, other.size)) {
+      for (const ours of own) {
+        const line = theirs.line - ours.line;
+        const [first, last] = [theirs.first - ours.last, theirs.last - ours.first];
+        const run = lines.get(line);
+        lines.set(line, run ? { line, first: Math.min(run.first, first), last: Math.max(run.last, last) } : { line, first, last });
+      }
+    }
+    const runs = [...lines.values()];
+    known.set(shape, runs);
+    return runs;
+  };
+}
+
+/**
+ * Whether a token at a position is in nobody's way: no hex is under it and
+ * under one of `others`, and it stands on none of them, nor they on it
+ * (standsOnOther), which one that was put on no hex may, and one wider than
+ * there may be now.
+ */
+export function isFreePlace(map: HexCells, token: CentredToken, others: readonly Standing[]): boolean {
+  const site = tokenSite(map, token);
+  if (!site) return true;
+  const sharing = sharingWith(map.type, site.part, sizeInCells(token.size));
+  const { line, place } = lineOf(map.type, site.hex);
+  return !others.some((other) => {
+    const from = lineOf(map.type, other.site.hex);
+    const along = halvesOf(line, place) - halvesOf(from.line, from.place);
+    return sharing(other).some((run) => run.line === line - from.line && run.first <= along && along <= run.last) || standsOnOther(other.token, token);
+  });
+}
+
+/** More than rounding a position to a thousandth of a cell moves a token's centre. */
+const ROUNDED_OFF = 0.001;
+
+/**
+ * The centre nearest to a point that a token of `size` can have, whole on the
+ * map, where it is free (isFreePlace); null where the map has none. It is the
+ * place the token would go to if it were put down at the point (siteWithRoom)
+ * where that is free, and of several others as near the lowest, then the one
+ * furthest left.
+ *
+ * The places each other token takes are marked, a run for each line near it,
+ * and then it goes out from the point line by line, both ways along each, and
+ * stops where nothing nearer is left. So no token is compared with a place,
+ * and a place is asked about once: the server asks this while the map is
+ * locked, and a map may hold a thousand tokens and a quarter of a million
+ * hexes.
+ */
+export function nearestFreePlace(map: HexCells, at: Point, size: Size, others: readonly Standing[]): Point | null {
+  const { type } = map;
+  const to = keptCentre(map, at, size);
+  const start = siteWithRoom(map, to, size);
+  if (!start) return null;
+  // Every line and every place of one that a centre whole on the map can be on, and one more at each end; hasRoom says which are. Those of a token wider than the map are past its edges.
+  const [least, most] = [-Infinity, Infinity].map((end) => keptCentre(map, { x: end, y: end }, size)).map(({ x, y }) => pointOf(type, x, y));
+  const [firstLine, lastLine] = [Math.floor((least.y - 2 * CENTRE_TO_CORNER) / LINE_APART), Math.ceil(most.y / LINE_APART)];
+  const [firstPlace, lastPlace] = [Math.floor(least.x) - 1, Math.ceil(most.x)];
+
+  const parts = partsFor(size).map((part) => {
+    const taken = noRuns(lastLine - firstLine + 1, lastPlace - firstPlace + 1);
+    const sharing = sharingWith(type, part, size);
+    for (const other of others) {
+      const from = lineOf(type, other.site.hex);
+      const along = halvesOf(from.line, from.place);
+      for (const run of sharing(other)) {
+        const line = from.line + run.line;
+        markRun(taken, line - firstLine, (along + run.first - offsetOf(line)) / 2 - firstPlace, (along + run.last - offsetOf(line)) / 2 - firstPlace);
+      }
+      if (other.isItsHexes && isAllHexes(size)) continue;
+      const reach = Math.max(ownReach(size), ownReach(other.size)) + ROUNDED_OFF;
+      for (const run of runsWithin(type, part, other.centre, reach, [firstLine, lastLine])) markRun(taken, run.line - firstLine, run.first - firstPlace, run.last - firstPlace);
+    }
+    addUpRuns(taken);
+    return { part, isTaken: (line: number, place: number): boolean => isMarked(taken, line - firstLine, place - firstPlace) };
+  });
+
+  const own = lineOf(type, start.hex);
+  if (parts.some(({ part, isTaken }) => part === start.part && !isTaken(own.line, own.place))) return start.at;
+
+  const { x: along, y: across } = pointOf(type, to.x, to.y);
+  const lines = wholesFrom(firstLine, lastLine)
+    .flatMap((line) => parts.map((part) => ({ line, ...part, away: Math.abs(line * LINE_APART + PART_ACROSS[part.part] - across) })))
+    .sort((a, b) => a.away - b.away);
+  let best: { at: Point; far: number } | null = null;
+  for (const { line, part, isTaken, away } of lines) {
+    if (best && away > best.far + NEARLY) break;
+    const nearest = along - startOf(line);
+    for (const [from, step] of [[Math.floor(nearest), -1], [Math.floor(nearest) + 1, 1]]) {
+      // No further along than the best yet is from the point.
+      const reach = best ? Math.sqrt(Math.max(0, (best.far + NEARLY) ** 2 - away ** 2)) : Infinity;
+      for (let place = from; place >= firstPlace && place <= lastPlace && Math.abs(place - nearest) <= reach; place += step) {
+        if (isTaken(line, place)) continue;
+        const site = siteOf(type, hexIn(type, line, place), part);
+        if (!hasRoom(map, site, size)) continue;
+        const far = Math.hypot(place - nearest, away);
+        const isBefore: boolean = !best || far < best.far - NEARLY
+          || (far < best.far + NEARLY && (site.at.y > best.at.y + NEARLY || (site.at.y > best.at.y - NEARLY && site.at.x < best.at.x)));
+        if (isBefore) best = { at: site.at, far };
+        break;
+      }
+    }
+  }
+  return best && best.at;
+}

@@ -209,6 +209,15 @@
  * So is the page's rule for how many squares hold a picture (utils/mapSize.ts),
  * which the Universal VTT import follows.
  *
+ * Where a new token is free to stand on a map of hexes, and a copy of one on
+ * any map. The page sends one to a free place and the server keeps it there
+ * or finds another (utils/tokenPlacement.ts), by the same files
+ * (utils/rules/hexPlaces.ts and clearPlaces.ts). The page's own modules
+ * (frontend/src/components/campaign/map/hexGrid.ts and coords.ts) are
+ * compiled here with all they are built on, and asked about the same maps:
+ * were the two to disagree, tokens added at once would stand between the
+ * page's hexes or on each other, and a copy would not be where the page put it.
+ *
  * The Universal VTT import's longest wait. An import waits for its turn and
  * then runs, each up to a limit (services/uvttImportQueue.ts), so the GM is
  * told why it failed before the bundled nginx gives up on the request and
@@ -262,7 +271,9 @@ import { Prisma, type MapDrawing } from '@prisma/client';
 import { GameSystem, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
 import { BUILT_IN_SYSTEM_IDS } from '../utils/rules/systemRules';
 import * as mapGrid from '../utils/rules/mapGrid';
-import { DISTANCE_UNITS, GRID_REPEAT, GRID_TYPES, HEX_GRID_TYPES, type GridType } from '../utils/rules/mapGrid';
+import { DISTANCE_UNITS, GRID_REPEAT, GRID_TYPES, HEX_GRID_TYPES, type GridType, type HexLayout } from '../utils/rules/mapGrid';
+import * as tokenCentre from '../utils/tokenCentre';
+import { placeKeptClear, placeWithNoDrop } from '../utils/tokenPlacement';
 import { drawingForArchive } from '../services/mapDrawings';
 import { MAP_FIELDS_SENT_TO_EVERYONE, MAP_FIELDS_FOR_THE_GM, MAP_FIELDS_DECIDED_PER_RECIPIENT, MAP_FIELDS_NEVER_SENT } from '../utils/spirit-layer';
 import { PASSWORD_FIELDS } from '../middleware/nulCharacter';
@@ -2323,5 +2334,163 @@ describe('where a map\'s picture is drawn', () => {
         }
       }
     }
+  });
+});
+
+describe('where the page puts a token and where the server does', () => {
+  interface At { x: number; y: number }
+  interface Placed { position: At; size: { width: number; height: number }; layer: string }
+  interface CellsOfMap { type: GridType; cols: number; rows: number }
+  interface HexMap { type: HexLayout; cellPx: number; cols: number; rows: number }
+  interface HexModule {
+    standWithin(map: HexMap, at: At, size: Placed['size']): At;
+    standPosition(map: HexMap, centre: At, size: Placed['size']): At;
+    hexesUnder(map: HexMap, token: Placed): { col: number; row: number }[];
+    nearestFreeStand(map: HexMap, at: At, size: Placed['size'], others: Placed[]): At | null;
+  }
+
+  interface CoordsModule {
+    keptOnMap(cells: CellsOfMap, position: At, size: Placed['size']): At;
+    besidePosition(cells: CellsOfMap, from: At, size: Placed['size'], others: Placed[]): At;
+  }
+
+  const compiledFiles = new Map<string, Record<string, unknown>>();
+  /** A module of the page, compiled and run with its own files, and none of the server's: `rel` has no `.ts`. */
+  function pageModule(rel: string): Record<string, unknown> {
+    const held = compiledFiles.get(rel);
+    if (held) return held;
+    const { outputText } = ts.transpileModule(read(`frontend/src/${rel}.ts`), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const exports: Record<string, unknown> = {};
+    compiledFiles.set(rel, exports);
+    const fileOf = (name: string): string => (name.startsWith('@/') ? name.slice(2) : path.posix.join(path.posix.dirname(rel), name));
+    vm.runInNewContext(outputText, { exports, require: (name: string) => pageModule(fileOf(name)) });
+    return exports;
+  }
+
+  function pagePlaces(): HexModule & CoordsModule {
+    const map = 'components/campaign/map';
+    const { standWithin, standPosition, hexesUnder, nearestFreeStand }: Partial<HexModule> = pageModule(`${map}/hexGrid`);
+    const { keptOnMap, besidePosition }: Partial<CoordsModule> = pageModule(`${map}/coords`);
+    if (!standWithin || !standPosition || !hexesUnder || !nearestFreeStand) throw new Error('hexGrid.ts no longer has standWithin, standPosition, hexesUnder and nearestFreeStand; update this test with the file');
+    if (!keptOnMap || !besidePosition) throw new Error('coords.ts no longer has keptOnMap and besidePosition; update this test with the file');
+    return { standWithin, standPosition, hexesUnder, nearestFreeStand, keptOnMap, besidePosition };
+  }
+  const page = pagePlaces();
+
+  it('is worked out by the page with files of its own', () => {
+    expect([...compiledFiles.keys()].sort()).toEqual([
+      'components/campaign/map/coords', 'components/campaign/map/gridUnits', 'components/campaign/map/hexGrid',
+      'utils/rules/clearPlaces', 'utils/rules/hexPlaces', 'utils/rules/mapGrid', 'utils/rules/markedRuns', 'utils/tokenCentre',
+    ]);
+  });
+
+  /** The same numbers from 0 up to 1 in every run. */
+  function numbers(seed: number): () => number {
+    let held = seed;
+    return () => { held = (held * 1103515245 + 12345) % 2 ** 31; return held / 2 ** 31; };
+  }
+
+  /** How many hexes are under more than one of some tokens, by the page. */
+  function shared(hexes: HexMap, placed: Placed[]): number {
+    const covered = placed.flatMap((token) => page.hexesUnder(hexes, token)).map(({ col, row }) => `${col},${row}`);
+    return covered.length - new Set(covered).size;
+  }
+
+  // Several adds sent the same place, as two pages send it that look at the same view.
+  it.each(HEX_GRID_TYPES.flatMap((type) => [1, 2, 3, 4].map((side) => [type, side] as const)))('goes to one of the page\'s hexes and shares none, on %s at size %i', (type, side) => {
+    const size = { width: side, height: side };
+    const hexes = { type, cellPx: 10, cols: 23, rows: 21 };
+    for (const middle of [{ x: 112, y: 97 }, { x: 0, y: 0 }, { x: 230, y: 210 }]) {
+      const asked = page.standPosition(hexes, page.standWithin(hexes, middle, size), size);
+      const placed: Placed[] = [];
+      for (let i = 0; i < 8; i++) {
+        const position = placeWithNoDrop(asked, size, 'token', { width: hexes.cols, height: hexes.rows, gridType: type }, placed);
+        const centre = tokenCentre.tokenCentre({ position, size }, hexes.cellPx, hexes.rows);
+        expect(centre && page.standPosition(hexes, page.standWithin(hexes, centre, size), size)).toEqual(position);
+        placed.push({ position, size, layer: 'token' });
+      }
+      expect(shared(hexes, placed)).toBe(0);
+    }
+  });
+
+  // Small maps filled by the page until it finds no place, then thinned: many have one place left, or none.
+  it.each(HEX_GRID_TYPES)('goes where the page would put it on a crowded map, or nowhere where the page finds no place, on %s', (type) => {
+    const next = numbers(type === 'hex-rows' ? 3 : 4);
+    const counted = { maps: 0, found: 0, none: 0, differ: 0 };
+    for (let round = 0; round < 40; round++) {
+      const [cols, rows] = [7 + Math.floor(next() * 4), 7 + Math.floor(next() * 4)];
+      const hexes = { type, cellPx: 10, cols, rows };
+      const side = 1 + (round % 4);
+      const size = { width: side, height: side };
+      const placed: Placed[] = [];
+      for (let i = 0; i < 70; i++) {
+        const wide = 1 + Math.floor(next() * 4);
+        const theirs = { width: wide, height: wide };
+        const free = page.nearestFreeStand(hexes, { x: next() * cols * 10, y: next() * rows * 10 }, theirs, placed);
+        if (free) placed.push({ position: page.standPosition(hexes, free, theirs), size: theirs, layer: 'token' });
+      }
+      if (round % 2 === 0) placed.splice(Math.floor(next() * placed.length), 1);
+      const [asked] = placed;
+      const stand = page.standWithin(hexes, { x: (asked.position.x + asked.size.width / 2) * 10, y: (rows - asked.position.y - asked.size.height / 2) * 10 }, size);
+      const from = page.standPosition(hexes, stand, size);
+      const free = page.nearestFreeStand(hexes, stand, size, placed);
+      const position = placeWithNoDrop(from, size, 'token', { width: cols, height: rows, gridType: type }, placed);
+      const expected = free ? page.standPosition(hexes, free, size) : from;
+      counted.maps += 1;
+      counted[free ? 'found' : 'none'] += 1;
+      if (position.x !== expected.x || position.y !== expected.y) counted.differ += 1;
+      if (free) expect(shared(hexes, [...placed, { position, size, layer: 'token' }])).toBe(0);
+    }
+    expect(counted).toMatchObject({ maps: 40, differ: 0 });
+    expect(Math.min(counted.found, counted.none)).toBeGreaterThan(6);
+  });
+
+  // Duplicate: the page sends the place it found beside the original, and the server asks again.
+  it.each(GRID_TYPES)('is one place for a copy, whatever the sizes of the tokens there, on a map of the type %s', (type) => {
+    const next = numbers(9);
+    const upTo = (most: number): number => 1 + Math.floor(next() * most);
+    const counted = { maps: 0, beside: 0, further: 0, differ: 0 };
+    for (let round = 0; round < 80; round++) {
+      const cells = { type, cols: 10 + upTo(6), rows: 10 + upTo(6) };
+      const put = (size: Placed['size']): Placed => ({ position: page.keptOnMap(cells, { x: next() * cells.cols, y: next() * cells.rows }, size), size, layer: 'token' });
+      const original = put(round % 3 === 0 ? { width: upTo(10), height: upTo(10) } : { width: upTo(3), height: upTo(3) });
+      const others = Array.from({ length: round % 20 }, () => put({ width: upTo(3), height: upTo(3) }));
+      const alone = page.besidePosition(cells, original.position, original.size, []);
+      const sent = page.besidePosition(cells, original.position, original.size, others);
+      const stored = placeKeptClear(sent, original.size, 'token', { width: cells.cols, height: cells.rows, gridType: type }, [original, ...others]);
+      counted.maps += 1;
+      counted[sent.x === alone.x && sent.y === alone.y ? 'beside' : 'further'] += 1;
+      if (stored.x !== sent.x || stored.y !== sent.y) counted.differ += 1;
+    }
+    expect(counted).toMatchObject({ maps: 80, differ: 0 });
+    expect(Math.min(counted.beside, counted.further)).toBeGreaterThan(15);
+  });
+
+  // With no grid a search asks other places from the original than from beside it, where the map's edge moved that.
+  it.each(GRID_TYPES)('is one place for a copy on a small map of the type %s with little room left, or none', (type) => {
+    const next = numbers(21);
+    const upTo = (most: number): number => 1 + Math.floor(next() * most);
+    const isWhole = (steps: number): boolean => Math.abs(steps - Math.round(steps)) < 0.0005;
+    const counted = { maps: 0, beside: 0, further: 0, fromBeside: 0, differ: 0 };
+    for (let round = 0; round < 300; round++) {
+      const cells = { type, cols: 3 + upTo(3), rows: 3 + upTo(3) };
+      const put = (): Placed => {
+        const size = { width: upTo(3), height: upTo(3) };
+        return { position: page.keptOnMap(cells, { x: next() * cells.cols, y: next() * cells.rows }, size), size, layer: 'token' };
+      };
+      const original = put();
+      const others = Array.from({ length: 1 + (round % 6) }, put);
+      const alone = page.besidePosition(cells, original.position, original.size, []);
+      const sent = page.besidePosition(cells, original.position, original.size, others);
+      const stored = placeKeptClear(sent, original.size, 'token', { width: cells.cols, height: cells.rows, gridType: type }, [original, ...others]);
+      const isBeside = sent.x === alone.x && sent.y === alone.y;
+      counted.maps += 1;
+      counted[isBeside ? 'beside' : 'further'] += 1;
+      if (!isBeside && !isWhole(sent.x - original.position.x)) counted.fromBeside += 1;
+      if (stored.x !== sent.x || stored.y !== sent.y) counted.differ += 1;
+    }
+    expect(counted).toMatchObject({ maps: 300, differ: 0 });
+    expect(Math.min(counted.beside, counted.further)).toBeGreaterThan(20);
+    if (type === 'none') expect(counted.fromBeside).toBeGreaterThan(3);
   });
 });

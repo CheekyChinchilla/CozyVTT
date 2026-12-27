@@ -26,6 +26,9 @@ export interface CentredToken {
   size?: StoredSize;
 }
 
+/** The most cells a side of a token may cover; TOKEN_LIMITS has it from here. A map may hold a wider one, stored before there was a limit. */
+export const WIDEST_SIDE = 10;
+
 /**
  * A token's size in cells, by the size stored for it: a side that is no size
  * at all, or none stored, is one cell. Everything that asks how large a token
@@ -46,6 +49,16 @@ export function sizeInCells(size: StoredSize): { width: number; height: number }
 export function footprintOf(size: StoredSize): { width: number; height: number } {
   const { width, height } = sizeInCells(size);
   return { width: Math.ceil(width), height: Math.ceil(height) };
+}
+
+/**
+ * Whether a token of this size, on a map of hexes, is centred where three
+ * hexes meet, and not on a hex: one an even number of cells wide, by its
+ * longer side.
+ */
+export function standsOnCorner(size: StoredSize): boolean {
+  const { width, height } = footprintOf(size);
+  return Math.max(width, height) % 2 === 0;
 }
 
 /**
@@ -101,8 +114,8 @@ export function tokenCentre(token: CentredToken, gridSize: number, mapHeight: nu
 /**
  * Whether one token stands on another: the centre of one is within the
  * other's own ground (ownReach). Never for one with no place (placeOf). On a
- * map of hexes the server moves a token added with no drop off another by it,
- * and the page sends no place that it would.
+ * map of hexes a new token is put on no other by it, though the two share no
+ * hex (rules/hexPlaces.ts).
  */
 export function standsOnOther(one: CentredToken, other: CentredToken): boolean {
   const from = tokenCentre(one, 1, 0);

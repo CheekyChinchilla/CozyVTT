@@ -16,7 +16,9 @@ interface MapControlsConfig {
   mapHeight: number;
   /** The map's kind of grid */
   gridType: GridType;
-  /** Minimum zoom level */
+  /** The size of the view, in CSS pixels; 0 by 0 while it is not measured. */
+  canvas?: { width: number; height: number };
+  /** The lowest zoom, except on a map that shows whole only below it: that one goes as far out as it takes. */
   minZoom?: number;
   /** Maximum zoom level */
   maxZoom?: number;
@@ -46,13 +48,22 @@ function panKeeping(about: ScreenCoordinates, pan: PanOffset, ratio: number): Pa
   return { x: about.x + (pan.x - about.x) * ratio, y: about.y + (pan.y - about.y) * ratio };
 }
 
+/** The zoom that shows a whole map in a view, with a twentieth of the view left on each side; null where either has no size. */
+function zoomToFit(map: { w: number; h: number }, view: { width: number; height: number }): number | null {
+  if (!map.w || !map.h || !view.width || !view.height) return null;
+  return Math.min((view.width * 0.9) / map.w, (view.height * 0.9) / map.h);
+}
+
+const NOT_MEASURED = { width: 0, height: 0 };
+
 export function useMapControls(config: MapControlsConfig) {
   const {
     gridSize,
     mapWidth,
     mapHeight,
     gridType,
-    minZoom = 0.5,
+    canvas = NOT_MEASURED,
+    minZoom: usualMinZoom = 0.5,
     maxZoom = 3,
   } = config;
 
@@ -60,6 +71,8 @@ export function useMapControls(config: MapControlsConfig) {
     () => mapGrid({ width: mapWidth, height: mapHeight, gridSize, gridType }),
     [mapWidth, mapHeight, gridSize, gridType]
   );
+
+  const minZoom = Math.min(usualMinZoom, zoomToFit(gridExtentPx(grid), canvas) ?? usualMinZoom);
 
   // State
   const [zoom, setZoom] = useState<number>(1);
@@ -71,11 +84,13 @@ export function useMapControls(config: MapControlsConfig) {
   const panStartRef = useRef<PanOffset>({ x: 0, y: 0 });
 
   /**
-   * Clamp zoom level to min/max bounds
+   * Clamp zoom level to min/max bounds. The lowest rises as the view grows,
+   * as when a side panel is closed, which may leave the map below it: then
+   * the zoom it is changed `from` is the lowest, so zooming out never zooms in.
    */
   const clampZoom = useCallback(
-    (value: number): number => {
-      return Math.max(minZoom, Math.min(maxZoom, value));
+    (value: number, from: number): number => {
+      return Math.max(Math.min(minZoom, from), Math.min(maxZoom, value));
     },
     [minZoom, maxZoom]
   );
@@ -97,7 +112,7 @@ export function useMapControls(config: MapControlsConfig) {
   const zoomTo = useCallback(
     (value: number, about?: ScreenCoordinates) => {
       const { zoom: current, pan } = viewRef.current;
-      const next = clampZoom(value);
+      const next = clampZoom(value, current);
       if (!about) {
         setView(next, pan);
         return;
@@ -107,15 +122,24 @@ export function useMapControls(config: MapControlsConfig) {
     [clampZoom, setView]
   );
 
+  /**
+   * Zoom by a step of the wheel or a button, about `about`. Below the usual
+   * lowest zoom, where only a very large map goes, a step at most doubles or
+   * halves the zoom, since the whole way there is less than one; on the way
+   * out it stops at that zoom first.
+   */
+  const zoomBy = useCallback((step: number, about?: ScreenCoordinates) => {
+    const { zoom: current } = viewRef.current;
+    const stop = current > usualMinZoom ? usualMinZoom : current / 2;
+    const most = current < usualMinZoom ? current * 2 : Infinity;
+    zoomTo(Math.min(most, Math.max(stop, current + step)), about);
+  }, [zoomTo, usualMinZoom]);
+
   /** Zoom in by 0.25, about `about` (the canvas centre, for the button). */
-  const zoomIn = useCallback((about?: ScreenCoordinates) => {
-    zoomTo(viewRef.current.zoom + 0.25, about);
-  }, [zoomTo]);
+  const zoomIn = useCallback((about?: ScreenCoordinates) => { zoomBy(0.25, about); }, [zoomBy]);
 
   /** Zoom out by 0.25, about `about` (the canvas centre, for the button). */
-  const zoomOut = useCallback((about?: ScreenCoordinates) => {
-    zoomTo(viewRef.current.zoom - 0.25, about);
-  }, [zoomTo]);
+  const zoomOut = useCallback((about?: ScreenCoordinates) => { zoomBy(-0.25, about); }, [zoomBy]);
 
   /**
    * Set zoom to specific value
@@ -133,18 +157,10 @@ export function useMapControls(config: MapControlsConfig) {
    */
   const fitToScreen = useCallback(
     (canvasWidth: number, canvasHeight: number) => {
-      if (!canvasWidth || !canvasHeight) return;
-
       const { w: mapWidthPx, h: mapHeightPx } = gridExtentPx(grid);
-      if (!mapWidthPx || !mapHeightPx) return;
-
-      // Scale down to fit entirely inside the canvas with a 5% margin on each side
-      const fitZoom = clampZoom(
-        Math.min(
-          (canvasWidth * 0.9) / mapWidthPx,
-          (canvasHeight * 0.9) / mapHeightPx
-        )
-      );
+      const whole = zoomToFit({ w: mapWidthPx, h: mapHeightPx }, { width: canvasWidth, height: canvasHeight });
+      if (whole === null) return;
+      const fitZoom = Math.min(maxZoom, whole);
 
       // Center the scaled map in the canvas
       const panX = (canvasWidth - mapWidthPx * fitZoom) / 2;
@@ -152,7 +168,7 @@ export function useMapControls(config: MapControlsConfig) {
 
       setView(fitZoom, { x: panX, y: panY });
     },
-    [grid, clampZoom, setView]
+    [grid, maxZoom, setView]
   );
 
   /**
@@ -174,9 +190,9 @@ export function useMapControls(config: MapControlsConfig) {
       const step = Math.max(-0.25, Math.min(0.25, -pixels / 1000));
 
       // Zoom towards the cursor: the world coordinate under the mouse stays fixed.
-      zoomTo(viewRef.current.zoom + step, { x: mouseX, y: mouseY });
+      zoomBy(step, { x: mouseX, y: mouseY });
     },
-    [zoomTo]
+    [zoomBy]
   );
 
   // The zoom a two-finger pinch began at, which each step of it scales.
@@ -197,7 +213,7 @@ export function useMapControls(config: MapControlsConfig) {
   const pinchBy = useCallback(
     (scale: number, centre: ScreenCoordinates, dx: number, dy: number) => {
       const { zoom: current, pan } = viewRef.current;
-      const next = clampZoom(pinchZoomRef.current * scale);
+      const next = clampZoom(pinchZoomRef.current * scale, pinchZoomRef.current);
       setView(next, panKeeping(centre, { x: pan.x + dx, y: pan.y + dy }, next / current));
     },
     [clampZoom, setView]

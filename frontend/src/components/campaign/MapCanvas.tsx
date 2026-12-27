@@ -69,6 +69,7 @@ import {
 import { createVisionCache } from './map/vision';
 import { lightsThatShine, sightRadiusInCells } from '@/utils/storedGeometry';
 import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, isTokenVisibleTo, tokenCoversCell } from './map/tokenHitTest';
+import { dropHexLines, type HexLinesCache } from './map/layers/drawHexGrid';
 import { cachedTokenImage } from './map/layers/drawTokens';
 import { revealedSetFromFogState } from './map/fogSelection';
 import { exploredCellsFromCoverage, diffNew } from './map/exploration';
@@ -733,7 +734,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     mapWidth: currentMap?.width || 20,
     mapHeight: currentMap?.height || 20,
     gridType,
-    minZoom: 0.1, // Allow large maps to fully fit
+    canvas: canvasSize,
+    minZoom: 0.1,
     maxZoom: 3,
   });
 
@@ -760,6 +762,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     onRefused: (message) => showToast(message, 'error'),
   });
   const [drawingCache] = useState(createDrawingCache);
+  // The lines of a hex map with many hexes in view, kept while it is moved.
+  const hexLinesRef = useRef<HexLinesCache['current']>(null);
+  useEffect(() => () => dropHexLines(hexLinesRef), []);
 
   // Whether this member may draw now (utils/drawingRules.ts, the server's
   // rule), on a map whose picture shows: nothing is drawn on one without it.
@@ -1975,7 +1980,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
 
     // No map, or no picture yet: the page's own message over the canvas
     // says which (shownImageState).
-    if (!currentMap || !terrainSource) return;
+    if (!currentMap || !terrainSource) {
+      dropHexLines(hexLinesRef);
+      return;
+    }
 
     const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
 
@@ -2019,7 +2027,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       // 2. Grid overlay
       if (showGrid) {
         const view = visible && { x: visible.minX, y: visible.minY, w: visible.maxX - visible.minX, h: visible.maxY - visible.minY };
-        drawGrid(ctx, { gridColor, view }, viewport);
+        drawGrid(ctx, { gridColor, view, kept: { cache: hexLinesRef, dpr } }, viewport);
+      } else {
+        dropHexLines(hexLinesRef);
       }
 
       // 3. The GM's translucent fog, under the spirit layer and tokens so they
@@ -4287,7 +4297,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   // the toolbar's gaps smaller, so the row ends inside a 320-pixel screen.
   const zoomReadout = (
     <span className="text-xs text-stone-gray font-mono min-w-16 pointer-coarse:min-w-12 pointer-coarse:max-[24rem]:min-w-10 text-center">
-      {Math.round(mapControls.zoom * 100)}%
+      {Math.round(mapControls.zoom * 100) || '<1'}%
     </span>
   );
   const zoomInButton = (

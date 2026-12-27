@@ -227,7 +227,11 @@ export function newPictureNotice(moves: SaveMoves, wasLinedUp: boolean): string[
   return [`${stay} ${follow}`, ...(sameSquares(moves) ? [] : [fogReset(moves)])];
 }
 
-/** What changing the kind of grid does to the tokens, or null where it does nothing: `moves` where the save takes them with the picture as well. */
+/**
+ * What changing the kind of grid does to the tokens, or null where it does
+ * nothing. `moves` where the save takes them with the picture as well, whose
+ * own notice then says how they come to stand on squares (pictureMovesNotice).
+ */
 export function tokensOnNewGrid(from: GridType, to: GridType, moves: boolean): string | null {
   if (from === to) return null;
   if (isHex(to)) {
@@ -235,7 +239,7 @@ export function tokensOnNewGrid(from: GridType, to: GridType, moves: boolean): s
       ? 'Each token goes onto a hex the next time it is moved.'
       : 'Tokens stay where they are when you save, and each goes onto a hex the next time it is moved.';
   }
-  return takesFractions(to)
+  return takesFractions(to) || moves
     ? null
     : 'Saving moves every token on this map to the nearest whole square. Two tokens that are close together may land on the same square.';
 }

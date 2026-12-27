@@ -277,11 +277,13 @@ export function drawDynamicLighting(
   ctx.drawImage(offscreen, 0, 0, mapWidthPx, mapHeightPx);
   ctx.restore();
 
-  // Cozy torch-glow: warm radial gradient around each controlled token
+  // Cozy torch-glow: warm radial gradient around each controlled token, out to
+  // the walls that stop its own sight, so none shows past a closed one.
   ctx.save();
-  for (const token of state.myTokens) {
+  for (const [i, token] of state.myTokens.entries()) {
     const centre = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
-    if (!centre) continue;
+    const sight = state.tokenSight[i]?.poly;
+    if (!centre || !sight || sight.points.length < 3) continue;
     const { x: cx, y: cy } = centre;
     const glowR = Math.max(
       gridSquaresToPx(2, viewport.gridSize),
@@ -290,10 +292,14 @@ export function drawDynamicLighting(
     const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowR);
     glow.addColorStop(0, 'rgba(255, 200, 100, 0.10)');
     glow.addColorStop(1, 'rgba(255, 200, 100, 0)');
+    ctx.save();
+    tracePoly(ctx, sight);
+    ctx.clip();
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
   // Two-zone light glow: bright inner + dim outer. Additive compositing
@@ -359,6 +365,14 @@ export function drawDynamicLighting(
   ctx.restore(); // the token torch-glow save
 }
 
+/** Trace a visibility polygon, of three points or more, as a path on the given context. */
+function tracePoly(c: CanvasRenderingContext2D, poly: VisionSource['poly']): void {
+  c.beginPath();
+  c.moveTo(poly.points[0].x, poly.points[0].y);
+  for (let i = 1; i < poly.points.length; i++) c.lineTo(poly.points[i].x, poly.points[i].y);
+  c.closePath();
+}
+
 /**
  * The map-space composite, in map pixels through each canvas's scale: the
  * light the viewer can see, the coverage mask, and the darkness with the
@@ -390,14 +404,6 @@ function drawComposite(
   covCtx.clearRect(0, 0, mapWidthPx, mapHeightPx);
   covCtx.globalCompositeOperation = 'lighter';
   covCtx.fillStyle = 'rgba(255, 255, 255, 1)';
-
-  /** Trace a visibility polygon as a path on the given context. */
-  const tracePoly = (c: CanvasRenderingContext2D, poly: VisionSource['poly']) => {
-    c.beginPath();
-    c.moveTo(poly.points[0].x, poly.points[0].y);
-    for (let i = 1; i < poly.points.length; i++) c.lineTo(poly.points[i].x, poly.points[i].y);
-    c.closePath();
-  };
 
   // ── Light coverage, on its own canvas ───────────────────────────
   // Built separately so it can be intersected with the viewer's line of sight

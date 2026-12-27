@@ -46,7 +46,7 @@ export default function MapDiagonalRuleField({ value, onChange, scale }: MapDiag
               />
               <div>
                 <span className="text-sm text-stone-gray group-hover:text-brand-ink transition-colors">{meaning}</span>
-                {note && <p className="text-xs text-stone-gray/50">{note}</p>}
+                {note && <p className="text-xs text-stone-gray">{note}</p>}
               </div>
             </label>
           );

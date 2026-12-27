@@ -36,7 +36,7 @@ export default function MapGridTypeField({ value, onChange }: { value: GridType;
           </label>
         ))}
       </div>
-      <p id={`${id}-meaning`} className="text-xs text-stone-gray/50 mt-1">{CHOICES[value].meaning}</p>
+      <p id={`${id}-meaning`} className="text-xs text-stone-gray mt-1">{CHOICES[value].meaning}</p>
     </div>
   );
 }

@@ -7,12 +7,13 @@
 // canvas says where that is as the GM pans and zooms; whatever adds a token
 // asks for it here. Which square the token ends on, and its name, the server
 // settles (autoPlace on the add request). On a map of hexes the page finds
-// the free hex, among the tokens in the store, and the server keeps it.
+// the free hex, among the tokens in the store, and the server keeps it while
+// it is free by the same rule, or takes the nearest one to it that is.
 //
 // No React, no canvas.
 // ============================================
 
-import { TokenLayer, type CreateTokenRequest, type Position, type Size } from '@/types';
+import { TokenLayer, type CreateTokenRequest, type Position, type Size, type Token } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
 import { freePosition, mapCells, type CellsOfMap } from './coords';
 
@@ -30,24 +31,30 @@ export function forgetViewCentre(mapId: string): void {
 }
 
 /**
+ * The tokens of one layer of a map, as this page holds them. While another
+ * map's are being replaced by this one's, it is taken as empty.
+ */
+export function tokensOnLayer(mapId: string, layer: TokenLayer = TokenLayer.TOKEN): Token[] {
+  const { tokens, tokensMapId } = useGameStore.getState();
+  return tokensMapId === mapId ? Object.values(tokens).filter((token) => (token.layer ?? TokenLayer.TOKEN) === layer) : [];
+}
+
+/**
  * The position and `autoPlace` to send with a token added with no drop
  * position, by its size and layer: the square in the middle of the map's
  * view, or on hexes the nearest place there that is clear of the layer's
  * other tokens (freePosition). It is the map's own middle where nothing has
  * been published (the map is not open on this page). `autoPlace` asks the
  * server for the nearest free square to it, or on hexes to keep it while it
- * is free, and for a numbered name.
+ * is free and else for the nearest free hex, and for a numbered name.
  */
 export function autoPlacement(
   map: CellsOfMap & { id: string },
-  { size, layer = TokenLayer.TOKEN }: { size: Size; layer?: TokenLayer },
+  { size, layer }: { size: Size; layer?: TokenLayer },
 ): Pick<CreateTokenRequest, 'position' | 'autoPlace'> {
-  const { tokens, tokensMapId } = useGameStore.getState();
-  // While another map's tokens are being replaced by this one's, it is taken as empty and the server settles it.
-  const there = tokensMapId === map.id ? Object.values(tokens) : [];
   const at = centres.get(map.id) ?? { x: map.width / 2, y: map.height / 2 };
   return {
-    position: freePosition(mapCells(map), at, size, there.filter((token) => (token.layer ?? TokenLayer.TOKEN) === layer)),
+    position: freePosition(mapCells(map), at, size, tokensOnLayer(map.id, layer)),
     autoPlace: true,
   };
 }

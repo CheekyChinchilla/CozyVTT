@@ -81,7 +81,7 @@ function TokenRow({ token, campaignId, mapId, onEditToken }: TokenRowProps) {
     // The roster subscribes ignoring movement, so this row's `token` prop
     // can hold a stale position — read the live one at action time.
     const livePosition = useGameStore.getState().tokens[token.id]?.position ?? token.position;
-    const position = copyPosition({ position: livePosition, size: token.size }, viewedMap);
+    const position = copyPosition({ ...token, position: livePosition }, viewedMap);
     if (!position) {
       showToast(NO_PLACE_TO_COPY, 'warning');
       return;
