@@ -1,9 +1,9 @@
 /**
  * Words are drawn in the whole of their colour. The themes keep every text
- * colour readable on what it stands on (themes.contrast.test.ts), at 4.5:1 or
- * more; part of one, such as text-stone-gray/60 or an opacity over it, falls
- * to 3:1 and less at the size of a hint. What may stay pale is listed here,
- * with why.
+ * colour readable on what it stands on (themes.contrast.test.ts, and
+ * wordsOnFills.test.ts for a fill of its own), at 4.5:1 or more; part of one,
+ * such as text-stone-gray/60 or an opacity over it, falls to 3:1 and less at
+ * the size of a hint. What may stay pale is listed here, with why.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -108,12 +108,4 @@ describe('an opacity', () => {
     expect(alwaysFaded('<label className={`flex ${off ? "opacity-40" : ""}`}><Music className="opacity-30" /><p className="opacity-0 hover:opacity-60 opacity-100">')).toEqual([]);
     expect(alwaysFaded('<svg className="opacity-40"><circle className="opacity-25" /></svg>')).toEqual([]);
   });
-});
-
-// The dark tool panels over the map keep fixed greys, whatever the theme.
-// stone-400 is the dimmest for a hint there; stone-500 is 2.3:1 over a pale
-// map. The darkest greys are for words on an amber button.
-it('a hint in the dark tool panels is no dimmer than text-stone-400', () => {
-  const dimmer = Object.entries(sources).flatMap(([file, source]) => (source.match(/\btext-stone-[5-7]00\b/g) ?? []).map((found) => `${file.replace('/src/', '')} ${found}`));
-  expect(dimmer).toEqual([]);
 });

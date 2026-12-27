@@ -7,11 +7,55 @@
 
 import { describe, it, expect } from 'vitest';
 import indexCss from '../index.css?raw';
-import { BROWSER_DARK_BOX, PRESET_THEMES } from '@/themes';
+import { BROWSER_DARK_BOX, PRESET_THEMES, type ThemeColors } from '@/themes';
 import { AA_TEXT, contrastRatioChannels, over } from '@/utils/color';
-import { DARK_TOOL_PANELS, classLists, colourNamed, contrastOn, fillOver, wordsOnFills } from '@/test/classColours';
+import { DARK_TOOL_PANELS, classLists, colourNamed, contrastOn, fillOver, wordsOnFills, type WordsOnFill } from '@/test/classColours';
 
 const sources = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/__tests__/**', '!/src/test/**'], { query: '?raw', import: 'default', eager: true });
+
+type Place = WordsOnFill & { file: string };
+
+/** Each pair of words and fill once for each file that has it. */
+const placesIn = (files: string[]): Place[] => {
+  const found = new Map<string, Place>();
+  for (const file of files) {
+    for (const pair of classLists(sources[file]).flatMap(wordsOnFills)) found.set(`${file} ${pair.words} ${pair.fill}`, { file, ...pair });
+  }
+  return [...found.values()];
+};
+
+/** The places whose words fall short on any of `grounds`, with the lowest contrast of each. */
+const tooFaint = (places: Place[], grounds: string[], theme: ThemeColors): string[] =>
+  places.flatMap((place) => {
+    const lowest = Math.min(...grounds.map((ground) => contrastOn(place, ground, theme)));
+    return lowest < AA_TEXT ? [`${place.file.replace('/src/', '')} text ${place.words} on ${place.fill ?? 'the panel'}: ${lowest.toFixed(2)}`] : [];
+  });
+
+const themes = PRESET_THEMES.map((theme) => [theme.name, theme.colors] as const);
+
+// The tool panels are part-clear, so a white map lightens them and a black
+// one darkens them. In the Lights panel the settings are in an inset too.
+describe('words in the dark tool panels over the map', () => {
+  const PANEL = 'stone-800/90';
+  const INSET = 'stone-700/40';
+  const LIGHTS = '/src/components/campaign/GmLightControls.tsx';
+  const places = placesIn(DARK_TOOL_PANELS);
+
+  it('stand on the fills measured here', () => {
+    for (const file of DARK_TOOL_PANELS.filter((path) => !path.endsWith('GmToolPanelContainer.tsx'))) {
+      expect(sources[file], file).toContain(`bg-${PANEL}`);
+    }
+    expect(DARK_TOOL_PANELS.filter((file) => sources[file].includes(`bg-${INSET}`))).toEqual([LIGHTS]);
+    expect(places.length).toBeGreaterThan(40);
+  });
+
+  it.each(themes)('read over a white map and a black one in %s', (_name, theme) => {
+    const panels = ['white', 'black'].map((map) => fillOver(PANEL, colourNamed(map, theme), theme));
+    const insets = panels.map((panel) => fillOver(INSET, panel, theme));
+    expect(tooFaint(places, panels, theme)).toEqual([]);
+    expect(tooFaint(places.filter((place) => place.file === LIGHTS), insets, theme)).toEqual([]);
+  });
+});
 
 /** Each box in `source` that shows a hint while empty, as its tag is written. */
 const boxesWithAHint = (source: string): string[] => (source.match(/<(?:input|textarea|Input|Textarea|NumberField|ListField)\b[\s\S]*?\/>/g) ?? []).filter((box) => /\splaceholder=/.test(box));

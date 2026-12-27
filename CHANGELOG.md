@@ -117,7 +117,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A die that a roll dropped no longer wears a critical's colour.** A dropped 20 or 1 stayed green or red under its strike in the dice log. A dropped die is now drawn in the muted text colour, and its number can be read.
 
-- **Small text is easier to read, in every theme.** Hints, labels, times, counts and the words in an empty box were too faint, more so on dark themes' panels. On a sheet's coloured header the words are clearer, and **Amber Gold** and **Golden** end in a lighter gold.
+- **Small text is easier to read, in every theme.** Hints, labels, times, counts and the words in an empty box were too faint, more so on dark themes' panels and the map's tool panels. On a sheet's coloured header the words are clearer, and **Amber Gold** and **Golden** end in a lighter gold.
 
 - **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.
 

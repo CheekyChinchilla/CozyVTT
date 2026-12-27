@@ -14,21 +14,15 @@
 
 import { describe, it, expect } from 'vitest';
 import indexCss from '../../index.css?raw';
+import { DARK_TOOL_PANELS } from '@/test/classColours';
 
 /**
  * Exempt:
- *  - the map's tool panels, deliberately dark panels floating over the map:
- *    the GM's Fog, Walls and Lights, their stack, the drawing tools and Paint's
+ *  - the map's tool panels, deliberately dark panels floating over the map
+ *    (wordsOnFills.test.ts measures their words)
  *  - each sheet's header colour presets (`colorPresets.ts`)
  */
-const EXEMPT = [
-  '/src/components/campaign/GmWallControls.tsx',
-  '/src/components/campaign/GmLightControls.tsx',
-  '/src/components/campaign/GmFogControls.tsx',
-  '/src/components/campaign/GmToolPanelContainer.tsx',
-  '/src/components/campaign/DrawControls.tsx',
-  '/src/components/campaign/PaintControls.tsx',
-];
+const EXEMPT = DARK_TOOL_PANELS;
 const HEADER_COLOURS = /\/character-sheets\/[^/]+\/colorPresets\.ts$/;
 
 
