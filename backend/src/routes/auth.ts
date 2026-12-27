@@ -1,7 +1,7 @@
 import type {} from '../types/express';
 import { Router, Request, Response } from 'express';
 import type { SessionData } from 'express-session';
-import type { User } from '@prisma/client';
+import type { Prisma, User } from '@prisma/client';
 import qrcode from 'qrcode';
 import { registerUser, authenticateUser, sanitizeUser, hashPassword, verifyPassword, RegistrationError, answeredBusy } from '../services/auth';
 import { confirmIdentity } from '../services/confirmIdentity';
@@ -15,7 +15,7 @@ import { voidOutstandingResetLinks, issueResetToken, findResetTokenRow, RESET_LI
 import { endLiveSockets, announceRosterChange } from '../websocket/utils';
 import { generateBackupCodes, hashBackupCodes, verifyBackupCode } from '../utils/backupCodes';
 import { destroySession, regenerateSession, saveSession } from '../utils/session';
-import { verifyTotpOnce, forgetTotpSteps, newTotpSecret, totpSetupUri } from '../utils/totp';
+import { acceptTotp, verifyTotpOnce, forgetTotpSteps, newTotpSecret, totpSetupUri, type AcceptedTotp } from '../utils/totp';
 import { requireAuth, withinSignInLimitOr401 } from '../middleware/auth';
 import { prisma } from '../config/database';
 import { getSystemSettings, getAppearanceSettings } from '../services/systemSettings';
@@ -26,7 +26,7 @@ import { hashingPerAddress, hashingPerAddressWhen } from '../middleware/hashingP
 import logger from '../utils/logger';
 import { inBackground } from '../utils/backgroundWork';
 import { deleteAccount, removePersonalFilesAfterwards, runsCampaignsMessage } from '../services/accountDeletion';
-import { changeThatWaits, LIVE_CHANGE, theServerFor } from '../services/changeThatWaits';
+import { changeThatWaits, LIVE_CHANGE, notMade, theServerFor } from '../services/changeThatWaits';
 import { adminMfaDeadline, restartAdminMfaGrace } from '../services/adminMfaPolicy';
 import {
   parseBody,
@@ -888,6 +888,17 @@ router.delete('/account', requireAuth, hashingPerAddress, passwordCheckLimiter, 
 // Multi-Factor Authentication
 // ============================================
 
+const MFA_ALREADY_ENABLED = { error: 'Bad Request', message: 'MFA is already enabled' } as const;
+const DISABLE_MFA_FIRST = { error: 'Bad Request', message: 'MFA is already enabled. Disable it first to set it up again.' } as const;
+const WRONG_SETUP_CODE = { error: 'Invalid Code', message: 'Invalid verification code. Please try again.' } as const;
+
+/** Make a change of one's own that `code` was given for: one that is told to try again can do so with the same code. */
+const changeByCode = <T>(userId: string, code: AcceptedTotp, change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+  changeThatWaits(userId, change).catch((error: unknown) => {
+    if (notMade(error) !== null) code.giveBack();
+    throw error;
+  });
+
 /**
  * POST /api/auth/mfa/setup
  * Generate TOTP secret and QR code for authenticated user.
@@ -909,12 +920,7 @@ router.post('/mfa/setup', requireAuth, hashingPerAddress, credentialLimiter, asy
       return res.status(404).json({ error: 'Not Found', message: 'User not found' });
     }
 
-    if (user.mfaEnabled) {
-      return res.status(400).json({
-        error: 'Bad Request',
-        message: 'MFA is already enabled. Disable it first to set it up again.',
-      });
-    }
+    if (user.mfaEnabled) return res.status(400).json(DISABLE_MFA_FIRST);
 
     const confirmed = await confirmIdentity(req, user, password, { missing: 'Password is required', wrong: 'Incorrect password' });
     if (!confirmed.ok) {
@@ -925,11 +931,13 @@ router.post('/mfa/setup', requireAuth, hashingPerAddress, credentialLimiter, asy
     // Generate TOTP secret
     const secret = newTotpSecret();
 
-    // Store the pending secret (not enabled yet)
-    await changeThatWaits(userId, (tx) => tx.user.update({
-      where: { id: userId },
+    // Store the pending secret (not enabled yet), unless another setup was
+    // finished while this waited: that one's secret is in the person's app.
+    const { count } = await changeThatWaits(userId, (tx) => tx.user.updateMany({
+      where: { id: userId, mfaEnabled: false },
       data: { mfaSecret: secret },
     }));
+    if (count === 0) return res.status(400).json(DISABLE_MFA_FIRST);
     forgetTotpSteps(userId);
 
     // Generate QR code as a data URL
@@ -972,32 +980,30 @@ router.post('/mfa/verify', requireAuth, hashingPerAddress, mfaSetupLimiter, asyn
       });
     }
 
-    if (user.mfaEnabled) {
-      return res.status(400).json({ error: 'Bad Request', message: 'MFA is already enabled' });
-    }
+    if (user.mfaEnabled) return res.status(400).json(MFA_ALREADY_ENABLED);
 
     // Verify TOTP token (once: see utils/totp)
-    const isValid = verifyTotpOnce(userId, user.mfaSecret, token);
-
-    if (!isValid) {
-      return res.status(401).json({
-        error: 'Invalid Code',
-        message: 'Invalid verification code. Please try again.',
-      });
-    }
+    const code = acceptTotp(userId, user.mfaSecret, token);
+    if (!code) return res.status(401).json(WRONG_SETUP_CODE);
 
     // Generate 10 backup codes
     const plainCodes = generateBackupCodes();
     const hashedCodes = await hashBackupCodes(plainCodes);
 
-    // Enable MFA and save hashed backup codes
-    await changeThatWaits(userId, (tx) => tx.user.update({
-      where: { id: userId },
-      data: {
-        mfaEnabled: true,
-        mfaBackupCodes: hashedCodes,
-      },
-    }));
+    // Enable MFA and save hashed backup codes, with the secret the code is of:
+    // another setup may have replaced it, or been finished, meanwhile.
+    const { mfaSecret } = user;
+    const now = await changeByCode(userId, code, async (tx) => {
+      const { count } = await tx.user.updateMany({
+        where: { id: userId, mfaEnabled: false, mfaSecret },
+        data: {
+          mfaEnabled: true,
+          mfaBackupCodes: hashedCodes,
+        },
+      });
+      return count > 0 ? 'enabled' : tx.user.findUnique({ where: { id: userId }, select: { mfaEnabled: true } });
+    });
+    if (now !== 'enabled') return now?.mfaEnabled ? res.status(400).json(MFA_ALREADY_ENABLED) : res.status(401).json(WRONG_SETUP_CODE);
 
     // Turning the second factor on is a change to how the account is
     // protected, often made because something looked wrong, so the sessions
@@ -1189,15 +1195,15 @@ router.post('/mfa/disable', requireAuth, hashingPerAddress, credentialLimiter, a
     }
 
     // Verify TOTP token (once: see utils/totp)
-    const tokenValid = verifyTotpOnce(user.id, user.mfaSecret, token);
+    const code = acceptTotp(user.id, user.mfaSecret, token);
 
-    if (!tokenValid) {
+    if (!code) {
       credentialLimiter.recordFailure(req);
       return res.status(401).json({ error: 'Invalid Code', message: 'Invalid authentication code' });
     }
 
     // Disable MFA, unless they were made an administrator meanwhile
-    const disabled = await changeThatWaits(userId, (tx) => tx.user.updateMany({
+    const disabled = await changeByCode(userId, code, (tx) => tx.user.updateMany({
       where: { id: userId, platformRole: { not: 'ADMIN' } },
       data: {
         mfaEnabled: false,

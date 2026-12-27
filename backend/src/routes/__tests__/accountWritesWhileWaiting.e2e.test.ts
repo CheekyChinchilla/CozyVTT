@@ -254,6 +254,55 @@ describe('someone who may not change a character template any more once their ch
   });
 });
 
+describe('two-factor sign-in, set up or turned off', () => {
+  const setUp = () => prisma.user.update({ where: { id: ids.person }, data: { mfaSecret: secret } });
+  const answered = ({ status, body }: request.Response) => ({ status, error: (body as { error?: string }).error });
+  const theirs = () => prisma.user.findUniqueOrThrow({ where: { id: ids.person }, select: { mfaEnabled: true, mfaSecret: true, mfaBackupCodes: true } });
+  const verify = (token: string) => agents.person.post('/api/auth/mfa/verify').send({ token });
+
+  it.each<[string, Lock, () => Promise<unknown>, (token: string) => request.Test]>([
+    ['the end of the setup', person, setUp, verify],
+    ['turning it off', guarded, () => Promise.resolve(), (token) => agents.guarded.post('/api/auth/mfa/disable').send({ password: TEST_PASSWORD, token })],
+  ])('takes the same code again for %s where that was not made', async (_what, lock, before, asked) => {
+    await before();
+    const token = code();
+    const limit = jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 200);
+    const hold = takeRows(prisma, lock);
+    await hold.taken();
+    try {
+      expect((await asked(token).timeout(4_000)).status).toBe(503);
+    } finally {
+      await hold.letGo();
+      limit.restore();
+    }
+    expect((await asked(token)).status).toBe(200);
+  });
+
+  it('keeps the secret it was turned on with while another setup waited', async () => {
+    await setUp();
+    const on: Lock = (tx) => tx.user.update({ where: { id: ids.person }, data: { mfaEnabled: true } });
+    const started = await askedWhileHeld(prisma, { lock: on, ask: () => agents.person.post('/api/auth/mfa/setup').send({ password: TEST_PASSWORD }), meanwhile: () => Promise.resolve() });
+    expect(answered(started)).toEqual({ status: 400, error: 'Bad Request' });
+    expect(started.body).not.toHaveProperty('secret');
+    expect(await theirs()).toEqual({ mfaEnabled: true, mfaSecret: secret, mfaBackupCodes: [] });
+  });
+
+  it('is not turned on by a code of a secret that another setup replaced meanwhile', async () => {
+    await setUp();
+    const another = newTotpSecret();
+    const replaced: Lock = (tx) => tx.user.update({ where: { id: ids.person }, data: { mfaSecret: another } });
+    expect(answered(await askedWhileHeld(prisma, { lock: replaced, ask: () => verify(code()), meanwhile: () => Promise.resolve() }))).toEqual({ status: 401, error: 'Invalid Code' });
+    expect(await theirs()).toEqual({ mfaEnabled: false, mfaSecret: another, mfaBackupCodes: [] });
+  });
+
+  it('keeps the backup codes it was turned on with while another code waited', async () => {
+    await setUp();
+    const on: Lock = (tx) => tx.user.update({ where: { id: ids.person }, data: { mfaEnabled: true, mfaBackupCodes: ['the first'] } });
+    expect(answered(await askedWhileHeld(prisma, { lock: on, ask: () => verify(code()), meanwhile: () => Promise.resolve() }))).toEqual({ status: 400, error: 'Bad Request' });
+    expect(await theirs()).toEqual({ mfaEnabled: true, mfaSecret: secret, mfaBackupCodes: ['the first'] });
+  });
+});
+
 it('keeps two-factor sign-in on for someone made an administrator while they were turning it off', async () => {
   const { status, body } = await askedWhileHeld(prisma, {
     lock: promoted, ask: () => agents.guarded.post('/api/auth/mfa/disable').send({ password: TEST_PASSWORD, token: code() }),

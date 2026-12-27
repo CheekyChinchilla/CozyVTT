@@ -1386,7 +1386,9 @@ paths:
             `Validation Error` when the password is not text or over 1,024
             characters, or is missing or empty from an account that has one
             (`Password is required`); `Bad Request` when MFA is already enabled
-            (checked before the password).
+            (checked before the password, and again as the new secret is
+            stored, so a setup finished meanwhile keeps the secret it was
+            finished with).
           content:
             application/json:
               schema:
@@ -1429,7 +1431,7 @@ paths:
       tags:
         - MFA
       summary: Complete MFA setup
-      description: Verify TOTP code to complete MFA setup, which needs a pending secret from `/api/auth/mfa/setup`. Generates 10 backup codes (shown only once). Ends the user's other login sessions and their live WebSocket connections; the session making the request stays signed in. The code counts as used, so it cannot then sign in. Rate limited (5 failures/15min, on its own allowance).
+      description: Verify TOTP code to complete MFA setup, which needs a pending secret from `/api/auth/mfa/setup`. Generates 10 backup codes (shown only once). Ends the user's other login sessions and their live WebSocket connections; the session making the request stays signed in. The code counts as used, so it cannot then sign in. A 503 that says the change was not made leaves the code unused, so the same one can be sent again while it is valid, or the next one. Rate limited (5 failures/15min, on its own allowance).
       operationId: mfaVerifySetup
       security:
         - cookieAuth: []
@@ -1476,7 +1478,10 @@ paths:
                 error: Bad Request
                 message: No MFA setup in progress. Call /mfa/setup first.
         '401':
-          description: Not authenticated, or the verification code is invalid or already used.
+          description: >-
+            Not authenticated, or the verification code is invalid or already
+            used, or of a secret that another `/api/auth/mfa/setup` replaced
+            before MFA was turned on.
           content:
             application/json:
               schema:
@@ -1589,7 +1594,7 @@ paths:
       tags:
         - MFA
       summary: Disable MFA
-      description: Disable MFA for the authenticated user. Requires current password (an account with no password signs in again at the OpenID Connect provider instead, `GET /api/auth/openid/confirm`) and a valid TOTP code not already used; a backup code is not accepted here. Admin accounts cannot disable MFA, and are refused once the body has been checked, before the account's MFA state, the password or the code. Clears the secret and the backup codes. Ends the user's other login sessions and their live WebSocket connections; the session making the request stays signed in. Rate limited (5 wrong answers/15min per address, shared with the other credential endpoints; only an incorrect password or code counts).
+      description: Disable MFA for the authenticated user. Requires current password (an account with no password signs in again at the OpenID Connect provider instead, `GET /api/auth/openid/confirm`) and a valid TOTP code not already used; a backup code is not accepted here. Admin accounts cannot disable MFA, and are refused once the body has been checked, before the account's MFA state, the password or the code. Clears the secret and the backup codes. Ends the user's other login sessions and their live WebSocket connections; the session making the request stays signed in. A 503 that says the change was not made leaves the code unused, so the same one can be sent again while it is valid, or the next one. Rate limited (5 wrong answers/15min per address, shared with the other credential endpoints; only an incorrect password or code counts).
       operationId: mfaDisable
       security:
         - cookieAuth: []
