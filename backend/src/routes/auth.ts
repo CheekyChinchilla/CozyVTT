@@ -288,8 +288,10 @@ export const accountCreationLimiter = rateLimit({
 
 /**
  * MFA setup verification: 5 failed codes per 15 minutes. `skipSuccessfulRequests`
- * so entering the right code never counts against you. Its own window, separate
- * from login, so enrolling does not spend a login budget.
+ * so entering the right code never counts against you, and nor does one whose
+ * change was not made for want of its turn (notMadeAnswer): the page says to
+ * send it again. Its own window, separate from login, so enrolling does not
+ * spend a login budget.
  */
 export const mfaSetupLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -298,6 +300,7 @@ export const mfaSetupLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, { statusCode }) => statusCode < 400 || statusCode === 429 || statusCode === 503,
 });
 
 /**

@@ -233,7 +233,8 @@ info:
       on the mail it sends. Then 429 `Too many password reset requests, please
       try again later`
     - MFA setup verification (`POST /api/auth/mfa/verify`): 5 failed attempts
-      per 15 minutes per address, any answer of 400 or more counting, then 429
+      per 15 minutes per address, any answer of 400 or more counting but a
+      429 and the 503 of a change that was not made, then 429
       `Too many MFA verification attempts, please try again later`
     - MFA login verification (`POST /api/auth/mfa/verify-login`), the two-factor
       code step of a sign-in: 5 wrong codes per 15 minutes per address, and
