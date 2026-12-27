@@ -2293,7 +2293,7 @@ authentication is set up on the account, and then has to send a code at every si
 | Login, password reset, MFA changes | 5 wrong answers | 15 minutes | Wrong passwords, wrong codes and bad reset links only |
 | Login, per account (from every address) | 10 wrong passwords | 1 hour | Wrong passwords only; each lock is noted in the admins' activity log |
 | Two-factor code at sign-in | 5 wrong codes per address, and 5 per account | 15 minutes | Wrong codes and backup codes only |
-| Checking the code when turning two-factor on | 5 failures | 15 minutes | Every answer that is not a success |
+| Checking the code when turning two-factor on | 5 failures | 15 minutes | Every answer that is not a success, but for a `429` and a `503` |
 | Change password, delete account, change own email, make or change an API key, connect the sign-in provider, save the sign-in settings (per account) | 10 wrong passwords | 15 minutes | Wrong current passwords only |
 | Change own email (per account) | 5 attempts | 1 hour | Every attempt to change your own address, whatever its answer; a refusal is not counted |
 | Register | 10 requests | 1 hour | Every request |

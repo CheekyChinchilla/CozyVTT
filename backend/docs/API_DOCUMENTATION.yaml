@@ -234,7 +234,7 @@ info:
       try again later`
     - MFA setup verification (`POST /api/auth/mfa/verify`): 5 failed attempts
       per 15 minutes per address, any answer of 400 or more counting but a
-      429 and the 503 of a change that was not made, then 429
+      429 and a 503, then 429
       `Too many MFA verification attempts, please try again later`
     - MFA login verification (`POST /api/auth/mfa/verify-login`), the two-factor
       code step of a sign-in: 5 wrong codes per 15 minutes per address, and
@@ -1490,7 +1490,7 @@ paths:
             over 64 characters (`Verification code is required`); `Bad
             Request` when no setup is in progress (call `/api/auth/mfa/setup`
             first) or MFA is already enabled. Every answer of 400 or more
-            counts against this route's 5 failures.
+            but a 429 and a 503 counts against this route's 5 failures.
           content:
             application/json:
               schema:
