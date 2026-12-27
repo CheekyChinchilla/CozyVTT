@@ -17,7 +17,7 @@ import { Router, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../config/database';
-import { holdForMfa, recordSignIn } from './auth';
+import { holdForMfa, signIn } from './auth';
 import { requireAuth } from '../middleware/auth';
 import { passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
@@ -27,7 +27,7 @@ import { getSignInConfig, type SignInConfig } from '../services/signInSettings';
 import { SignInRefused, accountFor, connectAccount } from '../services/openid/account';
 import { authorizationUrl, identityFor, randomText, type ProviderIdentity } from '../services/openid/provider';
 import { seal, unseal } from '../utils/sealed';
-import { regenerateSession, saveSession } from '../utils/session';
+import { saveSession } from '../utils/session';
 import { isSameOriginPath } from '../utils/validation';
 import { ConnectProviderSchema } from '../validators/signInSettings';
 import logger from '../utils/logger';
@@ -257,13 +257,8 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
       await saveSession(req);
       return res.redirect(`/auth/mfa-verify?next=${encodeURIComponent(flow.next)}`);
     }
-    await regenerateSession(req);
-    req.session.userId = user.id;
-    req.session.platformRole = user.platformRole;
-    req.session.mustChangePassword = user.mustChangePassword;
-    req.session.viaOpenid = true;
-    await recordSignIn(req, user.id);
-    await saveSession(req);
+    // Deleted meanwhile: refused as someone the server has no account for is.
+    if (!(await signIn(req, user, { mustChangePassword: user.mustChangePassword, viaOpenid: true }))) throw new SignInRefused('no_account');
     return res.redirect(flow.next);
   } catch (error) {
     if (error instanceof SignInRefused) {

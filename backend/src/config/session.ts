@@ -1,7 +1,8 @@
-import session from 'express-session';
+import session, { type SessionData } from 'express-session';
 import connectPgSimple from 'connect-pg-simple';
 import { Pool } from 'pg';
 import { databaseConnectionSettings } from './prismaClient';
+import { endSessionWithoutAccount } from '../services/sessionStore';
 import logger from '../utils/logger';
 import { rememberMeMaxAge } from './sessionDurations';
 import { sessionOptions } from './sessionOptions';
@@ -9,7 +10,15 @@ import { sessionSecretProblem, sessionSecretWarning, signingSecret } from './ses
 
 export { rememberMeMaxAge };
 
-const PgSession = connectPgSimple(session);
+/** Sessions in PostgreSQL, none of which outlives its account by being written after it was deleted. */
+class PgSession extends connectPgSimple(session) {
+  override set(sid: string, sess: SessionData, done?: (err?: unknown) => void): void {
+    super.set(sid, sess, (err?: unknown) => {
+      if (err || !sess.userId) done?.(err);
+      else endSessionWithoutAccount(sid, sess.userId).then(() => done?.(), (error: unknown) => done?.(error));
+    });
+  }
+}
 
 // PostgreSQL connection pool for session storage. Exported so a clean
 // shutdown can close it. Built from the settings the app's own connection

@@ -1,5 +1,7 @@
 import type {} from '../types/express';
 import { Router, Request, Response } from 'express';
+import type { SessionData } from 'express-session';
+import type { User } from '@prisma/client';
 import qrcode from 'qrcode';
 import { registerUser, authenticateUser, sanitizeUser, hashPassword, verifyPassword, RegistrationError, answeredBusy } from '../services/auth';
 import { confirmIdentity } from '../services/confirmIdentity';
@@ -12,7 +14,7 @@ import { accountMayHoldKeys, apiKeysEnabledOnInstance } from '../services/apiKey
 import { voidOutstandingResetLinks, issueResetToken, findResetTokenRow, RESET_LINK_TTL_MS } from '../services/passwordResetTokens';
 import { endLiveSockets, announceRosterChange } from '../websocket/utils';
 import { generateBackupCodes, hashBackupCodes, verifyBackupCode } from '../utils/backupCodes';
-import { regenerateSession } from '../utils/session';
+import { destroySession, regenerateSession, saveSession } from '../utils/session';
 import { verifyTotpOnce, forgetTotpSteps, newTotpSecret, totpSetupUri } from '../utils/totp';
 import { requireAuth, withinSignInLimitOr401 } from '../middleware/auth';
 import { prisma } from '../config/database';
@@ -42,35 +44,67 @@ import {
 /** 400 for a body `parseBody` refused. */
 const invalid = (res: Response, message: string) => res.status(400).json({ error: 'Validation Error', message });
 
+/** The answer to a wrong password, the same whether or not the address has an account. */
+export const WRONG_PASSWORD = { error: 'Authentication Failed', message: 'Invalid email or password' };
+
+/** What a completed sign-in's session holds beside whose it is. */
+interface SignedIn extends Pick<Partial<SessionData>, 'mustChangePassword' | 'viaOpenid'> {
+  rememberMe?: boolean;
+}
+
 /**
- * The bookkeeping every completed sign-in does, after the session has been
- * regenerated and the user set: a password sign-in, the code step of a
- * two-factor one, a registration that signs the person in, and the setup
- * wizard. Stamp the session with when it was made, so the guards can end it
- * after the remember-me window however active it stays; stamp the account's
- * `lastLoginAt`, which the Admin Panel shows and which decides whether an
- * invitation is still for it (Resend Invite, an invited administrator's
- * two-factor days); and remove the account's oldest sessions beyond the cap.
+ * Sign `user` in, once they have proved who they are: a password sign-in, the
+ * code step of a two-factor one, one through the provider, a registration that
+ * signs the person in, and the setup wizard. The session is a fresh one
+ * (session fixation), stamped with when it was made, so the guards can end it
+ * after the remember-me window however active it stays. The account's
+ * `lastLoginAt` is stamped, which the Admin Panel shows and which decides
+ * whether an invitation is still for it (Resend Invite, an invited
+ * administrator's two-factor days), and its oldest sessions beyond the cap go.
  *
- * Neither the account's stamp nor the cap may stop a sign-in that has already
- * been made, so a failure of either is logged and the sign-in goes on, and
- * the stamp is given up soon where something else has the account's row. An
- * account left unstamped is stamped by its next GET /api/auth/me.
+ * Neither the account's stamp nor the cap may stop a sign-in, so a failure of
+ * either is logged and it goes on, and the stamp is given up soon where
+ * something else has the account's row. An account left unstamped is stamped
+ * by its next GET /api/auth/me.
+ *
+ * False where the account is gone: it can be deleted while it is stamped, and
+ * the guards ask the session and not the account, so the session is ended and
+ * the caller answers as for a wrong password. It is asked once the session is
+ * stored: a deletion ends the sessions there are once it has committed, so one
+ * stored before that is ended by it, and one stored after it is found here.
  */
-export async function recordSignIn(req: Request, userId: string): Promise<void> {
+export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole'>, { rememberMe, ...rest }: SignedIn = {}): Promise<boolean> {
+  await regenerateSession(req);
+  Object.assign(req.session, rest);
+  req.session.userId = user.id;
+  req.session.platformRole = user.platformRole;
   req.session.signedInAt = Date.now();
+  if (rememberMe) req.session.cookie.maxAge = rememberMeMaxAge;
   try {
-    await changeThatWaits(theServerFor(userId), (tx) => tx.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } }), LIVE_CHANGE);
+    await changeThatWaits(theServerFor(user.id), (tx) => tx.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }), LIVE_CHANGE);
   } catch (err) {
-    logger.error('Failed to stamp the account\'s last sign-in', { err, userId });
+    logger.error('Failed to stamp the account\'s last sign-in', { err, userId: user.id });
   }
+  let isThere = false;
+  try {
+    await saveSession(req);
+    isThere = (await prisma.user.findUnique({ where: { id: user.id }, select: { id: true } })) !== null;
+  } finally {
+    if (!isThere) await destroySession(req);
+  }
+  if (!isThere) {
+    logger.warn('A sign-in ended with its account, which was deleted meanwhile', { userId: user.id });
+    return false;
+  }
+  const { sessionID } = req;
   inBackground('the oldest sign-ins past the cap removed', async () => {
     try {
-      await capLoginSessions(userId, req.sessionID);
+      await capLoginSessions(user.id, sessionID);
     } catch (err) {
-      logger.error('Failed to cap login sessions', { err, userId });
+      logger.error('Failed to cap login sessions', { err, userId: user.id });
     }
   });
+  return true;
 }
 
 /**
@@ -307,11 +341,8 @@ router.post('/register', hashingPerAddress, accountCreationLimiter, async (req: 
         });
       }
 
-      // Auto-approved registration — create session and log in, on a fresh id.
-      await regenerateSession(req);
-      req.session.userId = user.id;
-      req.session.platformRole = user.platformRole;
-      await recordSignIn(req, user.id);
+      // Auto-approved registration — create session and log in.
+      if (!(await signIn(req, user))) return res.status(401).json(WRONG_PASSWORD);
 
       // Signed in, so answered as a sign-in is: the page then knows whether
       // this person may change their email address and make API keys.
@@ -324,10 +355,7 @@ router.post('/register', hashingPerAddress, accountCreationLimiter, async (req: 
     // First user — no restrictions, register as normal
     const user = await registerUser({ email, password, displayName });
 
-    await regenerateSession(req);
-    req.session.userId = user.id;
-    req.session.platformRole = user.platformRole;
-    await recordSignIn(req, user.id);
+    if (!(await signIn(req, user))) return res.status(401).json(WRONG_PASSWORD);
 
     return res.status(201).json({
       message: 'User registered successfully',
@@ -373,14 +401,12 @@ router.post('/login', hashingPerAddress, credentialLimiter, accountLoginLimiter,
     });
 
     // The same answer, and the same counts, whether or not the address has an account.
-    if (!user) {
+    const refused = () => {
       credentialLimiter.recordFailure(req);
       accountLoginLimiter.recordFailure(req);
-      return res.status(401).json({
-        error: 'Authentication Failed',
-        message: 'Invalid email or password',
-      });
-    }
+      return res.status(401).json(WRONG_PASSWORD);
+    };
+    if (!user) return refused();
 
     // Check if the account is pending admin approval
     if (!user.isApproved) {
@@ -399,18 +425,9 @@ router.post('/login', hashingPerAddress, credentialLimiter, accountLoginLimiter,
       });
     }
 
-    // No MFA - create full session on a fresh id (session fixation).
-    await regenerateSession(req);
-    req.session.userId = user.id;
-    req.session.platformRole = user.platformRole;
-    // Gates every other API call until the password is replaced
-    req.session.mustChangePassword = user.mustChangePassword;
-    await recordSignIn(req, user.id);
-
-    // Extend session if "Remember Me" is checked
-    if (rememberMe && req.session.cookie) {
-      req.session.cookie.maxAge = rememberMeMaxAge;
-    }
+    // No MFA - create full session. `mustChangePassword` gates every other API
+    // call until the password is replaced.
+    if (!(await signIn(req, user, { rememberMe, mustChangePassword: user.mustChangePassword }))) return refused();
 
     // Return sanitized user with mustChangePassword flag
     return res.status(200).json({
@@ -1093,22 +1110,10 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
       remainingBackupCodes = Number(spent[0].remaining);
     }
 
-    // MFA passed — create full session. What the pending session says of the
-    // sign-in is captured before the regenerate clears it.
+    // MFA passed — create full session, which has nothing of the pending one
+    // but what that says of the sign-in.
     const { mfaRememberMe: rememberMe, viaOpenid } = req.session;
-    await regenerateSession(req);
-    req.session.userId = user.id;
-    req.session.platformRole = user.platformRole;
-    req.session.viaOpenid = viaOpenid;
-    await recordSignIn(req, user.id);
-    req.session.mfaPending = undefined;
-    req.session.mfaPendingUserId = undefined;
-    req.session.mfaRememberMe = undefined;
-    req.session.mfaPendingAt = undefined;
-
-    if (rememberMe && req.session.cookie) {
-      req.session.cookie.maxAge = rememberMeMaxAge;
-    }
+    if (!(await signIn(req, user, { rememberMe, viaOpenid }))) return res.status(401).json(WRONG_PASSWORD);
 
     // Typed rather than `any` because the backup-code fields below are added
     // conditionally: with `any` a typo in one of those names would have compiled

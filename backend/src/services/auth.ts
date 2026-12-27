@@ -339,7 +339,7 @@ export async function makeDummyPasswordHash(): Promise<void> {
 
 /**
  * Check an email and password. Only the password: the account's last sign-in
- * is stamped by the route once the sign-in completes (recordSignIn in
+ * is stamped by the route once the sign-in completes (signIn in
  * routes/auth.ts), which for an account with two-factor sign-in is after the
  * code step, and never for an account still waiting for approval.
  */

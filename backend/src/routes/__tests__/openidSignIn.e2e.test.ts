@@ -701,6 +701,20 @@ describe('what an attacker might try', () => {
     expect((await agent.get('/api/auth/me')).body.user.email).toBe('sparrow@test.invalid');
   });
 
+  it('is not left signed in to an account that is deleted meanwhile', async () => {
+    const { id } = await account('dotterel@test.invalid', { oidcIssuer: provider.issuer, oidcSubject: 'dotterel' });
+    const session = require('../../utils/session') as typeof import('../../utils/session');
+    const regenerate = session.regenerateSession;
+    const once = jest.spyOn(session, 'regenerateSession').mockImplementationOnce(async (req) => {
+      await db.user.delete({ where: { id } });
+      return regenerate(req);
+    });
+    const { agent, to } = await signIn({ sub: 'dotterel' });
+    once.mockRestore();
+    expect(to).toBe(refused('no_account'));
+    expect((await agent.get('/api/campaigns')).status).toBe(401);
+  });
+
   it('cannot sign in with an unsigned ID token', async () => {
     provider.next = { person: { sub: 'wren' }, unsigned: true };
     expect((await signIn({ sub: 'wren' })).to).toBe(refused('provider'));

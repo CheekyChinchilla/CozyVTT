@@ -55,6 +55,17 @@ export async function destroyUserLoginSessions(
 }
 
 /**
+ * End a session that has just been written, where its account is gone. The
+ * store writes a session anew where it has none by that id, and a request can
+ * be answered after its account was deleted, with every session there was: what
+ * it changed of its own would bring it back. Asked once it is written, so that
+ * a deletion either finds it or is seen here (config/session.ts).
+ */
+export async function endSessionWithoutAccount(sessionId: string, userId: string): Promise<void> {
+  await prisma.$executeRaw`DELETE FROM session WHERE sid = ${sessionId} AND NOT EXISTS (SELECT 1 FROM "User" WHERE id = ${userId})`;
+}
+
+/**
  * How many live sessions one account keeps. Every sign-in without a cookie
  * writes a row, and nothing capped them, so a script signing in 300 times a
  * minute grew the table by hundreds of thousands of rows a day, each living 30

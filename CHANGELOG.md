@@ -257,7 +257,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The first answer to an invitation is the one that counts.** Accepting and declining one at the same moment, in two tabs, could leave you in the campaign with the invitation declined. The second answer is now refused.
 
-- **A sign-in made while its account is being deleted ends with the account.** Where the deletion had to wait, someone signing in meanwhile stayed signed in after the account was gone, with an administrator's rights if they had them.
+- **A sign-in made while its account is being deleted ends with the account.** Someone signing in at that moment stayed signed in after the account was gone. Such a sign-in is now answered like a wrong password.
 
 - **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.
 

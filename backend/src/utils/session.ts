@@ -24,3 +24,10 @@ export function saveSession(req: Request): Promise<void> {
     req.session.save((err) => (err ? reject(err) : resolve()));
   });
 }
+
+/** End the session, so that the answer gives the browser none. */
+export function destroySession(req: Request): Promise<void> {
+  return new Promise((resolve, reject) => {
+    req.session.destroy((err) => (err ? reject(err) : resolve()));
+  });
+}

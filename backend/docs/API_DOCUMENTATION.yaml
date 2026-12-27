@@ -840,6 +840,17 @@ paths:
               example:
                 error: Registration Failed
                 message: Email already registered
+        '401':
+          description: >-
+            The new account was deleted while it was being signed in, answered
+            as `/api/auth/login` answers a wrong password.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Authentication Failed
+                message: Invalid email or password
         '403':
           description: Registration is disabled on this instance.
           content:
@@ -950,8 +961,9 @@ paths:
                 message: Email is required
         '401':
           description: >-
-            No account has that email, or the password is wrong. The answer is
-            the same for both.
+            No account has that email, the password is wrong, or the account was
+            deleted while it was being signed in. The answer is the same for
+            each, and each counts.
           content:
             application/json:
               schema:
@@ -1554,8 +1566,11 @@ paths:
             than 5 minutes have passed since the password step, which ends the
             pending sign-in (`Sign-In Expired`, "Your sign-in timed out at the
             code step. Sign in again with your password."); the account no
-            longer has MFA on (`Unauthorized`, `Invalid MFA state`); or the
-            token or backup code is invalid or already used (`Invalid Code`).
+            longer has MFA on (`Unauthorized`, `Invalid MFA state`); the
+            token or backup code is invalid or already used (`Invalid Code`);
+            or the account was deleted while it was being signed in, answered
+            as `/api/auth/login` answers a wrong password (`Authentication
+            Failed`), with the sign-in ended.
           content:
             application/json:
               schema:
@@ -2068,7 +2083,8 @@ paths:
         `cancelled` (the provider answered `access_denied`), `provider`
         (anything else went wrong; the server log says what), `off` (the
         provider is no longer set up), `no_group`, `no_permissions`,
-        `no_account`, `no_email`, `email_taken`, `connected_elsewhere`,
+        `no_account` (also where the account was deleted while it was being
+        signed in), `no_email`, `email_taken`, `connected_elsewhere`,
         `pending`, and `not_confirmed`: for a confirmation, the provider did
         not sign the same provider account in again with a fresh `auth_time`;
         for a connection, its `auth_time` is before Connect was pressed. A

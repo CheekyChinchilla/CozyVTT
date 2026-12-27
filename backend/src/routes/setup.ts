@@ -2,10 +2,9 @@ import type {} from '../types/express';
 import { Router, Request, Response } from 'express';
 import { setupState } from '../services/systemSettings';
 import { RegistrationError, answeredBusy } from '../services/auth';
-import { clientUser, recordSignIn } from './auth';
+import { clientUser, signIn, WRONG_PASSWORD } from './auth';
 import { setUpInstance, SetupAlreadyRunError } from '../services/setup';
 import { setupTokenMatches, setupTokenHint } from '../services/setupToken';
-import { regenerateSession } from '../utils/session';
 import { systemConfigFromSetupBody } from '../utils/setupConfig';
 import { parseBody, RegisterBodySchema } from '../validators/auth';
 import logger from '../utils/logger';
@@ -90,11 +89,7 @@ router.post('/init', hashingPerAddress, async (req: Request, res: Response) => {
 
     const user = await setUpInstance(body.data, config);
 
-    // Create the admin session on a fresh id (session fixation).
-    await regenerateSession(req);
-    req.session.userId = user.id;
-    req.session.platformRole = user.platformRole;
-    await recordSignIn(req, user.id);
+    if (!(await signIn(req, user))) return res.status(401).json(WRONG_PASSWORD);
 
     return res.status(201).json({
       message: 'Setup completed successfully',
