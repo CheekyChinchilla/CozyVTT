@@ -56,20 +56,28 @@ const SENT = EVENTS.length * TIMES;
 it('holds one connection however many changes of a campaign are sent at once', async () => {
   const told: string[] = [];
   gm.onAny((event: string) => { told.push(event); });
-  const opened = jest.spyOn(appPrisma, '$transaction');
+  // Transactions open at once: the change whose turn it is asks for the row again and again, each time in another.
+  let open = 0;
+  let most = 0;
   let held = 0;
+  const original = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+  const opened = jest.spyOn(appPrisma, '$transaction').mockImplementation(((...args: unknown[]) => {
+    open += 1;
+    most = Math.max(most, open);
+    return original(...args).finally(() => { open -= 1; });
+  }) as never);
   await askedWhileHeld(prisma, {
     lock: (tx) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`,
     ask: async () => {
       for (let n = 0; n < TIMES; n += 1) for (const [event, data] of EVENTS) gm.emit(event, data);
     },
     meanwhile: async () => {
-      // Every one sent has either opened its transaction or is in the line.
-      for (let tries = 0; opened.mock.calls.length + campaignChangesWaitingFor(campaignId) < SENT; tries += 1) {
-        if (tries > 400) throw new Error(`only ${opened.mock.calls.length + campaignChangesWaitingFor(campaignId)} of ${SENT} arrived`);
+      // Every one sent but the first is in the line.
+      for (let tries = 0; campaignChangesWaitingFor(campaignId) < SENT - 1; tries += 1) {
+        if (tries > 400) throw new Error(`only ${campaignChangesWaitingFor(campaignId)} of ${SENT - 1} are in the line`);
         await new Promise((resolve) => { setTimeout(resolve, 10); });
       }
-      held = opened.mock.calls.length;
+      held = most;
     },
   });
   expect(held).toBe(1);
