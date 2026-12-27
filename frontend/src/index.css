@@ -345,7 +345,7 @@
 }
 
 @utility badge-neutral {
-  @apply inline-flex items-center rounded-full bg-ink-muted/15 text-ink-secondary px-2 py-0.5 text-[10px] font-medium;
+  @apply inline-flex items-center rounded-full bg-ink-muted/10 text-ink-secondary px-2 py-0.5 text-[10px] font-medium;
 }
 
 @utility text-shadow-soft {

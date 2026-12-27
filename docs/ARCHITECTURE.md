@@ -504,8 +504,10 @@ sheet's header colour presets, which are the player's choice), and on any `dark:
 themes (rule 2), and `utils/__tests__/themes.contrast.test.ts` checks that every preset theme's text
 tokens, the `-ink` ones included, meet AA on the backgrounds and tints they are used on.
 `src/__tests__/partStrengthText.test.ts` holds rule 5: it lists every text color used in part, each
-with why it may be, and fails on one more. `src/__tests__/wordsOnFills.test.ts` measures
-the words in the dark tool panels over a white map and a black one, and the placeholders.
+with why it may be, and fails on one more. `src/__tests__/wordsOnFills.test.ts` measures what the
+components write: each text color on the fill in the same class list (`bg-danger/10 text-danger-ink`),
+in every theme, and the words in the dark tool panels over a white map and a black one. A gray chip
+is 10% of its text's color at most.
 
 ### Data Flow (Campaign Page)
 

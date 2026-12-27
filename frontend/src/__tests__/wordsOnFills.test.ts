@@ -33,6 +33,21 @@ const tooFaint = (places: Place[], grounds: string[], theme: ThemeColors): strin
 
 const themes = PRESET_THEMES.map((theme) => [theme.name, theme.colors] as const);
 
+describe('words on a fill of their own', () => {
+  // The buttons, badges and alerts are classes of the app's own, in index.css.
+  const utilities = [...indexCss.matchAll(/@utility ([\w-]+) \{(?:(?!\n\})[\s\S])*?@apply ([^;]+);/g)].flatMap(([, name, classes]) => wordsOnFills(classes).map((pair) => ({ file: name, ...pair })));
+  const places = [...placesIn(Object.keys(sources).filter((file) => !DARK_TOOL_PANELS.includes(file))), ...utilities].filter((place) => place.fill !== null);
+
+  it('are found across the app', () => {
+    expect(places.length).toBeGreaterThan(200);
+    expect(utilities.map((place) => place.file)).toEqual(expect.arrayContaining(['btn-primary', 'btn-danger', 'badge-neutral', 'alert-warning']));
+  });
+
+  it.each(themes)('read in %s, on the page and on the paper', (_name, theme) => {
+    expect(tooFaint(places, [theme.bgBase, theme.bgSurface, theme.paper], theme)).toEqual([]);
+  });
+});
+
 // The tool panels are part-clear, so a white map lightens them and a black
 // one darkens them. In the Lights panel the settings are in an inset too.
 describe('words in the dark tool panels over the map', () => {

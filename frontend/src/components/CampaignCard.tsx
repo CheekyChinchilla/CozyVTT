@@ -32,7 +32,7 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
       },
       PAUSED: {
         label: 'Paused',
-        class: 'bg-stone-gray/20 text-stone-gray border-stone-gray/30',
+        class: 'bg-stone-gray/10 text-stone-gray border-stone-gray/30',
       },
       COMPLETED: {
         label: 'Completed',
@@ -40,11 +40,11 @@ export default function CampaignCard({ campaign, userRole }: CampaignCardProps) 
       },
       ARCHIVED: {
         label: 'Archived',
-        class: 'bg-warm-gray/20 text-warm-gray border-warm-gray/30',
+        class: 'bg-warm-gray/10 text-warm-gray border-warm-gray/30',
       },
       INACTIVE: {
         label: 'Inactive',
-        class: 'bg-warm-gray/20 text-warm-gray border-warm-gray/30',
+        class: 'bg-warm-gray/10 text-warm-gray border-warm-gray/30',
       },
     };
 

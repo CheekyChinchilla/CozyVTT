@@ -1397,7 +1397,7 @@ export default function AdminPage() {
                                       className={`touch-target inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                                         u.platformRole === PlatformRole.ADMIN
                                           ? 'bg-moss-green/15 text-brand-ink hover:bg-moss-green/30'
-                                          : 'bg-warm-gray/20 text-warm-gray hover:bg-warm-gray/30'
+                                          : 'bg-warm-gray/10 text-warm-gray hover:text-ink hover:bg-warm-gray/20'
                                       } ${isSelf ? 'opacity-60 cursor-default' : 'cursor-pointer'}`}
                                     >
                                       {isRoleChanging && <Loader2 className="w-3 h-3 animate-spin" />}
@@ -2723,7 +2723,7 @@ export default function AdminPage() {
                                 <span className={`text-xs px-1.5 py-0.5 rounded-full ${
                                   u.platformRole === PlatformRole.ADMIN
                                     ? 'bg-moss-green/15 text-brand-ink'
-                                    : 'bg-warm-gray/20 text-warm-gray'
+                                    : 'bg-warm-gray/10 text-warm-gray'
                                 }`}>
                                   {u.platformRole}
                                 </span>
@@ -2763,7 +2763,7 @@ export default function AdminPage() {
                             <tr key={log.id} className="border-b border-warm-gray/10 hover:bg-moss-green/5">
                               <td className="px-4 py-2 text-warm-gray text-xs whitespace-nowrap">{formatRelativeTime(log.createdAt)}</td>
                               <td className="px-4 py-2">
-                                <span className={`text-xs px-1.5 py-0.5 rounded-full ${LOG_LEVEL_COLORS[log.level] ?? 'bg-warm-gray/20 text-warm-gray'}`}>
+                                <span className={`text-xs px-1.5 py-0.5 rounded-full ${LOG_LEVEL_COLORS[log.level] ?? 'bg-warm-gray/10 text-warm-gray'}`}>
                                   {log.level}
                                 </span>
                               </td>
@@ -2813,7 +2813,7 @@ export default function AdminPage() {
                                 <span className={`text-xs px-1.5 py-0.5 rounded-full ${
                                   u.platformRole === PlatformRole.ADMIN
                                     ? 'bg-moss-green/15 text-brand-ink'
-                                    : 'bg-warm-gray/20 text-warm-gray'
+                                    : 'bg-warm-gray/10 text-warm-gray'
                                 }`}>
                                   {u.platformRole}
                                 </span>
@@ -2989,7 +2989,7 @@ export default function AdminPage() {
                       createUserForm.platformRole === role
                         ? role === 'ADMIN'
                           ? 'bg-moss-green text-brand-text border-moss-green'
-                          : 'bg-stone-gray/20 text-stone-gray border-stone-gray/40'
+                          : 'bg-stone-gray/20 text-ink border-stone-gray/40'
                         : 'border-warm-gray/30 text-warm-gray hover:border-warm-gray/60'
                     }`}
                   >

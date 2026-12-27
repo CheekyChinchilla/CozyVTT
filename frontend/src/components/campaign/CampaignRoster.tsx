@@ -649,12 +649,12 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                       <div className="flex items-center gap-1">
                         <button
                           onClick={() => onHpDelta(character.id, -5)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-black/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
+                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
                           title={`−5 ${hpLabel}`}
                         >−5</button>
                         <button
                           onClick={() => onHpDelta(character.id, -1)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-black/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
+                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
                           title={`−1 ${hpLabel}`}
                         ><Minus className="w-3 h-3" /></button>
                       </div>
@@ -665,12 +665,12 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                       <div className="flex items-center gap-1 pointer-coarse:ml-auto">
                         <button
                           onClick={() => onHpDelta(character.id, 1)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-black/10 hover:bg-success/10 hover:text-success-ink transition-colors"
+                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
                           title={`+1 ${hpLabel}`}
                         ><Plus className="w-3 h-3" /></button>
                         <button
                           onClick={() => onHpDelta(character.id, 5)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-black/10 hover:bg-success/10 hover:text-success-ink transition-colors"
+                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
                           title={`+5 ${hpLabel}`}
                         >+5</button>
                       </div>
