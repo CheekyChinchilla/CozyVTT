@@ -2,6 +2,7 @@ import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'ax
 import { handleUnauthorized } from '@/services/unsavedWork';
 import { loadPage } from '@/services/pageLoad';
 import { rememberSignInNotice } from '@/services/signInNotice';
+import { apiErrorMessage } from '@/utils/errors';
 import { signInPath } from '@/utils/returnTo';
 import type { WallSegment, WallsAdded } from '@/types/walls';
 import type {
@@ -123,6 +124,13 @@ export interface RestoreReply {
  * it had failed while the server could still make it.
  */
 const LEFT_TO_THE_PROXY = { timeout: 0 } as const;
+
+/** What the import of the SRD creatures made. */
+interface SrdSeedResult { message: string; fetched: number; created: number; updated: number; skipped: number; alreadyExisted: number; rejected: number }
+/** How the last import this administrator started ended, and how long ago. */
+type LastSrdSeed = { endedMsAgo: number } & (({ ok: true } & SrdSeedResult) | { ok: false; message: string });
+/** How often an import whose answer never came is asked after, and how many times in a row the server may not answer that. */
+const SEED_ASKED_AFTER = { everyMs: 3_000, unanswered: 5 };
 
 class ApiClient {
   private client: AxiosInstance;
@@ -1522,14 +1530,46 @@ class ApiClient {
   }
 
   /** `canSeed`: whether the caller may run the SRD import, which only an administrator may. */
-  async getSeedStatus(campaignId: string): Promise<{ srdCount: number; customCount: number; seedInProgress: boolean; canSeed: boolean }> {
+  async getSeedStatus(campaignId: string): Promise<{ srdCount: number; customCount: number; seedInProgress: boolean; canSeed: boolean; lastSeed: LastSrdSeed | null }> {
     const response = await this.client.get(`/api/campaigns/${campaignId}/creatures/seed/status`);
     return response.data;
   }
 
-  async seedSrdCreatures(campaignId: string): Promise<{ message: string; fetched: number; created: number; updated: number; skipped: number; alreadyExisted: number; rejected: number }> {
-    const response = await this.client.post(`/api/campaigns/${campaignId}/creatures/seed`);
-    return response.data;
+  /**
+   * Import the SRD creatures, which may take minutes. Where a proxy gives up
+   * on the answer first, the import goes on, and is asked after until it has
+   * ended.
+   */
+  async seedSrdCreatures(campaignId: string): Promise<SrdSeedResult> {
+    const askedAt = Date.now();
+    try {
+      const response = await this.client.post(`/api/campaigns/${campaignId}/creatures/seed`, undefined, LEFT_TO_THE_PROXY);
+      return response.data;
+    } catch (error) {
+      // A reason is the server's own: it has ended.
+      if (apiErrorMessage(error) !== undefined) throw error;
+      return this.srdSeedEnded(campaignId, askedAt, error);
+    }
+  }
+
+  /** How the import asked for at `askedAt` ended, whose answer was lost with `error`; that is thrown where nobody can say. */
+  private async srdSeedEnded(campaignId: string, askedAt: number, error: unknown): Promise<SrdSeedResult> {
+    for (let unanswered = 0; unanswered < SEED_ASKED_AFTER.unanswered;) {
+      await new Promise((resolve) => { setTimeout(resolve, SEED_ASKED_AFTER.everyMs); });
+      const status = await this.getSeedStatus(campaignId).catch(() => null);
+      if (status === null) {
+        unanswered += 1;
+        continue;
+      }
+      unanswered = 0;
+      if (status.seedInProgress) continue;
+      const { lastSeed } = status;
+      // One that ended before this was asked for is another.
+      if (!lastSeed || lastSeed.endedMsAgo > Date.now() - askedAt) throw error;
+      if (lastSeed.ok) return lastSeed;
+      throw Object.assign(new Error(lastSeed.message), { response: { data: { message: lastSeed.message } } });
+    }
+    throw error;
   }
 
   async duplicateCreature(campaignId: string, creatureId: string): Promise<CreatureTemplate> {

@@ -11569,7 +11569,8 @@ paths:
       description: >-
         Returns how many SRD and custom creatures are stored, from which a
         client tells whether SRD creatures have been seeded, whether a
-        seed is running on this server, and whether the caller may run one.
+        seed is running on this server, whether the caller may run one, and
+        how the last one the caller started ended.
         Any campaign member can check (not GM-only, unlike the rest of this
         library).
       operationId: getSrdSeedStatus
@@ -11602,6 +11603,23 @@ paths:
                   canSeed:
                     type: boolean
                     description: Whether the caller may run `POST …/creatures/seed`, which only a platform admin may.
+                  lastSeed:
+                    type: object
+                    nullable: true
+                    description: >-
+                      How the last seed that ended on this server did, for the
+                      platform admin who started it; null for anyone else, and
+                      once the server has started again. With `ok` true it has
+                      the fields the seed answers, and with `ok` false its
+                      `message` alone.
+                    properties:
+                      ok:
+                        type: boolean
+                      endedMsAgo:
+                        type: integer
+                        description: How long ago it ended, in milliseconds.
+                      message:
+                        type: string
         '403':
           $ref: '#/components/responses/Forbidden'
 
@@ -11621,7 +11639,10 @@ paths:
         backend process seeds at the same moment. SRD creatures belong to no
         campaign, so seeding from one campaign fills the library of every
         campaign on the instance. They are stored with `gameSystem: FIFTH_EDITION`.
-        The request waits until seeding finishes.
+        The request waits until seeding finishes, which may be longer than a
+        proxy in front of the server does (a minute, for the bundled one). The
+        seed goes on then, and `GET …/creatures/seed/status` says whether it
+        still runs and how it ended.
 
         Pages are fetched from `https://api.open5e.com` only, with 15 seconds
         allowed for each and at most 40 pages; a next page on any other host,

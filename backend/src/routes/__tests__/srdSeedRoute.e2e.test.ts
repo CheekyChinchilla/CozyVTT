@@ -9,6 +9,9 @@
  * a message saying so, within a time limit, instead of a gateway error after
  * minutes.
  *
+ * It may take longer than the proxy waits, and then goes on with nobody to
+ * answer: the seed status says how the last one its caller started ended.
+ *
  * Requires PostgreSQL at DATABASE_URL.
  */
 
@@ -98,6 +101,39 @@ describe('POST /api/campaigns/:campaignId/creatures/seed', () => {
 });
 
 describe('GET /api/campaigns/:campaignId/creatures/seed/status', () => {
+  it('says how the last import that the caller started ended, and to nobody else', async () => {
+    const [admin, other] = [await signedIn('ADMIN'), await signedIn('ADMIN')];
+    const status = async ({ agent, campaignId }: typeof admin) => (await agent.get(`/api/campaigns/${campaignId}/creatures/seed/status`)).body as { lastSeed?: unknown };
+    expect(await status(admin)).toMatchObject({ lastSeed: null });
+    const seed = () => admin.agent.post(`/api/campaigns/${admin.campaignId}/creatures/seed`);
+
+    jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(page(['Boar'])).mockRejectedValueOnce(new TypeError('fetch failed'));
+    const { body: made } = await seed();
+    expect(await status(admin)).toMatchObject({ lastSeed: { ok: true, endedMsAgo: expect.any(Number) as number, ...made } });
+    expect(await status(other)).toMatchObject({ lastSeed: null });
+
+    const { body: refused } = await seed();
+    expect(await status(admin)).toMatchObject({ lastSeed: { ok: false, message: refused.message as string } });
+  });
+
+  it('says so while one runs that nobody waits for any more', async () => {
+    const admin = await signedIn('ADMIN');
+    let answer!: (page: Response) => void;
+    jest.spyOn(globalThis, 'fetch').mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const status = async () => (await admin.agent.get(`/api/campaigns/${admin.campaignId}/creatures/seed/status`)).body as { seedInProgress: boolean; lastSeed: { ok: boolean } | null };
+
+    const gone = admin.agent.post(`/api/campaigns/${admin.campaignId}/creatures/seed`);
+    gone.end(() => undefined);
+    while (!(await status()).seedInProgress);
+    gone.abort();
+    expect(await status()).toMatchObject({ seedInProgress: true, lastSeed: null });
+    answer(page(['Stoat']));
+
+    let now = await status();
+    while (now.seedInProgress) now = await status();
+    expect(now.lastSeed).toMatchObject({ ok: true, created: 1 });
+  });
+
   it('says whether the caller may run the import', async () => {
     const gm = await signedIn('USER');
     const admin = await signedIn('ADMIN');

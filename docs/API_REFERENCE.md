@@ -1483,17 +1483,18 @@ Check whether SRD creatures have been seeded, and whether you may run the import
   "srdCount": 325,
   "customCount": 4,
   "seedInProgress": false,
-  "canSeed": false
+  "canSeed": false,
+  "lastSeed": null
 }
 ```
 
-`srdCount` counts the SRD creatures on the whole server, `customCount` the custom creatures this campaign's library shows, and `canSeed` is `true` for a platform administrator alone.
+`srdCount` counts the SRD creatures on the whole server, `customCount` the custom creatures this campaign's library shows, and `canSeed` is `true` for a platform administrator alone. `lastSeed` is how the last import that ended on this server did, for the administrator who started it, and `null` for anyone else: `{ "ok": true, "endedMsAgo": 1200, ... }` with the fields the import answers, or `{ "ok": false, "endedMsAgo": 1200, "message": "..." }`.
 
 ---
 
 ### `POST /api/campaigns/:id/creatures/seed`
 
-Seed SRD creatures from Open5e. Administrators only: anyone else, a campaign's GM included, gets `403` with "Only an administrator can import the SRD creatures, because every campaign on this server shares them. Ask an administrator to import them." The campaign in the address plays no part, and the creatures appear in every campaign's library. Safe to call multiple times; existing SRD creatures are not duplicated. Returns `409` if seeding is already in progress, `503`, having written nothing, where something else has had what it needs for a minute, and `502`, having written nothing, when Open5e cannot be read, does not answer a page within 15 seconds, or answers something the import will not follow; the `message` says which. A creature whose stat block the Creature Library would refuse is left out and counted in `rejected`.
+Seed SRD creatures from Open5e. Administrators only: anyone else, a campaign's GM included, gets `403` with "Only an administrator can import the SRD creatures, because every campaign on this server shares them. Ask an administrator to import them." The campaign in the address plays no part, and the creatures appear in every campaign's library. Safe to call multiple times; existing SRD creatures are not duplicated. Returns `409` if seeding is already in progress, `503`, having written nothing, where something else has had what it needs for a minute, and `502`, having written nothing, when Open5e cannot be read, does not answer a page within 15 seconds, or answers something the import will not follow; the `message` says which. A creature whose stat block the Creature Library would refuse is left out and counted in `rejected`. The import can take longer than a proxy waits, a minute for the bundled one. It goes on then, and the `seed/status` above says whether it still runs and how it ended.
 
 SRD creatures stored before hit points were tracked are updated in place with `hpMax` and `hitDice`; only those missing keys are added, and custom creatures are never modified.
 

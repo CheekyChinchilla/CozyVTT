@@ -11,7 +11,7 @@ import { campaignMember, campaignGM } from '../middleware/compose';
 import { requireAuth } from '../middleware/auth';
 import { prisma } from '../config/database';
 import type { Prisma } from '@prisma/client';
-import { seedSrdCreatures, getSrdSeedStatus, SeedSourceError } from '../services/creatureSeed';
+import { seedSrdCreatures, getSrdSeedStatus, SeedSourceError, type SeedResult } from '../services/creatureSeed';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
 import { createCreatureSchema, updateCreatureSchema } from '../validators/creatures';
@@ -41,10 +41,18 @@ const router = Router({ mergeParams: true });
  */
 let seedInProgress = false;
 
+/**
+ * How the last seed of this process ended, and whose it was. One may take
+ * longer than a proxy waits, and then goes on with nobody to answer: whoever
+ * started it asks the status how it ended.
+ */
+let lastSeed: { userId: string | undefined; endedAt: number; outcome: ({ ok: true; message: string } & SeedResult) | { ok: false; message: string } } | null = null;
+
 // ============================================
 // SEED STATUS — GET /seed/status
-// Returns whether SRD creatures have been seeded, and whether the caller may
-// run the import. Any campaign member can check.
+// Returns whether SRD creatures have been seeded, whether the caller may
+// run the import, and how the last one they started ended. Any campaign
+// member can check.
 // ============================================
 
 router.get('/seed/status', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
@@ -55,6 +63,9 @@ router.get('/seed/status', campaignMember, async (req: AuthenticatedRequest, res
       seedInProgress,
       // Whether the caller may run the import: platform admins only.
       canSeed: req.session.platformRole === 'ADMIN',
+      lastSeed: lastSeed && req.session.platformRole === 'ADMIN' && lastSeed.userId === req.session.userId
+        ? { ...lastSeed.outcome, endedMsAgo: Date.now() - lastSeed.endedAt }
+        : null,
     });
   } catch (error) {
     logger.error('Error checking seed status:', error);
@@ -86,7 +97,7 @@ function adminToSeed(req: AuthenticatedRequest, res: Response, next: NextFunctio
   next();
 }
 
-router.post('/seed', requireAuth, adminToSeed, async (_req: AuthenticatedRequest, res: Response) => {
+router.post('/seed', requireAuth, adminToSeed, async (req: AuthenticatedRequest, res: Response) => {
   if (seedInProgress) {
     return res.status(409).json({
       error: 'Conflict',
@@ -95,23 +106,24 @@ router.post('/seed', requireAuth, adminToSeed, async (_req: AuthenticatedRequest
   }
 
   seedInProgress = true;
+  const { userId } = req.session;
+  const ended = (outcome: NonNullable<typeof lastSeed>['outcome']) => { lastSeed = { userId, endedAt: Date.now(), outcome }; };
+  const failed = (status: number, error: string, message: string) => {
+    ended({ ok: false, message });
+    return res.status(status).json({ error, message });
+  };
   try {
-    const result = await seedSrdCreatures(prisma);
-    return res.json({
-      message: 'SRD creature seeding complete',
-      ...result,
-    });
+    const result = { message: 'SRD creature seeding complete', ...await seedSrdCreatures(prisma) };
+    ended({ ok: true, ...result });
+    return res.json(result);
   } catch (error) {
     if (error instanceof SeedSourceError) {
       logger.warn('SRD creature import stopped', { reason: error.message });
-      return res.status(502).json({ error: 'Bad Gateway', message: error.message });
+      return failed(502, 'Bad Gateway', error.message);
     }
     logger.error('Error seeding SRD creatures:', error);
-    if (lockWaitRanOut(error)) return res.status(503).json({ error: 'Service Unavailable', message: NOT_MADE.tooLong });
-    return res.status(500).json({
-      error: 'Internal Server Error',
-      message: 'Failed to seed SRD creatures. Check that the server can reach api.open5e.com.',
-    });
+    if (lockWaitRanOut(error)) return failed(503, 'Service Unavailable', NOT_MADE.tooLong);
+    return failed(500, 'Internal Server Error', 'Failed to seed SRD creatures. Check that the server can reach api.open5e.com.');
   } finally {
     seedInProgress = false;
   }
