@@ -7,7 +7,7 @@
 // ============================================
 
 import { TOKEN_HUES, HP_HUES, TEMP_HP_FILL, hpTier, hueColour, tokenKind } from '@/utils/tokenColours';
-import type { Token } from '@/types';
+import type { Position, Size, Token } from '@/types';
 import { TokenLayer, TokenType, TokenDisposition } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
 import { viewportGrid, type TokenAnimation, type Viewport } from './types';
@@ -15,7 +15,7 @@ import { tokenRectPx } from '../coords';
 import { conditionAbbreviation, MAX_CONDITION_BADGES } from '@/utils/conditions';
 import type { SystemEntry } from '@/game-systems/registry';
 import { isTokenDowned, isTokenVisibleTo, visibleTokenHp } from '../tokenHitTest';
-import { facing } from '@/utils/tokenRotation';
+import { facing, turnedBox } from '@/utils/tokenRotation';
 
 /** A badge code of one or two plain letters, digits or signs, drawn in the fixed width. */
 const PLAIN_CODE = /^[\x21-\x7e]{1,2}$/;
@@ -25,6 +25,9 @@ export const DOWNED_TOKEN_ALPHA = 0.45;
 
 /** The held token's picture is drawn this faded, on its square or carried. */
 const HELD_TOKEN_ALPHA = 0.6;
+
+/** How far past an edge still counts as on it, in map pixels: a turn is worked out in fractions. */
+const AT_EDGE_PX = 1e-6;
 
 /** Whether the held token is drawn on the square it stands on. */
 function heldOnOwnSquare(token: Token, drawnAt: { x: number; y: number } | null): boolean {
@@ -237,30 +240,50 @@ export function tokenDrawnAt(token: Token, state: TokenDrawState): { x: number; 
   return drawnPlace(token, state);
 }
 
+/** Whether a token is drawn as its whole picture, a rectangle that turns with it. Any other is a circle, a letter in one where it has no picture. */
+const isWholePicture = (token: Token, images: ReadonlyMap<string, HTMLImageElement>): boolean =>
+  token.displayMode === 'full-art' && cachedTokenImage(token, images) !== undefined;
+
+/** The upright box a token put at a position is drawn in: its own, or the one its turned picture reaches to. */
+export function drawnBox(token: Token, at: Position, images: ReadonlyMap<string, HTMLImageElement>): { position: Position; size: Size } {
+  if (!isWholePicture(token, images)) return { position: at, size: token.size };
+  const size = turnedBox(token.size, token.rotation);
+  return { position: { x: at.x + (token.size.width - size.width) / 2, y: at.y + (token.size.height - size.height) / 2 }, size };
+}
+
 /** A token drawn this frame, and where. */
 interface DrawnToken {
   token: Token;
   displayMode: string;
   geom: TokenGeometry;
+  /** Whether it is its whole picture (isWholePicture). */
+  picture: boolean;
   /** Whether it is the held token, on its own square. */
   heldHere: boolean;
 }
 
 /**
- * Whether the middle of a token is under the picture of one drawn after it,
- * as a rider on a mount covers it, or a creature standing on a body. A token
- * beside it covers no more than its rim.
+ * Whether the middle of a token is under one drawn after it, as that one is
+ * drawn: a circle, or its whole picture turned to face its way. So a rider
+ * covers a mount, and a creature the body it stands on. A token beside it
+ * covers no more than its rim. The edge of a picture counts as under it: two
+ * edge to edge hide what is under both.
  */
 function isStoodOn(drawn: readonly DrawnToken[], index: number): boolean {
   const { centerX, centerY } = drawn[index].geom;
   for (let i = index + 1; i < drawn.length; i += 1) {
-    const { displayMode, geom } = drawn[i];
-    const across = Math.abs(centerX - geom.centerX);
-    const down = Math.abs(centerY - geom.centerY);
-    const covers = displayMode === 'full-art'
-      ? across < geom.tokenWidth / 2 && down < geom.tokenHeight / 2
-      : across * across + down * down < geom.radius * geom.radius;
-    if (covers) return true;
+    const { token, picture, geom } = drawn[i];
+    const across = centerX - geom.centerX;
+    const down = centerY - geom.centerY;
+    if (!picture) {
+      if (across * across + down * down < geom.radius * geom.radius) return true;
+      continue;
+    }
+    // The way back from the turn it is drawn with (turnAboutCentre).
+    const angle = (facing(token.rotation) * Math.PI) / 180;
+    const along = Math.abs(across * Math.cos(angle) + down * Math.sin(angle));
+    const beside = Math.abs(down * Math.cos(angle) - across * Math.sin(angle));
+    if (along <= geom.tokenWidth / 2 + AT_EDGE_PX && beside <= geom.tokenHeight / 2 + AT_EDGE_PX) return true;
   }
   return false;
 }
@@ -494,7 +517,7 @@ export function drawTokens(
     const centerX = tokenX + tokenWidth / 2;
     const centerY = tokenY + tokenHeight / 2;
     const radius = Math.min(tokenWidth, tokenHeight) / 2;
-    drawn.push({ token, displayMode: token.displayMode || 'pog', geom: { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius }, heldHere });
+    drawn.push({ token, displayMode: token.displayMode || 'pog', picture: isWholePicture(token, state.tokenImages), geom: { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius }, heldHere });
   }
 
   const beside: DrawnToken[] = [];

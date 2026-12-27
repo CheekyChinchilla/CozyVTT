@@ -14,6 +14,14 @@ export function facing(degrees: number | null | undefined): number {
   return ((Math.round(degrees) % 360) + 360) % 360;
 }
 
+/** The width and height of the upright box that holds a box of `size` turned about its middle to face `degrees`. */
+export function turnedBox({ width, height }: { width: number; height: number }, degrees: number | null | undefined): { width: number; height: number } {
+  const angle = (facing(degrees) * Math.PI) / 180;
+  const across = Math.abs(Math.cos(angle));
+  const down = Math.abs(Math.sin(angle));
+  return { width: width * across + height * down, height: width * down + height * across };
+}
+
 /** The rotation after turning by `step` degrees (negative turns left). */
 export function turned(current: number | null | undefined, step: number): number {
   return facing(facing(current) + step);

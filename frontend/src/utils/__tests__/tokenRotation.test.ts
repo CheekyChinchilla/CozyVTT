@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { ROTATION_STEP, facing, turned } from '../tokenRotation';
+import { ROTATION_STEP, facing, turned, turnedBox } from '../tokenRotation';
 
 describe('facing', () => {
   it('keeps whole degrees from 0 to 359', () => {
@@ -32,5 +32,21 @@ describe('turned', () => {
     expect(turned(0, -ROTATION_STEP)).toBe(315);
     expect(turned(315, ROTATION_STEP)).toBe(0);
     expect(turned(undefined, ROTATION_STEP)).toBe(45);
+  });
+});
+
+describe('turnedBox', () => {
+  it('is the box itself facing up or down, and stood on end a quarter turn away', () => {
+    for (const [degrees, width, height] of [[0, 5, 1], [180, 5, 1], [90, 1, 5], [270, 1, 5]] as const) {
+      const box = turnedBox({ width: 5, height: 1 }, degrees);
+      expect(box.width).toBeCloseTo(width);
+      expect(box.height).toBeCloseTo(height);
+    }
+  });
+
+  it('holds every corner of one turned aslant', () => {
+    const { width, height } = turnedBox({ width: 5, height: 1 }, 45);
+    expect(width).toBeCloseTo(6 / Math.SQRT2);
+    expect(height).toBeCloseTo(6 / Math.SQRT2);
   });
 });

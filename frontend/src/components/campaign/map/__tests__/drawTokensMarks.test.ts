@@ -71,6 +71,50 @@ describe("a token's bar and badges", () => {
     expect(written(calls)).toEqual(['A', 'PO', 'B', 'PO']);
   });
 
+  // The picture of a Full Art token is a rectangle that turns with it, and is
+  // what covers: a long one stood on end is over other squares than its own.
+  const long = (rotation: number, x: number, y: number) =>
+    token('B', x, y, 5, { displayMode: 'full-art', imageUrl: '/b.png', rotation, size: { width: 5, height: 1 }, showHpBar: false, conditions: [] });
+  const images = new Map([['B', document.createElement('img')]]);
+  /** The letter, bar and badge of A and the picture of B, in the order drawn. */
+  const aAndB = (calls: Call[]) => calls.flatMap(({ method, args }) => {
+    if (method === 'drawImage') return ['picture'];
+    if (method === 'fillText') return [String(args[0])];
+    return method === 'roundRect' && args[3] === 5 && args[2] === 50 ? ['bar'] : [];
+  });
+
+  it.each([
+    ['on end, over its top square', 90, [4, 5], [6, 7]],
+    ['on end, over its bottom square', 90, [4, 5], [6, 3]],
+    ['on end the other way', 270, [4, 5], [6, 7]],
+    ['aslant, over a square down its length', 45, [4, 5], [7.2, 3.8]],
+    ['aslant the other way', 315, [4, 5], [7.2, 6.2]],
+    ['level, over its last square', 0, [4, 5], [8, 5]],
+    ['upside down', 180, [4, 5], [8, 5]],
+  ])('stay under a long picture turned %s', (_how, rotation, [bx, by], [ax, ay]) => {
+    const calls = draw([token('A', ax, ay, 1), long(rotation, bx, by)], { tokenImages: images });
+    expect(aAndB(calls)).toEqual(['A', 'bar', 'PO', 'picture']);
+  });
+
+  it.each([
+    ['on end, off the squares it stands on', 90, [4, 5]],
+    ['aslant, past the end of the other slant', 45, [7.2, 6.2]],
+  ])('lie over one beside a long picture turned %s', (_how, rotation, [ax, ay]) => {
+    const calls = draw([token('A', ax, ay, 1), long(rotation, 4, 5)], { tokenImages: images });
+    expect(aAndB(calls)).toEqual(['A', 'picture', 'bar', 'PO']);
+  });
+
+  it('lie over a long token with no picture, whose letter in a circle is all there is of it', () => {
+    const calls = draw([token('A', 8, 5, 1), long(0, 4, 5)]);
+    expect(aAndB(calls)).toEqual(['A', 'B', 'bar', 'PO']);
+  });
+
+  it('stay under two pictures edge to edge over it, neither past its middle', () => {
+    const half = (id: string, x: number) => token(id, x, 8, 1, { displayMode: 'full-art', imageUrl: '/b.png', showHpBar: false, conditions: [] });
+    const calls = draw([token('A', 5.5, 8, 1), half('B', 5), half('C', 6)], { tokenImages: new Map([['B', document.createElement('img')], ['C', document.createElement('img')]]) });
+    expect(aAndB(calls)).toEqual(['A', 'bar', 'PO', 'picture', 'picture']);
+  });
+
   it('leave a ring where its token is, under the pictures drawn later', () => {
     const calls = draw([token('A', 4, 8), token('B', 7.5, 8)], { currentTurnTokenId: 'A', selectedTokenId: 'A' });
     const letterB = calls.findIndex(({ method, args }) => method === 'fillText' && args[0] === 'B');
