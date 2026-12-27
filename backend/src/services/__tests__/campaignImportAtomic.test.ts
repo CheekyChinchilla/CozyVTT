@@ -211,7 +211,7 @@ describe('a campaign import that needs what something else has', () => {
     expect(filesUnder(UPLOAD_DIR)).toEqual([]);
   });
 
-  it('holds no connection where what it saved cannot be taken back yet', async () => {
+  it('says what is left and where to remove it where what it saved cannot be taken back, and holds no connection', async () => {
     let hold: RowsTaken | undefined;
     const realRename = fs.promises.rename;
     jest.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
@@ -221,7 +221,12 @@ describe('a campaign import that needs what something else has', () => {
       throw new Error('ENOSPC: no space left on device');
     });
     const { answer, waiting } = await cameTo(importCampaign(await archive([map('Cellar')]), userId), () => hold!);
-    expect(String(answer)).toContain('nothing was imported');
     expect(waiting).toEqual([]);
+    const left = await prisma.campaign.findFirstOrThrow({ where: { ownerId: userId }, select: { id: true, name: true, maps: { select: { name: true } } } });
+    expect(left).toMatchObject({ name: 'Atomic', maps: [{ name: 'Cellar' }] });
+    expect(String(answer)).toContain('It is among your campaigns as "Atomic", with pictures or sounds missing. Delete it under Danger Zone in its Campaign Settings, then import the archive again.');
+    const logged = await prisma.systemLog.findMany({ where: { context: { path: ['campaignId'], equals: left.id } }, select: { level: true, message: true, userId: true } });
+    await prisma.systemLog.deleteMany({ where: { context: { path: ['campaignId'], equals: left.id } } });
+    expect(logged).toEqual([{ level: 'WARNING', userId, message: 'The import of "Atomic" failed and could not be taken back, so the campaign is still there, with pictures or sounds missing' }]);
   });
 });

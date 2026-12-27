@@ -24,6 +24,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { writeZip, renameEntry, claimZip64Field } from '../../__tests__/helpers/zipFixtures';
 import * as importContent from '../../services/campaignImportContent';
+import * as importer from '../../services/campaignImporter';
 
 const app = createTestApp();
 const PNG = Buffer.from(
@@ -335,6 +336,18 @@ describe('POST /api/campaigns/import', () => {
     });
     expect(await prisma.campaign.count({ where: { ownerId: playerId } })).toBe(before);
     expect(tempFiles()).toEqual([]);
+  });
+
+  it('passes on what a failed import left behind', async () => {
+    const file = path.join(SCRATCH, 'left-behind.cozyvtt');
+    await writeZip(file, [{ name: 'manifest.json', data: manifest }, { name: 'campaign.json', data: '{"name":"Crafted"}' }]);
+    const left = jest.spyOn(importer, 'importCampaign').mockRejectedValue(new importer.CampaignImportFailedError('It is among your campaigns as "Crafted".'));
+    try {
+      const { status, body } = await player.post('/api/campaigns/import').attach('file', file);
+      expect({ status, body: body as unknown }).toEqual({ status: 500, body: { error: 'Import Failed', message: 'It is among your campaigns as "Crafted".' } });
+    } finally {
+      left.mockRestore();
+    }
   });
 
   it('refuses an archive whose data cannot be unpacked, saying it is damaged', async () => {

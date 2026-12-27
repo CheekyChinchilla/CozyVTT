@@ -21,7 +21,7 @@ import { issueMessages } from '../validators/issueMessages';
 import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal } from '../services/vibeSave';
 import { prepareCampaignExport, ExportTooLargeError, type PreparedExport } from '../services/campaignExporter';
 import { CAMPAIGN_ARCHIVE_MAX_BYTES, megabytes } from '../utils/campaignArchiveSize';
-import { previewCampaignImport, importCampaign, importTempDirectory, packageFileOfArchive, CampaignSystemChangedError, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
+import { previewCampaignImport, importCampaign, importTempDirectory, packageFileOfArchive, CampaignImportFailedError, CampaignSystemChangedError, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
 import { GAME_SYSTEM_CHANGED } from '../services/gameSystemAccess';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { ArchiveRefusedError } from '../utils/archive';
@@ -2530,10 +2530,10 @@ router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportL
       }
       const refused = refusalOf(error);
       if (refused) return { status: refused.status, body: { error: refused.error, message: refused.message } };
-      // Nothing was kept (the importer undoes a failed import), and the
-      // detail of the server's own failure is for the log, not the caller.
+      // Nothing was kept (the importer undoes a failed import), or it says
+      // what was, and the detail of the server's own failure is for the log.
       logger.error('Campaign import failed', { error: errorMessage(error), userId: req.session?.userId });
-      return { status: 500, body: { error: 'Import Failed', message: IMPORT_FAILED_MESSAGE } };
+      return { status: 500, body: { error: 'Import Failed', message: error instanceof CampaignImportFailedError ? error.message : IMPORT_FAILED_MESSAGE } };
     }
   });
 });

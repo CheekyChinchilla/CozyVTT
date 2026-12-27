@@ -12796,7 +12796,11 @@ paths:
           description: >-
             The import failed for a reason of the server's own, such as a
             database or disk error (`Import Failed`). Nothing is kept, and the
-            message says so; the detail is in the server log.
+            message says so; the detail is in the server log. Where the
+            campaign was saved, its files could not be put in place and the
+            campaign could not be removed again, the message says that it is
+            among the caller's campaigns, under which name, and where to
+            delete it, and a line in the activity log names it.
           content:
             application/json:
               schema:

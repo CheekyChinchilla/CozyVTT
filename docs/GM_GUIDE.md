@@ -1041,6 +1041,8 @@ A large campaign takes as long to export as your connection needs; nothing gives
 
 While **Importing campaign...** is showing, the window cannot be closed: Escape, a click outside it and the X do nothing, so you always see how the import ended. The window can be closed again once it says the import is complete or has failed.
 
+An import that fails leaves nothing behind. In the rare case that the server could not clean up after itself, the window says so: the campaign is then among yours with pictures or sounds missing. Delete it under **Danger Zone** in its Campaign Settings and import the archive again.
+
 An archive can be up to **500 MB**. Anyone with an account can import one, players included, and becomes the new campaign's GM. Each person can import 20 campaigns an hour, one at a time. If the import window says the archive is larger than the server accepts, the web proxy in front of the server has a lower size limit than CozyVTT's; whoever runs the server can raise it as the deployment guide describes.
 
 The imported campaign is created fresh with new IDs — it does not interfere with any existing campaigns. You become the GM automatically.

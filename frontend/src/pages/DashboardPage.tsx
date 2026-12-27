@@ -566,7 +566,7 @@ export default function DashboardPage() {
       <CampaignImportDialog
         isOpen={showImportDialog}
         onClose={() => setShowImportDialog(false)}
-        onSuccess={loadData}
+        onEnded={loadData}
       />
 
       {/* Invitation Modal */}

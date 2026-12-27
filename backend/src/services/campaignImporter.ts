@@ -78,6 +78,7 @@ import { errorMessage } from '../utils/errors';
 import { changeThatWaits, notMade, theServerFor } from './changeThatWaits';
 import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
 import { GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
+import { writeSystemLog } from './systemLog';
 import { campaignPackage, namesPackage, packageEntryOf, readArchivePackage, readPackageEntry, type ArchivePackage, type CampaignPackage } from './archiveSystemPackage';
 import { PACKAGE_MAX_BYTES } from '../validators/game-systems/sheetLimits';
 import { startsWithMp3Header } from '../middleware/fileValidation';
@@ -111,6 +112,12 @@ const IMPORT_TRANSACTION_TIMEOUT_MS = 5 * 60 * 1000;
 export const IMPORT_FAILED_MESSAGE =
   'The campaign could not be saved, so nothing was imported. The server log has the details.';
 
+/** What an import answers that failed once its campaign was saved, where the campaign could not be removed again. */
+const importLeftBehind = (name: string): string =>
+  'The campaign was not imported whole, and what had been saved of it could not be removed. ' +
+  `It is among your campaigns as "${name}", with pictures or sounds missing. ` +
+  'Delete it under Danger Zone in its Campaign Settings, then import the archive again. The server log has the details.';
+
 /** What an import answers when its campaign's package was updated or disabled while it was being written. */
 export const IMPORT_SYSTEM_CHANGED_MESSAGE =
   "The campaign's game system was updated or disabled while the campaign was being imported, so nothing was imported. Try again.";
@@ -130,11 +137,12 @@ export class CampaignSystemChangedError extends Error {
 
 /**
  * The import failed for a reason the archive did not cause, such as a
- * database or disk error, and nothing of it was kept.
+ * database or disk error. Nothing of it was kept, unless the message says
+ * that it was.
  */
 export class CampaignImportFailedError extends Error {
-  constructor() {
-    super(IMPORT_FAILED_MESSAGE);
+  constructor(message = IMPORT_FAILED_MESSAGE) {
+    super(message);
     this.name = 'CampaignImportFailedError';
   }
 }
@@ -694,9 +702,11 @@ async function moveIntoPlace(assets: StagedAsset[]): Promise<void> {
 /**
  * Take back a campaign whose rows were saved but whose files could not be
  * put in place: its asset rows (which outlive a deleted campaign), the
- * campaign with everything that cascades from it, and its folders.
+ * campaign with everything that cascades from it, and its folders. False where
+ * the rows could not be removed: the campaign stays then, and so do the files
+ * it has.
  */
-async function undoImport(campaignId: string): Promise<void> {
+async function undoImport(campaignId: string): Promise<boolean> {
   try {
     await changeThatWaits(theServerFor(campaignId), async (tx) => {
       await tx.asset.deleteMany({ where: { campaignId } });
@@ -704,12 +714,14 @@ async function undoImport(campaignId: string): Promise<void> {
     }, { neverRefused: true });
   } catch (error) {
     logger.error('Could not remove a campaign whose import failed after it was saved', { campaignId, error: errorMessage(error) });
+    return false;
   }
   for (const typeDir of ['maps', 'tokens', 'audio'] as const) {
     await fs.promises
       .rm(path.resolve(UPLOADS_BASE, typeDir, 'campaigns', campaignId), { recursive: true, force: true })
       .catch(() => undefined);
   }
+  return true;
 }
 
 /** The game system a campaign from an archive is imported on, and its package where it is on one. */
@@ -1030,8 +1042,14 @@ export async function importCampaign(
       await moveIntoPlace(assets);
     } catch (error) {
       logger.error('Campaign import could not move its files into place', { campaignId: newCampaignId, error: errorMessage(error) });
-      await undoImport(newCampaignId);
-      throw new CampaignImportFailedError();
+      if (await undoImport(newCampaignId)) throw new CampaignImportFailedError();
+      await writeSystemLog({
+        level: 'WARNING',
+        message: `The import of "${name}" failed and could not be taken back, so the campaign is still there, with pictures or sounds missing`,
+        userId: importingUserId,
+        context: { campaignId: newCampaignId },
+      });
+      throw new CampaignImportFailedError(importLeftBehind(name));
     }
 
     const { warnings, skipped } = report.result();

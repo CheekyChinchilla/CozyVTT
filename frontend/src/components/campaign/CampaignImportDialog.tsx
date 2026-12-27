@@ -28,7 +28,8 @@ import { formatFileSize } from '@/utils/format';
 interface CampaignImportDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess?: () => void;
+  /** Called once an import has ended, also one that failed: a campaign it could not take back is on the list. */
+  onEnded?: () => void;
 }
 
 type ImportStep = 'upload' | 'preview' | 'importing' | 'done' | 'error';
@@ -74,7 +75,7 @@ function refusalMessage(err: unknown, fallback: string): string {
 export default function CampaignImportDialog({
   isOpen,
   onClose,
-  onSuccess,
+  onEnded,
 }: CampaignImportDialogProps) {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -159,11 +160,11 @@ export default function CampaignImportDialog({
       const importResult = await api.importCampaign(formData);
       setResult(importResult);
       setStep('done');
-      onSuccess?.();
     } catch (err) {
       setErrorMessage(refusalMessage(err, 'Import failed.'));
       setStep('error');
     }
+    onEnded?.();
   };
 
   // The shared dialog: announced to a screen reader by its title, keeping
