@@ -30,6 +30,20 @@ it('is judged again a few times, with the same limit each time, and then given u
   expect(gaveUp).toHaveBeenCalledTimes(1);
 });
 
+it('is given what was sent each time, though the time before let go of it', async () => {
+  const body = { name: 'Ada', walls: [{ x: 1 }] };
+  const asked = { body } as AuthenticatedRequest;
+  const given: unknown[] = [];
+  await judgedAsItIsNow(async (again) => {
+    given.push(again.body);
+    again.body = undefined;
+    throw new JudgedByWhatWas();
+  }, (answered) => answered)(asked, res);
+  expect(given).toEqual(Array.from({ length: JUDGED_AGAIN_AT_MOST }, () => ({ name: 'Ada', walls: [{ x: 1 }] })));
+  // Kept as text meanwhile.
+  expect(given.slice(1)).not.toContain(body);
+});
+
 it('is not judged again once its time is over', async () => {
   jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 20);
   const answer = jest.fn(async () => {

@@ -7,6 +7,7 @@ import { databaseBeingReplaced, RESTORING_MESSAGE } from '../services/restoreSta
 import { broadcastPresence, getOnlineUserIds, clearCampaignFromLiveSockets, applyRoleToLiveSockets, tellJoinRefused } from './utils';
 import { whyNotAMember } from './memberDepartures';
 import logger from '../utils/logger';
+import { eventCameWith } from '../utils/keptMeanwhile';
 import { holdsNulCharacter, NUL_REFUSAL } from '../validators/nulCharacter';
 import { ackFrom } from './ack';
 import {
@@ -105,7 +106,7 @@ export function registerEventHandlers(io: Server): void {
         return;
       }
       if (event === 'error' || !holdsNulCharacter(args)) {
-        next();
+        eventCameWith(args, next);
         return;
       }
       refuseOncePerNotice(socket, ackFrom(args[args.length - 1]), 'nul', NUL_REFUSAL);
@@ -130,14 +131,15 @@ export function registerEventHandlers(io: Server): void {
     // Counted before it is queued, so a flood cannot grow the chain.
     socket.on('authenticate', (data: { campaignId: string }) => {
       if (!withinCeiling(socket, 'authenticate')) return;
-      socket.authenticating = (socket.authenticating ?? Promise.resolve()).then(() => authenticateInto(data));
+      const campaignId = typeof data?.campaignId === 'string' ? data.campaignId : '';
+      socket.authenticating = (socket.authenticating ?? Promise.resolve()).then(() => authenticateInto(campaignId));
     });
 
-    async function authenticateInto(data: { campaignId: string }): Promise<void> {
+    async function authenticateInto(campaignId: string): Promise<void> {
       try {
-        logger.debug('authenticate', { campaignId: data.campaignId, userId: socket.userId });
+        logger.debug('authenticate', { campaignId, userId: socket.userId });
 
-        if (!data.campaignId || typeof data.campaignId !== 'string') {
+        if (!campaignId) {
           socket.emit('error', { message: 'Campaign ID required' });
           return;
         }
@@ -151,7 +153,7 @@ export function registerEventHandlers(io: Server): void {
           return;
         }
 
-        const result = await authenticateCampaign(socket, data.campaignId);
+        const result = await authenticateCampaign(socket, campaignId);
 
         if (!result.success) {
           // A tab that reconnects after its member left or was removed, or
@@ -160,10 +162,10 @@ export function registerEventHandlers(io: Server): void {
           // room, and told so, as an open tab is.
           const reason = result.refusal === 'no-campaign'
             ? 'campaign-deleted'
-            : result.refusal === 'not-member' && socket.userId ? whyNotAMember(socket.userId, data.campaignId) : null;
+            : result.refusal === 'not-member' && socket.userId ? whyNotAMember(socket.userId, campaignId) : null;
           if (reason) {
             await leaveCampaignRooms([...socket.rooms].filter((room) => room !== socket.id && room !== socket.userId));
-            tellJoinRefused(socket, data.campaignId, reason);
+            tellJoinRefused(socket, campaignId, reason);
           } else {
             socket.emit('error', { message: result.error });
           }
@@ -172,7 +174,7 @@ export function registerEventHandlers(io: Server): void {
 
         // Already in this campaign with this role: nothing about this socket
         // changes for anyone else, so the table is not told again.
-        const rejoined = socket.campaignId === data.campaignId && socket.role === result.role && socket.rooms.has(data.campaignId);
+        const rejoined = socket.campaignId === campaignId && socket.role === result.role && socket.rooms.has(campaignId);
 
         // SECURITY: one campaign per socket. Leave every other campaign room
         // before taking the new campaign's role, or a role-filtered fan-out in
@@ -185,39 +187,39 @@ export function registerEventHandlers(io: Server): void {
         // campaigns are told below finds the socket in it, and reaches it
         // (clearCampaignFromLiveSockets, applyRoleToLiveSockets).
         const oldRooms = [...socket.rooms].filter(
-          (room) => room !== socket.id && room !== socket.userId && room !== data.campaignId
+          (room) => room !== socket.id && room !== socket.userId && room !== campaignId
         );
         const leaving = oldRooms.map((room) => socket.leave(room));
         const previous = socket.campaignId;
         // The role is refreshed even when the campaign is the same, since a
         // client re-authenticates after a reconnect.
-        socket.join(data.campaignId);
-        socket.campaignId = data.campaignId;
+        socket.join(campaignId);
+        socket.campaignId = campaignId;
         socket.role = result.role;
         // A token carried in the campaign this socket has left goes back
         // where it stands there: its put-down would go to this campaign now.
-        if (previous && previous !== data.campaignId) socket.releaseHeldTokens?.(previous);
+        if (previous && previous !== campaignId) socket.releaseHeldTokens?.(previous);
         await Promise.all(leaving);
         await tellRoomsLeft(oldRooms);
 
         // Removed meanwhile, and told so: the join is over.
-        if (socket.campaignId !== data.campaignId) return;
+        if (socket.campaignId !== campaignId) return;
 
         // Before the socket is told it has joined: a client asks for the
         // table's state as soon as it is, and is answered with socket.role.
-        await settleMembership(data.campaignId);
-        if (socket.campaignId !== data.campaignId) return;
+        await settleMembership(campaignId);
+        if (socket.campaignId !== campaignId) return;
 
         // Notify the user they've been authenticated
         socket.emit('authenticated', {
           userId: socket.userId,
-          campaignId: data.campaignId,
+          campaignId,
           role: socket.role,
           timestamp: new Date().toISOString(),
         });
 
         if (rejoined) {
-          socket.emit('presence.state', { campaignId: data.campaignId, onlineUserIds: await getOnlineUserIds(data.campaignId) });
+          socket.emit('presence.state', { campaignId, onlineUserIds: await getOnlineUserIds(campaignId) });
         } else {
           // No "X has joined" chat message. This handler runs on every socket
           // authentication — so once per page load, per refresh and per recovered
@@ -225,14 +227,14 @@ export function registerEventHandlers(io: Server): void {
           // a live notification. A player reloading twice buried the actual
           // conversation. Who is present is now shown as a dot in the campaign
           // roster instead, which is what the message was really trying to say.
-          socket.to(data.campaignId).emit('user.joined', {
+          socket.to(campaignId).emit('user.joined', {
             userId: socket.userId,
             timestamp: new Date().toISOString(),
           });
 
-          await broadcastPresence(data.campaignId);
+          await broadcastPresence(campaignId);
 
-          logger.info('authenticated', { userId: socket.userId, campaignId: data.campaignId, role: socket.role });
+          logger.info('authenticated', { userId: socket.userId, campaignId, role: socket.role });
         }
       } catch (error) {
         logger.error('authenticate failed', { err: error });

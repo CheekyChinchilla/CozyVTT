@@ -42,10 +42,10 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         return; // Silently drop — brush strokes fire fast, flooding is expected
       }
 
-      const { mapId, operation } = data;
-      if (!mapId) { socket.emit('error', { message: 'mapId required' }); return; }
+      const { mapId } = data;
+      if (typeof mapId !== 'string' || !mapId) { socket.emit('error', { message: 'mapId required' }); return; }
 
-      const parsed = FogOperationSchema.safeParse(operation);
+      const parsed = FogOperationSchema.safeParse(data.operation);
       if (!parsed.success) {
         socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid fog operation' });
         return;

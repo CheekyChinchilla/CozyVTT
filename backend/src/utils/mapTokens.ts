@@ -21,7 +21,7 @@ import { inBackground } from './backgroundWork';
 import logger from './logger';
 import { createTurnQueue } from './turnQueue';
 import { createWaitingRoom } from './waitingRoom';
-import { askBriefly, changeThatWaits, theServerFor, turnThatIsWaitedFor } from '../services/changeThatWaits';
+import { askBriefly, changeThatWaits, KEPT_AT_ONCE, theServerFor, turnThatIsWaitedFor } from '../services/changeThatWaits';
 
 /**
  * Writers in line for each map in this process (see utils/turnQueue.ts): a
@@ -46,7 +46,7 @@ export function writersWaitingFor(mapId: string): number {
  * there may be more: a GM erasing walls sends one for each, and a turn takes
  * as long as the players' pages take to be told.
  */
-export const MAP_CHANGES_WAITING = { each: 100, all: 400 };
+export const MAP_CHANGES_WAITING = { each: 100, all: 400, ...KEPT_AT_ONCE };
 export const mapChangesWaiting = createWaitingRoom(MAP_CHANGES_WAITING);
 
 /**

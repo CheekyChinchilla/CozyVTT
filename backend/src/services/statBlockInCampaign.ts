@@ -66,6 +66,7 @@ import { lockWaitRanOut } from '../utils/errors';
 import { STAT_BLOCK_FINGERPRINT_PATTERN, statBlockFingerprint } from '../utils/rules/statBlockFingerprint';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { isBuiltInSystemId } from '../utils/rules/systemRules';
+import { issueMessages } from '../validators/issueMessages';
 import { checksCreatureValues, storedStatBlockCopy } from '../validators/statBlock';
 import { statBlockWithValuesAsText } from './campaignImportContent';
 
@@ -368,9 +369,29 @@ export function refusePlacedEarlier(hold: PackageHold | null, sent: unknown, dra
   if (!hold.valuesSchema.safeParse(values).success) throw new GameSystemChanged();
 }
 
+/** What a save's stat block carries of what the stored one may hold (refuseLosing). */
+export interface CarriedBySave {
+  /** The keys of its values. */
+  readonly values: ReadonlySet<string>;
+  readonly notes: string;
+  /** Its "Values (part N)" traits. One with more in it than text is none that is stored. */
+  readonly traits: readonly unknown[];
+}
+
+/** What `sent` carries, where it is labelled with the package of `hold`, or null. For a save that waits, which keeps this and not the stat block as it was sent. */
+export function carriedBySave(hold: PackageHold | null, sent: unknown): CarriedBySave | null {
+  if (!labelledFor(hold, sent)) return null;
+  const traits: readonly unknown[] = own(sent, 'traits') && Array.isArray(sent.traits) ? sent.traits : [];
+  return {
+    values: new Set(own(sent, 'values') && isRecord(sent.values) ? Object.keys(sent.values) : []),
+    notes: own(sent, 'notes') && typeof sent.notes === 'string' ? sent.notes : '',
+    traits: traits.filter((trait) => isRecord(trait) && valuesTrait(trait) && Object.values(trait).every((part) => typeof part === 'string')),
+  };
+}
+
 /**
  * Throws GameSystemChanged where a save's stat block, labelled with the
- * package of `hold`, would lose what the stored stat block holds (`stored`,
+ * package of `hold` (`carried`, null where it is not), would lose what the stored stat block holds (`stored`,
  * of the same package, read in the save's transaction once the package is
  * held, so nothing writes it between the check and the save): unless it
  * was drawn from that stat block (`drawn.drawnFrom` is its fingerprint), in
@@ -381,20 +402,57 @@ export function refusePlacedEarlier(hold: PackageHold | null, sent: unknown, dra
  * but still the table's copy from before the update is caught here, as a
  * script or an older page is.
  */
-export function refuseLosing(hold: PackageHold | null, sent: unknown, drawn: DrawnOn, stored: unknown): void {
-  if (!labelledFor(hold, sent) || !labelledFor(hold, stored)) return;
+export function refuseLosing(hold: PackageHold | null, carried: CarriedBySave | null, drawn: DrawnOn, stored: unknown): void {
+  if (carried === null || !labelledFor(hold, stored)) return;
   if (drawn.drawnFrom !== undefined && drawn.drawnFrom === statBlockFingerprint(stored)) return;
-  const values = own(sent, 'values') && isRecord(sent.values) ? sent.values : {};
   const storedValues = own(stored, 'values') && isRecord(stored.values) ? stored.values : {};
-  if (Object.keys(storedValues).some((key) => !own(values, key))) throw new GameSystemChanged();
-  const notes = own(sent, 'notes') && typeof sent.notes === 'string' ? sent.notes : '';
+  if (Object.keys(storedValues).some((key) => !carried.values.has(key))) throw new GameSystemChanged();
   const storedNotes = own(stored, 'notes') && typeof stored.notes === 'string' ? stored.notes : '';
-  if (storedNotes.length > notes.length && storedNotes.startsWith(notes)) throw new GameSystemChanged();
-  const traits = own(sent, 'traits') && Array.isArray(sent.traits) ? sent.traits : [];
+  if (storedNotes.length > carried.notes.length && storedNotes.startsWith(carried.notes)) throw new GameSystemChanged();
   const storedTraits = own(stored, 'traits') && Array.isArray(stored.traits) ? stored.traits : [];
-  if (storedTraits.some((trait: unknown) => valuesTrait(trait) && !traits.some((each: unknown) => isDeepStrictEqual(each, trait)))) throw new GameSystemChanged();
+  if (storedTraits.some((trait: unknown) => valuesTrait(trait) && !carried.traits.some((each) => isDeepStrictEqual(each, trait)))) throw new GameSystemChanged();
 }
 
+/** What a schema, or a check like one, makes of a body. */
+export type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
+/** A check of a body by `schema`. */
+export const checkedBy = <T>(schema: z.ZodType<T>) => (body: unknown): Checked<T> => {
+  const parsed = schema.safeParse(body);
+  return parsed.success ? { ok: true, value: parsed.data } : { ok: false, message: issueMessages(parsed.error) };
+};
+
+/** A write with a stat block, once its body is checked: what it changes, and what is asked of the stat block as it is written (refuseLosing). */
+export interface StatBlockWrite<T> {
+  data: T;
+  stored: StatBlockRequest['stored'];
+  drawn: DrawnOn;
+  /** What its stat block carries, or null where that is not labelled with the package held to. */
+  carried: CarriedBySave | null;
+}
+
+/**
+ * The write that `body` asks for in a campaign on `on.campaignSystem`, whose
+ * package is `on.hold`: `check` makes it of the body, and `on.stored` is the
+ * stat block the row holds, for a write to one. Or the message of a 400.
+ * Throws GameSystemChanged as `refuseEarlier` does. A route has only what this
+ * answers, and keeps nothing of the body while its write waits.
+ */
+export function statBlockWrite<T>(
+  body: unknown,
+  on: { campaignSystem: string | null; hold: PackageHold | null; stored?: unknown },
+  check: (body: unknown) => Checked<T>,
+  refuseEarlier: typeof refuseDrawnEarlier = refuseDrawnEarlier,
+): { refused: { error: string; message: string } } | { write: StatBlockWrite<T> } {
+  const sent = statBlockRequest(body, on.campaignSystem, on.stored);
+  const refused = drawnOnRefused(sent, on.hold);
+  if (refused !== null) return { refused };
+  const statBlock = isRecord(sent.body) ? sent.body.statBlock : undefined;
+  refuseEarlier(on.hold, statBlock, sent.drawn);
+  const checked = check(sent.body);
+  if (!checked.ok) return { refused: { error: 'Validation Error', message: checked.message } };
+  const { stored, drawn } = sent;
+  return { write: { data: checked.value, stored, drawn, carried: carriedBySave(on.hold, statBlock) } };
+}
 
 /** A stat block's label as it is read: an older version's value as its new one; undefined for none. */
 function labelOf(statBlock: Record<string, unknown>): unknown {

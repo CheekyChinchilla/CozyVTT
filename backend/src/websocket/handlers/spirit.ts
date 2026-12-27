@@ -132,7 +132,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
 
       const { mapId, tokenId, visible } = data;
 
-      if (!mapId || !tokenId || typeof visible !== 'boolean') {
+      if (typeof mapId !== 'string' || !mapId || typeof tokenId !== 'string' || !tokenId || typeof visible !== 'boolean') {
         socket.emit('error', { message: 'mapId, tokenId, and visible (boolean) required' });
         return;
       }

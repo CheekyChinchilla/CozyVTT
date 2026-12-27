@@ -52,6 +52,7 @@ import { CAMPAIGN_LIMITS } from '../validators/campaignLimits';
 import { MAX_CHAT_HISTORY_PAGE } from '../validators/chatLimits';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
+import { bodyKeptUntilAChange } from '../utils/keptMeanwhile';
 import {
   campaignPreviewLimiter,
   campaignImportLimiter,
@@ -846,14 +847,13 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
       });
     }
     const { userId, expiresInDays } = parsed.data;
-    const { sendEmail } = req.body;
 
     // Emailing is opt-in per invitation. The invitation itself is created
     // either way — a player sees it on their dashboard — so an instance with no
     // mail server, or a GM who would rather tell their player in person, loses
     // nothing by leaving this off. Anything other than an explicit true means
     // no email.
-    const wantsEmail = sendEmail === true;
+    const wantsEmail = req.body.sendEmail === true;
 
     // Check if user exists. An account still waiting for an administrator's
     // approval cannot sign in to accept, and is answered as no account, so
@@ -2496,12 +2496,12 @@ router.post('/import/system-check', authenticated, async (req: AuthenticatedRequ
  * Requires: Authentication. Per user: CAMPAIGN_ARCHIVE_RATE_LIMIT an hour
  * (20 by default), and one archive operation at a time.
  */
-router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportLimiter, takeImportUpload, refuseNulCharacters, async (req: AuthenticatedRequest, res: Response) => {
+router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportLimiter, takeImportUpload, refuseNulCharacters, bodyKeptUntilAChange, async (req: AuthenticatedRequest, res: Response) => {
+  const campaignName: string | undefined = typeof req.body.campaignName === 'string' ? req.body.campaignName.trim() : undefined;
+  const importTokens = req.body.importTokens !== 'false'; // default true
   await answerAfterRemovingArchive(req, res, async (archivePath) => {
     try {
       const userId = req.session.userId!;
-      const campaignName = typeof req.body.campaignName === 'string' ? req.body.campaignName.trim() : undefined;
-      const importTokens = req.body.importTokens !== 'false'; // default true
 
       if (campaignName !== undefined && (campaignName.length === 0 || campaignName.length > CAMPAIGN_LIMITS.maxNameLength)) {
         return {

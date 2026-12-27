@@ -106,8 +106,12 @@ info:
     429, for one from an account with fewer; where none has more, the one
     sent answers 503 `The server has too many changes waiting already. This
     one was not made: try again in a moment.` One that need not wait is made.
-    Changes that wait for their turn at a map are counted apart, 100 of one
-    account and 400 of all accounts together, with the same answers.
+    The changes one account has waiting may also take 8 MB of the server's
+    memory between them, by what they were sent with, and those of all
+    accounts 32 MB, with the same answers; one alone is taken whatever its
+    size. Changes that wait for their turn at a map are counted apart, 100
+    of one account and 400 of all accounts together, with as much memory and
+    the same answers.
 
     A request holding U+0000, the null character, which the database cannot
     store, is refused with 400

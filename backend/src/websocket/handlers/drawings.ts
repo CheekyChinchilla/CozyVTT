@@ -118,6 +118,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }
       const { mapId, drawing, previewId } = parsed.data;
       const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
       const userId = socket.userId!;
 
       const outcome = await withMapLockedFor(mapId, { campaignId, userId, role: socket.role }, async (tx, role): Promise<Locked<MapDrawing>> => {
@@ -160,7 +161,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
           if ('refused' in edit) return null;
           const row = edit.done;
           const sent = drawingSent(row);
-          const labels = { ...echoedOpId(data), ...(previewId ? { previewId } : {}) };
+          const labels = { ...echoed, ...(previewId ? { previewId } : {}) };
           return tellingChange(io, campaignId, mapId, 'drawing:added', (reader) => (
             drawingSentTo(reader, row) ? { event: 'drawing:added', data: { mapId, drawing: sent, ...labels } satisfies DrawingAddedBroadcast } : null
           ), { drawings: true });
@@ -170,7 +171,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         refuse(outcome.refused);
         return;
       }
-      ack?.({ ok: true, id: outcome.done.id, ...echoedOpId(data) });
+      ack?.({ ok: true, id: outcome.done.id, ...echoed });
     } catch (error) {
       if (toldNotMade(socket, ack, 'drawing:add', error)) return;
       logger.error('drawing:add failed', { err: error, userId: socket.userId });
@@ -199,6 +200,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }
       const { mapId, drawingId } = parsed.data;
       const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
       const userId = socket.userId;
 
       const outcome = await withMapLockedFor(mapId, { campaignId, userId, role: socket.role }, async (tx, role): Promise<Locked<MapDrawing>> => {
@@ -210,14 +212,14 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         return { done: drawing };
       }, {
         telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'drawing:removed', (reader) => (
-          drawingSentTo(reader, edit.done) ? { event: 'drawing:removed', data: { mapId, drawingId, ...echoedOpId(data) } satisfies DrawingRemovedBroadcast } : null
+          drawingSentTo(reader, edit.done) ? { event: 'drawing:removed', data: { mapId, drawingId, ...echoed } satisfies DrawingRemovedBroadcast } : null
         ), { drawings: true }),
       });
       if ('refused' in outcome) {
         refuse(outcome.refused);
         return;
       }
-      ack?.({ ok: true, ...echoedOpId(data) });
+      ack?.({ ok: true, ...echoed });
     } catch (error) {
       if (toldNotMade(socket, ack, 'drawing:remove', error)) return;
       logger.error('drawing:remove failed', { err: error, userId: socket.userId });
@@ -254,6 +256,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }
       const { mapId } = parsed.data;
       const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
 
       const outcome = await withMapLockedFor(mapId, { campaignId, userId, role: socket.role }, async (tx, role): Promise<Locked<{ all: number; forEveryone: number }>> => {
         if (!canEraseDrawing(role, userId, ownDrawing)) return { refused: eraseRefusal(role) };
@@ -263,7 +266,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         telling: (edit) => {
           if ('refused' in edit) return null;
           const { all, forEveryone } = edit.done;
-          const cleared = { mapId, layer: 'MARKUP', authorId: userId, ...echoedOpId(data) } satisfies DrawingsClearedBroadcast;
+          const cleared = { mapId, layer: 'MARKUP', authorId: userId, ...echoed } satisfies DrawingsClearedBroadcast;
           return tellingChange(io, campaignId, mapId, 'drawings:cleared', (reader) => (
             (reader === 'GM' ? all : forEveryone) > 0 ? { event: 'drawings:cleared', data: cleared } : null
           ), { drawings: true });
@@ -273,7 +276,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         refuse(outcome.refused);
         return;
       }
-      ack?.({ ok: true, ...echoedOpId(data) });
+      ack?.({ ok: true, ...echoed });
     } catch (error) {
       if (toldNotMade(socket, ack, 'drawing:clear_mine', error)) return;
       logger.error('drawing:clear_mine failed', { err: error, userId: socket.userId });
@@ -309,6 +312,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }
       const { mapId, layer, authorId } = parsed.data;
       const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
       const whose: Prisma.MapDrawingWhereInput = authorId === undefined
         ? {}
         : { authorId, ...(authorId === socket.userId ? {} : { audience: 'ALL' as const }) };
@@ -321,7 +325,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         telling: (edit) => {
           if ('refused' in edit) return null;
           const { all, forEveryone } = edit.done;
-          const cleared = { mapId, layer, ...(authorId === undefined ? {} : { authorId }), ...echoedOpId(data) } satisfies DrawingsClearedBroadcast;
+          const cleared = { mapId, layer, ...(authorId === undefined ? {} : { authorId }), ...echoed } satisfies DrawingsClearedBroadcast;
           return tellingChange(io, campaignId, mapId, 'drawings:cleared', (reader) => (
             (reader === 'GM' ? all : forEveryone) > 0 ? { event: 'drawings:cleared', data: cleared } : null
           ), { drawings: true });
@@ -331,7 +335,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
         refuse(outcome.refused);
         return;
       }
-      ack?.({ ok: true, ...echoedOpId(data) });
+      ack?.({ ok: true, ...echoed });
     } catch (error) {
       if (toldNotMade(socket, ack, 'drawing:clear', error)) return;
       logger.error('drawing:clear failed', { err: error, userId: socket.userId });

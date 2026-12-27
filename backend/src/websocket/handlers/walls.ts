@@ -119,16 +119,17 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         return;
       }
 
-      const { mapId, segment } = data;
-      if (!mapId) { refuse('mapId required'); return; }
+      const { mapId } = data;
+      if (typeof mapId !== 'string' || !mapId) { refuse('mapId required'); return; }
 
-      const parsed = WallSegmentSchema.safeParse(segment);
+      const parsed = WallSegmentSchema.safeParse(data.segment);
       if (!parsed.success) {
         refuse(parsed.error.issues[0]?.message ?? 'Invalid wall segment');
         return;
       }
 
       const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
       const added = parsed.data;
       const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, wallSegments: true } });
@@ -146,7 +147,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         // Stored: answered now, whatever becomes of telling the table.
         saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
         telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'wall:added', (role) => ({
-          event: 'wall:added', data: { mapId, segment: wallSentTo(role, added), ...echoedOpId(data) },
+          event: 'wall:added', data: { mapId, segment: wallSentTo(role, added), ...echoed },
         }), { walls: { before: edit.list } }),
       });
       if ('refused' in outcome) {
@@ -174,9 +175,10 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       }
 
       const { mapId, segmentId } = data;
-      if (!mapId || !segmentId) { socket.emit('error', { message: 'mapId and segmentId required' }); return; }
+      if (typeof mapId !== 'string' || !mapId || typeof segmentId !== 'string' || !segmentId) { socket.emit('error', { message: 'mapId and segmentId required' }); return; }
 
       const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
       const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked> => {
         const map = await tx.map.findUnique({ where: { id: mapId }, select: { campaignId: true, wallSegments: true } });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
@@ -190,7 +192,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       }, {
         gmOnly: GM_ONLY.remove,
         telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'wall:removed', () => ({
-          event: 'wall:removed', data: { mapId, segmentId, ...echoedOpId(data) },
+          event: 'wall:removed', data: { mapId, segmentId, ...echoed },
         }), { walls: { before: edit.list } }),
       });
       if ('refused' in outcome) {
@@ -219,16 +221,17 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       }
       if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) return; // flood ceiling, per user
 
-      const { mapId, segment } = data;
-      if (!mapId) { socket.emit('error', { message: 'mapId required' }); return; }
+      const { mapId } = data;
+      if (typeof mapId !== 'string' || !mapId) { socket.emit('error', { message: 'mapId required' }); return; }
 
-      const parsed = WallSegmentSchema.safeParse(segment);
+      const parsed = WallSegmentSchema.safeParse(data.segment);
       if (!parsed.success) {
         socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid wall segment' });
         return;
       }
 
       const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
       const userId = socket.userId!;
       const sent = parsed.data;
       const updateAs = async (role: string | undefined): Promise<Locked<{ before: WallSegment; after: WallSegment }> | { nowA: string | undefined }> => {
@@ -303,7 +306,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
           // A member whose copy of the wall is unchanged, a player's of a closed
           // door locked or unlocked, is told nothing, and is not sent the map again.
           telling: (edit) => 'refused' in edit || 'nowA' in edit ? null : tellingChange(io, campaignId, mapId, 'wall:updated', (reader) =>
-            wallChangeSentTo(reader, mapId, edit.before, edit.after, echoedOpId(data)), { walls: { before: edit.list } }),
+            wallChangeSentTo(reader, mapId, edit.before, edit.after, echoed), { walls: { before: edit.list } }),
         });
       };
       let role = socket.role;
@@ -352,16 +355,17 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         return;
       }
 
-      const { mapId, segments } = data;
-      if (!mapId) { refuse('mapId required'); return; }
+      const { mapId } = data;
+      if (typeof mapId !== 'string' || !mapId) { refuse('mapId required'); return; }
 
-      const parsed = WallSegmentsArraySchema.safeParse(segments);
+      const parsed = WallSegmentsArraySchema.safeParse(data.segments);
       if (!parsed.success) {
         refuse(parsed.error.issues[0]?.message ?? 'Invalid segments array');
         return;
       }
 
       const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
       const next = parsed.data;
       // Answers the list it replaced, so each member is told only of a change to their copy.
       const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked> => {
@@ -377,7 +381,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         // A player whose walls are as they were, closed doors locked or
         // unlocked, is told nothing, and is not sent the map again.
         telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'walls:replaced', (role) =>
-          wallsReplacedSentTo(role, mapId, edit.list, next, echoedOpId(data)), { walls: { before: edit.list } }),
+          wallsReplacedSentTo(role, mapId, edit.list, next, echoed), { walls: { before: edit.list } }),
       });
       if ('refused' in outcome) {
         refuse(outcome.refused);

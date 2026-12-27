@@ -18,6 +18,7 @@ import { requireSetupComplete } from './middleware/setup';
 import { requirePasswordChanged } from './middleware/passwordChange';
 import { requireAdminMfa } from './middleware/adminMfa';
 import { bodyParsers } from './middleware/bodyParsers';
+import { bodyKeptUntilAChange } from './utils/keptMeanwhile';
 import { refuseNulCharacters } from './middleware/nulCharacter';
 import { originCheck } from './middleware/originCheck';
 import { errorHandler } from './middleware/errorHandler';
@@ -147,6 +148,10 @@ export function createApp(options: AppOptions): express.Express {
   // A request with an API key never loads or saves a session: the key alone
   // says who it is (middleware/apiKeys.ts).
   app.use(skipSessionForApiKeys(session(options.session)));
+
+  // A change that waits keeps no body, and what it may keep is counted. After
+  // the session, whose store answers from outside the request.
+  app.use(bodyKeptUntilAChange);
 
   // ============================================
   // SETUP WIZARD GATE

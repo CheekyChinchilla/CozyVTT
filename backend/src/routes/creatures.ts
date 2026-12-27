@@ -16,9 +16,8 @@ import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
 import { createCreatureSchema, updateCreatureSchema } from '../validators/creatures';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
-import { issueMessages } from '../validators/issueMessages';
 import {
-  campaignSystemOf, drawnOnRefused, labelledFor, packageHold, refuseDrawnEarlier, refuseLosing, statBlockConflict, statBlockCopyIn, statBlockRequest, writeHolding,
+  campaignSystemOf, checkedBy, labelledFor, packageHold, refuseLosing, statBlockConflict, statBlockCopyIn, statBlockWrite, writeHolding,
 } from '../services/statBlockInCampaign';
 import { toJson } from '../utils/prisma-json';
 import { lockWaitRanOut } from '../utils/errors';
@@ -262,19 +261,9 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     // The package it holds to, as the registry holds it before the stat block is checked by it.
     const hold = packageHold(campaignSystem);
     // Its game system is one CozyVTT ships, the campaign's own package or none (createCreatureSchema).
-    const sent = statBlockRequest(req.body, campaignSystem);
-    const refusedField = drawnOnRefused(sent, hold);
-    if (refusedField !== null) return res.status(400).json(refusedField);
-    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
-    const parsed = createCreatureSchema(campaignSystem).safeParse(sent.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: issueMessages(parsed.error),
-      });
-    }
-    const data = parsed.data;
+    const asked = statBlockWrite(req.body, { campaignSystem, hold }, checkedBy(createCreatureSchema(campaignSystem)));
+    if ('refused' in asked) return res.status(400).json(asked.refused);
+    const { data, stored, carried } = asked.write;
     // A picture the GM may read: a creature's picture counts as the campaign using it.
     const imageUrl = normalizeAssetUrl(data.imageUrl || null, 'tokens');
     if (!(await canReferenceAsset(imageUrl, req.session.userId!, undefined, campaignId))) {
@@ -285,7 +274,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
 
-    const template = await writeHolding(senderOf(req), hold, labelledFor(hold, sentBlock), async (db) => {
+    const template = await writeHolding(senderOf(req), hold, carried !== null, async (db) => {
       return db.creatureTemplate.create({ data: {
         id: randomUUID(),
         name: data.name,
@@ -297,7 +286,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         // Stored as the canonical /api/assets/tokens/{uuid}, matching characters
         // and maps. Clients may send either a bare asset id or a full path.
         imageUrl,
-        statBlock: toJson(sent.stored(data.statBlock)),
+        statBlock: toJson(stored(data.statBlock)),
         size: data.size || { width: 1, height: 1 },
         disposition: data.disposition || 'hostile',
         displayMode: data.displayMode || 'pog',
@@ -319,6 +308,69 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
   }
 });
 
+/**
+ * What a change of a creature writes, judged against the creature as it is, or
+ * what it is refused with. The write waits for the creature, whose stat block
+ * may be large, so the route has only what this answers.
+ */
+async function creatureEdit(req: AuthenticatedRequest) {
+  const { campaignId, creatureId } = req.params;
+
+  const existing = await prisma.creatureTemplate.findUnique({
+    where: { id: creatureId },
+  });
+
+  // Another campaign's creature answers as one that is not there, as the
+  // GET does.
+  if (!existing || !isVisibleFromCampaign(existing, campaignId)) {
+    return { refused: { status: 404, body: { error: 'Not Found', message: 'Creature template not found' } } };
+  }
+
+  // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
+  const campaignSystem = await campaignSystemOf(campaignId);
+  const hold = packageHold(campaignSystem);
+  const asked = statBlockWrite(req.body, { campaignSystem, hold, stored: existing.statBlock }, checkedBy(updateCreatureSchema(campaignSystem)));
+  if ('refused' in asked) return { refused: { status: 400, body: asked.refused } };
+  const { data, stored, drawn, carried } = asked.write;
+
+  // Prevent editing SRD creatures
+  if (existing.source === 'srd') {
+    return { refused: { status: 403, body: {
+      error: 'Forbidden',
+      message: 'Cannot edit SRD creatures. Duplicate it first to create a custom version.',
+    } } };
+  }
+
+  // Prevent editing another campaign's creatures
+  if (existing.campaignId !== campaignId) {
+    return { refused: { status: 403, body: { error: 'Forbidden', message: 'Cannot edit creatures from another campaign' } } };
+  }
+
+  // A new picture the GM may read; the one already stored may stay.
+  const nextImageUrl = data.imageUrl === undefined ? undefined : data.imageUrl ? normalizeAssetUrl(data.imageUrl, 'tokens') : null;
+  if (nextImageUrl !== undefined && !(await canReferenceAsset(nextImageUrl, req.session.userId!, existing.imageUrl, campaignId))) {
+    return { refused: { status: 403, body: { error: 'Forbidden', message: 'You do not have access to that image' } } };
+  }
+  if (nextImageUrl !== undefined && !(await isTokenPicture(nextImageUrl, existing.imageUrl))) {
+    return { refused: { status: 400, body: { error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } } };
+  }
+
+  const changes: Prisma.CreatureTemplateUpdateInput = {
+    ...(data.name !== undefined && { name: data.name }),
+    ...(data.gameSystem !== undefined && { gameSystem: data.gameSystem }),
+    ...(data.challengeRating !== undefined && { challengeRating: data.challengeRating }),
+    ...(data.creatureType !== undefined && { creatureType: data.creatureType }),
+    ...(data.alignment !== undefined && { alignment: data.alignment }),
+    // Empty string clears the image; anything else normalises to a full path.
+    ...(nextImageUrl !== undefined && { imageUrl: nextImageUrl }),
+    ...(data.statBlock !== undefined && { statBlock: toJson(stored(data.statBlock)) }),
+    ...(data.size !== undefined && { size: data.size }),
+    ...(data.disposition !== undefined && { disposition: data.disposition }),
+    ...(data.displayMode !== undefined && { displayMode: data.displayMode }),
+  };
+  return { creatureId, hold, holds: carried !== null || labelledFor(hold, existing.statBlock), carried, drawn, changes };
+}
+
 // ============================================
 // UPDATE — PUT /:creatureId
 // GM only. Can only update campaign-specific creatures (not SRD).
@@ -326,76 +378,17 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
 
 router.put('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { campaignId, creatureId } = req.params;
+    const asked = await creatureEdit(req);
+    if (asked.refused) return res.status(asked.refused.status).json(asked.refused.body);
+    const { creatureId, hold, holds, carried, drawn, changes } = asked;
 
-    const existing = await prisma.creatureTemplate.findUnique({
-      where: { id: creatureId },
-    });
-
-    // Another campaign's creature answers as one that is not there, as the
-    // GET does.
-    if (!existing || !isVisibleFromCampaign(existing, campaignId)) {
-      return res.status(404).json({ error: 'Not Found', message: 'Creature template not found' });
-    }
-
-    // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
-    const campaignSystem = await campaignSystemOf(campaignId);
-    const hold = packageHold(campaignSystem);
-    const sent = statBlockRequest(req.body, campaignSystem, existing.statBlock);
-    const refusedField = drawnOnRefused(sent, hold);
-    if (refusedField !== null) return res.status(400).json(refusedField);
-    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
-    const parsed = updateCreatureSchema(campaignSystem).safeParse(sent.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: issueMessages(parsed.error),
-      });
-    }
-    const data = parsed.data;
-
-    // Prevent editing SRD creatures
-    if (existing.source === 'srd') {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'Cannot edit SRD creatures. Duplicate it first to create a custom version.',
-      });
-    }
-
-    // Prevent editing another campaign's creatures
-    if (existing.campaignId !== campaignId) {
-      return res.status(403).json({ error: 'Forbidden', message: 'Cannot edit creatures from another campaign' });
-    }
-
-    // A new picture the GM may read; the one already stored may stay.
-    const nextImageUrl = data.imageUrl === undefined ? undefined : data.imageUrl ? normalizeAssetUrl(data.imageUrl, 'tokens') : null;
-    if (nextImageUrl !== undefined && !(await canReferenceAsset(nextImageUrl, req.session.userId!, existing.imageUrl, campaignId))) {
-      return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
-    }
-    if (nextImageUrl !== undefined && !(await isTokenPicture(nextImageUrl, existing.imageUrl))) {
-      return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
-    }
-
-    const updated = await writeHolding(senderOf(req), hold, labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock), async (db) => {
-      if (labelledFor(hold, sentBlock)) {
+    const updated = await writeHolding(senderOf(req), hold, holds, async (db) => {
+      if (carried !== null) {
         // What it would lose, of the stat block as it is now that nothing can change it but this save.
         const now = await db.creatureTemplate.findUnique({ where: { id: creatureId }, select: { statBlock: true } });
-        refuseLosing(hold, sentBlock, sent.drawn, now?.statBlock);
+        refuseLosing(hold, carried, drawn, now?.statBlock);
       }
-      return db.creatureTemplate.update({ where: { id: creatureId }, data: {
-        ...(data.name !== undefined && { name: data.name }),
-        ...(data.gameSystem !== undefined && { gameSystem: data.gameSystem }),
-        ...(data.challengeRating !== undefined && { challengeRating: data.challengeRating }),
-        ...(data.creatureType !== undefined && { creatureType: data.creatureType }),
-        ...(data.alignment !== undefined && { alignment: data.alignment }),
-        // Empty string clears the image; anything else normalises to a full path.
-        ...(nextImageUrl !== undefined && { imageUrl: nextImageUrl }),
-        ...(data.statBlock !== undefined && { statBlock: toJson(sent.stored(data.statBlock)) }),
-        ...(data.size !== undefined && { size: data.size }),
-        ...(data.disposition !== undefined && { disposition: data.disposition }),
-        ...(data.displayMode !== undefined && { displayMode: data.displayMode }),
-      } });
+      return db.creatureTemplate.update({ where: { id: creatureId }, data: changes });
     });
 
     return res.json(updated);
@@ -453,18 +446,26 @@ router.delete('/:creatureId', campaignGM, async (req: AuthenticatedRequest, res:
 // GM only. Copies any creature (including SRD) into a campaign-specific custom creature.
 // ============================================
 
+/** A creature to copy, without its stat block, which may be large and is read as the copy is made. */
+async function creatureToCopy(creatureId: string, campaignId: string) {
+  const source = await prisma.creatureTemplate.findUnique({ where: { id: creatureId } });
+  if (!source || !isVisibleFromCampaign(source, campaignId)) return null;
+  const campaignSystem = await campaignSystemOf(campaignId);
+  const hold = packageHold(campaignSystem);
+  const { statBlock, ...rest } = source;
+  return { source: rest, campaignSystem, hold, labelled: labelledFor(hold, statBlock) };
+}
+
 router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, creatureId } = req.params;
     const userId = req.session.userId!;
 
-    const source = await prisma.creatureTemplate.findUnique({
-      where: { id: creatureId },
-    });
-
-    if (!source || !isVisibleFromCampaign(source, campaignId)) {
+    const copied = await creatureToCopy(creatureId, campaignId);
+    if (copied === null) {
       return res.status(404).json({ error: 'Not Found', message: 'Creature template not found' });
     }
+    const { source, campaignSystem, hold, labelled } = copied;
 
     // Duplicating an older SRD row is a chance to normalise its bare id.
     const imageUrl = normalizeAssetUrl(source.imageUrl, 'tokens');
@@ -477,16 +478,14 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
 
     // Checked as a stat block a request sends; one stored before a check existed is copied without its values,
     // and one naming another package names none (statBlockInCampaign).
-    const campaignSystem = await campaignSystemOf(campaignId);
-    const hold = packageHold(campaignSystem);
     // The copy names a system CozyVTT ships, the campaign's own package, or none.
     const gameSystem = source.gameSystem === null || isSupportedGameSystem(source.gameSystem) || source.gameSystem === campaignSystem ? source.gameSystem : null;
 
-    const sourceLabelled = labelledFor(hold, source.statBlock);
-    const duplicate = await writeHolding(senderOf(req), hold, sourceLabelled, async (db) => {
-      // Read again holding the package, so what is copied is the stat block as its last change of the package left it.
-      const fresh = sourceLabelled ? await db.creatureTemplate.findUnique({ where: { id: creatureId }, select: { statBlock: true } }) : null;
-      const statBlock = statBlockCopyIn((fresh ?? source).statBlock, campaignSystem);
+    const duplicate = await writeHolding(senderOf(req), hold, labelled, async (db) => {
+      // Read holding the package, so what is copied is the stat block as the last change of the package left it.
+      const now = await db.creatureTemplate.findUnique({ where: { id: creatureId }, select: { statBlock: true } });
+      if (now === null) return null;
+      const statBlock = statBlockCopyIn(now.statBlock, campaignSystem);
       return db.creatureTemplate.create({ data: {
         id: randomUUID(),
         name: `${source.name} (Custom)`,
@@ -504,6 +503,7 @@ router.post('/:creatureId/duplicate', campaignGM, async (req: AuthenticatedReque
         campaignId,
       } });
     });
+    if (duplicate === null) return res.status(404).json({ error: 'Not Found', message: 'Creature template not found' });
 
     return res.status(201).json(duplicate);
   } catch (error) {

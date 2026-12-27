@@ -15,8 +15,10 @@
 // Where all the places are taken whoever has the most waiting gives up their
 // latest for one who has fewer, so a few accounts keep nobody else out.
 // They ask again by turns, sender after sender (utils/waitingRoom.ts). A change
-// that waits keeps what its caller's closure names, so a caller keeps ids and
-// what is to be changed there, and no row it has read.
+// that waits keeps all that its caller has a name for, so a caller has ids and
+// what is to be changed there, as its schema made it: no row it has read, and
+// nothing of the body or the message as it came. How much memory that takes is
+// counted (utils/keptMeanwhile.ts), and has limits of its own.
 //
 // A change is given its limit here and nowhere else, so none can be without
 // one: the client gives up on a transaction that has run out of time, but the
@@ -26,6 +28,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { errorMessage, lockWaitRanOut } from '../utils/errors';
+import { keptWhileItWaits } from '../utils/keptMeanwhile';
 import logger from '../utils/logger';
 import { inSerializableTransaction, isSerializationFailure } from '../utils/serializable';
 import type { TurnQueue } from '../utils/turnQueue';
@@ -82,16 +85,25 @@ const gaveUp = (why: string): WaitedTooLong => {
 };
 
 /**
+ * How much memory the changes that wait may keep, in bytes: one sender's, and
+ * everyone's. The largest a page sends, ten thousand walls, keeps about three
+ * million, and a GM may send two or three of those one after another. The
+ * server may have 512 in all, for everything it does.
+ */
+export const KEPT_AT_ONCE = { eachBytes: 8 * 1024 * 1024, allBytes: 32 * 1024 * 1024 };
+
+/**
  * How many changes may wait at once: of one sender, and of all of them, shared
  * out evenly where more would. One who changes things by hand has a few
- * waiting at most. A request's body is
- * at most a megabyte, so all of them together hold no more than a hundred.
+ * waiting at most.
  */
-export const WAITING_AT_ONCE = { each: 20, all: 100 };
+export const WAITING_AT_ONCE = { each: 20, all: 100, ...KEPT_AT_ONCE };
 
 const waitingRoom = createWaitingRoom(WAITING_AT_ONCE);
 /** How many changes in this process wait for someone to let a row go. A test reads it to know a change has met one that is held. */
 export const changesWaiting = (): number => waitingRoom.waiting();
+/** How many bytes those changes keep. A test reads it to know that what a request brought is counted. */
+export const bytesWaiting = (): number => waitingRoom.bytes();
 
 /** What is counted for a change that names no sender. */
 const NOBODY = 'nobody';
@@ -109,7 +121,7 @@ export async function untilFree<T>(
   attempt: () => Promise<T>,
   { until, isHeld, pauseMs }: { until: number; isHeld: (error: unknown) => boolean; pauseMs: number },
 ): Promise<T> {
-  const place = waitingRoom.enter(sender ?? NOBODY);
+  const place = waitingRoom.enter(sender ?? NOBODY, undefined, false, keptWhileItWaits());
   try {
     for (;;) {
       try {
@@ -192,7 +204,7 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
   };
   const isHeld = (error: unknown) => error instanceof RowHeld || (lockWaitRanOut(error) && !(time.serializable && isSerializationFailure(error)));
 
-  const place = waitingRoom.enter(sender ?? NOBODY, time.line, time.neverRefused);
+  const place = waitingRoom.enter(sender ?? NOBODY, time.line, time.neverRefused, keptWhileItWaits());
   try {
     if (!(await place.first(until))) throw gaveUp('Those before it had not been made');
     if (left() <= 0 && time.until !== undefined && !time.neverRefused) throw gaveUp('What came before it took all its time');
@@ -225,7 +237,7 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
  * apart from the rest.
  */
 export async function turnThatIsWaitedFor(sender: string | undefined, turns: TurnQueue, key: string, until: number, room: WaitingRoom = waitingRoom): Promise<() => void> {
-  const place = room.enter(sender ?? NOBODY);
+  const place = room.enter(sender ?? NOBODY, undefined, false, keptWhileItWaits());
   try {
     if (turns.isTaken(key)) place.waits();
     const turn = turns.turnFor(key);

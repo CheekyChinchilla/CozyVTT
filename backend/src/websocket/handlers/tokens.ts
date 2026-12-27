@@ -138,6 +138,9 @@ export const DRAG_LIMITS = { decideMs: 5_000 };
 const DRAG_DECIDED_AT_MOST = 3;
 const DRAG_UNSETTLED_MS = 250;
 
+/** The number a drop gives for a side, or none that any map takes (positionOnMap). */
+const numberIn = (value: unknown): number => (typeof value === 'number' ? value : Number.NaN);
+
 export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
    * Who is sent a token's drag frames: the GM's sockets, and the players the
@@ -832,7 +835,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         return;
       }
 
-      const { tokenId, mapId, x: dropX, y: dropY } = data;
+      const { tokenId, mapId } = data;
+      const drop = { x: numberIn(data.x), y: numberIn(data.y) };
 
       // Where it was dropped is judged under the map's lock, below, since the
       // map decides what it takes, and a refused drop is put back.
@@ -968,7 +972,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
                   : tokens[index].layer === 'spirit' && !seesSpirits ? OTHER_PLANE_REFUSAL
                     : !canMoveTokensNow(now, fresh.campaign.status) ? PAUSED_MOVE_REFUSAL : null;
         if (refused) return { refused, stands: index !== -1 };
-        const { position, problem } = positionOnMap(fresh, { x: dropX, y: dropY }, tokens[index].size);
+        const { position, problem } = positionOnMap(fresh, drop, tokens[index].size);
         if (problem) {
           return {
             refused: problem.reason === 'outside' ? 'Token position out of bounds' : 'Invalid token move data',

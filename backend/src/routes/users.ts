@@ -102,6 +102,9 @@ router.get('/:id', requireAuth, async (req: Request<{ id: string }>, res: Respon
   }
 });
 
+/** A bio as it is stored: null clears it, and anything else is its text, trimmed and cut at 500 characters. Undefined where none is sent. */
+const bioSent = (sent: unknown): string | null | undefined => (sent === undefined || sent === null ? sent : sanitizeInput(String(sent)).slice(0, 500));
+
 /**
  * PUT /api/users/:id
  * Update user profile
@@ -124,12 +127,12 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
       email,
       avatarUrl,
       platformRole,
-      bio,
       globalAssetManager,
       templateEditor,
       apiKeysEnabled,
-      currentPassword,
     } = req.body;
+    const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : undefined;
+    const bio = bioSent(req.body.bio);
 
     // Check authorization: user can only update their own profile unless admin
     if (id !== requestingUserId && !isAdmin) {
@@ -226,7 +229,7 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
           }
           // A wrong one counts against passwordCheckLimiter, shared with the
           // password change and account deletion.
-          const confirmed = await confirmIdentity(req, existingUser, typeof currentPassword === 'string' ? currentPassword : undefined, {
+          const confirmed = await confirmIdentity(req, existingUser, currentPassword, {
             missing: 'Enter your current password to change your email address',
             wrong: 'Current password is incorrect',
           });
@@ -256,10 +259,7 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
       }
     }
 
-    if (bio !== undefined) {
-      // bio: null clears it, string trims and caps at 500 chars
-      updateData.bio = bio === null ? null : sanitizeInput(String(bio)).slice(0, 500);
-    }
+    if (bio !== undefined) updateData.bio = bio;
 
     // Only admins can update platformRole
     if (platformRole !== undefined) {

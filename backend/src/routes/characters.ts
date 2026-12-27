@@ -15,6 +15,7 @@ import {
   validateFlexibleSheet,
   validateStoredSheet,
   sheetIssues,
+  type SheetIssue,
   applyIdentityToSheet,
   sheetNameFor,
 } from '../validators/game-systems';
@@ -31,6 +32,7 @@ import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { convertedFrom, flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { cutText } from '../utils/cutText';
+import { takeSheet } from '../utils/keptMeanwhile';
 import { toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
@@ -182,7 +184,87 @@ const CHARACTER_SUMMARY_SELECT = {
   campaign: { select: { id: true, name: true } },
 } as const;
 
+/**
+ * The sheet a new character is stored with, made of the one sent (undefined
+ * for none), and the record of what its package has no place for; or what the
+ * request is refused with.
+ */
+function sheetOfNew(
+  data: unknown,
+  { gameSystem, packageVersion, isGm, name, ownerName }: { gameSystem: string | null | undefined; packageVersion: string | undefined; isGm: boolean; name: string; ownerName: string },
+): { ok: true; sheet: unknown; retired: Record<string, unknown> | null } | { ok: false; message: string; validationErrors?: SheetIssue[] } {
+  const entry = systemEntry(gameSystem);
+  const doesNotMatch = 'Character data does not match game system schema';
+  // A package's sheet is an object keyed by the ids of its parts. Anything
+  // else is refused here: the identity step below would make an object of it.
+  if (entry.kind === 'package' && data !== undefined && (typeof data !== 'object' || data === null || Array.isArray(data))) {
+    return { ok: false, message: doesNotMatch, validationErrors: [{ path: '', message: 'A sheet is an object', code: 'custom' }] };
+  }
 
+  // A create from a character file, which names the version of the package
+  // it was exported under (`packageVersion`), keeps what the installed
+  // version has no place for in the sheet's record of values no longer on
+  // the sheet, so it loses nothing. Any other create is held to the schema,
+  // as a save is.
+  let retired: Record<string, unknown> | null = null;
+  let received: unknown = data;
+  if (entry.kind === 'package' && data !== undefined && packageVersion !== undefined) {
+    const created = sheetToCreate({
+      definition: entry.definition, sent: data, version: packageVersion, kind: 'character', mayWriteGmOnly: isGm, now: new Date().toISOString(),
+    });
+    if (!created.ok) return { ok: false, message: TOO_MUCH_WITHOUT_PLACE };
+    received = created.sheet;
+    retired = created.retired;
+  }
+
+  // Put the name the user typed, and their display name, into the sheet
+  // itself. The sheet blob carries its own name field separate from the
+  // `name` column, and nothing joined the two — so a character created as
+  // "Aldra" opened showing the factory placeholder "New Character" with an
+  // empty player name. Done here rather than in the modal so it also covers
+  // copying a template and any API client.
+  //
+  // A Horror d100 sheet in the shape before 1.7.0, a character file an
+  // older version exported among them, is converted to the rebuilt sheet.
+  // A sheet in the shape of a version before 1.3.0 has its older fields
+  // moved where the sheet reads them first, since validation drops them.
+  const sent = entry.sheetConversion?.asSent(received) ?? received;
+  const dataWithIdentity = applyIdentityToSheet(gameSystem, migrateLegacySheetFields(gameSystem, sent) as Record<string, unknown> | undefined, name, ownerName);
+
+  // What gets stored: the schema's parsed output once validated, so a key
+  // the sheet does not declare never reaches the database.
+  if (gameSystem !== undefined && gameSystem !== null) {
+    const result = validateCharacterData(gameSystem, dataWithIdentity);
+    if (!result.success) return { ok: false, message: doesNotMatch, validationErrors: sheetIssues(result.errors) };
+    // A conversion record is kept as validated: the one this conversion
+    // wrote, or the one the request carries, as a character file exported
+    // from 1.7.0 does (legacy/sheetConversion.ts).
+    return { ok: true, sheet: result.data, retired };
+  }
+  if (data === undefined) return { ok: true, sheet: dataWithIdentity, retired };
+  // A Flexible sheet, checked as sent: the identity step above would turn
+  // a string or a list into an object before it could be refused. A
+  // record of a conversion is written by the server alone, so what the
+  // request holds there is left out before it is checked.
+  const flexible = validateFlexibleSheet(flexibleWithoutRecord(data));
+  if (!flexible.success) return { ok: false, message: FLEXIBLE_SHEET_REFUSED, validationErrors: sheetIssues(flexible.errors) };
+  return { ok: true, sheet: flexible.data, retired };
+}
+
+/**
+ * The sheet a save stores, made of the one sent, or its problems. What is
+ * stored is the schema's parsed output, so a key the sheet does not declare
+ * never reaches the database. A sheet still carrying fields from before 1.3.0
+ * has them moved where the sheet reads them first, or that would drop their
+ * content before `migrate:sheet-fields` could move it. A Horror d100 sheet in
+ * the shape before 1.7.0, from a tab opened before the upgrade or a script, is
+ * converted to the rebuilt sheet first. A Flexible sheet's record of a
+ * conversion is the server's: what the request holds there is left out.
+ */
+function sheetOfSave(data: unknown, gameSystem: string | null): ReturnType<typeof validateStoredSheet> {
+  const sent = systemEntry(gameSystem).sheetConversion?.asSent(data) ?? (gameSystem === null ? flexibleWithoutRecord(data) : data);
+  return validateStoredSheet(gameSystem, migrateLegacySheetFields(gameSystem, sent));
+}
 
 /**
  * Character Management Routes
@@ -205,7 +287,7 @@ router.post('/', authenticated, judgedAsItIsNow(async (req, res, until) => {
         message: parsed.error.issues[0]?.message ?? 'Invalid character data',
       });
     }
-    const { name, data, tokenImageUrl, gameSystem, campaignId, packageVersion } = parsed.data;
+    const { name, tokenImageUrl, gameSystem, campaignId, packageVersion } = parsed.data;
 
     // Determine final gameSystem value
     let finalGameSystem: string | null | undefined = gameSystem;
@@ -274,96 +356,19 @@ router.post('/', authenticated, judgedAsItIsNow(async (req, res, until) => {
     if (sheetUnavailable(finalGameSystem)) return systemNotAvailable(res);
 
     const entry = systemEntry(finalGameSystem);
-    // A package's sheet is an object keyed by the ids of its parts. Anything
-    // else is refused here: the identity step below would make an object of it.
-    if (entry.kind === 'package' && data !== undefined && (typeof data !== 'object' || data === null || Array.isArray(data))) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: 'Character data does not match game system schema',
-        validationErrors: [{ path: '', message: 'A sheet is an object', code: 'custom' }],
-      });
-    }
 
     // GM's Notes, and a package's parts for the GM alone, are written only by
     // the GM of the campaign the character is created in.
     const isGm = membershipToJoin?.role === 'GM';
 
-    // A create from a character file, which names the version of the package
-    // it was exported under (`packageVersion`), keeps what the installed
-    // version has no place for in the sheet's record of values no longer on
-    // the sheet, so it loses nothing. Any other create is held to the schema,
-    // as a save is.
-    let retired: Record<string, unknown> | null = null;
-    let received: unknown = data;
-    const fromFile = entry.kind === 'package' && data !== undefined && packageVersion !== undefined;
-    if (entry.kind === 'package' && data !== undefined && packageVersion !== undefined) {
-      const created = sheetToCreate({
-        definition: entry.definition, sent: data, version: packageVersion, kind: 'character', mayWriteGmOnly: isGm, now: new Date().toISOString(),
-      });
-      if (!created.ok) return res.status(400).json({ error: 'Validation Error', message: TOO_MUCH_WITHOUT_PLACE });
-      received = created.sheet;
-      retired = created.retired;
+    const owner = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
+    const fromFile = entry.kind === 'package' && parsed.data.data !== undefined && packageVersion !== undefined;
+    const made = sheetOfNew(takeSheet(parsed.data), { gameSystem: finalGameSystem, packageVersion, isGm, name, ownerName: owner?.displayName ?? '' });
+    if (!made.ok) {
+      return res.status(400).json({ error: 'Validation Error', message: made.message, validationErrors: made.validationErrors });
     }
-
-    // Put the name the user typed, and their display name, into the sheet
-    // itself. The sheet blob carries its own name field separate from the
-    // `name` column, and nothing joined the two — so a character created as
-    // "Aldra" opened showing the factory placeholder "New Character" with an
-    // empty player name. Done here rather than in the modal so it also covers
-    // copying a template and any API client.
-    const owner = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { displayName: true },
-    });
-    // A Horror d100 sheet in the shape before 1.7.0, a character file an
-    // older version exported among them, is converted to the rebuilt sheet.
-    // A sheet in the shape of a version before 1.3.0 has its older fields
-    // moved where the sheet reads them first, since validation drops them.
-    const sent = entry.sheetConversion?.asSent(received) ?? received;
-    const dataWithIdentity = applyIdentityToSheet(
-      finalGameSystem,
-      migrateLegacySheetFields(finalGameSystem, sent) as Record<string, unknown> | undefined,
-      name,
-      owner?.displayName ?? ''
-    );
-    // What gets stored: the schema's parsed output once validated, so a key
-    // the sheet does not declare never reaches the database.
-    let sheetData: unknown = dataWithIdentity;
-
-    // Validate gameSystem if provided
-    if (finalGameSystem !== undefined && finalGameSystem !== null) {
-      // Validate character data against schema if gameSystem is specified
-      const validationResult = validateCharacterData(finalGameSystem, dataWithIdentity);
-      if (!validationResult.success) {
-        return res.status(400).json({
-          error: 'Validation Error',
-          message: 'Character data does not match game system schema',
-          validationErrors: validationResult.errors.issues.map((issue) => ({
-            path: issue.path.join('.'),
-            message: issue.message,
-            code: issue.code,
-          })),
-        });
-      }
-      // A conversion record is kept as validated: the one this conversion
-      // wrote, or the one the request carries, as a character file exported
-      // from 1.7.0 does (legacy/sheetConversion.ts).
-      sheetData = validationResult.data;
-    } else if (data !== undefined) {
-      // A Flexible sheet, checked as sent: the identity step above would turn
-      // a string or a list into an object before it could be refused. A
-      // record of a conversion is written by the server alone, so what the
-      // request holds there is left out before it is checked.
-      const flexible = validateFlexibleSheet(flexibleWithoutRecord(data));
-      if (!flexible.success) {
-        return res.status(400).json({
-          error: 'Validation Error',
-          message: FLEXIBLE_SHEET_REFUSED,
-          validationErrors: sheetIssues(flexible.errors),
-        });
-      }
-      sheetData = flexible.data;
-    }
+    let sheetData = made.sheet;
+    const { retired } = made;
 
     // Normalize tokenImageUrl to full path if provided
     const normalizedTokenImageUrl = tokenImageUrl ? normalizeAssetUrl(tokenImageUrl, 'tokens') : null;
@@ -746,7 +751,8 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
         message: parsed.error.issues[0]?.message ?? 'Invalid character data',
       });
     }
-    const { name, data, tokenImageUrl, gameSystem, systemChecksum, updatedAt: loadedAt } = parsed.data;
+    const { name, tokenImageUrl, gameSystem, systemChecksum, updatedAt: loadedAt } = parsed.data;
+    const sendsSheet = parsed.data.data !== undefined;
 
     // Find character first to check authorization. Without its sheet, which
     // would be kept for as long as the save waits.
@@ -802,7 +808,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
     // such, for the page to carry its changes over or open the sheet again;
     // naming a system the character was never on is a change of system,
     // which no save makes. The version matters only to a sheet sent.
-    const drawn = drawnOn(character, gameSystem, data === undefined ? undefined : systemChecksum);
+    const drawn = drawnOn(character, gameSystem, sendsSheet ? systemChecksum : undefined);
     if (drawn === 'anotherSystem') {
       return res.status(400).json({
         error: 'Bad Request',
@@ -813,7 +819,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
 
     // A sheet the server cannot read is not replaced, by the GM either. The
     // name and the picture are the row's own and may still change.
-    if (data !== undefined && sheetUnavailable(character.gameSystem)) return systemNotAvailable(res);
+    if (sendsSheet && sheetUnavailable(character.gameSystem)) return systemNotAvailable(res);
 
     // A save of a version that has changed since it was loaded is answered
     // as one before its sheet is checked: an update of its package may have
@@ -828,23 +834,13 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
     // stored when the write is made, and is written only under the package it
     // was checked by: an update brings every sheet to its new version in its
     // transaction, and a sheet checked by the one it replaced is not stored.
-    const isPackageSheet = data !== undefined && entry.kind === 'package';
+    const isPackageSheet = sendsSheet && entry.kind === 'package';
 
     // Validate the sheet against its game system's schema, or the Flexible
-    // layout when it has none. What gets stored is the schema's parsed output,
-    // so a key the sheet does not declare never reaches the database. A sheet
-    // still carrying fields from before 1.3.0 has them moved where the sheet
-    // reads them first, or that would drop their content before
-    // `migrate:sheet-fields` could move it.
-    // A Horror d100 sheet in the shape before 1.7.0, from a tab opened
-    // before the upgrade or a script, is converted to the rebuilt sheet first.
-    let sheetData: unknown = data;
-    // A Flexible sheet's record of a conversion is the server's: what the
-    // request holds there is left out before the sheet is checked, and the
-    // stored one put back below.
-    const sent = conversion?.asSent(data) ?? (sheetSystem === null ? flexibleWithoutRecord(data) : data);
-    if (data !== undefined) {
-      const validationResult = validateStoredSheet(sheetSystem, migrateLegacySheetFields(sheetSystem, sent));
+    // layout when it has none (sheetOfSave).
+    let sheetData: unknown;
+    if (sendsSheet) {
+      const validationResult = sheetOfSave(takeSheet(parsed.data), sheetSystem);
       if (!validationResult.success) {
         return res.status(400).json({
           error: 'Validation Error',
@@ -864,7 +860,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
     if (name !== undefined) updateData.name = name;
     // A save by anyone but the GM keeps the GM's Notes as stored,
     // whatever it sent for them.
-    const keepsGmNotes = data !== undefined && !isGm && hasGmNotes(character.gameSystem);
+    const keepsGmNotes = sendsSheet && !isGm && hasGmNotes(character.gameSystem);
     // Every save keeps the stored conversion record (an older version's,
     // legacy/sheetConversion.ts, or a Flexible sheet's from a removed game
     // system package, game-systems/packageConversion.ts), and a package
@@ -878,7 +874,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
       return isPackageSheet ? sheetKeepingRetired(withNotes, storedData) : withNotes;
     };
     let previousHp: ReturnType<typeof extractCharacterHp> = null;
-    if (data !== undefined) {
+    if (sendsSheet) {
       const over = await overStoredSheet(id, sheetToStore);
       if (over === null) return res.status(404).json({ error: 'Not Found', message: 'Character not found' });
       updateData.data = over.data;
@@ -893,7 +889,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
     // only the blob, so everything outside the sheet went on showing the name
     // the character was created with. The sheet is the thing the user typed
     // into, so it wins; an explicit `name` in the request still takes priority.
-    if (name === undefined && data !== undefined && character.gameSystem) {
+    if (name === undefined && sendsSheet && character.gameSystem) {
       const sheetName = sheetNameFor(character.gameSystem, sheetData as Record<string, unknown>);
       if (sheetName && sheetName !== character.name) {
         updateData.name = sheetName;
@@ -935,7 +931,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
         if (isPackageSheet) await holdToLoadedPackage(tx, entry);
         return asSaved(tx, id);
       }, { until });
-    } else if (keepsGmNotes || isPackageSheet || (data !== undefined && conversion !== null)) {
+    } else if (keepsGmNotes || isPackageSheet || (sendsSheet && conversion !== null)) {
       // Saved whatever changed in between, so the GM's notes and the records
       // kept are the ones stored at the moment of the write, under the row's
       // lock: a GM's edit, the conversion of the stored sheet or an update of
@@ -947,7 +943,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
         if (fresh.gameSystem !== character.gameSystem) return null;
         await tx.character.update({
           where: { id },
-          data: data === undefined ? updateData : { ...updateData, data: toJson(sheetToStore(fresh.data)) },
+          data: sendsSheet ? { ...updateData, data: toJson(sheetToStore(fresh.data)) } : updateData,
         });
         if (isPackageSheet) await holdToLoadedPackage(tx, entry);
         return asSaved(tx, id);
@@ -981,7 +977,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
         //
         // Sent only when the value really moved: every roster card and token bar
         // re-renders on this, and most sheet saves do not touch hit points.
-        const currentHp = data === undefined ? null : extractCharacterHp(systemEntry(updatedCharacter.gameSystem).rules, readJsonObject(updatedCharacter.data));
+        const currentHp = sendsSheet ? extractCharacterHp(systemEntry(updatedCharacter.gameSystem).rules, readJsonObject(updatedCharacter.data)) : null;
         if (currentHp && !sameCharacterHp(previousHp, currentHp)) {
           broadcastToCampaign(tableId, 'character.hp.updated', {
             characterId: updatedCharacter.id,

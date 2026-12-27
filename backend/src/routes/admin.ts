@@ -372,7 +372,7 @@ router.put('/settings', async (req, res) => {
 // ============================================
 router.post('/users', hashingPerAddress, async (req, res) => {
   try {
-    const { platformRole } = req.body;
+    const role = req.body.platformRole === 'ADMIN' ? 'ADMIN' : 'USER';
     const fields = newAccountFields(req.body.email, req.body.displayName);
     if (!fields.ok) {
       return res.status(400).json({ error: 'Bad Request', message: fields.message });
@@ -383,7 +383,6 @@ router.post('/users', hashingPerAddress, async (req, res) => {
       return res.status(409).json(ADDRESS_TAKEN);
     }
 
-    const role = platformRole === 'ADMIN' ? 'ADMIN' : 'USER';
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await hashPassword(temporaryPassword);
 
@@ -457,7 +456,7 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
       });
     }
 
-    const { platformRole } = req.body;
+    const role = req.body.platformRole === 'ADMIN' ? 'ADMIN' : 'USER';
     const fields = newAccountFields(req.body.email, req.body.displayName);
     if (!fields.ok) {
       return res.status(400).json({ error: 'Bad Request', message: fields.message });
@@ -468,7 +467,6 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
       return res.status(409).json(ADDRESS_TAKEN);
     }
 
-    const role = platformRole === 'ADMIN' ? 'ADMIN' : 'USER';
 
     // The account is created with an unusable password: a hash of random bytes
     // that are discarded immediately. Nobody — including this admin — holds a

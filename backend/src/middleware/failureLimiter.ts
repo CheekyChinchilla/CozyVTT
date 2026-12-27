@@ -119,6 +119,8 @@ export function failureLimiter(options: FailureLimiterOptions): FailureLimiter {
   const waitMs = options.waitMs ?? FAILURE_LIMITER_WAIT_MS;
   const addresses = new Map<string, AddressState>();
   const keyOf = options.key ?? addressKey;
+  /** What each request came in under. A key read from its body cannot be read again once the request has let go of that (utils/keptMeanwhile.ts). */
+  const keys = new WeakMap<Request, string>();
 
   const stateOf = (key: string): AddressState => {
     let state = addresses.get(key);
@@ -155,6 +157,7 @@ export function failureLimiter(options: FailureLimiterOptions): FailureLimiter {
       next();
       return;
     }
+    keys.set(req, key);
     const state = stateOf(key);
 
     // Set while this request waits in the queue: the timer that ends the
@@ -246,7 +249,7 @@ export function failureLimiter(options: FailureLimiterOptions): FailureLimiter {
 
   return Object.assign(limiter, {
     recordFailure(req: Request): void {
-      const key = keyOf(req);
+      const key = keys.get(req) ?? keyOf(req);
       if (key === null) return;
       const state = stateOf(key);
       const now = Date.now();

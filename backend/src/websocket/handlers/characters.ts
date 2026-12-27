@@ -232,7 +232,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
 
       const { characterId, delta } = data;
 
-      if (!characterId || typeof delta !== 'number' || !Number.isFinite(delta)) {
+      if (typeof characterId !== 'string' || !characterId || typeof delta !== 'number' || !Number.isFinite(delta)) {
         socket.emit('error', { message: 'characterId (string) and delta (number) are required' });
         return;
       }
@@ -366,7 +366,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
 
       const { characterId, index } = data ?? {};
 
-      if (!characterId || typeof index !== 'number' || !Number.isInteger(index) || index < 0) {
+      if (typeof characterId !== 'string' || !characterId || typeof index !== 'number' || !Number.isInteger(index) || index < 0) {
         socket.emit('error', { message: 'characterId (string) and index (integer) are required' });
         return;
       }

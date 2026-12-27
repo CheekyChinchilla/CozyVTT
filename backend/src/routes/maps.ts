@@ -8,6 +8,7 @@ import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
+import { bodyKeptUntilAChange } from '../utils/keptMeanwhile';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
 import {
@@ -21,7 +22,7 @@ import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, SeenMapSchema, fogOperationFits, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
-import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
+import { validateTokenShapes, type TokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
 import { MAP_TURN_LIMITS, tellInMapTurn, withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type MapChange, type MapTelling, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import { placeOf } from '../utils/tokenCentre';
@@ -61,7 +62,8 @@ import {
 } from '../utils/prisma-json';
 import { drawingsFor, moveDrawings } from '../services/mapDrawings';
 import {
-  campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, drawnOnRefused, refuseDrawnEarlier, refusePlacedEarlier, refuseLosing, statBlockConflict, statBlockRequest, GUARDED_TRANSACTION_MS,
+  campaignSystemOf, holdToPackage, labelledFor, lockPackageRows, packageHold, packagesNamed, untilPackageFree, refusePlacedEarlier, refuseLosing, statBlockConflict, statBlockWrite, GUARDED_TRANSACTION_MS,
+  type CarriedBySave, type DrawnOn, type PackageHold,
 } from '../services/statBlockInCampaign';
 import { numberedName, placeWithNoDrop } from '../utils/tokenPlacement';
 import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client';
@@ -346,8 +348,7 @@ async function resendInitiativeOf(campaignId: string, mapId: string): Promise<vo
 router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId } = req.params;
-    const { name, imageUrl, width, height, gridSize, spiritLayerUrl, feetPerSquare, diagonalRule, drawnBackground } = req.body;
-    const { gridType, distanceUnit, distancePerCell, imageCellSize, imageOffsetX, imageOffsetY } = req.body;
+    const { name, imageUrl, width, height } = req.body;
 
     // Validation
     if (!name || typeof name !== 'string' || name.trim().length === 0) {
@@ -377,10 +378,10 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     // The grid type, the unit, the decimal scale and how the picture lies
     // under the grid are each optional, and a value outside its list or
     // limits is refused, as on an update.
-    const mapGridType = GridTypeSchema.optional().safeParse(gridType);
-    const mapDistanceUnit = DistanceUnitSchema.optional().safeParse(distanceUnit);
-    const mapDistancePerCell = DistancePerCellSchema.nullish().safeParse(distancePerCell);
-    const mapPlacement = PicturePlacementSentSchema(gridTypeOf(mapGridType.data)).safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
+    const mapGridType = GridTypeSchema.optional().safeParse(req.body.gridType);
+    const mapDistanceUnit = DistanceUnitSchema.optional().safeParse(req.body.distanceUnit);
+    const mapDistancePerCell = DistancePerCellSchema.nullish().safeParse(req.body.distancePerCell);
+    const mapPlacement = PicturePlacementSentSchema(gridTypeOf(mapGridType.data)).safeParse(req.body);
     for (const sent of [mapGridType, mapDistanceUnit, mapDistancePerCell, mapPlacement]) {
       if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: sent.error.issues[0].message });
     }
@@ -389,23 +390,23 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     if (placementProblem) return res.status(400).json({ error: 'Validation Error', message: placementProblem });
 
     // gridSize is optional; anything unusable gets the default of 50
-    const mapGridSize = usable(GridSizeSchema, gridSize) ?? 50;
+    const mapGridSize = usable(GridSizeSchema, req.body.gridSize) ?? 50;
 
     // feetPerSquare: whole number from 1 to 100, defaults to 5. A decimal
     // scale is the map's scale where it is sent, and this is written from it.
     const mapFeetPerSquare = mapDistancePerCell.data != null
       ? feetBesideDistance(mapDistancePerCell.data)
-      : usable(FeetPerSquareSchema, feetPerSquare) ?? 5;
+      : usable(FeetPerSquareSchema, req.body.feetPerSquare) ?? 5;
 
     // diagonalRule: must be "flat" or "alternating", defaults to "flat"
-    const mapDiagonalRule = diagonalRule === 'flat' || diagonalRule === 'alternating' ? diagonalRule : 'flat';
+    const mapDiagonalRule = req.body.diagonalRule === 'alternating' ? 'alternating' : 'flat';
 
     // drawnBackground: the colour a drawn map was made in, as #rrggbb; anything else keeps none
-    const mapDrawnBackground = usable(DrawnBackgroundSchema, drawnBackground) ?? null;
+    const mapDrawnBackground = usable(DrawnBackgroundSchema, req.body.drawnBackground) ?? null;
 
     // Normalize asset URLs to full paths
     const normalizedImageUrl = normalizeAssetUrl(imageUrl, 'maps');
-    const normalizedSpiritLayerUrl = spiritLayerUrl ? normalizeAssetUrl(spiritLayerUrl, 'maps') : null;
+    const normalizedSpiritLayerUrl = req.body.spiritLayerUrl ? normalizeAssetUrl(req.body.spiritLayerUrl, 'maps') : null;
 
     // imageUrl is required, should never be null at this point
     if (!normalizedImageUrl) {
@@ -537,6 +538,7 @@ router.post(
   oneUvttImportAtATime,
   receiveUvtt,
   refuseNulCharacters,
+  bodyKeptUntilAChange,
   async (req: AuthenticatedRequest, res: Response) => {
     const uploaded = req.file?.path;
     // A client that gave up while its import waited is dropped from the
@@ -1041,8 +1043,7 @@ const MAP_EDIT_LOCKED_READ = {
 router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, id } = req.params;
-    const { name, width, height, gridSize, imageUrl, spiritLayerUrl, feetPerSquare, diagonalRule, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = req.body;
-    const { gridType, distanceUnit, distancePerCell, imageCellSize, imageOffsetX, imageOffsetY } = req.body;
+    const { name, imageUrl, spiritLayerUrl, diagonalRule, lightingEnabled, fogEnabled, globalIllumination, explorationEnabled } = req.body;
 
     // Fetch the map to verify it exists and belongs to campaign
     const existingMap = await prisma.map.findUnique({
@@ -1079,14 +1080,14 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
       updateData.name = name.trim();
     }
 
-    if (gridType !== undefined) {
-      const sent = GridTypeSchema.safeParse(gridType);
+    if (req.body.gridType !== undefined) {
+      const sent = GridTypeSchema.safeParse(req.body.gridType);
       if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: sent.error.issues[0].message });
       updateData.gridType = sent.data;
     }
 
-    if (distanceUnit !== undefined) {
-      const sent = DistanceUnitSchema.safeParse(distanceUnit);
+    if (req.body.distanceUnit !== undefined) {
+      const sent = DistanceUnitSchema.safeParse(req.body.distanceUnit);
       if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: sent.error.issues[0].message });
       updateData.distanceUnit = sent.data;
     }
@@ -1095,13 +1096,12 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // number beside it, and a whole number sent with it is not read. A whole
     // number on its own is the scale, and clears the decimal one: the program
     // that sent it may know no other. null clears the decimal one alone.
-    const scaleSent = DistancePerCellSchema.nullish().safeParse(distancePerCell);
+    const scaleSent = DistancePerCellSchema.nullish().safeParse(req.body.distancePerCell);
     if (!scaleSent.success) return res.status(400).json({ error: 'Validation Error', message: scaleSent.error.issues[0].message });
-    const wholeScale = scaleSent.data == null ? feetPerSquare : undefined;
     if (scaleSent.data != null) {
       updateData.distancePerCell = scaleSent.data;
       updateData.feetPerSquare = feetBesideDistance(scaleSent.data);
-    } else if (scaleSent.data === null || feetPerSquare !== undefined) {
+    } else if (scaleSent.data === null || req.body.feetPerSquare !== undefined) {
       updateData.distancePerCell = null;
     }
 
@@ -1109,7 +1109,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // whether an offset fits the cell size and the kind of grid under the
     // lock, where both are the ones this write leaves.
     const askedType = gridTypeOf(typeof updateData.gridType === 'string' ? updateData.gridType : existingMap.gridType);
-    const placementSent = PicturePlacementSentSchema(askedType).safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
+    const placementSent = PicturePlacementSentSchema(askedType).safeParse(req.body);
     if (!placementSent.success) return res.status(400).json({ error: 'Validation Error', message: placementSent.error.issues[0].message });
     const sendsPlacement = Object.values(placementSent.data).some((value) => value !== undefined);
 
@@ -1119,10 +1119,10 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // limits, before they existed, must still save an edit that leaves its
     // size alone.
     const sizeFields = [
-      ['width', width, MapSideSchema('Map width'), existingMap.width],
-      ['height', height, MapSideSchema('Map height'), existingMap.height],
-      ['gridSize', gridSize, GridSizeSchema, existingMap.gridSize],
-      ['feetPerSquare', wholeScale, FeetPerSquareSchema, existingMap.feetPerSquare],
+      ['width', req.body.width, MapSideSchema('Map width'), existingMap.width],
+      ['height', req.body.height, MapSideSchema('Map height'), existingMap.height],
+      ['gridSize', req.body.gridSize, GridSizeSchema, existingMap.gridSize],
+      ['feetPerSquare', scaleSent.data == null ? req.body.feetPerSquare : undefined, FeetPerSquareSchema, existingMap.feetPerSquare],
     ] as const;
     for (const [field, value, schema, stored] of sizeFields) {
       if (value === undefined) continue;
@@ -1613,7 +1613,8 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     }
 
     // Validate required token fields
-    if (!tokenData.name || typeof tokenData.name !== 'string') {
+    const { name } = tokenData;
+    if (!name || typeof name !== 'string') {
       return res.status(400).json({
         error: 'Validation Error',
         message: 'Token name is required',
@@ -1626,17 +1627,11 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // A stat block names the campaign's own package or none (statBlockInCampaign).
     const campaignSystem = await campaignSystemOf(campaignId);
     const hold = packageHold(campaignSystem);
-    const sent = statBlockRequest(tokenData, campaignSystem);
-    const refusedField = drawnOnRefused(sent, hold);
-    if (refusedField !== null) return res.status(400).json(refusedField);
-    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refusePlacedEarlier(hold, sentBlock, sent.drawn);
-    const shapes = validateTokenShapes(sent.body);
-    if (!shapes.ok) {
-      return res.status(400).json({ error: 'Validation Error', message: shapes.message });
-    }
+    const asked = statBlockWrite(tokenData, { campaignSystem, hold }, validateTokenShapes, refusePlacedEarlier);
+    if ('refused' in asked) return res.status(400).json(asked.refused);
+    const { data: shapes, stored, carried } = asked.write;
 
-    const requested = shapes.value.position;
+    const requested = shapes.position;
     if (!requested) {
       return res.status(400).json({
         error: 'Validation Error',
@@ -1646,7 +1641,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     // Whether it is on the map, and where its footprint ends up, are judged
     // under the map's lock, below.
-    const size = shapes.value.size ?? { width: 1, height: 1 };
+    const size = shapes.size ?? { width: 1, height: 1 };
 
     // Validate layer
     const layer = tokenData.layer || 'token';
@@ -1681,8 +1676,8 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     }
 
     // Normalize token imageUrl to full path (optional for placeholder tokens)
-    const normalizedTokenImageUrl = shapes.value.imageUrl
-      ? normalizeAssetUrl(shapes.value.imageUrl, 'tokens')
+    const normalizedTokenImageUrl = shapes.imageUrl
+      ? normalizeAssetUrl(shapes.imageUrl, 'tokens')
       : null;
     // Art the GM may read: a token's art counts as the campaign using it.
     if (!(await canReferenceAsset(normalizedTokenImageUrl, req.session.userId!, undefined, campaignId))) {
@@ -1702,12 +1697,12 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // player cannot use. The character has to be this campaign's: the
     // initiative roll reads the bound sheet, and character ids are visible to
     // every member of any shared campaign.
-    const characterId = shapes.value.characterId ?? null;
+    const characterId = shapes.characterId ?? null;
     // Absent means "the character's owner, while a player"; an explicit null
     // means nobody. The two used to read the same, so a character's token the
     // GM had taken control of came back to its owner whenever it was copied.
-    const controllerGiven = shapes.value.controlledBy !== undefined;
-    let controlledBy: string | null = shapes.value.controlledBy ?? null;
+    const controllerGiven = shapes.controlledBy !== undefined;
+    let controlledBy: string | null = shapes.controlledBy ?? null;
     if (controlledBy && !(await canHoldTokens(campaignId, controlledBy))) {
       return res.status(400).json({
         error: 'Validation Error',
@@ -1734,30 +1729,30 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     const newToken = {
       id: randomUUID(),
       characterId,
-      name: tokenData.name,
+      name,
       imageUrl: normalizedTokenImageUrl || '',
       position: requested,
       size,
       layer,
-      visible: shapes.value.visible ?? true,
+      visible: shapes.visible ?? true,
       controlledBy,
-      rotation: shapes.value.rotation ?? 0,
-      conditions: shapes.value.conditions ?? [],
-      metadata: shapes.value.metadata ?? {},
+      rotation: shapes.rotation ?? 0,
+      conditions: shapes.conditions ?? [],
+      metadata: shapes.metadata ?? {},
       type: tokenType,
       disposition: disposition,
       // No temporary hit points where its stat block keeps none, as a token template keeps them.
-      hp: hitPointsKept(shapes.value.hp ?? null, campaignSystem, sent.stored(shapes.value.statBlock ?? null)),
-      showHpBar: shapes.value.showHpBar ?? false,
-      notes: shapes.value.notes ?? '',
-      initiative: shapes.value.initiative ?? null,
+      hp: hitPointsKept(shapes.hp ?? null, campaignSystem, stored(shapes.statBlock ?? null)),
+      showHpBar: shapes.showHpBar ?? false,
+      notes: shapes.notes ?? '',
+      initiative: shapes.initiative ?? null,
       // Darkvision in squares; 0 = none. Decides what the server sends this
       // token's owner, so it is set here and by the GM, never by a player.
-      sightRadius: shapes.value.sightRadius ?? 0,
+      sightRadius: shapes.sightRadius ?? 0,
       displayMode: displayMode,
-      statBlock: sent.stored(shapes.value.statBlock ?? null),
-      creatureTemplateId: shapes.value.creatureTemplateId ?? null,
-      obscured: shapes.value.obscured ?? false,
+      statBlock: stored(shapes.statBlock ?? null),
+      creatureTemplateId: shapes.creatureTemplateId ?? null,
+      obscured: shapes.obscured ?? false,
     };
 
     // Appended under the map's lock, to the list as it is then: another
@@ -1786,7 +1781,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
           }
         : { ...newToken, position };
       return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...readJsonArray(fresh.tokens), token]) } }), token } };
-    }, { first: labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS, until }));
+    }, { first: carried !== null ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS, until }));
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken } = appended.done;
     tellOfTokensSoon(campaignId, mapId, req.session.userId!, tokenNews(updatedMap, [], [addedToken.id]));
@@ -1815,7 +1810,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
 });
 
 /** Why someone may not change this token as they ask, or null where they may: the rules the socket's move events apply. */
-function tokenEditRefusal(role: string, userId: string, held: Pick<Token, 'controlledBy'>, updates: Record<string, unknown>, status: CampaignStatus, onTheirPlane: boolean): Refusal | null {
+function tokenEditRefusal(role: string, userId: string, held: Pick<Token, 'controlledBy'>, changes: ReadonlySet<string>, status: CampaignStatus, onTheirPlane: boolean): Refusal | null {
   const forbidden = (message: string): Refusal => ({ status: 403, error: 'Forbidden', message });
   // The GM, or a player (never a spectator) whom the token names as its controller.
   if (!canControlToken(role, held.controlledBy, userId)) return forbidden('You can only update tokens you control');
@@ -1823,7 +1818,7 @@ function tokenEditRefusal(role: string, userId: string, held: Pick<Token, 'contr
   if (!onTheirPlane) return forbidden('You cannot interact with spirit layer tokens');
   // A player's move, or turn, waits while the session is paused or ended. The
   // GM sets the scene whenever they like. Conditions stay open to a player.
-  if ((updates.position !== undefined || updates.rotation !== undefined) && !canMoveTokensNow(role, status)) return forbidden(PAUSED_MOVE_REFUSAL);
+  if ((changes.has('position') || changes.has('rotation')) && !canMoveTokensNow(role, status)) return forbidden(PAUSED_MOVE_REFUSAL);
   return null;
 }
 
@@ -1842,10 +1837,12 @@ const LAYER_IS_THE_GMS: Refusal = { status: 403, error: 'Forbidden', message: 'O
  * player who could enlarge their token would enlarge their sight.
  */
 const GM_TOKEN_FIELDS = ['hp', 'notes', 'showHpBar', 'type', 'disposition', 'initiative', 'visible', 'name', 'imageUrl', 'layer', 'controlledBy', 'displayMode', 'statBlock', 'creatureTemplateId', 'metadata', 'sightRadius', 'size', 'obscured'];
-/** The refusal of the first of those a request carries, or null. */
-function gmTokenFieldIn(updates: Record<string, unknown>): Refusal | null {
-  if (updates.layer !== undefined) return LAYER_IS_THE_GMS;
-  const field = GM_TOKEN_FIELDS.find((name) => updates[name] !== undefined);
+/** Which of a token's fields a request changes. */
+const tokenFieldsIn = (updates: Record<string, unknown>): ReadonlySet<string> => new Set(['position', 'rotation', 'conditions', ...GM_TOKEN_FIELDS].filter((name) => updates[name] !== undefined));
+/** The refusal of the first of the GM's a request changes, or null. */
+function gmTokenFieldIn(changes: ReadonlySet<string>): Refusal | null {
+  if (changes.has('layer')) return LAYER_IS_THE_GMS;
+  const field = GM_TOKEN_FIELDS.find((name) => changes.has(name));
   return field === undefined ? null : { status: 403, error: 'Forbidden', message: `Only the GM can update token field: ${field}` };
 }
 
@@ -1878,6 +1875,124 @@ async function tokenToEdit(
   return { token, sender, campaign: { status, gameSystem } };
 }
 
+/** What an edit of a token writes over the token as it is then, and what is asked again of it once the map is its own. */
+interface TokenEdit {
+  sentAs: string;
+  /** The fields it sends (tokenFieldsIn). */
+  sends: ReadonlySet<string>;
+  shapes: TokenShapes;
+  changes: Partial<Token>;
+  hold: PackageHold | null;
+  holdsToPackage: boolean;
+  drawn: DrawnOn;
+  carried: CarriedBySave | null;
+}
+
+/**
+ * An edit of a token, judged against the token as it is, or its refusal. It
+ * waits for the map, and the token's stat block may be large, so the route has
+ * only what this answers.
+ */
+async function tokenEdit(req: AuthenticatedRequest): Promise<Refusal | TokenEdit> {
+  const { campaignId, id: mapId, tokenId } = req.params;
+  const userId = req.session.userId!;
+  const updates = req.body;
+  const sends = tokenFieldsIn(updates);
+
+  const asked = await tokenToEdit(campaignId, mapId, tokenId, userId);
+  if (!('token' in asked)) return asked;
+  const { token: existingToken, sender: { role: sentAs }, campaign } = asked;
+  const isGM = sentAs === 'GM';
+  const refused = tokenEditRefusal(sentAs, userId, existingToken, sends, campaign.status, await canActOnTokenPlane(sentAs, existingToken, campaignId, userId));
+  if (refused) return refused;
+
+  // Validate layer if being updated (GM only)
+  if (updates.layer !== undefined) {
+    if (!isGM) return LAYER_IS_THE_GMS;
+
+    if (updates.layer !== 'token' && updates.layer !== 'spirit') {
+      return { status: 400, error: 'Validation Error', message: 'Layer must be "token" or "spirit"' };
+    }
+  }
+
+  // Validate type/disposition/displayMode updates
+  if (updates.type !== undefined && !VALID_TOKEN_TYPES.includes(updates.type)) {
+    return { status: 400, error: 'Validation Error', message: 'Invalid token type' };
+  }
+  if (updates.disposition !== undefined && updates.disposition !== null && !VALID_TOKEN_DISPOSITIONS.includes(updates.disposition)) {
+    return { status: 400, error: 'Validation Error', message: 'Invalid token disposition' };
+  }
+  if (updates.displayMode !== undefined && !VALID_DISPLAY_MODES.includes(updates.displayMode)) {
+    return { status: 400, error: 'Validation Error', message: 'Invalid display mode' };
+  }
+
+  if (!isGM) {
+    const field = gmTokenFieldIn(sends);
+    if (field) return field;
+  }
+
+  // Every field the request carries, checked against the same schemas the
+  // create route and the token templates use, and stored as parsed: a
+  // position keeps only its square, a rotation is a number of degrees.
+  // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
+  const hold = packageHold(campaign.gameSystem);
+  const wanted = statBlockWrite(updates, { campaignSystem: campaign.gameSystem, hold, stored: existingToken.statBlock }, validateTokenShapes);
+  if ('refused' in wanted) return { status: 400, ...wanted.refused };
+  const { data: shapes, stored, drawn, carried } = wanted.write;
+  const holdsToPackage = sends.has('statBlock') && (carried !== null || labelledFor(hold, existingToken.statBlock));
+  // Temporary hit points by the stat block the token will have.
+  const nextStatBlock = sends.has('statBlock') ? stored(shapes.statBlock ?? null) : existingToken.statBlock;
+  if (temporaryHitPointsRefused(shapes.hp, nextStatBlock, campaign.gameSystem, existingToken.hp)) {
+    return { status: 400, error: 'Validation Error', message: TOKEN_NO_TEMPORARY_HIT_POINTS };
+  }
+
+  // Control can only be handed to a player of this campaign: the GM needs
+  // no naming, and a spectator controls nothing.
+  if (shapes.controlledBy && !(await canHoldTokens(campaignId, shapes.controlledBy))) {
+    return { status: 400, error: 'Validation Error', message: 'Token controlledBy must name a player of this campaign' };
+  }
+
+  // New art the GM may read; the art already on the token may stay.
+  const nextImageUrl = updates.imageUrl === undefined
+    ? undefined
+    : shapes.imageUrl ? (normalizeAssetUrl(shapes.imageUrl, 'tokens') || existingToken.imageUrl) : '';
+  if (nextImageUrl !== undefined && !(await canReferenceAsset(nextImageUrl, userId, existingToken.imageUrl, campaignId))) {
+    return { status: 403, error: 'Forbidden', message: 'You do not have access to that image' };
+  }
+  if (nextImageUrl !== undefined && !(await isTokenPicture(nextImageUrl, existingToken.imageUrl))) {
+    return { status: 400, error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE };
+  }
+
+  // Build updated token (merge updates with existing). The position and the
+  // metadata are worked out under the lock, below.
+  const changes: Partial<Token> = {
+    ...(shapes.name && { name: shapes.name }),
+    ...(nextImageUrl !== undefined && { imageUrl: nextImageUrl }),
+    ...(shapes.size && { size: shapes.size }),
+    ...(updates.layer && { layer: updates.layer }),
+    ...(shapes.visible !== undefined && { visible: shapes.visible }),
+    ...(updates.controlledBy !== undefined && { controlledBy: shapes.controlledBy ?? null }),
+    ...(shapes.rotation !== undefined && { rotation: shapes.rotation }),
+    ...(shapes.conditions && { conditions: shapes.conditions }),
+    ...(updates.type !== undefined && { type: updates.type }),
+    ...(updates.disposition !== undefined && { disposition: updates.disposition }),
+    ...(updates.hp !== undefined && { hp: shapes.hp ?? null }),
+    ...(shapes.showHpBar !== undefined && { showHpBar: shapes.showHpBar }),
+    ...(updates.notes !== undefined && { notes: shapes.notes ?? '' }),
+    ...(updates.initiative !== undefined && { initiative: shapes.initiative ?? null }),
+    ...(updates.sightRadius !== undefined && { sightRadius: shapes.sightRadius ?? 0 }),
+    ...(updates.displayMode !== undefined && { displayMode: updates.displayMode }),
+    // The parsed value, not the raw one: Zod drops keys the schema does not
+    // declare, and storing what arrived instead of what was checked is how
+    // undeclared fields survived into sheets and then drifted. The create
+    // route above has always stored the parsed value.
+    ...(updates.statBlock !== undefined && { statBlock: stored(shapes.statBlock ?? null) }),
+    ...(updates.creatureTemplateId !== undefined && { creatureTemplateId: shapes.creatureTemplateId ?? null }),
+    ...(shapes.obscured !== undefined && { obscured: shapes.obscured }),
+  };
+  return { sentAs, sends, shapes, changes, hold, holdsToPackage, drawn, carried };
+}
+
 /**
  * PUT /api/campaigns/:campaignId/maps/:id/tokens/:tokenId
  * Update an existing token on the map
@@ -1890,110 +2005,9 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
   try {
     const { campaignId, id: mapId, tokenId } = req.params;
     const userId = req.session.userId!;
-    const updates = req.body;
-
-    const asked = await tokenToEdit(campaignId, mapId, tokenId, userId);
-    if (!('token' in asked)) return sendRefusal(res, asked);
-    const { token: existingToken, sender: { role: sentAs }, campaign } = asked;
-    const isGM = sentAs === 'GM';
-    const refused = tokenEditRefusal(sentAs, userId, existingToken, updates, campaign.status, await canActOnTokenPlane(sentAs, existingToken, campaignId, userId));
-    if (refused) return sendRefusal(res, refused);
-
-    // Validate layer if being updated (GM only)
-    if (updates.layer !== undefined) {
-      if (!isGM) return sendRefusal(res, LAYER_IS_THE_GMS);
-
-      if (updates.layer !== 'token' && updates.layer !== 'spirit') {
-        return res.status(400).json({
-          error: 'Validation Error',
-          message: 'Layer must be "token" or "spirit"',
-        });
-      }
-    }
-
-    // Validate type/disposition/displayMode updates
-    if (updates.type !== undefined && !VALID_TOKEN_TYPES.includes(updates.type)) {
-      return res.status(400).json({ error: 'Validation Error', message: 'Invalid token type' });
-    }
-    if (updates.disposition !== undefined && updates.disposition !== null && !VALID_TOKEN_DISPOSITIONS.includes(updates.disposition)) {
-      return res.status(400).json({ error: 'Validation Error', message: 'Invalid token disposition' });
-    }
-    if (updates.displayMode !== undefined && !VALID_DISPLAY_MODES.includes(updates.displayMode)) {
-      return res.status(400).json({ error: 'Validation Error', message: 'Invalid display mode' });
-    }
-
-    if (!isGM) {
-      const field = gmTokenFieldIn(updates);
-      if (field) return sendRefusal(res, field);
-    }
-
-    // Every field the request carries, checked against the same schemas the
-    // create route and the token templates use, and stored as parsed: a
-    // position keeps only its square, a rotation is a number of degrees.
-    // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
-    const hold = packageHold(campaign.gameSystem);
-    const sent = statBlockRequest(updates, campaign.gameSystem, existingToken.statBlock);
-    const refusedField = drawnOnRefused(sent, hold);
-    if (refusedField !== null) return res.status(400).json(refusedField);
-    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    if (updates.statBlock !== undefined) refuseDrawnEarlier(hold, sentBlock, sent.drawn);
-    const shapes = validateTokenShapes(sent.body);
-    if (!shapes.ok) {
-      return res.status(400).json({ error: 'Validation Error', message: shapes.message });
-    }
-    // Temporary hit points by the stat block the token will have.
-    const nextStatBlock = updates.statBlock !== undefined ? sent.stored(shapes.value.statBlock ?? null) : existingToken.statBlock;
-    if (temporaryHitPointsRefused(shapes.value.hp, nextStatBlock, campaign.gameSystem, existingToken.hp)) {
-      return res.status(400).json({ error: 'Validation Error', message: TOKEN_NO_TEMPORARY_HIT_POINTS });
-    }
-
-    // Control can only be handed to a player of this campaign: the GM needs
-    // no naming, and a spectator controls nothing.
-    if (shapes.value.controlledBy && !(await canHoldTokens(campaignId, shapes.value.controlledBy))) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: 'Token controlledBy must name a player of this campaign',
-      });
-    }
-
-    // New art the GM may read; the art already on the token may stay.
-    const nextImageUrl = updates.imageUrl === undefined
-      ? undefined
-      : shapes.value.imageUrl ? (normalizeAssetUrl(shapes.value.imageUrl, 'tokens') || existingToken.imageUrl) : '';
-    if (nextImageUrl !== undefined && !(await canReferenceAsset(nextImageUrl, userId, existingToken.imageUrl, campaignId))) {
-      return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
-    }
-    if (nextImageUrl !== undefined && !(await isTokenPicture(nextImageUrl, existingToken.imageUrl))) {
-      return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
-    }
-
-    // Build updated token (merge updates with existing). The position and the
-    // metadata are worked out under the lock, below.
-    const changes: Partial<Token> = {
-      ...(shapes.value.name && { name: shapes.value.name }),
-      ...(nextImageUrl !== undefined && { imageUrl: nextImageUrl }),
-      ...(shapes.value.size && { size: shapes.value.size }),
-      ...(updates.layer && { layer: updates.layer }),
-      ...(shapes.value.visible !== undefined && { visible: shapes.value.visible }),
-      ...(updates.controlledBy !== undefined && { controlledBy: shapes.value.controlledBy ?? null }),
-      ...(shapes.value.rotation !== undefined && { rotation: shapes.value.rotation }),
-      ...(shapes.value.conditions && { conditions: shapes.value.conditions }),
-      ...(updates.type !== undefined && { type: updates.type }),
-      ...(updates.disposition !== undefined && { disposition: updates.disposition }),
-      ...(updates.hp !== undefined && { hp: shapes.value.hp ?? null }),
-      ...(shapes.value.showHpBar !== undefined && { showHpBar: shapes.value.showHpBar }),
-      ...(updates.notes !== undefined && { notes: shapes.value.notes ?? '' }),
-      ...(updates.initiative !== undefined && { initiative: shapes.value.initiative ?? null }),
-      ...(updates.sightRadius !== undefined && { sightRadius: shapes.value.sightRadius ?? 0 }),
-      ...(updates.displayMode !== undefined && { displayMode: updates.displayMode }),
-      // The parsed value, not the raw one: Zod drops keys the schema does not
-      // declare, and storing what arrived instead of what was checked is how
-      // undeclared fields survived into sheets and then drifted. The create
-      // route above has always stored the parsed value.
-      ...(updates.statBlock !== undefined && { statBlock: sent.stored(shapes.value.statBlock ?? null) }),
-      ...(updates.creatureTemplateId !== undefined && { creatureTemplateId: shapes.value.creatureTemplateId ?? null }),
-      ...(shapes.value.obscured !== undefined && { obscured: shapes.value.obscured }),
-    };
+    const asked = await tokenEdit(req);
+    if (!('changes' in asked)) return sendRefusal(res, asked);
+    const { sentAs, sends, shapes, changes, hold, holdsToPackage, drawn, carried } = asked;
 
     // Merged into the token as it is under the map's lock, so a move that
     // landed since this route read it is kept, and written back to the list
@@ -2002,7 +2016,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // into what the token holds then: a resize or a metadata change landing
     // between this route's read and the lock used to be judged by the old
     // token, leaving it off the map's edge or its metadata written over.
-    const requested = shapes.value.position;
+    const requested = shapes.position;
     const until = Date.now() + MAP_TURN_LIMITS.waitMs;
     const written = await untilPackageFree(req.session.userId, () => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ was: Token; token: Token; map: MapRow; role: string }>> => {
       const fresh = await tx.map.findUniqueOrThrow({
@@ -2020,27 +2034,27 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
         const seesSpirits = planesOn(fresh.tokens, fresh.campaign)(userId);
         if (!tokenKnownTo(fresh, role, seesSpirits, userId, tokenId)) return NO_SUCH_TOKEN;
         const onTheirPlane = current.layer !== 'spirit' || seesSpirits;
-        const refusal = tokenEditRefusal(role, userId, current, updates, fresh.campaign.status, onTheirPlane) ?? gmTokenFieldIn(updates);
+        const refusal = tokenEditRefusal(role, userId, current, sends, fresh.campaign.status, onTheirPlane) ?? gmTokenFieldIn(sends);
         if (refusal) return refusal;
       }
       // What a stat block it carries would lose, of the token's as it is now that nothing can change it but this save.
-      if (updates.statBlock !== undefined) refuseLosing(hold, sentBlock, sent.drawn, current.statBlock);
+      refuseLosing(hold, carried, drawn, current.statBlock);
 
       // What the map takes, the whole footprint on it at the size the token
       // will have. A position sent is refused where the map does not take it;
       // a size sent alone moves the token only to the nearest place the map
       // takes it at that size, and leaves one with no place (placeOf) as it is.
-      const size = shapes.value.size ?? current.size;
+      const size = shapes.size ?? current.size;
       const placed = requested ? positionOnMap(fresh, requested, size) : undefined;
       if (placed?.problem) return positionRefusal('Position', placed.problem, fresh);
-      const position = placed?.position ?? (shapes.value.size && placeOf(current.position) ? positionOnMap(fresh, current.position, size).position : undefined);
+      const position = placed?.position ?? (shapes.size && placeOf(current.position) ? positionOnMap(fresh, current.position, size).position : undefined);
 
       // Metadata is merged into what the token already holds, so the size
       // limit has to be checked against the result. Checking only the
       // incoming patch bounded each request and not the column: a sequence
       // of small updates carrying different keys grew the stored object
       // without limit.
-      const metadata = shapes.value.metadata ? { ...current.metadata, ...shapes.value.metadata } : undefined;
+      const metadata = shapes.metadata ? { ...current.metadata, ...shapes.metadata } : undefined;
       if (metadata) {
         const merged = TokenMetadataSchema.safeParse(metadata);
         if (!merged.success) {
@@ -2052,14 +2066,14 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       const map = await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, token)) } });
       return { done: { was: current, token, map, role } };
     }, {
-      first: updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined,
+      first: holdsToPackage ? (tx) => holdToPackage(tx, hold) : undefined,
       timeout: GUARDED_TRANSACTION_MS,
       sender: req.session.userId,
       until,
     }));
     if (!('done' in written)) return sendRefusal(res, written);
     const { was, token: updatedToken, map: updatedMap, role } = written.done;
-    if (gmTokenFieldIn(updates) || (updatedMap.lightingEnabled && updatedToken.controlledBy)) noteSightChange(mapId);
+    if (gmTokenFieldIn(sends) || (updatedMap.lightingEnabled && updatedToken.controlledBy)) noteSightChange(mapId);
     tellOfTokensSoon(campaignId, mapId, userId, tokenNews(updatedMap, [was]));
 
     // A combatant's own change follows the token. A layer, visibility or
@@ -2067,8 +2081,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // on a lit map its place, its size and how far it sees decide what is in
     // their sight, which changes what they are sent of the whole order. It is
     // sent after the answer, which it would keep from a player.
-    const changesPlane = updates.layer !== undefined || shapes.value.visible !== undefined || updates.controlledBy !== undefined;
-    const changesSight = updatedMap.lightingEnabled && (requested !== undefined || shapes.value.size !== undefined || updates.sightRadius !== undefined);
+    const changesPlane = sends.has('layer') || shapes.visible !== undefined || sends.has('controlledBy');
+    const changesSight = updatedMap.lightingEnabled && (requested !== undefined || shapes.size !== undefined || sends.has('sightRadius'));
     const changesOrder = changesPlane || changesSight
       ? orderFollows(campaignId, updatedMap, [was, updatedToken])
       : getCombatState(campaignId).combatants.some((c) => c.tokenId === tokenId);
@@ -2471,8 +2485,7 @@ router.post('/:id/walls', campaignGM, async (req: AuthenticatedRequest, res: Res
     const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
 
-    const segmentData = { ...req.body, id: req.body.id || randomUUID() };
-    const parsed = WallSegmentSchema.safeParse(segmentData);
+    const parsed = WallSegmentSchema.safeParse({ ...req.body, id: req.body.id || randomUUID() });
     if (!parsed.success) {
       return res.status(400).json({ error: 'Validation Error', message: parsed.error.issues[0]?.message ?? 'Invalid segment' });
     }
@@ -2512,6 +2525,23 @@ router.post('/:id/walls', campaignGM, async (req: AuthenticatedRequest, res: Res
   }
 });
 
+/** The walls of a batch, each with an id of its own, or why they are refused. */
+function wallsSent(sent: unknown): { ok: true; segments: WallSegment[] } | { ok: false; message: string } {
+  if (!Array.isArray(sent)) return { ok: false, message: 'segments must be a list of wall segments' };
+  const list: unknown[] = sent;
+  if (list.length > MAX_WALL_SEGMENTS) return { ok: false, message: TOO_MANY_WALLS_MESSAGE };
+  const segments: WallSegment[] = [];
+  for (const [index, item] of list.entries()) {
+    const withId: unknown = item !== null && typeof item === 'object' && !Array.isArray(item)
+      ? { ...item, id: ('id' in item && item.id) || randomUUID() }
+      : item;
+    const parsed = WallSegmentSchema.safeParse(withId);
+    if (!parsed.success) return { ok: false, message: `Wall ${index}: ${parsed.error.issues[0]?.message ?? 'Invalid segment'}` };
+    segments.push(parsed.data);
+  }
+  return { ok: true, segments };
+}
+
 /**
  * POST /api/campaigns/:campaignId/maps/:id/walls/batch
  * Add many wall segments at once (GM only), as Mapmaker's Save adds the walls
@@ -2532,25 +2562,9 @@ router.post('/:id/walls/batch', campaignGM, async (req: AuthenticatedRequest, re
     const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
 
-    const body: unknown = req.body.segments;
-    if (!Array.isArray(body)) {
-      return res.status(400).json({ error: 'Validation Error', message: 'segments must be a list of wall segments' });
-    }
-    const list: unknown[] = body;
-    if (list.length > MAX_WALL_SEGMENTS) {
-      return res.status(400).json({ error: 'Validation Error', message: TOO_MANY_WALLS_MESSAGE });
-    }
-    const segments: WallSegment[] = [];
-    for (const [index, item] of list.entries()) {
-      const withId: unknown = item !== null && typeof item === 'object' && !Array.isArray(item)
-        ? { ...item, id: ('id' in item && item.id) || randomUUID() }
-        : item;
-      const parsed = WallSegmentSchema.safeParse(withId);
-      if (!parsed.success) {
-        return res.status(400).json({ error: 'Validation Error', message: `Wall ${index}: ${parsed.error.issues[0]?.message ?? 'Invalid segment'}` });
-      }
-      segments.push(parsed.data);
-    }
+    const sent = wallsSent(req.body.segments);
+    if (!sent.ok) return res.status(400).json({ error: 'Validation Error', message: sent.message });
+    const { segments } = sent;
 
     const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<{ before: WallSegment[]; after: WallSegment[]; added: WallSegment[]; skipped: SkippedWall[] }>> => {
       const fresh = await tx.map.findUnique({ where: { id }, select: { ...GEOMETRY, wallSegments: true } });
@@ -2756,8 +2770,7 @@ router.post('/:id/lights', campaignGM, async (req: AuthenticatedRequest, res: Re
     const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
 
-    const lightData = { ...req.body, id: req.body.id || randomUUID() };
-    const parsed = LightSourceSchema.safeParse(lightData);
+    const parsed = LightSourceSchema.safeParse({ ...req.body, id: req.body.id || randomUUID() });
     if (!parsed.success) {
       return res.status(400).json({ error: 'Validation Error', message: parsed.error.issues[0]?.message ?? 'Invalid light source' });
     }

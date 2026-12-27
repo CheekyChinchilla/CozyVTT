@@ -9,6 +9,7 @@
 
 import type { Response } from 'express';
 import type { AuthenticatedRequest } from '../middleware/rbac';
+import { parseJsonExactly } from '../utils/jsonExact';
 import { JUDGED_AGAIN_AT_MOST } from '../websocket/mapAccess';
 import { WAITING_TRANSACTION } from './changeThatWaits';
 
@@ -21,6 +22,10 @@ export class JudgedByWhatWas extends Error {}
  * however often it is judged: `answer` is given when that is (`until`), and
  * makes them by then. `gaveUp` answers one that was judged so each of the
  * JUDGED_AGAIN_AT_MOST times, or until its time was over.
+ *
+ * The request lets go of its body as a change of it begins
+ * (utils/keptMeanwhile.ts), and is given it again each time it is judged. The
+ * body is kept as text meanwhile, which takes about as much as was sent.
  */
 export function judgedAsItIsNow<R extends AuthenticatedRequest>(
   answer: (req: R, res: Response, until: number) => Promise<Response | void>,
@@ -29,7 +34,9 @@ export function judgedAsItIsNow<R extends AuthenticatedRequest>(
 ) {
   return async (req: R, res: Response): Promise<Response | void> => {
     const until = Date.now() + limits.timeout;
+    const sent = JSON.stringify(req.body);
     for (let attempt = 0; attempt === 0 || (attempt < JUDGED_AGAIN_AT_MOST && Date.now() < until); attempt += 1) {
+      if (attempt > 0 && sent !== undefined) req.body = parseJsonExactly(sent);
       try {
         return await answer(req, res, until);
       } catch (error) {

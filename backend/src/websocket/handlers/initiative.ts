@@ -324,7 +324,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (socket.role !== 'GM') { socket.emit('error', { message: MODIFY_GM_ONLY }); return; }
 
       const { tokenId, mapId } = data;
-      if (!tokenId || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
+      if (typeof tokenId !== 'string' || !tokenId || typeof mapId !== 'string' || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
 
       const { campaignId, userId, role } = socket;
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId } });
@@ -388,7 +388,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (socket.role !== 'GM') { socket.emit('error', { message: MODIFY_GM_ONLY }); return; }
 
       const { tokenId } = data;
-      if (!tokenId) { socket.emit('error', { message: 'tokenId required' }); return; }
+      if (typeof tokenId !== 'string' || !tokenId) { socket.emit('error', { message: 'tokenId required' }); return; }
 
       // The turn passes on, and an emptied order ends the fight, as when a
       // combatant's token is deleted (withoutCombatants).
@@ -416,7 +416,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const { campaignId, userId, role } = socket;
 
       const { tokenId, mapId, value } = data;
-      if (!tokenId || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
+      if (typeof tokenId !== 'string' || !tokenId || typeof mapId !== 'string' || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
       if (value !== null && typeof value !== 'number') { socket.emit('error', { message: 'value must be a number or null' }); return; }
 
       // Persist to DB token record
@@ -472,8 +472,14 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       // once the roll is to be stored: a GM who gave up the seat meanwhile.
       const { campaignId, userId } = socket;
       let role = socket.role;
+      const { tokenId, mapId, expression } = data;
+      const asked = {
+        tokenId: typeof tokenId === 'string' ? tokenId : '',
+        mapId: typeof mapId === 'string' ? mapId : '',
+        expression: typeof expression === 'string' || expression === undefined ? expression : null,
+      };
       for (let attempt = 0; attempt < JUDGED_AGAIN_AT_MOST; attempt += 1) {
-        const changed = await rollAs({ campaignId, userId, role }, data, unstored);
+        const changed = await rollAs({ campaignId, userId, role }, asked, unstored);
         if (!changed) return;
         role = changed.nowA;
       }
@@ -487,8 +493,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     }
   });
 
-  /** initiative.roll in the campaign it was sent in, by the rules for `role`. Answers the sender's role where they may do less by the time the roll is stored, and has then done nothing. */
-  async function rollAs(member: MapMember, data: { tokenId: string; mapId: string; expression?: unknown }, unstored: UnstoredRoll): Promise<{ nowA: string | undefined } | void> {
+  /** initiative.roll in the campaign it was sent in, by the rules for `role`: a token or a map that is no text comes as '', and an expression as null. Answers the sender's role where they may do less by the time the roll is stored, and has then done nothing. */
+  async function rollAs(member: MapMember, { tokenId, mapId, expression }: { tokenId: string; mapId: string; expression: string | null | undefined }, unstored: UnstoredRoll): Promise<{ nowA: string | undefined } | void> {
     const { campaignId, userId, role } = member;
     if (role === undefined) { socket.emit('error', { message: NOT_IN_CAMPAIGN }); return; }
     // A spectator may not roll, as with dice.roll, and is told so before
@@ -498,9 +504,8 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       return;
     }
 
-    const { tokenId, mapId, expression } = data;
     if (!tokenId || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
-    if (expression !== undefined && typeof expression !== 'string') {
+    if (expression === null) {
       socket.emit('error', { message: 'Invalid expression: it must be text, like 1d20+2' });
       return;
     }

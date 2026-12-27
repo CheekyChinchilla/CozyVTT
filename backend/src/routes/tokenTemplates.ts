@@ -16,9 +16,8 @@ import {
   SaveTokenAsTemplateSchema,
 } from '../validators/tokenTemplates';
 import { TOKEN_TYPES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
-import { issueMessages } from '../validators/issueMessages';
 import {
-  campaignSystemOf, drawnOnRefused, labelledFor, packageHold, refuseDrawnEarlier, refuseLosing, statBlockConflict, statBlockCopyIn, statBlockRequest, writeHolding,
+  campaignSystemOf, checkedBy, labelledFor, packageHold, refuseLosing, statBlockConflict, statBlockCopyIn, statBlockWrite, writeHolding,
 } from '../services/statBlockInCampaign';
 import { hitPointsKept } from '../game-systems/registry';
 import { jsonOrNull } from '../utils/prisma-json';
@@ -113,20 +112,9 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     // A stat block names the campaign's own package or none (statBlockInCampaign).
     const campaignSystem = await campaignSystemOf(campaignId);
     const hold = packageHold(campaignSystem);
-    const sent = statBlockRequest(req.body, campaignSystem);
-    const refusedField = drawnOnRefused(sent, hold);
-    if (refusedField !== null) return res.status(400).json(refusedField);
-    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
-    const parsed = CreateTokenTemplateSchema.safeParse(sent.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: issueMessages(parsed.error),
-      });
-    }
-
-    const data = parsed.data;
+    const asked = statBlockWrite(req.body, { campaignSystem, hold }, checkedBy(CreateTokenTemplateSchema));
+    if ('refused' in asked) return res.status(400).json(asked.refused);
+    const { data, stored, carried } = asked.write;
     // An asset's address, as the creature and character routes make it, so an
     // outside address is refused here and a bare id stored in full.
     const imageUrl = data.imageUrl ? normalizeAssetUrl(data.imageUrl, 'tokens') : null;
@@ -138,7 +126,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     if (!(await isTokenPicture(imageUrl))) {
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
-    const template = await writeHolding(senderOf(req), hold, labelledFor(hold, sentBlock), async (db) => {
+    const template = await writeHolding(senderOf(req), hold, carried !== null, async (db) => {
       return db.tokenTemplate.create({ data: {
         id: randomUUID(),
         name: data.name,
@@ -149,9 +137,9 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
         size: data.size,
         notes: data.notes ?? null,
         // No temporary hit points where its stat block keeps none, so the template is placed as it is.
-        hp: jsonOrNull(hitPointsKept(data.hp, campaignSystem, sent.stored(data.statBlock))),
+        hp: jsonOrNull(hitPointsKept(data.hp, campaignSystem, stored(data.statBlock))),
         showHpBar: data.showHpBar,
-        statBlock: jsonOrNull(sent.stored(data.statBlock)),
+        statBlock: jsonOrNull(stored(data.statBlock)),
         sightRadius: data.sightRadius ?? null,
         createdById: userId,
         campaignId,
@@ -174,63 +162,66 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
 // GM only.
 // ============================================
 
+/**
+ * What a change of a token template writes, judged against the template as it
+ * is, or what it is refused with. The write waits for the template, whose stat
+ * block may be large, so the route has only what this answers.
+ */
+async function tokenTemplateEdit(req: AuthenticatedRequest) {
+  const { campaignId, id } = req.params;
+
+  const existing = await prisma.tokenTemplate.findFirst({ where: { id, campaignId } });
+  if (!existing) {
+    return { refused: { status: 404, body: { error: 'Not Found', message: 'Token template not found' } } };
+  }
+
+  // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
+  const campaignSystem = await campaignSystemOf(campaignId);
+  const hold = packageHold(campaignSystem);
+  const asked = statBlockWrite(req.body, { campaignSystem, hold, stored: existing.statBlock }, checkedBy(UpdateTokenTemplateSchema));
+  if ('refused' in asked) return { refused: { status: 400, body: asked.refused } };
+  const { data, stored, drawn, carried } = asked.write;
+  // As on create; empty or null clears the picture.
+  const nextImageUrl = data.imageUrl === undefined ? undefined : data.imageUrl ? normalizeAssetUrl(data.imageUrl, 'tokens') : null;
+  // A new picture the GM may read; the one already stored may stay.
+  if (nextImageUrl !== undefined && !(await canReferenceAsset(nextImageUrl, req.session.userId!, existing.imageUrl, campaignId))) {
+    return { refused: { status: 403, body: { error: 'Forbidden', message: 'You do not have access to that image' } } };
+  }
+  if (nextImageUrl !== undefined && !(await isTokenPicture(nextImageUrl, existing.imageUrl))) {
+    return { refused: { status: 400, body: { error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } } };
+  }
+  // The hit points it will have, with no temporary ones where the stat block it will have keeps none.
+  const nextStatBlock = data.statBlock !== undefined ? stored(data.statBlock) : existing.statBlock;
+  const keptHp = hitPointsKept(data.hp !== undefined ? data.hp : existing.hp, campaignSystem, nextStatBlock);
+
+  const changes: Prisma.TokenTemplateUpdateInput = {
+    ...(data.name !== undefined && { name: data.name }),
+    ...(nextImageUrl !== undefined && { imageUrl: nextImageUrl }),
+    ...(data.type !== undefined && { type: data.type }),
+    ...(data.disposition !== undefined && { disposition: data.disposition }),
+    ...(data.displayMode !== undefined && { displayMode: data.displayMode }),
+    ...(data.size !== undefined && { size: data.size }),
+    ...(data.notes !== undefined && { notes: data.notes }),
+    ...((data.hp !== undefined || keptHp !== existing.hp) && { hp: jsonOrNull(keptHp) }),
+    ...(data.showHpBar !== undefined && { showHpBar: data.showHpBar }),
+    ...(data.statBlock !== undefined && { statBlock: jsonOrNull(stored(data.statBlock)) }),
+    ...(data.sightRadius !== undefined && { sightRadius: data.sightRadius }),
+  };
+  return { id, hold, holds: carried !== null || labelledFor(hold, existing.statBlock), carried, drawn, changes };
+}
+
 router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { campaignId, id } = req.params;
-
-    const existing = await prisma.tokenTemplate.findFirst({ where: { id, campaignId } });
-    if (!existing) {
-      return res.status(404).json({ error: 'Not Found', message: 'Token template not found' });
-    }
-
-    // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
-    const campaignSystem = await campaignSystemOf(campaignId);
-    const hold = packageHold(campaignSystem);
-    const sent = statBlockRequest(req.body, campaignSystem, existing.statBlock);
-    const refusedField = drawnOnRefused(sent, hold);
-    if (refusedField !== null) return res.status(400).json(refusedField);
-    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
-    const parsed = UpdateTokenTemplateSchema.safeParse(sent.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: issueMessages(parsed.error),
-      });
-    }
-
-    const data = parsed.data;
-    // As on create; empty or null clears the picture.
-    const nextImageUrl = data.imageUrl === undefined ? undefined : data.imageUrl ? normalizeAssetUrl(data.imageUrl, 'tokens') : null;
-    // A new picture the GM may read; the one already stored may stay.
-    if (nextImageUrl !== undefined && !(await canReferenceAsset(nextImageUrl, req.session.userId!, existing.imageUrl, campaignId))) {
-      return res.status(403).json({ error: 'Forbidden', message: 'You do not have access to that image' });
-    }
-    if (nextImageUrl !== undefined && !(await isTokenPicture(nextImageUrl, existing.imageUrl))) {
-      return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
-    }
-    // The hit points it will have, with no temporary ones where the stat block it will have keeps none.
-    const nextStatBlock = data.statBlock !== undefined ? sent.stored(data.statBlock) : existing.statBlock;
-    const keptHp = hitPointsKept(data.hp !== undefined ? data.hp : existing.hp, campaignSystem, nextStatBlock);
-    const updated = await writeHolding(senderOf(req), hold, labelledFor(hold, sentBlock) || labelledFor(hold, existing.statBlock), async (db) => {
-      if (labelledFor(hold, sentBlock)) {
+    const asked = await tokenTemplateEdit(req);
+    if (asked.refused) return res.status(asked.refused.status).json(asked.refused.body);
+    const { id, hold, holds, carried, drawn, changes } = asked;
+    const updated = await writeHolding(senderOf(req), hold, holds, async (db) => {
+      if (carried !== null) {
         // What it would lose, of the stat block as it is now that nothing can change it but this save.
         const now = await db.tokenTemplate.findUnique({ where: { id }, select: { statBlock: true } });
-        refuseLosing(hold, sentBlock, sent.drawn, now?.statBlock);
+        refuseLosing(hold, carried, drawn, now?.statBlock);
       }
-      return db.tokenTemplate.update({ where: { id }, data: {
-        ...(data.name !== undefined && { name: data.name }),
-        ...(nextImageUrl !== undefined && { imageUrl: nextImageUrl }),
-        ...(data.type !== undefined && { type: data.type }),
-        ...(data.disposition !== undefined && { disposition: data.disposition }),
-        ...(data.displayMode !== undefined && { displayMode: data.displayMode }),
-        ...(data.size !== undefined && { size: data.size }),
-        ...(data.notes !== undefined && { notes: data.notes }),
-        ...((data.hp !== undefined || keptHp !== existing.hp) && { hp: jsonOrNull(keptHp) }),
-        ...(data.showHpBar !== undefined && { showHpBar: data.showHpBar }),
-        ...(data.statBlock !== undefined && { statBlock: jsonOrNull(sent.stored(data.statBlock)) }),
-        ...(data.sightRadius !== undefined && { sightRadius: data.sightRadius }),
-      } });
+      return db.tokenTemplate.update({ where: { id }, data: changes });
     });
 
     return res.json(updated);
@@ -281,20 +272,9 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     const campaignSystem = await campaignSystemOf(campaignId);
     const hold = packageHold(campaignSystem);
-    const sent = statBlockRequest(req.body, campaignSystem);
-    const refusedField = drawnOnRefused(sent, hold);
-    if (refusedField !== null) return res.status(400).json(refusedField);
-    const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
-    refuseDrawnEarlier(hold, sentBlock, sent.drawn);
-    const parsed = SaveTokenAsTemplateSchema.safeParse(sent.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: issueMessages(parsed.error),
-      });
-    }
-
-    const data = parsed.data;
+    const asked = statBlockWrite(req.body, { campaignSystem, hold }, checkedBy(SaveTokenAsTemplateSchema));
+    if ('refused' in asked) return res.status(400).json(asked.refused);
+    const { data, stored, carried } = asked.write;
     // An asset's address, as the creature and character routes make it, so an
     // outside address is refused here and a bare id stored in full.
     const imageUrl = data.imageUrl ? normalizeAssetUrl(data.imageUrl, 'tokens') : null;
@@ -306,7 +286,7 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
     if (!(await isTokenPicture(imageUrl))) {
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE });
     }
-    const template = await writeHolding(senderOf(req), hold, labelledFor(hold, sentBlock), async (db) => {
+    const template = await writeHolding(senderOf(req), hold, carried !== null, async (db) => {
       return db.tokenTemplate.create({ data: {
         id: randomUUID(),
         name: data.name,
@@ -317,9 +297,9 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
         size: data.size,
         notes: data.notes ?? null,
         // No temporary hit points where its stat block keeps none, so the template is placed as it is.
-        hp: jsonOrNull(hitPointsKept(data.hp, campaignSystem, sent.stored(data.statBlock))),
+        hp: jsonOrNull(hitPointsKept(data.hp, campaignSystem, stored(data.statBlock))),
         showHpBar: data.showHpBar,
-        statBlock: jsonOrNull(sent.stored(data.statBlock)),
+        statBlock: jsonOrNull(stored(data.statBlock)),
         sightRadius: data.sightRadius ?? null,
         createdById: userId,
         campaignId,
@@ -342,6 +322,14 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
 // GM only (must be GM in BOTH source and target campaigns).
 // Duplicates template into another campaign as an independent copy.
 // ============================================
+
+/** A template to copy for a campaign held to `hold`, without its stat block, which may be large and is read as the copy is made. */
+async function templateToCopy(id: string, campaignId: string, hold: ReturnType<typeof packageHold>) {
+  const source = await prisma.tokenTemplate.findFirst({ where: { id, campaignId } });
+  if (!source) return null;
+  const { statBlock, ...rest } = source;
+  return { source: rest, labelled: labelledFor(hold, statBlock) };
+}
 
 router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -371,10 +359,12 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
     }
 
     // Fetch source template
-    const source = await prisma.tokenTemplate.findFirst({ where: { id, campaignId } });
-    if (!source) {
+    const hold = packageHold(targetCampaign.gameSystem);
+    const copied = await templateToCopy(id, campaignId, hold);
+    if (copied === null) {
       return res.status(404).json({ error: 'Not Found', message: 'Token template not found' });
     }
+    const { source, labelled } = copied;
 
     // The copy stores the picture in the target campaign, which may not use
     // it yet: checked there, as any other new reference is.
@@ -391,13 +381,11 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
 
     // Checked as a stat block a request sends; one stored before a check existed is copied without its values,
     // and one naming a package the target campaign is not on names none (statBlockInCampaign).
-    const hold = packageHold(targetCampaign.gameSystem);
-
-    // Create the copy in the target campaign, from the source read again holding its package, as the last change of it left it.
-    const sourceLabelled = labelledFor(hold, source.statBlock);
-    const copy = await writeHolding(senderOf(req), hold, sourceLabelled, async (db) => {
-      const fresh = sourceLabelled ? await db.tokenTemplate.findUnique({ where: { id: source.id }, select: { statBlock: true } }) : null;
-      const statBlock = statBlockCopyIn((fresh ?? source).statBlock, targetCampaign.gameSystem);
+    // Create the copy in the target campaign, from the stat block read holding its package, as the last change of it left it.
+    const copy = await writeHolding(senderOf(req), hold, labelled, async (db) => {
+      const now = await db.tokenTemplate.findFirst({ where: { id: source.id, campaignId }, select: { statBlock: true } });
+      if (now === null) return null;
+      const statBlock = statBlockCopyIn(now.statBlock, targetCampaign.gameSystem);
       const made = await db.tokenTemplate.create({ data: {
         id: randomUUID(),
         name: source.name,
@@ -418,6 +406,7 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
       if ((await roleNow(db, { campaignId: targetCampaignId, userId, role: targetMembership.role })) !== 'GM') throw new NotTheTargetsGmNow();
       return made;
     });
+    if (copy === null) return res.status(404).json({ error: 'Not Found', message: 'Token template not found' });
 
     return res.status(201).json(copy);
   } catch (error) {

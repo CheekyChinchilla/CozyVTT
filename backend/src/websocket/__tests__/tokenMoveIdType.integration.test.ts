@@ -1,7 +1,7 @@
 /**
  * A drag's pick-up and drop name their token and its map by their ids, both
- * strings. One that is anything else is refused as a missing id is, before
- * anything is read.
+ * strings, as any event that changes something names what it is about. One
+ * that is anything else is refused as a missing id is, before anything is read.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -98,6 +98,36 @@ describe('token.move.end', () => {
 
     expect((await error).message).toBe('Invalid token move data');
     expect(await storedPosition()).toEqual({ x: 1, y: 1 });
+    gm.disconnect();
+  });
+});
+
+describe('any other event that changes something', () => {
+  const id = 'a wall';
+  const EVENTS: Array<[event: string, payload: object, bad: string, answer: string]> = [
+    ['wall:add', { segment: {} }, 'mapId', 'mapId required'],
+    ['lights:replace', { lights: [] }, 'mapId', 'mapId required'],
+    ['walls:replace', { segments: [] }, 'mapId', 'mapId required'],
+    ['wall:update', { mapId: id, segment: {} }, 'mapId', 'mapId required'],
+    ['wall:remove', { mapId: id }, 'segmentId', 'mapId and segmentId required'],
+    ['light:add', { light: {} }, 'mapId', 'mapId required'],
+    ['light:update', { light: {} }, 'mapId', 'mapId required'],
+    ['light:remove', { mapId: id }, 'lightId', 'mapId and lightId required'],
+    ['fog:operation', { operation: { type: 'hide_all' } }, 'mapId', 'mapId required'],
+    ['spirit_layer.token.toggle', { mapId: id, visible: true }, 'tokenId', 'mapId, tokenId, and visible (boolean) required'],
+    ['initiative.roll', { mapId: id }, 'tokenId', 'tokenId and mapId required'],
+    ['initiative.set', { mapId: id, value: 3 }, 'tokenId', 'tokenId and mapId required'],
+    ['character.hp.update', { delta: 1 }, 'characterId', 'characterId (string) and delta (number) are required'],
+    ['character.hitdice.spend', { index: 0 }, 'characterId', 'characterId (string) and index (integer) are required'],
+  ];
+
+  it.each(EVENTS)('%s: %j', async (event, payload, bad, answer) => {
+    const gm = await server.connectAndAuth(gmCookie, campaignId);
+    for (const [, badId] of notStrings) {
+      const error = waitForEvent<{ message: string }>(gm, 'error');
+      gm.emit(event, { ...payload, [bad]: badId });
+      expect((await error).message).toBe(answer);
+    }
     gm.disconnect();
   });
 });

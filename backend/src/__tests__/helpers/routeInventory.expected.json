@@ -466,6 +466,7 @@
         "<anonymous>",
         "takePackageUpload",
         "refuseNulCharacters",
+        "bodyKeptUntilAChange",
         "<anonymous>"
       ]
     },
@@ -476,6 +477,7 @@
         "<anonymous>",
         "takePackageUpload",
         "refuseNulCharacters",
+        "bodyKeptUntilAChange",
         "<anonymous>"
       ]
     },
@@ -487,6 +489,7 @@
         "<anonymous>",
         "takePackageUpload",
         "refuseNulCharacters",
+        "bodyKeptUntilAChange",
         "<anonymous>"
       ]
     },
@@ -940,6 +943,7 @@
         "<anonymous>",
         "takeImportUpload",
         "refuseNulCharacters",
+        "bodyKeptUntilAChange",
         "<anonymous>"
       ]
     },
@@ -1239,6 +1243,7 @@
         "<anonymous>",
         "<anonymous>",
         "refuseNulCharacters",
+        "bodyKeptUntilAChange",
         "<anonymous>",
         "validateFileSize",
         "validateFileType",
@@ -1295,6 +1300,7 @@
         "<anonymous>",
         "<anonymous>",
         "refuseNulCharacters",
+        "bodyKeptUntilAChange",
         "validateFileSize",
         "validateFileType",
         "<anonymous>"
@@ -1395,6 +1401,7 @@
         "<anonymous>",
         "receiveUvtt",
         "refuseNulCharacters",
+        "bodyKeptUntilAChange",
         "<anonymous>"
       ]
     },
@@ -1853,6 +1860,11 @@
     },
     {
       "name": "sessionUnlessApiKey",
+      "path": "",
+      "route": false
+    },
+    {
+      "name": "bodyKeptUntilAChange",
       "path": "",
       "route": false
     },

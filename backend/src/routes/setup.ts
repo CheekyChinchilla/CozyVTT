@@ -42,6 +42,9 @@ router.get('/status', async (_req: Request, res: Response) => {
   }
 });
 
+/** Whether setup has run. A setup state that cannot be read counts as not run. */
+const setupHasRun = (): Promise<boolean> => setupState().then((state) => state.setupCompleted, () => false);
+
 /**
  * POST /api/setup/init
  * Create the first administrator, apply the wizard's settings and mark setup
@@ -60,10 +63,8 @@ router.post('/init', hashingPerAddress, async (req: Request, res: Response) => {
     // is missing when the setup state could not be read then or when
     // LOG_LEVEL hid it. Written at the one level every setting shows, to the
     // log only: the answer below never carries the token. Once setup has run
-    // the token has no use and a refusal says nothing; a setup state that
-    // cannot be read counts as not run.
-    const setupRun = await setupState().then((state) => state.setupCompleted, () => false);
-    if (!setupRun) {
+    // the token has no use and a refusal says nothing.
+    if (!(await setupHasRun())) {
       logger.error(`The setup wizard was refused: the setup token was missing or wrong. ${setupTokenHint()}`);
     }
     return res.status(403).json({
@@ -72,7 +73,8 @@ router.post('/init', hashingPerAddress, async (req: Request, res: Response) => {
     });
   }
 
-  const body = parseBody(RegisterBodySchema, req.body);
+  const body = parseBody(RegisterBodySchema, raw);
+  const config = systemConfigFromSetupBody(raw);
   if (!body.ok) {
     return res.status(400).json({ error: 'Validation Error', message: body.message });
   }
@@ -86,7 +88,7 @@ router.post('/init', hashingPerAddress, async (req: Request, res: Response) => {
       });
     }
 
-    const user = await setUpInstance(body.data, systemConfigFromSetupBody(req.body));
+    const user = await setUpInstance(body.data, config);
 
     // Create the admin session on a fresh id (session fixation).
     await regenerateSession(req);

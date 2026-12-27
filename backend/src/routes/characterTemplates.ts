@@ -23,7 +23,7 @@ import {
 } from '../game-systems';
 import { readEnumQuery } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
-import { systemEntry } from '../game-systems/registry';
+import { systemEntry, type SystemEntry } from '../game-systems/registry';
 import {
   validateCharacterData,
   validateFlexibleSheet,
@@ -44,6 +44,7 @@ import {
   UpdateCharacterTemplateSchema,
 } from '../validators/characterTemplates';
 import { extractAssetId, isExactAssetAddress, normalizeAssetUrl } from '../utils/asset-urls';
+import { takeSheet } from '../utils/keptMeanwhile';
 import { toJson } from '../utils/prisma-json';
 import { TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE } from '../validators/tokens';
 import { holdOwnerCreates } from '../utils/ownerLimit';
@@ -256,6 +257,28 @@ function validateSheet(
   };
 }
 
+/**
+ * The sheet a new template is stored with, made of the one sent (undefined for
+ * none), and the record of what its package has no place for: a create from a
+ * character file keeps that, as a character's does, and a template's never
+ * holds a value of a part only the GM reads. Any other create is held to the
+ * schema, as a save is.
+ */
+function sheetOfNew(
+  sent: unknown, gameSystem: string | null | undefined, entry: SystemEntry, packageVersion: string | undefined,
+): { ok: true; data: unknown; retired: Record<string, unknown> | null } | { ok: false; message: string; issues?: unknown[] } {
+  if (entry.kind !== 'package' || sent === undefined || packageVersion === undefined) {
+    const sheet = validateSheet(gameSystem, sent);
+    return sheet.ok ? { ...sheet, retired: null } : sheet;
+  }
+  const created = sheetToCreate({
+    definition: entry.definition, sent, version: packageVersion, kind: 'characterTemplate', mayWriteGmOnly: false, now: new Date().toISOString(),
+  });
+  if (!created.ok) return { ok: false, message: TOO_MUCH_WITHOUT_PLACE };
+  const sheet = validateSheet(gameSystem, created.sheet);
+  return sheet.ok ? { ...sheet, retired: created.retired } : sheet;
+}
+
 // ============================================
 // LIST — GET /
 // Any authenticated user. Every template is visible to everyone.
@@ -355,7 +378,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
         message: parsed.error.issues[0]?.message ?? 'Invalid template data',
       });
     }
-    const { name, description, data, tokenImageUrl, gameSystem, packageVersion } = parsed.data;
+    const { name, description, tokenImageUrl, gameSystem, packageVersion } = parsed.data;
 
     // A template is everyone's starting point, so it takes only a system
     // that is offered: one CozyVTT ships, or an enabled package.
@@ -368,27 +391,14 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     }
 
     const entry = systemEntry(gameSystem);
-    // A create from a character file keeps what the installed version has no
-    // place for in the sheet's record, as a character's does; a template's
-    // never holds a value of a part only the GM reads. Any other create is
-    // held to the schema, as a save is.
-    let retired: Record<string, unknown> | null = null;
-    let received: unknown = data;
-    const fromFile = entry.kind === 'package' && data !== undefined && packageVersion !== undefined;
-    if (entry.kind === 'package' && data !== undefined && packageVersion !== undefined) {
-      const created = sheetToCreate({
-        definition: entry.definition, sent: data, version: packageVersion, kind: 'characterTemplate', mayWriteGmOnly: false, now: new Date().toISOString(),
-      });
-      if (!created.ok) return res.status(400).json({ error: 'Validation Error', message: TOO_MUCH_WITHOUT_PLACE });
-      received = created.sheet;
-      retired = created.retired;
-    }
-    const sheet = validateSheet(gameSystem, received);
+    const fromFile = entry.kind === 'package' && parsed.data.data !== undefined && packageVersion !== undefined;
+    const sheet = sheetOfNew(takeSheet(parsed.data), gameSystem, entry, packageVersion);
     if (!sheet.ok) {
       return res
         .status(400)
         .json({ error: 'Validation Error', message: sheet.message, validationErrors: sheet.issues });
     }
+    const { retired } = sheet;
 
     const image = await resolveTemplateImage(tokenImageUrl);
     if ('error' in image) {
@@ -434,6 +444,90 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
   }
 });
 
+/**
+ * What a change of a template writes, judged against the template as it is, or
+ * what it is refused with. The write waits for the template, whose sheet may be
+ * large, so the route has only what this answers.
+ */
+async function templateEdit(req: AuthenticatedRequest) {
+  const parsed = UpdateCharacterTemplateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return { refused: { status: 400, body: {
+      error: 'Validation Error',
+      message: parsed.error.issues[0]?.message ?? 'Invalid template data',
+    } } };
+  }
+  const data = parsed.data;
+
+  const existing = await prisma.characterTemplate.findUnique({ where: { id: req.params.id } });
+  if (!existing) {
+    return { refused: { status: 404, body: { error: 'Not Found', message: 'Character template not found' } } };
+  }
+
+  if (!(await canModifyTemplate(req, existing.createdById))) return { refused: { status: 403, body: MAY_NOT_EDIT } };
+
+  // A save drawn on a game system or a version the template is no longer
+  // on, or naming one it was never on, is answered as a character's is.
+  const drawn = drawnOn({ gameSystem: existing.gameSystem, cameFrom: convertedFrom(existing.data) }, data.gameSystem, data.data === undefined ? undefined : data.systemChecksum);
+  if (drawn === 'anotherSystem') {
+    return { refused: { status: 400, body: { error: 'Bad Request', message: 'Cannot change the game system of a template. Create a new template instead.' } } };
+  }
+  if (drawn === 'earlier') return { refused: { status: 409, body: DRAWN_ON_AN_EARLIER_SYSTEM } };
+
+  // A save of a version that has changed since it was loaded is answered
+  // as one before its sheet is checked, as a character's is. The write
+  // checks the version again.
+  if (data.updatedAt !== undefined && existing.updatedAt.getTime() !== new Date(data.updatedAt).getTime()) {
+    return { refused: { status: 409, body: TEMPLATE_CHANGED } };
+  }
+
+  // The game system is fixed at creation, exactly as it is for a character —
+  // the sheet data is only meaningful against the system it was built for.
+  const entry = systemEntry(existing.gameSystem);
+  // A package's sheet keeps the record of values no longer on the sheet as
+  // stored when the write is made, under the package it was checked by, as
+  // a character's does (routes/characters.ts).
+  const sendsSheet = data.data !== undefined;
+  const isPackageSheet = sendsSheet && entry.kind === 'package';
+  let sheetData: unknown;
+  if (sendsSheet) {
+    // A sheet the server cannot read is not replaced.
+    if (sheetUnavailable(existing.gameSystem)) {
+      return { refused: { status: 503, body: { error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE } } };
+    }
+    const sheet = validateSheet(existing.gameSystem, takeSheet(data));
+    if (!sheet.ok) {
+      return { refused: { status: 400, body: {
+        error: 'Validation Error',
+        message: sheet.message,
+        validationErrors: sheet.issues,
+      } } };
+    }
+    sheetData = entry.sheetConversion?.keepingRecord(sheet.data, existing.data)
+      ?? (existing.gameSystem === null ? flexibleKeepingRecord(sheet.data, existing.data) : sheet.data);
+  }
+  /** The sheet stored with the record of the row as it is at the write. */
+  const sheetToStore = (stored: Prisma.JsonValue): unknown => (isPackageSheet ? sheetKeepingRetired(sheetData, stored) : sheetData);
+
+  let imageUrl: string | null | undefined;
+  if (data.tokenImageUrl !== undefined) {
+    const image = await resolveTemplateImage(data.tokenImageUrl, existing.tokenImageUrl);
+    if ('error' in image) {
+      return { refused: { status: 400, body: { error: 'Validation Error', message: image.error } } };
+    }
+    imageUrl = image.url;
+  }
+
+  const changes = {
+    ...(data.name !== undefined && { name: data.name }),
+    ...(data.description !== undefined && { description: data.description ?? null }),
+    ...(sheetData !== undefined && { data: toJson(sheetToStore(existing.data)) }),
+    ...(imageUrl !== undefined && { tokenImageUrl: imageUrl }),
+  };
+  const { gameSystem, createdById } = existing;
+  return { changes, sheetToStore, isPackageSheet, entry, gameSystem, createdById, loadedAt: data.updatedAt };
+}
+
 // ============================================
 // UPDATE — PUT /:id
 // Author, admin, or template editor.
@@ -441,86 +535,15 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
 
 router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const parsed = UpdateCharacterTemplateSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid template data',
-      });
-    }
-    const data = parsed.data;
-
-    const existing = await prisma.characterTemplate.findUnique({ where: { id: req.params.id } });
-    if (!existing) {
-      return res.status(404).json({ error: 'Not Found', message: 'Character template not found' });
-    }
-
-    if (!(await canModifyTemplate(req, existing.createdById))) return res.status(403).json(MAY_NOT_EDIT);
-
-    // A save drawn on a game system or a version the template is no longer
-    // on, or naming one it was never on, is answered as a character's is.
-    const drawn = drawnOn({ gameSystem: existing.gameSystem, cameFrom: convertedFrom(existing.data) }, data.gameSystem, data.data === undefined ? undefined : data.systemChecksum);
-    if (drawn === 'anotherSystem') {
-      return res.status(400).json({ error: 'Bad Request', message: 'Cannot change the game system of a template. Create a new template instead.' });
-    }
-    if (drawn === 'earlier') return res.status(409).json(DRAWN_ON_AN_EARLIER_SYSTEM);
-
-    // A save of a version that has changed since it was loaded is answered
-    // as one before its sheet is checked, as a character's is. The write
-    // checks the version again.
-    if (data.updatedAt !== undefined && existing.updatedAt.getTime() !== new Date(data.updatedAt).getTime()) {
-      return res.status(409).json(TEMPLATE_CHANGED);
-    }
-
-    // The game system is fixed at creation, exactly as it is for a character —
-    // the sheet data is only meaningful against the system it was built for.
-    const entry = systemEntry(existing.gameSystem);
-    // A package's sheet keeps the record of values no longer on the sheet as
-    // stored when the write is made, under the package it was checked by, as
-    // a character's does (routes/characters.ts).
-    const isPackageSheet = data.data !== undefined && entry.kind === 'package';
-    let sheetData: unknown;
-    if (data.data !== undefined) {
-      // A sheet the server cannot read is not replaced.
-      if (sheetUnavailable(existing.gameSystem)) {
-        return res.status(503).json({ error: 'Service Unavailable', message: GAME_SYSTEM_NOT_AVAILABLE });
-      }
-      const sheet = validateSheet(existing.gameSystem, data.data);
-      if (!sheet.ok) {
-        return res.status(400).json({
-          error: 'Validation Error',
-          message: sheet.message,
-          validationErrors: sheet.issues,
-        });
-      }
-      sheetData = entry.sheetConversion?.keepingRecord(sheet.data, existing.data)
-        ?? (existing.gameSystem === null ? flexibleKeepingRecord(sheet.data, existing.data) : sheet.data);
-    }
-    /** The sheet stored with the record of the row as it is at the write. */
-    const sheetToStore = (stored: Prisma.JsonValue): unknown => (isPackageSheet ? sheetKeepingRetired(sheetData, stored) : sheetData);
-
-    let imageUrl: string | null | undefined;
-    if (data.tokenImageUrl !== undefined) {
-      const image = await resolveTemplateImage(data.tokenImageUrl, existing.tokenImageUrl);
-      if ('error' in image) {
-        return res.status(400).json({ error: 'Validation Error', message: image.error });
-      }
-      imageUrl = image.url;
-    }
-
-    const changes = {
-      ...(data.name !== undefined && { name: data.name }),
-      ...(data.description !== undefined && { description: data.description ?? null }),
-      ...(sheetData !== undefined && { data: toJson(sheetToStore(existing.data)) }),
-      ...(imageUrl !== undefined && { tokenImageUrl: imageUrl }),
-    };
+    const asked = await templateEdit(req);
+    if (asked.refused) return res.status(asked.refused.status).json(asked.refused.body);
+    const { changes, sheetToStore, isPackageSheet, entry, gameSystem, createdById, loadedAt } = asked;
     const include = { createdBy: { select: AUTHOR_SELECT } } as const;
     // Written only while the template is on the game system its sheet was
     // checked against: one an administrator converted meanwhile, removing
     // its game system, is not overwritten with the old sheet.
-    const stillOnSystem = { id: req.params.id, gameSystem: existing.gameSystem };
+    const stillOnSystem = { id: req.params.id, gameSystem };
 
-    const loadedAt = data.updatedAt;
     /** Writes the changes, and says whether the template was still one they could go to. */
     const write = async (tx: Prisma.TransactionClient): Promise<boolean> => {
       if (loadedAt !== undefined || !isPackageSheet) {
@@ -544,7 +567,6 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       await tx.characterTemplate.update({ where: { id: stillOnSystem.id }, data: { ...changes, data: toJson(sheetToStore(fresh.data)) } });
       return true;
     };
-    const { createdById } = existing;
     const written = await changeThatWaits(req.session.userId, async (tx) => {
       if (!(await write(tx))) return false;
       if (isPackageSheet) await holdToLoadedPackage(tx, entry);
