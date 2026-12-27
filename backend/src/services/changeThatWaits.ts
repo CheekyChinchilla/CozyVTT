@@ -294,12 +294,13 @@ export async function changeInTurn<T>(
 export const NOT_MADE = {
   yours: 'You have too many changes waiting already. This one was not made: try again in a moment.',
   everyones: 'The server has too many changes waiting already. This one was not made: try again in a moment.',
+  tooLarge: 'This change is too large to wait for others just now, so it was not made. Try again in a moment.',
   tooLong: 'Someone else is changing this, so your change was not made. Try again in a moment.',
 } as const;
 
 /** What an event answers whose change could not wait, or waited too long; null for any other error. */
 export function notMade(error: unknown): string | null {
-  if (error instanceof TooManyWaiting) return error.theirs ? NOT_MADE.yours : NOT_MADE.everyones;
+  if (error instanceof TooManyWaiting) return NOT_MADE[error.limit];
   return error instanceof WaitedTooLong ? NOT_MADE.tooLong : null;
 }
 

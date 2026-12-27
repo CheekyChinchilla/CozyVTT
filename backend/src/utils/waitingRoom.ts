@@ -7,9 +7,10 @@
  * more, as may everyone together, and one past that is refused
  * (TooManyWaiting). A few who fill the places there are keep nobody else out:
  * where all are taken, whoever has the most waiting gives up their latest for
- * one who has fewer. What the changes keep in memory is shared out the same
- * way, as many small ones may keep less than one that brings a whole map's
- * walls. Those that wait ask again one at a time, and whoever has
+ * one who has fewer. What the changes keep in memory has limits too, as one
+ * that brings a whole map's walls may keep more than many small ones: where
+ * that is all taken, whoever keeps the most gives up their largest for one who
+ * keeps less, and is told that it was too large to wait. Those that wait ask again one at a time, and whoever has
  * the fewest turns behind them is not kept waiting by whoever has the most
  * changes: each has one turn, and then the next of the others.
  *
@@ -20,10 +21,13 @@
 
 import { createTurnQueue } from './turnQueue';
 
-/** Refused past a limit: `theirs`, the sender's own, or everyone's together. Nothing of the change was made. */
+/** Which limit a change is past: how many the sender may have waiting, how many everyone may, or how much may be kept, by the sender or by everyone. */
+export type PastLimit = 'yours' | 'everyones' | 'tooLarge';
+
+/** Refused past a limit. Nothing of the change was made. */
 export class TooManyWaiting extends Error {
-  constructor(readonly theirs: boolean) {
-    super(theirs ? 'The sender has too many changes waiting' : 'Too many changes are waiting');
+  constructor(readonly limit: PastLimit) {
+    super({ yours: 'The sender has too many changes waiting', everyones: 'Too many changes are waiting', tooLarge: 'A change is too large to wait beside the others' }[limit]);
   }
 }
 
@@ -70,7 +74,7 @@ export interface WaitingRoom {
 }
 
 /** A change that waits: what it keeps, and what has it give way, or null for one that never does. */
-interface Waiting { bytes: number; giveWay: (() => void) | null }
+interface Waiting { bytes: number; giveWay: ((limit: PastLimit) => void) | null }
 
 const inAll = (waiting: readonly Waiting[]): number => waiting.reduce((sum, { bytes }) => sum + bytes, 0);
 /** The last that may give way, or of those that keep the most the last. */
@@ -110,16 +114,18 @@ export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
   /**
    * Makes room for one more of `sender`'s that keeps `bytes`, where there is
    * none. Whoever has the most waiting gives up their latest, while that is
-   * more than `sender` would have, and whoever keeps the most their largest,
-   * while that is more than `sender` would keep. Says whether there is room;
-   * where there would be none all the same nobody gives way.
+   * more than `sender` would have, and, where all may keep no more, whoever
+   * keeps the most their largest, while that is more than `sender` would keep.
+   * Says which limit there is no room for, or null: where there would be none
+   * all the same nobody gives way.
    */
-  const madeRoomFor = (sender: string, bytes: number): boolean => {
+  const madeRoomFor = (sender: string, bytes: number): PastLimit | null => {
     const left = new Map([...bySender].filter(([other]) => other !== sender));
-    const going: Waiting[] = [];
-    const room = () => ({ places: limits.all - all + going.length, bytes: limits.allBytes - allBytes + inAll(going) - bytes });
+    const going: { chosen: Waiting; limit: PastLimit }[] = [];
+    const room = () => ({ places: limits.all - all + going.length, bytes: limits.allBytes - allBytes + inAll(going.map(({ chosen }) => chosen)) - bytes });
     for (let now = room(); now.places < 1 || now.bytes < 0; now = room()) {
-      const [measure, chosenOf] = now.places < 1 ? [(waiting: readonly Waiting[]) => waiting.length, latestOf] as const : [inAll, largestOf] as const;
+      const isFull = now.places < 1;
+      const [measure, chosenOf] = isFull ? [(waiting: readonly Waiting[]) => waiting.length, latestOf] as const : [inAll, largestOf] as const;
       let most = measure([...waitingOf(sender), { bytes, giveWay: null }]);
       let from: { sender: string; chosen: Waiting } | undefined;
       for (const [other, theirs] of left) {
@@ -128,13 +134,13 @@ export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
         most = measure(theirs);
         from = { sender: other, chosen };
       }
-      if (from === undefined) return false;
+      if (from === undefined) return isFull ? 'everyones' : 'tooLarge';
       const { chosen } = from;
-      going.push(chosen);
+      going.push({ chosen, limit: isFull ? 'yours' : 'tooLarge' });
       left.set(from.sender, (left.get(from.sender) ?? []).filter((one) => one !== chosen));
     }
-    for (const { giveWay } of going) giveWay?.();
-    return true;
+    for (const { chosen, limit } of going) chosen.giveWay?.(limit);
+    return null;
   };
 
   return {
@@ -142,11 +148,14 @@ export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
     bytes: (sender) => (sender === undefined ? allBytes : inAll(waitingOf(sender))),
     enter(sender, line, neverRefused = false, keeps = 0) {
       const bytes = Math.min(keeps, limits.allBytes);
-      const isTooMany = () => {
+      /** The limit of the sender's own that they are past. */
+      const pastTheirs = (): PastLimit | null => {
         const theirs = waitingOf(sender);
-        return theirs.length >= limits.each || (theirs.length > 0 && inAll(theirs) + bytes > limits.eachBytes);
+        if (theirs.length >= limits.each) return 'yours';
+        return theirs.length > 0 && inAll(theirs) + bytes > limits.eachBytes ? 'tooLarge' : null;
       };
-      if (!neverRefused && isTooMany()) throw new TooManyWaiting(true);
+      const refuseAt = (limit: PastLimit | null) => { if (limit !== null) throw new TooManyWaiting(limit); };
+      if (!neverRefused) refuseAt(pastTheirs());
       const key = line === undefined ? null : JSON.stringify([sender, line]);
       const before = key === null ? undefined : lastInLine.get(key);
       const left = signal();
@@ -154,7 +163,8 @@ export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
       const mine = { left: before ? before.left.then(() => left.given) : left.given, held: held.given };
       if (key !== null) lastInLine.set(key, mine);
       const gaveWay = signal();
-      let [counted, hasGivenWay] = [false, false];
+      let counted = false;
+      let gaveWayAt: PastLimit | null = null;
       const uncount = () => {
         if (!counted) return;
         counted = false;
@@ -164,7 +174,7 @@ export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
         if (others.length > 0) bySender.set(sender, others);
         else bySender.delete(sender);
       };
-      const counts: Waiting = { bytes, giveWay: neverRefused ? null : () => { hasGivenWay = true; uncount(); gaveWay.give(); } };
+      const counts: Waiting = { bytes, giveWay: neverRefused ? null : (limit) => { gaveWayAt = limit; uncount(); gaveWay.give(); } };
 
       const place: Place = {
         async first(until) {
@@ -180,11 +190,8 @@ export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
           if (counted) return;
           // Said before it can be refused: those behind it wait, whether it does or not.
           held.give();
-          if (hasGivenWay) throw new TooManyWaiting(true);
-          if (!neverRefused) {
-            if (isTooMany()) throw new TooManyWaiting(true);
-            if (!madeRoomFor(sender, bytes)) throw new TooManyWaiting(false);
-          }
+          refuseAt(gaveWayAt);
+          if (!neverRefused) refuseAt(pastTheirs() ?? madeRoomFor(sender, bytes));
           counted = true;
           all += 1;
           allBytes += bytes;
@@ -194,10 +201,10 @@ export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
           const asked = turns.askFor('to ask', sender);
           const release = await by(until, Promise.race([asked.turn, gaveWay.given.then(() => null)]), null);
           if (release === null) asked.giveUp();
-          if (release === null && hasGivenWay) throw new TooManyWaiting(true);
+          if (release === null) refuseAt(gaveWayAt);
           return release;
         },
-        unlessItGivesWay: (wait) => Promise.race([wait, gaveWay.given.then(() => { throw new TooManyWaiting(true); })]),
+        unlessItGivesWay: (wait) => Promise.race([wait, gaveWay.given.then(() => { throw new TooManyWaiting(gaveWayAt ?? 'yours'); })]),
         async pause(ms) {
           let timer: NodeJS.Timeout | undefined;
           try {

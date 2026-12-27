@@ -42,7 +42,7 @@ describe('how many may wait', () => {
   it('refuses one sender past their own limit before anything is tried, and nobody else', () => {
     const room = createWaitingRoom({ each: 3, all: 5, ...ROOMY });
     const places = [1, 2, 3].map(() => waitingChange(room, 'ada'));
-    for (let n = 0; n < 50; n += 1) expect(refusal(() => room.enter('ada'))).toMatchObject({ theirs: true });
+    for (let n = 0; n < 50; n += 1) expect(refusal(() => room.enter('ada'))).toMatchObject({ limit: 'yours' });
     expect(room.waiting()).toBe(3);
     waitingChange(room, 'bo');
     places[0].leave();
@@ -54,7 +54,7 @@ describe('how many may wait', () => {
     const places = [1, 2, 3].map(() => room.enter('ada'));
     places[0].waits();
     places[1].waits();
-    expect(refusal(() => places[2].waits())).toMatchObject({ theirs: true });
+    expect(refusal(() => places[2].waits())).toMatchObject({ limit: 'yours' });
     expect(room.waiting('ada')).toBe(2);
     places[2].leave();
     expect(room.waiting('ada')).toBe(2);
@@ -64,19 +64,19 @@ describe('how many may wait', () => {
     const room = createWaitingRoom({ each: 3, all: 4, ...ROOMY });
     for (const sender of ['ada', 'bo', 'cy', 'di']) waitingChange(room, sender);
     const place = room.enter('ed');
-    expect(refusal(() => place.waits())).toMatchObject({ theirs: false });
+    expect(refusal(() => place.waits())).toMatchObject({ limit: 'everyones' });
     expect(room.waiting()).toBe(4);
   });
 
   it('has whoever has the most waiting give up their latest for one who has few, until they are even', async () => {
     const room = createWaitingRoom({ each: 6, all: 12, ...ROOMY });
     const flood = ['ada', 'bo'].flatMap((sender) => Array.from({ length: 6 }, () => waitingChange(room, sender)));
-    const paused = flood.map((place) => place.pause(300).then(() => 'waited', (error: unknown) => (error instanceof TooManyWaiting ? error.theirs : error)));
+    const paused = flood.map((place) => place.pause(300).then(() => 'waited', (error: unknown) => (error instanceof TooManyWaiting ? error.limit : error)));
     const few = Array.from({ length: 6 }, () => refusal(() => waitingChange(room, 'cy')));
     expect(few.map((refused) => refused === null)).toEqual([true, true, true, true, false, false]);
     expect([room.waiting('ada'), room.waiting('bo'), room.waiting('cy'), room.waiting()]).toEqual([4, 4, 4, 12]);
     // Told at once that it was theirs that were too many, and only of the latest.
-    expect(await Promise.all(paused)).toEqual([...Array(4).fill('waited'), true, true, ...Array(4).fill('waited'), true, true]);
+    expect(await Promise.all(paused)).toEqual([...Array(4).fill('waited'), 'yours', 'yours', ...Array(4).fill('waited'), 'yours', 'yours']);
     for (const place of flood) place.leave();
     expect([room.waiting('ada'), room.waiting('bo'), room.waiting()]).toEqual([0, 0, 4]);
   });
@@ -98,10 +98,10 @@ describe('how many may wait', () => {
     waitingChange(room, 'bo');
     expect(await turn).toBe('gave way');
     // Two each: nobody gives way to a third, nor would the one that may not be refused.
-    expect(refusal(() => waitingChange(room, 'bo'))).toMatchObject({ theirs: false });
+    expect(refusal(() => waitingChange(room, 'bo'))).toMatchObject({ limit: 'everyones' });
     waitingChange(room, 'cy');
     release?.();
-    expect(refusal(() => asking.waits())).toMatchObject({ theirs: true });
+    expect(refusal(() => asking.waits())).toMatchObject({ limit: 'yours' });
     expect([room.waiting('ada'), room.waiting()]).toEqual([1, 4]);
     expect(refusal(() => own.waits())).toBeNull();
   });
@@ -119,11 +119,11 @@ describe('how much may be kept while it waits', () => {
   it('refuses one sender past what they may keep, but never their only one', () => {
     const room = createWaitingRoom(LIMITS);
     const large = keeper(room, 'ada', 200);
-    expect(refusal(() => keeper(room, 'ada', 1))).toMatchObject({ theirs: true });
+    expect(refusal(() => keeper(room, 'ada', 1))).toMatchObject({ limit: 'tooLarge' });
     large.leave();
     keeper(room, 'ada', 60);
     keeper(room, 'ada', 40);
-    expect(refusal(() => keeper(room, 'ada', 1))).toMatchObject({ theirs: true });
+    expect(refusal(() => keeper(room, 'ada', 1))).toMatchObject({ limit: 'tooLarge' });
     expect([room.waiting('ada'), room.bytes('ada'), room.bytes()]).toEqual([2, 100, 100]);
   });
 
@@ -140,26 +140,44 @@ describe('how much may be kept while it waits', () => {
   it('refuses one past what all of them may keep where nobody keeps more', () => {
     const room = createWaitingRoom(LIMITS);
     for (const sender of ['ada', 'bo']) keeper(room, sender, 100);
-    expect(refusal(() => keeper(room, 'cy', 100))).toMatchObject({ theirs: false });
+    expect(refusal(() => keeper(room, 'cy', 100))).toMatchObject({ limit: 'tooLarge' });
     expect([room.waiting(), room.bytes()]).toEqual([2, 200]);
     expect(refusal(() => keeper(room, 'cy', 50))).toBeNull();
   });
 
   it('has whoever keeps the most give up their largest for one who keeps less', async () => {
     const room = createWaitingRoom(LIMITS);
-    const given = (place: Place) => place.pause(100).then(() => 'waited', (error: unknown) => (error instanceof TooManyWaiting ? 'gave way' : error));
+    const given = (place: Place) => place.pause(100).then(() => 'waited', (error: unknown) => (error instanceof TooManyWaiting ? error.limit : error));
     const ada = [keeper(room, 'ada', 70), keeper(room, 'ada', 20)].map(given);
     const bo = [keeper(room, 'bo', 80), keeper(room, 'bo', 20)].map(given);
     expect(refusal(() => keeper(room, 'cy', 65))).toBeNull();
-    expect(await Promise.all([...ada, ...bo])).toEqual(['waited', 'waited', 'gave way', 'waited']);
+    expect(await Promise.all([...ada, ...bo])).toEqual(['waited', 'waited', 'tooLarge', 'waited']);
     expect([room.bytes('ada'), room.bytes('bo'), room.bytes('cy'), room.bytes()]).toEqual([90, 20, 65, 175]);
+  });
+
+  it('has one give way only to a sender who would keep less, and only where all of it is taken', async () => {
+    const room = createWaitingRoom(LIMITS);
+    const given = (place: Place) => place.pause(50).then(() => 'waited', (error: unknown) => (error instanceof TooManyWaiting ? error.limit : error));
+    const [ada, bo] = [given(keeper(room, 'ada', 100)), given(keeper(room, 'bo', 90))];
+    // As much as Ada keeps, and more than there is.
+    expect(refusal(() => keeper(room, 'cy', 100))).toMatchObject({ limit: 'tooLarge' });
+    const cy = [given(keeper(room, 'cy', 30)), given(keeper(room, 'cy', 30))];
+    expect(room.bytes()).toBe(LIMITS.allBytes);
+    const di = given(keeper(room, 'di', 1));
+    expect(await Promise.all([ada, bo, ...cy, di])).toEqual(['tooLarge', 'waited', 'waited', 'waited', 'waited']);
+  });
+
+  it('says that there are too many where there are, however much they keep', () => {
+    const room = createWaitingRoom({ ...LIMITS, all: 2 });
+    for (const sender of ['ada', 'bo']) keeper(room, sender, 100);
+    expect(refusal(() => keeper(room, 'cy', 100))).toMatchObject({ limit: 'everyones' });
   });
 
   it('has nobody give way for one that would not fit all the same', () => {
     const room = createWaitingRoom({ ...LIMITS, allBytes: 100 });
     for (const [sender, bytes] of [['ada', 13], ['ada', 13], ['bo', 22], ['di', 21], ['ed', 21], ['cy', 10]] as const) keeper(room, sender, bytes);
     // Ada keeps 26 to the 25 Cy would, and giving up 13 of them would leave no room for 15.
-    expect(refusal(() => keeper(room, 'cy', 15))).toMatchObject({ theirs: false });
+    expect(refusal(() => keeper(room, 'cy', 15))).toMatchObject({ limit: 'tooLarge' });
     expect([room.bytes('ada'), room.waiting(), room.bytes()]).toEqual([26, 6, 100]);
   });
 
@@ -168,7 +186,7 @@ describe('how much may be kept while it waits', () => {
     const own = room.enter('ada', undefined, true, 200);
     own.waits();
     expect(room.bytes()).toBe(200);
-    expect(refusal(() => keeper(room, 'bo', 60))).toMatchObject({ theirs: false });
+    expect(refusal(() => keeper(room, 'bo', 60))).toMatchObject({ limit: 'tooLarge' });
     expect(refusal(() => own.waits())).toBeNull();
   });
 
