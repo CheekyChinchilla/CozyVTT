@@ -221,6 +221,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A campaign being deleted keeps nobody waiting while the server looks at what uses its files.** With many files that can take a while, and its table could not chat or roll until it was over. A file another campaign starts to use in that time is now kept, and goes to its uploader.
 
+- **An account being deleted keeps nobody waiting.** Where the deletion had to wait for something else, every request from the pages that person still had open waited with it, and ten of those were enough for nobody signed in to be answered.
+
 - **A chat message that cannot be stored no longer stops the server.** If the database was away for a moment, one message sent then was enough, and every table was disconnected until the backend had started again. The message is now answered as not sent, and can be sent again.
 
 ### Security
@@ -252,6 +254,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **A change, a message or a roll is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM or an administrator, was removed from the campaign or lost their right to the token, file or campaign it changed or deleted went through all the same. It is now refused, and nothing is changed.
 
 - **The first answer to an invitation is the one that counts.** Accepting and declining one at the same moment, in two tabs, could leave you in the campaign with the invitation declined. The second answer is now refused.
+
+- **A sign-in made while its account is being deleted ends with the account.** Where the deletion had to wait, someone signing in meanwhile stayed signed in after the account was gone, with an administrator's rights if they had them.
 
 - **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.
 

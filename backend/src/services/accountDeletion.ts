@@ -240,14 +240,20 @@ export async function deleteAccount(userId: string, by: string = userId): Promis
     for (const [campaignId, ids] of moves) {
       await tx.asset.updateMany({ where: { id: { in: ids } }, data: { scope: 'CAMPAIGN', campaignId } });
     }
+    await tx.user.delete({ where: { id: userId } });
     // Their sign-ins end with the row, in the same transaction: the guards
     // read the session, so a deleted admin's other device would otherwise
-    // keep the role until the session expired.
+    // keep the role until the session expired. Last, since every request of
+    // theirs writes its session's row as it is answered, on a connection of
+    // the session store's, and would wait there for what the row waited for.
     await destroyUserLoginSessions(userId, undefined, tx);
-    await tx.user.delete({ where: { id: userId } });
     return { deleted: true, campaignIds, personal, leftPersonal, email: account?.email ?? '' };
   }, { ...ACCOUNT_DELETION, serializable: true }).then(async (result) => {
     if (!result.deleted) return result;
+    // They could still sign in while the deletion waited, which it did not see.
+    await destroyUserLoginSessions(userId).catch((error: unknown) => {
+      logger.error('Account deleted, but a sign-in made meanwhile may not have ended', { err: error, userId });
+    });
     // Written once the deletion has committed: a retried transaction would
     // otherwise write each line again.
     for (const file of result.leftPersonal) {

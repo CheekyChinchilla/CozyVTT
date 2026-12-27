@@ -8,6 +8,10 @@ import { prisma } from '../config/database';
  * connect-pg-simple (see config/session.ts) — not in Prisma's `Session` model,
  * which tracks in-game campaign sessions. The same raw-SQL access pattern is
  * used by the admin activity endpoint's online-users list.
+ *
+ * What ends sessions here waits for a session's row with no limit of its own:
+ * nothing keeps one for long. The session store writes one row at a time, and
+ * the deletion of an account ends its sessions as the last thing it does.
  */
 
 /**
