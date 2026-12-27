@@ -109,6 +109,9 @@ function withWallAsHeld(walls: WallSegment[], id: string, held: WallSegment | nu
   return walls.map((w) => (w.id === id && w.type !== held.type ? { ...w, type: held.type } : w));
 }
 
+/** One wall a change sent changes: as it was and as it is, null for not there. */
+interface WallChange { id: string; before: WallSegment | null; after: WallSegment | null }
+
 export function useWallTool({
   isGM, currentMap, wallMode, setWallMode, wallSegments,
   pushWallHistory, replaceWallHistory, carryWallHistory, undoWalls, redoWalls, wallHistoryIndex, stepWallHistoryBack, canUndoWalls, canRedoWalls,
@@ -193,24 +196,26 @@ export function useWallTool({
   }, [socket, currentMap, ownEdits, refuse, sendLog, heldWalls, stepWallHistoryBack]);
 
   /**
-   * Send a change of one wall that is drawn already: a new one, one taken
-   * away, or a door opened, closed or locked. If the server refuses it, the
-   * wall is put back as the server has it and whoever sent it is told why, as
-   * for a list.
+   * Send, as one event, a change of walls that is drawn already. `changes`
+   * is each wall it changes, as it was and as it is, null for not there. If
+   * the server refuses it, each is put back as the server has it and whoever
+   * sent it is told why, as for a list.
    */
-  const sendWall = useCallback((before: WallSegment | null, after: WallSegment | null) => {
-    const id = before?.id ?? after?.id;
+  const sendChange = useCallback((event: string, payload: object, changes: readonly WallChange[]) => {
     const socketInstance = socket?.getSocket();
-    if (id === undefined || !socketInstance || !currentMap) return;
+    if (!socketInstance || !currentMap) return;
     const mapId = currentMap.id;
     const seq = sendLog.sent(false);
-    heldWalls.sent(id, before);
-    const answered = answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
+    for (const { id, before } of changes) heldWalls.sent(id, before);
+    socketInstance.emit(event, ownEdits.tag({ mapId, ...payload }), answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
       if (mapIdRef.current !== mapId) return;
       const why = refusalIn(reply);
-      const held = heldWalls.answered(id, why === null ? after : REFUSED);
+      const held = changes.flatMap(({ id, after }) => {
+        const now = heldWalls.answered(id, why === null ? after : REFUSED);
+        return now === undefined ? [] : [{ id, now }];
+      });
       const putRight = () => {
-        if (held !== undefined) takeBackRef.current((walls) => withWallAsHeld(walls, id, held));
+        if (held.length > 0) takeBackRef.current((walls) => held.reduce((list, { id, now }) => withWallAsHeld(list, id, now), walls));
       };
       if (why === null) {
         sendLog.stored(seq);
@@ -221,10 +226,20 @@ export function useWallTool({
         putRight();
         refuse(why);
       });
-    });
-    if (after === null) socketInstance.emit('wall:remove', ownEdits.tag({ mapId, segmentId: id }), answered);
-    else socketInstance.emit(before === null ? 'wall:add' : 'wall:update', ownEdits.tag({ mapId, segment: after }), answered);
+    }));
   }, [socket, currentMap, ownEdits, refuse, sendLog, heldWalls]);
+
+  /** Send a new wall, or a door opened, closed or locked (sendChange). */
+  const sendWall = useCallback((before: WallSegment | null, after: WallSegment) => {
+    sendChange(before === null ? 'wall:add' : 'wall:update', { segment: after }, [{ id: after.id, before, after }]);
+  }, [sendChange]);
+
+  /** Send a wall split into `parts`, or with a door or a window put in it: all of it is made, or none (sendChange). */
+  const sendSplit = useCallback((wall: WallSegment, parts: WallSegment[]) => {
+    sendChange('wall:split', { segmentId: wall.id, segments: parts }, [
+      { id: wall.id, before: wall, after: null }, ...parts.map((part) => ({ id: part.id, before: null, after: part })),
+    ]);
+  }, [sendChange]);
 
   /**
    * Whether an edit that takes the walls from `before` to `after` in number
@@ -280,14 +295,13 @@ export function useWallTool({
    * Given two points on the same wall, splits the wall into up to 3 pieces:
    *   wallA (original type) | newSeg (door/window) | wallB (original type)
    * If a point is near an endpoint of the wall, that stub is omitted.
-   * Returns the new segments to add and the wall IDs to remove, or null if not applicable.
    */
   const buildWallReplace = (
     pt1: { x: number; y: number; t: number },
     pt2: { x: number; y: number; t: number },
     wall: WallSegment,
     newType: WallType,
-  ): { remove: string[]; add: WallSegment[] } | null => {
+  ): WallSegment[] => {
     // Ensure t1 < t2 along the wall
     const [tA, tB] = pt1.t < pt2.t ? [pt1, pt2] : [pt2, pt1];
 
@@ -326,7 +340,7 @@ export function useWallTool({
       });
     }
 
-    return { remove: [wall.id], add: result };
+    return result;
   };
 
   /**
@@ -525,19 +539,15 @@ export function useWallTool({
 
           if (hitA && hitB && hitA.seg.id === hitB.seg.id) {
             // Both points land on the same wall — do a replace
-            const replace = buildWallReplace(hitA.point, hitB.point, hitA.seg, wallType);
-            if (replace) {
-              const newSegs = wallSegments.filter((s) => !replace.remove.includes(s.id)).concat(replace.add);
-              if (!roomFor(wallSegments.length, newSegs.length)) return true;
-              pushWallHistory(newSegs);
+            const parts = buildWallReplace(hitA.point, hitB.point, hitA.seg, wallType);
+            const newSegs = wallSegments.filter((s) => s.id !== hitA.seg.id).concat(parts);
+            if (!roomFor(wallSegments.length, newSegs.length)) return true;
+            pushWallHistory(newSegs);
+            sendSplit(hitA.seg, parts);
 
-              sendWall(hitA.seg, null);
-              for (const seg of replace.add) sendWall(null, seg);
-
-              // End the polyline after placing a door/window
-              setWallInProgress([]);
-              return true;
-            }
+            // End the polyline after placing a door/window
+            setWallInProgress([]);
+            return true;
           }
         }
 
@@ -666,9 +676,7 @@ export function useWallTool({
           const newSegs = wallSegments.filter((s) => s.id !== hit.id).concat(segA, segB);
           if (!roomFor(wallSegments.length, newSegs.length)) return true;
           pushWallHistory(newSegs);
-          sendWall(hit, null);
-          sendWall(null, segA);
-          sendWall(null, segB);
+          sendSplit(hit, [segA, segB]);
         }
         return true;
       }

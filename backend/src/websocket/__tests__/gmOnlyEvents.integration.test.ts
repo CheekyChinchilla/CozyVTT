@@ -80,6 +80,7 @@ const PAYLOADS: Record<string, () => unknown> = {
   'vibe.update': () => ({ period: 'night' }),
   'wall:add': () => ({ mapId, segment: { ...wall, id: randomUUID(), x2: 250 } }),
   'wall:remove': () => ({ mapId, segmentId: wallId }),
+  'wall:split': () => ({ mapId, segmentId: wallId, segments: [{ ...wall, id: randomUUID(), x2: 150 }, { ...wall, id: randomUUID(), x1: 150 }] }),
   'walls:replace': () => ({ mapId, segments: [] }),
 };
 
@@ -112,6 +113,7 @@ const REACHES_TABLE_AS: Record<string, string> = {
   'vibe.update': 'vibe.updated',
   'wall:add': 'wall:added',
   'wall:remove': 'wall:removed',
+  'wall:split': 'walls:replaced',
   'walls:replace': 'walls:replaced',
 };
 

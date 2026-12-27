@@ -1075,7 +1075,7 @@ visible again.
 A request sent with an acknowledgement is answered through it, once, with
 `{ ok: true, ... }` or `{ ok: false, error }` (`websocket/ack.ts`), and then
 sends no `error` event: `chat.message`, `dice.roll`, `dice.clearHistory`,
-`wall:add`, `wall:remove`, `wall:update`, `walls:replace`, `light:add`,
+`wall:add`, `wall:remove`, `wall:split`, `wall:update`, `walls:replace`, `light:add`,
 `light:remove`, `light:update`, `lights:replace`, `fog:operation`, `drawing:add`, `drawing:remove`,
 `drawing:clear_mine`, `drawing:clear`, `initiative.reorder` and
 `atmosphere.audio.set` take one, and the web client shows the answer where the request was made

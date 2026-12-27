@@ -121,6 +121,7 @@ type Event = [event: string, data: object, acknowledged: boolean];
 const GM_EVENTS: Event[] = [
   ['wall:add', { segment: WALL }, true],
   ['wall:remove', { segmentId: WALL.id }, false],
+  ['wall:split', { segmentId: WALL.id, segments: [WALL] }, true],
   ['wall:update', { segment: WALL }, false],
   ['walls:replace', { segments: [WALL] }, true],
   ['light:add', { light: LIGHT }, true],

@@ -218,8 +218,7 @@ describe('the wall tools on a map of 5,000 walls', () => {
     click(px(100, 100));
     click(px(150, 100));
 
-    expect(sentOf('wall:remove')).toEqual([]);
-    expect(sentOf('wall:add')).toEqual([]);
+    expect(sentOf('wall:split')).toEqual([]);
     expect(screen.getByText(TOO_MANY_WALLS_MESSAGE)).toBeInTheDocument();
     expect(heldWalls().find((w) => w.id === 'a1')).toMatchObject({ x1: 100, x2: 200 });
   });
@@ -230,8 +229,7 @@ describe('the wall tools on a map of 5,000 walls', () => {
 
     click(px(140, 103));
 
-    expect(sentOf('wall:remove')).toEqual([]);
-    expect(sentOf('wall:add')).toEqual([]);
+    expect(sentOf('wall:split')).toEqual([]);
     expect(screen.getByText(TOO_MANY_WALLS_MESSAGE)).toBeInTheDocument();
   });
 
@@ -486,13 +484,9 @@ describe('a refusal and the lists the page sent after it', () => {
 function fire(event: string, data: unknown) {
   act(() => { h.handlers.get(event)?.forEach((fn) => (fn as (data: unknown) => void)(data)); });
 }
-/** Answer every `event` sent so far that `from` counts, oldest first. */
-function answerAll(event: string, reply: unknown, from = 0) {
-  act(() => { for (const { answer } of sentOf(event).slice(from)) answer?.(reply); });
-}
 const REFUSED = { ok: false, error: 'Someone else is changing this' };
 
-describe('a wall the server refuses to take away', () => {
+describe('a wall the server refuses to split', () => {
   /** The walls the page holds, from the list a triangle is sent in, without the triangle's. */
   function wallsNow(): WallSegment[] {
     wallTool('Polygon wall mode');
@@ -510,15 +504,16 @@ describe('a wall the server refuses to take away', () => {
     click(px(150, 100));
   }
 
-  it('is whole again where a door was put in it, and the GM is told why', () => {
+  const partsSent = () => (sentOf('wall:split')[0].payload as { segments: WallSegment[] }).segments;
+
+  it('is whole again where a door was put in it, and the GM is told why once', () => {
     render(<MapCanvas />);
     doorInWall();
-    expect(sentOf('wall:add')).not.toHaveLength(0);
+    expect(partsSent()).toHaveLength(2);
 
-    answerLast('wall:remove', REFUSED);
-    answerAll('wall:add', REFUSED);
+    answerLast('wall:split', REFUSED);
 
-    expect(screen.getByText(REFUSED.error)).toBeInTheDocument();
+    expect(screen.getAllByText(REFUSED.error)).toHaveLength(1);
     expect(wallsNow()).toEqual([WALL_A]);
   });
 
@@ -526,36 +521,47 @@ describe('a wall the server refuses to take away', () => {
     render(<MapCanvas />);
     wallTool('Wall split mode');
     click(px(150, 103));
-    expect(sentOf('wall:add')).toHaveLength(2);
 
-    answerLast('wall:remove', REFUSED);
-    answerAll('wall:add', REFUSED);
+    answerLast('wall:split', REFUSED);
 
     expect(wallsNow()).toEqual([WALL_A]);
   });
 
-  it('is there beside the parts the server did store', () => {
+  it('stays split where the server stores it', () => {
     render(<MapCanvas />);
     wallTool('Wall split mode');
     click(px(150, 103));
 
-    answerLast('wall:remove', REFUSED);
-    answerAll('wall:add', { ok: true });
+    answerLast('wall:split', { ok: true });
 
-    expect(wallsNow()).toHaveLength(3);
-    expect(wallsNow()).toContainEqual(WALL_A);
+    expect(wallsNow()).toEqual(partsSent());
   });
 
-  it('stays gone where someone else took it away meanwhile', () => {
+  it('is gone, and its parts too, where someone else took it away meanwhile', () => {
     render(<MapCanvas />);
     wallTool('Wall split mode');
     click(px(150, 103));
     fire('wall:removed', { mapId: 'map-a', segmentId: 'a1' });
 
-    answerLast('wall:remove', { ok: false, error: 'Wall segment not found' });
-    answerAll('wall:add', { ok: true });
+    answerLast('wall:split', { ok: false, error: 'Wall segment not found' });
 
-    expect(wallsNow().map((w) => w.id)).not.toContain('a1');
+    expect(wallsNow()).toEqual([]);
+  });
+
+  it('is gone, and its parts too, where the server had refused the wall itself', () => {
+    render(<MapCanvas />);
+    wallTool('Wall draw mode');
+    click(px(500, 500));
+    click(px(600, 500));
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    wallTool('Wall split mode');
+    click(px(550, 503));
+    expect(partsSent()).toHaveLength(2);
+
+    answerLast('wall:add', REFUSED);
+    answerLast('wall:split', { ok: false, error: 'Wall segment not found' });
+
+    expect(wallsNow()).toEqual([WALL_A]);
   });
 
   it('stays gone where a later list without it is stored', () => {
@@ -564,7 +570,7 @@ describe('a wall the server refuses to take away', () => {
     click(px(150, 103));
     const parts = wallsNow();
 
-    answerLast('wall:remove', REFUSED);
+    answerLast('wall:split', REFUSED);
     answerLast('walls:replace', { ok: true });
 
     expect(wallsNow().slice(0, 2)).toEqual(parts);

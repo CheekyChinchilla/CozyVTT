@@ -4,8 +4,8 @@
  * Maximum 50 history entries — oldest entries are dropped when the limit is exceeded.
  *
  * Uses a single atomic state object { stack, idx } to prevent the race condition
- * where rapid sequential pushes (e.g. split = remove + 2×add) all see the same
- * stale idx from the render they were created in.
+ * where pushes made in one render (e.g. two walls drawn in quick succession)
+ * all see the same stale idx from it.
  */
 
 import { useState, useCallback } from 'react';
@@ -91,7 +91,7 @@ export function useWallHistory(initial: WallSegment[]): WallHistoryResult {
 
   // Push new entry: truncates redo stack, appends, trims to MAX_HISTORY.
   // Uses functional form exclusively — each call sees the result of the previous one,
-  // even when multiple pushes are batched (e.g., split: remove + 2×add → 3 pushes).
+  // even when several are batched.
   const push = useCallback((next: WallSegment[]) => {
     setWs(prev => {
       const trimmed = prev.stack.slice(0, prev.idx + 1).concat([next]);

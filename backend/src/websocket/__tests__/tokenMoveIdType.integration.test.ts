@@ -110,6 +110,7 @@ describe('any other event that changes something', () => {
     ['walls:replace', { segments: [] }, 'mapId', 'mapId required'],
     ['wall:update', { mapId: id, segment: {} }, 'mapId', 'mapId required'],
     ['wall:remove', { mapId: id }, 'segmentId', 'mapId and segmentId required'],
+    ['wall:split', { mapId: id, segments: [] }, 'segmentId', 'mapId and segmentId required'],
     ['light:add', { light: {} }, 'mapId', 'mapId required'],
     ['light:update', { light: {} }, 'mapId', 'mapId required'],
     ['light:remove', { mapId: id }, 'lightId', 'mapId and lightId required'],

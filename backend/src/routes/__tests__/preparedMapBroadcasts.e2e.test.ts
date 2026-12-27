@@ -104,6 +104,10 @@ const SOURCES: Array<[string, string, string, (mapId: string) => Promise<unknown
     const wall = await withWall(mapId, wallFor());
     gm.emit('wall:remove', { mapId, segmentId: wall.id });
   }],
+  ['wall:split', 'walls:replaced', 'GM', async (mapId) => {
+    const wall = await withWall(mapId, wallFor());
+    gm.emit('wall:split', { mapId, segmentId: wall.id, segments: [wallFor(), wallFor()] });
+  }],
   ["wall:update, the GM's door", 'wall:updated', 'GM', async (mapId) => {
     const door = await withWall(mapId, doorFor());
     gm.emit('wall:update', { mapId, segment: { ...door, type: 'door-open' } });

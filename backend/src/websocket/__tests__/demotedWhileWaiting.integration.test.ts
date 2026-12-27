@@ -145,6 +145,7 @@ const everything = async () => {
 const GM_EVENTS: Event[] = [
   ['wall:add', { segment: { ...WALL, id: randomUUID() } }, true],
   ['wall:remove', { segmentId: WALL.id }, false],
+  ['wall:split', { segmentId: WALL.id, segments: [{ ...WALL, id: randomUUID() }] }, true],
   ['wall:update', { segment: { ...WALL, x2: 400 } }, false],
   ['wall:update', { segment: { ...LOCKED, type: 'door-open' } }, false],
   ['walls:replace', { segments: [WALL] }, true],

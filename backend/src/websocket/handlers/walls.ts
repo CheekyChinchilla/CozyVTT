@@ -1,12 +1,12 @@
 // ============================================
-// Wall handlers: wall:add / wall:remove / wall:update / walls:replace /
-// walls:request
+// Wall handlers: wall:add / wall:remove / wall:split / wall:update /
+// walls:replace / walls:request
 // ============================================
 
 import { Server } from 'socket.io';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
-import { WallSegmentSchema, WallSegmentsArraySchema, DUPLICATE_WALL_ID_MESSAGE, MAX_WALL_SEGMENTS, TOO_MANY_WALLS_MESSAGE } from '../../validators/walls';
+import { WallPartsSchema, WallSegmentSchema, WallSegmentsArraySchema, DUPLICATE_WALL_ID_MESSAGE, MAX_WALL_SEGMENTS, TOO_MANY_WALLS_MESSAGE } from '../../validators/walls';
 import type { FogState, WallSegment } from '../../types/walls';
 import { doorBesideRevealed } from '../../utils/doorFog';
 import { wallMiddle } from '../../utils/storedGeometry';
@@ -50,8 +50,7 @@ function doorBesideRevealedFog(
 /**
  * Every edit below reads the map's whole wall list, changes it and writes it
  * back. They run under the map's lock and read the list after taking it, so
- * edits sent together (a door placed on a wall is a remove and up to three
- * adds in one tick) apply one after another instead of each overwriting the
+ * edits sent together apply one after another instead of each overwriting the
  * last. Each is told in the same turn (withMapsLocked's `telling`), so no page
  * is left on an older list by news that overtook it, and answers the list it
  * changed, for the pages that could not be told (keepNews). A refusal is
@@ -93,6 +92,7 @@ async function doorSightFor(
 const GM_ONLY = {
   add: 'Only GMs can add wall segments',
   remove: 'Only GMs can remove wall segments',
+  split: 'Only GMs can split wall segments',
   replace: 'Only GMs can replace wall segments',
 } as const;
 const SPECTATORS_LEAVE_DOORS = 'Spectators cannot open or close doors';
@@ -212,6 +212,71 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       if (toldNotMade(socket, ack, 'wall:remove', error)) return;
       logger.error('wall:remove failed', { err: error });
       refuse('Failed to remove wall segment');
+    }
+  });
+
+  /**
+   * wall:split — GM puts up to three walls in the place of one: a wall split
+   * where it is clicked, or a door or a window put in it. One change, so the
+   * wall is never gone with a part of it refused, and one that every page is
+   * told of at once, with the walls as they are then. Answered through an
+   * acknowledgement as wall:add is.
+   */
+  socket.on('wall:split', async (data: { mapId: string; segmentId: string; segments: unknown; opId?: unknown }, ackArg?: unknown) => {
+    const ack = ackFrom(ackArg);
+    const refuse = (message: string) => refuseRequest(socket, ack, message);
+    try {
+      if (!socket.campaignId) return;
+      if (!mapEditLimiter.check(limiterKey(socket), MAP_EDITS_PER_SECOND, 1000)) {
+        ack?.({ ok: false, error: TOO_MANY_MAP_EDITS_MESSAGE });
+        return;
+      }
+      if (socket.role !== 'GM') {
+        refuse(GM_ONLY.split);
+        return;
+      }
+
+      const { mapId, segmentId } = data;
+      if (typeof mapId !== 'string' || !mapId || typeof segmentId !== 'string' || !segmentId) { refuse('mapId and segmentId required'); return; }
+
+      const parsed = WallPartsSchema.safeParse(data.segments);
+      if (!parsed.success) {
+        refuse(parsed.error.issues[0]?.message ?? 'Invalid segments array');
+        return;
+      }
+
+      const campaignId = socket.campaignId;
+      const echoed = echoedOpId(data);
+      const parts = parsed.data;
+      const outcome = await withMapLockedFor(mapId, { campaignId, userId: socket.userId, role: socket.role }, async (tx): Promise<Locked<{ next: unknown[] }>> => {
+        const map = await tx.map.findUnique({ where: { id: mapId }, select: { ...EXTENT, wallSegments: true } });
+        if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };
+        if (wallOutsideMap(parts, map)) return { refused: WALL_OUTSIDE_MAP_MESSAGE };
+
+        const existing = readWalls(map.wallSegments);
+        const others = existing.filter((w) => w.id !== segmentId);
+        if (others.length === existing.length) return { refused: 'Wall segment not found' };
+        if (parts.length > 1 && others.length + parts.length > MAX_WALL_SEGMENTS) return { refused: TOO_MANY_WALLS_MESSAGE };
+        if (others.some((w) => parts.some((part) => part.id === w.id))) return { refused: DUPLICATE_WALL_ID_MESSAGE };
+
+        const next = [...withoutStored(map.wallSegments, segmentId), ...parts];
+        await tx.map.update({ where: { id: mapId }, data: { wallSegments: toJson(next) } });
+        return { list: map.wallSegments, next };
+      }, {
+        gmOnly: GM_ONLY.split,
+        saved: (edit) => { if (!('refused' in edit)) ack?.({ ok: true }); },
+        telling: (edit) => 'refused' in edit ? null : tellingChange(io, campaignId, mapId, 'walls:replaced', (role) =>
+          wallsReplacedSentTo(role, mapId, edit.list, edit.next, echoed), { walls: { before: edit.list } }),
+      });
+      if ('refused' in outcome) {
+        refuse(outcome.refused);
+        return;
+      }
+      if (wallListChangeReachesPlayers(outcome.list, outcome.next)) resendSightAfterChange(io, campaignId, mapId);
+    } catch (error) {
+      if (toldNotMade(socket, ack, 'wall:split', error)) return;
+      logger.error('wall:split failed', { err: error });
+      refuse('Failed to split wall segment');
     }
   });
 

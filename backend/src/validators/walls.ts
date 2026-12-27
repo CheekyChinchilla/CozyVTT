@@ -46,6 +46,17 @@ export const WallSegmentsArraySchema = z
   .max(MAX_WALL_SEGMENTS, TOO_MANY_WALLS_MESSAGE)
   .superRefine(refuseRepeatedIds('wall segments'));
 
+/** Most walls one is split into: a door or a window put in it, and what is left on either side. */
+export const MAX_WALL_PARTS = 3;
+export const WALL_PARTS_MESSAGE = `A wall is split into 1 to ${MAX_WALL_PARTS} walls`;
+
+/** What a wall is split into. */
+export const WallPartsSchema = z
+  .array(WallSegmentSchema)
+  .min(1, WALL_PARTS_MESSAGE)
+  .max(MAX_WALL_PARTS, WALL_PARTS_MESSAGE)
+  .superRefine(refuseRepeatedIds('wall segments'));
+
 // ── Light Sources ────────────────────────────────────────────────────────────
 
 /** Base shape for a light source (without cross-field refinement). */

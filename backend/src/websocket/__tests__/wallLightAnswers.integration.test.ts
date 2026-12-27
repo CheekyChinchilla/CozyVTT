@@ -17,7 +17,10 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
 import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
-import { MAX_LIGHT_SOURCES, MAX_WALL_SEGMENTS, TOO_MANY_LIGHTS_MESSAGE, TOO_MANY_WALLS_MESSAGE } from '../../validators/walls';
+import { WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
+import {
+  DUPLICATE_WALL_ID_MESSAGE, MAX_LIGHT_SOURCES, MAX_WALL_PARTS, MAX_WALL_SEGMENTS, TOO_MANY_LIGHTS_MESSAGE, TOO_MANY_WALLS_MESSAGE, WALL_PARTS_MESSAGE,
+} from '../../validators/walls';
 import { FOG_OF_ANOTHER_MAP_MESSAGE, TOO_MANY_FOG_OPERATIONS_MESSAGE } from '../handlers/fog';
 import { MAP_EDITS_PER_SECOND, SOCKET_CEILINGS, TOO_MANY_MAP_EDITS_MESSAGE } from '../shared';
 
@@ -168,6 +171,71 @@ describe('walls:replace', () => {
   });
 });
 
+describe('wall:split', () => {
+  const parts = (count: number) => Array.from({ length: count }, wall);
+  const door = () => ({ ...wall(), x2: 150, type: 'door-locked' });
+
+  it('puts the parts in the place of the wall, and tells everyone of it once, with the walls there are', async () => {
+    const [split, other] = [wall(), wall()];
+    const mapId = await mapWith([split, other], []);
+    const [page, player] = [await server.connectAndAuth(gmCookie, campaignId), await server.connectAndAuth(playerCookie, campaignId)];
+    const heard: Array<[who: string, event: string, data: unknown]> = [];
+    for (const [who, socket] of [['gm', page], ['player', player]] as const) socket.onAny((event: string, data: unknown) => { if (event.startsWith('wall')) heard.push([who, event, data]); });
+    const segments = [door(), wall()];
+
+    expect(await asked(page, 'wall:split', { mapId, segmentId: split.id, segments, opId: 'split-1' })).toEqual({ ok: true });
+
+    expect((await stored(mapId)).wallSegments).toEqual([other, ...segments]);
+    // A locked door is a closed one to anyone but the GM.
+    expect(heard).toHaveLength(2);
+    expect(heard).toEqual(expect.arrayContaining([
+      ['gm', 'walls:replaced', { mapId, segments: [other, ...segments], opId: 'split-1' }],
+      ['player', 'walls:replaced', { mapId, segments: [other, { ...segments[0], type: 'door-closed' }, segments[1]], opId: 'split-1' }],
+    ]));
+    page.disconnect();
+    player.disconnect();
+  });
+
+  it('leaves the wall whole where any part of it cannot be stored', async () => {
+    const [split, other] = [wall(), wall()];
+    const mapId = await mapWith([split, other], []);
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+    const twice = wall();
+    for (const [sent, error] of [
+      [{ segmentId: randomUUID(), segments: parts(2) }, 'Wall segment not found'],
+      [{ segmentId: split.id, segments: [wall(), { ...wall(), x2: 200_000 }] }, WALL_OUTSIDE_MAP_MESSAGE],
+      [{ segmentId: split.id, segments: [wall(), { ...wall(), id: other.id }] }, DUPLICATE_WALL_ID_MESSAGE],
+      [{ segmentId: split.id, segments: [twice, twice] }, `Two wall segments have the same id (${twice.id})`],
+      [{ segmentId: split.id, segments: parts(MAX_WALL_PARTS + 1) }, WALL_PARTS_MESSAGE],
+      [{ segmentId: split.id, segments: [] }, WALL_PARTS_MESSAGE],
+      [{ segmentId: split.id }, expect.any(String)],
+      [{ segments: parts(2) }, 'mapId and segmentId required'],
+    ] as const) expect(await asked(page, 'wall:split', { mapId, ...sent })).toEqual({ ok: false, error });
+    expect((await stored(mapId)).wallSegments).toEqual([split, other]);
+    page.disconnect();
+  });
+
+  it('refuses a split past the cap, and takes a door the length of a wall on a full map', async () => {
+    const mapId = await mapOf(true);
+    const [{ id }] = (await stored(mapId)).wallSegments as Array<{ id: string }>;
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+
+    expect(await asked(page, 'wall:split', { mapId, segmentId: id, segments: parts(2) })).toEqual({ ok: false, error: TOO_MANY_WALLS_MESSAGE });
+    expect(await asked(page, 'wall:split', { mapId, segmentId: id, segments: [door()] })).toEqual({ ok: true });
+    expect((await counts(mapId)).walls).toBe(MAX_WALL_SEGMENTS);
+    page.disconnect();
+  });
+
+  it('is the GM’s alone', async () => {
+    const split = wall();
+    const mapId = await mapWith([split], []);
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    expect(await asked(player, 'wall:split', { mapId, segmentId: split.id, segments: parts(2) })).toEqual({ ok: false, error: 'Only GMs can split wall segments' });
+    expect((await stored(mapId)).wallSegments).toEqual([split]);
+    player.disconnect();
+  });
+});
+
 describe('light:add', () => {
   it('answers ok for a light it stores, and the refusal of one past the cap', async () => {
     const roomy = await mapOf(false);
@@ -302,6 +370,7 @@ describe('fog:operation', () => {
 describe('without an acknowledgement', () => {
   it.each([
     ['wall:remove', { segmentId: 'none' }],
+    ['wall:split', { segmentId: 'none', segments: [wall()] }],
     ['light:update', { light: { id: 'none' } }],
     ['fog:operation', { operation: { op: 'lift' } }],
   ])('a refused %s is still an error event', async (event, data) => {
@@ -316,6 +385,7 @@ describe('without an acknowledgement', () => {
 
 it.each([
   ['wall:remove', { segmentId: 'none' }],
+  ['wall:split', { segmentId: 'none', segments: [wall()] }],
   ['wall:update', { segment: wall() }],
   ['light:remove', { lightId: 'none' }],
   ['light:update', { light: light() }],

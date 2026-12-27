@@ -269,6 +269,7 @@ describe('at the table', () => {
   it.each([
     ['wall:add', () => ({ segment: { ...WALL, id: SPARE_ID } }), 'wall:added', 'wallSegments', [WALL, DOOR, { ...WALL, id: SPARE_ID }]],
     ['wall:remove', () => ({ segmentId: WALL_ID }), 'wall:removed', 'wallSegments', [DOOR]],
+    ['wall:split', () => ({ segmentId: WALL_ID, segments: [{ ...WALL, id: SPARE_ID }] }), 'walls:replaced', 'wallSegments', [DOOR, { ...WALL, id: SPARE_ID }]],
     ['wall:update', () => ({ segment: { ...WALL, x1: 300 } }), 'wall:updated', 'wallSegments', [{ ...WALL, x1: 300 }, DOOR]],
     ['light:add', () => ({ light: { ...LAMP, id: WALL_ID } }), 'light:added', 'lights', [LAMP, SPARE, { ...LAMP, id: WALL_ID }]],
     ['light:remove', () => ({ lightId: LAMP_ID }), 'light:removed', 'lights', [SPARE]],

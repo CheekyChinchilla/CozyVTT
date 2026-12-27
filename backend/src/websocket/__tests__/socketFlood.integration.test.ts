@@ -347,6 +347,7 @@ describe("a player's wall and light edits", () => {
   it.each([
     ['wall:add', { segment: {} }],
     ['wall:remove', { segmentId: 'none' }],
+    ['wall:split', { segmentId: 'none', segments: [] }],
     ['walls:replace', { segments: [] }],
     ['light:add', { light: {} }],
     ['light:remove', { lightId: 'none' }],

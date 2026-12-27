@@ -146,6 +146,7 @@ describe('a change whose reads for telling the pages fail', () => {
   const CHANGES: Array<[what: string, change: () => Promise<unknown>, event: string, whole: string, isStored: (events: ReturnType<typeof eventsOf>) => Promise<void>]> = [
     ['a wall added over the socket', () => sendAndSave('wall:add', { segment: NEW_WALL }), 'wall:added', 'walls:replaced', wallsAreStored],
     ['a wall removed over the socket', () => sendAndSave('wall:remove', { segmentId: WALL.id }), 'wall:removed', 'walls:replaced', wallsAreStored],
+    ['a wall split', () => sendAndSave('wall:split', { segmentId: WALL.id, segments: [NEW_WALL] }), 'walls:replaced', 'walls:replaced', wallsAreStored],
     ['a door opened', () => sendAndSave('wall:update', { segment: { ...DOOR, type: 'door-open' } }), 'wall:updated', 'walls:replaced', wallsAreStored],
     ['every wall replaced', () => sendAndSave('walls:replace', { segments: [NEW_WALL] }), 'walls:replaced', 'walls:replaced', wallsAreStored],
     ['a wall added over REST', () => agent.post(`${address()}/walls`).send(NEW_WALL).then(ok), 'wall:added', 'walls:replaced', wallsAreStored],
