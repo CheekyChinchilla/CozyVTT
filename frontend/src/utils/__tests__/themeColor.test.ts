@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { headerInk, shouldUseWhiteText, toStoredHexColor } from '../themeColor';
-import { AA_TEXT, contrastRatio } from '../color';
+import { headerGradient, headerInk, shouldUseWhiteText, toStoredHexColor } from '../themeColor';
+import { AA_TEXT, contrastRatio, contrastRatioChannels, parseRgb } from '../color';
 import { THEME_COLOR_PATTERN } from '../styleAllowlists';
 import { COLOR_PRESETS as FIFTH_EDITION } from '@/components/character-sheets/fifth-edition/colorPresets';
 import { COLOR_PRESETS as FANTASY_D20 } from '@/components/character-sheets/fantasy-d20/colorPresets';
 import { COLOR_PRESETS as HORROR_D100 } from '@/components/character-sheets/horror-d100/colorPresets';
+import { colourNamed } from '@/test/classColours';
+import { PRESET_THEMES } from '@/themes';
 
 describe('shouldUseWhiteText', () => {
   it('puts white text on a dark header and dark text on a light one', () => {
@@ -77,6 +79,41 @@ describe('headerInk fills', () => {
       const part = Number(/placeholder-current\/(\d+)/.exec(box)?.[1]) / 100;
       const name = label.map((c, i) => c * part + ground[i] * (1 - part)) as [number, number, number];
       expect(contrastRatio(name, ground), `${hex} placeholder`).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+});
+
+// A header is a gradient, and its text is chosen by the colour at its left end.
+// Black on Amber Gold fell from 6.6:1 there to 3:1 at the right end.
+describe('the text on a header', () => {
+  const labelChannels = (hex: string) => (headerInk(hex).text === 'text-white' ? '255 255 255' : '0 0 0');
+
+  it.each([
+    ...FIFTH_EDITION.map((preset) => ['5E', preset.name, preset] as const),
+    ...FANTASY_D20.map((preset) => ['Fantasy d20', preset.name, preset] as const),
+    ...HORROR_D100.map((preset) => ['Horror d100', preset.name, preset] as const),
+  ])('reads all along the %s colour %s', (_system, _name, preset) => {
+    const stops = [preset.from, 'via' in preset ? preset.via : null, preset.to].flatMap((stop) => (stop ? [stop.replace(/^(?:from|via|to)-/, '')] : []));
+    for (const stop of stops) {
+      const ratio = contrastRatioChannels(labelChannels(preset.hex), colourNamed(stop, PRESET_THEMES[0].colors));
+      expect(ratio, `${preset.name} at ${stop}: ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+
+  it.each([...FIFTH_EDITION, ...FANTASY_D20, ...HORROR_D100])('is chosen by the colour $name starts with', (preset) => {
+    const [r, g, b] = parseRgb(colourNamed(preset.from.replace('from-', ''), PRESET_THEMES[0].colors));
+    expect(`#${[r, g, b].map((part) => part.toString(16).padStart(2, '0')).join('')}`).toBe(preset.hex.toLowerCase());
+  });
+
+  // It ended in the same colour seen through at 87%, which the paper behind
+  // made lighter or darker by the theme: white on an olive header fell to
+  // 3.6:1 there.
+  it('reads all along a colour of the player\'s own', () => {
+    const steps = Array.from({ length: 16 }, (_, i) => (i * 17).toString(16).padStart(2, '0'));
+    for (const hex of steps.flatMap((r) => steps.flatMap((g) => steps.map((b) => `#${r}${g}${b}`)))) {
+      const end = /^linear-gradient\(to right, #[0-9a-f]{6}, rgb\((\d+), (\d+), (\d+)\)\)$/.exec(headerGradient(hex));
+      expect(end, hex).not.toBeNull();
+      expect(contrastRatioChannels(labelChannels(hex), end?.slice(1).join(' ') ?? ''), hex).toBeGreaterThanOrEqual(AA_TEXT);
     }
   });
 });

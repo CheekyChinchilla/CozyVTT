@@ -40,7 +40,7 @@ import { HORROR_D100_CHARACTERISTIC_ORDER, horrorD100BlasphemousLore } from './s
 import { HORROR_D100_CONDITIONS } from '@/utils/conditions';
 import { isHexColor } from '@/utils/styleAllowlists';
 import { COLOR_PRESETS } from './colorPresets';
-import { headerInk } from '@/utils/themeColor';
+import { headerInk, headerGradient } from '@/utils/themeColor';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
 
 interface HorrorD100CharacterViewProps {
@@ -122,7 +122,7 @@ export const HorrorD100CharacterView: React.FC<HorrorD100CharacterViewProps> = (
   const renderHeader = () => {
     // Determine the current background style
     const headerStyle = isCustomColor
-      ? { background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }
+      ? { background: headerGradient(customColorHex) }
       : {};
 
     // Light text on a dark header and dark on a light one, as the 5E and

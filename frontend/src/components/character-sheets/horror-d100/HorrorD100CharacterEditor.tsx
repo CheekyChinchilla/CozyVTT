@@ -48,7 +48,7 @@ import NumberField from '../../ui/NumberField';
 import ListField, { parseLineList, formatLineList } from '../../ui/ListField';
 import { LIMIT_NOTE_CLASS } from './limitNoteClass';
 import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
-import { toStoredHexColor, HEX_COLOUR_HINT, headerInk } from '@/utils/themeColor';
+import { toStoredHexColor, HEX_COLOUR_HINT, headerInk, headerGradient } from '@/utils/themeColor';
 import {
   HORROR_D100_CHARACTERISTIC_ROLLS,
   horrorD100DamageModifier,
@@ -390,7 +390,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   const renderHeader = () => {
     // Determine the current background style
     const headerStyle = isCustomColor
-      ? { background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }
+      ? { background: headerGradient(customColorHex) }
       : {};
 
     // Text and boxes light on a dark header and dark on a pale one, as the
@@ -483,7 +483,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 <div className="flex items-center space-x-2 p-2 bg-ink/5 rounded-sm">
                   <div
                     className="w-8 h-8 rounded-sm"
-                    style={{ background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }}
+                    style={{ background: headerGradient(customColorHex) }}
                   />
                   <span className="text-sm font-medium">Custom: {customColorHex}</span>
                 </div>

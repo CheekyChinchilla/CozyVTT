@@ -62,7 +62,7 @@ import {
 } from '@/utils/rules/fantasyD20';
 import { readFeatureEntries, readFeatureEntriesForEditing } from '@/utils/featureEntries';
 import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
-import { toStoredHexColor, HEX_COLOUR_HINT, headerInk } from '@/utils/themeColor';
+import { toStoredHexColor, HEX_COLOUR_HINT, headerInk, headerGradient } from '@/utils/themeColor';
 import {
   readFantasyD20SpellSlots,
   readFantasyD20Cantrips,
@@ -993,7 +993,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
   );
 
   const renderHeader = () => {
-    const headerStyle = isCustomColor ? { background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` } : {};
+    const headerStyle = isCustomColor ? { background: headerGradient(customColorHex) } : {};
     // Text and buttons on the header follow its colour.
     const ink = headerInk(isCustomColor ? customColorHex : selectedColor.hex);
     const headerTextColor = ink.text;

@@ -51,7 +51,7 @@ import type {
 import { isHexColor } from '@/utils/styleAllowlists';
 import { COLOR_PRESETS } from './colorPresets';
 import { readFantasyD20SpellSlots } from './spellcastingEntries';
-import { headerInk } from '@/utils/themeColor';
+import { headerInk, headerGradient } from '@/utils/themeColor';
 import { ROLL_FOCUS_RING, rollControl, rollTarget, useSheetRolls } from '../useSheetRolls';
 import type { RollMode } from '@/utils/rollModes';
 
@@ -112,7 +112,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
   // Render character header with name, class, level, and basic info
   const renderHeader = () => {
     const headerStyle = isCustomColor
-      ? { background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }
+      ? { background: headerGradient(customColorHex) }
       : {};
 
     // Light text on a dark header and dark on a light one, chosen as the

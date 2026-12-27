@@ -70,7 +70,7 @@ import {
   addCustomWeaponProperty,
 } from '@/utils/weaponProperties';
 import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
-import { toStoredHexColor, HEX_COLOUR_HINT, shouldUseWhiteText, headerInk } from '@/utils/themeColor';
+import { toStoredHexColor, HEX_COLOUR_HINT, shouldUseWhiteText, headerInk, headerGradient } from '@/utils/themeColor';
 import {
   FIFTH_EDITION_ATTACK_DAMAGE_ROLLS_MAX,
   FIFTH_EDITION_CUSTOM_SKILLS_MAX,
@@ -1199,7 +1199,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
   const renderHeader = () => {
     // Determine the current background style
     const headerStyle = isCustomColor
-      ? { background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }
+      ? { background: headerGradient(customColorHex) }
       : {};
 
     // Text and buttons on the header follow its colour.
@@ -1310,7 +1310,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 <div className="flex items-center space-x-2 p-2 bg-ink/5 rounded-sm">
                   <div
                     className="w-8 h-8 rounded-sm"
-                    style={{ background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }}
+                    style={{ background: headerGradient(customColorHex) }}
                   />
                   <span className="text-sm font-medium">Custom: {customColorHex}</span>
                 </div>
@@ -1521,7 +1521,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
 
             // Determine circle style and text color
             const circleStyle = isCustomColor
-              ? { background: `linear-gradient(to bottom right, ${customColorHex}, ${customColorHex}dd)` }
+              ? { background: headerGradient(customColorHex, 'to bottom right') }
               : {};
             const circleClasses = isCustomColor
               ? 'w-12 h-12 rounded-full flex items-center justify-center shadow-lg border-2'
@@ -1532,9 +1532,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             const borderStyle = { borderColor: borderColor };
 
             // Determine text color based on background luminance
-            const textColor = isCustomColor
-              ? (shouldUseWhiteText(customColorHex) ? 'text-white' : 'text-black')
-              : 'text-white';
+            const textColor = shouldUseWhiteText(borderColor) ? 'text-white' : 'text-black';
 
             return (
               <div key={ability} className="flex flex-col items-center space-y-1">

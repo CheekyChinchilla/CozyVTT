@@ -8,7 +8,7 @@
  */
 
 import { isHexColor } from './styleAllowlists';
-import { parseRgb, readableTextOn, relativeLuminance, toChannels } from './color';
+import { over, parseRgb, readableTextOn, relativeLuminance, toChannels } from './color';
 
 /** What the editors say when the hex box holds something that is not a colour. */
 export const HEX_COLOUR_HINT = 'Enter a colour as #rgb or #rrggbb';
@@ -21,6 +21,12 @@ export function toStoredHexColor(value: string): string | null {
   return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : null;
 }
 
+/** The channels of a `#rrggbb` colour, with or without its `#`. */
+const channelsOf = (hexColor: string): string => {
+  const hex = hexColor.replace('#', '');
+  return toChannels(parseRgb([0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(' ')));
+};
+
 /**
  * Whether text on a header of this `#rrggbb` colour should be white: true when
  * the readable text colour for it (readableTextOn, which the themes use too)
@@ -28,10 +34,18 @@ export function toStoredHexColor(value: string): string | null {
  * editor and its read-only view cannot choose differently.
  */
 export function shouldUseWhiteText(hexColor: string): boolean {
-  const hex = hexColor.replace('#', '');
-  const background = parseRgb([0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(' '));
-  const text = parseRgb(readableTextOn(toChannels(background)));
-  return relativeLuminance(text) > relativeLuminance(background);
+  const background = channelsOf(hexColor);
+  return relativeLuminance(parseRgb(readableTextOn(background))) > relativeLuminance(parseRgb(background));
+}
+
+/**
+ * The background of a header in a player's own `#rrggbb` colour: a gradient
+ * from the colour to a shade a little further from the header's text, darker
+ * under white text and lighter under black, so the text reads all along it.
+ */
+export function headerGradient(hexColor: string, towards: 'to right' | 'to bottom right' = 'to right'): string {
+  const end = over(shouldUseWhiteText(hexColor) ? '0 0 0' : '255 255 255', channelsOf(hexColor), 0.13);
+  return `linear-gradient(${towards}, ${hexColor}, rgb(${end.split(' ').join(', ')}))`;
 }
 
 /**

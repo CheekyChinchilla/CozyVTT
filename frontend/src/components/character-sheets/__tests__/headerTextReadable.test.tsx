@@ -100,6 +100,23 @@ describe.each([
   });
 });
 
+// The circles are drawn in the header's colours, so their text follows it.
+describe('the modifiers in the 5E ability circles', () => {
+  const circles = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('.w-12.h-12.rounded-full.border-2 > span')];
+
+  it.each([
+    ['Amber Gold', 'text-black'],
+    ['Classic Red', 'text-white'],
+    ['#ffeecc', 'text-black'],
+  ])('read on %s, on the sheet and in its editor', (themeColor, expected) => {
+    const view = render(<FifthEditionCharacterView character={fifthEditionCharacter({ themeColor })} />);
+    expect(circles(view.container).map(textColour)).toEqual(Array(6).fill(expected));
+    view.unmount();
+    const editor = render(<FifthEditionCharacterEditor character={fifthEditionCharacter({ themeColor })} onSave={save} onCancel={vi.fn()} />);
+    expect(circles(editor.container).map(textColour)).toEqual(Array(6).fill(expected));
+  });
+});
+
 describe('the Fantasy d20 sheet and its editor', () => {
   it('choose the same header text on Golden', () => {
     const view = render(<FantasyD20CharacterView character={fantasyD20Character({ themeColor: 'Golden' })} />);

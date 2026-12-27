@@ -46,7 +46,7 @@ import { collectSheetFeatures } from '../../../utils/featureEntries';
 import { readProficiencyGroups } from '../../../utils/proficiencies';
 import { isHexColor } from '@/utils/styleAllowlists';
 import { COLOR_PRESETS } from './colorPresets';
-import { headerInk } from '@/utils/themeColor';
+import { headerInk, headerGradient } from '@/utils/themeColor';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
 import { ROLL_FOCUS_RING, rollControl, rollTarget, sheetRoll, useSheetRolls, type SheetRollHandler } from '../useSheetRolls';
 import type { RollMode } from '@/utils/rollModes';
@@ -120,7 +120,7 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
   const renderHeader = () => {
     // Determine the current background style
     const headerStyle = isCustomColor
-      ? { background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }
+      ? { background: headerGradient(customColorHex) }
       : {};
 
     // Light text on a dark header and dark on a light one, chosen as the
