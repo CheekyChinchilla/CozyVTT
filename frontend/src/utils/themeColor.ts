@@ -35,21 +35,23 @@ export function shouldUseWhiteText(hexColor: string): boolean {
 }
 
 /**
- * The classes for what sits on a read-only sheet's header of this `#rrggbb`
- * colour: its text, softer text, and the translucent fills and borders of its
- * buttons, chips and picture. The fills under a label move the header away
- * from the label's colour (darker under white text, lighter under black), so a
- * label on a button or chip is never harder to read than on the header itself.
+ * The classes for what sits on a sheet's header of this `#rrggbb` colour: its
+ * text, the translucent fills and borders of its buttons, chips and picture,
+ * and the boxes an editor has there. The fills under a label move the header
+ * away from the label's colour (darker under white text, lighter under black),
+ * so a label on a button, a chip or in a box is never harder to read than on
+ * the header itself. There is one colour for words: some headers leave it
+ * little over 4.5:1, so a softer one falls below. The placeholder of an empty
+ * box can be softer than what is typed there, on the box's own fill.
  */
 export function headerInk(hexColor: string) {
   const white = shouldUseWhiteText(hexColor);
   return {
     text: white ? 'text-white' : 'text-black',
-    soft: white ? 'text-white/90' : 'text-black/80',
-    softer: white ? 'text-white/80' : 'text-black/80',
     button: white ? 'bg-black/20 hover:bg-black/30' : 'bg-white/30 hover:bg-white/45',
     chip: white ? 'bg-black/20' : 'bg-white/30',
     chipFaint: white ? 'bg-black/10' : 'bg-white/15',
+    box: white ? 'bg-black/20 placeholder-current/80' : 'bg-white/30 placeholder-current/80',
     border: white ? 'border-white/20' : 'border-black/20',
   };
 }

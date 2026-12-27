@@ -154,7 +154,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
           {/* Character Info */}
           <div className="min-w-0">
             <h2 className="text-3xl font-bold mb-2">{data.characterName}</h2>
-            <div className="flex items-center flex-wrap gap-2 opacity-90">
+            <div className="flex items-center flex-wrap gap-2">
               <span className={`px-3 py-1 ${ink.chip} rounded-full text-sm font-medium`}>
                 Level {data.level} {data.class}
               </span>
@@ -178,7 +178,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
               )}
             </div>
             {data.playerName && (
-              <div className="mt-2 text-sm opacity-80">
+              <div className="mt-2 text-sm">
                 Player: {data.playerName}
               </div>
             )}
@@ -186,11 +186,11 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
         </div>
 
         <div className="sm:text-right">
-          <div className="text-xs opacity-70 mb-1">Experience Points</div>
+          <div className="text-xs mb-1">Experience Points</div>
           <div className="text-2xl font-bold">{data.experiencePoints || 0}</div>
           {data.heroPoints !== undefined && (
             <div className="mt-2">
-              <div className="text-xs opacity-70 mb-1">Hero Points</div>
+              <div className="text-xs mb-1">Hero Points</div>
               <div className="text-xl font-bold">
                 {data.heroPoints} / 3
               </div>

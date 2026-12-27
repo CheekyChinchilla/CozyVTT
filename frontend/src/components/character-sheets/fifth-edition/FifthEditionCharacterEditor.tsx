@@ -1205,8 +1205,6 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
     // Text and buttons on the header follow its colour.
     const ink = headerInk(isCustomColor ? customColorHex : selectedColor.hex);
     const headerTextColor = ink.text;
-    // Hints under the token picture, a little softer than the header text.
-    const headerHintColor = ink.soft;
 
     const headerClasses = isCustomColor
       ? `${headerTextColor} p-3 sm:p-6 rounded-t-lg relative`
@@ -1352,7 +1350,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 <Upload className="w-8 h-8 sm:w-12 sm:h-12 text-white" />
               </div>
             </PortraitPicker>
-            <PortraitNotes error={errors.tokenImage} personal={!character.campaignId} errorClassName={headerHintColor} noteClassName={headerHintColor} />
+            <PortraitNotes error={errors.tokenImage} personal={!character.campaignId} errorClassName={headerTextColor} noteClassName={headerTextColor} />
           </div>
           )}
 
@@ -1365,19 +1363,19 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               maxLength={SHEET_NAME_MAX}
               placeholder="Character Name"
               aria-label="Character name"
-              className={`w-full text-3xl font-bold bg-white/10 border-2 ${
+              className={`w-full text-3xl font-bold ${ink.box} border-2 ${
                 errors.characterName ? 'border-white' : 'border-white/20'
-              } rounded px-3 py-1 ${headerTextColor} placeholder-current/50 focus:outline-hidden focus:border-white/40`}
+              } rounded px-3 py-1 ${headerTextColor} focus:outline-hidden focus:border-white/40`}
             />
             {/* Player name is who owns this character, not free text — it is
                 filled from their display name when the character is created
                 and is shown rather than edited. */}
-            <div className={`flex items-center space-x-3 opacity-80`}>
+            <div className="flex items-center space-x-3">
               <span className={`text-sm ${headerTextColor}`}>
                 {formData.playerName || '—'}
               </span>
             </div>
-            <div className={`flex items-center flex-wrap gap-2 opacity-80`}>
+            <div className="flex items-center flex-wrap gap-2">
               <div className="flex items-center space-x-2">
                 <label htmlFor="fifth-edition-level" className="text-xs">Level</label>
                 <span
@@ -1395,7 +1393,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   max={20}
                   value={formData.level}
                   onChange={changeLevel}
-                  className={`w-16 bg-white/10 border ${
+                  className={`w-16 ${ink.box} border ${
                     errors.level ? 'border-white border-2' : 'border-white/20'
                   } rounded px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`}
                 fallback={1}
@@ -1410,7 +1408,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 aria-label="Race"
                 maxLength={SHEET_SHORT_TEXT_MAX}
                 aria-invalid={!!errors.race}
-                className={`bg-white/10 border ${errors.race ? 'border-white border-2' : 'border-white/20'} rounded-sm px-2 py-0.5 text-sm ${headerTextColor} placeholder-current/50 focus:outline-hidden focus:border-white/40`}
+                className={`${ink.box} border ${errors.race ? 'border-white border-2' : 'border-white/20'} rounded-sm px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`}
               />
               <input
                 type="text"
@@ -1420,20 +1418,20 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 aria-label="Class"
                 maxLength={SHEET_SHORT_TEXT_MAX}
                 aria-invalid={!!errors.class}
-                className={`bg-white/10 border ${errors.class ? 'border-white border-2' : 'border-white/20'} rounded-sm px-2 py-0.5 text-sm ${headerTextColor} placeholder-current/50 focus:outline-hidden focus:border-white/40`}
+                className={`${ink.box} border ${errors.class ? 'border-white border-2' : 'border-white/20'} rounded-sm px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`}
               />
             </div>
           </div>
         </div>
 
         <div className="sm:text-right space-y-1">
-          <label htmlFor="fifth-edition-experience" className="block text-xs opacity-70">Experience Points</label>
+          <label htmlFor="fifth-edition-experience" className="block text-xs">Experience Points</label>
           <NumberField
             id="fifth-edition-experience"
             min={0}
             value={formData.experiencePoints}
             onChange={(v: number) => updateField('experiencePoints', v)}
-            className={`w-24 text-xl font-bold bg-white/10 border border-white/20 rounded-sm px-2 py-1 ${headerTextColor} text-right focus:outline-hidden focus:border-white/40`}
+            className={`w-24 text-xl font-bold ${ink.box} border border-white/20 rounded-sm px-2 py-1 ${headerTextColor} text-right focus:outline-hidden focus:border-white/40`}
           fallback={0}
           />
         </div>

@@ -170,14 +170,14 @@ export const HorrorD100CharacterView: React.FC<HorrorD100CharacterViewProps> = (
             <h2 className="text-3xl font-bold mb-2 drop-shadow-lg">
               {data.characterName || 'Unnamed Character'}
             </h2>
-            <div className={`space-y-1 ${ink.softer}`}>
+            <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-x-4">
                 <span className="font-medium">{data.profession || 'No Profession'}</span>
                 {data.era && <span>• {data.era}</span>}
               </div>
               {data.residence && (
                 <div className="text-sm">
-                  <span className={ink.soft}>Residence:</span> {data.residence}
+                  <span>Residence:</span> {data.residence}
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-x-4 text-sm">
@@ -192,7 +192,7 @@ export const HorrorD100CharacterView: React.FC<HorrorD100CharacterViewProps> = (
         {/* Player Name */}
         {data.playerName && (
           <div className="sm:text-right">
-            <div className={`text-xs ${ink.soft} uppercase tracking-wide`}>Player</div>
+            <div className="text-xs uppercase tracking-wide">Player</div>
             <div className="text-lg font-semibold">{data.playerName}</div>
           </div>
         )}

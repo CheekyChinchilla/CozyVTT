@@ -10,9 +10,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { FifthEditionCharacterView } from '../fifth-edition/FifthEditionCharacterView';
+import { FifthEditionCharacterEditor } from '../fifth-edition/FifthEditionCharacterEditor';
 import { FantasyD20CharacterView } from '../fantasy-d20/FantasyD20CharacterView';
 import { FantasyD20CharacterEditor } from '../fantasy-d20/FantasyD20CharacterEditor';
 import { HorrorD100CharacterView } from '../horror-d100/HorrorD100CharacterView';
+import { HorrorD100CharacterEditor } from '../horror-d100/HorrorD100CharacterEditor';
 import { fifthEditionCharacter } from '../fifth-edition/__tests__/fifthEditionFixture';
 import { fantasyD20Character } from '../fantasy-d20/__tests__/fantasyD20Fixture';
 import { horrorD100Character } from '../horror-d100/__tests__/sheetFixture';
@@ -51,6 +53,50 @@ describe.each([
   it('stays light on a dark custom colour', () => {
     const { container } = render(sheet('#111111'));
     expect(textColour(header(container))).toBe('text-white');
+  });
+});
+
+const save = () => Promise.resolve();
+const words = (top: HTMLElement) =>
+  [...top.querySelectorAll<HTMLElement>('*')].filter((element) => [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()));
+/** What fades an element in the header: a colour in part, or an opacity, on it or on what holds it. */
+const fadedBy = (element: HTMLElement, top: HTMLElement): string[] => {
+  const own = element.className.split(/\s+/).filter((name) => /^(text-(white|black)\/\d+|opacity-\d+)$/.test(name) && name !== 'opacity-100');
+  return element === top || !element.parentElement ? own : own.concat(fadedBy(element.parentElement, top));
+};
+
+describe.each([
+  ['5E sheet', <FifthEditionCharacterView character={fifthEditionCharacter({ themeColor: 'Forest Green' })} onEdit={vi.fn()} />],
+  ['Fantasy d20 sheet', <FantasyD20CharacterView character={fantasyD20Character({ themeColor: 'Teal' })} onEdit={vi.fn()} />],
+  ['Horror d100 sheet', <HorrorD100CharacterView character={horrorD100Character({ themeColor: 'Dark Forest' })} onEdit={vi.fn()} />],
+  ['5E editor', <FifthEditionCharacterEditor character={fifthEditionCharacter({ themeColor: 'Forest Green' })} onSave={save} onCancel={vi.fn()} />],
+  ['Fantasy d20 editor', <FantasyD20CharacterEditor character={fantasyD20Character({ themeColor: 'Teal' })} onSave={save} onCancel={vi.fn()} />],
+  ['Horror d100 editor', <HorrorD100CharacterEditor character={horrorD100Character({ themeColor: 'Dark Forest' })} onSave={save} onCancel={vi.fn()} />],
+])('the words on the header of the %s', (_name, sheet) => {
+  it('are in the whole of its text colour', () => {
+    const { container } = render(sheet);
+    const top = header(container);
+    expect(words(top).length).toBeGreaterThan(3);
+    expect(words(top).filter((element) => fadedBy(element, top).length > 0).map((element) => element.textContent)).toEqual([]);
+  });
+});
+
+describe.each([
+  ['5E', (themeColor: string) => <FifthEditionCharacterEditor character={fifthEditionCharacter({ themeColor })} onSave={save} onCancel={vi.fn()} />],
+  ['Fantasy d20', (themeColor: string) => <FantasyD20CharacterEditor character={fantasyD20Character({ themeColor })} onSave={save} onCancel={vi.fn()} />],
+  ['Horror d100', (themeColor: string) => <HorrorD100CharacterEditor character={horrorD100Character({ themeColor })} onSave={save} onCancel={vi.fn()} />],
+])('the boxes on the header of the %s editor', (_system, editor) => {
+  it.each(['#15803d', '#ffeecc'])('have the fill and the placeholder that read on %s', (hex) => {
+    const { container } = render(editor(hex));
+    const top = header(container);
+    const boxes = [...top.querySelectorAll<HTMLInputElement>('input:not([type="file"]):not([type="color"])')].filter((input) => !input.closest('[role="dialog"]'));
+    expect(boxes.length).toBeGreaterThan(4);
+    for (const input of boxes) {
+      const classes = input.className.split(/\s+/);
+      expect(classes, input.getAttribute('aria-label') ?? input.id).toEqual(expect.arrayContaining([...headerInk(hex).box.split(' '), headerInk(hex).text]));
+      expect(classes.filter((name) => name.startsWith('bg-'))).toHaveLength(1);
+      expect(fadedBy(input, top)).toEqual([]);
+    }
   });
 });
 

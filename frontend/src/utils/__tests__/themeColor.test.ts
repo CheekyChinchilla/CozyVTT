@@ -54,6 +54,31 @@ describe('headerInk fills', () => {
       expect(contrastRatio(labelOf(forest.hex), under(rgb('#166534'), fill))).toBeGreaterThanOrEqual(AA_TEXT);
     }
   });
+
+  // On the bare header even nine tenths of white falls to 4.39:1 on Forest Green.
+  it('come with no colour for words but the whole one', () => {
+    for (const hex of headers) {
+      const colours = Object.values(headerInk(hex)).join(' ').match(/(?<![\w:-])text-\S+/g);
+      expect(colours, hex).toEqual([headerInk(hex).text]);
+    }
+  });
+
+  // An empty box says what it is for in its placeholder alone.
+  it('keep a box readable on any header, and the name it shows while empty', () => {
+    const steps = [0, 51, 102, 153, 204, 255].map((value) => value.toString(16).padStart(2, '0'));
+    const any = steps.flatMap((r) => steps.flatMap((g) => steps.map((b) => `#${r}${g}${b}`)));
+    for (const hex of headers.concat(any)) {
+      const { box } = headerInk(hex);
+      const label = labelOf(hex);
+      const [fill, ...others] = fills(box);
+      expect(others).toEqual([]);
+      const ground = under(rgb(hex), fill);
+      expect(contrastRatio(label, ground), hex).toBeGreaterThanOrEqual(AA_TEXT);
+      const part = Number(/placeholder-current\/(\d+)/.exec(box)?.[1]) / 100;
+      const name = label.map((c, i) => c * part + ground[i] * (1 - part)) as [number, number, number];
+      expect(contrastRatio(name, ground), `${hex} placeholder`).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
 });
 
 describe('toStoredHexColor', () => {

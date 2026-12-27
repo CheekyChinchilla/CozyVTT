@@ -397,9 +397,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
     // read-only sheet's.
     const ink = headerInk(isCustomColor ? customColorHex : themeColor.hex);
     const dark = ink.text === 'text-black';
-    const box = dark
-      ? 'bg-black/5 border-black/30 placeholder:text-black/50 focus:ring-black/40'
-      : 'bg-white/10 border-white/30 placeholder:text-white/50 focus:ring-white/60';
+    const box = `${ink.box} ${dark ? 'border-black/30 focus:ring-black/40' : 'border-white/30 focus:ring-white/60'}`;
     const refusedBox = dark ? 'border-2 border-black' : 'border-2 border-white';
     const age = splitStoredAge(formData.age);
     const headerClasses = isCustomColor
@@ -538,7 +536,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               </div>
             )}
           </PortraitPicker>
-          <PortraitNotes error={errors.tokenImage} personal={!character.campaignId} errorClassName={ink.soft} noteClassName={ink.soft} />
+          <PortraitNotes error={errors.tokenImage} personal={!character.campaignId} errorClassName={ink.text} noteClassName={ink.text} />
         </div>
         )}
 
@@ -560,7 +558,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             {/* Read-only: the player name is whoever owns this character,
                 filled from their display name at creation. */}
             <span className={`text-sm px-2 py-1 ${ink.text} self-center`}>
-              <span className={ink.soft}>Player:</span> {formData.playerName || '—'}
+              <span>Player:</span> {formData.playerName || '—'}
             </span>
             <input
               type="text"
@@ -612,7 +610,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             />
           </div>
           {age.text !== null && (
-            <p className={`text-xs ${ink.soft}`}>
+            <p className="text-xs">
               Age saved as text: <span className="font-medium">{age.text}</span>. Type a number to replace it.
             </p>
           )}
