@@ -547,7 +547,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     // session steps, so a Start cannot slip in beside it.
     const outcome = status === undefined
       ? await changeCampaignAsGm(senderOf(req), save)
-      : await withSessionsHeld(campaignId, async (tx) => {
+      : await withSessionsHeld(senderOf(req), async (tx) => {
         await holdToGm(tx, senderOf(req));
         return (await openSession(tx, campaignId))
           ? sessionRefusal(400, 'End the session before changing the campaign status')
@@ -2061,7 +2061,7 @@ router.post('/:campaignId/sessions', campaignGM, async (req: AuthenticatedReques
     // resumed or ended, or it would be left without an end time for good.
     // The campaign's status is not consulted, so a campaign an older version
     // left marked ACTIVE or PAUSED with no session open can start again.
-    const outcome = await withSessionsHeld(campaignId, async (tx, campaign) => {
+    const outcome = await withSessionsHeld(senderOf(req), async (tx, campaign) => {
       await holdToGm(tx, senderOf(req));
       if (!campaign) return sessionRefusal(404, 'Campaign not found');
       if (await openSession(tx, campaignId)) {
@@ -2124,7 +2124,7 @@ router.put('/:campaignId/sessions/:sessionId/pause', campaignGM, async (req: Aut
 
     // The snapshot is taken under the hold, so an End sent at the same moment
     // waits, and then ends the session this left paused.
-    const outcome = await withSessionsHeld(campaignId, async (tx, campaign) => {
+    const outcome = await withSessionsHeld(senderOf(req), async (tx, campaign) => {
       await holdToGm(tx, senderOf(req));
       const session = await tx.session.findFirst({ where: { id: sessionId, campaignId } });
       if (!campaign || !session) return sessionRefusal(404, 'Session not found');
@@ -2186,7 +2186,7 @@ router.put('/:campaignId/sessions/:sessionId/end', campaignGM, async (req: Authe
     const saveState = parsed.data.saveState ?? true;
     const notes = parsed.data.notes?.trim();
 
-    const outcome = await withSessionsHeld(campaignId, async (tx, campaign) => {
+    const outcome = await withSessionsHeld(senderOf(req), async (tx, campaign) => {
       await holdToGm(tx, senderOf(req));
       const session = await tx.session.findFirst({ where: { id: sessionId, campaignId } });
       if (!campaign || !session) return sessionRefusal(404, 'Session not found');
@@ -2257,7 +2257,7 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
     // never written back. Restoring it undid whatever the GM did during the
     // break, silently: a token hidden then was shown to players again, a
     // moved one jumped back, an added one vanished, a map switch reverted.
-    const outcome = await withSessionsHeld(campaignId, async (tx, campaign) => {
+    const outcome = await withSessionsHeld(senderOf(req), async (tx, campaign) => {
       await holdToGm(tx, senderOf(req));
       const session = await openSession(tx, campaignId);
       if (!campaign || !session) return sessionRefusal(400, 'There is no paused session to resume');

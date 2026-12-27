@@ -238,6 +238,34 @@ export async function turnThatIsWaitedFor(sender: string | undefined, turns: Tur
   }
 }
 
+/** How long a change may keep its turn beyond what it is given, for its transaction to be undone and say so. */
+export const IN_TURN = { endMs: 5_000 };
+
+/**
+ * Make a change of `sender`'s in its turn at what one change has at a time,
+ * such as a campaign's row: many sent together ask for it one after another,
+ * in the order they came, and those in the line hold no connection. The turn
+ * and what the change needs have one limit between them. The turn goes on
+ * once that is over, whatever became of the change, so a query that never
+ * comes back holds up the others for a while and not until the server
+ * restarts. `change` makes no other change of the same key: it would wait for
+ * its own turn.
+ */
+export async function changeInTurn<T>(
+  sender: string | undefined, turns: TurnQueue, key: string, change: Change<T>, { maxWait, timeout, workMs }: Required<Pick<TimeToWait, 'maxWait' | 'timeout' | 'workMs'>> = WAITING_TRANSACTION,
+): Promise<T> {
+  const until = Date.now() + timeout;
+  const release = await turnThatIsWaitedFor(sender, turns, key, until);
+  try {
+    const making = changeThatWaits(sender, change, { maxWait, workMs, until }).then((what) => ({ what }));
+    const made = await by(until + maxWait + workMs + IN_TURN.endMs, making, null);
+    if (made === null) throw new Error('A change was still being made when its turn was over');
+    return made.what;
+  } finally {
+    release();
+  }
+}
+
 /** What the one who sent a change is told where it was not made for what it had to wait for. Each says that nothing was changed, which is so: the change was undone, or never begun. */
 export const NOT_MADE = {
   yours: 'You have too many changes waiting already. This one was not made: try again in a moment.',
@@ -258,12 +286,4 @@ export function notMadeAnswer(error: unknown): { status: number; error: string; 
   return message === NOT_MADE.yours
     ? { status: 429, error: 'Too Many Requests', message }
     : { status: 503, error: 'Service Unavailable', message };
-}
-
-/** Make a change that waits in the database, on its connection, for each lock as long as WAITING_TRANSACTION says and no longer. For one of which few can wait at once. */
-export function changeWaitingInside<T>(change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  return prisma.$transaction(async (tx) => {
-    await waitAtMost(tx, WAITING_TRANSACTION.timeout);
-    return change(tx);
-  }, WAITING_TRANSACTION);
 }

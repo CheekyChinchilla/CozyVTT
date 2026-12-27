@@ -13,7 +13,7 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { backgroundWork } from '../../utils/backgroundWork';
-import { NOT_MADE } from '../../services/changeThatWaits';
+import { NOT_MADE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { MAP_TURN_LIMITS, tellInMapTurn, writersWaitingFor } from '../../utils/mapTokens';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { toJson } from '../../utils/prisma-json';
@@ -283,6 +283,23 @@ describe('a change that waits for the campaign', () => {
     const { status: playersStatus, body } = await asked(player);
     expect(answer).toEqual({ status: playersStatus, body: body as unknown });
     expect(answer.status).toBe(403);
+    expect(await stored()).toEqual(before);
+  });
+
+  it.each(CHANGES)('%s says so, and changes nothing, where somebody has the campaign for as long as it may wait', async (...[what, asked, status]) => {
+    if (what === 'setting its status' || status === 'INACTIVE') await prisma.session.update({ where: { id: sessionId }, data: { endedAt: new Date() } });
+    if (status) await prisma.campaign.update({ where: { id: campaignId }, data: { status } });
+    const before = await stored();
+    const limit = jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 60);
+    try {
+      const { status: answered, body } = await prisma.$transaction(async (tx) => {
+        await campaignHeld(tx);
+        return asked(sender).timeout(8_000);
+      }, { timeout: 10_000 });
+      expect({ status: answered, body: body as unknown }).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
+    } finally {
+      limit.restore();
+    }
     expect(await stored()).toEqual(before);
   });
 

@@ -228,7 +228,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       // audit, and clearing the panel should not destroy that record.
       const { campaignId, userId, role } = socket;
       await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
-        tx.campaign.update({ where: { id: campaignId }, data: { rollHistoryClearedAt: new Date() } }));
+        tx.campaign.update({ where: { id: campaignId }, data: { rollHistoryClearedAt: new Date() } }), LIVE_CHANGE);
 
       // Broadcast to all campaign members (including GM)
       io.to(campaignId).emit('dice.historyCleared');
@@ -236,6 +236,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
 
       logger.info('dice.clearHistory', { campaignId, userId });
     } catch (error) {
+      if (toldNotMade(socket, ack, 'dice.clearHistory', error)) return;
       const refused = gmEventRefusal(error, CLEAR_GM_ONLY);
       if (refused) {
         refuse(refused);

@@ -6,7 +6,7 @@ import { Server } from 'socket.io';
 import { AuthenticatedSocket } from '../auth';
 import logger from '../../utils/logger';
 import { setCampaignAmbientAudio, setCampaignAtmosphereEffect } from '../../services/atmosphereAudio';
-import { withinCeiling } from '../shared';
+import { toldNotMade, withinCeiling } from '../shared';
 import { gmEventRefusal } from '../../services/gmNow';
 
 const EFFECT_GM_ONLY = 'Only the GM can set atmosphere effects';
@@ -43,6 +43,7 @@ export function registerAtmosphereHandlers(io: Server, socket: AuthenticatedSock
 
       logger.info('atmosphere.effect.set', { effect: effect ?? 'none', userId, campaignId });
     } catch (error) {
+      if (toldNotMade(socket, null, 'atmosphere.effect.set', error)) return;
       const refused = gmEventRefusal(error, EFFECT_GM_ONLY);
       if (refused) {
         socket.emit('error', { message: refused });
@@ -84,6 +85,7 @@ export function registerAtmosphereHandlers(io: Server, socket: AuthenticatedSock
         socket.emit('error', { message: result.message ?? 'Failed to set atmosphere audio' });
       }
     } catch (error) {
+      if (toldNotMade(socket, null, 'atmosphere.audio.set', error)) return;
       const refused = gmEventRefusal(error, AUDIO_GM_ONLY);
       if (refused) {
         socket.emit('error', { message: refused });

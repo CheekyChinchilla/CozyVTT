@@ -10,10 +10,9 @@
 
 import type { Prisma } from '@prisma/client';
 import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from '../middleware/rbac';
-import { within } from '../utils/mapTokens';
 import { createTurnQueue } from '../utils/turnQueue';
 import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
-import { changeThatWaits, changeWaitingInside, notMade, notMadeAnswer, WAITING_TRANSACTION } from './changeThatWaits';
+import { changeInTurn, changeThatWaits, notMadeAnswer, type WAITING_TRANSACTION } from './changeThatWaits';
 
 /** Who sent a request, by the role it came in with (middleware/rbac.ts), for a change that asks it again once it has waited. */
 export const senderOf = (req: AuthenticatedRequest): MapMember => ({
@@ -37,27 +36,14 @@ export const gmRefusalFor = (role: string | undefined): typeof NOT_THE_GM | type
 export const refusalOf = (error: unknown): { status: number; error: string; message: string } | null =>
   (error instanceof NotTheGmNow ? gmRefusalFor(error.role) : notMadeAnswer(error));
 
-/** What an event answers for an error its handler caught: `gmOnly`, or that they are in no campaign, or why its change was not made (notMade). Null for any other error. */
-export const gmEventRefusal = (error: unknown, gmOnly: string): string | null => (error instanceof NotTheGmNow ? refusalFor(error.role, gmOnly) : notMade(error));
+/** What an event answers for an error its handler caught, where its sender is not the GM any more: `gmOnly`, or that they are in no campaign. Null for any other error. */
+export const gmEventRefusal = (error: unknown, gmOnly: string): string | null => (error instanceof NotTheGmNow ? refusalFor(error.role, gmOnly) : null);
 
 /** Ask, in a transaction that has the lock it waited for, that `sender` is still the GM. Throws NotTheGmNow otherwise. */
 export async function holdToGm(tx: Prisma.TransactionClient, sender: MapMember): Promise<void> {
   const role = await roleNow(tx, sender);
   if (role !== 'GM') throw new NotTheGmNow(role);
 }
-
-/**
- * How long a change of a campaign's row may keep the campaign's turn, so that
- * a query that never comes back holds up one campaign for a while and not for
- * all the time WAITING_TRANSACTION leaves for the wait.
- *
- * `workMs`: once it has the row; the wait for it is not counted. The change is
- * a few statements, but one that deletes a map waits there for an update of a
- * game system, which holds the maps it changes for up to 40 seconds
- * (REPLACING_TRANSACTION). `endMs`: beyond what its transaction is given, for
- * the transaction to be undone and say so.
- */
-export const CAMPAIGN_TURN_LIMITS = { workMs: 60_000, endMs: 5_000 };
 
 /** Changes of the campaign's row waiting their turn in this process, by campaign (see utils/turnQueue.ts). */
 const campaignTurns = createTurnQueue();
@@ -69,32 +55,20 @@ export const campaignChangesWaitingFor = (campaignId: string): number => campaig
  * Make a change of the campaign's row as its GM, once whoever holds the row
  * has let it go. Throws NotTheGmNow, having changed nothing.
  *
- * A change waits its turn in this process first, holding no connection: the
- * live table's events come here many a second, and each waiting inside its
- * transaction could take the whole pool from every other table. So `change`
- * makes no other change of the campaign's row this way; it would wait for its
- * own turn. One that takes longer than CAMPAIGN_TURN_LIMITS fails.
+ * A change waits its turn in this process first (changeInTurn): the live
+ * table's events come here many a second. Like any change that waits it is
+ * begun again from its start where someone has a row it needs, and the
+ * campaign's row is free meanwhile: the deletion of a map waits here for an
+ * update of a game system, which can have the map for 40 seconds. `time` is
+ * LIVE_CHANGE for an event of the live table.
  */
-export async function changeCampaignAsGm<T>(sender: MapMember, change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  const release = await campaignTurns.turnFor(sender.campaignId);
-  const { maxWait, timeout } = WAITING_TRANSACTION;
-  const { workMs, endMs } = CAMPAIGN_TURN_LIMITS;
-  let hasRow!: () => void;
-  const rowHeld = new Promise<void>((resolve) => { hasRow = resolve; });
-  const making = changeWaitingInside(async (tx) => {
+export function changeCampaignAsGm<T>(sender: MapMember, change: (tx: Prisma.TransactionClient) => Promise<T>, time?: typeof WAITING_TRANSACTION): Promise<T> {
+  return changeInTurn(sender.userId, campaignTurns, sender.campaignId, async (tx) => {
     // The lock an update of the row takes: a new row that names the campaign does not wait for it.
     await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${sender.campaignId} FOR NO KEY UPDATE`;
-    hasRow();
-    await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${workMs}ms'`);
-    // Failing in here, a change that takes too long is undone.
-    return within(workMs, 'Making a change of a campaign', holdToGm(tx, sender).then(() => change(tx)));
-  });
-  try {
-    await within(maxWait + timeout + endMs, 'Waiting for a campaign', Promise.race([rowHeld, making]));
-    return await within(workMs + endMs, 'Changing a campaign', making);
-  } finally {
-    release();
-  }
+    await holdToGm(tx, sender);
+    return change(tx);
+  }, time);
 }
 
 /**

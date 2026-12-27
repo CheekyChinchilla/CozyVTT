@@ -16,7 +16,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { backgroundWork } from '../../utils/backgroundWork';
-import { NOT_MADE } from '../../services/changeThatWaits';
+import { LIVE_CHANGE, NOT_MADE } from '../../services/changeThatWaits';
 import { MAP_TURN_LIMITS, tellInMapTurn, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import { prisma as appPrisma } from '../../config/database';
@@ -222,11 +222,30 @@ const VIBES = { enabled: true, periods: [{ name: 'dawn', hue: 30, filter: '' }] 
 const theCampaign = (tx: Prisma.TransactionClient) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
 const aReportBeingWritten = (tx: Prisma.TransactionClient) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${playerId}))`;
 
+const CAMPAIGN_EVENTS: Event[] = [
+  ['spirit_layer.toggle', { visible: true }, false],
+  ['vibe.update', { period: 'dawn' }, false],
+  ['atmosphere.effect.set', { effect: 'rain' }, false],
+  ['atmosphere.audio.set', { assetId: null }, false],
+];
+
+it.each(CAMPAIGN_EVENTS)('%s %j says so, and changes nothing, where somebody has the campaign for as long as it may wait', async (...event) => {
+  await prisma.campaign.update({ where: { id: campaignId }, data: { vibeSettings: toJson(VIBES), currentVibe: null, spiritLayerEnabled: false } });
+  const stored = async () => { const { updatedAt: _updatedAt, ...campaign } = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId } }); return campaign; };
+  const before = await stored();
+  const limit = jest.replaceProperty(LIVE_CHANGE, 'timeout', 60);
+  try {
+    const answer = await prisma.$transaction(async (tx) => { await theCampaign(tx); return answerOf(sender, event); }, { timeout: 10_000 });
+    expect(answer).toEqual({ message: NOT_MADE.tooLong });
+  } finally {
+    limit.restore();
+  }
+  await backgroundWork.finished();
+  expect(await stored()).toEqual(before);
+});
+
 it.each<[...Event, (tx: Prisma.TransactionClient) => Promise<unknown>]>([
-  ['spirit_layer.toggle', { visible: true }, false, theCampaign],
-  ['vibe.update', { period: 'dawn' }, false, theCampaign],
-  ['atmosphere.effect.set', { effect: 'rain' }, false, theCampaign],
-  ['atmosphere.audio.set', { assetId: null }, false, theCampaign],
+  ...CAMPAIGN_EVENTS.map((event): [...Event, (tx: Prisma.TransactionClient) => Promise<unknown>] => [...event, theCampaign]),
   ['exploration:reset', {}, false, aReportBeingWritten],
 ])('%s %j, which waits elsewhere, ends as a player’s once its sender is no longer the GM', async (...[event, data, acknowledged, lock]) => {
   await prisma.campaign.update({ where: { id: campaignId }, data: { vibeSettings: toJson(VIBES), currentVibe: null, spiritLayerEnabled: false } });
@@ -242,11 +261,19 @@ it.each<[...Event, (tx: Prisma.TransactionClient) => Promise<unknown>]>([
   expect(await stored()).toEqual(before);
 });
 
-it('dice.clearHistory, which waits for the campaign, ends the same way', async () => {
+it('dice.clearHistory, which waits for the campaign, ends the same ways', async () => {
   const clear = (socket: Socket): Promise<unknown> => socket.timeout(4000).emitWithAck('dice.clearHistory');
   const cleared = () => prisma.campaign.findUniqueOrThrow({ where: { id: campaignId }, select: { rollHistoryClearedAt: true } });
   const before = await cleared();
   expect(await answerWhenDemotedAtLock(() => clear(sender), theCampaign)).toEqual(await clear(player));
+  expect(await cleared()).toEqual(before);
+  await become('GM');
+  const limit = jest.replaceProperty(LIVE_CHANGE, 'timeout', 60);
+  try {
+    expect(await prisma.$transaction(async (tx) => { await theCampaign(tx); return clear(sender); }, { timeout: 10_000 })).toEqual({ ok: false, error: NOT_MADE.tooLong });
+  } finally {
+    limit.restore();
+  }
   expect(await cleared()).toEqual(before);
 });
 

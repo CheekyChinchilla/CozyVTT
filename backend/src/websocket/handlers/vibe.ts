@@ -9,7 +9,8 @@ import { findVibePeriod, normalizeVibeSettings } from '../../utils/vibe-presets'
 import { vibePeriodAudioAssetId } from '../../utils/vibeAudio';
 import { lastAmbientVolume, setCampaignAmbientAudio } from '../../services/atmosphereAudio';
 import { sendSystemMessage } from '../utils';
-import { withinCeiling } from '../shared';
+import { toldNotMade, withinCeiling } from '../shared';
+import { LIVE_CHANGE } from '../../services/changeThatWaits';
 import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import logger from '../../utils/logger';
 
@@ -22,6 +23,7 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
    * sets the period's track as the table's ambient audio (none means silence).
    */
   socket.on('vibe.update', async (data: { period: string }) => {
+    let changed = false;
     try {
       if (!socket.campaignId || !socket.userId) {
         socket.emit('error', { message: 'Not authenticated to a campaign' });
@@ -77,7 +79,8 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
 
       // Update campaign currentVibe
       await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
-        tx.campaign.update({ where: { id: campaignId }, data: { currentVibe: vibePeriod.name } }));
+        tx.campaign.update({ where: { id: campaignId }, data: { currentVibe: vibePeriod.name } }), LIVE_CHANGE);
+      changed = true;
 
       // Broadcast to all campaign members (including sender for confirmation)
       io.to(campaignId).emit('vibe.updated', {
@@ -113,6 +116,8 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
 
       logger.info('vibe.update', { period: vibePeriod.name, userId, campaignId });
     } catch (error) {
+      // Its track may have been given up on once the vibe was stored.
+      if (!changed && toldNotMade(socket, null, 'vibe.update', error)) return;
       const refused = gmEventRefusal(error, VIBE_GM_ONLY);
       if (refused) {
         socket.emit('error', { message: refused });

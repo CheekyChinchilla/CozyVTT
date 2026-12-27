@@ -8,6 +8,7 @@ import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import { sendSystemMessage } from '../utils';
 import logger from '../../utils/logger';
+import { LIVE_CHANGE } from '../../services/changeThatWaits';
 import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { isValidSpiritStyle } from '../../utils/styleAllowlists';
 import { Token, broadcastMapData, keepNews, tellMap, withinCeiling, type TokenNews, toldNotMade } from '../shared';
@@ -75,11 +76,12 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
       const { campaignId, userId, role } = socket;
 
       const { currentMapId } = await changeCampaignAsGm({ campaignId, userId, role }, (tx) =>
-        tx.campaign.update({ where: { id: campaignId }, data: { spiritLayerEnabled: visible }, select: { currentMapId: true } }));
+        tx.campaign.update({ where: { id: campaignId }, data: { spiritLayerEnabled: visible }, select: { currentMapId: true } }), LIVE_CHANGE);
       await tellOfSpiritLayer(io, campaignId, { visible, by: userId, currentMapId });
 
       logger.info('spirit_layer.toggle', { visible, userId, campaignId });
     } catch (error) {
+      if (toldNotMade(socket, null, 'spirit_layer.toggle', error)) return;
       const refused = gmEventRefusal(error, LAYER_GM_ONLY);
       if (refused) {
         socket.emit('error', { message: refused });
