@@ -113,7 +113,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A creature's CR stays on one line on a phone.** Beside a long creature type in the **Creature Library**, a rating such as "CR 1/4" broke onto two lines.
 
-- **Fit to Screen shows the whole of a very large map.** It stopped at 10%, so a map of 500 squares could run past the edges of the view. **Zoom Out** and the mouse wheel now go as far out, and grid lines too close to tell apart are left out until you zoom in, in the preview of **Create Map** and **Edit Map** too. See [Moving Around the Map](docs/USER_GUIDE.md#moving-around-the-map).
+- **Fit to Screen shows the whole of a very large map.** It stopped at 10%, as **Zoom Out** and the mouse wheel did, so a map of 500 squares could run past the edges of the view. Grid lines too close to tell apart are left out until you zoom in, in the preview of **Create Map** and **Edit Map** too. See [Moving Around the Map](docs/USER_GUIDE.md#moving-around-the-map).
 
 - **The hints under the map preview in Create Map and Edit Map are easier to read.** They and the zoom figure above the preview were drawn at half strength, and now have the same colour as the headings beside them.
 

@@ -17675,10 +17675,11 @@ components:
             the longer side of either. The hexes under a token are those with
             their centre nearer to its own than half its longer side (1 for
             size 1, 3 for size 2, 7 for 3, 12 for 4). It otherwise goes on
-            the nearest free place by straight-line distance: a hex's middle,
-            or for an even size a corner of three hexes, where the token is
-            whole on the map; of several as near, the one with the lowest
-            `y`, then the lowest `x`.
+            the free place nearest, by straight-line distance, to the one it
+            would be put on at `position`: a hex's middle, or for an even
+            size a corner of three hexes, where the token is whole on the
+            map; of several as near, the one with the lowest `y`, then the
+            lowest `x`.
             Anything but a boolean is refused (400), and
             `position` must still be on the map. Omitted or `false`, the token
             stands where `position` puts it, under the name sent, as before.
