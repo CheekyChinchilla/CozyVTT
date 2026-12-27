@@ -123,6 +123,16 @@ export class RateLimiter {
   }
 
   /**
+   * Uncount the event a check counted at `since` or right after it: what it
+   * let through was not done, so it takes up nobody's allowance.
+   */
+  giveBack(key: string, since: number): void {
+    const events = this.events.get(key);
+    const at = events?.findIndex((timestamp) => timestamp >= since) ?? -1;
+    if (at >= 0) events?.splice(at, 1);
+  }
+
+  /**
    * Forget the events no check can count any more. Pruned by the longest
    * window this limiter has been checked with, not one the caller picks: the
    * chat cooldown runs up to five minutes, and pruning it at one let a player

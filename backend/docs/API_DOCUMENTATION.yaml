@@ -265,7 +265,8 @@ info:
       not counted, and one sent without the email is never limited
     - Chat messages (WebSocket): 50 a second and 300 a minute per user, always.
       The GM can also turn on the campaign's chat cooldown (off by default),
-      which allows each member one message per 1 to 300 seconds
+      which allows each member one message per 1 to 300 seconds; a message
+      that was not stored does not count
     - Dice rolls (WebSocket): 50 a second and 200 a minute per user
     - Token movement (WebSocket), per user: drag frames (`token.move`) 150 a
       second, dropped without an error; picking a token up (`token.move.start`)

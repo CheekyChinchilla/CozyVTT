@@ -21,6 +21,8 @@
 
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
+import { NOT_MADE, WaitedTooLong } from '../../services/changeThatWaits';
+import { TooManyWaiting } from '../../utils/waitingRoom';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 
 jest.setTimeout(20000);
@@ -113,6 +115,29 @@ describe('chat.message with an acknowledgement', () => {
     const answer: Answer = await player.timeout(3000).emitWithAck('chat.message', { content: 'Second' });
 
     expect(answer).toEqual({ ok: false, error: 'Rate limit: wait 30s between messages.' });
+    expect(await messages()).toHaveLength(1);
+  });
+
+  it('does not start the cooldown for a message that was not stored, so it may be sent again at once', async () => {
+    await prisma.campaign.update({ where: { id: campaignId }, data: { chatCooldownEnabled: true, chatCooldownSeconds: 30 } });
+    const gm = await server.connectAndAuth(gmCookie, campaignId);
+    const send = (content: string): Promise<Answer> => gm.timeout(3000).emitWithAck('chat.message', { content });
+
+    for (const [failure, error] of [
+      [new WaitedTooLong(), NOT_MADE.tooLong],
+      [new TooManyWaiting(true), NOT_MADE.yours],
+      [new Error('the database went away'), 'Failed to send chat message'],
+    ] as const) {
+      const failing = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(failure);
+      try {
+        expect(await send('Again')).toEqual({ ok: false, error });
+      } finally {
+        failing.mockRestore();
+      }
+    }
+
+    expect(await send('Again')).toMatchObject({ ok: true });
+    expect(await send('Too soon')).toEqual({ ok: false, error: 'Rate limit: wait 30s between messages.' });
     expect(await messages()).toHaveLength(1);
   });
 

@@ -875,7 +875,7 @@ Three things decide what a player's map shows, and each has one source of truth.
 | Event | Ceiling per user | Past it |
 | --- | --- | --- |
 | `authenticate` | 50 every ten seconds; a page joins once per socket and again after each reconnect | `error` once |
-| `chat.message` | 50 a second and 300 a minute; the campaign's chat cooldown, when the GM turns it on, applies as well | `error` once; a message sent with an acknowledgement is refused through it, every time |
+| `chat.message` | 50 a second and 300 a minute; the campaign's chat cooldown, when the GM turns it on, applies as well, and only a message that was stored starts it | `error` once; a message sent with an acknowledgement is refused through it, every time |
 | `character.hp.update` | 50 a second | `error` once |
 | `character.hp.temporary` | 20 a second | `error` once |
 | `character.hitdice.spend` | 50 a second | `error` once |

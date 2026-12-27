@@ -223,6 +223,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **An account being deleted keeps nobody waiting.** Where the deletion had to wait for something else, every request from the pages that person still had open waited with it, and ten of those were enough for nobody signed in to be answered.
 
+- **A chat message that did not get through no longer starts the chat cooldown.** Its **Retry** was refused until the cooldown had run out, though nobody had seen the message.
+
 - **A chat message that cannot be stored no longer stops the server.** If the database was away for a moment, one message sent then was enough, and every table was disconnected until the backend had started again. The message is now answered as not sent, and can be sent again.
 
 ### Security

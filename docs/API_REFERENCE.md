@@ -2321,7 +2321,8 @@ is the thing being limited: sending a password-reset email, or creating an
 account.
 
 On top of the chat limit, a GM can switch on a cooldown of between 1 and 300
-seconds between messages for their campaign; it is **off by default**. The
+seconds between messages for their campaign; it is **off by default**, and a
+message that was refused or could not be stored does not start it. The
 WebSocket limits are counted per user, across every connection they have open,
 and are set well above what a busy table sends. The other live table events have
 limits of their own, listed in the WebSocket guide.

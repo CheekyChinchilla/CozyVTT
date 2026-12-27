@@ -129,9 +129,10 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         select: { chatCooldownEnabled: true, chatCooldownSeconds: true },
       });
 
+      const cooldown = { key: `${socket.userId}:${campaignId}`, startedAt: Date.now() };
       if (campaignSettings?.chatCooldownEnabled) {
         const windowMs = (campaignSettings.chatCooldownSeconds ?? 5) * 1000;
-        if (!chatMessageLimiter.check(`${socket.userId}:${campaignId}`, 1, windowMs)) {
+        if (!chatMessageLimiter.check(cooldown.key, 1, windowMs)) {
           refuse(`Rate limit: wait ${campaignSettings.chatCooldownSeconds}s between messages.`);
           return;
         }
@@ -171,6 +172,8 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         written = await write;
       } catch (error) {
         if (rememberedKey) sentByClientId.delete(rememberedKey);
+        // Nothing was said, so the sender need not wait before they say it.
+        chatMessageLimiter.giveBack(cooldown.key, cooldown.startedAt);
         if (error instanceof UserGoneError) {
           refuse('User not found');
           return;
