@@ -347,6 +347,27 @@ describe('placeWithNoDrop', () => {
     }
   });
 
+  // Up to eighteen wide, over each other and over the rest.
+  it.each(HEX_GRID_TYPES)('is the place the rule gives among tokens stored wider than there may be now, on a map of %s', (gridType) => {
+    const next = numbers(5);
+    const hexes = { width: 27, height: 25, gridType };
+    const put = (size: Size, onHex: boolean) => {
+      const free = { x: roundPosition(next() * (hexes.width - size.width)), y: roundPosition(next() * (hexes.height - size.height)) };
+      const { x, y } = onHex ? aboutPoint(nearest(placesFor(hexes, size), middleOf(at(free.x, free.y, size))), size) : free;
+      return at(x, y, size);
+    };
+    let moved = 0;
+    for (const [round, [width, height]] of SIZES.entries()) {
+      const asked = put({ width, height }, true);
+      const wide = Array.from({ length: 1 + (round % 3) }, (_, i) => put(i % 2 === 0 ? square(11 + Math.floor(next() * 8)) : { width: 1 + Math.floor(next() * 4), height: 11 + Math.floor(next() * 8) }, i % 2 === 0));
+      const others = [...wide, put(square(1 + Math.floor(next() * 4)), false)];
+      const got = placeWithNoDrop(asked.position, asked.size, 'token', hexes, others);
+      expect(got).toEqual(byTheRule(asked.position, asked.size, hexes, others));
+      if (got.x !== asked.position.x || got.y !== asked.position.y) moved += 1;
+    }
+    expect(moved).toBeGreaterThan(12);
+  });
+
   // It is asked while the map is locked, so a map made to be slow must not be.
   it.each([
     ['hex-rows', 'one place left'],

@@ -10,7 +10,7 @@ import { readFileSync } from 'fs';
 import path from 'path';
 import { clampTokenPosition } from '../../tokenCentre';
 import { centreOn, hasRoom, hexesCovered, isFreePlace, nearestFreePlace, positionAbout, shareHex, siteOf, tokenSite, tokensStanding, type HexCells } from '../hexPlaces';
-import { addUpRuns, isMarked, markRun, noRuns } from '../markedRuns';
+import { addUpRuns, isMarked, markRun, noRuns, runsMarked } from '../markedRuns';
 import { HEX_GRID_TYPES } from '../mapGrid';
 
 const token = (x: number, y: number, side = 1) => ({ position: { x, y }, size: { width: side, height: side } });
@@ -34,6 +34,13 @@ describe('the table of runs', () => {
   it('takes as much of a run as it has places for, and nothing of one on no line of it', () => {
     expect(read(2, 4, [[0, -3, 1], [1, 3, 9], [-1, 0, 3], [2, 0, 3], [0, 4, 9], [0, -5, -1]])).toEqual(['##..', '...#']);
     expect(read(2, 4, [[0, -Infinity, Infinity], [1, 1e300, 1e301], [1e300, 0, 3], [1, 3, 2]])).toEqual(['####', '....']);
+  });
+
+  it('gives what lies together on a line as one run', () => {
+    const table = noRuns(3, 8);
+    for (const [line, first, last] of [[0, 0, 1], [0, 2, 3], [0, 2, 2], [0, 6, 7], [2, 4, 4]]) markRun(table, line, first, last);
+    addUpRuns(table);
+    expect([0, 1, 2].map((line) => runsMarked(table, line))).toEqual([[[0, 3], [6, 7]], [], [[4, 4]]]);
   });
 });
 
@@ -91,6 +98,51 @@ describe.each(HEX_GRID_TYPES)('on a map of %s', (type) => {
       expect(typeof isFreePlace(map, stood(11, 11, 1), others)).toBe('boolean');
     }
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  /** How many times the larger or the smaller of two numbers is asked for: at least once for each line of hexes gone over, and for each run marked or put beside another. */
+  function workOf(search: () => void): number {
+    const { min, max } = Math;
+    let asked = 0;
+    Math.min = (...of) => { asked += 1; return min(...of); };
+    Math.max = (...of) => { asked += 1; return max(...of); };
+    try {
+      search();
+    } finally {
+      Math.min = min;
+      Math.max = max;
+    }
+    return asked;
+  }
+
+  // The server asks while the map is locked, and a map may hold a thousand of them.
+  it('each token far wider than its map is gone over line by line once or twice, however many lines a new one is on', () => {
+    const large: HexCells = { type, cols: 60, rows: 60 };
+    const lines = Math.ceil(60 / (Math.sqrt(3) / 2));
+    for (const side of [1, 9, 10]) {
+      const size = { width: side, height: side };
+      const search = (count: number) => {
+        const others = tokensStanding(large, Array.from({ length: count }, () => token(0, 0, 70)));
+        let free: { x: number; y: number } | null = null;
+        const work = workOf(() => { free = nearestFreePlace(large, { x: 30, y: 30 }, size, others); });
+        expect(free).not.toBeNull();
+        return work;
+      };
+      // What each more of them adds.
+      expect((search(41) - search(1)) / 40 / lines).toBeLessThan(side === 10 ? 10 : 7);
+    }
+  });
+
+  it('whether a place is free is asked of a token far wider than its map on the new one\'s own lines alone', () => {
+    const large: HexCells = { type, cols: 60, rows: 60 };
+    const size = { width: 9, height: 9 };
+    // In the corner furthest from the middle of each, which is past the reach of their circles.
+    const free = nearestFreePlace(large, { x: 60, y: 0 }, size, tokensStanding(large, [token(0, 0, 70)]));
+    if (!free) throw new Error('the corner is free');
+    const asked = { position: positionAbout(large, free, size), size };
+    const others = tokensStanding(large, Array.from({ length: 40 }, () => token(0, 0, 70)));
+    expect(isFreePlace(large, asked, others)).toBe(true);
+    expect((workOf(() => { isFreePlace(large, asked, others); }) - workOf(() => { isFreePlace(large, asked, others.slice(0, 1)); })) / 39).toBeLessThan(80);
   });
 
   it('a place is free where no hex is under two tokens and neither stands on the other', () => {
