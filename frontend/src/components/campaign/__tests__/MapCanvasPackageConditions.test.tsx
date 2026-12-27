@@ -97,8 +97,9 @@ function mapWith(): CampaignMap {
   } as unknown as CampaignMap;
 }
 
+/** Wide enough at the zoom the map opens at for both its badges to have their code. */
 const gull: Token = {
-  id: 'tok-gull', name: 'Gull', imageUrl: '', position: { x: 5, y: 13 }, size: { width: 1, height: 1 },
+  id: 'tok-gull', name: 'Gull', imageUrl: '', position: { x: 5, y: 13 }, size: { width: 3, height: 3 },
   layer: 'token', visible: true, type: 'npc', conditions: ['Soaked', 'Invisible'],
 } as unknown as Token;
 
