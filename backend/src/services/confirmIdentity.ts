@@ -8,8 +8,8 @@
  * one change within five minutes.
  */
 
-import type { Request } from 'express';
-import type { User } from '@prisma/client';
+import type { Request, Response } from 'express';
+import type { Prisma, User } from '@prisma/client';
 import { verifyPassword } from './auth';
 
 export const PROVIDER_CONFIRMATION_MS = 5 * 60 * 1000;
@@ -20,6 +20,40 @@ export const CONFIRM_WITH_PROVIDER = 'CONFIRM_WITH_PROVIDER';
 export type Confirmation =
   | { ok: true }
   | { ok: false; status: 400 | 401; body: { error: string; code?: string; message: string }; wrongPassword: boolean };
+
+/** The answer to a wrong password, in the route's own words, with 401. */
+const wrongPassword = (message: string) => ({ error: 'Authentication Failed', message });
+
+/** Thrown where the password that was checked for a change is the account's no more by the time it is made. */
+export class PasswordReplaced extends Error {
+  constructor() {
+    super('The password that confirmed this change has been replaced');
+  }
+}
+
+/** The account a change was confirmed for, with the password that was checked, or null where it had none. */
+export type ConfirmedAccount = Pick<User, 'id' | 'passwordHash'>;
+
+/**
+ * Ask, in a change its owner confirmed, that the account still has the
+ * password that was checked. The change may have waited since, and whoever
+ * took the account back meanwhile must not find it changed by someone who
+ * knew the old one. Nobody replaces it until the change ends. Throws
+ * PasswordReplaced otherwise, for `answeredReplaced`.
+ */
+export async function holdToPassword(tx: Prisma.TransactionClient, { id, passwordHash }: ConfirmedAccount): Promise<void> {
+  // The lock an UPDATE takes, since most of these change the account next.
+  const [held] = await tx.$queryRaw<Pick<User, 'passwordHash'>[]>`SELECT "passwordHash" FROM "User" WHERE id = ${id} FOR NO KEY UPDATE`;
+  if (held === undefined || held.passwordHash !== passwordHash) throw new PasswordReplaced();
+}
+
+/** Answer a change that `holdToPassword` refused as a wrong password is, counted against the route's limiter, and say whether `error` was such. */
+export function answeredReplaced(req: Request, res: Response, error: unknown, limiter: { recordFailure(req: Request): void }, wrong: string): boolean {
+  if (!(error instanceof PasswordReplaced)) return false;
+  limiter.recordFailure(req);
+  res.status(401).json(wrongPassword(wrong));
+  return true;
+}
 
 /**
  * Whether this is the account's owner. `words` are the route's own messages for
@@ -45,5 +79,5 @@ export async function confirmIdentity(
   }
   if (!password) return { ok: false, status: 400, wrongPassword: false, body: { error: 'Validation Error', message: words.missing } };
   if (await verifyPassword(user.passwordHash, password)) return { ok: true };
-  return { ok: false, status: 401, wrongPassword: true, body: { error: 'Authentication Failed', message: words.wrong } };
+  return { ok: false, status: 401, wrongPassword: true, body: wrongPassword(words.wrong) };
 }

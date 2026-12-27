@@ -37,7 +37,7 @@ import { asksForPassword, passwordCheckLimiter } from '../middleware/authLimiter
 import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
 import { answeredBusy } from '../services/auth';
 import { changeThatWaits } from '../services/changeThatWaits';
-import { confirmIdentity } from '../services/confirmIdentity';
+import { answeredReplaced, confirmIdentity, holdToPassword, type ConfirmedAccount } from '../services/confirmIdentity';
 import { apiKeyRouteList } from '../middleware/apiKeys';
 import {
   accountMayHoldKeys,
@@ -165,27 +165,28 @@ function futureExpiry(value: string | null, res: Response): Date | null | false 
 const passwordChecked = [hashingPerAddressWhen(asksForPassword), passwordCheckLimiter] as const;
 
 /**
- * Whether `password` is the account's current one; otherwise answered (400
- * when missing, 401 when wrong, which counts against passwordCheckLimiter,
- * 503 when the server is too busy to check) and false.
+ * The account as `password` confirmed it, for the change to ask again
+ * (holdToPassword); where that is not its current one, answered (400 when
+ * missing, 401 when wrong, which counts against passwordCheckLimiter, 503 when
+ * the server is too busy to check) and null.
  */
-async function confirmedPassword(req: Request, res: Response, account: Account, password: string | undefined, action: string): Promise<boolean> {
-  const row = await prisma.user.findUnique({ where: { id: account.id }, select: { passwordHash: true } });
+async function confirmedPassword(req: Request, res: Response, account: Account, password: string | undefined, action: string): Promise<ConfirmedAccount | null> {
+  const row = await prisma.user.findUnique({ where: { id: account.id }, select: { id: true, passwordHash: true } });
   if (!row) {
     res.status(404).json({ error: 'Not Found', message: 'User not found' });
-    return false;
+    return null;
   }
   try {
     const confirmed = await confirmIdentity(req, row, password, {
       missing: `Enter your current password to ${action}`,
       wrong: 'Current password is incorrect',
     });
-    if (confirmed.ok) return true;
+    if (confirmed.ok) return row;
     if (confirmed.wrongPassword) passwordCheckLimiter.recordFailure(req);
     res.status(confirmed.status).json(confirmed.body);
-    return false;
+    return null;
   } catch (error) {
-    if (answeredBusy(res, error)) return false;
+    if (answeredBusy(res, error)) return null;
     throw error;
   }
 }
@@ -293,9 +294,11 @@ router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
     if (!permissions) return;
     const expiresAt = futureExpiry(parsed.data.expiresAt, res);
     if (expiresAt === false) return;
-    if (!(await confirmedPassword(req, res, account, parsed.data.currentPassword, 'make an API key'))) return;
+    const confirmed = await confirmedPassword(req, res, account, parsed.data.currentPassword, 'make an API key');
+    if (!confirmed) return;
     const { key, keyHash, prefix } = issueApiKey();
     const row = await changeThatWaits(account.id, async (tx) => {
+      await holdToPassword(tx, confirmed);
       await roomForOneMore(tx, 'api-keys', account.id, MAX_API_KEYS_PER_ACCOUNT, () => tx.apiKey.count({ where: { userId: account.id } }));
       return tx.apiKey.create({
         data: { userId: account.id, name: parsed.data.name, permissions, expiresAt, keyHash, prefix },
@@ -310,6 +313,7 @@ router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
         message: `An account can hold at most ${MAX_API_KEYS_PER_ACCOUNT} API keys. Revoke one you no longer use first.`,
       });
     }
+    if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error creating an API key', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create the API key' });
@@ -344,11 +348,17 @@ router.patch('/:id', ...passwordChecked, async (req: Request<{ id: string }>, re
       data.expiresAt = expiresAt;
     }
     const stored = { permissions: storedPermissions(row.permissions), expiresAt: row.expiresAt };
-    if (widens(stored, data) && !(await confirmedPassword(req, res, account, parsed.data.currentPassword, 'widen an API key'))) return;
-    const updated = await changeThatWaits(account.id, (tx) => tx.apiKey.update({ where: { id: row.id }, data }));
+    const wider = widens(stored, data);
+    const confirmed = wider ? await confirmedPassword(req, res, account, parsed.data.currentPassword, 'widen an API key') : null;
+    if (wider && !confirmed) return;
+    const updated = await changeThatWaits(account.id, async (tx) => {
+      if (confirmed) await holdToPassword(tx, confirmed);
+      return tx.apiKey.update({ where: { id: row.id }, data });
+    });
     await logKey(req, 'Changed', updated);
     return res.json({ apiKey: serializeApiKey(updated) });
   } catch (error) {
+    if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error updating an API key', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update the API key' });
@@ -372,12 +382,17 @@ router.post('/:id/regenerate', ...passwordChecked, async (req: Request<{ id: str
     if (isExpired(row.expiresAt)) {
       return validationError(res, 'This key has expired. Give it a new expiry before regenerating it.');
     }
-    if (!(await confirmedPassword(req, res, account, parsed.data.currentPassword, 'regenerate an API key'))) return;
+    const confirmed = await confirmedPassword(req, res, account, parsed.data.currentPassword, 'regenerate an API key');
+    if (!confirmed) return;
     const { key, keyHash, prefix } = issueApiKey();
-    const updated = await changeThatWaits(account.id, (tx) => tx.apiKey.update({ where: { id: row.id }, data: { keyHash, prefix, lastUsedAt: null } }));
+    const updated = await changeThatWaits(account.id, async (tx) => {
+      await holdToPassword(tx, confirmed);
+      return tx.apiKey.update({ where: { id: row.id }, data: { keyHash, prefix, lastUsedAt: null } });
+    });
     await logKey(req, 'Regenerated', updated);
     return res.json({ apiKey: serializeApiKey(updated), key });
   } catch (error) {
+    if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error regenerating an API key', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to regenerate the API key' });

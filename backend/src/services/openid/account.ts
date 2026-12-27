@@ -11,6 +11,7 @@ import { Prisma, type PlatformRole, type User } from '@prisma/client';
 import { getSystemSettings } from '../systemSettings';
 import type { SignInSettings } from '../signInSettings';
 import { changeThatWaits, theServerFor } from '../changeThatWaits';
+import { holdToPassword, type ConfirmedAccount } from '../confirmIdentity';
 import { isOnlyAdmin } from '../platformAdmins';
 import { restartAdminMfaGrace } from '../adminMfaPolicy';
 import { destroyUserLoginSessions } from '../sessionStore';
@@ -95,13 +96,18 @@ async function accountToLink(tx: Prisma.TransactionClient, identity: ProviderIde
 }
 
 /**
- * Let the person `identity` names sign in to `userId`, whose owner has just
- * proved they hold both. No email address comes into it, so this works with a
+ * Let the person `identity` names sign in to `account`, whose owner has just
+ * proved they hold both, if it still has the password they gave
+ * (holdToPassword). No email address comes into it, so this works with a
  * provider that verifies none, and the account keeps its password.
  */
-export async function connectAccount(userId: string, { issuer, subject }: ProviderIdentity): Promise<void> {
+export async function connectAccount(account: ConfirmedAccount, { issuer, subject }: ProviderIdentity): Promise<void> {
+  const userId = account.id;
   try {
-    await changeThatWaits(userId, (tx) => tx.user.update({ where: { id: userId }, data: { oidcIssuer: issuer, oidcSubject: subject } }));
+    await changeThatWaits(userId, async (tx) => {
+      await holdToPassword(tx, account);
+      await tx.user.update({ where: { id: userId }, data: { oidcIssuer: issuer, oidcSubject: subject } });
+    });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new SignInRefused('connected_elsewhere');
     throw error;

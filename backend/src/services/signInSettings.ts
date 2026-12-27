@@ -9,6 +9,8 @@
 
 import { prisma } from '../config/database';
 import type { Prisma, SignInSettings as Row } from '@prisma/client';
+import { changeThatWaits } from './changeThatWaits';
+import { holdToPassword, type ConfirmedAccount } from './confirmIdentity';
 import { signInFields } from '../validators/signInSettings';
 import { seal, unseal } from '../utils/sealed';
 import { publicUrl } from '../utils/publicUrl';
@@ -177,10 +179,20 @@ export async function previewSignInConfig(changes: SignInChanges): Promise<SignI
   return configOf({ ...(await storedRow()), ...asStored(changes) } as Row);
 }
 
-/** Store a change of them. With no limit on its wait for their row: nothing else writes it, and this does in a moment. */
-export async function saveSignInSettings(changes: SignInChanges): Promise<SignInConfig> {
+/**
+ * Store a change of them, if the administrator who confirmed it still has the
+ * password they gave (holdToPassword); a save that changes nothing asks for
+ * none. No limit on the wait for their own row: nothing else writes it, and
+ * this does in a moment.
+ */
+export async function saveSignInSettings(changes: SignInChanges, confirmed?: ConfirmedAccount): Promise<SignInConfig> {
   await storedRow();
-  return configOf(await prisma.signInSettings.update({ where: { id: 1 }, data: asStored(changes) }));
+  const save = (db: Prisma.TransactionClient) => db.signInSettings.update({ where: { id: 1 }, data: asStored(changes) });
+  if (!confirmed) return configOf(await save(prisma));
+  return configOf(await changeThatWaits(confirmed.id, async (tx) => {
+    await holdToPassword(tx, confirmed);
+    return save(tx);
+  }));
 }
 
 /** The address the provider sends people back to, to be registered with it. */

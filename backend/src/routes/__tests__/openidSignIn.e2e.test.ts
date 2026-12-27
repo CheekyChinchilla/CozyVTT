@@ -11,7 +11,7 @@
 
 import request from 'supertest';
 import type express from 'express';
-import type { PrismaClient, User } from '@prisma/client';
+import type { Prisma, PrismaClient, User } from '@prisma/client';
 import { createPrismaClient } from '../../config/prismaClient';
 import { createIsolatedSchema, type IsolatedSchema } from '../../__tests__/helpers/isolatedSchema';
 import { CLIENT_ID, CLIENT_SECRET, startOpenidProvider, type Person, type TestProvider } from '../../__tests__/helpers/openidProvider';
@@ -836,6 +836,47 @@ describe('the client secret', () => {
     await methods(['client_secret_post']);
     provider.tokenAuth = 'post';
     expect([(await signIn(teal)).to, provider.sentAuth]).toEqual(['/dashboard', 'post']);
+  });
+});
+
+describe('a password that is replaced while what it confirmed is under way', () => {
+  /** What comes of `ask` where the account has another password once that has waited for its row, or for what `also` holds. */
+  const askedAsReplaced = (id: string, ask: () => PromiseLike<request.Response>, also?: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
+    const { askedWhileHeld } = require('../../__tests__/helpers/lockWaits') as typeof import('../../__tests__/helpers/lockWaits');
+    return askedWhileHeld(db, {
+      lock: async (tx) => {
+        await tx.user.update({ where: { id }, data: { passwordHash: 'another' } });
+        await also?.(tx);
+      },
+      ask,
+      meanwhile: () => Promise.resolve(),
+    });
+  };
+
+  it('leaves how people sign in as it was', async () => {
+    const { id } = await db.user.findUniqueOrThrow({ where: { email: 'admin@test.invalid' } });
+    try {
+      const { status, body } = await askedAsReplaced(id, () => admin.put('/api/admin/sign-in').send({ autoRegister: false, currentPassword: PASSWORD }),
+        (tx) => tx.signInSettings.update({ where: { id: 1 }, data: { autoRegister: true } }));
+      expect([status, body]).toEqual([401, { error: 'Authentication Failed', message: 'Current password is incorrect' }]);
+      expect((await db.signInSettings.findFirstOrThrow()).autoRegister).toBe(true);
+    } finally {
+      await db.user.update({ where: { id }, data: { passwordHash } });
+    }
+  });
+
+  it.each(['before the provider sends its owner back', 'after'] as const)('connects nobody to the account: replaced %s', async (when) => {
+    const sub = when === 'after' ? 'avocet' : 'phalarope';
+    const { id } = await account(`${sub}@test.invalid`);
+    const agent = browser();
+    await agent.post('/api/auth/login').send({ email: `${sub}@test.invalid`, password: PASSWORD });
+    const start = await agent.post('/api/auth/openid/connect').send({ currentPassword: PASSWORD });
+    provider.next = { person: { sub } };
+    const back = () => agent.get('/api/auth/openid/callback').query(flowAt(start.body.url));
+    if (when !== 'after') await db.user.update({ where: { id }, data: { passwordHash: 'another' } });
+    const { headers } = await (when === 'after' ? askedAsReplaced(id, back) : back());
+    expect(headers.location).toBe('/profile?openid_error=expired');
+    expect(await db.user.count({ where: { oidcSubject: sub } })).toBe(0);
   });
 });
 

@@ -4,7 +4,7 @@ import type { SessionData } from 'express-session';
 import type { Prisma, User } from '@prisma/client';
 import qrcode from 'qrcode';
 import { registerUser, authenticateUser, sanitizeUser, hashPassword, verifyPassword, RegistrationError, answeredBusy } from '../services/auth';
-import { confirmIdentity } from '../services/confirmIdentity';
+import { answeredReplaced, confirmIdentity, holdToPassword } from '../services/confirmIdentity';
 import { getSignInConfig, ownEmailChangeAllowed } from '../services/signInSettings';
 import { rememberMeMaxAge } from '../config/sessionDurations';
 import { validatePasswordStrength } from '../utils/validation';
@@ -832,6 +832,7 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
     // so it is void with it.
     const passwordHash = await hashPassword(newPassword);
     await changeThatWaits(user.id, async (tx) => {
+      await holdToPassword(tx, user);
       await tx.user.update({
         where: { id: user.id },
         data: {
@@ -860,6 +861,7 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
       message: 'Password changed successfully',
     });
   } catch (error) {
+    if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error in change-password', { err: error });
     return res.status(500).json({
@@ -897,7 +899,7 @@ router.delete('/account', requireAuth, hashingPerAddress, passwordCheckLimiter, 
     // See services/accountDeletion.ts for what stays and what goes. The
     // instance must keep an admin (services/platformAdmins), which the
     // deletion checks in its own transaction.
-    const deletion = await deleteAccount(userId);
+    const deletion = await deleteAccount(userId, userId, user);
     if (!deletion.deleted && deletion.refused === 'onlyAdmin') {
       return res.status(409).json({
         error: 'Conflict',
@@ -919,6 +921,7 @@ router.delete('/account', requireAuth, hashingPerAddress, passwordCheckLimiter, 
 
     return res.status(200).json({ message: 'Account deleted successfully' });
   } catch (error) {
+    if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Incorrect password')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error deleting account', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete account' });
@@ -975,10 +978,10 @@ router.post('/mfa/setup', requireAuth, hashingPerAddress, credentialLimiter, asy
 
     // Store the pending secret (not enabled yet), unless another setup was
     // finished while this waited: that one's secret is in the person's app.
-    const { count } = await changeThatWaits(userId, (tx) => tx.user.updateMany({
-      where: { id: userId, mfaEnabled: false },
-      data: { mfaSecret: secret },
-    }));
+    const { count } = await changeThatWaits(userId, async (tx) => {
+      await holdToPassword(tx, user);
+      return tx.user.updateMany({ where: { id: userId, mfaEnabled: false }, data: { mfaSecret: secret } });
+    });
     if (count === 0) return res.status(400).json(DISABLE_MFA_FIRST);
     forgetTotpSteps(userId);
 
@@ -991,6 +994,7 @@ router.post('/mfa/setup', requireAuth, hashingPerAddress, credentialLimiter, asy
       secret,
     });
   } catch (error) {
+    if (answeredReplaced(req, res, error, credentialLimiter, 'Incorrect password')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error in MFA setup', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to setup MFA' });
@@ -1252,14 +1256,17 @@ router.post('/mfa/disable', requireAuth, hashingPerAddress, credentialLimiter, a
     }
 
     // Disable MFA, unless they were made an administrator meanwhile
-    const disabled = await changeByCode(userId, code, (tx) => tx.user.updateMany({
-      where: { id: userId, platformRole: { not: 'ADMIN' } },
-      data: {
-        mfaEnabled: false,
-        mfaSecret: null,
-        mfaBackupCodes: [],
-      },
-    }));
+    const disabled = await changeByCode(userId, code, async (tx) => {
+      await holdToPassword(tx, user);
+      return tx.user.updateMany({
+        where: { id: userId, platformRole: { not: 'ADMIN' } },
+        data: {
+          mfaEnabled: false,
+          mfaSecret: null,
+          mfaBackupCodes: [],
+        },
+      });
+    });
     if (disabled.count === 0) return res.status(403).json(ADMINS_KEEP_MFA);
     forgetTotpSteps(userId);
 
@@ -1271,6 +1278,7 @@ router.post('/mfa/disable', requireAuth, hashingPerAddress, credentialLimiter, a
 
     return res.status(200).json({ message: 'MFA disabled successfully' });
   } catch (error) {
+    if (answeredReplaced(req, res, error, credentialLimiter, 'Incorrect password')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error disabling MFA', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to disable MFA' });
@@ -1310,16 +1318,17 @@ router.post('/mfa/backup-codes', requireAuth, hashingPerAddress, credentialLimit
     const plainCodes = generateBackupCodes();
     const hashedCodes = await hashBackupCodes(plainCodes);
 
-    await changeThatWaits(userId, (tx) => tx.user.update({
-      where: { id: userId },
-      data: { mfaBackupCodes: hashedCodes },
-    }));
+    await changeThatWaits(userId, async (tx) => {
+      await holdToPassword(tx, user);
+      await tx.user.update({ where: { id: userId }, data: { mfaBackupCodes: hashedCodes } });
+    });
 
     return res.status(200).json({
       message: 'Backup codes regenerated. Save these securely - they will not be shown again.',
       backupCodes: plainCodes,
     });
   } catch (error) {
+    if (answeredReplaced(req, res, error, credentialLimiter, 'Incorrect password')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error regenerating backup codes', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to regenerate backup codes' });

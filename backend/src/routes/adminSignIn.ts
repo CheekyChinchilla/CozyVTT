@@ -13,7 +13,7 @@ import { requireAdmin, requireAuth } from '../middleware/auth';
 import { asksForPassword, passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
 import { answeredBusy } from '../services/auth';
-import { confirmIdentity } from '../services/confirmIdentity';
+import { answeredReplaced, confirmIdentity, type ConfirmedAccount } from '../services/confirmIdentity';
 import { discover, endpointsIn, refusedEndpoint } from '../services/openid/provider';
 import {
   getSignInConfig,
@@ -133,8 +133,9 @@ router.put('/sign-in', hashingPerAddressWhen(asksForPassword), passwordCheckLimi
     const risk = lockoutRisk(req, changes, before, await previewSignInConfig(changes));
     if (risk) return refuse(res, 409, 'Conflict', risk);
 
+    let confirmedBy: ConfirmedAccount | undefined;
     if (changed.length > 0) {
-      const user = await prisma.user.findUniqueOrThrow({ where: { id: req.session.userId! }, select: { passwordHash: true } });
+      const user = await prisma.user.findUniqueOrThrow({ where: { id: req.session.userId! }, select: { id: true, passwordHash: true } });
       const confirmed = await confirmIdentity(req, user, currentPassword, {
         missing: 'Enter your current password to change how people sign in',
         wrong: 'Current password is incorrect',
@@ -143,12 +144,14 @@ router.put('/sign-in', hashingPerAddressWhen(asksForPassword), passwordCheckLimi
         if (confirmed.wrongPassword) passwordCheckLimiter.recordFailure(req);
         return res.status(confirmed.status).json(confirmed.body);
       }
+      confirmedBy = user;
     }
 
-    const saved = await saveSignInSettings(changes);
+    const saved = await saveSignInSettings(changes, confirmedBy);
     if (changed.length > 0) await writeAdminLog(req.session.userId!, `Updated sign-in settings: ${changed.join(', ')}`, 'WARNING');
     return res.json(forAdmin(req, saved));
   } catch (error) {
+    if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
     if (answeredBusy(res, error)) return;
     logger.error('Error updating the sign-in settings', { err: error });
     return refuse(res, 500, 'Internal Server Error', 'Failed to update the sign-in settings');

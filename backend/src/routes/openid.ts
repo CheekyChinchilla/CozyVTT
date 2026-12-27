@@ -17,12 +17,12 @@ import { Router, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../config/database';
-import { holdForMfa, signIn } from './auth';
+import { holdForMfa, passwordMark, signIn } from './auth';
 import { requireAuth } from '../middleware/auth';
 import { passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
 import { answeredBusy } from '../services/auth';
-import { confirmIdentity } from '../services/confirmIdentity';
+import { confirmIdentity, PasswordReplaced } from '../services/confirmIdentity';
 import { getSignInConfig, type SignInConfig } from '../services/signInSettings';
 import { SignInRefused, accountFor, connectAccount } from '../services/openid/account';
 import { authorizationUrl, identityFor, randomText, type ProviderIdentity } from '../services/openid/provider';
@@ -60,6 +60,8 @@ const FlowSchema = z.object({
   confirming: z.string().optional(),
   /** Set when a signed-in person is connecting their account to the provider. */
   connecting: z.string().optional(),
+  /** Which password they gave for that (`passwordMark`), null where the account had none. */
+  connectingMark: z.string().nullable().optional(),
 });
 type Flow = z.infer<typeof FlowSchema>;
 
@@ -94,7 +96,7 @@ async function startFlow(
   req: Request,
   res: Response,
   config: SignInConfig,
-  about: Pick<Flow, 'next' | 'confirming' | 'connecting'>,
+  about: Pick<Flow, 'next' | 'confirming' | 'connecting' | 'connectingMark'>,
 ): Promise<string> {
   const flow: Flow = { state: randomText(), nonce: randomText(), verifier: randomText(), startedAt: Date.now(), ...about };
   const url = await authorizationUrl(config, flow, (about.confirming ?? about.connecting) !== undefined);
@@ -167,7 +169,7 @@ router.post('/connect', requireAuth, hashingPerAddress, passwordCheckLimiter, as
       if (confirmed.wrongPassword) passwordCheckLimiter.recordFailure(req);
       return res.status(confirmed.status).json(confirmed.body);
     }
-    return res.json({ url: await startFlow(req, res, config, { next: '/profile', connecting: userId }) });
+    return res.json({ url: await startFlow(req, res, config, { next: '/profile', connecting: userId, connectingMark: passwordMark(user.passwordHash) }) });
   } catch (error) {
     if (answeredBusy(res, error)) return;
     logger.error('Could not start connecting an account to the OpenID Connect provider', { err: error });
@@ -246,7 +248,10 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
         logNotConfirmed(flow.connecting, 'connecting', 'signed_in_earlier');
         return failed('not_confirmed');
       }
-      await connectAccount(flow.connecting, identity);
+      // The password they gave, which may have been replaced since.
+      const account = await prisma.user.findUnique({ where: { id: flow.connecting }, select: { id: true, passwordHash: true } });
+      if (!account || passwordMark(account.passwordHash) !== flow.connectingMark) return failed('expired');
+      await connectAccount(account, identity);
       return res.redirect(flow.next);
     }
 
@@ -265,6 +270,7 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
     }
     return res.redirect(flow.next);
   } catch (error) {
+    if (error instanceof PasswordReplaced) return failed('expired');
     if (error instanceof SignInRefused) {
       logger.info('Refused a sign-in through the OpenID Connect provider', { reason: error.reason });
       return failed(error.reason);

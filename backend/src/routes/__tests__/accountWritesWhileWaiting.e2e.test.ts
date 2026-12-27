@@ -37,6 +37,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { packageOf } from '../../__tests__/helpers/installedPackage';
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
+import { passwordCheckLimiter } from '../../middleware/authLimiters';
 import { registerUser, REGISTRATION_LOCK_KEY } from '../../services/auth';
 import { changesWaiting, LIVE_CHANGE, NOT_MADE, WaitedTooLong, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { issueApiKey } from '../../services/apiKeys';
@@ -49,6 +50,7 @@ import { backgroundWork } from '../../utils/backgroundWork';
 import { hashBackupCodes } from '../../utils/backupCodes';
 import { forgetTotpSteps, newTotpSecret } from '../../utils/totp';
 import { MAX_API_KEYS_PER_ACCOUNT } from '../../validators/apiKeys';
+import { credentialLimiter } from '../auth';
 
 jest.setTimeout(30_000);
 
@@ -268,6 +270,55 @@ it('imports no game system for an administrator who is none by the time it is st
   } finally {
     await prisma.installedGameSystem.deleteMany({ where: { id: 'late-import' } });
   }
+});
+
+describe('a change its owner confirmed with a password that is replaced by the time it is made', () => {
+  /** The account as someone taking it back has it, until that is stored, and its keys, so that each change below waits. */
+  const replaced = (id: () => string): Lock => async (tx) => {
+    await account(id)(tx);
+    await tx.$queryRaw`SELECT id FROM "ApiKey" WHERE "userId" = ${id()} FOR UPDATE`;
+    await tx.user.update({ where: { id: id() }, data: { passwordHash: 'another' } });
+  };
+  const CURRENT = 'Current password is incorrect';
+  const INCORRECT = 'Incorrect password';
+  const CONFIRMED: [what: string, who: 'person' | 'guarded', asked: () => request.Test, limiter: typeof credentialLimiter, message: string][] = [
+    ['a change of one\'s address', 'person', () => agents.person.put(`/api/users/${ids.person}`).send({ email: newcomer, currentPassword: TEST_PASSWORD }), passwordCheckLimiter, CURRENT],
+    ['a change of one\'s password', 'person', () => agents.person.post('/api/auth/change-password').send({ currentPassword: TEST_PASSWORD, newPassword: NEW_PASSWORD }), passwordCheckLimiter, CURRENT],
+    ['the start of two-factor setup', 'person', () => agents.person.post('/api/auth/mfa/setup').send({ password: TEST_PASSWORD }), credentialLimiter, INCORRECT],
+    ['turning two-factor sign-in off', 'guarded', () => agents.guarded.post('/api/auth/mfa/disable').send({ password: TEST_PASSWORD, token: code() }), credentialLimiter, INCORRECT],
+    ['new backup codes', 'guarded', () => agents.guarded.post('/api/auth/mfa/backup-codes').send({ password: TEST_PASSWORD }), credentialLimiter, INCORRECT],
+    ['a new API key', 'person', () => agents.person.post('/api/api-keys').send({ name: 'Second', permissions: { '*': 'read' }, currentPassword: TEST_PASSWORD, expiresAt: null }), passwordCheckLimiter, CURRENT],
+    ['an API key that reaches more', 'person', () => agents.person.patch(`/api/api-keys/${ids.key}`).send({ permissions: { '*': 'write' }, currentPassword: TEST_PASSWORD }), passwordCheckLimiter, CURRENT],
+    ['a new secret for an API key', 'person', () => agents.person.post(`/api/api-keys/${ids.key}/regenerate`).send({ currentPassword: TEST_PASSWORD }), passwordCheckLimiter, CURRENT],
+  ];
+
+  it.each(CONFIRMED)('is answered and counted as a wrong password is, and changes nothing: %s', async (_what, who, asked, limiter, message) => {
+    const counted = jest.spyOn(limiter, 'recordFailure').mockImplementation(() => undefined);
+    // But for what replaced the password.
+    const others = ({ accounts: all, ...rest }: Awaited<ReturnType<typeof stored>>) => ({ ...rest, accounts: all.map((one) => (one.id === ids[who] ? { ...one, passwordHash: '', updatedAt: null } : one)) });
+    const was = await stored();
+    const { status, body } = await askedWhileHeld(prisma, { lock: replaced(() => ids[who]), ask: asked, meanwhile: () => Promise.resolve() });
+    expect({ status, body: body as unknown }).toEqual({ status: 401, body: { error: 'Authentication Failed', message } });
+    expect(counted).toHaveBeenCalledTimes(1);
+    const now = await stored();
+    expect(others(now)).toEqual(others(was));
+    expect(now.accounts.find(({ id }) => id === ids[who])?.passwordHash).toBe('another');
+    expect(emails).not.toHaveBeenCalled();
+  });
+
+  it('keeps the account that was to be deleted', async () => {
+    const { id, email } = await createTestUser({ displayName: 'Going' });
+    try {
+      const agent = await signedIn(email);
+      const counted = jest.spyOn(passwordCheckLimiter, 'recordFailure').mockImplementation(() => undefined);
+      const { status, body } = await askedWhileHeld(prisma, { lock: replaced(() => id), ask: () => agent.delete('/api/auth/account').send({ password: TEST_PASSWORD }), meanwhile: () => Promise.resolve() });
+      expect({ status, body: body as unknown }).toEqual({ status: 401, body: { error: 'Authentication Failed', message: INCORRECT } });
+      expect(counted).toHaveBeenCalledTimes(1);
+      expect(await prisma.user.count({ where: { id } })).toBe(1);
+    } finally {
+      await cleanupUsers([id]);
+    }
+  });
 });
 
 describe('someone who may not change a character template any more once their change of it is made', () => {
@@ -497,7 +548,7 @@ describe('a new account', () => {
 describe('a sign-in through a provider', () => {
   const identity = { issuer: 'https://id.example.test', subject: 'ferrier', claims: { sub: 'ferrier' } };
   it.each([
-    ['connecting an account', () => connectAccount(ids.person, identity)],
+    ['connecting an account', () => connectAccount({ id: ids.person, passwordHash: String(accounts.find(({ id }) => id === ids.person)?.passwordHash) }, identity)],
     ['bringing its account in step', async () => {
       const { settings } = await getSignInConfig();
       return accountFor(identity, { ...settings, groupsClaim: '', permissionsClaim: '' });

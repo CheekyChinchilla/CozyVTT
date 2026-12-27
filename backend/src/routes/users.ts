@@ -7,7 +7,7 @@ import { prisma } from '../config/database';
 import { Prisma, type User } from '@prisma/client';
 import { toJson } from '../utils/prisma-json';
 import { sanitizeUser, hashPassword, answeredBusy } from '../services/auth';
-import { confirmIdentity } from '../services/confirmIdentity';
+import { answeredReplaced, confirmIdentity, holdToPassword } from '../services/confirmIdentity';
 import { getSignInConfig, ownEmailChangeAllowed, OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
 import { validateEmail, sanitizeInput } from '../utils/validation';
 import { LINK_NOT_SENT, beforeAnEmail, isSmtpConfigured, sendPasswordResetEmail, sendEmailChangedNotice } from '../services/email';
@@ -194,6 +194,8 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
 
     // The previous address, when this request changes it.
     let emailChangedFrom: string | null = null;
+    // Whether its owner confirmed that with their password, which then has to be theirs still.
+    let ownerConfirmed = false;
 
     if (email !== undefined) {
       // Validate email format
@@ -238,6 +240,7 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
             if (confirmed.wrongPassword) passwordCheckLimiter.recordFailure(req);
             return res.status(confirmed.status).json(confirmed.body);
           }
+          ownerConfirmed = true;
         }
 
         // Check if email is already taken by another user
@@ -353,6 +356,7 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
       | { kind: 'gone' };
     const toUser = updateData.platformRole === 'USER';
     const write = async (tx: Prisma.TransactionClient): Promise<Written> => {
+      if (ownerConfirmed) await holdToPassword(tx, existingUser);
       let before = existingUser;
       if (toUser) {
         const current = await tx.user.findUnique({ where: { id } });
@@ -456,6 +460,7 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
       user: sanitizeUser(updatedUser),
     });
   } catch (error) {
+    if (answeredReplaced(req, res, error, passwordCheckLimiter, 'Current password is incorrect')) return;
     if (answeredBusy(res, error)) return;
     // Another account took the new address after the check above.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {

@@ -38,6 +38,7 @@ import { deleteFile } from '../utils/fileUtils';
 import logger from '../utils/logger';
 import { destroyUserLoginSessions } from './sessionStore';
 import { holdToAdmin, isOnlyAdmin } from './platformAdmins';
+import { holdToPassword, type ConfirmedAccount } from './confirmIdentity';
 import { changeThatWaits, theServerFor } from './changeThatWaits';
 
 /**
@@ -139,15 +140,18 @@ async function personalUploadUses(userId: string, until: number): Promise<Map<st
  * seat handed over meanwhile, is seen before anything is written. Where
  * someone has a row it needs, such as a file in a campaign that is being
  * deleted, it waits holding nothing (changeThatWaits) and gives up at
- * ACCOUNT_DELETION's limit, with nothing changed.
+ * ACCOUNT_DELETION's limit, with nothing changed. One its owner confirmed
+ * (`confirmed`) needs the account to have the same password still
+ * (holdToPassword).
  */
-export async function deleteAccount(userId: string, by: string = userId): Promise<AccountDeletion> {
+export async function deleteAccount(userId: string, by: string = userId, confirmed?: ConfirmedAccount): Promise<AccountDeletion> {
   type Inside =
     | Exclude<AccountDeletion, { deleted: true }>
     | (Extract<AccountDeletion, { deleted: true }> & { email: string; leftPersonal: LeftPersonal[] });
   const until = Date.now() + ACCOUNT_DELETION.timeout;
   const usesRead = await personalUploadUses(userId, until);
   return changeThatWaits(by, async (tx, waitForTheRest): Promise<Inside> => {
+    if (confirmed) await holdToPassword(tx, confirmed);
     const account = await tx.user.findUnique({ where: { id: userId }, select: { platformRole: true, email: true } });
     if (account?.platformRole === 'ADMIN' && (await isOnlyAdmin(userId, tx))) {
       return { deleted: false, refused: 'onlyAdmin' };

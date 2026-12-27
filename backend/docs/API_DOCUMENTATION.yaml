@@ -100,7 +100,9 @@ info:
     all it waits for, the deletion of an account 30, and that of a campaign
     40. A change is judged again once its wait is
     over, and refused where its sender may not make it any more, as an
-    administrator who is none by then. One account may have 20
+    administrator who is none by then. One confirmed with the account's
+    password answers 401 as a wrong password does, and counts as one, where
+    that password was replaced meanwhile. One account may have 20
     changes waiting at once, over REST and at the live table together; past
     that, a request that could wait answers 429 `You have too many changes
     waiting already. This one was not made: try again in a moment.` All
@@ -2112,7 +2114,9 @@ paths:
         which always goes to the sign-in page. A sign-in whose account was given
         a temporary password, or turned two-factor sign-in on, while it was
         being made goes back with `expired` too, and the next try finds the
-        account as it is. The codes: `expired`,
+        account as it is. A connection whose account got another password since
+        `POST /api/auth/openid/connect` goes back to `/profile` with it, and
+        connects nobody. The codes: `expired`,
         `cancelled` (the provider answered `access_denied`), `provider`
         (anything else went wrong; the server log says what), `off` (the
         provider is no longer set up), `no_group`, `no_permissions`,
