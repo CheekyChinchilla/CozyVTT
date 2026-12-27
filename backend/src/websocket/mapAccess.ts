@@ -105,7 +105,8 @@ export async function withMapLockedFor<T>(
   { gmOnly, saved, telling, ...change }: MemberChange<T> = {},
 ): Promise<T | Refused> {
   const until = Date.now() + MAP_TURN_LIMITS.waitMs;
-  const next = await turnThatIsWaitedFor(member.userId, asking, `${member.campaignId}:${mapId}`, until, mapChangesWaiting);
+  const isGm = member.role === 'GM';
+  const next = await turnThatIsWaitedFor(member.userId, asking, `${member.campaignId}:${mapId}`, until, { room: mapChangesWaiting, goesAhead: isGm });
   let changing: Promise<{ made: T } | Refused>;
   try {
     if (!(await within(MAP_TURN_LIMITS.tellMs, 'Asking whose map it is', mayActOnMap(mapId, member)))) return NOT_THEIR_MAP;
@@ -117,6 +118,7 @@ export async function withMapLockedFor<T>(
       return { made: await fn(tx, role) };
     }, {
       sender: member.userId,
+      isGm,
       until,
       ...change,
       saved: (outcome) => { if ('made' in outcome) saved?.(outcome.made); },

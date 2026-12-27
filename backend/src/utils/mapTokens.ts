@@ -27,9 +27,9 @@ import { askBriefly, changeThatWaits, KEPT_AT_ONCE, notMade, turnThatIsWaitedFor
  * Writers in line for each map in this process (see utils/turnQueue.ts): a
  * writer waits for the one before it, holding nothing, and only then opens its
  * transaction, so a burst of edits to one map cannot take the whole pool. The
- * changes are made in the order they came, and no member has more than a few
- * places in the line, so one who sends a hundred keeps the GM waiting for a
- * few of them.
+ * changes are made in the order they came, but no member has more than a few
+ * places in the line, and the GM's are made after a few of the others' at
+ * most, however many members send them.
  */
 const mapTurns = createTurnQueue();
 
@@ -52,16 +52,24 @@ export function writersWaitingFor(mapId: string): number {
 export const MAP_CHANGES_WAITING = { each: 100, all: 400, ...KEPT_AT_ONCE };
 export const mapChangesWaiting = createWaitingRoom(MAP_CHANGES_WAITING);
 
+/** Who a change of a map is counted as, and how it waits for the others'. */
+export interface WhoseChange {
+  /** Whose change it is, by their id: how many of theirs may wait (MAP_CHANGES_WAITING), and what it is made after. What the server changes once they have changed something is theirs too. */
+  sender?: string;
+  /** Whether they sent it as the GM of the map's table, whose changes wait for a few of the others' at most (TURNS_BEFORE_THE_GM in utils/turnQueue.ts). It says nothing of what they may change. */
+  isGm?: boolean;
+}
+
 /**
  * Wait for the turn of each of the given maps as one of `sender`'s changes,
  * no longer than `until` (turnThatIsWaitedFor). They are taken in one order
  * whoever asks; the returned function gives them all back.
  */
-async function turnsFor(ids: readonly string[], sender: string | undefined, until: number): Promise<() => void> {
+async function turnsFor(ids: readonly string[], { sender, isGm }: WhoseChange, until: number): Promise<() => void> {
   const releases: Array<() => void> = [];
   const release = () => { for (const giveBack of releases.reverse()) giveBack(); };
   try {
-    for (const mapId of ids) releases.push(await turnThatIsWaitedFor(sender, mapTurns, mapId, until, mapChangesWaiting));
+    for (const mapId of ids) releases.push(await turnThatIsWaitedFor(sender, mapTurns, mapId, until, { room: mapChangesWaiting, goesAhead: isGm }));
   } catch (error) {
     release();
     throw error;
@@ -193,7 +201,7 @@ async function tellThenRelease({ tell, missed }: MapTelling, release: () => void
  * as those the update of a game system holds on many maps for as long as it
  * takes. Returns as tellThenRelease does, and never fails.
  *
- * `sender` is whoever's event asks for it, such as a refused drop that is put
+ * `asked` is whose event asks for it, such as a refused drop that is put
  * back. It is one of their changes that wait for the map then, and past
  * MAP_CHANGES_WAITING, or once it has waited as long as a change may, it is
  * `missed`: kept as what the pages could not be told is, of which there is one
@@ -201,10 +209,10 @@ async function tellThenRelease({ tell, missed }: MapTelling, release: () => void
  * no limit on its wait: it is read once it has the turn, so it is never late
  * news, and each turn ahead of it ends (MAP_TURN_LIMITS).
  */
-export async function tellInMapTurn(mapId: string, telling: MapTelling, sender?: string): Promise<void> {
+export async function tellInMapTurn(mapId: string, telling: MapTelling, asked?: WhoseChange): Promise<void> {
   let release: () => void;
   try {
-    release = await (sender === undefined ? mapTurns.turnFor(mapId) : turnThatIsWaitedFor(sender, mapTurns, mapId, Date.now() + MAP_TURN_LIMITS.waitMs, mapChangesWaiting));
+    release = await (asked === undefined ? mapTurns.turnFor(mapId) : turnThatIsWaitedFor(asked.sender, mapTurns, mapId, Date.now() + MAP_TURN_LIMITS.waitMs, { room: mapChangesWaiting, goesAhead: asked.isGm }));
   } catch (error) {
     if (notMade(error) === null) throw error;
     telling.missed();
@@ -214,9 +222,7 @@ export async function tellInMapTurn(mapId: string, telling: MapTelling, sender?:
 }
 
 /** What withMapsLocked may be given beside the change itself. */
-export interface MapChange<T> {
-  /** Whose change it is, by their id: how many of theirs may wait (MAP_CHANGES_WAITING), and what it is made after. What the server changes once they have changed something is theirs too. */
-  sender?: string;
+export interface MapChange<T> extends WhoseChange {
   /** When it stops waiting for the maps, where that is not MAP_TURN_LIMITS.waitMs from now. */
   until?: number;
   /**
@@ -275,10 +281,10 @@ export interface MapChange<T> {
 export async function withMapsLocked<T>(
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  { sender, until = Date.now() + MAP_TURN_LIMITS.waitMs, first, timeout = TRANSACTION_MS, saved, telling }: MapChange<T> = {},
+  { sender, isGm, until = Date.now() + MAP_TURN_LIMITS.waitMs, first, timeout = TRANSACTION_MS, saved, telling }: MapChange<T> = {},
 ): Promise<T> {
   const ids = [...new Set(mapIds)].sort();
-  const release = await turnsFor(ids, sender, until);
+  const release = await turnsFor(ids, { sender, isGm }, until);
   const howTold = (result: T): MapTelling | null => {
     try {
       return telling?.(result) ?? null;

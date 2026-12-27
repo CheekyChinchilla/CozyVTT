@@ -2072,6 +2072,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       first: holdsToPackage ? (tx) => holdToPackage(tx, hold) : undefined,
       timeout: GUARDED_TRANSACTION_MS,
       sender: req.session.userId,
+      isGm: sentAs === 'GM',
       until,
     }));
     if (!('done' in written)) return sendRefusal(res, written);
@@ -2370,7 +2371,7 @@ async function withMapsLockedForGm<T>(
     const role = await roleNow(tx, senderOf(req));
     if (role !== 'GM') return { refusal: gmRefusalFor(role) };
     return { made: await fn(tx) };
-  }, { sender: req.session.userId, ...change, telling: (result) => ('made' in result ? telling?.(result.made) ?? null : null) });
+  }, { sender: req.session.userId, isGm: true, ...change, telling: (result) => ('made' in result ? telling?.(result.made) ?? null : null) });
   return 'made' in outcome ? outcome.made : outcome.refusal;
 }
 

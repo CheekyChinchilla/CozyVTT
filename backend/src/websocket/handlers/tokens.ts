@@ -553,7 +553,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           }
         }
       });
-    }), socket.userId);
+    }), { sender: socket.userId });
   }
 
   /**
@@ -643,7 +643,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       // After this token's last drop has been judged, which reads the drag, and
       // put back where it was refused, which waits for the map.
-      done = await turnThatIsWaitedFor(userId, moveTurns, tokenId, Date.now() + MAP_TURN_LIMITS.waitMs, mapChangesWaiting);
+      done = await turnThatIsWaitedFor(userId, moveTurns, tokenId, Date.now() + MAP_TURN_LIMITS.waitMs, { room: mapChangesWaiting });
 
       // A new drag: whoever this token's frames went to last time is decided
       // afresh, in case the last drag never reached token.move.end. Cleared
@@ -854,7 +854,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // for its last drop too, with one limit for that and the map.
       const until = Date.now() + MAP_TURN_LIMITS.waitMs;
       putBack = () => putBackUnjudged(campaignId, tokenId);
-      done = await turnThatIsWaitedFor(userId, moveTurns, tokenId, until, mapChangesWaiting);
+      done = await turnThatIsWaitedFor(userId, moveTurns, tokenId, until, { room: mapChangesWaiting });
       putBack = undefined;
 
       const asked = await droppedToken(socket, { campaignId, userId, role: sentAs }, mapId, tokenId);
@@ -912,7 +912,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         });
       });
       /** A drop refused before the map's lock is asked for: put back by the map as it is now. */
-      const putBackAsItStands = () => tellInMapTurn(mapId, puttingBack, userId);
+      const putBackAsItStands = () => tellInMapTurn(mapId, puttingBack, { sender: userId, isGm: role === 'GM' });
       putBack = putBackAsItStands;
 
       // One a player is not sent and does not control is no token to them. A
@@ -990,6 +990,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         return { was, written: tokens[index], stored: { ...fresh, tokens } };
       }, {
         sender: userId,
+        isGm: role === 'GM',
         until,
         // In the map's turn, or an edit that moved the token since could be
         // told first, and this then put the token back where it was.

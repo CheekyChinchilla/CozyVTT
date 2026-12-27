@@ -195,12 +195,26 @@ describe('changes that wait for their turn at a map', () => {
     expect(ran).toHaveLength(42);
   });
 
+  it('are the GM\'s after three of the others\' at most, however many others there are, told in the map\'s turn or made', async () => {
+    const [mapId, letGo, ran] = [randomUUID(), pending<void>(), [] as string[]];
+    const holding = tellInMapTurn(mapId, { tell: () => letGo.promise, missed: () => undefined });
+    const players = Array.from({ length: 30 }, (_, n) => withMapsLocked([mapId], async () => { ran.push('player'); }, { sender: `player ${n % 10}` }));
+    const gm = [
+      withMapsLocked([mapId], async () => { ran.push('gm'); }, { sender: 'gm', isGm: true }),
+      tellInMapTurn(mapId, { tell: async () => { ran.push('gm told'); }, missed: () => undefined }, { sender: 'gm', isGm: true }),
+    ];
+    letGo.settle();
+    await Promise.all([holding, ...players, ...gm]);
+    expect(ran.slice(0, 5)).toEqual(['player', 'player', 'gm', 'gm told', 'player']);
+    expect(ran).toHaveLength(32);
+  });
+
   it('count what a member has told in the map\'s turn, which is kept for later past the limit and once it has waited so long', async () => {
     jest.replaceProperty(MAP_CHANGES_WAITING, 'each', 3);
     jest.replaceProperty(MAP_TURN_LIMITS, 'waitMs', 200);
     const [mapId, letGo, went] = [randomUUID(), pending<void>(), [] as string[]];
     const holding = tellInMapTurn(mapId, { tell: () => letGo.promise, missed: () => undefined });
-    const telling = (n: number) => tellInMapTurn(mapId, { tell: async () => { went.push(`told ${n}`); }, missed: () => { went.push(`kept ${n}`); } }, 'player');
+    const telling = (n: number) => tellInMapTurn(mapId, { tell: async () => { went.push(`told ${n}`); }, missed: () => { went.push(`kept ${n}`); } }, { sender: 'player' });
     const all = [0, 1, 2, 3, 4].map(telling);
     expect([writersWaitingFor(mapId), mapChangesWaiting.waiting('player')]).toEqual([3, 3]);
     await Promise.all(all.slice(3));

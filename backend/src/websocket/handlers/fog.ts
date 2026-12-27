@@ -138,7 +138,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // Fog hides tokens from a player, and one the GM uncovered after
       // their page read the map and before it joined the table was told to
       // everyone but them. They are given what the map sends them now.
-      if (role !== 'GM') await tellInMapTurn(mapId, tellingFogAsked(io, campaignId, mapId, socket), userId);
+      if (role !== 'GM') await tellInMapTurn(mapId, tellingFogAsked(io, campaignId, mapId, socket), { sender: userId });
       else sendFogTo(socket, mapId, fog);
     } catch (error) {
       // A map stored before the size limits can be too large for fog. Say

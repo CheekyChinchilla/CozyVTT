@@ -241,16 +241,18 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
 /**
  * A turn at what one change has at a time, such as a file, as one of
  * `sender`'s changes that wait and no longer than `until`. Those who wait for
- * it have it in the order they came, but for one with many there
- * (utils/turnQueue.ts). Returns what gives the turn back. Throws WaitedTooLong where it had none by then, and
- * TooManyWaiting where too many wait already, in `room` where they are counted
- * apart from the rest.
+ * it have it in the order they came, but for one with many there and the GM,
+ * who `goesAhead` (utils/turnQueue.ts). Returns what gives the turn back.
+ * Throws WaitedTooLong where it had none by then, and TooManyWaiting where too
+ * many wait already, in `room` where they are counted apart from the rest.
  */
-export async function turnThatIsWaitedFor(sender: string | undefined, turns: TurnQueue, key: string, until: number, room: WaitingRoom = waitingRoom): Promise<() => void> {
+export async function turnThatIsWaitedFor(
+  sender: string | undefined, turns: TurnQueue, key: string, until: number, { room = waitingRoom, goesAhead = false }: { room?: WaitingRoom; goesAhead?: boolean } = {},
+): Promise<() => void> {
   const place = room.enter(sender ?? NOBODY, undefined, false, keptWhileItWaits());
   try {
     if (turns.isTaken(key)) place.waits();
-    const asked = turns.askFor(key, sender);
+    const asked = turns.askFor(key, sender, goesAhead);
     const release = await place.unlessItGivesWay(by(until, asked.turn, null)).catch((error: unknown) => { asked.giveUp(); throw error; });
     if (release !== null) return release;
     asked.giveUp();

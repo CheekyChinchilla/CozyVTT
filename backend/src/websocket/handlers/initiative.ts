@@ -264,7 +264,7 @@ async function setTokenInitiative(mapId: string, tokenId: string, value: number 
     if (!canControlToken(now, held.controlledBy, member.userId) || !canReadMap(now, mapId, fresh.campaign.currentMapId)) return { nowA: now };
     await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, { ...held, initiative: value })) } });
     return true;
-  }, { sender: member.userId });
+  }, { sender: member.userId, isGm: member.role === 'GM' });
 }
 
 /**

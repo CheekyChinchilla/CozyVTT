@@ -5,11 +5,11 @@
 
 import { createTurnQueue, type TurnQueue } from '../turnQueue';
 
-/** Has each of `senders` ask for the turn of a key someone has, and says in what order they had it. */
+/** Has each of `senders` ask for the turn of a key someone has, the GM as such, and says in what order they had it. */
 async function orderOf(turns: TurnQueue, senders: string[]): Promise<string[]> {
   const had: string[] = [];
   const release = await turns.turnFor('map', 'before');
-  const all = senders.map((sender, n) => turns.turnFor('map', sender).then((letGo) => { had.push(`${sender} ${n}`); letGo(); }));
+  const all = senders.map((sender, n) => turns.turnFor('map', sender, sender === 'gm').then((letGo) => { had.push(`${sender} ${n}`); letGo(); }));
   expect(turns.waitingFor('map')).toBe(senders.length);
   release();
   await Promise.all(all);
@@ -23,10 +23,33 @@ it('is had in the order they came, whoever sent them, while nobody has more than
 
 it('is had by whoever comes after the few a sender may have ahead, and then by the rest of theirs', async () => {
   const turns = createTurnQueue(3);
-  expect(await orderOf(turns, ['player', 'player', 'player', 'player', 'player', 'gm', 'player', 'other'])).toEqual([
-    'player 0', 'player 1', 'player 2', 'gm 5', 'other 7', 'player 3', 'player 4', 'player 6',
+  expect(await orderOf(turns, ['player', 'player', 'player', 'player', 'player', 'friend', 'player', 'other'])).toEqual([
+    'player 0', 'player 1', 'player 2', 'friend 5', 'other 7', 'player 3', 'player 4', 'player 6',
   ]);
   expect([turns.isTaken('map'), turns.waitingFor('map')]).toEqual([false, 0]);
+});
+
+it('is had by the GM after three turns of others at most, however many of them wait, and by them between the GM\'s', async () => {
+  const turns = createTurnQueue(3);
+  const others = ['ada', 'bo', 'cy', 'di'].flatMap((sender) => [sender, sender, sender]);
+  expect(await orderOf(turns, [...others, 'gm', 'gm', 'gm', 'gm', 'gm'])).toEqual([
+    // The one that had the turn, and these two.
+    'ada 0', 'ada 1', 'gm 12', 'gm 13', 'gm 14',
+    'ada 2', 'bo 3', 'bo 4', 'gm 15', 'gm 16', 'bo 5',
+    ...others.slice(6).map((sender, n) => `${sender} ${n + 6}`),
+  ]);
+  expect([turns.isTaken('map'), turns.waitingFor('map')]).toEqual([false, 0]);
+});
+
+it('is had by one who goes ahead after any other who does, and with what they sent before as nobody who does', async () => {
+  const turns = createTurnQueue(3);
+  const had: string[] = [];
+  const release = await turns.turnFor('map', 'before');
+  const all = [['ada', false], ['gm', false], ['ada', false], ['bo', false], ['bo', false], ['gm', false], ['gm', true], ['next gm', true], ['next gm', true]] as const;
+  const waiting = all.map(([sender, goesAhead], n) => turns.turnFor('map', sender, goesAhead).then((letGo) => { had.push(`${sender} ${n}`); letGo(); }));
+  release();
+  await Promise.all(waiting);
+  expect(had).toEqual(['ada 0', 'gm 1', 'ada 2', 'gm 5', 'gm 6', 'next gm 7', 'next gm 8', 'bo 3', 'bo 4']);
 });
 
 it('goes to the next of a sender\'s who has many as one of theirs leaves the line', async () => {
