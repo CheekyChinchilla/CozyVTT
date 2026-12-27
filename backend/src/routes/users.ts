@@ -22,6 +22,7 @@ import logger from '../utils/logger';
 import { deleteAccount, removePersonalFilesAfterwards, runsCampaignsMessage } from '../services/accountDeletion';
 import { changeThatWaits } from '../services/changeThatWaits';
 import { removeAvatars } from '../services/avatars';
+import { waitAMomentFor } from '../utils/backgroundWork';
 import { writeSystemLog, writeAdminLog } from '../services/systemLog';
 import { assertSignedInSession } from '../middleware/apiKeys';
 import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
@@ -389,7 +390,9 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
     // served or brought back. The profile is already changed; a picture that
     // cannot be removed is logged and leaves the request answered.
     if (updateData.avatarUrl === null) {
-      await removeAvatars(id).catch((err) => logger.error('Avatar cleared, but its pictures were not all removed', { err, userId: id }));
+      await waitAMomentFor("a cleared avatar's pictures removed", async () => {
+        await removeAvatars(id).catch((err: unknown) => logger.error('Avatar cleared, but its pictures were not all removed', { err, userId: id }));
+      });
     }
 
     // Tell the old address, which is the one the owner still reads if the

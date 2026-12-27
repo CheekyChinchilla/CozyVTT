@@ -44,6 +44,7 @@ import { mayRemoveAsset } from '../services/assetRemoval';
 import { assetIdsNamedInBytes, assetIdsNamedInFile, keepEveryName, savingText } from '../services/sharedDocumentPictures';
 import { UpdateAssetScopeSchema } from '../validators/assetScope';
 import { removeAvatars, clearAvatarIfNoneLeft } from '../services/avatars';
+import { waitAMomentFor } from '../utils/backgroundWork';
 import path from 'path';
 import fs from 'fs';
 import { randomUUID } from 'crypto';
@@ -634,9 +635,11 @@ router.post(
       // deleted. The upload has succeeded by now; a picture that cannot be
       // removed is logged.
       if (req.assetType === 'AVATAR') {
-        await removeAvatars(userId, asset.id).catch((err) =>
-          logger.error('New avatar saved, but the earlier ones were not all removed', { err, userId })
-        );
+        await waitAMomentFor('the avatars before a new one removed', async () => {
+          await removeAvatars(userId, asset).catch((err: unknown) =>
+            logger.error('New avatar saved, but the earlier ones were not all removed', { err, userId })
+          );
+        });
       }
 
       return res.status(201).json({
@@ -844,10 +847,13 @@ router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => 
 
     // The last avatar picture gone leaves the profile with no avatar, so
     // nothing shows a broken picture for it.
-    if (asset.type === 'AVATAR' && asset.uploadedById) {
-      await clearAvatarIfNoneLeft(asset.uploadedById).catch((err) =>
-        logger.error('Avatar picture deleted, but the profile still names it', { err, assetId: asset.id })
-      );
+    const { uploadedById } = asset;
+    if (asset.type === 'AVATAR' && uploadedById) {
+      await waitAMomentFor('a profile without its deleted avatar', async () => {
+        await clearAvatarIfNoneLeft(uploadedById).catch((err: unknown) =>
+          logger.error('Avatar picture deleted, but the profile still names it', { err, assetId: asset.id })
+        );
+      });
     }
 
     return res.json({

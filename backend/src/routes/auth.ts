@@ -26,7 +26,7 @@ import { hashingPerAddress, hashingPerAddressWhen } from '../middleware/hashingP
 import logger from '../utils/logger';
 import { inBackground } from '../utils/backgroundWork';
 import { deleteAccount, removePersonalFilesAfterwards, runsCampaignsMessage } from '../services/accountDeletion';
-import { changeThatWaits, LIVE_CHANGE, notMade, theServerFor } from '../services/changeThatWaits';
+import { beforeALiveChange, changeThatWaits, LIVE_CHANGE, notMade, theServerFor } from '../services/changeThatWaits';
 import { adminMfaDeadline, restartAdminMfaGrace } from '../services/adminMfaPolicy';
 import {
   parseBody,
@@ -1102,7 +1102,7 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
         SET "mfaBackupCodes" = array_remove("mfaBackupCodes", ${matched})
         WHERE id = ${user.id} AND ${matched} = ANY("mfaBackupCodes")
         RETURNING cardinality("mfaBackupCodes") AS remaining
-      `);
+      `, beforeALiveChange());
       if (spent.length === 0) {
         mfaLoginLimiter.recordFailure(req);
         mfaAccountLimiter.recordFailure(req);

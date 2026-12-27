@@ -17,7 +17,7 @@ import type { Token } from '../websocket/shared';
 import { changeTokens } from './prisma-json';
 import { gridTypeOf, roundPosition } from './rules/mapGrid';
 import { clampTokenPosition, placeOf, type StoredPosition, type StoredSize } from './tokenCentre';
-import { inBackground } from './backgroundWork';
+import { ANSWER_BY_MS, inBackground } from './backgroundWork';
 import logger from './logger';
 import { createTurnQueue } from './turnQueue';
 import { createWaitingRoom } from './waitingRoom';
@@ -67,9 +67,6 @@ async function turnsFor(ids: readonly string[], sender: string | undefined, unti
   }
   return release;
 }
-
-/** The longest a caller whose change is saved waits for the pages to be told of it. */
-const ANSWER_BY_MS = 1000;
 
 /** How long after a failure the pages are told once more. */
 const TELL_AGAIN_MS = 250;

@@ -19,6 +19,7 @@ import { isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email
 import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
 import { issueMessages } from '../validators/issueMessages';
 import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal } from '../services/vibeSave';
+import { waitAMomentFor } from '../utils/backgroundWork';
 import { prepareCampaignExport, ExportTooLargeError, type PreparedExport } from '../services/campaignExporter';
 import { CAMPAIGN_ARCHIVE_MAX_BYTES, megabytes } from '../utils/campaignArchiveSize';
 import { previewCampaignImport, importCampaign, importTempDirectory, packageFileOfArchive, CampaignImportFailedError, CampaignSystemChangedError, IMPORT_FAILED_MESSAGE } from '../services/campaignImporter';
@@ -557,19 +558,22 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
       });
     if ('refused' in outcome) return sendSessionRefusal(res, outcome);
     const campaign = { ...outcome.campaign, ...outcome.vibe?.saved };
-    if (outcome.vibe) await tellOfVibeSave(campaignId, req.session.userId!, outcome.vibe);
+    const { before, vibe } = outcome;
+    const by = req.session.userId!;
+    await waitAMomentFor('the table told of its vibe and spirit layer', async () => {
+      if (vibe) await tellOfVibeSave(campaignId, by, vibe);
 
-    // As the live switch tells it, where it was changed: players are sent
-    // other tokens for it, and a page that only had the setting would go on
-    // holding those it is no longer sent.
-    const visible = campaign.spiritLayerEnabled;
-    if (visible !== outcome.before.spiritLayerEnabled) {
+      // As the live switch tells it, where it was changed: players are sent
+      // other tokens for it, and a page that only had the setting would go on
+      // holding those it is no longer sent.
+      const visible = campaign.spiritLayerEnabled;
+      if (visible === before.spiritLayerEnabled) return;
       try {
-        await tellOfSpiritLayer(getSocketInstance(), campaignId, { visible, by: req.session.userId, currentMapId: campaign.currentMapId });
+        await tellOfSpiritLayer(getSocketInstance(), campaignId, { visible, by, currentMapId: campaign.currentMapId });
       } catch (error) {
         logger.error('Spirit layer saved but the table not told', { err: error, campaignId });
       }
-    }
+    });
 
     // Every member's page shows these, so a player at the table follows them
     // without a reload: the chat box's cooldown, the campaign's name, whether
@@ -631,7 +635,8 @@ router.put('/:campaignId/vibe', campaignGM, async (req: AuthenticatedRequest, re
     if (refusal) return res.status(400).json({ error: 'Validation Error', message: refusal });
 
     const stored = await changeCampaignAsGm(senderOf(req), (tx) => storeVibeSettings(tx, campaignId, parsed.data));
-    await tellOfVibeSave(campaignId, req.session.userId!, stored);
+    const by = req.session.userId!;
+    await waitAMomentFor('the table told of its vibe settings', () => tellOfVibeSave(campaignId, by, stored));
     const { saved } = stored;
     return res.status(200).json({ message: 'Vibe settings updated successfully', ...saved });
   } catch (error) {
@@ -2082,11 +2087,11 @@ router.post('/:campaignId/sessions', campaignGM, async (req: AuthenticatedReques
     const { sessionNumber } = session;
 
     // Send system message
-    await sendSystemMessage(
+    await waitAMomentFor('the notice of a session', () => sendSystemMessage(
       campaignId,
       `Session ${sessionNumber} has started!`,
       { sessionId: session.id, sessionNumber, action: 'session.started' }
-    );
+    ));
 
     // Broadcast session.started so all connected clients update campaign status
     broadcastToCampaign(campaignId, 'session.started', {
@@ -2142,11 +2147,11 @@ router.put('/:campaignId/sessions/:sessionId/pause', campaignGM, async (req: Aut
     const { session } = outcome;
 
     // Send system message
-    await sendSystemMessage(
+    await waitAMomentFor('the notice of a session', () => sendSystemMessage(
       campaignId,
       `Session ${session.sessionNumber} has been paused. See you next time!`,
       { sessionId: session.id, sessionNumber: session.sessionNumber, action: 'session.paused' }
-    );
+    ));
 
     // Broadcast session.paused so all connected clients update campaign status
     broadcastToCampaign(campaignId, 'session.paused', {
@@ -2212,7 +2217,7 @@ router.put('/:campaignId/sessions/:sessionId/end', campaignGM, async (req: Authe
     const { session } = outcome;
 
     // Send system message
-    await sendSystemMessage(
+    await waitAMomentFor('the notice of a session', () => sendSystemMessage(
       campaignId,
       `Session ${session.sessionNumber} has ended.${saveState ? ' Game state saved!' : ''}`,
       {
@@ -2221,7 +2226,7 @@ router.put('/:campaignId/sessions/:sessionId/end', campaignGM, async (req: Authe
         action: 'session.ended',
         stateSaved: saveState,
       }
-    );
+    ));
 
     // Broadcast session.ended so all connected clients update campaign status to INACTIVE
     broadcastToCampaign(campaignId, 'session.ended', {
@@ -2274,7 +2279,7 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
     const { session: lastSession } = outcome;
 
     // Send system message
-    await sendSystemMessage(
+    await waitAMomentFor('the notice of a session', () => sendSystemMessage(
       campaignId,
       `Session ${lastSession.sessionNumber} has been resumed!`,
       {
@@ -2282,7 +2287,7 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
         sessionNumber: lastSession.sessionNumber,
         action: 'session.resumed',
       }
-    );
+    ));
 
     // Broadcast session.resumed so all connected clients update campaign status
     broadcastToCampaign(campaignId, 'session.resumed', {

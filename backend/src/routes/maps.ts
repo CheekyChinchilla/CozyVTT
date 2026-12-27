@@ -1274,6 +1274,8 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
 
     // What was reported and not yet written, dropped with the explored areas, comes back where the edit is not saved.
     let putBackReported: (() => void) | undefined;
+    // One limit for every turn the edit has at the map, from the first it asks for.
+    let until: number | undefined;
     const save = (measured: Awaited<ReturnType<typeof measure>> | null) => withMapsLockedForGm(req, [id], async (tx) => {
       const current = scaleInStep(await tx.map.findUniqueOrThrow({ where: { id }, select: MAP_EDIT_LOCKED_READ }));
       const next = edited(current);
@@ -1346,6 +1348,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
         startsAgain,
       };
     }, {
+      until: (until ??= Date.now() + MAP_TURN_LIMITS.waitMs),
       // Everything the edit changed on the pages, together and in the map's
       // turn: they are told of nothing else of it in between.
       telling: (edit) => edit.updatedMap === undefined ? null : toPages((io) => {

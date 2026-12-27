@@ -258,7 +258,7 @@ import {
 } from '../validators/drawings';
 import { ACCOUNT_DELETION, FILE_REMOVAL } from '../services/accountDeletion';
 import { CAMPAIGN_DELETION } from '../services/campaignDeletion';
-import { longestChange } from '../services/changeThatWaits';
+import { beforeALiveChange, LIVE_CHANGE, longestChange } from '../services/changeThatWaits';
 import { longestSave } from '../services/fileSaves';
 import { UVTT_IMPORT_MAX_WAIT_MS, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/uvttImportQueue';
 import { Prisma, type MapDrawing } from '@prisma/client';
@@ -290,6 +290,7 @@ import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
 import { GUARDED_TRANSACTION_MS, PACKAGE_ROW_WAIT_MS } from '../services/statBlockInCampaign';
+import { ANSWER_BY_MS } from '../utils/backgroundWork';
 import { MAP_TURN_LIMITS } from '../utils/mapTokens';
 
 const root = path.resolve(__dirname, '../../..');
@@ -1989,6 +1990,10 @@ describe('a change that waits for what someone else has', () => {
     const page = /axios\.create\(\{[^}]*\btimeout: (\d+),/.exec(read('frontend/src/services/api.ts'));
     if (!page) throw new Error('the page\'s client sets no timeout; teach this test where it is');
     expect(longestChange() + READS_MS).toBeLessThanOrEqual(Number(page[1]));
+    // A backup code is spent, and then the sign-in stamped, each once it has the account.
+    expect(longestChange(beforeALiveChange()) + longestChange(LIVE_CHANGE) + READS_MS).toBeLessThanOrEqual(Number(page[1]));
+    // What follows a saved change keeps the answer for a part of the time those reads are given.
+    expect(ANSWER_BY_MS).toBeLessThan(READS_MS);
   });
 
   it('says so of a change of a map before the page stops waiting, for a request and for an event', () => {

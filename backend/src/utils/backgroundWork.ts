@@ -48,6 +48,25 @@ export function inBackground(what: string, work: () => Promise<void>): void {
   })();
 }
 
+/** The longest that whoever made a change waits, once it is saved, for what follows it. */
+export const ANSWER_BY_MS = 1000;
+
+/**
+ * Starts `work` as inBackground, and returns once it has ended or after `ms`,
+ * whichever comes first: for what follows a saved change and may have to wait
+ * for something, such as a notice in the chat. The change may have waited for
+ * most of the time its sender's page gives it, and a page that is not
+ * answered in time says that it failed. Never fails.
+ */
+export async function waitAMomentFor(what: string, work: () => Promise<void>, ms = ANSWER_BY_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+    inBackground(what, () => work().finally(resolve));
+  });
+  clearTimeout(timer);
+}
+
 /** A wait inBackgroundAfter started. */
 export interface WaitingWork {
   /** Drops the work if it has not started; once it has, does nothing. */

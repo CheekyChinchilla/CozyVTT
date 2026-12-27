@@ -182,6 +182,9 @@ export const longestChange = ({ maxWait, timeout, workMs }: { maxWait: number; t
  */
 export const LIVE_CHANGE = { maxWait: 2_000, timeout: 5_000, workMs: 2_000 };
 
+/** What a change of a request is given that one with LIVE_CHANGE's time follows, such as the stamp of a sign-in after its backup code is spent: the page waits as long for the two as for one. */
+export const beforeALiveChange = (): typeof WAITING_TRANSACTION => ({ ...WAITING_TRANSACTION, timeout: WAITING_TRANSACTION.timeout - longestChange(LIVE_CHANGE) });
+
 /**
  * Make a change of `sender`'s that may need a row someone else has for long.
  * It holds no connection while it waits, and is run again from its start, so
