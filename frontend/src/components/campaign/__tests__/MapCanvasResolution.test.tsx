@@ -593,6 +593,8 @@ describe('a new picture for the map on screen', () => {
     await nextFrame();
 
     expect(screen.getByRole('alert')).toHaveTextContent('Failed to load map image');
+    // The message is over the old picture, so it is solid.
+    expect(screen.getByRole('alert')).toHaveClass('bg-parchment');
     expect(picturesIn(drawing.take(terrain))).toEqual([old]);
     expect(tokenCircles(drawing.take(tokensLayer))).toBeGreaterThan(0);
   });

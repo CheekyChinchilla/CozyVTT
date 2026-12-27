@@ -507,7 +507,7 @@ tokens, the `-ink` ones included, meet AA on the backgrounds and tints they are 
 with why it may be, and fails on one more. `src/__tests__/wordsOnFills.test.ts` measures what the
 components write: each text color on the fill in the same class list (`bg-danger/10 text-danger-ink`),
 in every theme, and the words in the dark tool panels over a white map and a black one. A gray chip
-is 10% of its text's color at most.
+is 10% of its text's color at most. A panel in the theme's colors over the map is solid.
 
 ### Data Flow (Campaign Page)
 

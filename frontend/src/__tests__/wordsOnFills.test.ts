@@ -72,6 +72,14 @@ describe('words in the dark tool panels over the map', () => {
   });
 });
 
+// A panel in the theme's colours over the map, such as the toolbar, a menu or
+// a token's details. At nine tenths it let enough of a black or a white map
+// through to take the muted text to 4.35:1.
+it('a panel over the map is solid, or it is one of the dark ones measured above', () => {
+  const seeThrough = Object.entries(sources).flatMap(([file, source]) => (source.match(/\bbg-(?:parchment|surface|paper|paper-white|canvas|soft-cream)\/9\d\b/g) ?? []).map((fill) => `${file.replace('/src/', '')} ${fill}`));
+  expect(seeThrough).toEqual([]);
+});
+
 /** Each box in `source` that shows a hint while empty, as its tag is written. */
 const boxesWithAHint = (source: string): string[] => (source.match(/<(?:input|textarea|Input|Textarea|NumberField|ListField)\b[\s\S]*?\/>/g) ?? []).filter((box) => /\splaceholder=/.test(box));
 
