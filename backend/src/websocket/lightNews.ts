@@ -1,0 +1,71 @@
+// ============================================
+// A map's lights, told to those who may read it
+//
+// The GM is told of every change as it was made. A player is told what
+// became of the lights they are sent (lightsSentTo): one may come, change or
+// go for them, or, where the GM changed a light they are not sent, nothing.
+// Neither are they sent the map again then: it arriving would tell them that
+// something had changed.
+// ============================================
+
+import type { Server } from 'socket.io';
+import { prisma } from '../config/database';
+import { canReadMap } from '../services/permissions';
+import type { MapTelling } from '../utils/mapTokens';
+import { lightsSentTo, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
+import type { AuthenticatedSocket } from './auth';
+import { forgetLights, tellLights } from './lightsHeld';
+import { emitNewestState } from './outgoingQueue';
+import { sendAsRead, tableOf } from './readAgain';
+import { keepNews, tellingOr } from './shared';
+import { noteSightChange } from './sightChanges';
+import { resendSightAfterChange } from './sightResend';
+import { campaignSockets, stillInCampaign } from './utils';
+
+/**
+ * How those who may read a map are told that the GM changed its lights, which
+ * were `before`: the GM by `toGm`, the change's own event, and everyone else
+ * by what it made of their lights, each with `extra` (an operation id) on it.
+ * On a lit map those it changed anything for are sent the map again, with the
+ * tokens they now see (resendSightAfterChange). Asked for as soon as the
+ * lights are saved, and told in the map's turn.
+ */
+export function tellingLights(io: Server, campaignId: string, mapId: string, before: unknown, toGm: { event: string; data: Record<string, unknown> }, extra: Record<string, unknown> = {}): MapTelling {
+  noteSightChange(mapId);
+  return tellingOr(io, campaignId, mapId, { lights: { before } }, (turn) => sendAsRead([tableOf(campaignId)], async () => ({
+    members: await campaignSockets(io, campaignId),
+    map: await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }),
+  }), ({ members, map }) => turn.send(() => {
+    if (!map) return;
+    const changedFor = new Set<string>();
+    for (const s of stillInCampaign(members, campaignId)) {
+      const page = s as unknown as AuthenticatedSocket;
+      if (!canReadMap(page.role, mapId, map.campaign.currentMapId)) continue;
+      if (page.role === 'GM') {
+        const data = { ...toGm.data, ...extra };
+        if (toGm.event === 'lights:replaced') emitNewestState(page, 'lights:replaced', data, mapId);
+        else page.emit(toGm.event, data);
+      } else if (tellLights(page, mapId, lightsSentTo(page.role, map.lights), { had: lightsSentTo(page.role, before), extra })) {
+        changedFor.add(page.id);
+      }
+    }
+    resendSightAfterChange(io, campaignId, mapId, changedFor);
+  })));
+}
+
+/**
+ * How a page that asks for a map's lights, for anyone but the GM, is
+ * answered: with all it is sent of them, whatever it was sent before, since a
+ * page asks when it has just loaded or lost its connection. Read and sent in
+ * the map's turn, so it has every change told after it.
+ */
+export function tellingLightsAsked(io: Server, campaignId: string, mapId: string, asker: AuthenticatedSocket): MapTelling {
+  return {
+    tell: (turn) => sendAsRead([tableOf(campaignId)], () => prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }), (map) => turn.send(() => {
+      if (!map || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, map.campaign.currentMapId)) return;
+      forgetLights(asker);
+      tellLights(asker, mapId, lightsSentTo(asker.role, map.lights));
+    })),
+    missed: () => keepNews(io, campaignId, mapId, { again: asker.userId ? [asker.userId] : [] }),
+  };
+}

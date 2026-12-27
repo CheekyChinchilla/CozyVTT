@@ -12,7 +12,7 @@ import { resendInitiative } from '../websocket/handlers/initiative';
 import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
 import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiveSockets, clearDeletedCampaignFromLiveSockets, announceRosterChange, getSocketInstance, LEFT_MESSAGE } from '../websocket/utils';
 import { takeMemberOut, tellTableMemberLeft, type TakeOutRefusal } from '../services/campaignMembers';
-import { broadcastMapData, resendDrawings } from '../websocket/shared';
+import { resendDrawings, tellNews } from '../websocket/shared';
 import { clearState as clearCombatState } from '../websocket/initiativeState';
 import { isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email';
 import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
@@ -1157,7 +1157,8 @@ router.post('/:campaignId/leave', campaignMember, async (req: AuthenticatedReque
  * already applied to their live connections: the roster panel regroups
  * (it groups by role from its own list), and each copy of the initiative
  * order, of the map the table is on and of its drawings is sent again as
- * the new roles see it. A spectator on a lit map is sent no tokens, a player their own and
+ * the new roles see it, and those members its lights, which a page takes from
+ * nothing else once it has the map. A spectator on a lit map is sent no tokens, a player their own and
  * what they see, a GM every hidden creature and its notes.
  */
 async function followNewRoles(campaignId: string, userIds: string[]): Promise<void> {
@@ -1165,7 +1166,7 @@ async function followNewRoles(campaignId: string, userIds: string[]): Promise<vo
   await resendInitiative(campaignId);
   const shown = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
   if (!shown?.currentMapId) return;
-  await broadcastMapData(getSocketInstance(), campaignId, shown.currentMapId);
+  await tellNews(getSocketInstance(), campaignId, shown.currentMapId, { map: 'everyone', again: userIds });
   // A drawing for the GM alone goes with the seat: the new GM's page is sent
   // it, and the old GM's page is sent the list without it.
   await resendDrawings(campaignId, shown.currentMapId);

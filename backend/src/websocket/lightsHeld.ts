@@ -1,0 +1,78 @@
+// ============================================
+// The lights each player's page has
+//
+// Which of a map's lights a player is sent turns on more than the lights, so
+// one list may stay as it is while the map changes, and another change with
+// no light touched. What each connection was last sent is kept, and a page is
+// told only of a difference: an event that changes nothing it has would tell
+// it that the GM had changed something it is not sent.
+// ============================================
+
+import type { LightSource } from '../types/walls';
+import { sameLight } from '../utils/spirit-layer';
+import { emitNewestState } from './outgoingQueue';
+
+/** A page's live connection, as much of it as this needs. */
+export interface LightsPage {
+  id: string;
+  role?: string;
+  connected: boolean;
+  emit(event: string, data: unknown): unknown;
+}
+
+/**
+ * What each connection was last sent of a map's lights, and the role it had
+ * then. One map each, and at most as many lights as a map holds. The GM's
+ * have every light and are told of every change, so nothing is kept of them.
+ * Let go when the connection closes (forgetLights).
+ */
+const held = new WeakMap<LightsPage, { mapId: string; role: string | undefined; lights: readonly LightSource[] }>();
+
+/** The lights of a map a page was last sent, or undefined where that is not known: none yet, another map's since, or those of another role. */
+export function lightsHeldBy(page: LightsPage, mapId: string): readonly LightSource[] | undefined {
+  const last = held.get(page);
+  return last && last.mapId === mapId && last.role === page.role ? last.lights : undefined;
+}
+
+export function forgetLights(page: LightsPage): void {
+  held.delete(page);
+}
+
+/** A page has been sent these, with the map or in answer to its own request. */
+export function noteLights(page: LightsPage, mapId: string, lights: readonly LightSource[]): void {
+  if (page.role === 'GM' || !page.connected) forgetLights(page);
+  else held.set(page, { mapId, role: page.role, lights });
+}
+
+/** Whether every light of a list has an id of its own. */
+const eachItsOwn = (lights: readonly LightSource[]) => new Set(lights.map((l) => l.id)).size === lights.length;
+
+/**
+ * Tell a page, not the GM's, that the lights it has of a map are now `has`:
+ * nothing where they are the ones it holds; the one light that came
+ * (`light:added`), changed (`light:updated`) or went (`light:removed`); and
+ * otherwise the whole list (`lights:replaced`). `had` is what to take it to
+ * hold where nothing was sent it yet, and without that it is sent the whole
+ * list. `extra` (an operation id) rides on the event. Returns whether it was
+ * told anything.
+ */
+export function tellLights(page: LightsPage, mapId: string, has: readonly LightSource[], { had, extra }: { had?: readonly LightSource[]; extra?: Record<string, unknown> } = {}): boolean {
+  const before = lightsHeldBy(page, mapId) ?? had;
+  noteLights(page, mapId, has);
+  if (before && eachItsOwn(before) && eachItsOwn(has)) {
+    const old = new Map(before.map((l) => [l.id, l]));
+    const now = new Set(has.map((l) => l.id));
+    const gone = before.filter((l) => !now.has(l.id));
+    const other = has.filter((l) => { const was = old.get(l.id); return !was || !sameLight(was, l); });
+    if (gone.length + other.length === 0) return false;
+    if (gone.length + other.length === 1) {
+      const [light] = other;
+      if (!light) page.emit('light:removed', { mapId, lightId: gone[0].id, ...extra });
+      else if (old.has(light.id)) page.emit('light:updated', { mapId, light, ...extra });
+      else page.emit('light:added', { mapId, light, ...extra });
+      return true;
+    }
+  } else if (before && before.length === has.length && before.every((l, i) => sameLight(l, has[i]))) return false;
+  emitNewestState(page, 'lights:replaced', { mapId, lights: has, ...extra }, mapId);
+  return true;
+}

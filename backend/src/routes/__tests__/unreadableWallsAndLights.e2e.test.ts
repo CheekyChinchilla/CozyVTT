@@ -282,8 +282,8 @@ describe('at the table', () => {
 
   it.each([
     ['walls:replace', { segments: [DOOR] }, 'walls:replaced', { segments: [DOOR] }],
-    ['lights:replace', { lights: [{ ...LAMP, x: 130 }] }, 'lights:replaced', { lights: [{ ...LAMP, x: 130 }] }],
-  ])('%s reaches the player', async (event, data, heard, sent) => {
+    ['lights:replace', { lights: [{ ...LAMP, x: 130 }] }, 'light:updated', { light: { ...LAMP, x: 130 } }],
+  ])('%s reaches the player as what it changed', async (event, data, heard, sent) => {
     const told = waitForEvent(player, heard);
     gm.emit(event, { mapId, ...data });
     expect(await told).toEqual({ mapId, ...sent });

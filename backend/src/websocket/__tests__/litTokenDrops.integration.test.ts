@@ -10,7 +10,7 @@
 
 import { foggedTable, sightSentLater, soon, square, token, type FoggedTable, type Sent } from '../../__tests__/helpers/foggedTable';
 import { getState, setState } from '../initiativeState';
-import { sightIsToTell } from '../sightChanges';
+import { mapsWithSightToTell } from '../sightChanges';
 
 jest.setTimeout(30000);
 
@@ -126,7 +126,7 @@ describe('a player’s own token put down', () => {
 /** The map a change is sent with has gone out: it is nobody's in the next test. */
 const mapSent = async () => {
   jest.restoreAllMocks();
-  await soon(() => !sightIsToTell(table.mapId));
+  await soon(() => !mapsWithSightToTell().includes(table.mapId));
   await table.settled();
 };
 

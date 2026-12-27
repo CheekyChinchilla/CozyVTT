@@ -18,6 +18,7 @@ import { roleIn } from './mapAccess';
 import { registerTokenHandlers } from './handlers/tokens';
 import { registerDiceHandlers } from './handlers/dice';
 import { registerChatHandlers } from './handlers/chat';
+import { forgetLights } from './lightsHeld';
 import { registerSpiritHandlers } from './handlers/spirit';
 import { registerVibeHandlers } from './handlers/vibe';
 import { registerMapHandlers } from './handlers/maps';
@@ -346,6 +347,7 @@ export function registerEventHandlers(io: Server): void {
     // ============================================
     socket.on('disconnect', async (reason: string) => {
       logger.debug('ws disconnected', { socketId: socket.id, reason });
+      forgetLights(socket);
 
       // Notify campaign members if user was in a campaign
       if (socket.campaignId) {

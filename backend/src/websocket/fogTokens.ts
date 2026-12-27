@@ -166,7 +166,7 @@ function tellCrossings(member: AuthenticatedSocket, map: MapSeen, { uncovered, c
   // says nothing to those who never did. So does one on its way for a change
   // of a lit map's walls or lights, whichever token it is.
   const due = tokensToTell.get(map.id) ?? [];
-  const leftToMap = map.lightingEnabled && sightIsToTell(map.id) ? () => true : (id: string) => due.some((changed) => changed.id === id);
+  const leftToMap = map.lightingEnabled && sightIsToTell(map.id, member.id) ? () => true : (id: string) => due.some((changed) => changed.id === id);
   // Only tokens the role filter keeps for them: no word names a hidden one,
   // or one on the other plane. Their own they had all along. One covered out
   // of their sight on a lit map they never had.

@@ -11,8 +11,7 @@ import { refuseNulCharacters } from '../middleware/nulCharacter';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
 import {
-  canActOnTokenPlane, filterMapData, getSpiritVisibility, lightChangeReachesPlayers, lightChangeSentTo,
-  lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo, lightsReplacedSentTo, lightsSentTo, mapSelectFor, planesOn, PLANES_SELECT, TOKEN_SIGHT_SELECT, tokenKnownTo, tokenNamed,
+  canActOnTokenPlane, filterMapData, getSpiritVisibility, lightsSentTo, mapSelectFor, planesOn, PLANES_SELECT, TOKEN_SIGHT_SELECT, tokenKnownTo, tokenNamed,
   wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo, type TokenChanged,
 } from '../utils/spirit-layer';
 import { bestEffort, getSocketInstance, hasSocketInstance } from '../websocket/utils';
@@ -68,6 +67,7 @@ import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap,
 import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, type FogCrossings } from '../websocket/fogTokens';
 import { noteSightChange, noteTokensGiven } from '../websocket/sightChanges';
 import { resendSightAfterChange } from '../websocket/sightResend';
+import { tellingLights } from '../websocket/lightNews';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
@@ -2711,14 +2711,10 @@ router.put('/:id/lights', campaignGM, async (req: AuthenticatedRequest, res: Res
       await tx.map.update({ where: { id }, data: { lights: toJson(next) } });
       return { done: fresh.lights };
     }, {
-      // A player whose lights that are on are as they were is told nothing.
-      telling: (edit) => 'done' in edit ? toPages((io) => tellingChange(io, campaignId, id, 'lights:replaced', (role) => (
-        lightsReplacedSentTo(role, id, edit.done, next)
-      ), { lights: { before: edit.done } })) : null,
+      telling: (edit) => 'done' in edit ? toPages((io) => tellingLights(io, campaignId, id, edit.done, { event: 'lights:replaced', data: { mapId: id, lights: next } })) : null,
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    if (lightListChangeReachesPlayers(outcome.done, next)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ lights: next });
   } catch (error) {
     logger.error('Error replacing light sources:', error);
@@ -2761,15 +2757,10 @@ router.post('/:id/lights', campaignGM, async (req: AuthenticatedRequest, res: Re
       await tx.map.update({ where: { id }, data: { lights: toJson([...readJsonArray(fresh.lights), added]) } });
       return { done: { before: fresh.lights, total: existing.length + 1 } };
     }, {
-      // A light that is off goes to the GM alone, and players are not sent the
-      // map again for it.
-      telling: (edit) => 'done' in edit ? toPages((io) => tellingChange(io, campaignId, id, 'light:added', (role) => (
-        role === 'GM' || lightReachesPlayers(added) ? { event: 'light:added', data: { mapId: id, light: added } } : null
-      ), { lights: { before: edit.done.before } })) : null,
+      telling: (edit) => 'done' in edit ? toPages((io) => tellingLights(io, campaignId, id, edit.done.before, { event: 'light:added', data: { mapId: id, light: added } })) : null,
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    if (lightReachesPlayers(added)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(201).json({ light: added, total: outcome.done.total });
   } catch (error) {
     logger.error('Error adding light source:', error);
@@ -2794,7 +2785,7 @@ router.patch('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReques
     }
 
     const patch = parsed.data;
-    const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<{ list: unknown; before: LightSource; after: LightSource }>> => {
+    const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<{ list: unknown; after: LightSource }>> => {
       const fresh = await tx.map.findUnique({ where: { id }, select: { ...GEOMETRY, lights: true } });
       if (!fresh) return MAP_GONE;
       const existing = readLights(fresh.lights);
@@ -2817,21 +2808,17 @@ router.patch('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReques
         return { status: 400, error: 'Validation Error', message: LIGHT_OUTSIDE_MAP_MESSAGE };
       }
       await tx.map.update({ where: { id }, data: { lights: toJson(replaceStored(fresh.lights, merged)) } });
-      return { done: { list: fresh.lights, before: existing[idx], after: merged } };
+      return { done: { list: fresh.lights, after: merged } };
     }, {
-      // Anyone but the GM has only the lights that are on, so a light that
-      // stays off is neither sent to them nor followed by the map.
       telling: (edit) => {
         if (!('done' in edit)) return null;
-        const { list, before, after } = edit.done;
-        return toPages((io) => tellingChange(io, campaignId, id, 'light:updated', (role) => lightChangeSentTo(role, id, before, after), { lights: { before: list } }));
+        const { list, after } = edit.done;
+        return toPages((io) => tellingLights(io, campaignId, id, list, { event: 'light:updated', data: { mapId: id, light: after } }));
       },
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    const { before, after } = outcome.done;
-    if (lightChangeReachesPlayers(before, after)) resendSightAfterChange(getSocketInstance(), campaignId, id);
-    return res.status(200).json({ light: after });
+    return res.status(200).json({ light: outcome.done.after });
   } catch (error) {
     logger.error('Error updating light source:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update light source' });
@@ -2848,25 +2835,19 @@ router.delete('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReque
     const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
 
-    const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<{ list: unknown; removed: LightSource }>> => {
+    const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<unknown>> => {
       const fresh = await tx.map.findUnique({ where: { id }, select: { lights: true } });
       if (!fresh) return MAP_GONE;
-      const existing = readLights(fresh.lights);
-      const removed = existing.find((l) => l.id === lightId);
-      if (!removed) {
+      if (!readLights(fresh.lights).some((l) => l.id === lightId)) {
         return { status: 404, error: 'Not Found', message: 'Light source not found' };
       }
       await tx.map.update({ where: { id }, data: { lights: toJson(withoutStored(fresh.lights, lightId)) } });
-      return { done: { list: fresh.lights, removed } };
+      return { done: fresh.lights };
     }, {
-      // A light that was off was the GM's alone, so its going is too.
-      telling: (edit) => 'done' in edit ? toPages((io) => tellingChange(io, campaignId, id, 'light:removed', (role) => (
-        lightRemovalSentTo(role, id, lightId, edit.done.removed)
-      ), { lights: { before: edit.done.list } })) : null,
+      telling: (edit) => 'done' in edit ? toPages((io) => tellingLights(io, campaignId, id, edit.done, { event: 'light:removed', data: { mapId: id, lightId } })) : null,
     });
     if (!('done' in outcome)) return sendRefusal(res, outcome);
 
-    if (lightReachesPlayers(outcome.done.removed)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ message: 'Light source deleted' });
   } catch (error) {
     logger.error('Error deleting light source:', error);

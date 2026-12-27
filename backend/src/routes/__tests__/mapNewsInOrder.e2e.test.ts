@@ -180,7 +180,7 @@ it('sends players the covered fog before the new map, when a send of the map was
   await inLine(() => resize(), () => gm.emit('map.change', { mapId }));
   expect(toPlayer[0]).toBe('fog:cells');
   expect(toGm[0]).toBe('fog:updated');
-  expect(toPlayer).toEqual(['fog:cells', 'walls:replaced', 'lights:replaced', 'map.changed', 'exploration:state', 'map.changed']);
+  expect(toPlayer).toEqual(['fog:cells', 'walls:replaced', 'light:updated', 'map.changed', 'exploration:state', 'map.changed']);
 });
 
 it('sends it first when the first try to tell the pages fails', async () => {
@@ -207,7 +207,7 @@ it('sends no map until the covered fog has gone, when both tries fail, and the f
   gm.emit('map.change', { mapId });
   await until('the map', () => toPlayer.includes('map.changed'));
   await settled();
-  expect(toPlayer).toEqual(['fog:cells', 'walls:replaced', 'lights:replaced', 'map.changed', 'exploration:state']);
+  expect(toPlayer).toEqual(['fog:cells', 'walls:replaced', 'light:updated', 'map.changed', 'exploration:state']);
 });
 
 it('does not send the later fog of an operation ahead of the edit the pages have not heard of', async () => {
@@ -218,7 +218,7 @@ it('does not send the later fog of an operation ahead of the edit the pages have
   down.mockRestore();
   expect((await agent.post(`${address()}/fog/operation`).send({ op: 'reveal', cells: [3] })).status).toBe(200);
   await settled();
-  expect(toPlayer).toEqual(['fog:cells', 'walls:replaced', 'lights:replaced', 'map.changed', 'exploration:state']);
+  expect(toPlayer).toEqual(['fog:cells', 'walls:replaced', 'light:updated', 'map.changed', 'exploration:state']);
 });
 
 describe('a change saved first and slow to be sent', () => {

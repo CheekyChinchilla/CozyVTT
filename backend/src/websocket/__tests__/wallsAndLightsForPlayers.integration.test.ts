@@ -204,10 +204,14 @@ describe('a live edit', () => {
     gm.emit('light:update', { mapId, light: { ...dark, enabled: false } });
     expect((await gone).lightId).toBe(dark.id);
 
+    // Of a whole list replaced, what became of theirs: one of them moved, and then more than one changed.
     const moved = { ...LIT, x: 350 };
-    const replaced = waitForEvent<{ lights: Light[] }>(player, 'lights:replaced');
+    const updated = waitForEvent<{ light: Light }>(player, 'light:updated');
     gm.emit('lights:replace', { mapId, lights: [moved, OUT] });
-    expect((await replaced).lights).toEqual([moved]);
+    expect((await updated).light).toEqual(moved);
+    const replaced = waitForEvent<{ lights: Light[] }>(player, 'lights:replaced');
+    gm.emit('lights:replace', { mapId, lights: [LIT, { ...OUT, enabled: true }] });
+    expect((await replaced).lights).toEqual([LIT, { ...OUT, enabled: true }]);
 
     gm.disconnect();
     player.disconnect();
@@ -458,10 +462,10 @@ describe.each([
     expect(told).toEqual([]);
 
     // The last light that is on goes, which a player is sent; then Clear All.
-    const lastOn = waitForEvent<{ lights: Light[] }>(player, 'lights:replaced');
+    const lastOn = waitForEvent<{ lightId: string }>(player, 'light:removed');
     const resent = lit ? waitForEvent(player, 'map.changed') : Promise.resolve();
     gm.emit('lights:replace', { mapId, lights: [OUT, dark] });
-    expect((await lastOn).lights).toEqual([]);
+    expect((await lastOn).lightId).toBe(LIT.id);
     await resent;
     await settled();
     const toldAfter = heard(player);
@@ -486,10 +490,10 @@ describe.each([
     await settled();
     expect(told).toEqual([]);
 
-    const replaced = waitForEvent<{ lights: Light[] }>(player, 'lights:replaced');
+    const gone = waitForEvent<{ lightId: string }>(player, 'light:removed');
     const resent = lit ? waitForEvent(player, 'map.changed') : Promise.resolve();
     expect((await gmAgent.put(`${base}/lights`).send({ lights: [] })).status).toBe(200);
-    expect((await replaced).lights).toEqual([]);
+    expect((await gone).lightId).toBe(LIT.id);
     await resent;
 
     player.disconnect();

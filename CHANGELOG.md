@@ -81,6 +81,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Fog no longer cuts a creature that is partly in the open.** A player sees all of a large creature once the square its centre is in is revealed, and the map around it stays covered. See [Fog and Tokens](docs/GM_GUIDE.md#fog-and-tokens).
 
+- **A new GM has the lights that are switched off as soon as they take the seat.** They were missing from the new GM's map until the page was reloaded, and stayed on the map of the GM before them.
+
 - **A token moved again straight away keeps up with you.** A second arrow key or drop within a moment of the first could leave the token drawn on its earlier square, before it jumped to the new one. See [Moving Your Token](docs/PLAYER_GUIDE.md#moving-your-token).
 
 - **A duplicated token lands on a free square.** It went one square along and one up whatever stood there, so two copies of a token lay on each other, and the copy of a large creature covered part of it. See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).

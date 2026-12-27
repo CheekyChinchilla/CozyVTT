@@ -10445,12 +10445,14 @@ paths:
         campaign is showing, and to the GM's connections for any other. On a
         lit map that the campaign is showing, each player is then sent
         `map.changed` with the map as they can now see it, since lights decide
-        which tokens a player is sent. Anyone but the GM is sent
-        `lights:replaced` from this route only when the lights that are on
-        change: a list that differs only in lights that are off, such as an
-        empty list replacing lights that are all off, sends them nothing. A
-        change that sends players no event, such as adding, changing or
-        deleting a light that is off, sends them no `map.changed` either.
+        which tokens a player is sent. Anyone but the GM is told what became
+        of the lights they are sent, the ones that are on, whichever route
+        changed them: `light:added`, `light:updated` or `light:removed` where
+        one is another, `lights:replaced` with their whole list where more
+        are, and nothing where they are the same, as after an empty list
+        replacing lights that are all off. A change that sends players no
+        event, such as adding, changing or deleting a light that is off, sends
+        them no `map.changed` either.
       operationId: replaceLights
       security:
         - cookieAuth: []

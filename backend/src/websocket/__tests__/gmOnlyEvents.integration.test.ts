@@ -72,7 +72,8 @@ const PAYLOADS: Record<string, () => unknown> = {
   'light:add': () => ({ mapId, light: { ...light, id: randomUUID() } }),
   'light:remove': () => ({ mapId, lightId }),
   'light:update': () => ({ mapId, light: { ...light, brightRadius: 3, dimRadius: 6 } }),
-  'lights:replace': () => ({ mapId, lights: [] }),
+  // Two others: a player is told of one light that changed by its own event.
+  'lights:replace': () => ({ mapId, lights: [{ ...light, id: randomUUID() }, { ...light, id: randomUUID() }] }),
   'map.change': () => ({ mapId }),
   'spirit_layer.style_change': () => ({ style: 'ethereal' }),
   'spirit_layer.toggle': () => ({ visible: true }),

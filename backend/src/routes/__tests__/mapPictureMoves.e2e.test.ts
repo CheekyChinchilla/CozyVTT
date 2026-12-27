@@ -758,11 +758,14 @@ describe('who is told', () => {
     const mapId = await newMap(at(), { tokens: [token('ash', 3, 7), token('hidden', 0, 0, { visible: false })] });
     await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
     const { toGm, toPlayer } = await sentWhile(async () => { expect((await edit(mapId, move)).status).toBe(200); });
-    for (const [sent, tokens] of [[toGm, { ash: [4, 7], hidden: [1, 0] }], [toPlayer, { ash: [4, 7] }]] as const) {
-      expect(named(sent)).toEqual(['drawings:state', 'lights:replaced', 'map.changed', 'walls:replaced']);
+    const moved = light('l', 1044, 1010);
+    for (const [sent, tokens, lights, asSent] of [
+      [toGm, { ash: [4, 7], hidden: [1, 0] }, 'lights:replaced', { lights: [moved] }], [toPlayer, { ash: [4, 7] }, 'light:updated', { light: moved }],
+    ] as const) {
+      expect(named(sent)).toEqual(['drawings:state', lights, 'map.changed', 'walls:replaced']);
       const told = Object.fromEntries(sent) as Record<string, Record<string, unknown>>;
       expect(told['walls:replaced']).toMatchObject({ mapId, segments: [wall('w', 1044, 1010, 44, 10)] });
-      expect(told['lights:replaced']).toMatchObject({ mapId, lights: [light('l', 1044, 1010)] });
+      expect(told[lights]).toMatchObject({ mapId, ...asSent });
       expect(told['drawings:state']).toMatchObject({ mapId, drawings: [{ points: [[1044, 1010], [44, 10]] }] });
       const map = told['map.changed'].mapData as { tokens: { id: string; position: Point }[] };
       expect(map).toMatchObject({ id: mapId, imageCellSize: 70, ...move });

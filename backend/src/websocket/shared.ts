@@ -10,7 +10,7 @@ import type { FogState, FogOperation } from '../types/walls';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
-import { filterMapChange, filterMapData, lightListChangeReachesPlayers, lightsReplacedSentTo, lightsSentTo, planesOn, PLANES_SELECT, wallListChangeReachesPlayers, wallsReplacedSentTo, wallsSentTo, type TokenChanged } from '../utils/spirit-layer';
+import { filterMapChange, filterMapData, lightListChangeReachesPlayers, lightsSentTo, planesOn, PLANES_SELECT, wallListChangeReachesPlayers, wallsReplacedSentTo, wallsSentTo, type TokenChanged } from '../utils/spirit-layer';
 import { isGridOf, readFog, readTokens } from '../utils/prisma-json';
 import { drawingSentTo } from '../utils/drawingRules';
 import { drawingsFor, type DrawingsStateBroadcast } from '../services/mapDrawings';
@@ -25,6 +25,7 @@ import { tellInMapTurn, type MapTelling, type MapTurn } from '../utils/mapTokens
 import { preparedMapSettings } from './mapNews';
 import { exploredOf, sendAsRead, tableOf, toldApart } from './readAgain';
 import { noteTokensGiven } from './sightChanges';
+import { forgetLights, lightsHeldBy, noteLights, tellLights } from './lightsHeld';
 
 /**
  * A token as stored in the `Map.tokens` JSON column.
@@ -579,6 +580,8 @@ export interface MapNews {
   walls?: ReplacedList;
   /** Its whole list of lights, as `walls`. */
   lights?: ReplacedList;
+  /** Members, by user id, who are sent its whole list of lights whatever their pages hold: their role is another, and a new GM has yet to be sent the ones that are off, or they asked for it and could not be answered. */
+  again?: readonly string[];
   /** Its drawings. */
   drawings?: true;
   /** What it is drawn from, to the GM where the table is not on it; `flags` tells everyone its four flags too. */
@@ -608,8 +611,9 @@ function bothLists(older: ReplacedList | undefined, news: ReplacedList | undefin
 /** Whom a map is sent to where it was to go to `older` and to `news`. */
 function bothAudiences(older: MapAudience | undefined, news: MapAudience | undefined): MapAudience | undefined {
   if (older === undefined || news === undefined || older === news) return older ?? news;
-  if (typeof older === 'string' || typeof news === 'string') return 'everyone';
-  return bothTokenNews(older, news);
+  if (typeof older !== 'string' && typeof news !== 'string') return bothTokenNews(older, news);
+  const toGm = [older, news].some((audience) => (typeof audience === 'string' ? audience === 'everyone' : audience.gm));
+  return toGm ? 'everyone' : 'players';
 }
 
 /** Whom two changes of a map's tokens are told to, as one. */
@@ -626,6 +630,7 @@ function bothNews(older: MapNews | undefined, news: MapNews): MapNews {
     fog: older.fog === 'covered' ? 'covered' : news.fog ?? older.fog,
     walls: bothLists(older.walls, news.walls, wallListChangeReachesPlayers),
     lights: bothLists(older.lights, news.lights, lightListChangeReachesPlayers),
+    again: [...new Set([...(older.again ?? []), ...(news.again ?? [])])],
     deleted: news.deleted ?? older.deleted,
     settings: older.settings === 'flags' ? 'flags' : news.settings ?? older.settings,
     map: bothAudiences(older.map, news.map),
@@ -801,6 +806,25 @@ function sendToPages(
   const { campaign, ...map } = row;
   const onTable = currentMapId === mapId;
 
+  // The map each page is sent, the last thing it is told, worked out before
+  // anything is sent: a page's lights are those of the map it is sent.
+  const seesSpirits = planesOn(map.tokens, campaign);
+  const mapFor = (changed: readonly TokenChanged[] | null) => oncePerMember((role = 'PLAYER', userId) => {
+    const spiritVisible = role === 'GM' || seesSpirits(userId);
+    const mapData = changed ? filterMapChange(map, role, spiritVisible, userId, changed) : filterMapData(map, role, spiritVisible, userId);
+    return mapData && { mapId, mapData, spiritVisible };
+  });
+  const audience = onTable ? news.map : undefined;
+  const [whole, forChange] = [mapFor(null), mapFor(audience === undefined || typeof audience === 'string' ? null : audience.tokens)];
+  const maps = new Map<CampaignSocket, NonNullable<ReturnType<typeof whole>>>();
+  for (const s of audience === undefined ? [] : here) {
+    if ((s as unknown as AuthenticatedSocket).role === 'GM' && (typeof audience === 'string' ? audience === 'players' : !audience?.gm)) continue;
+    attempt('map.changed', () => {
+      const sent = typeof audience !== 'string' && audience?.pages?.has(s.id) ? whole(s) : forChange(s);
+      if (sent) maps.set(s, sent);
+    });
+  }
+
   // One stored before the size limits can be too large for fog.
   const tellFog = () => {
     if (!map.fogEnabled || !fogFits(map)) return;
@@ -808,6 +832,38 @@ function sendToPages(
     const cells = fogForPlayers(mapId, fog);
     tellMapReadersAs('fog:updated', (role) => (role === 'GM' ? { event: 'fog:updated', data: { mapId, fogState: fog } } : null));
     tellMapReadersAs('fog:cells', (role) => (role === 'GM' ? null : { event: 'fog:cells', data: cells }));
+  };
+
+  // A page takes its lights from their own events, and leaves those of the map
+  // it is sent for the one it has open as they are. So with the map it is told
+  // of a difference between its lights and the ones it now has. One that was
+  // sent none yet asks for them itself.
+  const tellLightsOfMap = () => {
+    for (const s of here) {
+      const page = s as unknown as AuthenticatedSocket;
+      if (!canReadMap(page.role, mapId, currentMapId)) continue;
+      const whateverItHolds = page.userId !== undefined && news.again?.includes(page.userId) === true;
+      attempt('lights:replaced', () => {
+        if (page.role === 'GM') {
+          if (lights || whateverItHolds) emitNewestState(page, 'lights:replaced', { mapId, lights: lightsSentTo('GM', map.lights) }, mapId);
+          return;
+        }
+        const sent = maps.get(s);
+        if (!lights && !whateverItHolds && !sent) return;
+        const has = sent?.mapData.lights ?? lightsSentTo(page.role, map.lights);
+        if (!lights && !whateverItHolds && !lightsHeldBy(page, mapId)) {
+          noteLights(page, mapId, has);
+          return;
+        }
+        if (whateverItHolds) forgetLights(page);
+        const had = lights && !lights.apart && !whateverItHolds ? lightsSentTo(page.role, lights.before) : undefined;
+        // On a lit map its tokens are others too.
+        if (tellLights(page, mapId, has, { had }) && !sent && onTable && map.lightingEnabled) {
+          const theirs = whole(s);
+          if (theirs) maps.set(s, theirs);
+        }
+      });
+    }
   };
 
   if (news.fog === 'covered') tellFog();
@@ -819,9 +875,7 @@ function sendToPages(
   if (walls) tellMapReadersAs('walls:replaced', (role) => (
     walls.apart ? { event: 'walls:replaced', data: { mapId, segments: wallsSentTo(role, map.wallSegments) } } : wallsReplacedSentTo(role, mapId, walls.before, map.wallSegments)
   ));
-  if (lights) tellMapReadersAs('lights:replaced', (role) => (
-    lights.apart ? { event: 'lights:replaced', data: { mapId, lights: lightsSentTo(role, map.lights) } } : lightsReplacedSentTo(role, mapId, lights.before, map.lights)
-  ));
+  tellLightsOfMap();
   if (news.drawings) {
     tellMapReadersAs('drawings:state', (role) => ({
       event: 'drawings:state', data: { mapId, drawings: drawings.filter((d) => drawingSentTo(role, d)) } satisfies DrawingsStateBroadcast,
@@ -843,26 +897,14 @@ function sendToPages(
   }
   if (news.fog === 'shown') tellFog();
   own?.(here);
-  if (onTable && news.map) {
-    const seesSpirits = planesOn(map.tokens, campaign);
-    const mapFor = (changed: readonly TokenChanged[] | null) => oncePerMember((role = 'PLAYER', userId) => {
-      const spiritVisible = role === 'GM' || seesSpirits(userId);
-      const mapData = changed ? filterMapChange(map, role, spiritVisible, userId, changed) : filterMapData(map, role, spiritVisible, userId);
-      return mapData && { mapId, mapData, spiritVisible };
+  for (const [s, sent] of maps) {
+    attempt('map.changed', () => {
+      s.emit('map.changed', sent);
+      const { userId } = s as unknown as AuthenticatedSocket;
+      if (userId) noteTokensGiven(userId);
     });
-    const audience = news.map;
-    const [whole, forChange] = [mapFor(null), mapFor(typeof audience === 'string' ? null : audience.tokens)];
-    for (const s of here) {
-      if ((s as unknown as AuthenticatedSocket).role === 'GM' && (typeof audience === 'string' ? audience === 'players' : !audience.gm)) continue;
-      attempt('map.changed', () => {
-        const sent = typeof audience !== 'string' && audience.pages?.has(s.id) ? whole(s) : forChange(s);
-        if (!sent) return;
-        s.emit('map.changed', sent);
-        const { userId } = s as unknown as AuthenticatedSocket;
-        if (userId) noteTokensGiven(userId);
-      });
-    }
-  } else if (!onTable) {
+  }
+  if (!onTable) {
     const tokens = new Map(readTokens(map.tokens).map((token) => [token.id, token]));
     // A page that holds the token takes the one it is sent in its place.
     const changed = news.tokens ?? [];

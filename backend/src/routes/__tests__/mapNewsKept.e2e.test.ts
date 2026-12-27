@@ -22,8 +22,9 @@ import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websoc
 import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { MAP_TURN_LIMITS, withMapsLocked } from '../../utils/mapTokens';
-import { toJson } from '../../utils/prisma-json';
+import { readLights, toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
+import type { LightSource } from '../../types/walls';
 import { keepNews, mapsWithUntoldNews } from '../../websocket/shared';
 import { applyRoleToLiveSockets } from '../../websocket/utils';
 
@@ -136,10 +137,22 @@ function eventsOf(socket: Socket): Array<[string, Record<string, unknown>]> {
 const names = (events: ReturnType<typeof eventsOf>) => events.map(([name]) => name);
 const last = (events: ReturnType<typeof eventsOf>, name: string) => events.filter(([event]) => event === name).at(-1)?.[1];
 
+const byId = (lights: LightSource[]) => [...lights].sort((a, b) => a.id.localeCompare(b.id));
+/** The lights a page has that held the map's first one, once it has taken these events. */
+function lightsAfter(events: ReturnType<typeof eventsOf>): LightSource[] {
+  return events.reduce<LightSource[]>((held, [name, data]) => {
+    if (name === 'lights:replaced') return readLights(data.lights);
+    if (name === 'light:removed') return held.filter(({ id }) => id !== data.lightId);
+    if (name !== 'light:added' && name !== 'light:updated') return held;
+    const [light] = readLights([data.light]);
+    return [...held.filter(({ id }) => id !== light.id), light];
+  }, readLights([LIGHT]));
+}
+
 describe('a change whose reads for telling the pages fail', () => {
   const ids = (list: unknown) => (list as Array<{ id: string }>).map(({ id }) => id).sort();
   const wallsAreStored = async (events: ReturnType<typeof eventsOf>) => expect(ids(last(events, 'walls:replaced')?.segments)).toEqual(ids((await stored()).wallSegments));
-  const lightsAreStored = async (events: ReturnType<typeof eventsOf>) => expect(ids(last(events, 'lights:replaced')?.lights)).toEqual(ids((await stored()).lights));
+  const lightsAreStored = async (events: ReturnType<typeof eventsOf>) => expect(byId(lightsAfter(events))).toEqual(byId(readLights((await stored()).lights)));
   const drawingsAreStored = async (events: ReturnType<typeof eventsOf>) => (
     expect(ids(last(events, 'drawings:state')?.drawings)).toEqual(ids(await prisma.mapDrawing.findMany({ where: { mapId } })))
   );
@@ -150,9 +163,9 @@ describe('a change whose reads for telling the pages fail', () => {
     ['every wall replaced', () => sendAndSave('walls:replace', { segments: [NEW_WALL] }), 'walls:replaced', 'walls:replaced', wallsAreStored],
     ['a wall added over REST', () => agent.post(`${address()}/walls`).send(NEW_WALL).then(ok), 'wall:added', 'walls:replaced', wallsAreStored],
     ['a wall removed over REST', () => agent.delete(`${address()}/walls/${WALL.id}`).then(ok), 'wall:removed', 'walls:replaced', wallsAreStored],
-    ['a light added over the socket', () => sendAndSave('light:add', { light: NEW_LIGHT }), 'light:added', 'lights:replaced', lightsAreStored],
-    ['a light removed over the socket', () => sendAndSave('light:remove', { lightId: LIGHT.id }), 'light:removed', 'lights:replaced', lightsAreStored],
-    ['a light changed over REST', () => agent.patch(`${address()}/lights/${LIGHT.id}`).send({ dimRadius: 6 }).then(ok), 'light:updated', 'lights:replaced', lightsAreStored],
+    ['a light added over the socket', () => sendAndSave('light:add', { light: NEW_LIGHT }), 'light:added', 'light:added', lightsAreStored],
+    ['a light removed over the socket', () => sendAndSave('light:remove', { lightId: LIGHT.id }), 'light:removed', 'light:removed', lightsAreStored],
+    ['a light changed over REST', () => agent.patch(`${address()}/lights/${LIGHT.id}`).send({ dimRadius: 6 }).then(ok), 'light:updated', 'light:updated', lightsAreStored],
     ['a drawing added', () => sendAndSave('drawing:add', { drawing: LINE }), 'drawing:added', 'drawings:state', drawingsAreStored],
     ['the drawings cleared', () => sendAndSave('drawing:clear', { layer: 'MARKUP' }), 'drawings:cleared', 'drawings:state', drawingsAreStored],
     ['a fog operation over the socket', () => sendAndSave('fog:operation', { operation: { op: 'reveal', cells: [3] } }), 'fog:cells', 'fog:cells', async (events) => {
@@ -333,11 +346,22 @@ describe('news that is kept', () => {
       expect((last(toPlayer, 'walls:replaced')?.segments as Array<{ id: string }>).map(({ id }) => id)).toEqual([WALL.id, DOOR.id]);
     });
 
-    it('reaches a page that read the map between them: a light that came and went', async () => {
-      const { toPlayer } = await missedAround(
-        () => sendAndSave('light:add', { light: NEW_LIGHT }), ['lights:request', 'lights:replaced'], () => sendAndSave('light:remove', { lightId: NEW_LIGHT.id })
-      );
-      expect((last(toPlayer, 'lights:replaced')?.lights as Array<{ id: string }>).map(({ id }) => id)).toEqual([LIGHT.id]);
+    it('answers a page that asked for the lights between them, once it can: without a light that came and went', async () => {
+      const failing = failReadsOfTellings();
+      const toPlayer = eventsOf(player);
+      await sendAndSave('light:add', { light: NEW_LIGHT });
+      await lineIsFree();
+      player.emit('lights:request', { mapId });
+      await everythingArrived(player);
+      await sendAndSave('light:remove', { lightId: NEW_LIGHT.id });
+      await lineIsFree();
+      expect(toPlayer).toEqual([]);
+      failing.mend();
+      await until('the answer', () => names(toPlayer).includes('lights:replaced'));
+      await backgroundWork.finished();
+      await everythingArrived(player);
+      expect(names(toPlayer)).toEqual(['lights:replaced']);
+      expect(last(toPlayer, 'lights:replaced')?.lights).toEqual([LIGHT]);
     });
 
     it('says nothing to players of a door locked and unlocked', async () => {
@@ -432,7 +456,7 @@ describe('news that is kept', () => {
     await until('the map', () => names(toGm).includes('map.changed'));
     await backgroundWork.finished();
     await everythingArrived(player);
-    expect(names(toPlayer)).toEqual(['fog:cells', 'walls:replaced', 'lights:replaced', 'drawings:state', 'exploration:state']);
+    expect(names(toPlayer)).toEqual(['fog:cells', 'walls:replaced', 'light:updated', 'drawings:state', 'exploration:state']);
     expect(mapsWithUntoldNews()).not.toContain(mapId);
   });
 });

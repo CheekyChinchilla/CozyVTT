@@ -695,27 +695,13 @@ export function lightsSentTo(role: string | undefined, lights: unknown): LightSo
   return role === 'GM' ? list : list.filter(lightReachesPlayers);
 }
 
-/**
- * Whether anyone but the GM is sent this light: only while it is on. A light
- * that is off, added, changed while it stays off, or deleted, is sent to the
- * GM alone, and players are not sent the map again for it
- * (resendSightAfterChange).
- */
-export function lightReachesPlayers(light: LightSource | undefined): boolean {
+/** Whether anyone but the GM is sent this light: only while it is on. */
+function lightReachesPlayers(light: LightSource | undefined): boolean {
   return light?.enabled === true;
 }
 
-/**
- * Whether a light changing from `before` to `after` changes the copy anyone
- * but the GM has. A light set to the values it already has changes nothing.
- */
-export function lightChangeReachesPlayers(before: LightSource, after: LightSource): boolean {
-  if (sameLight(before, after)) return false;
-  return lightReachesPlayers(before) || lightReachesPlayers(after);
-}
-
 /** Whether two lights match in every field a member is sent. */
-function sameLight(a: LightSource, b: LightSource): boolean {
+export function sameLight(a: LightSource, b: LightSource): boolean {
   return a.id === b.id && a.x === b.x && a.y === b.y && a.brightRadius === b.brightRadius
     && a.dimRadius === b.dimRadius && a.color === b.color && a.enabled === b.enabled;
 }
@@ -731,63 +717,6 @@ export function lightListChangeReachesPlayers(before: unknown, after: unknown): 
   const was = readLights(before).filter(lightReachesPlayers);
   const now = readLights(after).filter(lightReachesPlayers);
   return was.length !== now.length || was.some((light, i) => !sameLight(light, now[i]));
-}
-
-/**
- * What a member is told of a map's lights replaced, from the stored list
- * `before` to `after`: the GM `lights:replaced`; anyone else the lights that
- * are on, and nothing when that is the list they have already
- * (lightListChangeReachesPlayers). `extra` (an operation id) rides on the event.
- */
-export function lightsReplacedSentTo(
-  role: string | undefined,
-  mapId: string,
-  before: unknown,
-  after: unknown,
-  extra: Record<string, unknown> = {}
-): { event: string; data: Record<string, unknown> } | null {
-  if (role !== 'GM' && !lightListChangeReachesPlayers(before, after)) return null;
-  return { event: 'lights:replaced', data: { mapId, lights: lightsSentTo(role, after), ...extra } };
-}
-
-/**
- * What a member is told of one light changing from `before` to `after`: the
- * GM `light:updated`; anyone else, who has only the lights that are on, the
- * light appearing (`light:added`) when it comes on, going (`light:removed`)
- * when it goes off, `light:updated` while it stays on, and nothing while it
- * stays off. `extra` (an operation id) rides on every event.
- */
-export function lightChangeSentTo(
-  role: string | undefined,
-  mapId: string,
-  before: LightSource,
-  after: LightSource,
-  extra: Record<string, unknown> = {}
-): { event: string; data: Record<string, unknown> } | null {
-  if (role !== 'GM' && !lightChangeReachesPlayers(before, after)) return null;
-  if (role === 'GM' || (lightReachesPlayers(before) && lightReachesPlayers(after))) {
-    return { event: 'light:updated', data: { mapId, light: after, ...extra } };
-  }
-  if (lightReachesPlayers(after)) return { event: 'light:added', data: { mapId, light: after, ...extra } };
-  return { event: 'light:removed', data: { mapId, lightId: after.id, ...extra } };
-}
-
-/**
- * What a member is told of the light `lightId` deleted, given the light as
- * it was (`removed`, undefined when the map had no light by that id): the GM
- * `light:removed`; anyone else only when the light was on
- * (lightReachesPlayers), since one that was off, or never there, is not a
- * light they have. `extra` (an operation id) rides on the event.
- */
-export function lightRemovalSentTo(
-  role: string | undefined,
-  mapId: string,
-  lightId: string,
-  removed: LightSource | undefined,
-  extra: Record<string, unknown> = {}
-): { event: string; data: Record<string, unknown> } | null {
-  if (role !== 'GM' && !lightReachesPlayers(removed)) return null;
-  return { event: 'light:removed', data: { mapId, lightId, ...extra } };
 }
 
 /**

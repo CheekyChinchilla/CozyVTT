@@ -322,10 +322,6 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       };
     });
     turn.send(() => {
-      // A change of the walls or lights the pages have not been sent yet: what
-      // it let a player see they never had, and the map it is sent with takes
-      // from everyone what they no longer see.
-      const leftToMap = stored.lightingEnabled && sightIsToTell(mapId);
       // The sender included, as confirmation that the write went through.
       for (const s of stillInCampaign(members, campaignId)) {
         const member = s as unknown as AuthenticatedSocket;
@@ -337,6 +333,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         }
         if (!member.userId) continue;
         const { viewer, had, has, mayHave } = tokensOf(s);
+        // A change of the walls or lights this page has not been sent yet: what
+        // it let them see they never had, and the map it is sent with takes
+        // from them what they no longer see.
+        const leftToMap = stored.lightingEnabled && sightIsToTell(mapId, s.id);
         const theirs = viewer !== undefined && written.controlledBy === viewer;
         const seen = has.get(tokenId);
         if (seen) {
