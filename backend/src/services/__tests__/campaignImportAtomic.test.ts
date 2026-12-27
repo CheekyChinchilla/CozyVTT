@@ -20,8 +20,10 @@ const UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 process.env.UPLOAD_DIR = UPLOAD_DIR;
 
 import { importCampaign } from '../campaignImporter';
+import { WaitedTooLong, WAITING_TRANSACTION } from '../changeThatWaits';
 import * as importContent from '../campaignImportContent';
 import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
+import { takeRows, waitingFor, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 import { writeZip, type FixtureEntry } from '../../__tests__/helpers/zipFixtures';
 
 const PNG = Buffer.from(
@@ -181,5 +183,45 @@ describe('a campaign import that succeeds', () => {
     expect(maps.map((m) => m.name)).toEqual(['Cellar', 'Hall']);
     const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: result.campaignId } });
     expect(campaign.currentMapId).toBe(maps[0].id);
+  });
+});
+
+describe('a campaign import that needs what something else has', () => {
+  /** What the import comes to while `hold` has the rows, or that it still waits, and what waits for them by then. */
+  async function cameTo(asked: Promise<unknown>, hold: () => RowsTaken): Promise<{ answer: unknown; waiting: string[] }> {
+    const answer = await Promise.race([
+      asked.then(() => 'imported', (error: unknown) => error),
+      new Promise((resolve) => { setTimeout(() => resolve('still waiting'), 4_000); }),
+    ]);
+    const waiting = await waitingFor(prisma, await hold().taken());
+    await hold().letGo();
+    await asked.catch(() => undefined);
+    return { answer, waiting };
+  }
+
+  beforeEach(() => { jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 400); });
+
+  it('gives up on the row of its account, and leaves nothing', async () => {
+    const hold = takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`);
+    await hold.taken();
+    const { answer, waiting } = await cameTo(importCampaign(await archive([map('Cellar')]), userId), () => hold);
+    expect(answer).toBeInstanceOf(WaitedTooLong);
+    expect(waiting).toEqual([]);
+    expect(await prisma.campaign.count({ where: { ownerId: userId } })).toBe(0);
+    expect(filesUnder(UPLOAD_DIR)).toEqual([]);
+  });
+
+  it('holds no connection where what it saved cannot be taken back yet', async () => {
+    let hold: RowsTaken | undefined;
+    const realRename = fs.promises.rename;
+    jest.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      if (!String(to).includes(`${path.sep}campaigns${path.sep}`)) return realRename(from, to);
+      hold ??= takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE "ownerId" = ${userId} FOR UPDATE`);
+      await hold.taken();
+      throw new Error('ENOSPC: no space left on device');
+    });
+    const { answer, waiting } = await cameTo(importCampaign(await archive([map('Cellar')]), userId), () => hold!);
+    expect(String(answer)).toContain('nothing was imported');
+    expect(waiting).toEqual([]);
   });
 });

@@ -51,6 +51,7 @@ import { packageChanges, changesStoredCreatures, type PackageChangeReport } from
 import { packageEntry } from '../game-systems/packageEntry';
 import { readStoredPackage, readSystemPackage, type PackageIssue } from '../validators/systemPackage/read';
 import type { SystemPackage } from '../validators/systemPackage/schema';
+import { changeThatWaits } from './changeThatWaits';
 import { definitionChecksum } from '../validators/systemPackage/canonical';
 import { NO_VALUES_MOVED, retireStoredSheets, type RetiredValueCounts, type SheetChange } from './retiredSheetValues';
 import { NO_CREATURE_VALUES_MOVED, moveStoredCreatureValues, type CreatureValueCounts, type CreaturesCarrying } from './storedCreatureValues';
@@ -568,7 +569,7 @@ export async function importGameSystem(accepted: AcceptedPackage, adminId: strin
   const { definition, checksum } = accepted;
   const existing = await prisma.installedGameSystem.findUnique({ where: { id: definition.id }, select: { builtIn: true } });
   if (existing !== null) return { kind: existing.builtIn ? 'builtIn' : 'installed' };
-  const row = await prisma.$transaction(async (tx) => {
+  const row = await changeThatWaits(adminId, async (tx) => {
     // Written so that an id already there is passed over and counted, with no
     // error raised: another import of the id that came first is an ordinary
     // refusal, and the primary key still lets one of the two through.

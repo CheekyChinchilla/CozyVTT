@@ -511,7 +511,7 @@ existed), and `isApproved` is read at sign-in only.
 | Flag | Default | What it gates |
 |---|---|---|
 | `globalAssetManager` | `false` | Placing an asset at GLOBAL scope (an upload, `POST /api/assets/documents`, a move to GLOBAL): a platform ADMIN or a user with the flag (`canPlaceAssetAtScope`). Deleting a global asset, moving it out of the library or rewriting a global document: an ADMIN, or its uploader while they keep the flag (`mayChangeAsset`, `services/permissions.ts`). |
-| `templateEditor` | `false` | Editing and deleting other people's shared character sheets (`PUT` and `DELETE /api/character-templates/:id`). Any signed-in user may publish one and edit or delete their own. Checked in `routes/characterTemplates.ts` (`canModifyTemplate`); platform ADMIN also passes. |
+| `templateEditor` | `false` | Editing and deleting other people's shared character sheets (`PUT` and `DELETE /api/character-templates/:id`). Any signed-in user may publish one and edit or delete their own. Checked in `routes/characterTemplates.ts` (`canModifyTemplate`), as the request arrives and again as the change is made; platform ADMIN also passes. |
 | `mustChangePassword` | `false` | When true, **every** endpoint returns 403 with `code: PASSWORD_CHANGE_REQUIRED` except `POST /api/auth/change-password`, `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/auth/ping`, `GET /api/auth/appearance` and `GET /api/config`. WebSocket connections are refused on the same basis. Set when an admin creates an account or resets a password. |
 | `isApproved` | `true` | Sign-in. An unapproved account authenticates but is refused at `routes/auth.ts`. New registrations are created unapproved when the instance requires approval. |
 | `apiKeysEnabled` | `false` | Making and using personal API keys (`accountMayHoldKeys`, `services/apiKeys.ts`), read on every key request; a platform ADMIN holds keys regardless. Only an admin's signed-in session may change it. |
@@ -1428,7 +1428,9 @@ deletion of a campaign asks for its owner and for `isAdminNow`
 A change an administrator makes to someone's account, or to someone else's API
 key, goes through `changeAsAdmin` (`services/platformAdmins.ts`), and its
 deletion asks `holdToAdmin`; `answeredBusy` (`services/auth.ts`) answers one
-who is no administrator any more as `requireAdmin` does.
+who is no administrator any more as `requireAdmin` does. A character
+template's change asks `canModifyTemplate` again (`holdToEditor` in
+`routes/characterTemplates.ts`).
 
 ```typescript
 // ✅ CORRECT - the role is asked once the campaign's row is held

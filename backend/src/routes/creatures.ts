@@ -21,6 +21,8 @@ import {
   campaignSystemOf, drawnOnRefused, labelledFor, packageHold, refuseDrawnEarlier, refuseLosing, statBlockConflict, statBlockCopyIn, statBlockRequest, writeHolding,
 } from '../services/statBlockInCampaign';
 import { toJson } from '../utils/prisma-json';
+import { lockWaitRanOut } from '../utils/errors';
+import { NOT_MADE } from '../services/changeThatWaits';
 import { readEnumQuery, readStringQueries } from '../utils/queryEnum';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { GAME_SYSTEM_NOT_SUPPORTED, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
@@ -106,6 +108,7 @@ router.post('/seed', requireAuth, adminToSeed, async (_req: AuthenticatedRequest
       return res.status(502).json({ error: 'Bad Gateway', message: error.message });
     }
     logger.error('Error seeding SRD creatures:', error);
+    if (lockWaitRanOut(error)) return res.status(503).json({ error: 'Service Unavailable', message: NOT_MADE.tooLong });
     return res.status(500).json({
       error: 'Internal Server Error',
       message: 'Failed to seed SRD creatures. Check that the server can reach api.open5e.com.',

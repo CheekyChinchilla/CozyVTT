@@ -33,6 +33,7 @@ import {
 import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
 import { convertedFrom, flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
+import { changeThatWaits, notMadeAnswer } from '../services/changeThatWaits';
 import { DRAWN_ON_AN_EARLIER_SYSTEM, GAME_SYSTEM_CHANGED, GameSystemChanged, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
@@ -99,25 +100,35 @@ const TEMPLATE_CHANGED = {
  * The author always may. Otherwise an admin or a template editor may, which is
  * what makes curation possible.
  *
- * The DB read is deliberately gated on "could it still change the answer",
- * because templateEditor is not carried in the session. This is the shape used
- * by the asset scope-change handler.
+ * Asked as the request arrives and again in the change, which can wait
+ * (holdToEditor), so both are read from the database; one who came in as no
+ * administrator, as an API key does, becomes none here.
  */
 async function canModifyTemplate(
   req: AuthenticatedRequest,
-  createdById: string | null
+  createdById: string | null,
+  db: Prisma.TransactionClient = prisma
 ): Promise<boolean> {
   const userId = req.session.userId!;
   if (createdById === userId) return true;
 
-  if (req.session.platformRole === 'ADMIN') return true;
-
-  const user = await prisma.user.findUnique({
+  const user = await db.user.findUnique({
     where: { id: userId },
-    select: { templateEditor: true },
+    select: { templateEditor: true, platformRole: true },
   });
-  return user?.templateEditor === true;
+  return user !== null && (user.templateEditor || (req.session.platformRole === 'ADMIN' && user.platformRole === 'ADMIN'));
 }
+
+/** Thrown where one who may not modify a template any more has a change of it waiting. */
+class NotItsEditorNow extends Error {}
+
+/** Ask, in a change that has written the template, that its sender still may. Throws NotItsEditorNow otherwise. */
+async function holdToEditor(tx: Prisma.TransactionClient, req: AuthenticatedRequest, createdById: string | null): Promise<void> {
+  if (!(await canModifyTemplate(req, createdById, tx))) throw new NotItsEditorNow();
+}
+
+const MAY_NOT_EDIT = { error: 'Forbidden', message: 'You do not have permission to edit this template' } as const;
+const MAY_NOT_DELETE = { error: 'Forbidden', message: 'You do not have permission to delete this template' } as const;
 
 /**
  * Resolve a template's token image, rejecting anything not globally readable.
@@ -384,7 +395,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
       return res.status(400).json({ error: 'Validation Error', message: image.error });
     }
 
-    const template = await prisma.$transaction(async (tx) => {
+    const template = await changeThatWaits(userId, async (tx) => {
       await holdOwnerCreates(tx, 'character-templates', userId);
       if ((await tx.characterTemplate.count({ where: { createdById: userId } })) >= MAX_TEMPLATES_PER_USER) {
         throw new TemplateLimitReached();
@@ -414,6 +425,8 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
+    const refused = notMadeAnswer(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error creating character template', { err: error });
     return res
       .status(500)
@@ -442,12 +455,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
       return res.status(404).json({ error: 'Not Found', message: 'Character template not found' });
     }
 
-    if (!(await canModifyTemplate(req, existing.createdById))) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'You do not have permission to edit this template',
-      });
-    }
+    if (!(await canModifyTemplate(req, existing.createdById))) return res.status(403).json(MAY_NOT_EDIT);
 
     // A save drawn on a game system or a version the template is no longer
     // on, or naming one it was never on, is answered as a character's is.
@@ -513,43 +521,43 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
     const stillOnSystem = { id: req.params.id, gameSystem: existing.gameSystem };
 
     const loadedAt = data.updatedAt;
-    if (loadedAt !== undefined) {
-      // Saved only if the template is still the version the caller loaded,
-      // checked in the write itself so that of two saves made from one
-      // version only the first goes through. Without it, the later of two
-      // people editing a template put back everything the earlier one saved.
-      const count = await prisma.$transaction(async (tx) => {
-        const written = await tx.characterTemplate.updateMany({
-          where: { ...stillOnSystem, updatedAt: new Date(loadedAt) },
+    /** Writes the changes, and says whether the template was still one they could go to. */
+    const write = async (tx: Prisma.TransactionClient): Promise<boolean> => {
+      if (loadedAt !== undefined || !isPackageSheet) {
+        // Saved only if the template is still the version the caller loaded,
+        // where they name one, checked in the write itself so that of two
+        // saves made from one version only the first goes through. Without
+        // it, the later of two people editing a template put back everything
+        // the earlier one saved.
+        const { count } = await tx.characterTemplate.updateMany({
+          where: { ...stillOnSystem, ...(loadedAt !== undefined && { updatedAt: new Date(loadedAt) }) },
           data: changes,
         });
-        if (written.count > 0 && isPackageSheet) await holdToLoadedPackage(tx, entry);
-        return written.count;
-      });
-      if (count === 0) return res.status(409).json(TEMPLATE_CHANGED);
-      return res.json(servedTemplate(await prisma.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, include })));
-    }
-
-    if (isPackageSheet) {
+        return count > 0;
+      }
       // The record as the row holds it at the write, under the row's lock:
       // an update of the package landing after the read above is not put
       // back, and a template converted meanwhile is not written over.
-      const updated = await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${req.params.id} FOR UPDATE`;
-        const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, select: { data: true, gameSystem: true } });
-        if (fresh.gameSystem !== existing.gameSystem) return null;
-        const written = await tx.characterTemplate.update({ where: { id: req.params.id }, data: { ...changes, data: toJson(sheetToStore(fresh.data)) }, include });
-        await holdToLoadedPackage(tx, entry);
-        return written;
-      });
-      return updated === null ? res.status(409).json(TEMPLATE_CHANGED) : res.json(servedTemplate(updated));
-    }
-
-    const { count } = await prisma.characterTemplate.updateMany({ where: stillOnSystem, data: changes });
-    if (count === 0) return res.status(409).json(TEMPLATE_CHANGED);
+      await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${stillOnSystem.id} FOR UPDATE`;
+      const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id: stillOnSystem.id }, select: { data: true, gameSystem: true } });
+      if (fresh.gameSystem !== stillOnSystem.gameSystem) return false;
+      await tx.characterTemplate.update({ where: { id: stillOnSystem.id }, data: { ...changes, data: toJson(sheetToStore(fresh.data)) } });
+      return true;
+    };
+    const { createdById } = existing;
+    const written = await changeThatWaits(req.session.userId, async (tx) => {
+      if (!(await write(tx))) return false;
+      if (isPackageSheet) await holdToLoadedPackage(tx, entry);
+      await holdToEditor(tx, req, createdById);
+      return true;
+    });
+    if (!written) return res.status(409).json(TEMPLATE_CHANGED);
     return res.json(servedTemplate(await prisma.characterTemplate.findUniqueOrThrow({ where: { id: req.params.id }, include })));
   } catch (error) {
     if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
+    if (error instanceof NotItsEditorNow) return res.status(403).json(MAY_NOT_EDIT);
+    const refused = notMadeAnswer(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating character template', { err: error });
     return res
       .status(500)
@@ -579,17 +587,21 @@ router.delete('/:id/retired/:partId', authenticated, async (req: AuthenticatedRe
     // Only a package's sheet keeps values no longer on it, as for a character.
     if (systemEntry(existing.gameSystem).kind !== 'package') return res.status(404).json(RETIRED_NOT_KEPT);
     const include = { createdBy: { select: AUTHOR_SELECT } } as const;
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await changeThatWaits(req.session.userId, async (tx) => {
       await tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${id} FOR UPDATE`;
       const fresh = await tx.characterTemplate.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
       if (fresh.gameSystem !== existing.gameSystem) return null;
       const discarded = sheetWithoutRetiredEntry(fresh.data, partId, true);
       if (!discarded.found) return null;
+      await holdToEditor(tx, req, existing.createdById);
       return tx.characterTemplate.update({ where: { id }, data: { data: toJson(discarded.sheet) }, include });
     });
     if (updated === null) return res.status(404).json(RETIRED_NOT_KEPT);
     return res.json(servedTemplate(updated));
   } catch (error) {
+    if (error instanceof NotItsEditorNow) return res.status(404).json(RETIRED_NOT_KEPT);
+    const refused = notMadeAnswer(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error discarding a value no longer on a template', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to discard the value' });
   }
@@ -607,16 +619,18 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
       return res.status(404).json({ error: 'Not Found', message: 'Character template not found' });
     }
 
-    if (!(await canModifyTemplate(req, existing.createdById))) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'You do not have permission to delete this template',
-      });
-    }
+    const { createdById } = existing;
+    if (!(await canModifyTemplate(req, createdById))) return res.status(403).json(MAY_NOT_DELETE);
 
-    await prisma.characterTemplate.delete({ where: { id: req.params.id } });
+    await changeThatWaits(req.session.userId, async (tx) => {
+      await tx.characterTemplate.delete({ where: { id: req.params.id } });
+      await holdToEditor(tx, req, createdById);
+    });
     return res.json({ message: 'Character template deleted' });
   } catch (error) {
+    if (error instanceof NotItsEditorNow) return res.status(403).json(MAY_NOT_DELETE);
+    const refused = notMadeAnswer(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error deleting character template', { err: error });
     return res
       .status(500)

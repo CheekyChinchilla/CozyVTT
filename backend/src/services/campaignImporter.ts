@@ -41,7 +41,6 @@ import { jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '../utils/jsonDepth
 import { removeNulCharacters } from '../validators/nulCharacter';
 import fs from 'fs';
 import { Prisma } from '@prisma/client';
-import { prisma } from '../config/database';
 import { fileTypeFromFile } from 'file-type';
 import {
   ManifestSchema,
@@ -76,6 +75,7 @@ import {
 } from '../utils/archive';
 import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtension, storedFileType, ALLOWED_EXTENSIONS, uploadsDirectorySetting } from '../utils/fileUtils';
 import { errorMessage } from '../utils/errors';
+import { changeThatWaits, notMade, theServerFor } from './changeThatWaits';
 import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
 import { GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
 import { campaignPackage, namesPackage, packageEntryOf, readArchivePackage, readPackageEntry, type ArchivePackage, type CampaignPackage } from './archiveSystemPackage';
@@ -698,10 +698,10 @@ async function moveIntoPlace(assets: StagedAsset[]): Promise<void> {
  */
 async function undoImport(campaignId: string): Promise<void> {
   try {
-    await prisma.$transaction([
-      prisma.asset.deleteMany({ where: { campaignId } }),
-      prisma.campaign.deleteMany({ where: { id: campaignId } }),
-    ]);
+    await changeThatWaits(theServerFor(campaignId), async (tx) => {
+      await tx.asset.deleteMany({ where: { campaignId } });
+      await tx.campaign.deleteMany({ where: { id: campaignId } });
+    }, { neverRefused: true });
   } catch (error) {
     logger.error('Could not remove a campaign whose import failed after it was saved', { campaignId, error: errorMessage(error) });
   }
@@ -877,8 +877,9 @@ export async function importCampaign(
     const importedAt = Date.now();
     let counts: Pick<ImportResult, 'mapCount' | 'tokenCount' | 'creatureCount' | 'tokenTemplateCount'>;
     try {
-      counts = await prisma.$transaction(
-        async (tx) => {
+      counts = await changeThatWaits(
+        importingUserId,
+        async (tx, waitForTheRest) => {
           await tx.campaign.create({
             data: {
               id: newCampaignId,
@@ -899,6 +900,10 @@ export async function importCampaign(
           await tx.campaignMembership.create({
             data: { id: randomUUID(), userId: importingUserId, campaignId: newCampaignId, role: 'GM' },
           });
+          // It has the rows others can keep for long, its account's and its
+          // game system's, so what follows is not begun again: it reads the
+          // archive, and says in the report what it leaves out.
+          await waitForTheRest();
           if (assets.length > 0) {
             await tx.asset.createMany({
               data: assets.map((a, i) => ({
@@ -1005,12 +1010,12 @@ export async function importCampaign(
 
           return { mapCount, tokenCount, creatureCount, tokenTemplateCount };
         },
-        { maxWait: 10_000, timeout: IMPORT_TRANSACTION_TIMEOUT_MS }
+        { maxWait: 10_000, workMs: IMPORT_TRANSACTION_TIMEOUT_MS }
       );
     } catch (error) {
       // Nothing was written. A problem with the archive is said in words;
       // anything else is the server's, and its detail is for the log.
-      if (error instanceof ArchiveRefusedError) throw error;
+      if (error instanceof ArchiveRefusedError || notMade(error) !== null) throw error;
       if (error instanceof GameSystemChanged) throw new CampaignSystemChangedError();
       // A system of the archive's whose row went between the check and the write.
       if (namesUnknownGameSystem(error)) {

@@ -125,7 +125,7 @@ export async function untilFree<T>(
 const pauseFor = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 /** Wait `ms` at most for each lock the transaction takes from here on. */
-const waitAtMost = async (tx: Prisma.TransactionClient, ms: number): Promise<void> => {
+export const waitAtMost = async (tx: Prisma.TransactionClient, ms: number): Promise<void> => {
   await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${Math.max(1, Math.ceil(ms))}ms'`);
 };
 

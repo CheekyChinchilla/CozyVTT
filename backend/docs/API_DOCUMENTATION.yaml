@@ -11578,7 +11578,10 @@ paths:
         in place with `hpMax` / `hitDice`; only those missing keys are added, and
         custom creatures are never modified.
 
-        Returns 409 if seeding is already in progress on this server.
+        Returns 409 if seeding is already in progress on this server, and 503
+        with `Someone else is changing this, so your change was not made. Try
+        again in a moment.` where another run or something else has had what it
+        needs for a minute; nothing is written then.
       operationId: seedSrdCreatures
       security:
         - cookieAuth: []
@@ -11656,6 +11659,15 @@ paths:
               example:
                 error: Bad Gateway
                 message: api.open5e.com did not answer within 15 seconds. Nothing was imported; check that this server can reach it, then try again.
+        '503':
+          description: Something else has had what the run needs for a minute. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service Unavailable
+                message: Someone else is changing this, so your change was not made. Try again in a moment.
 
   # ============================================
   # TOKEN TEMPLATE ENDPOINTS

@@ -35,10 +35,12 @@ import { generateSync } from 'otplib';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { packageOf } from '../../__tests__/helpers/installedPackage';
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { registerUser, REGISTRATION_LOCK_KEY } from '../../services/auth';
 import { LIVE_CHANGE, NOT_MADE, WaitedTooLong, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { issueApiKey } from '../../services/apiKeys';
+import { importGameSystem } from '../../services/installedGameSystems';
 import { accountFor, connectAccount } from '../../services/openid/account';
 import { issueResetToken } from '../../services/passwordResetTokens';
 import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
@@ -60,7 +62,7 @@ const newcomer = testEmail('newcomer');
 
 /** The account whose row is held, one with two-factor sign-in, and an administrator's. */
 const agents = {} as { person: Agent; guarded: Agent; admin: Agent };
-const ids = { person: '', guarded: '', admin: '', other: '', key: '' };
+const ids = { person: '', guarded: '', admin: '', other: '', key: '', template: '' };
 let personEmail = '';
 let guardedEmail = '';
 let link = '';
@@ -98,6 +100,7 @@ beforeEach(async () => {
   const { key, keyHash, prefix } = issueApiKey();
   theKey = key;
   ids.key = (await prisma.apiKey.create({ data: { userId: ids.person, name: 'Tally', permissions: { '*': 'read' }, keyHash, prefix } })).id;
+  ids.template = (await prisma.characterTemplate.create({ data: { name: 'Miller', data: {}, createdById: ids.person } })).id;
 });
 
 afterEach(async () => {
@@ -106,6 +109,7 @@ afterEach(async () => {
   for (const account of accounts) await prisma.user.update({ where: { id: String(account.id) }, data: account });
   await prisma.passwordResetToken.deleteMany({ where: { userId: { in: accountIds() } } });
   await prisma.apiKey.deleteMany({ where: { userId: ids.person } });
+  await prisma.characterTemplate.deleteMany({ where: { createdById: ids.person } });
   await prisma.user.deleteMany({ where: { email: newcomer } });
 });
 
@@ -118,6 +122,7 @@ const stored = async () => ({
   accounts: await prisma.user.findMany({ where: { id: { in: accountIds() } }, orderBy: { id: 'asc' } }),
   links: await prisma.passwordResetToken.findMany({ where: { userId: { in: accountIds() } }, orderBy: { id: 'asc' } }),
   keys: await prisma.apiKey.findMany({ where: { userId: ids.person }, orderBy: { id: 'asc' } }),
+  templates: await prisma.characterTemplate.findMany({ where: { createdById: ids.person }, orderBy: { id: 'asc' } }),
 });
 
 /** What something comes to that must not wait for long: that it was made, its error, or that it still waits. */
@@ -132,6 +137,7 @@ const guarded = account(() => ids.guarded);
 /** The row as a promotion has it until it is stored. */
 const promoted: Lock = (tx) => tx.user.update({ where: { id: ids.guarded }, data: { platformRole: 'ADMIN' } });
 const itsKey: Lock = (tx) => tx.$queryRaw`SELECT id FROM "ApiKey" WHERE id = ${ids.key} FOR UPDATE`;
+const itsTemplate: Lock = (tx) => tx.$queryRaw`SELECT id FROM "CharacterTemplate" WHERE id = ${ids.template} FOR UPDATE`;
 const itsLinks: Lock = (tx) => tx.$queryRaw`SELECT id FROM "PasswordResetToken" WHERE "userId" = ${ids.person} FOR UPDATE`;
 const code = () => generateSync({ secret });
 
@@ -154,6 +160,9 @@ const OWN_WRITES: Write[] = [
   ['a change of an API key', itsKey, () => agents.person.patch(`/api/api-keys/${ids.key}`).send({ name: 'Tallies' })],
   ['a new secret for an API key', itsKey, () => agents.person.post(`/api/api-keys/${ids.key}/regenerate`).send({ currentPassword: TEST_PASSWORD })],
   ['the end of an API key', itsKey, () => agents.person.delete(`/api/api-keys/${ids.key}`)],
+  ['a new character template', person, () => agents.person.post('/api/character-templates').send({ name: 'Smith', data: {} })],
+  ['a change of a character template', itsTemplate, () => agents.person.put(`/api/character-templates/${ids.template}`).send({ name: 'Ferryman' })],
+  ['the deletion of a character template', itsTemplate, () => agents.person.delete(`/api/character-templates/${ids.template}`)],
 ];
 
 /** Each change an administrator makes of someone's account. */
@@ -225,6 +234,23 @@ describe('an administrator who is none by the time their change of an account is
     const { status } = await askedWhileHeld(prisma, { lock, ask: asked, meanwhile: demote });
     expect(status).toBe(404);
     expect(await prisma.apiKey.count({ where: { id: ids.key } })).toBe(1);
+  });
+});
+
+describe('someone who may not change a character template any more once their change of it is made', () => {
+  const setEditor = (templateEditor: boolean) => prisma.user.update({ where: { id: ids.guarded }, data: { templateEditor } });
+  const CHANGES: [what: string, who: 'guarded' | 'admin', lose: () => Promise<unknown>, asked: (agent: Agent) => request.Test, message: string][] = [
+    ['a template editor\'s change', 'guarded', () => setEditor(false), (agent) => agent.put(`/api/character-templates/${ids.template}`).send({ name: 'Ferryman' }), 'You do not have permission to edit this template'],
+    ['a template editor\'s deletion', 'guarded', () => setEditor(false), (agent) => agent.delete(`/api/character-templates/${ids.template}`), 'You do not have permission to delete this template'],
+    ['an administrator\'s change', 'admin', () => prisma.user.update({ where: { id: ids.admin }, data: { platformRole: 'USER' } }), (agent) => agent.put(`/api/character-templates/${ids.template}`).send({ name: 'Ferryman' }), 'You do not have permission to edit this template'],
+  ];
+
+  it.each(CHANGES)('is refused %s', async (_what, who, lose, asked, message) => {
+    await setEditor(true);
+    const { templates } = await stored();
+    const { status, body } = await askedWhileHeld(prisma, { lock: itsTemplate, ask: () => asked(agents[who]), meanwhile: lose });
+    expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message } });
+    expect((await stored()).templates).toEqual(templates);
   });
 });
 
@@ -303,6 +329,22 @@ it('spends no backup code for a sign-in it gives up', async () => {
   await hold.letGo();
   expect({ status, body: body as unknown }).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
   expect((await sign()).status).toBe(200);
+});
+
+it('gives up on a game system package whose importer something has', async () => {
+  jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 400);
+  const accepted = { ...packageOf('kept-waiting'), startingSheets: [] };
+  const hold = takeRows(prisma, account(() => ids.admin));
+  const pid = await hold.taken();
+  const importing = importGameSystem(accepted, ids.admin);
+  const answer = await inTime(importing);
+  const waiting = await waitingFor(prisma, pid);
+  await hold.letGo();
+  await importing.catch(() => undefined);
+  const made = await prisma.installedGameSystem.deleteMany({ where: { id: accepted.definition.id } });
+  expect(answer).toBeInstanceOf(WaitedTooLong);
+  expect(waiting).toEqual([]);
+  expect(made.count).toBe(0);
 });
 
 describe('a new account', () => {

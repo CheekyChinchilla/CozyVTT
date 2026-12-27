@@ -12,6 +12,7 @@ import { randomUUID } from 'crypto';
 import { normalizeSkillKey } from '../utils/rules/fifthEdition';
 import { NpcStatBlockSchema } from '../validators/statBlock';
 import { toJson } from '../utils/prisma-json';
+import { waitAtMost } from './changeThatWaits';
 import logger from '../utils/logger';
 
 // ─── Open5e API Types ───────────────────────────────────────────
@@ -279,9 +280,15 @@ export interface SeedResult {
  * ones written, so two seeds at once cannot both add the same creature. The
  * fetch from Open5e happens before it, so the lock is held for a moment.
  */
-const SEED_LOCK_KEY = 703_118_2026;
+export const SEED_LOCK_KEY = 703_118_2026;
 /** Long enough for a second seed to wait out the first one's writes. */
 const SEED_WRITE_TIMEOUT_MS = 120_000;
+/**
+ * How long a seed waits for each lock, the other seed's included: the
+ * database would go on waiting for one after the time above is over. Only an
+ * administrator starts one, one at a time, so it may keep its connection.
+ */
+export const SEED_WAIT = { lockMs: 60_000 };
 
 /**
  * Fill in hit points on a stat block that predates HP tracking.
@@ -342,6 +349,7 @@ export async function seedSrdCreatures(prisma: PrismaClient, options: SeedOption
   }
 
   return prisma.$transaction(async (tx: Prisma.TransactionClient): Promise<SeedResult> => {
+    await waitAtMost(tx, SEED_WAIT.lockMs);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SEED_LOCK_KEY})`;
 
     // Which SRD creatures already exist (and whether they carry HP)

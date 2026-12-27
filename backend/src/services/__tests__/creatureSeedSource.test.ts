@@ -14,9 +14,13 @@
 
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
+import { takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
+import { lockWaitRanOut } from '../../utils/errors';
 import {
   fetchAllSrdMonsters,
   seedSrdCreatures,
+  SEED_LOCK_KEY,
+  SEED_WAIT,
   SeedSourceError,
   SEED_PAGE_TIMEOUT_MS,
   MAX_SEED_PAGES,
@@ -127,4 +131,21 @@ describe('seedSrdCreatures', () => {
 
     expect(await rowsNamed('Twice')).toBe(1);
   });
+});
+
+it('gives up on another seed that does not end, and its database with it', async () => {
+  jest.replaceProperty(SEED_WAIT, 'lockMs', 200);
+  fetchSpy().mockImplementation(async () => page([monster('Waiting')]));
+  const hold = takeRows(prisma, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(${SEED_LOCK_KEY})`);
+  const pid = await hold.taken();
+  const seeding = seedSrdCreatures(prisma);
+  const cameTo = await Promise.race([
+    seeding.then(() => 'seeded', lockWaitRanOut),
+    new Promise((resolve) => { setTimeout(() => resolve('still waiting'), 2_000); }),
+  ]);
+  const waiting = await waitingFor(prisma, pid);
+  await hold.letGo();
+  await seeding.catch(() => undefined);
+  expect(cameTo).toBe(true);
+  expect(waiting).toEqual([]);
 });

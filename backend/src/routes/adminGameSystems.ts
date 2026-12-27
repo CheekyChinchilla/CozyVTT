@@ -37,6 +37,7 @@ import type { ConvertedCampaign } from '../services/gameSystemRemoval';
 import type { UpdateRefusal } from '../services/installedGameSystems';
 import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import type { CreatureValueCounts } from '../services/storedCreatureValues';
+import { notMadeAnswer } from '../services/changeThatWaits';
 import { writeAdminLog } from '../services/systemLog';
 import { GAME_SYSTEM_BUSY } from '../services/gameSystemAccess';
 import { broadcastToCampaign } from '../websocket/utils';
@@ -274,6 +275,8 @@ async function timedOut(res: Response, id: string, answer: { error: string; mess
 }
 
 function failed(res: Response, what: string, message: string, error: unknown): Response {
+  const refused = notMadeAnswer(error);
+  if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
   logger.error(what, { err: error });
   return res.status(500).json({ error: 'Internal Server Error', message });
 }

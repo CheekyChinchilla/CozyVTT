@@ -399,8 +399,8 @@ async function readOnce(docs: readonly StoredDocument[], now: number, texts: Map
  * Keep what the file of a document not read yet names, where its row is as
  * `writtenBy` left it: a save since has a newer text, whether or not what that
  * names is kept yet. Answers false where it is not, or where someone has a
- * row this needs. Never throws: where it fails, which it logs, the document
- * is left to a later request.
+ * row this needs, which it does not wait for. Never throws: where it fails,
+ * which it logs, the document is left to a later request.
  */
 async function keepWhatWasRead(documentId: string, writtenBy: string, named: ReadonlySet<string>): Promise<boolean> {
   try {

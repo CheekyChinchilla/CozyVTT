@@ -179,6 +179,8 @@ export async function backfillCreatureProficiency(
     result.customEntries += plan.customCount;
     result.changes.push({ creatureId: creature.id, name: creature.name, ...plan.change });
 
+    // Run by hand from the command line, on a connection of the script's own:
+    // where it waits for a row, nobody waits for it.
     if (!dryRun) {
       await prisma.creatureTemplate.update({
         where: { id: creature.id },

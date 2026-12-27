@@ -2526,6 +2526,8 @@ router.post('/import', authenticated, oneCampaignArchiveAtATime, campaignImportL
       if (error instanceof CampaignSystemChangedError) {
         return { status: 409, body: { error: 'Conflict', code: GAME_SYSTEM_CHANGED.code, message: error.message } };
       }
+      const refused = refusalOf(error);
+      if (refused) return { status: refused.status, body: { error: refused.error, message: refused.message } };
       // Nothing was kept (the importer undoes a failed import), and the
       // detail of the server's own failure is for the log, not the caller.
       logger.error('Campaign import failed', { error: errorMessage(error), userId: req.session?.userId });
