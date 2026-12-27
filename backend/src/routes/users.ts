@@ -13,15 +13,14 @@ import { validateEmail, sanitizeInput } from '../utils/validation';
 import { isSmtpConfigured, sendPasswordResetEmail, sendEmailChangedNotice } from '../services/email';
 import { destroyUserLoginSessions } from '../services/sessionStore';
 import { voidOutstandingResetLinks, issueResetToken, RESET_LINK_TTL_MS } from '../services/passwordResetTokens';
-import { isOnlyAdmin } from '../services/platformAdmins';
-import { inSerializableTransaction } from '../utils/serializable';
+import { changeAsAdmin, isOnlyAdmin } from '../services/platformAdmins';
 import { endLiveSockets, announceRosterChange } from '../websocket/utils';
 import { UpdateUserPreferencesSchema, type UserPreferences } from '../validators/userPreferences';
 import { parseDisplayName, parseAvatarUrl } from '../validators/users';
 import crypto from 'crypto';
 import logger from '../utils/logger';
 import { deleteAccount, removePersonalFilesAfterwards, runsCampaignsMessage } from '../services/accountDeletion';
-import { notMadeAnswer } from '../services/changeThatWaits';
+import { changeThatWaits } from '../services/changeThatWaits';
 import { removeAvatars } from '../services/avatars';
 import { writeSystemLog, writeAdminLog } from '../services/systemLog';
 import { assertSignedInSession } from '../middleware/apiKeys';
@@ -345,27 +344,28 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
     // role to USER reads the account again inside a serializable transaction
     // and decides there whether it takes the admin role away, which must leave
     // the instance an admin (services/platformAdmins): the read above can be
-    // behind a promotion that landed since.
+    // behind a promotion that landed since. What an administrator changes is
+    // changed only if they still are one by then.
     type Written =
       | { kind: 'written'; before: User; row: User }
       | { kind: 'only-admin' }
       | { kind: 'gone' };
-    const written: Written = updateData.platformRole === 'USER'
-      ? await inSerializableTransaction(async (tx): Promise<Written> => {
+    const toUser = updateData.platformRole === 'USER';
+    const write = async (tx: Prisma.TransactionClient): Promise<Written> => {
+      let before = existingUser;
+      if (toUser) {
         const current = await tx.user.findUnique({ where: { id } });
         if (!current) return { kind: 'gone' };
         if (current.platformRole === 'ADMIN' && await isOnlyAdmin(id, tx)) return { kind: 'only-admin' };
-        const row = await tx.user.update({ where: { id }, data: updateData });
-        if (emailChangedFrom !== null) await voidOutstandingResetLinks(id, tx);
-        return { kind: 'written', before: current, row };
-      })
-      : emailChangedFrom === null
-        ? { kind: 'written', before: existingUser, row: await prisma.user.update({ where: { id }, data: updateData }) }
-        : await prisma.$transaction(async (tx): Promise<Written> => {
-          const row = await tx.user.update({ where: { id }, data: updateData });
-          await voidOutstandingResetLinks(id, tx);
-          return { kind: 'written', before: existingUser, row };
-        });
+        before = current;
+      }
+      const row = await tx.user.update({ where: { id }, data: updateData });
+      if (emailChangedFrom !== null) await voidOutstandingResetLinks(id, tx);
+      return { kind: 'written', before, row };
+    };
+    const written = isAdmin
+      ? await changeAsAdmin(requestingUserId!, write, toUser ? { serializable: true } : {})
+      : await changeThatWaits(requestingUserId, write);
     if (written.kind === 'gone') {
       return res.status(404).json({
         error: 'Not Found',
@@ -542,32 +542,31 @@ router.put('/:id/preferences', requireAuth, async (req: Request<{ id: string }>,
       });
     }
 
-    const existing = await prisma.user.findUnique({
-      where: { id },
-      select: { preferences: true },
-    });
+    // Merged with what is stored once the change has the row, so that of two
+    // sent together neither puts back what the other changed.
+    const merge = async (tx: Prisma.TransactionClient) => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id} FOR NO KEY UPDATE`;
+      const existing = await tx.user.findUnique({ where: { id }, select: { preferences: true } });
+      if (!existing) return null;
+      const current = (existing.preferences as UserPreferences | null) ?? {};
+      const merged: UserPreferences = { ...current, ...parsed.data };
+      return tx.user.update({ where: { id }, data: { preferences: toJson(merged) }, select: { preferences: true } });
+    };
+    const updated = id === requestingUserId ? await changeThatWaits(id, merge) : await changeAsAdmin(requestingUserId!, merge);
 
-    if (!existing) {
+    if (!updated) {
       return res.status(404).json({
         error: 'Not Found',
         message: 'User not found',
       });
     }
 
-    const current = (existing.preferences as UserPreferences | null) ?? {};
-    const merged: UserPreferences = { ...current, ...parsed.data };
-
-    const updated = await prisma.user.update({
-      where: { id },
-      data: { preferences: toJson(merged) },
-      select: { id: true, preferences: true },
-    });
-
     return res.status(200).json({
       message: 'Preferences updated successfully',
       preferences: (updated.preferences as UserPreferences | null) ?? {},
     });
   } catch (error) {
+    if (answeredBusy(res, error)) return;
     logger.error('Error updating user preferences', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -647,8 +646,7 @@ router.delete('/:id', requireAuth, requireAdmin, async (req: Request<{ id: strin
       deletedUserAssetCount: userAssetCount,
     });
   } catch (error) {
-    const refused = notMadeAnswer(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
+    if (answeredBusy(res, error)) return;
     logger.error('Error deleting user', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -695,17 +693,19 @@ router.post('/:id/reset-password', requireAuth, requireAdmin, hashingPerAddress,
     // Hash the temporary password
     const passwordHash = await hashPassword(temporaryPassword);
 
-    // Update user's password and set mustChangePassword flag
-    await prisma.user.update({
-      where: { id },
-      data: {
-        passwordHash,
-        mustChangePassword: true,
-      },
+    // Update user's password and set mustChangePassword flag. A reset link
+    // issued before this would replace the temporary password, so it is void
+    // with it.
+    await changeAsAdmin(req.session.userId!, async (tx) => {
+      await tx.user.update({
+        where: { id },
+        data: {
+          passwordHash,
+          mustChangePassword: true,
+        },
+      });
+      await voidOutstandingResetLinks(id, tx);
     });
-
-    // A reset link issued before this would replace the temporary password.
-    await voidOutstandingResetLinks(id);
 
     // The wrong passwords counted against the account were guesses at the
     // old one; a locked account opens with the temporary password.
@@ -763,11 +763,12 @@ router.post('/:id/send-reset-link', requireAuth, requireAdmin, async (req: Reque
       return res.status(404).json({ error: 'Not Found', message: 'User not found' });
     }
 
-    // Invalidate any existing unused tokens for this user
-    await voidOutstandingResetLinks(id);
-
-    // Stored as its hash; the token itself goes only into the email.
-    const token = await issueResetToken(id, RESET_LINK_TTL_MS);
+    const token = await changeAsAdmin(req.session.userId!, async (tx) => {
+      // Invalidate any existing unused tokens for this user
+      await voidOutstandingResetLinks(id, tx);
+      // Stored as its hash; the token itself goes only into the email.
+      return issueResetToken(id, RESET_LINK_TTL_MS, tx);
+    });
 
     await sendPasswordResetEmail(user.email, token, user.displayName);
 
@@ -777,6 +778,7 @@ router.post('/:id/send-reset-link', requireAuth, requireAdmin, async (req: Reque
       message: `Password reset link sent to ${user.email}.`,
     });
   } catch (error) {
+    if (answeredBusy(res, error)) return;
     logger.error('Error sending password reset link', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

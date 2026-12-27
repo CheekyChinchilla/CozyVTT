@@ -1425,6 +1425,10 @@ changed (`judgedAsItIsNow` in `services/judgedAgain.ts`; `changeAsJudged` in
 `services/assetGrounds.ts` for a delete, a move or a save of a file). The
 deletion of a campaign asks for its owner and for `isAdminNow`
 (`services/permissions.ts`) once it has the row (`deleteCampaignAndFiles`).
+A change an administrator makes to someone's account, or to someone else's API
+key, goes through `changeAsAdmin` (`services/platformAdmins.ts`), and its
+deletion asks `holdToAdmin`; `answeredBusy` (`services/auth.ts`) answers one
+who is no administrator any more as `requireAdmin` does.
 
 ```typescript
 // ✅ CORRECT - the role is asked once the campaign's row is held

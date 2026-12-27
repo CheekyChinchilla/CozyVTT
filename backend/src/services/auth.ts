@@ -2,6 +2,8 @@ import argon2 from 'argon2';
 import crypto from 'crypto';
 import type { Response } from 'express';
 import { prisma } from '../config/database';
+import { changeThatWaits, notMadeAnswer, theServerFor } from './changeThatWaits';
+import { NotAnAdminNow, NOT_AN_ADMIN_MESSAGE } from './platformAdmins';
 import { User, PlatformRole, type Prisma } from '@prisma/client';
 import { validatePasswordStrength, validateEmail } from '../utils/validation';
 import { parseDisplayName } from '../validators/users';
@@ -18,7 +20,7 @@ import logger from '../utils/logger';
  * Fixed advisory-lock key for the registration path, so a concurrent signup
  * cannot race the first-admin decision. Any stable bigint; chosen once.
  */
-const REGISTRATION_LOCK_KEY = 481507_2026;
+export const REGISTRATION_LOCK_KEY = 481507_2026;
 
 const ARGON2_OPTIONS = {
   type: argon2.argon2id,
@@ -186,11 +188,23 @@ export async function firstMatchingHash(hashes: string[], password: string): Pro
 }
 
 /**
- * Answer 503 with the busy message when `error` is ServerBusyError, and say
- * whether it did. Every route that hashes or checks a password asks this
- * first in its catch.
+ * Answer a request whose change of an account was not made because of what
+ * came first, and say whether `error` was such: more passwords are being
+ * hashed than may wait (ServerBusyError), something else had the account's row
+ * for too long (notMadeAnswer), or the administrator who asked is none any
+ * more. Every route that hashes or checks a password, or changes an account,
+ * asks this first in its catch.
  */
 export function answeredBusy(res: Response, error: unknown): boolean {
+  if (error instanceof NotAnAdminNow) {
+    res.status(403).json({ error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE });
+    return true;
+  }
+  const notMade = notMadeAnswer(error);
+  if (notMade !== null) {
+    res.status(notMade.status).json({ error: notMade.error, message: notMade.message });
+    return true;
+  }
   if (!(error instanceof ServerBusyError)) return false;
   res.setHeader('Retry-After', '5');
   res.status(503).json({ error: 'Service Unavailable', message: SERVER_BUSY_MESSAGE });
@@ -278,7 +292,7 @@ export async function createRegisteredUser(
  */
 export async function registerUser(input: RegisterInput): Promise<User> {
   const prepared = await prepareRegistration(input);
-  return prisma.$transaction((tx) => createRegisteredUser(tx, prepared, input.isApproved ?? true));
+  return changeThatWaits(theServerFor(prepared.email), (tx) => createRegisteredUser(tx, prepared, input.isApproved ?? true));
 }
 
 /**

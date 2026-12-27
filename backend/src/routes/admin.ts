@@ -36,6 +36,8 @@ import { toJson } from '../utils/prisma-json';
 import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets';
 import * as loadedGameSystems from '../services/loadedGameSystems';
 import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
+import { changeThatWaits, theServerFor } from '../services/changeThatWaits';
+import { changeAsAdmin } from '../services/platformAdmins';
 import { buildDumpArgs, buildRestoreArgs, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
 import { SERVER_BUILT_PATH, UPLOAD_LIMITS, getUploadsDirectory } from '../utils/fileUtils';
 import { sessionMaxAge, rememberMeMaxAge } from '../config/sessionDurations';
@@ -387,7 +389,7 @@ router.post('/users', hashingPerAddress, async (req, res) => {
 
     let user;
     try {
-      user = await prisma.user.create({
+      user = await changeAsAdmin(req.session.userId!, (tx) => tx.user.create({
         data: {
           email: fields.email,
           displayName: fields.displayName,
@@ -395,7 +397,7 @@ router.post('/users', hashingPerAddress, async (req, res) => {
           platformRole: role,
           mustChangePassword: true,
         },
-      });
+      }));
     } catch (error) {
       // Another request made an account with this address since the check.
       if (isAddressTaken(error)) return res.status(409).json(ADDRESS_TAKEN);
@@ -474,27 +476,28 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
     const unusablePassword = crypto.randomBytes(32).toString('hex');
     const passwordHash = await hashPassword(unusablePassword);
 
-    let user;
+    let user, token;
     try {
-      user = await prisma.user.create({
-        data: {
-          email: fields.email,
-          displayName: fields.displayName,
-          passwordHash,
-          platformRole: role,
-          // The invitation link sets the password, so there is nothing to force
-          // a change of afterwards
-          mustChangePassword: false,
-        },
-      });
+      ({ user, token } = await changeAsAdmin(req.session.userId!, async (tx) => {
+        const made = await tx.user.create({
+          data: {
+            email: fields.email,
+            displayName: fields.displayName,
+            passwordHash,
+            platformRole: role,
+            // The invitation link sets the password, so there is nothing to force
+            // a change of afterwards
+            mustChangePassword: false,
+          },
+        });
+        // Stored as its hash; the token itself goes only into the email.
+        return { user: made, token: await issueResetToken(made.id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000, tx) };
+      }));
     } catch (error) {
       // Another request made an account with this address since the check.
       if (isAddressTaken(error)) return res.status(409).json(ADDRESS_TAKEN);
       throw error;
     }
-
-    // Stored as its hash; the token itself goes only into the email.
-    const token = await issueResetToken(user.id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
 
     const inviter = await prisma.user.findUnique({
       where: { id: req.session.userId! },
@@ -512,7 +515,8 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
     } catch (err) {
       // The account exists but is unreachable without the emailed link, so roll
       // it back rather than leaving an unusable account behind
-      await prisma.user.delete({ where: { id: user.id } }).catch(() => undefined);
+      const { id } = user;
+      await changeThatWaits(theServerFor(id), (tx) => tx.user.delete({ where: { id } }), { neverRefused: true }).catch(() => undefined);
       logger.error(`[admin] Failed to send invitation to ${user.email}`, { err });
       return res.status(502).json({
         error: 'Email Delivery Failed',
@@ -580,9 +584,10 @@ router.post('/users/:id/resend-invite', async (req, res) => {
     }
 
     // Invalidate outstanding links so only the newest one works
-    await voidOutstandingResetLinks(id);
-
-    const token = await issueResetToken(id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
+    const token = await changeAsAdmin(req.session.userId!, async (tx) => {
+      await voidOutstandingResetLinks(id, tx);
+      return issueResetToken(id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000, tx);
+    });
 
     const inviter = await prisma.user.findUnique({
       where: { id: req.session.userId! },
@@ -609,6 +614,7 @@ router.post('/users/:id/resend-invite', async (req, res) => {
       expiresInDays: INVITE_EXPIRY_DAYS,
     });
   } catch (error) {
+    if (answeredBusy(res, error)) return;
     logger.error('Error resending invitation', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to resend invitation' });
   }
@@ -634,10 +640,10 @@ router.post('/users/:id/approve', async (req, res) => {
       return res.status(400).json({ error: 'Bad Request', message: 'User is already approved' });
     }
 
-    await prisma.user.update({
+    await changeAsAdmin(req.session.userId!, (tx) => tx.user.update({
       where: { id },
       data: { isApproved: true },
-    });
+    }));
 
     await writeAdminLog(
       req.session.userId!,
@@ -648,6 +654,7 @@ router.post('/users/:id/approve', async (req, res) => {
 
     return res.json({ message: 'User account approved.' });
   } catch (error) {
+    if (answeredBusy(res, error)) return;
     logger.error('Error approving user', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to approve user' });
   }
@@ -706,14 +713,14 @@ router.post('/users/:id/reset-mfa', async (req, res) => {
       return res.status(400).json({ error: 'Bad Request', message: 'MFA is not enabled for this user' });
     }
 
-    await prisma.user.update({
+    await changeAsAdmin(req.session.userId!, (tx) => tx.user.update({
       where: { id },
       data: {
         mfaEnabled: false,
         mfaSecret: null,
         mfaBackupCodes: [],
       },
-    });
+    }));
 
     // The activity-log line for the reset; its time also starts the account's
     // 7 days to set MFA up again, should it be an administrator.
@@ -726,6 +733,7 @@ router.post('/users/:id/reset-mfa', async (req, res) => {
 
     return res.json({ message: 'MFA has been reset. The user signs in with their password alone until they turn it on again; an administrator is asked to set it up again within 7 days.' });
   } catch (error) {
+    if (answeredBusy(res, error)) return;
     logger.error('Error resetting MFA', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to reset MFA' });
   }

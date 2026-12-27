@@ -37,7 +37,7 @@ import { writeSystemLog } from './systemLog';
 import { deleteFile } from '../utils/fileUtils';
 import logger from '../utils/logger';
 import { destroyUserLoginSessions } from './sessionStore';
-import { isOnlyAdmin } from './platformAdmins';
+import { holdToAdmin, isOnlyAdmin } from './platformAdmins';
 import { changeThatWaits, theServerFor } from './changeThatWaits';
 
 /**
@@ -130,7 +130,7 @@ async function personalUploadUses(userId: string): Promise<Map<string, FoundUse[
 }
 
 /**
- * Delete an account, as `by` asks, unless it is the instance's only admin
+ * Delete an account, as `by` asks, themselves or an administrator, unless it is the instance's only admin
  * (services/platformAdmins) or runs a campaign. One serializable transaction
  * (utils/serializable.ts), so an admin removed at the same moment, or a GM
  * seat handed over meanwhile, is seen before anything is written. Where
@@ -247,6 +247,9 @@ export async function deleteAccount(userId: string, by: string = userId): Promis
     // theirs writes its session's row as it is answered, on a connection of
     // the session store's, and would wait there for what the row waited for.
     await destroyUserLoginSessions(userId, undefined, tx);
+    // An administrator who deletes someone else's account still is one, asked
+    // last so that nothing of theirs waits for what the deletion waits for.
+    if (by !== userId) await holdToAdmin(tx, by);
     return { deleted: true, campaignIds, personal, leftPersonal, email: account?.email ?? '' };
   }, { ...ACCOUNT_DELETION, serializable: true }).then(async (result) => {
     if (!result.deleted) return result;

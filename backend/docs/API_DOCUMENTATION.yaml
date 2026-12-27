@@ -95,7 +95,9 @@ info:
     of that map and for whoever else has it, such as an update of its game
     system. A save over a document or a drawn
     picture has 38 seconds for all it waits for, the deletion of an account
-    30, and that of a campaign 40. One account may have 20
+    30, and that of a campaign 40. A change is judged again once its wait is
+    over, and refused where its sender may not make it any more, as an
+    administrator who is none by then. One account may have 20
     changes waiting at once, over REST and at the live table together; past
     that, a request that could wait answers 429 `You have too many changes
     waiting already. This one was not made: try again in a moment.` All

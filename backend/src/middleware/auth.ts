@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { PlatformRole } from '@prisma/client';
+import { NOT_AN_ADMIN_MESSAGE } from '../services/platformAdmins';
 import { sessionIsSignedIn, notSignedInMessage, sessionHasAgedOut, agedOutMessage } from '../services/signedIn';
 import { endLiveSockets } from '../websocket/utils';
 
@@ -66,7 +67,7 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction) {
   if (req.session.platformRole !== 'ADMIN') {
     return res.status(403).json({
       error: 'Forbidden',
-      message: 'You do not have permission to access this resource',
+      message: NOT_AN_ADMIN_MESSAGE,
     });
   }
 

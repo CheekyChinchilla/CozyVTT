@@ -99,7 +99,8 @@ export async function getAppearanceSettings() {
 }
 
 /**
- * Update system settings
+ * Update system settings. With no limit on its wait for their row: only this
+ * and the setup wizard write it, each in a moment.
  */
 export async function updateSystemSettings(data: {
   instanceName?: string;

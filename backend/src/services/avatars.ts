@@ -47,6 +47,6 @@ export async function removeAvatars(userId: string, keepId?: string): Promise<nu
 export async function clearAvatarIfNoneLeft(userId: string): Promise<void> {
   const left = await prisma.asset.count({ where: { uploadedById: userId, type: 'AVATAR' } });
   if (left === 0) {
-    await prisma.user.updateMany({ where: { id: userId, avatarUrl: { not: null } }, data: { avatarUrl: null } });
+    await changeThatWaits(theServerFor(userId), (tx) => tx.user.updateMany({ where: { id: userId, avatarUrl: { not: null } }, data: { avatarUrl: null } }), LIVE_CHANGE);
   }
 }

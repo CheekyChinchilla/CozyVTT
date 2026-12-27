@@ -8,16 +8,15 @@
  */
 
 import { Prisma, type PlatformRole, type User } from '@prisma/client';
-import { prisma } from '../../config/database';
 import { getSystemSettings } from '../systemSettings';
 import type { SignInSettings } from '../signInSettings';
+import { changeThatWaits, theServerFor } from '../changeThatWaits';
 import { isOnlyAdmin } from '../platformAdmins';
 import { restartAdminMfaGrace } from '../adminMfaPolicy';
 import { destroyUserLoginSessions } from '../sessionStore';
 import { writeSystemLog } from '../systemLog';
 import { voidOutstandingResetLinks } from '../passwordResetTokens';
 import { endLiveSockets } from '../../websocket/utils';
-import { inSerializableTransaction } from '../../utils/serializable';
 import { validateEmail } from '../../utils/validation';
 import { parseDisplayName } from '../../validators/users';
 import type { Claims, ProviderIdentity } from './provider';
@@ -102,7 +101,7 @@ async function accountToLink(tx: Prisma.TransactionClient, identity: ProviderIde
  */
 export async function connectAccount(userId: string, { issuer, subject }: ProviderIdentity): Promise<void> {
   try {
-    await prisma.user.update({ where: { id: userId }, data: { oidcIssuer: issuer, oidcSubject: subject } });
+    await changeThatWaits(userId, (tx) => tx.user.update({ where: { id: userId }, data: { oidcIssuer: issuer, oidcSubject: subject } }));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new SignInRefused('connected_elsewhere');
     throw error;
@@ -125,7 +124,7 @@ export async function accountFor(identity: ProviderIdentity, settings: SignInSet
   type Outcome = { user: User; was: PlatformRole; event: 'found' | 'linked' | 'created' };
   let outcome: Outcome;
   try {
-    outcome = await inSerializableTransaction(async (tx): Promise<Outcome> => {
+    outcome = await changeThatWaits(theServerFor(`${issuer} ${subject}`), async (tx): Promise<Outcome> => {
       const linked = await tx.user.findUnique({ where: { oidcIssuer_oidcSubject: { oidcIssuer: issuer, oidcSubject: subject } } });
       const existing = linked ?? (await accountToLink(tx, identity, email, settings));
       const nextRole = role ?? existing?.platformRole ?? 'USER';
@@ -177,7 +176,7 @@ export async function accountFor(identity: ProviderIdentity, settings: SignInSet
       });
       if (!linked) await voidOutstandingResetLinks(user.id, tx);
       return { user, was: existing.platformRole, event: linked ? 'found' : 'linked' };
-    });
+    }, { serializable: true });
   } catch (error) {
     // Another sign-in made an account with this address at the same moment.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new SignInRefused('email_taken');

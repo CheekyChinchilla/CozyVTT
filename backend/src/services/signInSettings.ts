@@ -177,6 +177,7 @@ export async function previewSignInConfig(changes: SignInChanges): Promise<SignI
   return configOf({ ...(await storedRow()), ...asStored(changes) } as Row);
 }
 
+/** Store a change of them. With no limit on its wait for their row: nothing else writes it, and this does in a moment. */
 export async function saveSignInSettings(changes: SignInChanges): Promise<SignInConfig> {
   await storedRow();
   return configOf(await prisma.signInSettings.update({ where: { id: 1 }, data: asStored(changes) }));

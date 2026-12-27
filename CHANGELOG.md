@@ -213,7 +213,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A save the server's disk never finishes no longer blocks the next one.** With the uploads folder on a network drive that had stopped answering, a document or drawn map being saved then could not be saved again until the backend was restarted. The stuck save is now given up, and the next one goes ahead.
 
-- **Files, maps, creatures, characters, chat and rolls no longer use up the server's connections to its database while they wait.** While a large campaign was being deleted, ten changes to it were enough, and no table was answered until it was gone. A change that waits too long, or while too many wait already, is now given up, and whoever sent it is told that nothing was changed.
+- **Files, maps, creatures, characters, accounts, chat and rolls no longer use up the server's connections to its database while they wait.** While a large campaign was being deleted, ten changes to it were enough, and no table was answered until it was gone. A change that waits too long, or while too many wait already, is now given up, and whoever sent it is told that nothing was changed.
 
 - **A picture taken out of a handout is gone for players as soon as the handout is saved.** They could still open it for as long as the server waited for another change of the same files.
 
@@ -252,6 +252,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **Nobody outside a campaign can hold up its table.** Someone running a campaign of their own on the same server could send changes naming your map, and yours waited behind them. They were always refused, and are now refused before they wait.
 
 - **A change, a message or a roll is made only if its sender may still make it.** One still waiting its turn when its sender stopped being the GM or an administrator, was removed from the campaign or lost their right to the token, file or campaign it changed or deleted went through all the same. It is now refused, and nothing is changed.
+
+- **An administrator who loses the role changes nobody's account any more.** An invitation, an approval, a new password or a deletion still waiting its turn went through all the same.
 
 - **The first answer to an invitation is the one that counts.** Accepting and declining one at the same moment, in two tabs, could leave you in the campaign with the invitation declined. The second answer is now refused.
 

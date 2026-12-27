@@ -190,12 +190,18 @@ export async function authenticateApiKey(req: Request, res: Response, next: Next
     }
 
     // Written at most once a minute per key, and only if no other request
-    // wrote it since.
+    // wrote it since. Where something else has the key's row, such as the
+    // deletion of its account, a later request writes it: this one does not
+    // wait.
     if (row.lastUsedAt === null || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS) {
-      await prisma.apiKey
-        .updateMany({
-          where: { id: row.id, OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: new Date(now.getTime() - LAST_USED_THROTTLE_MS) } }] },
-          data: { lastUsedAt: now },
+      await prisma
+        .$transaction(async (tx) => {
+          const free = await tx.$queryRaw<unknown[]>`SELECT id FROM "ApiKey" WHERE id = ${row.id} FOR NO KEY UPDATE SKIP LOCKED`;
+          if (free.length === 0) return;
+          await tx.apiKey.updateMany({
+            where: { id: row.id, OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: new Date(now.getTime() - LAST_USED_THROTTLE_MS) } }] },
+            data: { lastUsedAt: now },
+          });
         })
         .catch((err: unknown) => logger.error('Failed to record when an API key was last used', { err, apiKeyId: row.id }));
     }

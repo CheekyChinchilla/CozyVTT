@@ -24,7 +24,7 @@ import { hashingPerAddress, hashingPerAddressWhen } from '../middleware/hashingP
 import logger from '../utils/logger';
 import { inBackground } from '../utils/backgroundWork';
 import { deleteAccount, removePersonalFilesAfterwards, runsCampaignsMessage } from '../services/accountDeletion';
-import { notMadeAnswer } from '../services/changeThatWaits';
+import { changeThatWaits, LIVE_CHANGE, theServerFor } from '../services/changeThatWaits';
 import { adminMfaDeadline, restartAdminMfaGrace } from '../services/adminMfaPolicy';
 import {
   parseBody,
@@ -53,13 +53,14 @@ const invalid = (res: Response, message: string) => res.status(400).json({ error
  * two-factor days); and remove the account's oldest sessions beyond the cap.
  *
  * Neither the account's stamp nor the cap may stop a sign-in that has already
- * been made, so a failure of either is logged and the sign-in goes on. An
+ * been made, so a failure of either is logged and the sign-in goes on, and
+ * the stamp is given up soon where something else has the account's row. An
  * account left unstamped is stamped by its next GET /api/auth/me.
  */
 export async function recordSignIn(req: Request, userId: string): Promise<void> {
   req.session.signedInAt = Date.now();
   try {
-    await prisma.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
+    await changeThatWaits(theServerFor(userId), (tx) => tx.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } }), LIVE_CHANGE);
   } catch (err) {
     logger.error('Failed to stamp the account\'s last sign-in', { err, userId });
   }
@@ -492,7 +493,7 @@ router.get('/me', async (req: Request, res: Response) => {
     if (user.lastLoginAt === null) {
       const now = new Date();
       try {
-        const stamped = await prisma.user.updateMany({ where: { id: user.id, lastLoginAt: null }, data: { lastLoginAt: now } });
+        const stamped = await changeThatWaits(theServerFor(user.id), (tx) => tx.user.updateMany({ where: { id: user.id, lastLoginAt: null }, data: { lastLoginAt: now } }), LIVE_CHANGE);
         if (stamped.count > 0) user.lastLoginAt = now;
       } catch (err) {
         logger.error('Failed to stamp the account\'s last sign-in', { err, userId: user.id });
@@ -530,16 +531,18 @@ async function issueResetLinkFor(user: { id: string; email: string; displayName:
   });
   if (recent) return;
 
-  // Rows that can never be used again go, so the table does not grow by
-  // one row per request for ever.
-  await prisma.passwordResetToken.deleteMany({
-    where: { userId: user.id, OR: [{ used: true }, { expiresAt: { lt: new Date() } }] },
+  const token = await changeThatWaits(theServerFor(user.id), async (tx) => {
+    // Rows that can never be used again go, so the table does not grow by
+    // one row per request for ever.
+    await tx.passwordResetToken.deleteMany({
+      where: { userId: user.id, OR: [{ used: true }, { expiresAt: { lt: new Date() } }] },
+    });
+    // Only the newest link works. This also voids a pending invitation,
+    // whose replacement goes to the same address. The row holds the
+    // token's hash; the token itself goes only into the email.
+    await voidOutstandingResetLinks(user.id, tx);
+    return issueResetToken(user.id, RESET_LINK_TTL_MS, tx);
   });
-  // Only the newest link works. This also voids a pending invitation,
-  // whose replacement goes to the same address. The row holds the
-  // token's hash; the token itself goes only into the email.
-  await voidOutstandingResetLinks(user.id);
-  const token = await issueResetToken(user.id, RESET_LINK_TTL_MS);
 
   // Not awaited: waiting for the mail server only for a known address
   // would let the response time tell which addresses have accounts.
@@ -652,7 +655,7 @@ router.post('/reset-password', hashingPerAddress, credentialLimiter, async (req:
     // are voided in the same step, since the password they would set is
     // settled now. Yields the account's email, or false when the link had
     // been claimed.
-    const account = await prisma.$transaction(async (tx) => {
+    const account = await changeThatWaits(theServerFor(resetToken.userId), async (tx) => {
       const claim = await tx.passwordResetToken.updateMany({
         where: { id: resetToken.id, used: false, expiresAt: { gt: new Date() } },
         data: { used: true },
@@ -766,14 +769,18 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
       });
     }
 
-    // Hash and update
+    // Hash and update. A reset link issued before the change would undo it,
+    // so it is void with it.
     const passwordHash = await hashPassword(newPassword);
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        passwordHash,
-        mustChangePassword: false,
-      },
+    await changeThatWaits(user.id, async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash,
+          mustChangePassword: false,
+        },
+      });
+      await voidOutstandingResetLinks(user.id, tx);
     });
 
     // Lift the gate for this session immediately (see middleware/passwordChange.ts)
@@ -782,9 +789,6 @@ router.post('/change-password', requireAuth, hashingPerAddress, passwordCheckLim
     // The wrong passwords counted against the account were guesses at the
     // old one; a locked account opens with its new password.
     accountLoginLimiter.forget(accountLoginKey(user.email));
-
-    // A reset link issued before the change would undo it.
-    await voidOutstandingResetLinks(user.id);
 
     // Changing a password is how someone recovers an account they think is
     // compromised, so the sessions opened with the old one have to end. This
@@ -857,8 +861,6 @@ router.delete('/account', requireAuth, hashingPerAddress, passwordCheckLimiter, 
     return res.status(200).json({ message: 'Account deleted successfully' });
   } catch (error) {
     if (answeredBusy(res, error)) return;
-    const refused = notMadeAnswer(error);
-    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error deleting account', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete account' });
   }
@@ -907,10 +909,10 @@ router.post('/mfa/setup', requireAuth, hashingPerAddress, credentialLimiter, asy
     const secret = newTotpSecret();
 
     // Store the pending secret (not enabled yet)
-    await prisma.user.update({
+    await changeThatWaits(userId, (tx) => tx.user.update({
       where: { id: userId },
       data: { mfaSecret: secret },
-    });
+    }));
     forgetTotpSteps(userId);
 
     // Generate QR code as a data URL
@@ -972,13 +974,13 @@ router.post('/mfa/verify', requireAuth, hashingPerAddress, mfaSetupLimiter, asyn
     const hashedCodes = await hashBackupCodes(plainCodes);
 
     // Enable MFA and save hashed backup codes
-    await prisma.user.update({
+    await changeThatWaits(userId, (tx) => tx.user.update({
       where: { id: userId },
       data: {
         mfaEnabled: true,
         mfaBackupCodes: hashedCodes,
       },
-    });
+    }));
 
     // Turning the second factor on is a change to how the account is
     // protected, often made because something looked wrong, so the sessions
@@ -1072,12 +1074,12 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
       // back. So the removal is one conditional statement, and no row
       // changed means the code was spent in the meantime.
       const matched = user.mfaBackupCodes[matchIndex];
-      const spent = await prisma.$queryRaw<{ remaining: number }[]>`
+      const spent = await changeThatWaits(theServerFor(user.id), (tx) => tx.$queryRaw<{ remaining: number }[]>`
         UPDATE "User"
         SET "mfaBackupCodes" = array_remove("mfaBackupCodes", ${matched})
         WHERE id = ${user.id} AND ${matched} = ANY("mfaBackupCodes")
         RETURNING cardinality("mfaBackupCodes") AS remaining
-      `;
+      `);
       if (spent.length === 0) {
         mfaLoginLimiter.recordFailure(req);
         mfaAccountLimiter.recordFailure(req);
@@ -1146,6 +1148,8 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
   }
 });
 
+const ADMINS_KEEP_MFA = { error: 'Forbidden', message: 'Admin accounts must keep MFA enabled.' } as const;
+
 /**
  * POST /api/auth/mfa/disable
  * Disable MFA. Requires current password and valid TOTP token.
@@ -1166,12 +1170,7 @@ router.post('/mfa/disable', requireAuth, hashingPerAddress, credentialLimiter, a
     }
 
     // Admins must keep MFA enabled
-    if (user.platformRole === 'ADMIN') {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: 'Admin accounts must keep MFA enabled.',
-      });
-    }
+    if (user.platformRole === 'ADMIN') return res.status(403).json(ADMINS_KEEP_MFA);
 
     if (!user.mfaEnabled || !user.mfaSecret) {
       return res.status(400).json({ error: 'Bad Request', message: 'MFA is not enabled' });
@@ -1192,15 +1191,16 @@ router.post('/mfa/disable', requireAuth, hashingPerAddress, credentialLimiter, a
       return res.status(401).json({ error: 'Invalid Code', message: 'Invalid authentication code' });
     }
 
-    // Disable MFA
-    await prisma.user.update({
-      where: { id: userId },
+    // Disable MFA, unless they were made an administrator meanwhile
+    const disabled = await changeThatWaits(userId, (tx) => tx.user.updateMany({
+      where: { id: userId, platformRole: { not: 'ADMIN' } },
       data: {
         mfaEnabled: false,
         mfaSecret: null,
         mfaBackupCodes: [],
       },
-    });
+    }));
+    if (disabled.count === 0) return res.status(403).json(ADMINS_KEEP_MFA);
     forgetTotpSteps(userId);
 
     // Turning the second factor off is a change to how the account is
@@ -1250,10 +1250,10 @@ router.post('/mfa/backup-codes', requireAuth, hashingPerAddress, credentialLimit
     const plainCodes = generateBackupCodes();
     const hashedCodes = await hashBackupCodes(plainCodes);
 
-    await prisma.user.update({
+    await changeThatWaits(userId, (tx) => tx.user.update({
       where: { id: userId },
       data: { mfaBackupCodes: hashedCodes },
-    });
+    }));
 
     return res.status(200).json({
       message: 'Backup codes regenerated. Save these securely - they will not be shown again.',
