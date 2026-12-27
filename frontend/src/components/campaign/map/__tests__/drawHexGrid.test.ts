@@ -177,26 +177,48 @@ describe.each(HEX_GRID_TYPES)('the lines of many hexes in view, of %s', (gridTyp
     expect(frame(0.37)).toEqual([1, 0, 0, false]);
   });
 
-  it.each([1, 2, 1.5])('lie within half a pixel of their place and cover the map to its edges, at %s pixels to one', (dpr) => {
-    const { map, canvas, cache, size, drawFrame } = largeMap(gridType);
-    const zoom = 0.35;
-    const mapPx = map.cols * map.cellPx * zoom * dpr;
-    const repeat = hexRepeatPx({ ...map, cellPx: map.cellPx * zoom * dpr });
-    let started: number[] | undefined;
-    drawFrame(zoom, { x: 0, y: 0 }, { dpr });
-    // The middle, each edge of the map in view, and parts of a pixel.
-    for (const pan of [{ x: -900, y: -700 }, { x: 60, y: 40 }, { x: -2900.5, y: -3050.25 }, { x: 12.75, y: -3100 }, { x: -1234.4, y: -987.6 }, { x: 3, y: 5 }]) {
-      const frame = drawFrame(zoom, pan, { dpr });
-      started ??= numbers(keptCalls().filter(({ method, args }) => method === 'setTransform' && args[0] !== 1)[0]).slice(4);
-      const at = numbers(frame.find(({ method }) => method === 'drawImage'));
-      const kept = cache.current?.canvas;
-      for (const [i, from, length, within] of [[0, pan.x, kept?.width, size.w], [1, pan.y, kept?.height, size.h]] as const) {
-        const origin = from * dpr;
-        const apart = (at[i] + started[i] - origin) / [repeat.w, repeat.h][i];
-        expect(Math.abs(apart - Math.round(apart)) * [repeat.w, repeat.h][i]).toBeLessThanOrEqual(0.5 + 1e-6);
-        expect(at[i]).toBeLessThanOrEqual(Math.max(0, origin));
-        expect(at[i] + (length ?? 0)).toBeGreaterThanOrEqual(Math.min(within * dpr, origin + mapPx));
+  /**
+   * How many pieces a frame is copied in. Together they show every row of what
+   * is seen of the map, once each and pixel for pixel, with the lines at most
+   * half a pixel from their place. `from` is where the pattern starts on the
+   * kept canvas.
+   */
+  function piecesOf({ map, canvas, cache }: ReturnType<typeof largeMap>, frame: Call[], zoom: number, pan: { x: number; y: number }, dpr: number, from: number[]): number {
+    const cellPx = map.cellPx * zoom * dpr;
+    const repeat = hexRepeatPx({ ...map, cellPx });
+    const [originX, originY] = [pan.x * dpr, pan.y * dpr];
+    const kept = cache.current?.canvas;
+    const copies = frame.filter(({ method }) => method === 'drawImage').map(numbers);
+    let row = Math.max(0, Math.floor(originY));
+    for (const [sx, sy, sw, sh, x, y, w, h] of copies) {
+      expect([sx, sy, sw, sh, x, y].every(Number.isInteger)).toBe(true);
+      expect([w, h]).toEqual([sw, sh]);
+      expect([sx >= 0, sy >= 0, sx + sw <= (kept?.width ?? 0), sy + sh <= (kept?.height ?? 0)]).toEqual([true, true, true, true]);
+      expect([x <= Math.max(0, originX), x + w >= Math.min(canvas.width, originX + map.cols * cellPx)]).toEqual([true, true]);
+      for (const [at, origin, step] of [[x - sx + from[0], originX, repeat.w], [y - sy + from[1], originY, repeat.h]]) {
+        const apart = (at - origin) / step;
+        expect(Math.abs(apart - Math.round(apart)) * step).toBeLessThanOrEqual(0.5 + 1e-6);
       }
+      expect(y).toBe(row);
+      row += h;
+    }
+    expect(row).toBeGreaterThanOrEqual(Math.min(canvas.height, originY + map.rows * cellPx));
+    return copies.length;
+  }
+  /** Where the pattern starts on the canvas the lines were just drawn on. */
+  const patternStart = (calls: Call[]) => numbers(calls.filter(({ method, args }) => method === 'setTransform' && args[0] !== 1)[0]).slice(4);
+  // The middle, each edge of the map in view, and parts of a pixel.
+  const PLACES = [{ x: -900, y: -700 }, { x: 60, y: 40 }, { x: -2900.5, y: -3050.25 }, { x: 12.75, y: -3100 }, { x: -1234.4, y: -987.6 }, { x: 3, y: 5 }];
+
+  it.each([1, 2, 1.5])('lie within half a pixel of their place and cover the map to its edges, at %s pixels to one', (dpr) => {
+    const large = largeMap(gridType);
+    const { canvas, size, drawFrame } = large;
+    drawFrame(0.35, { x: 0, y: 0 }, { dpr });
+    drawFrame(0.35, { x: 0, y: 0 }, { dpr });
+    const from = patternStart(keptCalls());
+    for (const pan of PLACES) {
+      const frame = drawFrame(0.35, pan, { dpr });
+      expect(piecesOf(large, frame, 0.35, pan, dpr, from)).toBe(1);
       expect(frame.find(({ method }) => method === 'rect')?.args).toEqual([0, 0, 10_000, 10_000]);
       expect(canvas.width).toBe(size.w * dpr);
     }
@@ -257,20 +279,39 @@ describe.each(HEX_GRID_TYPES)('the lines of many hexes in view, of %s', (gridTyp
     });
   });
 
-  // The most a canvas of ours may hold, which a kept one a few repeats larger than the map's own can be past alone.
-  it('are kept on no canvas larger than any other, but drawn straight on the map', () => {
+  // A kept canvas a few repeats larger than the map's own would be past the most one may hold where that one is near it.
+  it.each([
+    ['a screen of 2560 by 1720 at two pixels to one', { w: 2516, h: 1621 }, 2, 0.9, 2],
+    ['a map as large as a canvas may be', { w: 2048, h: 2048 }, 2, 1, 2],
+    ['a screen of more pixels than that', { w: 7680, h: 4320 }, 1, 1.9, 3],
+  ])('are copied in pieces from a canvas no larger than any other, on %s', (_screen, screen, dpr, zoom, pieces) => {
+    const large = largeMap(gridType);
+    const { cache, size, drawFrame } = large;
+    Object.assign(size, screen);
+    drawFrame(zoom, PLACES[0], { dpr });
+    drawFrame(zoom, PLACES[0], { dpr });
+    const stroked = keptCalls();
+    expect(strokesIn(stroked)).toBe(1);
+    // At the screen's own pixels, so as sharp as lines stroked on it.
+    expect(stroked.find(({ method, args }) => method === 'setTransform' && args[0] !== 1)?.args.slice(0, 4)).toEqual([zoom * dpr, 0, 0, zoom * dpr]);
+    const from = patternStart(stroked);
+    const kept = cache.current?.canvas;
+    expect((kept?.width ?? Infinity) * (kept?.height ?? Infinity)).toBeLessThanOrEqual(MAX_BACKING_PIXELS);
+    for (let i = 0; i < 40; i += 1) {
+      const pan = { x: PLACES[0].x - i * 31, y: PLACES[0].y - i * 17.25 };
+      const frame = drawFrame(zoom, pan, { dpr });
+      expect(piecesOf(large, frame, zoom, pan, dpr, from)).toBe(pieces);
+      expect([strokesIn(frame), linesIn(frame).length, strokesIn(keptCalls()), cache.current?.canvas === kept]).toEqual([0, 0, 0, true]);
+    }
+    for (const pan of PLACES) piecesOf(large, drawFrame(zoom, pan, { dpr }), zoom, pan, dpr, from);
+  });
+
+  // No screen is this narrow: a few repeats of its height are more than a canvas may hold.
+  it('are drawn straight on the map where no piece of them fits on a canvas', () => {
     const { cache, size, drawFrame } = largeMap(gridType);
-    const pan = { x: -900, y: -700 };
-    const kept = () => (cache.current?.canvas ? cache.current.canvas.width * cache.current.canvas.height : 0);
-    Object.assign(size, { w: 1700, h: 1000 });
-    drawFrame(0.5, pan, { dpr: 3 });
-    drawFrame(0.5, pan, { dpr: 3 });
-    expect(kept()).toBeGreaterThan(1700 * 3 * 1000 * 3);
-    expect(kept()).toBeLessThanOrEqual(MAX_BACKING_PIXELS);
-    // 16,650,000 pixels by itself.
-    Object.assign(size, { w: 1850, h: 1000 });
+    Object.assign(size, { w: 300_000, h: 40 });
     for (let i = 0; i < 2; i += 1) {
-      const frame = drawFrame(0.5, pan, { dpr: 3 });
+      const frame = drawFrame(0.9, PLACES[0]);
       expect([strokesIn(frame), frame.filter(({ method }) => method === 'drawImage').length, cache.current]).toEqual([1, 0, null]);
     }
   });
