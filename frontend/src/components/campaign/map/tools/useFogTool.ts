@@ -5,10 +5,11 @@
 // ============================================
 
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import type { FogState } from '@/types/walls';
+import type { FogOperation, FogState } from '@/types/walls';
 import type { FogToolMode } from '@/components/campaign/GmFogControls';
 import { fogRectFromDrag, fogCellsInRect, type FogRect } from '../fogSelection';
 import { fogOperationsForBox } from '../fogSends';
+import { answeredWithin, refusalIn, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapControls, MapTool, PointerAt, ToolSocketSource } from './types';
 import { drawnMapOf, type DrawnMap } from '../picturePlacement';
@@ -24,9 +25,11 @@ interface UseFogToolArgs {
   /** True while the right button pans the map under a GM tool (MapCanvas starts it). */
   rightPanActiveRef: RefObject<boolean>;
   markDirty: (...layers: MapLayer[]) => void;
+  /** Tell the GM why the fog was not changed. */
+  refuse: (message: string) => void;
 }
 
-export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty }: UseFogToolArgs) {
+export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty, refuse }: UseFogToolArgs) {
   const mapId = map?.id;
   // Fog selection drag: anchor is fixed on mousedown, current follows the
   // cursor. Both in map pixels — the fog raster is top-left origin like map
@@ -41,6 +44,44 @@ export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, 
     fogDragCurrentRef.current = point;
     setFogDragCurrentState(point);
   }, []);
+
+  /** The operations sent on this map that are not answered, and why the server refused one of them. */
+  const sentRef = useRef<{ unanswered: number; refusal: string | null }>({ unanswered: 0, refusal: null });
+  useEffect(() => {
+    sentRef.current = { unanswered: 0, refusal: null };
+  }, [mapId]);
+
+  /**
+   * Send operations that are drawn already, of the fog as it is held here.
+   * If the server refuses one, the fog is asked for again once all are
+   * answered, as those before and after it may have been stored, and the GM
+   * is told why.
+   */
+  const sendFog = useCallback((operations: FogOperation[], grid?: { width: number; height: number }) => {
+    const sock = socket?.getSocket();
+    if (!sock || !map) return;
+    // The squares are numbered on the grid held here. The server drops them
+    // when the map has another, or its picture has moved, since.
+    const drawn = { ...drawnMapOf(map), ...grid };
+    const sent = sentRef.current;
+    for (const operation of operations) {
+      sent.unanswered += 1;
+      sock.emit('fog:operation', { mapId: map.id, operation, ...drawn }, answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
+        sent.unanswered -= 1;
+        sent.refusal = refusalIn(reply) ?? sent.refusal;
+        if (sent.unanswered > 0 || sent.refusal === null || sentRef.current !== sent) return;
+        sock.emit('fog:request_state', { mapId: map.id });
+        refuse(sent.refusal);
+        sent.refusal = null;
+      }));
+    }
+  }, [map, socket, refuse]);
+
+  /** Reveal or hide every square of the map. */
+  const fogWholeMap = useCallback((reveal: boolean) => {
+    sendFog([{ op: reveal ? 'reveal_all' : 'hide_all' }]);
+    setFogState((prev) => (prev ? { ...prev, revealed: new Array<boolean>(prev.revealed.length).fill(reveal) } : prev));
+  }, [sendFog, setFogState]);
 
   /**
    * Apply a fog box: optimistic local update, then its operations: one for
@@ -66,14 +107,8 @@ export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, 
       return { ...prev, revealed };
     });
 
-    const sock = socket?.getSocket();
-    // The squares are numbered on the grid held here. The server drops them
-    // when the map has another, or its picture has moved, since.
-    const drawn = { ...drawnMapOf(map), width: fog.fogCols, height: fog.fogRows };
-    for (const operation of fogOperationsForBox(fog, rect, reveal)) {
-      sock?.emit('fog:operation', { mapId: map.id, operation, ...drawn });
-    }
-  }, [map, fogMode, socket, setFogState]);
+    sendFog(fogOperationsForBox(fog, rect, reveal), { width: fog.fogCols, height: fog.fogRows });
+  }, [map, fogMode, sendFog, setFogState]);
 
   /** Finish a fog drag: compute the snapped rectangle once and apply it. */
   const commitFogDrag = useCallback((endX: number, endY: number) => {
@@ -139,5 +174,5 @@ export function useFogTool({ isGM, map, fogMode, fogState, setFogState, socket, 
     },
   };
 
-  return { tool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag };
+  return { tool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag, fogWholeMap };
 }

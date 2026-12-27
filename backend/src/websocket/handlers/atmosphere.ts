@@ -8,6 +8,7 @@ import logger from '../../utils/logger';
 import { setCampaignAmbientAudio, setCampaignAtmosphereEffect } from '../../services/atmosphereAudio';
 import { toldNotMade, withinCeiling } from '../shared';
 import { gmEventRefusal } from '../../services/gmNow';
+import { ackFrom, refuseRequest } from '../ack';
 
 const EFFECT_GM_ONLY = 'Only the GM can set atmosphere effects';
 const AUDIO_GM_ONLY = 'Only the GM can control ambient audio';
@@ -56,7 +57,9 @@ export function registerAtmosphereHandlers(io: Server, socket: AuthenticatedSock
 
   /**
    * ATMOSPHERE.AUDIO.SET — GM queues or stops ambient audio for all players.
-   * assetId: UUID of an AUDIO asset, or null to stop.
+   * assetId: UUID of an AUDIO asset, or null to stop. Answered through an
+   * acknowledgement where it has one, as the panel shows a change of the
+   * volume or the loop before it is made.
    *
    * Setting a track is what opens it to the campaign: the read rule lets a
    * member fetch whatever their campaign is playing, because the sound is not
@@ -65,13 +68,15 @@ export function registerAtmosphereHandlers(io: Server, socket: AuthenticatedSock
    * track the GM cannot read answers the same as one that does not exist, so
    * the reply cannot be used to discover which ids are real.
    */
-  socket.on('atmosphere.audio.set', async (data: { assetId: string | null; volume?: number; loop?: boolean }) => {
+  socket.on('atmosphere.audio.set', async (data: { assetId: string | null; volume?: number; loop?: boolean }, ackArg?: unknown) => {
+    const ack = ackFrom(ackArg);
+    const refuse = (message: string) => refuseRequest(socket, ack, message);
     try {
       if (!socket.campaignId || !socket.userId) return;
-      if (!withinCeiling(socket, 'atmosphere.audio.set')) return;
+      if (!withinCeiling(socket, 'atmosphere.audio.set', ack)) return;
 
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: AUDIO_GM_ONLY });
+        refuse(AUDIO_GM_ONLY);
         return;
       }
 
@@ -81,18 +86,17 @@ export function registerAtmosphereHandlers(io: Server, socket: AuthenticatedSock
         volume: data.volume,
         loop: data.loop,
       });
-      if (!result.ok) {
-        socket.emit('error', { message: result.message ?? 'Failed to set atmosphere audio' });
-      }
+      if (result.ok) ack?.({ ok: true });
+      else refuse(result.message ?? 'Failed to set atmosphere audio');
     } catch (error) {
-      if (toldNotMade(socket, null, 'atmosphere.audio.set', error)) return;
+      if (toldNotMade(socket, ack, 'atmosphere.audio.set', error)) return;
       const refused = gmEventRefusal(error, AUDIO_GM_ONLY);
       if (refused) {
-        socket.emit('error', { message: refused });
+        refuse(refused);
         return;
       }
       logger.error('atmosphere.audio.set failed', { err: error });
-      socket.emit('error', { message: 'Failed to set atmosphere audio' });
+      refuse('Failed to set atmosphere audio');
     }
   });
 }

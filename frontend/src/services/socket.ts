@@ -105,6 +105,8 @@ const CHAT_ANSWER_TIMEOUT_MS = 10_000;
 const ROLL_ANSWER_TIMEOUT_MS = 10_000;
 /** How long a drawing, an erase or a clear waits for its answer. */
 const DRAWING_ANSWER_TIMEOUT_MS = 10_000;
+/** How long a change that the page shows already, of the initiative order or the playing track, waits for its answer. */
+const CHANGE_ANSWER_TIMEOUT_MS = 10_000;
 
 /**
  * A listener as the registry holds it, once its payload type has been erased.
@@ -697,6 +699,11 @@ class SocketClient {
     this.socket?.emit('atmosphere.audio.set', data);
   }
 
+  /** Change how the playing track sounds, which the page has done already, and wait for the answer. */
+  changeAtmosphereAudio(data: AtmosphereAudioSetEvent): Promise<DoneAck> {
+    return this.askFor<DoneAck>('atmosphere.audio.set', data, CHANGE_ANSWER_TIMEOUT_MS, 'No answer from the server');
+  }
+
   onAtmosphereAudioUpdated(callback: EventCallback<AtmosphereAudioUpdatedBroadcast>) {
     this.addListener('atmosphere.audio.updated', callback);
   }
@@ -763,8 +770,9 @@ class SocketClient {
     this.socket?.emit('initiative.roll', data);
   }
 
-  emitInitiativeReorder(data: InitiativeReorderEvent) {
-    this.socket?.emit('initiative.reorder', data);
+  /** Send the order the page shows already, and wait for the answer. */
+  reorderInitiative(data: InitiativeReorderEvent): Promise<DoneAck> {
+    return this.askFor<DoneAck>('initiative.reorder', data, CHANGE_ANSWER_TIMEOUT_MS, 'No answer from the server');
   }
 
   emitInitiativeStart() {

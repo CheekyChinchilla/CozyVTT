@@ -1075,12 +1075,14 @@ visible again.
 A request sent with an acknowledgement is answered through it, once, with
 `{ ok: true, ... }` or `{ ok: false, error }` (`websocket/ack.ts`), and then
 sends no `error` event: `chat.message`, `dice.roll`, `dice.clearHistory`,
-`wall:add`, `walls:replace`, `light:add`, `drawing:add`, `drawing:remove`,
-`drawing:clear_mine` and `drawing:clear` take one, and the web client shows the answer where the request was made
+`wall:add`, `wall:remove`, `wall:update`, `walls:replace`, `light:add`,
+`light:remove`, `light:update`, `lights:replace`, `fog:operation`, `drawing:add`, `drawing:remove`,
+`drawing:clear_mine`, `drawing:clear`, `initiative.reorder` and
+`atmosphere.audio.set` take one, and the web client shows the answer where the request was made
 (the chat row's **Not sent**, the Dice panel's banner, `hooks/useTableRoll.ts`
 for rolls from a sheet or a menu, which sends none the shared dice parser
 refuses and gives its reason in the same message, the draw tool, which takes back a
-refused stroke, erase or clear and shows the reason, and the wall and light tools, which take back a wall or light the server refused, `map/wallLightCaps.ts`). Every other refusal is an `error` event,
+refused stroke, erase or clear and shows the reason, and the wall, door, light and fog tools, which put back what the server refused: a wall or a light as the server has it, `map/wallLightCaps.ts` and `map/heldByServer.ts`, and the fog by asking for it again, and the initiative tracker and the Atmosphere panel, which go back to the order and the sound the table has). Every other refusal is an `error` event,
 and the campaign page shows each one as a message (`TableRefusals.tsx`), once
 the page has joined the campaign. No panel listens to `error` for itself.
 

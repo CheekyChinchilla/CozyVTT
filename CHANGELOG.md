@@ -167,6 +167,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The square shown in the corner of the map is right as soon as the map's size changes.** After a new height or grid size was saved in **Edit Map**, it named the old square until you moved the pointer.
 
+- **A wall, a door, a light or fog you change goes back to how it was when the change is not made.** Your screen went on showing it until the map was loaded again, such as a wall as gone that every player still had. A message now says why, and the initiative order and the ambient sound's volume go back too.
+
 - **Opening and closing a door again and again no longer keeps the map from everyone.** On a map with dynamic lighting, what players see is sent a moment after a door, wall or light changes. Each change started that wait again, so a creature could stay unseen, or in view, for as long as someone went on.
 
 - **The GM's secret rolls show in every window the GM has open.** On a second screen or device, one appeared only after loading the page again. An initiative roll for a hidden creature no longer opens the **Secret Roll** window on each of them.

@@ -741,6 +741,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const {
     tool: lightTool,
     selectedLightId, setSelectedLightId,
+    updateLight, deleteSelectedLight, clearLights, hearLight, hearLights,
     lightPlacementDefaults, setLightPlacementDefaults,
     draggingLightRef,
   } = useLightTool({
@@ -749,8 +750,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   });
 
   // The fog boxes (map/tools/useFogTool.ts).
-  const { tool: fogTool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag } = useFogTool({
-    isGM, map: currentMap, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty,
+  const { tool: fogTool, fogDragAnchorRef, fogDragCurrent, cancelFogDrag, fogWholeMap } = useFogTool({
+    isGM, map: currentMap, fogMode, fogState, setFogState, socket, mapControls, rightPanActiveRef, markDirty, refuse: refuseMapEdit,
   });
 
   // The map's drawings and the strokes on their way (map/useMapDrawings.ts),
@@ -980,7 +981,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     wallInProgress, polygonPoints, splitHoverPoint, hoveredWallId, nearEndpoint,
     wallErasedIdsRef, wallBrushPointsRef, WALL_ERASE_RADIUS, POLYGON_CLOSE_RADIUS,
     selectedWallIds, setSelectedWallIds, wallMarquee, wallDragEndpointRef, selectedEndpoint,
-    carryIntoDrags,
+    sendWall, heldWalls, carryIntoDrags,
   } = useWallTool({
     isGM, currentMap, wallMode, setWallMode, wallSegments,
     pushWallHistory, replaceWallHistory, carryWallHistory, undoWalls, redoWalls, wallHistoryIndex, stepWallHistoryBack, canUndoWalls, canRedoWalls,
@@ -1597,6 +1598,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const handleWallAdded = (data: { mapId: string; segment: WallSegment; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      heldWalls.heard(data.segment.id, data.segment);
       carryIncoming((walls) => walls.some((s) => s.id === data.segment.id)
         ? walls.map((s) => s.id === data.segment.id ? data.segment : s)
         : [...walls, data.segment]);
@@ -1605,12 +1607,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const handleWallRemoved = (data: { mapId: string; segmentId: string; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      heldWalls.heard(data.segmentId, null);
       carryIncoming((walls) => walls.filter((s) => s.id !== data.segmentId));
     };
 
     const handleWallUpdated = (data: { mapId: string; segment: WallSegment; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      heldWalls.heard(data.segment.id, data.segment);
       carryIncoming((walls) => walls.map((s) => s.id === data.segment.id ? data.segment : s));
     };
 
@@ -1618,6 +1622,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
       // The full stored list, from another page, the API or walls:request.
+      heldWalls.heardAll(data.segments);
       carryIncoming(() => data.segments);
     };
 
@@ -1699,6 +1704,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const handleLightAdded = (data: { mapId: string; light: LightSource; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      hearLight(data.light.id, data.light);
       setLightSources((prev) => prev.some((l) => l.id === data.light.id)
         ? prev.map((l) => l.id === data.light.id ? data.light : l)
         : [...prev, data.light]);
@@ -1706,16 +1712,19 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const handleLightRemoved = (data: { mapId: string; lightId: string; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      hearLight(data.lightId, null);
       setLightSources((prev) => prev.filter((l) => l.id !== data.lightId));
     };
     const handleLightUpdated = (data: { mapId: string; light: LightSource; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      hearLight(data.light.id, data.light);
       setLightSources((prev) => prev.map((l) => l.id === data.light.id ? data.light : l));
     };
     const handleLightsReplaced = (data: { mapId: string; lights: LightSource[]; opId?: string }) => {
       if (ownEdits.isOwn(data)) return;
       if (!currentMapId || data.mapId !== currentMapId) return;
+      hearLights(data.lights);
       setLightSources(data.lights);
     };
 
@@ -1745,7 +1754,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       socketInstance.off('light:updated', handleLightUpdated);
       socketInstance.off('lights:replaced', handleLightsReplaced);
     };
-  }, [socket, currentMapId, joinedEpoch, ownEdits, updateMap, carryWallHistory, carryIntoDrags, revealOpacityRef, tokenTurns]);
+  }, [socket, currentMapId, joinedEpoch, ownEdits, updateMap, carryWallHistory, carryIntoDrags, heldWalls, hearLight, hearLights, revealOpacityRef, tokenTurns]);
 
   // ============================================
   // Map pings — receive, name, and expire
@@ -1956,7 +1965,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     mapId: currentMap?.id, wallSegments, doorViewer, zoom: mapControls.zoom,
     wallMode, fogMode, lightMode, holdingToken: draggedToken !== null,
     tokenTakesClick: ({ gridCoords }) => draggedToken !== null || getMovableTokenAtPosition(gridCoords.x, gridCoords.y) !== null,
-    carryWallHistory, socket, ownEdits, showToast, markDirty,
+    carryWallHistory, sendWall, showToast, markDirty,
   });
 
   /**
@@ -4969,20 +4978,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                 setSelectedWallIds(new Set());
               }
             }}
-            onRevealAll={() => {
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                socketInstance.emit('fog:operation', { mapId: currentMap.id, operation: { op: 'reveal_all' }, ...drawnMapOf(currentMap) });
-              }
-              setFogState((prev) => prev ? { ...prev, revealed: new Array(prev.revealed.length).fill(true) } : prev);
-            }}
-            onHideAll={() => {
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                socketInstance.emit('fog:operation', { mapId: currentMap.id, operation: { op: 'hide_all' }, ...drawnMapOf(currentMap) });
-              }
-              setFogState((prev) => prev ? { ...prev, revealed: new Array(prev.revealed.length).fill(false) } : prev);
-            }}
+            onRevealAll={() => fogWholeMap(true)}
+            onHideAll={() => fogWholeMap(false)}
           />
           <GmWallControls
             {...wallPanel}
@@ -5005,31 +5002,10 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               setSelectedLightId(null);
             }}
             lightCount={lightSources.length}
-            onClearAll={() => {
-              setLightSources([]);
-              setSelectedLightId(null);
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                socketInstance.emit('lights:replace', ownEdits.tag({ mapId: currentMap.id, lights: [] }));
-              }
-            }}
+            onClearAll={clearLights}
             selectedLight={selectedLightId ? lightSources.find((l) => l.id === selectedLightId) ?? null : null}
-            onSelectedLightChange={(updated) => {
-              setLightSources((prev) => prev.map((l) => l.id === updated.id ? updated : l));
-              const socketInstance = socket?.getSocket();
-              if (socketInstance && currentMap) {
-                socketInstance.emit('light:update', ownEdits.tag({ mapId: currentMap.id, light: updated }));
-              }
-            }}
-            onDeleteSelected={() => {
-              if (!selectedLightId || !currentMap) return;
-              setLightSources((prev) => prev.filter((l) => l.id !== selectedLightId));
-              const socketInstance = socket?.getSocket();
-              if (socketInstance) {
-                socketInstance.emit('light:remove', ownEdits.tag({ mapId: currentMap.id, lightId: selectedLightId }));
-              }
-              setSelectedLightId(null);
-            }}
+            onSelectedLightChange={updateLight}
+            onDeleteSelected={deleteSelectedLight}
             lightingEnabled={currentMap.lightingEnabled ?? false}
             globalIllumination={currentMap.globalIllumination ?? true}
             onGlobalIlluminationChange={async (on) => {

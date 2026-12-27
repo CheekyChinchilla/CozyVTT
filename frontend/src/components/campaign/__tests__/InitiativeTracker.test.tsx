@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import InitiativeTracker from '../InitiativeTracker';
 import { expectFolds } from '@/test/foldingHeading';
 import { useGameStore } from '@/stores/gameStore';
@@ -15,7 +15,9 @@ import type { CombatantEntry, Token } from '@/types';
 import { TokenLayer, TokenType } from '@/types';
 
 const seat = vi.hoisted(() => ({ role: 'PLAYER' }));
-const emitInitiativeReorder = vi.hoisted(() => vi.fn());
+const showToast = vi.hoisted(() => vi.fn());
+const emitInitiativeRequestState = vi.hoisted(() => vi.fn());
+const reorderInitiative = vi.hoisted(() => vi.fn((_order: object): Promise<{ ok: true } | { ok: false; error: string }> => Promise.resolve({ ok: true })));
 
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({ userRole: seat.role, currentMap: { id: 'map-1' }, viewedMap: { id: 'map-1' } }),
@@ -25,10 +27,10 @@ vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'alice', platformRole: 'USER' } }),
 }));
 
-vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 
 vi.mock('@/contexts/WebSocketContext', () => ({
-  useWebSocket: () => ({ socket: { emit: vi.fn(), on: vi.fn(), off: vi.fn(), emitInitiativeReorder }, isConnected: true }),
+  useWebSocket: () => ({ socket: { emit: vi.fn(), on: vi.fn(), off: vi.fn(), reorderInitiative, emitInitiativeRequestState }, isConnected: true }),
 }));
 
 const token = (id: string, name: string): Token => ({
@@ -43,7 +45,7 @@ const entry = (tokenId: string, name: string, initiative: number): CombatantEntr
 
 beforeEach(() => {
   seat.role = 'PLAYER';
-  emitInitiativeReorder.mockReset();
+  reorderInitiative.mockClear();
   useGameStore.getState().setTokens([token('v', ''), token('h', 'Hero')]);
 });
 
@@ -116,6 +118,23 @@ describe('the tracker from the keyboard', () => {
     expect(screen.getByRole('spinbutton', { name: 'Initiative for Goblin' })).toHaveValue(12);
   });
 
+  // The row is moved as the key is pressed, and stayed there where the server refused it.
+  it('asks for the order again where the move was refused, and says why', async () => {
+    seat.role = 'GM';
+    threeReady();
+    render(<InitiativeTracker />);
+    const press = () => fireEvent.keyDown(screen.getByRole('button', { name: 'Move Hero' }), { key: 'ArrowDown' });
+
+    press();
+    await Promise.resolve();
+    expect(emitInitiativeRequestState).not.toHaveBeenCalled();
+
+    reorderInitiative.mockResolvedValueOnce({ ok: false, error: 'Too many changes at once.' });
+    press();
+    await waitFor(() => expect(emitInitiativeRequestState).toHaveBeenCalledTimes(1));
+    expect(showToast).toHaveBeenCalledExactlyOnceWith('Too many changes at once.', 'error');
+  });
+
   it('moves a combatant one place down with the arrow key, and says where it went', () => {
     seat.role = 'GM';
     threeReady();
@@ -123,7 +142,7 @@ describe('the tracker from the keyboard', () => {
 
     fireEvent.keyDown(screen.getByRole('button', { name: 'Move Hero' }), { key: 'ArrowDown' });
 
-    expect(emitInitiativeReorder).toHaveBeenCalledWith({ orderedTokenIds: ['g', 'h', 'o'] });
+    expect(reorderInitiative).toHaveBeenCalledWith({ orderedTokenIds: ['g', 'h', 'o'] });
     expect(screen.getByRole('status')).toHaveTextContent('Hero moved to 2 of 3');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move Hero' }));
     expect(useGameStore.getState().combat.combatants.map((c) => c.tokenId)).toEqual(['g', 'h', 'o']);
@@ -151,10 +170,10 @@ describe('the tracker from the keyboard', () => {
     render(<InitiativeTracker />);
 
     fireEvent.keyDown(screen.getByRole('button', { name: 'Move Hero' }), { key: 'ArrowUp' });
-    expect(emitInitiativeReorder).not.toHaveBeenCalled();
+    expect(reorderInitiative).not.toHaveBeenCalled();
 
     fireEvent.keyDown(screen.getByRole('button', { name: 'Move Ogre' }), { key: 'ArrowUp' });
-    expect(emitInitiativeReorder).toHaveBeenCalledWith({ orderedTokenIds: ['h', 'o', 'g'] });
+    expect(reorderInitiative).toHaveBeenCalledWith({ orderedTokenIds: ['h', 'o', 'g'] });
   });
 
   it('gives a player no way to reorder, and no button on the values', () => {
@@ -193,7 +212,7 @@ describe('the tracker from the keyboard', () => {
       }
 
       fireEvent.click(up);
-      expect(emitInitiativeReorder).toHaveBeenCalledWith({ orderedTokenIds: ['g', 'h', 'o'] });
+      expect(reorderInitiative).toHaveBeenCalledWith({ orderedTokenIds: ['g', 'h', 'o'] });
       expect(screen.getByRole('status')).toHaveTextContent('Goblin moved to 1 of 3');
       // At the top Up is off, so the cursor goes to the grip, in the same row.
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move Goblin' }));

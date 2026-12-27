@@ -771,10 +771,15 @@ export default function InitiativeTracker() {
     reordered.splice(toIndex, 0, moved);
 
     // Optimistic update — the server's broadcast replaces this moments later.
+    // Refused, the order is asked for again, as others may have changed it.
     useGameStore.getState().setCombatState({ ...combatState, combatants: reordered });
-    socket.emitInitiativeReorder({ orderedTokenIds: reordered.map((c) => c.tokenId) });
+    void socket.reorderInitiative({ orderedTokenIds: reordered.map((c) => c.tokenId) }).then((answer) => {
+      if (answer.ok) return;
+      showToast(answer.error, 'error');
+      socket.emitInitiativeRequestState();
+    });
     return { moved, toIndex, total: reordered.length };
-  }, [socket, combatState]);
+  }, [socket, combatState, showToast]);
 
   const handleDrop = useCallback((_e: React.DragEvent, targetTokenId: string) => {
     const draggedId = dragTokenId.current;

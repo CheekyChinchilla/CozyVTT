@@ -41,6 +41,7 @@ import {
 import { bestEffort, campaignSockets, getSocketInstance, hasSocketInstance, stillInCampaign } from '../utils';
 import { inBackground } from '../../utils/backgroundWork';
 import { stateRequestAllowed, withinCeiling, toldNotMade } from '../shared';
+import { ackFrom, refuseRequest } from '../ack';
 import { MayNotRollNow, playersToldOfRoll, storedForTold, storeRoll } from '../tokenRolls';
 import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
 
@@ -772,16 +773,20 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
   }
 
   /**
-   * INITIATIVE.REORDER — GM drags combatants into a custom order.
+   * INITIATIVE.REORDER — GM drags combatants into a custom order. Answered
+   * through an acknowledgement where it has one, as the page shows the new
+   * order before it is made.
    */
-  socket.on('initiative.reorder', async (data: { orderedTokenIds: string[] }) => {
+  socket.on('initiative.reorder', async (data: { orderedTokenIds: string[] }, ackArg?: unknown) => {
+    const ack = ackFrom(ackArg);
+    const refuse = (message: string) => refuseRequest(socket, ack, message);
     try {
-      if (!socket.campaignId) { socket.emit('error', { message: 'Not authenticated to a campaign' }); return; }
-      if (!withinCeiling(socket, 'initiative.reorder')) return;
-      if (socket.role !== 'GM') { socket.emit('error', { message: 'Only the GM can reorder initiative' }); return; }
+      if (!socket.campaignId) { refuse('Not authenticated to a campaign'); return; }
+      if (!withinCeiling(socket, 'initiative.reorder', ack)) return;
+      if (socket.role !== 'GM') { refuse('Only the GM can reorder initiative'); return; }
 
       const { orderedTokenIds } = data;
-      if (!Array.isArray(orderedTokenIds)) { socket.emit('error', { message: 'orderedTokenIds must be an array' }); return; }
+      if (!Array.isArray(orderedTokenIds)) { refuse('orderedTokenIds must be an array'); return; }
 
       const state = getCombatState(socket.campaignId);
       const combatantMap = new Map(state.combatants.map((c) => [c.tokenId, c]));
@@ -796,10 +801,11 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       }
       state.combatants = reordered;
       setCombatState(socket.campaignId, state);
+      ack?.({ ok: true });
       await broadcastInitiativeState(socket.campaignId);
     } catch (error) {
       logger.error('initiative.reorder failed', { err: error });
-      socket.emit('error', { message: 'Failed to reorder initiative' });
+      refuse('Failed to reorder initiative');
     }
   });
 

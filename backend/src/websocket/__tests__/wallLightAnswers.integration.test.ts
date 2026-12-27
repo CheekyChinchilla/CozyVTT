@@ -1,12 +1,13 @@
 /**
- * The edits that add walls and lights can be answered.
+ * The edits of walls, lights and fog can be answered.
  *
- * The GM's page draws a wall or a light as it sends it. A refused add was an
- * `error` event that named nothing, so the page could not tell which of its
- * edits had been refused and kept drawing it. `wall:add`, `walls:replace`
- * and `light:add` sent with an acknowledgement are now answered once,
- * `{ ok: true }` or `{ ok: false, error }`, with no `error` event, the flood
- * ceiling included. Without one, a refusal is still an `error` event.
+ * A page draws its change of a wall, a light or the fog as it sends it. A
+ * refusal is an `error` event that names nothing, so the page cannot tell
+ * which of its changes was refused. Sent with an acknowledgement, each is
+ * answered once, `{ ok: true }` or `{ ok: false, error }`, with no `error`
+ * event, the flood ceiling included. Without one, a refusal is still an
+ * `error` event. So are the two other changes a page shows before they are
+ * made: the initiative order, and how the playing track sounds.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -17,7 +18,8 @@ import { prisma } from '../../config/database';
 import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { MAX_LIGHT_SOURCES, MAX_WALL_SEGMENTS, TOO_MANY_LIGHTS_MESSAGE, TOO_MANY_WALLS_MESSAGE } from '../../validators/walls';
-import { MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE } from '../shared';
+import { FOG_OF_ANOTHER_MAP_MESSAGE, TOO_MANY_FOG_OPERATIONS_MESSAGE } from '../handlers/fog';
+import { MAP_EDITS_PER_SECOND, SOCKET_CEILINGS, TOO_MANY_MAP_EDITS_MESSAGE } from '../shared';
 
 jest.setTimeout(30000);
 
@@ -176,6 +178,177 @@ describe('light:add', () => {
     const full = await mapOf(true);
     expect(await asked(page, 'light:add', { mapId: full, light: light() })).toEqual({ ok: false, error: TOO_MANY_LIGHTS_MESSAGE });
     expect((await counts(full)).lights).toBe(MAX_LIGHT_SOURCES);
+    page.disconnect();
+  });
+});
+
+/** A map with these walls and lights, fog on, that the table is on. */
+async function mapWith(walls: object[], lights: object[]): Promise<string> {
+  const mapId = await mapOf(false);
+  await prisma.map.update({ where: { id: mapId }, data: { wallSegments: toJson(walls), lights: toJson(lights), fogEnabled: true } });
+  return mapId;
+}
+/** `count` of an event sent together, and what each is answered; 'nothing' for one that is not. */
+const burst = (page: ClientSocket, count: number, event: string, data: object) =>
+  Promise.all(Array.from({ length: count }, () =>
+    new Promise<Answer>((resolve) => {
+      page.timeout(3000).emit(event, data, (late: Error | null, reply: Answer) => resolve(late ? { ok: false, error: 'nothing' } : reply));
+    })));
+const stored = (mapId: string) =>
+  prisma.map.findUniqueOrThrow({ where: { id: mapId }, select: { wallSegments: true, lights: true, fogData: true } });
+
+describe('a change of a wall that is there', () => {
+  it('is answered once it is stored', async () => {
+    const [door, other] = [{ ...wall(), type: 'door-closed' }, wall()];
+    const mapId = await mapWith([door, other], []);
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+
+    expect(await asked(page, 'wall:update', { mapId, segment: { ...door, type: 'door-open' } })).toEqual({ ok: true });
+    expect(await asked(page, 'wall:remove', { mapId, segmentId: other.id })).toEqual({ ok: true });
+    expect((await stored(mapId)).wallSegments).toEqual([expect.objectContaining({ id: door.id, type: 'door-open' })]);
+    page.disconnect();
+  });
+
+  it('is answered its refusal', async () => {
+    const locked = { ...wall(), type: 'door-locked' };
+    const mapId = await mapWith([locked], []);
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+    expect(await asked(page, 'wall:remove', { mapId, segmentId: randomUUID() })).toEqual({ ok: false, error: 'Wall segment not found' });
+    expect(await asked(page, 'wall:remove', { mapId })).toEqual({ ok: false, error: 'mapId and segmentId required' });
+    expect(await asked(page, 'wall:update', { mapId, segment: wall() })).toMatchObject({ ok: false });
+    expect(await asked(page, 'wall:update', { segment: locked })).toEqual({ ok: false, error: 'mapId required' });
+    page.disconnect();
+
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    expect(await asked(player, 'wall:remove', { mapId, segmentId: locked.id })).toEqual({ ok: false, error: 'Only GMs can remove wall segments' });
+    expect(await asked(player, 'wall:update', { mapId, segment: { ...locked, type: 'door-open' } })).toMatchObject({ ok: false });
+    player.disconnect();
+    expect((await stored(mapId)).wallSegments).toHaveLength(1);
+  });
+});
+
+describe('a change of a light that is there', () => {
+  it('is answered once it is stored', async () => {
+    const [lamp, other] = [light(), light()];
+    const mapId = await mapWith([], [lamp, other]);
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+
+    expect(await asked(page, 'light:update', { mapId, light: { ...lamp, enabled: false } })).toEqual({ ok: true });
+    expect(await asked(page, 'light:remove', { mapId, lightId: other.id })).toEqual({ ok: true });
+    expect((await stored(mapId)).lights).toEqual([expect.objectContaining({ id: lamp.id, enabled: false })]);
+    expect(await asked(page, 'lights:replace', { mapId, lights: [] })).toEqual({ ok: true });
+    expect((await stored(mapId)).lights).toEqual([]);
+    page.disconnect();
+  });
+
+  it('is answered its refusal', async () => {
+    const lamp = light();
+    const mapId = await mapWith([], [lamp]);
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+    expect(await asked(page, 'light:remove', { mapId: randomUUID(), lightId: lamp.id })).toEqual({ ok: false, error: 'Map not found' });
+    expect(await asked(page, 'light:update', { mapId, light: { ...lamp, x: 'far' } })).toMatchObject({ ok: false });
+    expect(await asked(page, 'lights:replace', { mapId, lights: 'none' })).toMatchObject({ ok: false });
+    page.disconnect();
+
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    for (const [event, data] of [['light:remove', { lightId: lamp.id }], ['light:update', { light: lamp }], ['lights:replace', { lights: [] }]] as const) {
+      expect(await asked(player, event, { mapId, ...data })).toMatchObject({ ok: false, error: expect.stringMatching(/^Only GMs can/) });
+    }
+    player.disconnect();
+    expect((await stored(mapId)).lights).toHaveLength(1);
+  });
+});
+
+describe('fog:operation', () => {
+  const reveal = { op: 'reveal', cells: [0, 1] };
+
+  it('is answered once it is stored, and its refusal', async () => {
+    const mapId = await mapWith([], []);
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+    expect(await asked(page, 'fog:operation', { mapId, operation: reveal })).toEqual({ ok: true });
+    expect(await asked(page, 'fog:operation', { mapId, operation: { op: 'lift' } })).toMatchObject({ ok: false });
+    await prisma.map.update({ where: { id: mapId }, data: { fogEnabled: false } });
+    expect(await asked(page, 'fog:operation', { mapId, operation: reveal })).toEqual({ ok: false, error: 'Fog of war is off for this map' });
+    page.disconnect();
+
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    expect(await asked(player, 'fog:operation', { mapId, operation: reveal })).toEqual({ ok: false, error: 'Only GMs can modify fog of war' });
+    player.disconnect();
+  });
+
+  it('is answered that the map has changed when it was drawn on another', async () => {
+    const mapId = await mapWith([], []);
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+
+    expect(await asked(page, 'fog:operation', { mapId, operation: reveal, width: 12, height: 12 }))
+      .toEqual({ ok: false, error: FOG_OF_ANOTHER_MAP_MESSAGE });
+    page.disconnect();
+  });
+
+  it('is answered past its ceiling, and dropped without a word when it asked for no answer', async () => {
+    const mapId = await mapWith([], []);
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+
+    const answers = await burst(page, 11, 'fog:operation', { mapId, operation: reveal });
+    expect(answers.filter((a) => !a.ok)).toEqual([{ ok: false, error: TOO_MANY_FOG_OPERATIONS_MESSAGE }]);
+
+    const quiet = expectNoEvent(page, 'error', 300);
+    page.emit('fog:operation', { mapId, operation: reveal });
+    await quiet;
+    page.disconnect();
+  });
+});
+
+describe('without an acknowledgement', () => {
+  it.each([
+    ['wall:remove', { segmentId: 'none' }],
+    ['light:update', { light: { id: 'none' } }],
+    ['fog:operation', { operation: { op: 'lift' } }],
+  ])('a refused %s is still an error event', async (event, data) => {
+    const mapId = await mapWith([], []);
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+    const refused = waitForEvent<{ message: string }>(page, 'error');
+    page.emit(event, { mapId, ...data });
+    expect((await refused).message).toBeTruthy();
+    page.disconnect();
+  });
+});
+
+it.each([
+  ['wall:remove', { segmentId: 'none' }],
+  ['wall:update', { segment: wall() }],
+  ['light:remove', { lightId: 'none' }],
+  ['light:update', { light: light() }],
+  ['lights:replace', { lights: [] }],
+])('answers a %s past the edit ceiling', async (event, data) => {
+  const mapId = await mapWith([], []);
+  const page = await server.connectAndAuth(gmCookie, campaignId);
+
+  const answers = await burst(page, MAP_EDITS_PER_SECOND + 1, event, { mapId, ...data });
+
+  expect(answers.filter((a) => !a.ok && a.error === TOO_MANY_MAP_EDITS_MESSAGE)).toHaveLength(1);
+  page.disconnect();
+});
+
+describe.each([
+  ['initiative.reorder', { orderedTokenIds: [] }, { orderedTokenIds: 'none' }, 'Only the GM can reorder initiative'],
+  ['atmosphere.audio.set', { assetId: null, volume: 0.4, loop: true }, { assetId: randomUUID() }, 'Only the GM can control ambient audio'],
+] as const)('%s', (event, made, refused, gmOnly) => {
+  it('is answered once it is made, and its refusal', async () => {
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+    expect(await asked(page, event, made)).toEqual({ ok: true });
+    expect(await asked(page, event, refused)).toMatchObject({ ok: false });
+    page.disconnect();
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    expect(await asked(player, event, made)).toEqual({ ok: false, error: gmOnly });
+    player.disconnect();
+  });
+
+  it('is answered past its ceiling', async () => {
+    const page = await server.connectAndAuth(gmCookie, campaignId);
+    const { limit } = SOCKET_CEILINGS[event].windows[0];
+    const answers = await burst(page, limit + 1, event, refused);
+    expect(answers.filter((a) => !a.ok && a.error === SOCKET_CEILINGS[event].refusal)).toHaveLength(1);
     page.disconnect();
   });
 });

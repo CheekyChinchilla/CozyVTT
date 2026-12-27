@@ -16,9 +16,13 @@ import { canReadMap } from '../../services/permissions';
 import { tellInMapTurn } from '../../utils/mapTokens';
 import { sendMapToGm } from '../mapNews';
 import { roleIn, withMapLockedFor } from '../mapAccess';
+import { ackFrom, refuseRequest } from '../ack';
 
 /** What anyone but the GM is answered. */
 const GM_ONLY = 'Only GMs can modify fog of war';
+/** What an operation past its ceiling, and one of a map that has changed since, is answered through its acknowledgement. */
+export const TOO_MANY_FOG_OPERATIONS_MESSAGE = 'Too many fog changes at once. Wait a moment, then try again.';
+export const FOG_OF_ANOTHER_MAP_MESSAGE = 'The map has changed since you drew this, so the fog was left as it was.';
 
 export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -27,32 +31,38 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
    * GM receives full fogState; players receive only revealed cell indices.
    * It may say which map the GM's page drew, as exploration:reveal does; one
    * of a map that has changed is not applied, and answered with the fog and
-   * the map as they are.
+   * the map as they are. Sent with an acknowledgement, it is answered once,
+   * `{ ok: true }` or `{ ok: false, error }`, the ceiling included, as wall:add
+   * is.
    */
-  socket.on('fog:operation', async (data: { mapId: string; operation: unknown }) => {
+  socket.on('fog:operation', async (data: { mapId: string; operation: unknown }, ackArg?: unknown) => {
+    const ack = ackFrom(ackArg);
+    const refuse = (message: string) => refuseRequest(socket, ack, message);
     try {
       if (!socket.campaignId) return;
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: GM_ONLY });
+        refuse(GM_ONLY);
         return;
       }
 
       // Throttle: max 10 fog ops/second per user
       if (!fogOperationLimiter.check(limiterKey(socket), 10, 1000)) {
-        return; // Silently drop — brush strokes fire fast, flooding is expected
+        // Dropped without a word unless it asked for an answer.
+        ack?.({ ok: false, error: TOO_MANY_FOG_OPERATIONS_MESSAGE });
+        return;
       }
 
       const { mapId } = data;
-      if (typeof mapId !== 'string' || !mapId) { socket.emit('error', { message: 'mapId required' }); return; }
+      if (typeof mapId !== 'string' || !mapId) { refuse('mapId required'); return; }
 
       const parsed = FogOperationSchema.safeParse(data.operation);
       if (!parsed.success) {
-        socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid fog operation' });
+        refuse(parsed.error.issues[0]?.message ?? 'Invalid fog operation');
         return;
       }
       const seen = SeenMapSchema.safeParse(data);
       if (!seen.success) {
-        socket.emit('error', { message: seen.error.issues[0]?.message ?? 'Invalid fog operation' });
+        refuse(seen.error.issues[0]?.message ?? 'Invalid fog operation');
         return;
       }
 
@@ -88,21 +98,24 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         return { fog, crossings: fogCrossings(map, fog) };
       }, {
         gmOnly: GM_ONLY,
+        saved: (edit) => { if ('fog' in edit) ack?.({ ok: true }); },
         telling: (edit) => 'fog' in edit ? tellingFogChange(io, campaignId, mapId, edit.fog, edit.crossings) : null,
       });
       if ('refused' in outcome) {
-        socket.emit('error', { message: outcome.refused });
-      } else if ('fog' in outcome && orderCrosses(campaignId, outcome.crossings)) {
+        refuse(outcome.refused);
+      } else if ('stale' in outcome) {
+        ack?.({ ok: false, error: FOG_OF_ANOTHER_MAP_MESSAGE });
+      } else if (orderCrosses(campaignId, outcome.crossings)) {
         await resendInitiativeState(io, campaignId);
       }
     } catch (error) {
-      if (toldNotMade(socket, null, 'fog:operation', error)) return;
+      if (toldNotMade(socket, ack, 'fog:operation', error)) return;
       if (error instanceof FogTooLargeError) {
-        socket.emit('error', { message: error.message });
+        refuse(error.message);
         return;
       }
       logger.error('fog:operation failed', { err: error });
-      socket.emit('error', { message: 'Failed to apply fog operation' });
+      refuse('Failed to apply fog operation');
     }
   });
 
