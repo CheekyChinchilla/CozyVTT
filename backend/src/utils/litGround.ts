@@ -1,0 +1,202 @@
+// ============================================
+// Whether the ground a light reaches is ground somebody sees
+//
+// What a light reaches and what a token looks out on are both polygons
+// (computeVisibility), with a corner for every wall end near them. Whether
+// two of them share any ground is asked along the lines of a net laid over
+// the map, eight to a cell across and eight down it: along one line each
+// polygon is a few stretches, and two lists of stretches are compared in one
+// pass. Ground the net misses is under an eighth of a cell both ways.
+//
+// Two polygons on either side of a wall share its line, which is no ground.
+// Nor is what a polygon has past a wall's end for no better reason than that
+// its rays are cast a little to either side of the end: a ray right at the
+// corner two walls share can slip between them, and the outline cuts the
+// corner between the last ray that meets a wall and the first that passes it.
+// So ground is as thick, both ways, as those rays are apart (thinnestOn).
+//
+// Pure: it knows nothing of maps' rows, players or sockets.
+// ============================================
+
+import type { Point, VisibilityPolygon } from './raycasting';
+
+/** The lines of the net across and down each cell of the grid. */
+const LINES_PER_CELL = 8;
+
+/**
+ * The most times a polygon's outline may cross the net's lines. One with
+ * more, seen past thousands of short walls on a very large map, is asked
+ * along every second line, or fourth, and so on, until it has fewer: a map
+ * of 5,000 walls three cells long, 500 cells a side, crosses them about
+ * 200,000 times. It bounds what a map's walls can make one polygon cost, in
+ * time and in memory.
+ */
+export const CROSSINGS_AT_MOST = 400_000;
+
+/** The thinnest ground there is, in map pixels, however near. */
+const THINNEST_PX = 1;
+
+/** How far apart the rays to either side of a wall's end are cast (computeVisibility), in radians, and a little over for rounding. */
+const RAYS_APART = 0.00021;
+
+/**
+ * How many lines two polygons are asked about one at a time (furtherOn)
+ * before they are asked about all of them at once. The first line both lie on
+ * is nearly always ground they share.
+ */
+const LINES_ASKED_SINGLY = 4;
+
+type Axis = 'x' | 'y';
+
+/** A map's size: its sides in cells, and a cell's side in map pixels. */
+export interface NetSize { width: number; height: number; gridSize: number }
+
+/** Where a polygon lies along lines one way. Line `i`'s stretches are the pairs in `ends` from `starts[i]` to `starts[i + 1]`, in order. */
+interface Stretches { starts: Uint32Array; ends: Float64Array }
+
+/** A polygon on a map, and where it lies along the net's lines: `x` those across the map, `y` those down it. */
+export interface Ground {
+  points: readonly Point[];
+  /** The point it is seen from. */
+  centre: Point;
+  /** How far apart the net's lines are, and how thin ground is on this map (thinnestOn), in map pixels. */
+  step: number;
+  thinnest: number;
+  /** It is asked along every line of the net, or every second, fourth and so on (CROSSINGS_AT_MOST). */
+  every: number;
+  along: Record<Axis, Stretches>;
+  /** Where it lies along the lines `thinnest` further on than those, once they are asked for (furtherOn). */
+  further: Partial<Record<Axis, Stretches>>;
+}
+
+/** Lines one way: the first at `first`, each `step` past the one before. */
+interface Lines { first: number; step: number; count: number }
+
+/** The first of the lines at or past a place. */
+const lineFrom = ({ first, step, count }: Lines, at: number): number => Math.min(count, Math.max(0, Math.ceil((at - first) / step)));
+
+/** How many times a polygon's outline crosses the lines that run along `along`. */
+function timesCrossed(points: readonly Point[], along: Axis, lines: Lines): number {
+  const across = along === 'x' ? 'y' : 'x';
+  let times = 0;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+    times += Math.abs(lineFrom(lines, points[i][across]) - lineFrom(lines, points[j][across]));
+  }
+  return times;
+}
+
+/**
+ * Where a polygon's outline crosses each of the lines that run along `along`,
+ * in order along the line.
+ *
+ * The outline goes round `centre` once, clockwise on the screen from the
+ * left, so it crosses a line above the centre from left to right and one
+ * below it from right to left. Counted from the top, the lines right of it
+ * are crossed downwards and those left of it upwards. Filled in that way
+ * round, the crossings are in order as they come, and only a line right at
+ * the centre may need sorting.
+ */
+function crossings(points: readonly Point[], centre: Point, along: Axis, lines: Lines): Stretches {
+  const across = along === 'x' ? 'y' : 'x';
+  const { first, step, count } = lines;
+  const corners = points.length;
+
+  const starts = new Uint32Array(count + 1);
+  for (let i = 0, j = corners - 1; i < corners; j = i, i += 1) {
+    const [a, b] = [lineFrom(lines, points[j][across]), lineFrom(lines, points[i][across])];
+    for (let line = Math.min(a, b), end = Math.max(a, b); line < end; line += 1) starts[line + 1] += 1;
+  }
+  for (let line = 0; line < count; line += 1) starts[line + 1] += starts[line];
+
+  const ends = new Float64Array(starts[count]);
+  const middle = lineFrom(lines, centre[across]);
+  /** Whether a line's crossings come in the order they lie along it, or the other way about. */
+  const inOrder = (line: number) => (along === 'x') === (line < middle);
+  const next = Uint32Array.from({ length: count }, (_, line) => (inOrder(line) ? starts[line] : starts[line + 1] - 1));
+  const top = along === 'x' ? 0 : Math.max(0, points.findIndex((p) => p.x >= centre.x));
+  for (let n = 0; n < corners; n += 1) {
+    const [from, to] = [points[(top + n + corners - 1) % corners], points[(top + n) % corners]];
+    const [a, b] = [lineFrom(lines, from[across]), lineFrom(lines, to[across])];
+    if (a === b) continue;
+    const slope = (to[along] - from[along]) / (to[across] - from[across]);
+    for (let line = Math.min(a, b), end = Math.max(a, b); line < end; line += 1) {
+      ends[next[line]] = from[along] + (first + line * step - from[across]) * slope;
+      next[line] += inOrder(line) ? 1 : -1;
+    }
+  }
+  for (let line = 0; line < count; line += 1) {
+    for (let i = starts[line] + 1; i < starts[line + 1]; i += 1) {
+      if (ends[i] < ends[i - 1]) {
+        ends.subarray(starts[line], starts[line + 1]).sort();
+        break;
+      }
+    }
+  }
+  return { starts, ends };
+}
+
+/** The stretches longer than `thinnest` that line `line` of `a` and line `other` of `b` have in both. */
+function shared(a: Stretches, line: number, b: Stretches, other: number, thinnest: number): number[] {
+  const found: number[] = [];
+  let [i, j] = [a.starts[line], b.starts[other]];
+  const [endOfA, endOfB] = [a.starts[line + 1], b.starts[other + 1]];
+  while (i < endOfA && j < endOfB) {
+    const from = a.ends[i] > b.ends[j] ? a.ends[i] : b.ends[j];
+    const aEndsFirst = a.ends[i + 1] < b.ends[j + 1];
+    const to = aEndsFirst ? a.ends[i + 1] : b.ends[j + 1];
+    if (to - from > thinnest) found.push(from, to);
+    if (aEndsFirst) i += 2;
+    else j += 2;
+  }
+  return found;
+}
+
+/** Stretches in order, as the only line there is. */
+const asOneLine = (ends: number[]): Stretches => ({ starts: Uint32Array.of(0, ends.length), ends: Float64Array.from(ends) });
+
+/** The thinnest ground on a map, in its pixels: as thick as the rays are apart where they have crossed all of it. */
+const thinnestOn = ({ width, height, gridSize }: NetSize): number => Math.max(THINNEST_PX, Math.hypot(width, height) * gridSize * RAYS_APART);
+
+/** The ground of a map that lies in the polygon seen from `centre` (computeVisibility). */
+export function groundOf({ points }: VisibilityPolygon, centre: Point, map: NetSize): Ground {
+  const step = map.gridSize / LINES_PER_CELL;
+  const netOf = (cells: number, every: number): Lines => ({ first: step / 2, step: step * every, count: Math.ceil((cells * LINES_PER_CELL) / every) });
+  const times = timesCrossed(points, 'x', netOf(map.height, 1)) + timesCrossed(points, 'y', netOf(map.width, 1));
+  let every = 1;
+  while (times / every > CROSSINGS_AT_MOST) every *= 2;
+  return {
+    points, centre, step, thinnest: thinnestOn(map), every,
+    along: { x: crossings(points, centre, 'x', netOf(map.height, every)), y: crossings(points, centre, 'y', netOf(map.width, every)) },
+    further: {},
+  };
+}
+
+/** Where a polygon lies along the line `thinnest` further on than the net's line `line`, worked out for that line alone, or for all of them and kept. */
+function furtherOn(ground: Ground, along: Axis, line: number, all: boolean): { lines: Stretches; at: number } {
+  const { points, centre, step, thinnest, every, further } = ground;
+  const first = step / 2 + thinnest;
+  if (!all) return { lines: crossings(points, centre, along, { first: first + line * step, step, count: 1 }), at: 0 };
+  const count = ground.along[along].starts.length - 1;
+  return { lines: further[along] ??= crossings(points, centre, along, { first, step: step * every, count }), at: line / every };
+}
+
+/** Whether two polygons of one map share any ground: a stretch of a line, and the same stretch of the line `thinnest` further on. */
+export function groundsMeet(a: Ground, b: Ground): boolean {
+  const { thinnest } = a;
+  const every = Math.max(a.every, b.every);
+  let asked = 0;
+  const meetAlong = (along: Axis): boolean => {
+    const [ofA, ofB] = [a.along[along], b.along[along]];
+    const lines = Math.min((ofA.starts.length - 1) * a.every, (ofB.starts.length - 1) * b.every);
+    for (let line = 0; line < lines; line += every) {
+      const here = shared(ofA, line / a.every, ofB, line / b.every, thinnest);
+      if (here.length === 0) continue;
+      asked += 1;
+      const [furtherA, furtherB] = [a, b].map((ground) => furtherOn(ground, along, line, asked > LINES_ASKED_SINGLY));
+      const further = shared(furtherA.lines, furtherA.at, furtherB.lines, furtherB.at, thinnest);
+      if (shared(asOneLine(here), 0, asOneLine(further), 0, thinnest).length > 0) return true;
+    }
+    return false;
+  };
+  return meetAlong('x') || meetAlong('y');
+}
