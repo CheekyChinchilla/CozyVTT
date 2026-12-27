@@ -157,13 +157,13 @@ export default function GmToolPanelContainer({ children, containerRef, band = nu
         onDoubleClick={() => setPosition(null)}
         title="Drag to move the panels; double-click to put them back in the corner"
       >
-        <svg width="16" height="6" viewBox="0 0 16 6" className="opacity-40 mx-auto">
-          <circle cx="4" cy="1.5" r="1.2" fill="currentColor" className="text-stone-400" />
-          <circle cx="8" cy="1.5" r="1.2" fill="currentColor" className="text-stone-400" />
-          <circle cx="12" cy="1.5" r="1.2" fill="currentColor" className="text-stone-400" />
-          <circle cx="4" cy="4.5" r="1.2" fill="currentColor" className="text-stone-400" />
-          <circle cx="8" cy="4.5" r="1.2" fill="currentColor" className="text-stone-400" />
-          <circle cx="12" cy="4.5" r="1.2" fill="currentColor" className="text-stone-400" />
+        <svg width="16" height="6" viewBox="0 0 16 6" className="opacity-70 mx-auto">
+          <circle cx="4" cy="1.5" r="1.2" fill="currentColor" className="text-stone-300" />
+          <circle cx="8" cy="1.5" r="1.2" fill="currentColor" className="text-stone-300" />
+          <circle cx="12" cy="1.5" r="1.2" fill="currentColor" className="text-stone-300" />
+          <circle cx="4" cy="4.5" r="1.2" fill="currentColor" className="text-stone-300" />
+          <circle cx="8" cy="4.5" r="1.2" fill="currentColor" className="text-stone-300" />
+          <circle cx="12" cy="4.5" r="1.2" fill="currentColor" className="text-stone-300" />
         </svg>
         {position && (
           <button

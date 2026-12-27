@@ -463,11 +463,11 @@ read bare channels as a color and paint nothing.
 |---|---|---|
 | Brand / accent | `brand`, `brand-dark`, `accent`, `accent-hover`, `accent-text` | Fills: buttons, borders, highlights |
 | Text | `ink`, `ink-secondary`, `ink-muted` | Body, secondary and muted text |
-| Surfaces | `canvas`, `surface`, `surface-light`, `surface-dark`, `paper` | Page and panel backgrounds |
+| Surfaces | `canvas`, `surface`, `surface-light`, `surface-dark`, `paper`, `glass` | Page and panel backgrounds; `glass` is the fill of `glass-panel` |
 | **Ink variants** | `brand-ink`, `accent-ink`, `spirit-ink`, `danger-ink`, `success-ink`, `warning-ink`, `info-ink` | **Text** in that color |
 | States | `danger`, `success`, `warning`, `info`, `spirit` | Status fills, borders, tints |
 
-**Four rules keep themes readable:**
+**Five rules keep themes readable:**
 
 1. **Use `-ink` when the color is text.** `accent` is a fill — as text it measured as low as 1.84:1.
    The `-ink` variants are derived per theme by `deriveReadableTokens`
@@ -476,6 +476,10 @@ read bare channels as a color and paint nothing.
    clears WCAG AA against that theme's surfaces, and against its own tint (a chip or alert at 15%).
    `ink-secondary` and `ink-muted` are derived the same way against a 10% wash of the ink, which
    inset panels and hovered rows use. Authored values that already pass are left alone.
+   `ink-muted` is also the placeholder of every text box, so a box with a fill of its own that is
+   not one of the theme's names a `placeholder-…` color. A few fills are derived too: the accent and
+   brand buttons' hover, the danger button, and `glass`, which is a wash of white under dark text and
+   the paper itself under light text, where a wash would bring the panel nearer to the words.
    Custom themes get the same treatment, so a user-picked palette cannot produce unreadable text.
    The first-paint defaults in index.css's `:root` are the default theme's derived values, and
    `themeVariables.test.ts` holds them to it.
@@ -487,6 +491,10 @@ read bare channels as a color and paint nothing.
 4. **Never use Tailwind's `dark:` variant.** It follows the computer's light or dark setting
    (`prefers-color-scheme`), which the theme does not set: `color-scheme` from rule 2 changes only
    the browser's own controls. The tokens already follow the theme.
+5. **Use a text color whole.** `text-stone-gray/60`, or an opacity over words, undoes what rule 1
+   worked out: the muted ink clears AA by little, and at 60% it falls to 2.5:1. To set a hint apart,
+   use `text-ink-muted`, its size or its weight. A control that is off, and a picture beside words
+   that say the same, may be paler.
 
 Each rule is enforced by a test. `utils/__tests__/themeTokens.test.ts` fails when text uses a plain
 fill token such as `text-danger` (rule 1), when raw palette colors appear outside the two exempt
@@ -495,6 +503,11 @@ sheet's header colour presets, which are the player's choice), and on any `dark:
 `utils/__tests__/themeColorScheme.test.ts` checks `color-scheme` for every preset and for custom
 themes (rule 2), and `utils/__tests__/themes.contrast.test.ts` checks that every preset theme's text
 tokens, the `-ink` ones included, meet AA on the backgrounds and tints they are used on.
+`src/__tests__/partStrengthText.test.ts` holds rule 5: it lists every text color used in part, each
+with why it may be, and fails on one more. `src/__tests__/wordsOnFills.test.ts` measures what the
+components write: each text color on the fill in the same class list (`bg-danger/10 text-danger-ink`),
+in every theme, and the words in the dark tool panels over a white map and a black one. A gray chip
+is 10% of its text's color at most. A panel in the theme's colors over the map is solid.
 
 ### Data Flow (Campaign Page)
 

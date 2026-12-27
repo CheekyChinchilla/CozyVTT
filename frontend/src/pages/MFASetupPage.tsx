@@ -363,7 +363,7 @@ export default function MFASetupPage() {
                 </p>
                 <button
                   onClick={copyBackupCodes}
-                  className="flex items-center gap-1 text-xs text-brand-ink hover:text-brand-ink/80 transition-colors"
+                  className="flex items-center gap-1 text-xs text-brand-ink hover:text-ink transition-colors"
                 >
                   {codesCopy === 'copied' ? (
                     <>

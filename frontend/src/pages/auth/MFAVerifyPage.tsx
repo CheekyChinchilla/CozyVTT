@@ -322,7 +322,7 @@ export default function MFAVerifyPage() {
         <div className="text-center">
           <button
             onClick={toggleInputMode}
-            className="text-sm text-brand-ink hover:text-brand-ink/80 transition-colors"
+            className="text-sm text-brand-ink hover:text-ink transition-colors"
             disabled={loading}
           >
             {useBackupCode

@@ -379,7 +379,7 @@ export default function CampaignRoster() {
           <button
             type="button"
             onClick={() => { void fetchRoster(); }}
-            className="text-xs text-brand-ink underline hover:text-brand-ink/80"
+            className="text-xs text-brand-ink underline hover:text-ink"
           >
             Try again
           </button>
@@ -393,7 +393,7 @@ export default function CampaignRoster() {
           {/* The viewer's own characters, on a phone */}
           {own && (
             <div>
-              <h4 className="text-xs font-semibold text-brand-ink/60 uppercase tracking-wider mb-2">
+              <h4 className="text-xs font-semibold text-brand-ink uppercase tracking-wider mb-2">
                 You
               </h4>
               <div className="space-y-2">
@@ -405,7 +405,7 @@ export default function CampaignRoster() {
           {/* GM Section */}
           {groupedRoster.GM.length > 0 && (
             <div>
-              <h4 className="text-xs font-semibold text-brand-ink/60 uppercase tracking-wider mb-2">
+              <h4 className="text-xs font-semibold text-brand-ink uppercase tracking-wider mb-2">
                 {CAMPAIGN_ROLE_LABEL[CampaignRole.GM]}
               </h4>
               <div className="space-y-2">
@@ -417,7 +417,7 @@ export default function CampaignRoster() {
           {/* Players Section */}
           {groupedRoster.PLAYER.length > 0 && (
             <div>
-              <h4 className="text-xs font-semibold text-brand-ink/60 uppercase tracking-wider mb-2">
+              <h4 className="text-xs font-semibold text-brand-ink uppercase tracking-wider mb-2">
                 Players
               </h4>
               <div className="space-y-2">
@@ -429,7 +429,7 @@ export default function CampaignRoster() {
           {/* Spectators Section */}
           {groupedRoster.SPECTATOR.length > 0 && (
             <div>
-              <h4 className="text-xs font-semibold text-brand-ink/60 uppercase tracking-wider mb-2">
+              <h4 className="text-xs font-semibold text-brand-ink uppercase tracking-wider mb-2">
                 Spectators
               </h4>
               <div className="space-y-2">
@@ -649,12 +649,12 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                       <div className="flex items-center gap-1">
                         <button
                           onClick={() => onHpDelta(character.id, -5)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-black/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
+                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
                           title={`−5 ${hpLabel}`}
                         >−5</button>
                         <button
                           onClick={() => onHpDelta(character.id, -1)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-black/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
+                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-danger/10 hover:text-danger-ink transition-colors"
                           title={`−1 ${hpLabel}`}
                         ><Minus className="w-3 h-3" /></button>
                       </div>
@@ -665,12 +665,12 @@ function MemberCard({ member, getRoleIcon, onCharacterClick, onCharacterMenu, co
                       <div className="flex items-center gap-1 pointer-coarse:ml-auto">
                         <button
                           onClick={() => onHpDelta(character.id, 1)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-black/10 hover:bg-success/10 hover:text-success-ink transition-colors"
+                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
                           title={`+1 ${hpLabel}`}
                         ><Plus className="w-3 h-3" /></button>
                         <button
                           onClick={() => onHpDelta(character.id, 5)}
-                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-black/10 hover:bg-success/10 hover:text-success-ink transition-colors"
+                          className="flex items-center justify-center w-5 h-5 touch-target rounded-sm text-xs font-bold text-stone-gray bg-ink/10 hover:bg-success/10 hover:text-success-ink transition-colors"
                           title={`+5 ${hpLabel}`}
                         >+5</button>
                       </div>
@@ -762,7 +762,7 @@ function CharacterRow({ character, canDrag, coarsePointer, onClick, onMenu }: Ch
           draggable
           title={dragTitle}
           aria-hidden="true"
-          className="touch-target inline-flex items-center justify-center shrink-0 -my-1.5 -mx-2.5 rounded-sm text-stone-gray/60 cursor-grab active:cursor-grabbing"
+          className="touch-target inline-flex items-center justify-center shrink-0 -my-1.5 -mx-2.5 rounded-sm text-stone-gray cursor-grab active:cursor-grabbing"
         >
           <GripVertical className="w-4 h-4" />
         </span>

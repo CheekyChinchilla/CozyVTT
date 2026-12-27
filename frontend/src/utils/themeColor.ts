@@ -8,7 +8,7 @@
  */
 
 import { isHexColor } from './styleAllowlists';
-import { parseRgb, readableTextOn, relativeLuminance, toChannels } from './color';
+import { over, parseRgb, readableTextOn, relativeLuminance, toChannels } from './color';
 
 /** What the editors say when the hex box holds something that is not a colour. */
 export const HEX_COLOUR_HINT = 'Enter a colour as #rgb or #rrggbb';
@@ -21,6 +21,12 @@ export function toStoredHexColor(value: string): string | null {
   return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : null;
 }
 
+/** The channels of a `#rrggbb` colour, with or without its `#`. */
+const channelsOf = (hexColor: string): string => {
+  const hex = hexColor.replace('#', '');
+  return toChannels(parseRgb([0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(' ')));
+};
+
 /**
  * Whether text on a header of this `#rrggbb` colour should be white: true when
  * the readable text colour for it (readableTextOn, which the themes use too)
@@ -28,28 +34,45 @@ export function toStoredHexColor(value: string): string | null {
  * editor and its read-only view cannot choose differently.
  */
 export function shouldUseWhiteText(hexColor: string): boolean {
-  const hex = hexColor.replace('#', '');
-  const background = parseRgb([0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(' '));
-  const text = parseRgb(readableTextOn(toChannels(background)));
-  return relativeLuminance(text) > relativeLuminance(background);
+  const background = channelsOf(hexColor);
+  return relativeLuminance(parseRgb(readableTextOn(background))) > relativeLuminance(parseRgb(background));
 }
 
 /**
- * The classes for what sits on a read-only sheet's header of this `#rrggbb`
- * colour: its text, softer text, and the translucent fills and borders of its
- * buttons, chips and picture. The fills under a label move the header away
- * from the label's colour (darker under white text, lighter under black), so a
- * label on a button or chip is never harder to read than on the header itself.
+ * The background of a header in a player's own `#rrggbb` colour: a gradient
+ * from the colour to a shade a little further from the header's text, darker
+ * under white text and lighter under black, so the text reads all along it.
+ */
+export function headerGradient(hexColor: string, towards: 'to right' | 'to bottom right' = 'to right'): string {
+  const end = over(shouldUseWhiteText(hexColor) ? '0 0 0' : '255 255 255', channelsOf(hexColor), 0.13);
+  return `linear-gradient(${towards}, ${hexColor}, rgb(${end.split(' ').join(', ')}))`;
+}
+
+/**
+ * The classes for what sits on a sheet's header of this `#rrggbb` colour: its
+ * text, the translucent fills and borders of its buttons, chips and picture,
+ * and the boxes an editor has there. The fills under a label move the header
+ * away from the label's colour (darker under white text, lighter under black),
+ * so a label on a button, a chip or in a box is never harder to read than on
+ * the header itself. There is one colour for words: some headers leave it
+ * little over 4.5:1, so a softer one falls below. The placeholder of an empty
+ * box can be softer than what is typed there, on the box's own fill.
+ *
+ * A box is known by its edge, in the text's colour: `boxEdge` is as soft as
+ * keeps 3:1 with any header. A box whose entry was refused has `boxRefused`
+ * in its place, the whole colour with a second line round it, and the focused
+ * box (in `box`) has a ring.
  */
 export function headerInk(hexColor: string) {
   const white = shouldUseWhiteText(hexColor);
   return {
     text: white ? 'text-white' : 'text-black',
-    soft: white ? 'text-white/90' : 'text-black/80',
-    softer: white ? 'text-white/80' : 'text-black/80',
     button: white ? 'bg-black/20 hover:bg-black/30' : 'bg-white/30 hover:bg-white/45',
     chip: white ? 'bg-black/20' : 'bg-white/30',
     chipFaint: white ? 'bg-black/10' : 'bg-white/15',
+    box: `${white ? 'bg-black/20' : 'bg-white/30'} placeholder-current/80 focus:outline-hidden focus:border-current focus:ring-2 focus:ring-current/80`,
+    boxEdge: 'border-current/80',
+    boxRefused: 'border-2 border-current outline-2 outline-offset-2 outline-current',
     border: white ? 'border-white/20' : 'border-black/20',
   };
 }

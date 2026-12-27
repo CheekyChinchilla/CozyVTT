@@ -4488,7 +4488,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     <span className="text-xs text-stone-gray font-mono font-semibold">Carried {gridDistanceLabel(heldDistance)}</span>
   );
   const heldDistanceCard = heldDistanceText && (
-    <div className="glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs">{heldDistanceText}</div>
+    <div className="glass-panel px-3 py-1.5 bg-parchment">{heldDistanceText}</div>
   );
   const detailsCardShown = (hoverToken !== null && hoverCoords !== null) || selectionDetails !== null;
   const cornerPanelShown = hoverCoordsShown || (heldDistance !== null && !detailsCardShown);
@@ -4573,7 +4573,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       content: (
         <div className="flex flex-wrap items-end justify-between gap-2">
           {cornerPanelShown && (
-            <div className="self-start min-w-0 glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs flex items-baseline gap-3">
+            <div className="self-start min-w-0 glass-panel px-3 py-1.5 bg-parchment flex items-baseline gap-3">
               {cornerPanelText}
             </div>
           )}
@@ -4738,7 +4738,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         {compact ? (
           // Across the map on a phone, with More at its far end; from a
           // small tablet up as wide as its buttons, More beside Draw.
-          <div ref={toolbarRef} role="group" aria-label="Map tools" className="glass-panel w-full sm:w-auto p-1.5 flex items-center gap-1.5 max-[24rem]:gap-1 bg-parchment/90 backdrop-blur-xs pointer-events-auto">
+          <div ref={toolbarRef} role="group" aria-label="Map tools" className="glass-panel w-full sm:w-auto p-1.5 flex items-center gap-1.5 max-[24rem]:gap-1 bg-parchment pointer-events-auto">
             {zoomOutButton}
             {zoomReadout}
             {zoomInButton}
@@ -4765,7 +4765,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           </div>
         ) : (
         /* Toolbar - Glassmorphism */
-        <div ref={toolbarRef} className="glass-panel p-2 flex flex-wrap items-center gap-2 bg-parchment/90 backdrop-blur-xs pointer-events-auto">
+        <div ref={toolbarRef} className="glass-panel p-2 flex flex-wrap items-center gap-2 bg-parchment pointer-events-auto">
           <div className="flex items-center gap-2">
             {zoomOutButton}
             {zoomReadout}
@@ -4863,7 +4863,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                 title={spiritTokensLabel}
                 aria-label={spiritTokensLabel}
               >
-                <Ghost className={`w-4 h-4 ${gmShowSpiritTokens ? 'text-spirit-ink' : 'text-stone-gray/40'}`} />
+                <Ghost className={`w-4 h-4 ${gmShowSpiritTokens ? 'text-spirit-ink' : ''}`} />
               </Button>
             </div>
           )}
@@ -5180,7 +5180,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           beside it. */}
       {showAoE && currentMap && (
         <div
-          className="absolute top-12 left-2 z-10 p-3 space-y-3 w-52 phone:left-[max(0.5rem,env(safe-area-inset-left))] max-sm:right-[max(0.5rem,env(safe-area-inset-right))] max-sm:w-auto short:right-auto short:w-(--aoe-side) phone:p-2 phone:space-y-2 shadow-xl rounded-xl border border-moss-green/30 bg-parchment/95 backdrop-blur-xs"
+          className="absolute top-12 left-2 z-10 p-3 space-y-3 w-52 phone:left-[max(0.5rem,env(safe-area-inset-left))] max-sm:right-[max(0.5rem,env(safe-area-inset-right))] max-sm:w-auto short:right-auto short:w-(--aoe-side) phone:p-2 phone:space-y-2 shadow-xl rounded-xl border border-moss-green/30 bg-parchment"
           // Moved down, it keeps to the map, scrolling inside where it is
           // taller than the room below it.
           style={aoeTop !== null
@@ -5299,7 +5299,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           </div>
           )}
 
-          <p className="text-xs text-stone-gray/70">
+          <p className="text-xs text-stone-gray">
             {aoeAnchor ? 'Click map to reposition' : 'Click map to place shape'}
           </p>
           {/* Cone and line pivot about the square or hex you click, so most of the
@@ -5307,7 +5307,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               the escape hatch for an effect cast at a distance — a wall of
               fire, say. */}
           {(aoeConfig.shape === 'cone' || aoeConfig.shape === 'line') && (hasGrid || aoeAnchor) && (
-            <p className="text-xs text-stone-gray/70">
+            <p className="text-xs text-stone-gray">
               {/* A finger has no hover to aim with, nor an Alt key. */}
               {aoeAnchor
                 ? (coarsePointer
@@ -5324,7 +5324,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       {/* Hover Coordinates, unless the selection's details sit there, and
           how far a held token has come */}
       {cornerPanelShown && !compact && (
-        <div className="absolute bottom-4 left-4 glass-panel px-3 py-1.5 bg-parchment/90 backdrop-blur-xs flex items-baseline gap-3">
+        <div className="absolute bottom-4 left-4 glass-panel px-3 py-1.5 bg-parchment flex items-baseline gap-3">
           {cornerPanelText}
         </div>
       )}
@@ -5396,7 +5396,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           before it drawn, and presses pass through the message to the map. */}
       {(shownImageState === 'error' || shownImageState === 'kept') && (
         <div className={`absolute inset-0 flex items-center justify-center ${shownImageState === 'kept' ? 'pointer-events-none' : 'bg-parchment/80'}`}>
-          <div role="alert" className="glass-panel p-4 text-center">
+          <div role="alert" className="glass-panel bg-parchment p-4 text-center">
             <p className="text-sm text-danger-ink mb-2">{imageError}</p>
             <p className="text-xs text-stone-gray">Check map image URL</p>
           </div>
@@ -5409,7 +5409,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           <div className="text-center">
             <Grid3x3 className="w-12 h-12 text-brand-ink/30 mx-auto mb-3" />
             <p className="text-sm text-warm-gray mb-2">No map loaded</p>
-            <p className="text-xs text-stone-gray/70">
+            <p className="text-xs text-stone-gray">
               {isGM
                 ? `Open ${MAP_LIBRARY_TOOL.label} and choose Create Map.`
                 : 'Your GM has not put a map on the table yet.'}
@@ -5464,7 +5464,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         <FloatingLayer>
           <div
             ref={contextMenuRef}
-            className="fixed z-50 glass-panel bg-parchment/95 backdrop-blur-xs border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
+            className="fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
             style={{
               left: `${contextMenuPos ? contextMenuPos.x : contextMenu.x}px`,
               top: `${contextMenuPos ? contextMenuPos.y : contextMenu.y}px`,
@@ -5677,7 +5677,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         <FloatingLayer>
           <div
             ref={doorMenuRef}
-            className="fixed z-50 glass-panel bg-parchment/95 backdrop-blur-xs border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
+            className="fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
             style={{
               left: `${doorMenuPos ? doorMenuPos.x : doorContextMenu.x}px`,
               top: `${doorMenuPos ? doorMenuPos.y : doorContextMenu.y}px`,

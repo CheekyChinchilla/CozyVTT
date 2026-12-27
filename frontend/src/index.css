@@ -41,6 +41,7 @@
   --color-ink-secondary: rgb(var(--rgb-ink-secondary));
   --color-ink-muted: rgb(var(--rgb-ink-muted));
   --color-paper: rgb(var(--rgb-paper));
+  --color-glass: rgb(var(--rgb-glass));
   --color-danger: rgb(var(--rgb-danger));
   --color-spirit: rgb(var(--rgb-spirit));
 
@@ -146,10 +147,12 @@
 /*
   Tailwind CSS 3's defaults that Tailwind CSS 4 changed, kept so the app looks
   and behaves as before: a bare `border` is gray-200 (4 uses currentcolor),
-  placeholders are gray-400 (4 dims the text color), buttons show the pointer
-  cursor (4 uses the default arrow), and text boxes and dropdowns keep the
-  browser's own background (4 makes every form control transparent). To drop
-  one, give every element that relies on it an explicit utility first.
+  buttons show the pointer cursor (4 uses the default arrow), and text boxes
+  and dropdowns keep the browser's own background (4 makes every form control
+  transparent). To drop one, give every element that relies on it an explicit
+  utility first. A placeholder is the theme's muted text (4 dims the text
+  color), which reads in a box on any of the theme's surfaces; a box with a
+  fill of another kind names a placeholder color of its own.
 */
 @layer base {
   /* With viewport-fit=cover (index.html) a page runs under a notch, a
@@ -173,7 +176,7 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: var(--color-gray-400);
+    color: var(--color-ink-muted);
   }
 
   button:not(:disabled),
@@ -231,8 +234,10 @@
 }
 
 @utility glass-panel {
-  /* Glassmorphism Panel */
-  @apply bg-white/10 backdrop-blur-cozy border border-white/20 rounded-cozy shadow-lg;
+  /* Glassmorphism Panel. The glass is a wash of white in a light theme and
+     the paper in a dark one (themes.ts, deriveReadableTokens), so text reads
+     in the panel wherever it reads on the paper. */
+  @apply bg-glass backdrop-blur-cozy border border-white/20 rounded-cozy shadow-lg;
 }
 
 @utility btn-primary {
@@ -340,7 +345,7 @@
 }
 
 @utility badge-neutral {
-  @apply inline-flex items-center rounded-full bg-ink-muted/15 text-ink-secondary px-2 py-0.5 text-[10px] font-medium;
+  @apply inline-flex items-center rounded-full bg-ink-muted/10 text-ink-secondary px-2 py-0.5 text-[10px] font-medium;
 }
 
 @utility text-shadow-soft {
@@ -424,6 +429,7 @@
     --rgb-brand-text: 255 255 255;
     --rgb-brand-hover: 65 82 69;
     --rgb-danger-fill: 192 57 43;
+    --rgb-glass: 255 255 255 / 10%;
     --rgb-accent-ink: 129 86 41;
     --rgb-spirit-ink: 100 50 200;
     --rgb-danger-ink: 140 41 31;

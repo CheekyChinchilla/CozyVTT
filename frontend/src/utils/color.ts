@@ -61,6 +61,13 @@ export function contrastRatioChannels(a: string, b: string): number {
   return contrastRatio(parseRgb(a), parseRgb(b));
 }
 
+/** `fill` laid over `background` at `alpha`, as `bg-danger/15` draws it. */
+export function over(fill: string, background: string, alpha: number): string {
+  const under = parseRgb(background);
+  const [r, g, b] = parseRgb(fill).map((channel, i) => channel * alpha + under[i] * (1 - alpha));
+  return toChannels([r, g, b]);
+}
+
 /**
  * Adjust `foreground` until it reaches `target` contrast against `background`,
  * keeping its hue.

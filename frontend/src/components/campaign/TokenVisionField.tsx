@@ -55,7 +55,7 @@ export default function TokenVisionField({ value, scale, onChange, onCommit, dis
   return (
     <div className="mb-3">
       <label htmlFor={boxId} className="text-xs text-stone-gray font-medium block mb-1">
-        Darkvision <span className="font-normal opacity-60">(squares)</span>
+        Darkvision <span className="font-normal">(squares)</span>
       </label>
       <input
         id={boxId}
@@ -76,7 +76,7 @@ export default function TokenVisionField({ value, scale, onChange, onCommit, dis
         aria-label="Darkvision in grid squares"
         className="input-cozy input-cozy-number w-full text-sm"
       />
-      <p className="text-[10px] text-stone-gray/60 mt-1">
+      <p className="text-[10px] text-stone-gray mt-1">
         How far this token makes things out with no light. 0 = none, 12 = {distanceText(12 * scale.perCell, scale.unit)} on this map. Lit things are seen at any distance.
       </p>
     </div>

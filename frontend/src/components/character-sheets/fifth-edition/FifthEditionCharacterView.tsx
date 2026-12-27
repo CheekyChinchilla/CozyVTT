@@ -46,7 +46,7 @@ import { collectSheetFeatures } from '../../../utils/featureEntries';
 import { readProficiencyGroups } from '../../../utils/proficiencies';
 import { isHexColor } from '@/utils/styleAllowlists';
 import { COLOR_PRESETS } from './colorPresets';
-import { headerInk } from '@/utils/themeColor';
+import { headerInk, headerGradient } from '@/utils/themeColor';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
 import { ROLL_FOCUS_RING, rollControl, rollTarget, sheetRoll, useSheetRolls, type SheetRollHandler } from '../useSheetRolls';
 import type { RollMode } from '@/utils/rollModes';
@@ -120,7 +120,7 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
   const renderHeader = () => {
     // Determine the current background style
     const headerStyle = isCustomColor
-      ? { background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }
+      ? { background: headerGradient(customColorHex) }
       : {};
 
     // Light text on a dark header and dark on a light one, chosen as the
@@ -166,20 +166,20 @@ export const FifthEditionCharacterView: React.FC<FifthEditionCharacterViewProps>
           {/* Character Info */}
           <div className="min-w-0">
             <h2 className="text-3xl font-bold mb-1">{data.characterName || 'Unnamed Character'}</h2>
-            <div className={`flex flex-wrap items-center gap-x-4 ${ink.soft}`}>
+            <div className="flex flex-wrap items-center gap-x-4">
               <span>
                 Level {data.level} {data.race} {data.class}
               </span>
               {data.alignment && <span>• {data.alignment}</span>}
               {data.background && <span>• {data.background}</span>}
             </div>
-            {data.playerName && <div className="mt-1 text-sm opacity-80">Player: {data.playerName}</div>}
+            {data.playerName && <div className="mt-1 text-sm">Player: {data.playerName}</div>}
           </div>
         </div>
 
         {data.experiencePoints !== undefined && (
           <div className="sm:text-right">
-            <div className={`text-xs ${ink.soft}`}>Experience</div>
+            <div className="text-xs">Experience</div>
             <div className="text-xl font-bold">{data.experiencePoints.toLocaleString()}</div>
           </div>
         )}

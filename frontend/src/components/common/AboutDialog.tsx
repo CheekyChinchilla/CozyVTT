@@ -34,7 +34,7 @@ const LICENCE_URL = 'https://www.gnu.org/licenses/agpl-3.0.html';
 export const SOURCE_CODE_URL = 'https://github.com/CheekyChinchilla/CozyVTT';
 
 const LINK_CLASS =
-  'underline underline-offset-2 text-brand-ink hover:text-brand-ink/80 focus:outline-hidden focus:ring-2 focus:ring-brand rounded-xs';
+  'underline underline-offset-2 text-brand-ink hover:text-ink focus:outline-hidden focus:ring-2 focus:ring-brand rounded-xs';
 
 /** A part of the window, named by its heading; a part within a part has a smaller one. */
 function Part({ title, nested = false, children }: { title: string; nested?: boolean; children: React.ReactNode }) {

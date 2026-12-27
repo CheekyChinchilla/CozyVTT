@@ -48,7 +48,7 @@ import NumberField from '../../ui/NumberField';
 import ListField, { parseLineList, formatLineList } from '../../ui/ListField';
 import { LIMIT_NOTE_CLASS } from './limitNoteClass';
 import { THEME_COLOR_PATTERN } from '@/utils/styleAllowlists';
-import { toStoredHexColor, HEX_COLOUR_HINT, headerInk } from '@/utils/themeColor';
+import { toStoredHexColor, HEX_COLOUR_HINT, headerInk, headerGradient } from '@/utils/themeColor';
 import {
   HORROR_D100_CHARACTERISTIC_ROLLS,
   horrorD100DamageModifier,
@@ -390,17 +390,12 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   const renderHeader = () => {
     // Determine the current background style
     const headerStyle = isCustomColor
-      ? { background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }
+      ? { background: headerGradient(customColorHex) }
       : {};
 
     // Text and boxes light on a dark header and dark on a pale one, as the
     // read-only sheet's.
     const ink = headerInk(isCustomColor ? customColorHex : themeColor.hex);
-    const dark = ink.text === 'text-black';
-    const box = dark
-      ? 'bg-black/5 border-black/30 placeholder:text-black/50 focus:ring-black/40'
-      : 'bg-white/10 border-white/30 placeholder:text-white/50 focus:ring-white/60';
-    const refusedBox = dark ? 'border-2 border-black' : 'border-2 border-white';
     const age = splitStoredAge(formData.age);
     const headerClasses = isCustomColor
       ? `${ink.text} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${ink.border}`
@@ -485,7 +480,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 <div className="flex items-center space-x-2 p-2 bg-ink/5 rounded-sm">
                   <div
                     className="w-8 h-8 rounded-sm"
-                    style={{ background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }}
+                    style={{ background: headerGradient(customColorHex) }}
                   />
                   <span className="text-sm font-medium">Custom: {customColorHex}</span>
                 </div>
@@ -538,7 +533,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               </div>
             )}
           </PortraitPicker>
-          <PortraitNotes error={errors.tokenImage} personal={!character.campaignId} errorClassName={ink.soft} noteClassName={ink.soft} />
+          <PortraitNotes error={errors.tokenImage} personal={!character.campaignId} errorClassName={ink.text} noteClassName={ink.text} />
         </div>
         )}
 
@@ -553,14 +548,14 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             maxLength={SHEET_NAME_MAX}
             placeholder="Character Name"
             aria-label="Character name"
-            className={`text-3xl font-bold border-2 ${box} rounded-sm px-3 py-1 w-full ${ink.text} focus:outline-hidden focus:ring-2`}
+            className={`text-3xl font-bold border-2 ${ink.boxEdge} ${ink.box} rounded-sm px-3 py-1 w-full ${ink.text}`}
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {/* Read-only: the player name is whoever owns this character,
                 filled from their display name at creation. */}
             <span className={`text-sm px-2 py-1 ${ink.text} self-center`}>
-              <span className={ink.soft}>Player:</span> {formData.playerName || '—'}
+              <span>Player:</span> {formData.playerName || '—'}
             </span>
             <input
               type="text"
@@ -569,7 +564,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Profession"
               aria-label="Profession"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              className={`text-sm ${box} ${errors.profession ? refusedBox : 'border'} rounded-sm px-2 py-1 ${ink.text} focus:outline-hidden focus:ring-2`}
+              className={`text-sm ${ink.box} ${errors.profession ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-1 ${ink.text}`}
             />
             <input
               type="text"
@@ -578,7 +573,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Era (e.g., 1920s)"
               aria-label="Era"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              className={`text-sm ${box} ${errors.era ? refusedBox : 'border'} rounded-sm px-2 py-1 ${ink.text} focus:outline-hidden focus:ring-2`}
+              className={`text-sm ${ink.box} ${errors.era ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-1 ${ink.text}`}
             />
           </div>
 
@@ -589,7 +584,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               onChange={(v: number) => setFormData({ ...formData, age: v })}
               placeholder="Age"
               aria-label="Age"
-              className={`text-sm border ${box} rounded-sm px-2 py-1 ${ink.text} focus:outline-hidden focus:ring-2`}
+              className={`text-sm border ${ink.boxEdge} ${ink.box} rounded-sm px-2 py-1 ${ink.text}`}
               fallback={age.number === null ? null : 0}
             />
             <input
@@ -599,7 +594,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Sex"
               aria-label="Sex"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              className={`text-sm border ${box} rounded-sm px-2 py-1 ${ink.text} focus:outline-hidden focus:ring-2`}
+              className={`text-sm border ${ink.boxEdge} ${ink.box} rounded-sm px-2 py-1 ${ink.text}`}
             />
             <input
               type="text"
@@ -608,11 +603,11 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Residence"
               aria-label="Residence"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              className={`text-sm border ${box} rounded-sm px-2 py-1 col-span-2 ${ink.text} focus:outline-hidden focus:ring-2`}
+              className={`text-sm border ${ink.boxEdge} ${ink.box} rounded-sm px-2 py-1 col-span-2 ${ink.text}`}
             />
           </div>
           {age.text !== null && (
-            <p className={`text-xs ${ink.soft}`}>
+            <p className="text-xs">
               Age saved as text: <span className="font-medium">{age.text}</span>. Type a number to replace it.
             </p>
           )}
@@ -624,7 +619,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             placeholder="Birthplace"
             aria-label="Birthplace"
             maxLength={SHEET_SHORT_TEXT_MAX}
-            className={`text-sm border ${box} rounded-sm px-2 py-1 w-full ${ink.text} focus:outline-hidden focus:ring-2`}
+            className={`text-sm border ${ink.boxEdge} ${ink.box} rounded-sm px-2 py-1 w-full ${ink.text}`}
           />
         </div>
       </div>
