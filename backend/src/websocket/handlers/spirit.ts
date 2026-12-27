@@ -16,6 +16,7 @@ import { withMapLockedFor, type Refused } from '../mapAccess';
 import { getState as getCombatState } from '../initiativeState';
 import { orderFollows, resendInitiativeState } from './initiative';
 import { tokenNews } from '../fogTokens';
+import { tableOf, toldApart } from '../readAgain';
 import { noteSightChange } from '../sightChanges';
 import { bestEffort } from '../utils';
 
@@ -30,8 +31,10 @@ const TOGGLE_GM_ONLY = 'Only the GM can toggle token visibility';
  * the table's map as the change was saved. It never fails: the change stands.
  */
 export async function tellOfSpiritLayer(io: Server, campaignId: string, { visible, by, currentMapId }: { visible: boolean; by: string | undefined; currentMapId: string | null }): Promise<void> {
-  // First, so that no frame of a drag goes by the plane as it was.
+  // First, so that no frame of a drag goes by the plane as it was, and nothing
+  // told of a map from a read made before.
   if (currentMapId) noteSightChange(currentMapId);
+  toldApart(tableOf(campaignId));
   // The sender included, as confirmation.
   io.to(campaignId).emit('spirit_layer.toggled', { visible, toggledBy: by, timestamp: new Date().toISOString() });
   await bestEffort('spirit layer re-send', async () => {

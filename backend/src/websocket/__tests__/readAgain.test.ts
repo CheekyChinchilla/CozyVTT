@@ -1,9 +1,11 @@
 /**
  * sendAsRead sends what it read only where nothing it holds was changed or
- * told since the read began, and reads again where something was.
+ * told since the read began, and reads again where something was. So does
+ * answerAsRead what it made of a read, for a request that is to be answered.
  */
 
-import { exploredOf, sendAsRead, tableOf, toldApart } from '../readAgain';
+import type { InSteps } from '../../utils/inSteps';
+import { answerAsRead, exploredOf, sendAsRead, tableOf, toldApart, turnOf } from '../readAgain';
 
 const TABLE = tableOf('campaign');
 
@@ -49,4 +51,45 @@ it('fails with the read, and the next one is judged by itself', async () => {
   await expect(sendAsRead([TABLE], () => Promise.reject(new Error('the database went away')), send)).rejects.toThrow('the database went away');
   await sendAsRead([TABLE], readsMeeting(0), send);
   expect(send.mock.calls).toEqual([[1]]);
+});
+
+describe('an answer that is worked out', () => {
+  const TOLD = turnOf('map');
+  /** Work of three steps, with the map's pages told of something in the middle of it the first `times`. */
+  function workMeeting(times: number) {
+    let works = 0;
+    return jest.fn(function* (read: number): InSteps<string> {
+      works += 1;
+      const work = works;
+      yield;
+      if (work <= times) toldApart(TOLD);
+      yield;
+      return `made of ${read}`;
+    });
+  }
+
+  it('is of the first read where its pages were told nothing meanwhile', async () => {
+    const [read, answer] = [readsMeeting(0), jest.fn()];
+    await answerAsRead([TABLE, TOLD], read, workMeeting(0), answer);
+    expect(answer.mock.calls).toEqual([['made of 1']]);
+  });
+
+  it.each([[1, 2], [2, 3]])('is of a newer read where they were, %i times', async (times, made) => {
+    const [read, answer] = [readsMeeting(0), jest.fn()];
+    await answerAsRead([TABLE, TOLD], read, workMeeting(times), answer);
+    expect(answer.mock.calls).toEqual([[`made of ${made}`]]);
+  });
+
+  it('is of the third read at the latest, however often they are', async () => {
+    const [read, answer] = [readsMeeting(5), jest.fn()];
+    await answerAsRead([TABLE, TOLD], read, workMeeting(5), answer);
+    expect(answer.mock.calls).toEqual([['made of 3']]);
+  });
+
+  it('is not made where the read has answered already', async () => {
+    const [work, answer] = [workMeeting(0), jest.fn()];
+    const read = jest.fn(async () => { toldApart(TOLD); return null; });
+    await answerAsRead([TABLE, TOLD], read, work, answer);
+    expect([read, work, answer].map((called) => called.mock.calls.length)).toEqual([1, 0, 0]);
+  });
 });

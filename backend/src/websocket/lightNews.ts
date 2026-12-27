@@ -14,13 +14,13 @@ import { canReadMap } from '../services/permissions';
 import type { MapTelling } from '../utils/mapTokens';
 import { planesOn, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
 import type { AuthenticatedSocket } from './auth';
-import { forgetLights, lightsOf, tellLights } from './lightsHeld';
+import { forgetLights, lightsHeldBy, lightsOf, tellLights } from './lightsHeld';
 import { emitNewestState } from './outgoingQueue';
 import { sendAsRead, tableOf } from './readAgain';
 import { keepNews, tellingOr } from './shared';
 import { noteSightChange } from './sightChanges';
 import { resendSightAfterChange } from './sightResend';
-import { campaignSockets, stillInCampaign } from './utils';
+import { campaignSockets, forEachReader, stillInCampaign } from './utils';
 
 /**
  * How those who may read a map are told that the GM changed its lights, which
@@ -32,14 +32,23 @@ import { campaignSockets, stillInCampaign } from './utils';
  */
 export function tellingLights(io: Server, campaignId: string, mapId: string, before: unknown, toGm: { event: string; data: Record<string, unknown> }, extra: Record<string, unknown> = {}): MapTelling {
   noteSightChange(mapId);
-  return tellingOr(io, campaignId, mapId, { lights: { before } }, (turn) => sendAsRead([tableOf(campaignId)], async () => ({
-    members: await campaignSockets(io, campaignId),
-    map: await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }),
-  }), ({ members, map }) => turn.send(() => {
-    if (!map) return;
-    const changedFor = new Set<string>();
+  return tellingOr(io, campaignId, mapId, { lights: { before } }, (turn) => sendAsRead([tableOf(campaignId)], async (first) => {
+    const members = await campaignSockets(io, campaignId);
+    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
+    if (!map) return null;
     const seesSpirits = planesOn(map.tokens, map.campaign);
     const [has, had] = [lightsOf(map, seesSpirits), lightsOf(map, seesSpirits, before)];
+    if (first) {
+      await turn.workOut(forEachReader(members, campaignId, mapId, map.campaign.currentMapId, function* (page) {
+        yield* has.ahead(page);
+        if (!lightsHeldBy(page, mapId)) yield* had.ahead(page);
+      }));
+    }
+    return { members, map, has, had };
+  }, (read) => turn.send(() => {
+    if (!read) return;
+    const { members, map, has, had } = read;
+    const changedFor = new Set<string>();
     for (const s of stillInCampaign(members, campaignId)) {
       const page = s as unknown as AuthenticatedSocket;
       if (!canReadMap(page.role, mapId, map.campaign.currentMapId)) continue;
@@ -63,10 +72,16 @@ export function tellingLights(io: Server, campaignId: string, mapId: string, bef
  */
 export function tellingLightsAsked(io: Server, campaignId: string, mapId: string, asker: AuthenticatedSocket): MapTelling {
   return {
-    tell: (turn) => sendAsRead([tableOf(campaignId)], () => prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }), (map) => turn.send(() => {
-      if (!map || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, map.campaign.currentMapId)) return;
+    tell: (turn) => sendAsRead([tableOf(campaignId)], async (first) => {
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
+      if (!map) return null;
+      const has = lightsOf(map, planesOn(map.tokens, map.campaign));
+      if (first && canReadMap(asker.role, mapId, map.campaign.currentMapId)) await turn.workOut(has.ahead(asker));
+      return { currentMapId: map.campaign.currentMapId, has };
+    }, (read) => turn.send(() => {
+      if (!read || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, read.currentMapId)) return;
       forgetLights(asker);
-      tellLights(asker, mapId, lightsOf(map, planesOn(map.tokens, map.campaign))(asker));
+      tellLights(asker, mapId, read.has(asker));
     })),
     missed: () => keepNews(io, campaignId, mapId, { lightsAsked: asker.userId ? [asker.userId] : [] }),
   };

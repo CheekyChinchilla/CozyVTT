@@ -18,6 +18,7 @@ import { bestEffort, getSocketInstance, hasSocketInstance } from '../websocket/u
 import { normalizeAssetUrl, extractAssetId, isSamePicture } from '../utils/asset-urls';
 import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
+import { givingWay } from '../utils/inSteps';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, SeenMapSchema, fogOperationFits, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
 import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
@@ -66,6 +67,7 @@ import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client'
 import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap, tellNews, keepNews, type MapNews, type TokenNews, type Token, broadcastMapData, fogFits, FogTooLargeError } from '../websocket/shared';
 import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, type FogCrossings } from '../websocket/fogTokens';
 import { noteSightChange, noteTokensGiven } from '../websocket/sightChanges';
+import { answerAsRead, tableOf, turnOf } from '../websocket/readAgain';
 import { resendSightAfterChange } from '../websocket/sightResend';
 import { tellingLights } from '../websocket/lightNews';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
@@ -943,60 +945,64 @@ router.get('/:id', campaignMember, async (req: AuthenticatedRequest, res: Respon
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
-    // Before the read: what a drag took from their page may be in the answer.
-    noteTokensGiven(userId);
+    await answerAsRead([tableOf(campaignId), turnOf(id)], async () => {
+      // Before the read: what a drag took from their page may be in the answer.
+      noteTokensGiven(userId);
 
-    // Fetch the map
-    const map = await prisma.map.findUnique({
-      where: { id, campaignId },
-    });
-
-    if (!map) {
-      return res.status(404).json({
-        error: 'Not Found',
-        message: 'Map not found',
+      // Fetch the map
+      const map = await prisma.map.findUnique({
+        where: { id, campaignId },
       });
-    }
 
-    // Check user's role in campaign
-    const membership = await prisma.campaignMembership.findUnique({
-      where: {
-        userId_campaignId: {
-          userId,
-          campaignId,
-        },
-      },
-      select: { role: true },
-    });
-
-    if (!membership) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: NOT_A_MEMBER_MESSAGE,
-      });
-    }
-
-    // A player may fetch only the map the campaign is showing; a prepared map
-    // is the GM's until they switch to it, and answers as if it were not here.
-    if (membership.role !== 'GM') {
-      const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
-      if (!canReadMap(membership.role, map.id, campaign?.currentMapId)) {
-        return res.status(404).json({ error: 'Not Found', message: 'Map not found' });
+      if (!map) {
+        res.status(404).json({
+          error: 'Not Found',
+          message: 'Map not found',
+        });
+        return null;
       }
-    }
 
-    // Get spirit layer visibility for this user
-    const spiritVisible = await getSpiritVisibility(campaignId, userId);
+      // Check user's role in campaign
+      const membership = await prisma.campaignMembership.findUnique({
+        where: {
+          userId_campaignId: {
+            userId,
+            campaignId,
+          },
+        },
+        select: { role: true },
+      });
 
-    // Filter map data based on role, spirit visibility and dynamic lighting.
-    //
-    // `userId` is what enables the lighting filter, and this call used to omit
-    // it — so on a lit map the two WebSocket paths filtered tokens by what the
-    // player could see while this one, the fetch the client makes on opening a
-    // map, handed over every token on it.
-    const responseMap = filterMapData(map, membership.role, spiritVisible, userId);
+      if (!membership) {
+        res.status(403).json({
+          error: 'Forbidden',
+          message: NOT_A_MEMBER_MESSAGE,
+        });
+        return null;
+      }
 
-    return res.status(200).json({ map: responseMap, spiritVisible });
+      // A player may fetch only the map the campaign is showing; a prepared map
+      // is the GM's until they switch to it, and answers as if it were not here.
+      if (membership.role !== 'GM') {
+        const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
+        if (!canReadMap(membership.role, map.id, campaign?.currentMapId)) {
+          res.status(404).json({ error: 'Not Found', message: 'Map not found' });
+          return null;
+        }
+      }
+
+      // Get spirit layer visibility for this user
+      return { map, role: membership.role, spiritVisible: await getSpiritVisibility(campaignId, userId) };
+    }, function* ({ map, role, spiritVisible }) {
+      // Filter map data based on role, spirit visibility and dynamic lighting.
+      //
+      // `userId` is what enables the lighting filter, and this call used to omit
+      // it — so on a lit map the two WebSocket paths filtered tokens by what the
+      // player could see while this one, the fetch the client makes on opening a
+      // map, handed over every token on it.
+      return { map: yield* filterMapData(map, role, spiritVisible, userId), spiritVisible };
+    }, (answer) => { res.status(200).json(answer); });
+    return;
   } catch (error) {
     logger.error('Error fetching map', { err: error });
     return res.status(500).json({
@@ -2078,7 +2084,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // The token too: a player's is taken from the map they are answered with,
     // null where that leaves it out, so the reply never holds what the map
     // beside it does not.
-    const mapSent = filterMapData(updatedMap, role, await getSpiritVisibility(campaignId, userId), userId);
+    const mapSent = await givingWay(filterMapData(updatedMap, role, await getSpiritVisibility(campaignId, userId), userId));
     res.status(200).json({
       message: 'Token updated successfully',
       token: role === 'GM' ? updatedToken : (readTokens(mapSent.tokens).find((t) => t.id === tokenId) ?? null),
@@ -2676,13 +2682,19 @@ router.patch('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, re
 router.get('/:id/lights', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, id } = req.params;
-    const { role } = req.campaignMembership!;
-    const map = await findMapInCampaign(campaignId, id, res, role);
-    if (!map) return;
     const userId = req.session.userId!;
-    // The spirit plane decides which tokens anyone but the GM looks through.
-    const spiritVisible = role === 'GM' || await getSpiritVisibility(campaignId, userId);
-    return res.status(200).json({ lights: lightsSentTo(map, role, spiritVisible, userId) });
+    await answerAsRead([tableOf(campaignId), turnOf(id)], async (first) => {
+      const role = first ? req.campaignMembership!.role : await roleNow(prisma, senderOf(req));
+      if (role === undefined) {
+        res.status(NOT_A_MEMBER.status).json({ error: NOT_A_MEMBER.error, message: NOT_A_MEMBER.message });
+        return null;
+      }
+      const map = await findMapInCampaign(campaignId, id, res, role);
+      if (!map) return null;
+      // The spirit plane decides which tokens anyone but the GM looks through.
+      return { map, role, spiritVisible: role === 'GM' || await getSpiritVisibility(campaignId, userId) };
+    }, ({ map, role, spiritVisible }) => lightsSentTo(map, role, spiritVisible, userId), (lights) => { res.status(200).json({ lights }); });
+    return;
   } catch (error) {
     logger.error('Error fetching light sources:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch light sources' });

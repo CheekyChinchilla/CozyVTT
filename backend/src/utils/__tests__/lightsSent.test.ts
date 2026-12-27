@@ -11,8 +11,9 @@
 
 import type { FogState, LightSource, WallSegment, WallType } from '../../types/walls';
 import type { Token } from '../../websocket/shared';
+import { atOnce } from '../inSteps';
 import { computeVisibility, isPointVisible } from '../raycasting';
-import { fogChangesLights, lightsSentTo, outOfFog, tokensAndLightsSentTo, tokensSentTo } from '../spirit-layer';
+import { fogChangesLights, lightsSentTo as lightsInSteps, outOfFog, tokensAndLightsSentTo, tokensSentTo } from '../spirit-layer';
 import { tierAt, type Lit, type Viewer } from '../visibilityRule';
 
 const CELL = 50;
@@ -31,6 +32,7 @@ const map = ({ tokens = [token('scout', 3, 8)], walls = [], lights = [], lit = t
   width: COLS, height: ROWS, gridSize: CELL, fogEnabled: fog !== undefined, fogData: fog ? { ...fog } : null, lightingEnabled: lit, globalIllumination,
   tokens: tokens.map((t) => ({ ...t })), wallSegments: walls.map((w) => ({ ...w })), lights: lights.map((l) => ({ ...l })),
 });
+const lightsSentTo = (...asked: Parameters<typeof lightsInSteps>) => atOnce(lightsInSteps(...asked));
 type Row = Parameters<typeof lightsSentTo>[0];
 const sent = (table: Table, who: { role?: string; spirits?: boolean; userId?: string } = {}): string[] =>
   lightsSentTo(map(table) as Row, who.role ?? 'PLAYER', who.spirits ?? false, who.userId ?? 'user-a').map((l) => l.id);
@@ -243,7 +245,7 @@ describe('on any map', () => {
           const theirs = lightsSentTo(row, role, spirits, userId);
           // Those that are on, in the order they are stored, less some.
           expect(on.filter((l) => theirs.some((t) => t.id === l.id))).toEqual(theirs);
-          expect(tokensAndLightsSentTo(row, role, spirits, userId).lights()).toEqual(theirs);
+          expect(atOnce(tokensAndLightsSentTo(row, role, spirits, userId).lights())).toEqual(theirs);
           among += theirs.length;
           of += on.length;
         }
@@ -308,7 +310,7 @@ describe('on any map', () => {
         const [cx, cy] = [(t.position.x + 0.5) * CELL, height - (t.position.y + 0.5) * CELL];
         return { cx, cy, sight: computeVisibility({ x: cx, y: cy }, walls, width, height, 0), darkvisionPx: (t.sightRadius ?? 0) * CELL, selfPx: CELL / 2 };
       });
-      const [all, theirs] = [litBy(table.lights ?? []), litBy(lights())];
+      const [all, theirs] = [litBy(table.lights ?? []), litBy(atOnce(lights()))];
       left += all.length - theirs.length;
       /** Whether the page shows a point: one on a revealed square, or on one a token it is sent covers any of. */
       const shows = ({ x, y }: { x: number; y: number }) => {

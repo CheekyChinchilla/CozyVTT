@@ -6,9 +6,12 @@
  * raycasting visibility polygon (or tokens controlled by the player themselves).
  */
 
-import { filterTokensByLighting, filterMapData, filterTokensByRole } from './spirit-layer';
+import { atOnce } from './inSteps';
+import { filterTokensByLighting, filterMapData as mapInSteps, filterTokensByRole } from './spirit-layer';
 import type { WallSegment } from '../types/walls';
 import type { Map as MapRow } from '@prisma/client';
+
+const filterMapData = (...asked: Parameters<typeof mapInSteps>) => atOnce(mapInSteps(...asked));
 
 // Minimal token factory
 function makeToken(

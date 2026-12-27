@@ -7,6 +7,7 @@
 // ============================================
 
 import type { FogState, FogOperation } from '../types/walls';
+import type { Map as MapRow, Prisma } from '@prisma/client';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
@@ -14,13 +15,14 @@ import { filterMapChange, filterMapData, lightListChangeReachesPlayers, planesOn
 import { isGridOf, readFog, readLights, readTokens } from '../utils/prisma-json';
 import { drawingSentTo } from '../utils/drawingRules';
 import { drawingsFor, type DrawingsStateBroadcast } from '../services/mapDrawings';
-import { campaignSockets, getSocketInstance, oncePerMember, sendToReadersAmong, stillInCampaign, type CampaignSocket, type SendForReader } from './utils';
+import { campaignSockets, forEachReader, getSocketInstance, oncePerMemberInSteps, sendToReadersAmong, stillInCampaign, type CampaignSocket, type SendForReader } from './utils';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import logger from '../utils/logger';
 import { inBackgroundAfter, type WaitingWork } from '../utils/backgroundWork';
 import { MAP_LIMITS, MAX_FOG_CELLS } from '../validators/maps';
 import { emitNewestState } from './outgoingQueue';
+import type { InSteps } from '../utils/inSteps';
 import { tellInMapTurn, type MapTelling, type MapTurn } from '../utils/mapTokens';
 import { preparedMapSettings } from './mapNews';
 import { exploredOf, sendAsRead, tableOf, toldApart } from './readAgain';
@@ -753,14 +755,21 @@ export function tellingOr(io: Server, campaignId: string, mapId: string, orElse:
  * Everything is read first, the map last, and then sent in one step, so a
  * read that fails leaves the pages with all of it or none, and nothing else of
  * the map is told in between; it is all read again where the table went to
- * another map or a player explored more of it meanwhile (sendAsRead). No
- * connection is held while each player's sight is worked out.
+ * another map or a player explored more of it meanwhile (sendAsRead). What
+ * each player is sent is worked out between the two, one after another, while
+ * the server sees to everybody else (MapTurn's workOut). No connection is held
+ * for it.
  */
 export async function tellMap(io: Server, campaignId: string, mapId: string, turn: MapTurn, asked: MapNews, own?: (members: readonly CampaignSocket[]) => void): Promise<void> {
   const missed = untold.get(mapId)?.news;
   const news = bothNews(missed, asked);
   const holds = news.explored ? [tableOf(campaignId), exploredOf(mapId)] : [tableOf(campaignId)];
-  await sendAsRead(holds, () => readForPages(io, campaignId, mapId, news), (read) => {
+  await sendAsRead(holds, async (first) => {
+    const read = await readForPages(io, campaignId, mapId, news);
+    const { members, sent } = read;
+    if (first && sent) await turn.workOut(forEachReader(members, campaignId, mapId, sent.currentMapId, (page) => workedOutFor(page, mapId, news, sent)));
+    return read;
+  }, (read) => {
     turn.send(() => sendToPages(campaignId, mapId, news, read, own));
     forgetNews(mapId, missed);
   });
@@ -780,17 +789,62 @@ async function readForPages(io: Server, campaignId: string, mapId: string, news:
   // would put the table back. Who is on the spirit plane is decided by the
   // same row, so by the tokens of the map that is sent.
   const row = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: PLANES_SELECT } } });
-  return { members, drawings, memories, row };
+  return { members, drawings, memories, sent: row && sentOfMap(mapId, news, row) };
+}
+
+/**
+ * What each member is sent of a map as its row was read, worked out once for
+ * each: `whole` the map, `forChange` the map where `news` tells of its tokens
+ * and null to anyone it changes nothing for, and its lights, now and as they were
+ * before `news` of them.
+ */
+function sentOfMap(mapId: string, news: MapNews, { campaign, ...map }: MapRow & { campaign: Prisma.CampaignGetPayload<{ select: typeof PLANES_SELECT }> }) {
+  const { currentMapId } = campaign;
+  const seesSpirits = planesOn(map.tokens, campaign);
+  const mapFor = (changed: readonly TokenChanged[] | null) => oncePerMemberInSteps(function* (role = 'PLAYER', userId) {
+    const spiritVisible = role === 'GM' || seesSpirits(userId);
+    const mapData = yield* (changed ? filterMapChange(map, role, spiritVisible, userId, changed) : filterMapData(map, role, spiritVisible, userId));
+    return mapData && { mapId, mapData, spiritVisible };
+  });
+  /** Whom the map goes to: nobody, where the table is on another. */
+  const audience = currentMapId === mapId ? news.map : undefined;
+  const [whole, forChange] = [mapFor(null), mapFor(audience === undefined || typeof audience === 'string' ? null : audience.tokens)];
+  return {
+    map, currentMapId, audience, whole,
+    /** The map a page is sent with the news, or null. */
+    mapOf: (page: { id: string }) => (typeof audience !== 'string' && audience?.pages?.has(page.id) ? whole : forChange),
+    lightsNow: lightsOf(map, seesSpirits), lightsBefore: lightsOf(map, seesSpirits, news.lights?.before),
+  };
+}
+
+/** Whether a page's member is one of these. */
+const isAmong = (page: AuthenticatedSocket, members: readonly string[] | undefined): boolean => page.userId !== undefined && members?.includes(page.userId) === true;
+/** Whether a page is sent the map's whole list of lights with `news`, whatever it holds. */
+const isSentEveryLight = (page: AuthenticatedSocket, news: MapNews): boolean => isAmong(page, news.newRoles) || isAmong(page, news.lightsAsked);
+
+/** The work of what sendToPages sends one page that is not the GM's, to be done ahead of it. */
+function* workedOutFor(page: AuthenticatedSocket, mapId: string, news: MapNews, { audience, mapOf, lightsNow, lightsBefore }: ReturnType<typeof sentOfMap>): InSteps<void> {
+  try {
+    if (audience !== undefined) {
+      yield* mapOf(page).ahead(page);
+      if (mapOf(page)(page)) return;
+    }
+    const whatever = isSentEveryLight(page, news);
+    if (news.lights || whatever) yield* lightsNow.ahead(page);
+    if (news.lights && !news.lights.apart && !whatever && !lightsHeldBy(page, mapId)) yield* lightsBefore.ahead(page);
+  } catch {
+    // sendToPages comes to it again, says so, and sends the rest.
+  }
 }
 
 /** Send a map's pages `news` of it from what was read. Waits for nothing. */
 function sendToPages(
   campaignId: string, mapId: string, news: MapNews,
-  { members, drawings, memories, row }: Awaited<ReturnType<typeof readForPages>>,
+  { members, drawings, memories, sent }: Awaited<ReturnType<typeof readForPages>>,
   own?: (members: readonly CampaignSocket[]) => void
 ): void {
   const here = stillInCampaign(members, campaignId);
-  const currentMapId = row?.campaign.currentMapId ?? null;
+  const currentMapId = sent?.currentMapId ?? null;
   // Named as the event it sends, which the list of events is read from. One
   // that a stored value keeps from being worked out is left out: another try
   // would do no better, and the pages are still told the rest.
@@ -802,29 +856,21 @@ function sendToPages(
     }
   };
   const tellMapReadersAs = (what: string, sendFor: SendForReader) => attempt(what, () => sendToReadersAmong(here, mapId, currentMapId, sendFor));
-  if (!row) {
+  if (!sent) {
     if (news.deleted) tellMapReadersAs('map.deleted', (role) => (role === 'GM' ? { event: 'map.deleted', data: { mapId } } : null));
     return;
   }
-  const { campaign, ...map } = row;
+  const { map, audience, whole, mapOf, lightsNow, lightsBefore } = sent;
   const onTable = currentMapId === mapId;
 
   // The map each page is sent, the last thing it is told, worked out before
   // anything is sent: a page's lights are those of the map it is sent.
-  const seesSpirits = planesOn(map.tokens, campaign);
-  const mapFor = (changed: readonly TokenChanged[] | null) => oncePerMember((role = 'PLAYER', userId) => {
-    const spiritVisible = role === 'GM' || seesSpirits(userId);
-    const mapData = changed ? filterMapChange(map, role, spiritVisible, userId, changed) : filterMapData(map, role, spiritVisible, userId);
-    return mapData && { mapId, mapData, spiritVisible };
-  });
-  const audience = onTable ? news.map : undefined;
-  const [whole, forChange] = [mapFor(null), mapFor(audience === undefined || typeof audience === 'string' ? null : audience.tokens)];
   const maps = new Map<CampaignSocket, NonNullable<ReturnType<typeof whole>>>();
   for (const s of audience === undefined ? [] : here) {
     if ((s as unknown as AuthenticatedSocket).role === 'GM' && (typeof audience === 'string' ? audience === 'players' : !audience?.gm)) continue;
     attempt('map.changed', () => {
-      const sent = typeof audience !== 'string' && audience?.pages?.has(s.id) ? whole(s) : forChange(s);
-      if (sent) maps.set(s, sent);
+      const theirs = mapOf(s)(s);
+      if (theirs) maps.set(s, theirs);
     });
   }
 
@@ -837,26 +883,23 @@ function sendToPages(
     tellMapReadersAs('fog:cells', (role) => (role === 'GM' ? null : { event: 'fog:cells', data: cells }));
   };
 
-  const hasNewRole = (page: AuthenticatedSocket) => page.userId !== undefined && news.newRoles?.includes(page.userId) === true;
-
   // A page takes its lights from their own events, and leaves those of the map
   // it is sent for the one it has open as they are. So with the map it is told
   // of a difference between its lights and the ones it now has. One that was
   // sent none yet asks for them itself.
   const tellLightsOfMap = () => {
-    const [lightsNow, lightsBefore] = [lightsOf(map, seesSpirits), lightsOf(map, seesSpirits, lights?.before)];
     for (const s of here) {
       const page = s as unknown as AuthenticatedSocket;
       if (!canReadMap(page.role, mapId, currentMapId)) continue;
-      const whateverItHolds = page.userId !== undefined && (hasNewRole(page) || news.lightsAsked?.includes(page.userId) === true);
+      const whateverItHolds = isSentEveryLight(page, news);
       attempt('lights:replaced', () => {
         if (page.role === 'GM') {
           if (lights || whateverItHolds) emitNewestState(page, 'lights:replaced', { mapId, lights: readLights(map.lights) }, mapId);
           return;
         }
-        const sent = maps.get(s);
-        if (!lights && !whateverItHolds && !sent) return;
-        const has = sent?.mapData.lights ?? lightsNow(s);
+        const withMap = maps.get(s);
+        if (!lights && !whateverItHolds && !withMap) return;
+        const has = withMap?.mapData.lights ?? lightsNow(s);
         if (!lights && !whateverItHolds && !lightsHeldBy(page, mapId)) {
           noteLights(page, mapId, has);
           return;
@@ -864,7 +907,7 @@ function sendToPages(
         if (whateverItHolds) forgetLights(page);
         const had = lights && !lights.apart && !whateverItHolds ? () => lightsBefore(s) : undefined;
         // On a lit map its tokens are others too.
-        if (tellLights(page, mapId, has, { had }) && !sent && onTable && map.lightingEnabled) {
+        if (tellLights(page, mapId, has, { had }) && !withMap && onTable && map.lightingEnabled) {
           const theirs = whole(s);
           if (theirs) maps.set(s, theirs);
         }
@@ -881,7 +924,7 @@ function sendToPages(
   if (walls) tellMapReadersAs('walls:replaced', (role) => (
     walls.apart ? { event: 'walls:replaced', data: { mapId, segments: wallsSentTo(role, map.wallSegments) } } : wallsReplacedSentTo(role, mapId, walls.before, map.wallSegments)
   ));
-  const inNewRoles = here.filter((s) => hasNewRole(s as unknown as AuthenticatedSocket));
+  const inNewRoles = here.filter((s) => isAmong(s as unknown as AuthenticatedSocket, news.newRoles));
   attempt('walls:replaced', () => sendToReadersAmong(inNewRoles, mapId, currentMapId, (role) => (
     { event: 'walls:replaced', data: { mapId, segments: wallsSentTo(role, map.wallSegments) } }
   )));
@@ -910,9 +953,9 @@ function sendToPages(
   if (!map.lightingEnabled) tellLightsOfMap();
   if (news.fog === 'shown') tellFog();
   own?.(here);
-  for (const [s, sent] of maps) {
+  for (const [s, theirs] of maps) {
     attempt('map.changed', () => {
-      s.emit('map.changed', sent);
+      s.emit('map.changed', theirs);
       const { userId } = s as unknown as AuthenticatedSocket;
       if (userId) noteTokensGiven(userId);
     });

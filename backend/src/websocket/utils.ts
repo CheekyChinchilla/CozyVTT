@@ -6,8 +6,10 @@ import logger from '../utils/logger';
 import { jsonOrNull } from '../utils/prisma-json';
 import { canReadMap } from '../services/permissions';
 import { characterForReader } from '../utils/gmNotes';
-import type { AuthenticatedFields } from './auth';
+import type { InSteps } from '../utils/inSteps';
+import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
 import { emitNewestState } from './outgoingQueue';
+import { tableOf, toldApart } from './readAgain';
 import { NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 
 /** The events that carry a map's whole list of walls, lights or drawings, or its whole fog. */
@@ -159,6 +161,24 @@ export function stillInCampaign<T>(sockets: readonly T[], campaignId: string): T
 }
 
 /**
+ * The work of what a map's pages are sent, one after another, to be done
+ * ahead of sending it (MapTurn's `workOut`): `ahead` is a page's share, for
+ * everyone who may read the map but the GM, who is sent it as it is stored. A
+ * page whose member has another role by the time it is sent has its share
+ * done then.
+ */
+export function* forEachReader(
+  members: readonly CampaignSocket[], campaignId: string, mapId: string, currentMapId: string | null, ahead: (page: AuthenticatedSocket) => InSteps<void>
+): InSteps<void> {
+  for (const s of stillInCampaign(members, campaignId)) {
+    const page = s as unknown as AuthenticatedSocket;
+    if (page.role === 'GM' || !canReadMap(page.role, mapId, currentMapId)) continue;
+    yield* ahead(page);
+    yield;
+  }
+}
+
+/**
  * Send an event of a map that is stored nowhere, a ping, to everyone who may
  * read that map (canReadMap): the whole campaign while it is the map on screen, the GM's
  * sockets for any other. A prepared map's layout is the GM's until they
@@ -239,14 +259,40 @@ export function sendToReadersAmong(
  * the same on every one of their pages.
  */
 export function oncePerMember<V>(work: (role: string | undefined, userId: string | undefined) => V): (socket: unknown) => V {
-  const done = new Map<string, { made: V }>();
-  return (socket) => {
+  // eslint-disable-next-line require-yield -- all of it is one step
+  return oncePerMemberInSteps(function* (role, userId) { return work(role, userId); });
+}
+
+/** What oncePerMemberInSteps returns: what the work comes to for a member, with all that is left of it done at once. */
+export interface ForEachMember<V> {
+  (socket: unknown): V;
+  /** A member's share of the work, or what is left of it, to be done ahead. */
+  ahead(socket: unknown): InSteps<void>;
+}
+
+/** oncePerMember, for work done in steps (utils/inSteps.ts), which can be done ahead of asking what it comes to. */
+export function oncePerMemberInSteps<V>(work: (role: string | undefined, userId: string | undefined) => InSteps<V>): ForEachMember<V> {
+  const shares = new Map<string, { left: InSteps<V> } | { made: V }>();
+  /** The next step of a member's share, and what it came to once that was the last. */
+  const stepFor = (socket: unknown): { made: V } | null => {
     const { role, userId } = socket as AuthenticatedFields;
     const key = `${role}:${userId}`;
-    const held = done.get(key) ?? { made: work(role, userId) };
-    done.set(key, held);
-    return held.made;
+    const share = shares.get(key) ?? { left: work(role, userId) };
+    if ('made' in share) return share;
+    // One that fails is begun again by whoever asks next, who is then told of it.
+    shares.delete(key);
+    const { done, value } = share.left.next();
+    const made = done ? { made: value } : null;
+    shares.set(key, made ?? share);
+    return made;
   };
+  const made = (socket: unknown): V => {
+    for (;;) {
+      const share = stepFor(socket);
+      if (share) return share.made;
+    }
+  };
+  return Object.assign(made, { *ahead(socket: unknown): InSteps<void> { while (!stepFor(socket)) yield; } });
 }
 
 /**
@@ -509,6 +555,8 @@ export async function applyRoleToLiveSockets(
     // approach getOnlineUserIds and the secret dice-roll fan-out rely on.
     const authed = socket as unknown as AuthenticatedFields;
     if (authed.campaignId === campaignId || socket.rooms.has(campaignId)) {
+      // What is being told of a map was read while they had the other.
+      toldApart(tableOf(campaignId));
       authed.role = role;
       updated += 1;
     }

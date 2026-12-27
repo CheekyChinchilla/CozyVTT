@@ -9,13 +9,15 @@
 // ============================================
 
 import type { LightSource } from '../types/walls';
-import { lightsSentTo, sameLight, type MapTokenSight } from '../utils/spirit-layer';
+import { lightsSentTo, sameLight } from '../utils/spirit-layer';
 import { emitNewestState } from './outgoingQueue';
-import { oncePerMember } from './utils';
+import { oncePerMemberInSteps, type ForEachMember } from './utils';
 
 /** The lights each member is sent of a map as it was read, or as it would be with other `lights`. `seesSpirits` is whether a member sees the spirit plane (planesOn). */
-export function lightsOf(map: MapTokenSight, seesSpirits: (userId: string | undefined) => boolean, lights: unknown = map.lights): (socket: unknown) => LightSource[] {
-  return oncePerMember((role, userId) => lightsSentTo({ ...map, lights }, role, seesSpirits(userId), userId));
+export function lightsOf(
+  map: Parameters<typeof lightsSentTo>[0], seesSpirits: (userId: string | undefined) => boolean, lights: unknown = map.lights
+): ForEachMember<LightSource[]> {
+  return oncePerMemberInSteps((role, userId) => lightsSentTo({ ...map, lights }, role, seesSpirits(userId), userId));
 }
 
 /** A page's live connection, as much of it as this needs. */

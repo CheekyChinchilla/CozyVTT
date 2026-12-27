@@ -3,16 +3,22 @@
 //
 // A map's pages are told of it in its turn (tellInMapTurn), so nothing told
 // of it there overtakes anything else. Two things are changed and told outside
-// that turn: which map a campaign's table is on, told in the turn of the map
-// it goes to, and what a player has explored, written and sent once a second.
+// that turn: a campaign's table, which is the map it is on, told in the turn of
+// the map it goes to, each member's role, and who sees the spirit plane; and
+// what a player has explored, written and sent once a second.
 // Whoever sends either from a read says so here, and whoever tells of a map
-// from a read that holds them reads again.
+// from a read that holds them reads again. So does whoever answers a request
+// for a map, which takes no turn: all that is told in the map's is told apart
+// from that.
 // ============================================
 
-/** What can be changed and told outside a map's turn: which map a campaign's table is on, and what the players have explored of a map. */
-export type ToldApart = `table:${string}` | `explored:${string}`;
+import { atOnce, givingWay, type InSteps } from '../utils/inSteps';
+
+/** What can be changed and told outside a map's turn: a campaign's table, by which map it is on and who sees what of it, and what the players have explored of a map; and, to a request, what is told of a map in its turn. */
+export type ToldApart = `table:${string}` | `explored:${string}` | `turn:${string}`;
 export const tableOf = (campaignId: string): ToldApart => `table:${campaignId}`;
 export const exploredOf = (mapId: string): ToldApart => `explored:${mapId}`;
+export const turnOf = (mapId: string): ToldApart => `turn:${mapId}`;
 
 /** The reads under way, by what they hold. Only while they are. */
 const readers = new Map<ToldApart, Set<{ outdated: boolean }>>();
@@ -22,35 +28,79 @@ export function toldApart(what: ToldApart): void {
   for (const reader of readers.get(what) ?? []) reader.outdated = true;
 }
 
+/** A read of `holds` begins: whether any of them has been changed or told since, asked until it is `over`. */
+function readOf(holds: readonly ToldApart[]): { isOutdated: () => boolean; over: () => void } {
+  const reader = { outdated: false };
+  for (const what of holds) {
+    const others = readers.get(what);
+    if (others) others.add(reader);
+    else readers.set(what, new Set([reader]));
+  }
+  return {
+    isOutdated: () => reader.outdated,
+    over: () => {
+      for (const what of holds) {
+        const others = readers.get(what);
+        others?.delete(reader);
+        if (others?.size === 0) readers.delete(what);
+      }
+    },
+  };
+}
+
 /** Reads made before one is given up on. Each takes a change landing during the one before. */
 const MOST_READS = 5;
 
 /**
  * Read, and then `send` what was read in the same step, with nothing of
  * `holds` changed or told since the read began: it is read again where
- * something was. Fails where each read met a change.
+ * something was. Fails where each read met a change. `read` is told whether
+ * it is the first: it may take its time to work out what it read, and one that
+ * is made again may not, or players who explore a map every second would keep
+ * it from ever being sent.
  */
-export async function sendAsRead<T>(holds: readonly ToldApart[], read: () => Promise<T>, send: (value: T) => void): Promise<void> {
+export async function sendAsRead<T>(holds: readonly ToldApart[], read: (first: boolean) => Promise<T>, send: (value: T) => void): Promise<void> {
   for (let reads = 0; reads < MOST_READS; reads += 1) {
-    const reader = { outdated: false };
-    for (const what of holds) {
-      const others = readers.get(what);
-      if (others) others.add(reader);
-      else readers.set(what, new Set([reader]));
-    }
+    const made = readOf(holds);
     try {
-      const value = await read();
-      if (!reader.outdated) {
+      const value = await read(reads === 0);
+      if (!made.isOutdated()) {
         send(value);
         return;
       }
     } finally {
-      for (const what of holds) {
-        const others = readers.get(what);
-        others?.delete(reader);
-        if (others?.size === 0) readers.delete(what);
-      }
+      made.over();
     }
   }
   throw new Error('What was to be sent changed each time it was read');
+}
+
+/** Reads made for one answer, at most. */
+const READS_FOR_AN_ANSWER = 3;
+
+/**
+ * `answer` a request with what `work` makes of what was read, done a step at
+ * a time (givingWay). What the pages are told while it is, of anything in
+ * `holds`, is newer than that answer and comes before it, so the page that
+ * asked would have the older one put it back: it is read and worked out again
+ * where they were told something. The last read is worked out in one go and
+ * answered whatever they were told before, as nothing can be told during that.
+ * `read` answers a refusal itself, and then returns null.
+ */
+export async function answerAsRead<R, T>(holds: readonly ToldApart[], read: (first: boolean) => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void): Promise<void> {
+  for (let reads = 1; ; reads += 1) {
+    const made = readOf(holds);
+    try {
+      const value = await read(reads === 1);
+      if (value === null) return;
+      const isLast = reads === READS_FOR_AN_ANSWER;
+      const worked = isLast ? atOnce(work(value)) : await givingWay(work(value));
+      if (isLast || !made.isOutdated()) {
+        answer(worked);
+        return;
+      }
+    } finally {
+      made.over();
+    }
+  }
 }

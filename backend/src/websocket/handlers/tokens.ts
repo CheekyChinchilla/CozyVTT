@@ -17,7 +17,7 @@ import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { tellInMapTurn, within, withMapsLocked, positionOnMap, type MapTurn } from '../../utils/mapTokens';
 import { placeOf } from '../../utils/tokenCentre';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
-import { bestEffort, campaignSockets, oncePerMember, stillInCampaign } from '../utils';
+import { bestEffort, campaignSockets, forEachReader, oncePerMember, oncePerMemberInSteps, stillInCampaign } from '../utils';
 import { NOT_IN_CAMPAIGN, roleIn, roleNow, roleSince } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
 import { orderCrossedBy, tokenNews, tokensAsTold } from '../fogTokens';
@@ -25,7 +25,8 @@ import { noteSightChange, noteTokensGiven, sightChangesOf, sightIsToTell, tokens
 import { noteCarriedPicture } from '../../utils/carriedPictures';
 import { getState as getCombatState } from '../initiativeState';
 import { orderFollows, resendInitiativeSoon } from './initiative';
-import { tellLights } from '../lightsHeld';
+import { lightsHeldBy, lightsOf, tellLights } from '../lightsHeld';
+import { sendAsRead, tableOf } from '../readAgain';
 import { createTurnQueue } from '../../utils/turnQueue';
 
 /** A drop that is saved: the token as it was and as it is, and the map as it was stored, which decides which of its readers see it. */
@@ -288,8 +289,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * their sight on a lit map and out of the fog of one with fog, with the
    * token itself in case they did not have it. The token and the map are as
    * they were when it was stored, which nothing has changed in this turn
-   * since. Who is on which map and plane is read here: a map switch or a new
-   * role takes no turn. A map the GM is preparing reaches only GMs, as its
+   * since. Who is on which map and plane is read here, and again where that
+   * changes before it is told (sendAsRead): a map switch or a new role takes no
+   * turn. A map the GM is preparing reaches only GMs, as its
    * fetch does. Each recipient is told of the mover what they may know. It
    * takes the campaign the drop was made in, since the connection may have
    * left it, or joined another.
@@ -309,35 +311,47 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const tokenId = written.id;
     const taken = sawTheDrag?.changes === changes ? sawTheDrag.taken : undefined;
     const { x, y } = written.position;
-    const members = await campaignSockets(io, campaignId);
-    const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: PLANES_SELECT });
-    if (!campaign) return;
-    const seesSpirits = planesOn(stored.tokens, campaign);
-    const before = tokensAsTold(mapId, stored.tokens.map((token) => (token.id === tokenId ? was : token)));
-    // What each player had, and has: never with a token opening the map would
-    // not have given them, and never with the GM's notes.
-    const sentOf = oncePerMember((role = 'PLAYER', userId) => {
-      const byId = (tokens: Token[]) => new Map(tokens.map((t) => [t.id, t]));
-      const { tokens, lights } = tokensAndLightsSentTo(stored, role, seesSpirits(userId), userId);
-      const asBefore = tokensAndLightsSentTo({ ...stored, tokens: before }, role, seesSpirits(userId), userId);
-      return {
-        viewer: viewerIdFor(role, userId), had: byId(asBefore.tokens), has: byId(tokens), hadLights: asBefore.lights, hasLights: lights(),
-        mayHave: filterTokensByRole([written], role, seesSpirits(userId), userId).length > 0,
-      };
-    });
-    turn.send(() => {
+    await sendAsRead([tableOf(campaignId)], async (first) => {
+      const members = await campaignSockets(io, campaignId);
+      const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: PLANES_SELECT });
+      if (!campaign) return null;
+      const seesSpirits = planesOn(stored.tokens, campaign);
+      const before = { ...stored, tokens: tokensAsTold(mapId, stored.tokens.map((token) => (token.id === tokenId ? was : token))) };
+      // What each player had, and has: never with a token opening the map would
+      // not have given them, and never with the GM's notes.
+      const sentOf = oncePerMemberInSteps(function* (role = 'PLAYER', userId) {
+        const byId = (tokens: Token[]) => new Map(tokens.map((t) => [t.id, t]));
+        const { tokens, lights } = tokensAndLightsSentTo(stored, role, seesSpirits(userId), userId);
+        yield;
+        const hasLights = yield* lights();
+        return {
+          viewer: viewerIdFor(role, userId), had: byId(tokensAndLightsSentTo(before, role, seesSpirits(userId), userId).tokens), has: byId(tokens), hasLights,
+          mayHave: filterTokensByRole([written], role, seesSpirits(userId), userId).length > 0,
+        };
+      });
+      const hadLights = lightsOf(before, seesSpirits);
+      if (first) {
+        await turn.workOut(forEachReader(members, campaignId, mapId, campaign.currentMapId, function* (page) {
+          yield* sentOf.ahead(page);
+          if (stored.lightingEnabled && !lightsHeldBy(page, mapId)) yield* hadLights.ahead(page);
+        }));
+      }
+      return { members, currentMapId: campaign.currentMapId, sentOf, hadLights };
+    }, (read) => turn.send(() => {
+      if (!read) return;
+      const { members, currentMapId, sentOf, hadLights } = read;
       // The sender included, as confirmation that the write went through.
       for (const s of stillInCampaign(members, campaignId)) {
         const member = s as unknown as AuthenticatedSocket;
-        if (!canReadMap(member.role, mapId, campaign.currentMapId)) continue;
+        if (!canReadMap(member.role, mapId, currentMapId)) continue;
         const moved = { tokenId, mapId, x, y, movedBy: moverShownTo(written, member) };
         if (member.role === 'GM') {
           s.emit('token.moved', moved);
           continue;
         }
         if (!member.userId) continue;
-        const { viewer, had, has, mayHave, hadLights, hasLights } = sentOf(s);
-        if (stored.lightingEnabled) tellLights(member, mapId, hasLights, { had: hadLights });
+        const { viewer, had, has, mayHave, hasLights } = sentOf(s);
+        if (stored.lightingEnabled) tellLights(member, mapId, hasLights, { had: () => hadLights(s) });
         // A change of the walls or lights this page has not been sent yet: what
         // it let them see they never had, and the map it is sent with takes
         // from them what they no longer see.
@@ -359,7 +373,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           if (id !== tokenId && !has.has(id)) s.emit('token:disappeared', { tokenId: id, mapId });
         }
       }
-    });
+    }));
   }
 
   /** Send a member a token of the map, in place of the one their page may have. */

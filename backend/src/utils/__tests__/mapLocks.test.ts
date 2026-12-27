@@ -15,6 +15,7 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
 import { lockWaitRanOut } from '../errors';
 import logger from '../logger';
+import { THREAD_HELD, type InSteps } from '../inSteps';
 import { MAP_TURN_LIMITS, tellInMapTurn, withMapsLocked, type MapTurn } from '../mapTokens';
 
 afterAll(async () => {
@@ -75,6 +76,51 @@ describe("a map's turn", () => {
     let settle!: (value: T) => void;
     return { promise: new Promise<T>((resolve) => { settle = resolve; }), settle };
   }
+
+  /** Work of ten steps, which waits for nothing and takes so long in all. */
+  function* lasting(ms: number): InSteps<string> {
+    for (let i = 0; i < 10; i += 1) {
+      const until = performance.now() + ms / 10;
+      while (performance.now() < until) { /* the thread is held */ }
+      yield;
+    }
+    return 'worked out';
+  }
+
+  it('is held for as long as it takes to work out what the pages are sent, with others seen to meanwhile', async () => {
+    jest.replaceProperty(MAP_TURN_LIMITS, 'tellMs', 100);
+    jest.replaceProperty(THREAD_HELD, 'atMostMs', 20);
+    const [sent, missed]: [string[], jest.Mock] = [[], jest.fn()];
+    let others = 0;
+    const seenTo = setInterval(() => { others += 1; }, 1);
+    await tellInMapTurn(randomUUID(), {
+      tell: async (turn) => {
+        const read = await turn.workOut(lasting(400));
+        turn.send(() => { sent.push(read); });
+      },
+      missed,
+    });
+    clearInterval(seenTo);
+    expect(sent).toEqual(['worked out']);
+    expect(missed).not.toHaveBeenCalled();
+    expect(others).toBeGreaterThanOrEqual(5);
+  });
+
+  it('is given back all the same where a read after that work never comes back', async () => {
+    jest.replaceProperty(MAP_TURN_LIMITS, 'tellMs', 100);
+    const missed = jest.fn();
+    const began = performance.now();
+    await tellInMapTurn(randomUUID(), {
+      tell: async (turn) => {
+        await turn.workOut(lasting(200));
+        await new Promise(() => undefined);
+      },
+      missed,
+    });
+    expect(missed).toHaveBeenCalledTimes(1);
+    expect(performance.now() - began).toBeGreaterThanOrEqual(290);
+    expect(performance.now() - began).toBeLessThan(900);
+  });
 
   it('is given back when the pages are not told in time, and what is read after that sends nothing', async () => {
     jest.replaceProperty(MAP_TURN_LIMITS, 'tellMs', 100);

@@ -33,7 +33,7 @@ const SOUND: Readonly<Record<string, string>> = {
   'events.ts settleMembership': 'asks, after its read, whether the connection is still in the campaign it was read for',
   'handlers/tokens.ts frameRecipient': 'takes down a member a frame of a drag is for, as they are when it is asked',
   'events.ts disconnect': 'takes a connection that has closed, and joins nothing again, out of what it is still in',
-  'utils.ts what oncePerMember returns': 'asks a member what they are as they are sent something, in one step (oncePerMember)',
+  'utils.ts stepFor': 'asks a member what they are as they are sent something, or as a step of it is worked out ahead for whoever they are then (oncePerMemberInSteps)',
   'utils.ts endSignedOutSocket': 'tells a connection what it is in, and ends it, in one step',
   'utils.ts applyRoleToLiveSockets': 'gives each connection its new role, in one step once they are found',
   'utils.ts clearCampaignFromLiveSockets': 'takes each connection out of the campaign, in one step once they are found',
