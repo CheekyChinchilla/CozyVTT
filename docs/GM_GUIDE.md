@@ -1902,9 +1902,12 @@ Three practical consequences when you are building a map:
 - **Windows are not walls.** A window segment passes light and sight, so a lit
   room behind one *is* visible from outside. That is the tool for "you can see
   the lamp burning through the shutters".
-- **A light exactly on a wall or a closed door lights neither side,** and your
-  players see no glow of it. Put a lamp that hangs on a wall a little to the
-  side it should light.
+- **Stand a light clear of walls, closed doors and the map's edge.** One exactly
+  on an upright or a level wall lights neither side. One exactly on a slanted
+  wall lights neither, or the whole of one side, and that side can be your
+  players'. One on the map's edge or past it lights nothing. A light that lights
+  nothing has no glow on your players' map either. Put a lamp that hangs on a
+  wall a little to the side it should light.
 
 > Maps made before 1.5.0 have **Global Illumination** on, so a lit room is
 > visible to everyone with line of sight into it, as it always was. Untick it

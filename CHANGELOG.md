@@ -87,7 +87,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token larger than its map one way is added beside the others.** On a map two squares high, **Add to Map** put each creature three squares wide where you were looking, on top of the last. It now goes on the nearest free squares along the map.
 
-- **A token larger than 10×10 can be duplicated.** An older version may have left one on a map, and **Duplicate Token** answered with `Too big: expected number to be <=10`. The copy is now made as large as a token may be, with a message that says so, and **Save as Template** and **Place on Map** do the same.
+- **A token larger than 10×10 can be duplicated.** An older version may have left one on a map, and **Duplicate Token** failed on it. The copy is now made as large as a token may be, with a message that says so, and **Save as Template** and **Place on Map** do the same.
 
 - **A token's hit point bar and badges stay in view beside other tokens.** A token put on the map later, right below it or reaching over its edge, covered part of them. They now lie over the pictures of the tokens beside it; a token standing on another still covers what is under it.
 
@@ -241,7 +241,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **How long a player's own change takes no longer hints at what you keep from them.** Moving their token or giving their character a new picture took a little longer during a fight they were not shown, and a new picture also while the character had a token hidden from them. Both are now answered first.
 
-- **A light behind a wall or a closed door no longer shows your players where it is.** On a map with dynamic lighting its glow came through to their side, as a warm half circle against the wall. A light now glows only where it lights ground they can see. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
+- **A light behind a wall or a closed door no longer glows on your players' side of it.** On a map with dynamic lighting they saw a warm half circle against the wall, just where the light stood. A light now glows only on ground that it lights and they can see, so one on the map's edge or past it, which lights nothing, has no glow. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
 
 - **On a map with dynamic lighting, players no longer hear of a move they do not see.** Putting down a creature out of a player's sight told their browser that it had gone, though it had never been there, and moving their own token named every creature out of its sight.
 
