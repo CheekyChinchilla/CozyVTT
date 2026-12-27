@@ -583,13 +583,28 @@ export default function ChatPanel() {
     return undefined;
   }, [cooldownSeconds, canSend]);
 
+  /** The message the countdown was started for, by the name it was sent under. */
+  const countingForRef = useRef<string | null>(null);
+
   /**
-   * Start rate limit cooldown (only if the GM has enabled it for this campaign)
+   * Start the countdown for a message on its way, where the GM has a cooldown
+   * on for this campaign and none runs already.
    */
-  const startCooldown = () => {
-    if (!campaign?.chatCooldownEnabled) return;
+  const startCooldown = (clientId: string) => {
+    if (!campaign?.chatCooldownEnabled || !canSend) return;
+    countingForRef.current = clientId;
     setCanSend(false);
     setCooldownSeconds(campaign.chatCooldownSeconds ?? 5);
+  };
+
+  /**
+   * End it where its message was refused: only a stored message starts the
+   * server's cooldown. A refusal for that cooldown leaves it running.
+   */
+  const endCooldownOf = (clientId: string, why: string) => {
+    if (countingForRef.current !== clientId || why.startsWith('Rate limit: wait')) return;
+    countingForRef.current = null;
+    setCooldownSeconds(0);
   };
 
   // ============================================
@@ -625,6 +640,7 @@ export default function ChatPanel() {
     if (!socket) return;
     const id = pendingId(clientId);
     setNotSent((prev) => withoutKey(prev, id));
+    startCooldown(clientId);
     const answer = await socket.sendChatMessage({ content, type, clientId, ...(recipientId ? { recipientId } : {}) });
     if (answer.ok) {
       // Usually the message itself has come back first and taken its place.
@@ -636,6 +652,7 @@ export default function ChatPanel() {
       });
     } else if (messagesRef.current.some((msg) => msg.id === id)) {
       // Still showing as sending: the message itself has not come back.
+      endCooldownOf(clientId, answer.error);
       setNotSent((reasons) => ({ ...reasons, [id]: answer.error }));
     }
   };
@@ -701,9 +718,6 @@ export default function ChatPanel() {
     // to everyone unless the list is set again.
     if (to === recipient) setRecipient(null);
     setTimeout(() => scrollToBottom(true), 50);
-
-    // Start rate limit cooldown
-    startCooldown();
 
     void deliver(clientId, content, messageType, to?.id);
   };

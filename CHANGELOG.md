@@ -243,7 +243,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **An invitation withdrawn just as you accept it says so.** The message was that it had already been processed.
 
-- **A chat message that did not get through no longer starts the chat cooldown.** Its **Retry** was refused until the cooldown had run out, though nobody had seen the message.
+- **A chat message that did not get through no longer starts the chat cooldown.** Its **Retry** was refused until the cooldown had run out, though nobody had seen the message, and the countdown beside the box went on too.
 
 - **A chat message that cannot be stored no longer stops the server.** If the database was away for a moment, one message sent then was enough, and every table was disconnected until the backend had started again. The message is now answered as not sent, and can be sent again.
 
