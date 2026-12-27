@@ -159,7 +159,7 @@ export default function GmFogControls({
         <p className="px-1 text-[11px] leading-snug text-stone-400">
           Drag a box over the map. The selection snaps to whole squares -
           click a single square to {fogMode === 'fog-reveal' ? 'reveal' : 'hide'} just that one.
-          <span className="block mt-0.5 text-stone-500">Esc or right-drag cancels.</span>
+          <span className="block mt-0.5">Esc or right-drag cancels.</span>
         </p>
       )}
 
@@ -216,7 +216,7 @@ export default function GmFogControls({
             {confirmReset && <ConfirmPulse ring="ring-warning" />}
             {confirmReset ? 'Confirm?' : 'Reset explored areas'}
           </button>
-          <p className="px-1 mt-1 text-[10px] leading-snug text-stone-500">
+          <p className="px-1 mt-1 text-[10px] leading-snug text-stone-400">
             Forgets what every player has seen of this map. Their view now is unchanged.
           </p>
         </div>
