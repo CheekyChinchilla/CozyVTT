@@ -288,6 +288,29 @@ function isStoodOn(drawn: readonly DrawnToken[], index: number): boolean {
   return false;
 }
 
+/**
+ * How many of a token's condition codes its row of badges shows, the rest
+ * counted in one more badge, and how far the row is shrunk to be no wider than
+ * the token, `across`, its outline included: a wider one covers the tokens
+ * beside it and above. Codes are left out before the badges get smaller than
+ * `smallest`, a share of their size, where they can still be read. One badge
+ * alone, a single code or the count of all, shrinks as far as it takes.
+ */
+function fitBadges(widths: readonly number[], conditions: number, row: { badgeW: number; gap: number; outline: number; across: number; smallest: number }): { shown: number; scale: number } {
+  const scaleFor = (shown: number): number => {
+    const counted = conditions > shown ? 1 : 0;
+    let width = row.outline + counted * row.badgeW + (shown + counted - 1) * row.gap;
+    for (let i = 0; i < shown; i += 1) width += widths[i];
+    return Math.min(1, row.across / width);
+  };
+  for (let shown = widths.length; shown > 0; shown -= 1) {
+    const scale = scaleFor(shown);
+    if (scale >= row.smallest) return { shown, scale };
+  }
+  const shown = conditions === 1 ? 1 : 0;
+  return { shown, scale: scaleFor(shown) };
+}
+
 /** A token's hit point bar, the GM's signs on it, its hover border and its condition badges. */
 function drawTokenMarks(ctx: CanvasRenderingContext2D, { token, displayMode, geom }: DrawnToken, state: TokenDrawState, zoom: number): void {
   const { isGM } = state;
@@ -393,27 +416,21 @@ function drawTokenMarks(ctx: CanvasRenderingContext2D, { token, displayMode, geo
   //
   // Two letters rather than one: a single initial cannot tell Paralyzed from
   // Poisoned, Petrified or Prone, nor Incapacitated from Invisible, which is
-  // most of what a player needs to read off an enemy at a glance. Beyond four
-  // the rest collapse into a "+N" pill, because a longer row grows wider than
-  // the token and starts covering its neighbours. Hovering the token names
-  // them all in full.
+  // most of what a player needs to read off an enemy at a glance. The row is
+  // no wider than the token (fitBadges): what does not fit, and any beyond
+  // four, collapse into a "+N" pill. Hovering the token names them all in full.
   if (token.conditions && token.conditions.length > 0) {
-    const shown = token.conditions.slice(0, MAX_CONDITION_BADGES);
-    const overflow = token.conditions.length - shown.length;
     const conditionSystem = state.conditionSystem;
-    const labels: string[] = shown.map((c) => (conditionSystem ? conditionAbbreviation(String(c), conditionSystem) : conditionAbbreviation(String(c))));
-    if (overflow > 0) labels.push(`+${overflow}`);
+    const codes: string[] = token.conditions.slice(0, MAX_CONDITION_BADGES)
+      .map((c) => (conditionSystem ? conditionAbbreviation(String(c), conditionSystem) : conditionAbbreviation(String(c))));
 
-    // Sized in screen pixels above 1x zoom and held constant below it, the
-    // same idiom the rings and HP bar above use — a badge is UI furniture, so
-    // it should stay readable rather than shrink away with the map.
-    const badgeH = Math.max(13, 13 / zoom);
-    const badgeW = Math.max(19, 19 / zoom);
-    const gap = Math.max(2.5, 2.5 / zoom);
-    const fontSize = badgeH * 0.62;
-    const radiusPx = badgeH / 2;
-
-    ctx.font = `bold ${fontSize}px 'Inter', system-ui, sans-serif`;
+    // The size a badge has where there is room: as many map pixels above 1x
+    // zoom, and as many screen pixels below it, as the rings and the bar have.
+    const badgeSize = Math.max(1, 1 / zoom);
+    const fullH = 13 * badgeSize;
+    const fullW = 19 * badgeSize;
+    const fontOf = (height: number) => `bold ${height * 0.62}px 'Inter', system-ui, sans-serif`;
+    ctx.font = fontOf(fullH);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
@@ -422,30 +439,43 @@ function drawTokenMarks(ctx: CanvasRenderingContext2D, { token, displayMode, geo
     // at most twice the fixed width, and its text is squeezed to fit inside.
     // A code of one or two plain letters, which every built-in code is,
     // keeps the fixed width and is drawn as it always was. Each entry is
-    // the width a badge has past the fixed one, null where it is fixed, so
-    // a row of fixed badges is placed by the same sums as ever.
-    const padding = badgeH * 0.6;
-    const extra: (number | null)[] = labels.map((label, ci) => (ci >= shown.length || PLAIN_CODE.test(label)
+    // the width a badge has past the fixed one, null where it is fixed.
+    const extra: (number | null)[] = codes.map((code) => (PLAIN_CODE.test(code)
       ? null
-      : Math.min(badgeW, Math.max(0, ctx.measureText(label).width + padding - badgeW))));
-    let totalExtra = 0;
-    for (const width of extra) totalExtra += width ?? 0;
-    const totalW = labels.length * badgeW + (labels.length - 1) * gap + totalExtra;
+      : Math.min(fullW, Math.max(0, ctx.measureText(code).width + fullH * 0.6 - fullW))));
+    const { shown, scale } = fitBadges(extra.map((past) => fullW + (past ?? 0)), token.conditions.length, {
+      badgeW: fullW,
+      gap: 2.5 * badgeSize,
+      outline: badgeSize,
+      across: displayMode === 'full-art' ? tokenWidth : radius * 2,
+      // 13 screen pixels high, the size at 1x zoom and below.
+      smallest: Math.min(1, 1 / zoom),
+    });
+    const labels = codes.slice(0, shown);
+    if (shown < token.conditions.length) labels.push(`+${token.conditions.length - shown}`);
+
+    const badgeH = fullH * scale;
+    const badgeW = fullW * scale;
+    const gap = 2.5 * badgeSize * scale;
+    const fontSize = badgeH * 0.62;
+    const padding = badgeH * 0.6;
+    if (scale < 1) ctx.font = fontOf(badgeH);
+    const past = (ci: number) => (ci < shown ? (extra[ci] ?? 0) * scale : 0);
+    const totalW = labels.length * badgeW + (labels.length - 1) * gap + labels.reduce((sum, _label, ci) => sum + past(ci), 0);
     const startX = centerX - totalW / 2;
     const badgeY = (displayMode === 'full-art'
       ? tokenY
-      : centerY - radius) - badgeH - Math.max(3, 3 / zoom);
+      : centerY - radius) - badgeH - 3 * badgeSize;
 
     let before = 0;
     labels.forEach((label, ci) => {
       const bx = startX + ci * (badgeW + gap) + before;
-      const past = extra[ci];
-      const width = badgeW + (past ?? 0);
-      before += past ?? 0;
+      const width = badgeW + past(ci);
+      before += past(ci);
 
       ctx.beginPath();
       if (ctx.roundRect) {
-        ctx.roundRect(bx, badgeY, width, badgeH, radiusPx);
+        ctx.roundRect(bx, badgeY, width, badgeH, badgeH / 2);
       } else {
         ctx.rect(bx, badgeY, width, badgeH);
       }
@@ -453,13 +483,13 @@ function drawTokenMarks(ctx: CanvasRenderingContext2D, { token, displayMode, geo
       // is quieter than a condition: it is a count, not something
       // happening to the creature. A condition's code may start with "+"
       // too ("+2 AC"), so the count is told apart by its place.
-      const isCount = ci >= shown.length;
+      const isCount = ci >= shown;
       ctx.fillStyle = isCount
         ? 'rgba(120, 113, 108, 0.95)'
         : 'rgba(245, 158, 11, 0.96)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(41, 33, 20, 0.55)';
-      ctx.lineWidth = Math.max(1, 1 / zoom);
+      ctx.lineWidth = badgeSize * scale;
       ctx.stroke();
 
       // Dark ink on amber rather than white: at this size white on amber is
@@ -467,7 +497,7 @@ function drawTokenMarks(ctx: CanvasRenderingContext2D, { token, displayMode, geo
       ctx.fillStyle = isCount ? '#f5f5f4' : '#2b2115';
       const textX = bx + width / 2;
       const textY = badgeY + badgeH / 2 + fontSize * 0.04;
-      if (past === null) ctx.fillText(label, textX, textY);
+      if (isCount || extra[ci] === null) ctx.fillText(label, textX, textY);
       else ctx.fillText(label, textX, textY, Math.max(1, width - padding / 2));
     });
   }

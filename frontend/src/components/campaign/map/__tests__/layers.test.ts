@@ -427,7 +427,7 @@ describe('drawTokens', () => {
     // its prototype, neither of them text.
     const ctx = makeMockCtx();
     drawTokens(ctx, baseTokenState({
-      tokens: [makeToken('a', { name: 'Goblin', conditions: ['constructor', '__proto__', 'Prone'] })],
+      tokens: [makeToken('a', { name: 'Goblin', conditions: ['constructor', '__proto__', 'Prone'], size: { width: 2, height: 2 } })],
     }), viewport3x3);
     const texts = ctx.calls.filter((c) => c.method === 'fillText').map((c) => c.args[0]);
     expect(texts).toEqual(['G', 'CO', '__', 'PR']);
