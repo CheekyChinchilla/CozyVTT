@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { footprintsOverlap, mapCells } from '@/components/campaign/map/coords';
+import { isFreeStand, nearestFreeStand } from '@/components/campaign/map/hexGrid';
 import { useGameStore } from '@/stores/gameStore';
+import { newSizeNote, sizeOfNew } from '../newTokenSize';
+import { HEX_GRID_TYPES } from '../rules/mapGrid';
 import { tokenCopyRequest, copyController, copyPosition, tokenControllerStanding } from '../tokenCopy';
 import type { Position, Size, Token } from '@/types';
 import { CampaignRole, TokenLayer, TokenType, TokenDisposition } from '@/types';
@@ -67,6 +70,63 @@ describe('tokenCopyRequest', () => {
 
   it('never carries the id, so the copy is its own token', () => {
     expect((tokenCopyRequest(full, { x: 0, y: 0 }) as unknown as Record<string, unknown>).id).toBeUndefined();
+  });
+});
+
+/** A map may hold a token stored before sizes had a limit, and the server takes no new one like it. */
+describe('a copy of a token as large as none may be now', () => {
+  const sized = (width: unknown, height: unknown) => ({ ...full, size: { width, height } }) as Token;
+
+  it.each([
+    [14, 14, { width: 10, height: 10 }],
+    [14, 3, { width: 10, height: 3 }],
+    [2, 1e300, { width: 2, height: 10 }],
+    [1.5, 2, { width: 2, height: 2 }],
+    [0, 2, { width: 1, height: 2 }],
+    [10, 10, { width: 10, height: 10 }],
+  ])('%s by %s is as near to it as one may be', (width, height, size) => {
+    expect(sizeOfNew(sized(width, height).size)).toEqual(size);
+    expect(tokenCopyRequest(sized(width, height), { x: 0, y: 0 }).size).toEqual(size);
+  });
+
+  it('is said to be of that size, and nothing is said of one as large as its original', () => {
+    expect(newSizeNote(sized(14, 3).size, 'copy')).toBe('The copy is 10×3. Each side of a token is a whole number, 10 at most.');
+    expect(newSizeNote(sized(14, 3).size, 'template')).toBe('The template is 10×3. Each side of a token is a whole number, 10 at most.');
+    expect(newSizeNote({ width: 10, height: 1 }, 'copy')).toBeNull();
+    // Nothing readable is one square wherever the table shows it.
+    expect(newSizeNote(sized(0, 'wide').size, 'copy')).toBeNull();
+  });
+
+  it.each(['square', 'none', 'hex-rows', 'hex-columns'] as const)('is clear of its original (%s)', (gridType) => {
+    const on = { id: 'map-1', width: 40, height: 30, gridType };
+    const original = { ...sized(14, 14), position: { x: 10, y: 10 } };
+    const position = copyPosition(original, on) as Position;
+    const size = { width: 10, height: 10 };
+    expect(footprintsOverlap(mapCells(on), { position, size }, original)).toBe(false);
+    expect([position.x >= 0, position.y >= 0, position.x <= 30, position.y <= 20]).toEqual([true, true, true, true]);
+  });
+
+  // One of the copy's size at the original's corner covers other hexes than the original does.
+  it.each(HEX_GRID_TYPES)('goes to a free place wherever the map has one, by the original\'s own ground (%s)', (gridType) => {
+    let held = 7;
+    const upTo = (most: number): number => { held = (held * 1103515245 + 12345) % 2 ** 31; return 1 + Math.floor((held / 2 ** 31) * most); };
+    const counted = { free: 0, full: 0, taken: 0 };
+    for (let round = 0; round < 400; round++) {
+      const on = { id: 'map-1', width: 20 + upTo(5), height: 20 + upTo(5), gridType };
+      const hexes = { type: gridType, cols: on.width, rows: on.height, cellPx: 1 };
+      const put = (id: string, width: number, height: number): Token => ({ ...sized(width, height), id, position: { x: upTo(on.width - width), y: upTo(on.height - height) } });
+      const original = put('original', 10 + upTo(6), upTo(14));
+      const there = [original, ...Array.from({ length: upTo(4) }, (_, i) => put(`other-${i}`, upTo(6), upTo(6)))];
+      useGameStore.getState().setTokens(there, on.id);
+      const position = copyPosition(original, on);
+      const size = sizeOfNew(original.size);
+      const isFree = nearestFreeStand(hexes, { x: 0, y: 0 }, size, there) !== null;
+      counted[isFree ? 'free' : 'full'] += 1;
+      if (isFree && !(position && isFreeStand(hexes, { position, size }, there))) counted.taken += 1;
+    }
+    useGameStore.getState().setTokens([], 'map-1');
+    expect(counted.taken).toBe(0);
+    expect(Math.min(counted.free, counted.full)).toBeGreaterThan(20);
   });
 });
 

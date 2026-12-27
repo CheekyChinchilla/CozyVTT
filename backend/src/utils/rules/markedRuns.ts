@@ -46,3 +46,17 @@ export function addUpRuns({ lines, places, marks }: MarkedRuns): void {
 export function isMarked({ places, marks }: MarkedRuns, line: number, place: number): boolean {
   return marks[line * (places + 1) + place] > 0;
 }
+
+/** The marked places of a line as runs, the first and the last of each, as long as they can be. */
+export function runsMarked(table: MarkedRuns, line: number): [number, number][] {
+  const runs: [number, number][] = [];
+  let first: number | null = null;
+  for (let place = 0; place <= table.places; place++) {
+    const isIn = place < table.places && isMarked(table, line, place);
+    if (isIn && first === null) first = place;
+    if (isIn || first === null) continue;
+    runs.push([first, place - 1]);
+    first = null;
+  }
+  return runs;
+}

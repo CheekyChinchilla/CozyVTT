@@ -23,6 +23,7 @@ import { cellsUnder, pxToGridSquares, tokenFogCell, tokenRectPx } from '../coord
 import { applyViewport, clearLayer, drawSaved, pixelsUnder } from '../layerCanvas';
 import { isTokenVisibleTo } from '../tokenHitTest';
 import { ensureCanvas, type CanvasHolder } from './drawLights';
+import { drawnBox } from '../tokenPicture';
 import { drawTokens, tokenDrawnAt, type TokenDrawState } from './drawTokens';
 import { fogColour, type FogDrawState } from './drawFog';
 import { mapSizePx, viewportGrid, type Viewport } from './types';
@@ -92,7 +93,10 @@ export function drawTokensOverFog(
     const centre = tokenFogCell(grid, at, token.size);
     if (centre === null) continue;
     const fog = fogOn(centre);
-    if (!cellsUnder(grid, at, token.size).some((cell) => fogOn(cell.index) > fog)) continue;
+    // Its turned picture may reach squares its own box does not, and covers
+    // there what it covers on the token layer.
+    const box = drawnBox(token, at, state.tokens.tokenImages);
+    if (!cellsUnder(grid, box.position, box.size).some((cell) => fogOn(cell.index) > fog)) continue;
     ids.add(token.id);
     let picture: Picture | undefined = pictures[pictures.length - 1];
     if (picture?.fog !== fog) {
@@ -100,7 +104,7 @@ export function drawTokensOverFog(
       pictures.push(picture);
     }
     picture.tokens.push(token);
-    for (const cell of cellsUnder(grid, at, token.size, reach)) {
+    for (const cell of cellsUnder(grid, box.position, box.size, reach)) {
       if (fogOn(cell.index) > fog) picture.kept.set(cell.index, cell.position);
     }
   }

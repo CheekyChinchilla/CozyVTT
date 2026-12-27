@@ -730,6 +730,19 @@ describe('what each item does', () => {
     expect(h.api.addToken).toHaveBeenCalledWith('campaign-1', 'map-a', expect.objectContaining({ position: { x: 3, y: 10 } }));
   });
 
+  // One a map has held since before there was a limit on a token's size, which the server takes for no new one.
+  it('Duplicate Token of a token larger than there may be makes the copy as large as may be, and says so', async () => {
+    await chooseOn(goblin({ position: { x: 0, y: 6 }, size: { width: 14, height: 14 } }), 'Duplicate Token');
+    expect(h.api.addToken).toHaveBeenCalledWith('campaign-1', 'map-a', expect.objectContaining({ size: { width: 10, height: 10 } }));
+    expect(await screen.findByText('The copy is 10×10. Each side of a token is a whole number, 10 at most.')).toBeInTheDocument();
+  });
+
+  it('Save as Template of one says the template is as large as may be', async () => {
+    await chooseOn(goblin({ position: { x: 0, y: 6 }, size: { width: 14, height: 2 } }), 'Save as Template');
+    expect(h.api.saveTokenAsTemplate).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ size: { width: 10, height: 2 } }));
+    expect(await screen.findByText('The template is 10×2. Each side of a token is a whole number, 10 at most.')).toBeInTheDocument();
+  });
+
   it('Duplicate Token of a token with no place on the map adds nothing, and says to put it down first', async () => {
     render(<MapCanvas />);
     show(goblin({ position: JSON.parse('{"x":null,"y":10}') }));

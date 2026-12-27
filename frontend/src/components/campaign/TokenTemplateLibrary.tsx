@@ -25,6 +25,7 @@ import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
+import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
 import type { TokenTemplate, NpcStatBlock, Campaign } from '@/types';
 import { TokenType, AssetType, AssetScope, CampaignRole } from '@/types';
 import type { TokenDisplayMode } from '@/types';
@@ -178,7 +179,8 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
     if (!campaign || !viewedMap) return;
     setPlacingId(template.id);
 
-    const size = template.size || { width: 1, height: 1 };
+    const size = sizeOfNew(template.size);
+    setNotice(null);
     try {
       const tokenPayload = {
         name: template.name,
@@ -206,6 +208,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
         tokenPayload
       );
       useGameStore.getState().addToken(result.token, viewedMap.id);
+      setNotice(newSizeNote(template.size, 'token'));
     } catch (err) {
       // Placed from a list read before an update of the game system: the list is read again, as the update left it.
       if (await readAgainAfterUpdate(err, template.statBlock?.gameSystem, fetchTemplates)) {

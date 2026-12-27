@@ -427,7 +427,7 @@ describe('drawTokens', () => {
     // its prototype, neither of them text.
     const ctx = makeMockCtx();
     drawTokens(ctx, baseTokenState({
-      tokens: [makeToken('a', { name: 'Goblin', conditions: ['constructor', '__proto__', 'Prone'] })],
+      tokens: [makeToken('a', { name: 'Goblin', conditions: ['constructor', '__proto__', 'Prone'], size: { width: 2, height: 2 } })],
     }), viewport3x3);
     const texts = ctx.calls.filter((c) => c.method === 'fillText').map((c) => c.args[0]);
     expect(texts).toEqual(['G', 'CO', '__', 'PR']);
@@ -882,6 +882,7 @@ describe('drawDynamicLighting', () => {
     const gradients: number[][] = [];
     const gradient = { addColorStop: () => {} };
     const ctx = {
+      canvas: { width: 1200, height: 800 },
       globalCompositeOperation: 'source-over',
       fillStyle: '', filter: 'none', globalAlpha: 1, imageSmoothingEnabled: true,
       createRadialGradient: (...args: number[]) => { gradients.push(args); return gradient; },

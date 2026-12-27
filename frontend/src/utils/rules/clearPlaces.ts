@@ -54,27 +54,50 @@ export function isClearPlace(type: GridType, position: Point, size: Size, others
   });
 }
 
-/** A side of a map as a token may be put along it: `count` places a whole square apart, the first of them at `first`. */
-interface Steps { first: number; count: number }
+/**
+ * The places along one side of a map a token is asked about at, in order:
+ * those whole squares from where it is, and with no grid the two against the
+ * map's edges as well, which are seldom whole squares away. `room` is how far
+ * from the corner it may be. One larger than the map has none, and is kept to
+ * the corner (clampTokenPosition).
+ */
+function placesAlong(type: GridType, at: number, room: number): number[] {
+  if (room < 0) return [0];
+  const whole = Array.from({ length: Math.floor(at) + Math.floor(room - at) + 1 }, (_, i) => at - Math.floor(at) + i);
+  return type === 'none' ? [...new Set([0, ...whole, room])] : whole;
+}
+
+/** How many of some places in order are before a point. */
+function countBefore(places: readonly number[], point: number): number {
+  let [from, to] = [0, places.length];
+  while (from < to) {
+    const middle = Math.floor((from + to) / 2);
+    if (places[middle] < point) from = middle + 1;
+    else to = middle;
+  }
+  return from;
+}
 
 /**
- * The places along a side where a token `length` long shares more with
- * another than it may (sharesRoom): from the first one given up to the last,
- * which is not one of them. They are always in a row.
+ * Which of the places along a side a token `length` long shares more with
+ * another at than it may (sharesRoom): from the first one given up to the
+ * last, which is not one of them. They are always in a row.
  */
-function stepsSharing(type: GridType, { first, count }: Steps, length: number, otherFrom: number, otherLength: number): [number, number] {
-  const shares = (step: number): boolean => sharesRoom(type, first + step, length, otherFrom, otherLength);
-  let from = Math.min(count, Math.max(0, Math.floor(otherFrom - length - first)));
-  let to = Math.max(from, Math.min(count, Math.ceil(otherFrom + otherLength - first) + 1));
+function placesSharing(type: GridType, places: readonly number[], length: number, otherFrom: number, otherLength: number): [number, number] {
+  const shares = (index: number): boolean => sharesRoom(type, places[index], length, otherFrom, otherLength);
+  let from = countBefore(places, otherFrom - length);
+  let to = Math.max(from, countBefore(places, otherFrom + otherLength));
   while (from < to && !shares(from)) from++;
   while (to > from && !shares(to - 1)) to--;
   return [from, to];
 }
 
 /**
- * The clear place fewest squares from a position on the map, by whole ones
- * from it, the token whole on the map; of several as near, the one furthest
- * right, then the highest. Null where there is none.
+ * The clear place nearest to a position on the map, the token whole on the
+ * map, or at its corner the way it is larger than the map: of those whole
+ * squares from the position, and with no grid those against the map's edges
+ * (placesAlong). Of several as near, the one furthest right, then the
+ * highest. Null where there is none.
  *
  * Each other token takes a rectangle of places, whose corners are marked, and
  * one walk over the places adds the marks up: comparing every place with
@@ -82,35 +105,36 @@ function stepsSharing(type: GridType, { first, count }: Steps, length: number, o
  */
 export function nearestClearPlace({ type, cols, rows }: CellsOfBoxes, start: Point, size: Size, others: readonly CentredToken[]): Point | null {
   const covers = footprintOf(size);
-  const stepsAlong = (at: number, room: number): Steps => ({ first: at - Math.floor(at), count: Math.floor(at) + Math.floor(room - at) + 1 });
-  const across = stepsAlong(start.x, cols - covers.width);
-  const up = stepsAlong(start.y, rows - covers.height);
-  if (across.count <= 0 || up.count <= 0) return null;
+  const across = placesAlong(type, start.x, cols - covers.width);
+  const up = placesAlong(type, start.y, rows - covers.height);
 
-  const stride = across.count + 1;
-  const marks = new Int32Array(stride * (up.count + 1));
+  const stride = across.length + 1;
+  const marks = new Int32Array(stride * (up.length + 1));
   for (const other of others) {
     const place = placeOf(other.position);
     if (!place) continue;
     const { width, height } = sizeInCells(other.size);
-    const [left, right] = stepsSharing(type, across, size.width, place.x, width);
-    const [bottom, top] = stepsSharing(type, up, size.height, place.y, height);
+    const [left, right] = placesSharing(type, across, size.width, place.x, width);
+    const [bottom, top] = placesSharing(type, up, size.height, place.y, height);
     marks[bottom * stride + left] += 1;
     marks[bottom * stride + right] -= 1;
     marks[top * stride + left] -= 1;
     marks[top * stride + right] += 1;
   }
 
+  // Counted to a thousandth, as positions are kept, so places as far are as far whatever the arithmetic loses.
+  const farAcross = across.map((x) => roundPosition(x - start.x) ** 2);
+  const farUp = up.map((y) => roundPosition(y - start.y) ** 2);
   let best: Point | null = null;
   let bestFar = Infinity;
-  for (let y = 0; y < up.count; y++) {
-    for (let x = 0; x < across.count; x++) {
+  for (let y = 0; y < up.length; y++) {
+    for (let x = 0; x < across.length; x++) {
       const at = y * stride + x;
       // How many tokens are over this place: what the marks up to it come to.
       marks[at] += (x > 0 ? marks[at - 1] : 0) + (y > 0 ? marks[at - stride] : 0) - (x > 0 && y > 0 ? marks[at - stride - 1] : 0);
       if (marks[at] > 0) continue;
-      const position = { x: across.first + x, y: up.first + y };
-      const far = Math.round(position.x - start.x) ** 2 + Math.round(position.y - start.y) ** 2;
+      const position = { x: across[x], y: up[y] };
+      const far = farAcross[x] + farUp[y];
       if (far > bestFar || (far === bestFar && best && (position.x < best.x || (position.x === best.x && position.y < best.y)))) continue;
       best = position;
       bestFar = far;

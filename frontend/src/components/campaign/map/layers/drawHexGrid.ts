@@ -96,11 +96,13 @@ function wholeRepeatsFrom(from: number, repeat: number, least: number, most: num
  * Copies the lines on from a canvas that holds them, for the part of the map
  * on `ctx`. They are stroked only for another zoom, layout, colour or size of
  * the screen: a pan copies the same ones from elsewhere, so it costs the same
- * however many hexes there are. False, with nothing drawn, for the first frame
- * of those: a wheel or a pinch has another zoom at every step, and sizing a
+ * however many hexes there are. Where a canvas for all of that part would be
+ * larger than a browser may draw (MAX_BACKING_PIXELS), as beside a map's own
+ * canvas near that size, it holds half the height or less, and is copied once
+ * for each piece from the top down. False, with nothing drawn, for the first
+ * frame of a zoom: a wheel or a pinch has another at every step, and sizing a
  * canvas as large as the screen for each would be work for nothing. False too
- * where no canvas can be made for them, or only one larger than a browser may
- * draw (MAX_BACKING_PIXELS).
+ * where no canvas can be made for them.
  */
 function copyKeptLines(ctx: CanvasRenderingContext2D, map: HexMap, scale: number, { cache, dpr, pan }: KeptHexLines): boolean {
   // From here on in canvas pixels. `origin` is where the map's top left is.
@@ -111,11 +113,15 @@ function copyKeptLines(ctx: CanvasRenderingContext2D, map: HexMap, scale: number
   const repeat = hexRepeatPx(map);
   const step = { w: repeat.w * perMapPx, h: repeat.h * perMapPx };
   const w = Math.ceil(Math.min(ctx.canvas.width, mapPx.w) + SPARE_REPEATS * step.w);
-  const h = Math.ceil(Math.min(ctx.canvas.height, mapPx.h) + SPARE_REPEATS * step.h);
-  if (w * h > MAX_BACKING_PIXELS) {
+  const seenHigh = Math.min(ctx.canvas.height, mapPx.h);
+  const spareHigh = SPARE_REPEATS * step.h;
+  const mostHigh = Math.floor(MAX_BACKING_PIXELS / w) - spareHigh;
+  if (!(mostHigh > 0)) {
     dropHexLines(cache);
     return false;
   }
+  const pieceHigh = Math.ceil(seenHigh / Math.ceil(seenHigh / mostHigh));
+  const h = Math.floor(pieceHigh + spareHigh);
 
   const key = [map.type, map.cellPx, perMapPx, ctx.strokeStyle, ctx.lineWidth, w, h];
   const held = cache.current;
@@ -141,13 +147,20 @@ function copyKeptLines(ctx: CanvasRenderingContext2D, map: HexMap, scale: number
     cache.current = { key, canvas, start };
   }
 
-  // Anywhere the copy reaches both ends of what is seen of the map.
-  const placed = (from: number, along: number, length: number, seen: number, repeats: number, started: number) =>
-    wholeRepeatsFrom(from - started, repeats, Math.min(seen, from + along) - length + 0.5, Math.max(0, from) - 0.5);
-  const x = placed(origin.x, mapPx.w, w, ctx.canvas.width, step.w, start.x);
-  const y = placed(origin.y, mapPx.h, h, ctx.canvas.height, step.h, start.y);
+  // Each piece from wherever the kept lines reach both of its ends. No two
+  // share a row, so no line is drawn over itself.
+  const placed = (from: number, to: number, length: number, origin: number, repeats: number, started: number) =>
+    wholeRepeatsFrom(origin - started, repeats, to - length, from);
+  const left = Math.max(0, Math.floor(origin.x));
+  const right = Math.min(ctx.canvas.width, Math.ceil(origin.x + mapPx.w));
+  const bottom = Math.min(ctx.canvas.height, Math.ceil(origin.y + mapPx.h));
+  const x = placed(left, right, w, origin.x, step.w, start.x);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(canvas, x, y);
+  for (let top = Math.max(0, Math.floor(origin.y)); top < bottom; top += pieceHigh) {
+    const end = Math.min(top + pieceHigh, bottom);
+    const y = placed(top, end, h, origin.y, step.h, start.y);
+    ctx.drawImage(canvas, left - x, top - y, right - left, end - top, left, top, right - left, end - top);
+  }
   return true;
 }
 

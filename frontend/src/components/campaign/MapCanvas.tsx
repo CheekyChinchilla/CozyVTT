@@ -68,9 +68,9 @@ import {
 } from './map/layers';
 import { createVisionCache } from './map/vision';
 import { lightsThatShine, sightRadiusInCells } from '@/utils/storedGeometry';
-import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, isTokenVisibleTo, tokenCoversCell } from './map/tokenHitTest';
+import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, isTokenVisibleTo, isPointerOn, type TokenPointer } from './map/tokenHitTest';
 import { dropHexLines, type HexLinesCache } from './map/layers/drawHexGrid';
-import { cachedTokenImage } from './map/layers/drawTokens';
+import { cachedTokenImage } from './map/tokenPicture';
 import { revealedSetFromFogState } from './map/fogSelection';
 import { exploredCellsFromCoverage, diffNew } from './map/exploration';
 import { explorationReports } from './map/fogSends';
@@ -80,7 +80,7 @@ import { useMeasureTools } from './map/tools/useMeasureTools';
 import { useDoorTool } from './map/tools/useDoorTool';
 import { useWallTool } from './map/tools/useWallTool';
 import { useDrawTool, DEFAULT_DRAW_SETTINGS, type DrawSettings, type DrawToolKind } from './map/tools/useDrawTool';
-import type { MapTool, PointerAt } from './map/tools/types';
+import type { MapTool, PointerAt, PointerOnMap } from './map/tools/types';
 import { usePaintSurface } from './map/paint/usePaintSurface';
 import { usePaintGuards } from './map/paint/usePaintGuards';
 import { rememberPictureAsset, useMapPictureKind } from './map/paint/mapPicture';
@@ -111,7 +111,7 @@ import { areaSizes } from './map/aoeSize';
 import DistanceBox from './DistanceBox';
 import type { DoorViewer } from './map/doorAccess';
 import { announcedStanding, standingAt, standingThereNote, tokenStanding } from './map/standing';
-import { droppedPosition, gridExtentPx, gridSquaresToPx, hasGridLines, isHex, mapCells, mapGrid, measuredAt, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
+import { droppedPosition, exactPositionAt, gridExtentPx, gridSquaresToPx, hasGridLines, isHex, mapCells, mapGrid, measuredAt, measuredFrom, positionAt, squareOf, tokenFogCell } from './map/coords';
 import { isTypingInto } from './map/typingTarget';
 import { keyBelongsToMap, mapKeyAction, createRepeatPacer, ARROW_REPEAT_MS, MAP_KEYS_HINT } from './map/keyboard';
 import { selectableTokens, nextSelectedId, squareFromArrow, panToKeepInView, keepInViewMargin, settleArrowEcho, type ArrowKey, type StepDirection } from './map/selection';
@@ -137,6 +137,7 @@ import { publishViewCentre, forgetViewCentre } from './map/viewCentre';
 import { tokenMenuHasItems, tokenMenuItems, type TokenMenuActions, type TokenMenuView } from './map/tokenMenuItems';
 import { doorMenuItems } from './map/doorMenuItems';
 import { mapControlItems, mapControlsTitle, gridColorLabel, rulerColorLabel, type MapControlsActions } from './map/mapControlItems';
+import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
 import { tokenCopyRequest, copyController, copyPosition, NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { useRenderLoop, type MapLayer } from './map/useRenderLoop';
@@ -525,7 +526,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     cells: currentMap ? mapCells(currentMap) : null,
     // Asked at a press, by when all three are known.
     measuresFromToken: () => effectiveRulerOrigin !== null,
-    picksUpAt: (at) => getMovableTokenAtPosition(at.x, at.y) !== null,
+    picksUpAt: (at) => getMovableTokenAt(at) !== null,
     holdsToken: () => draggedToken !== null,
   });
 
@@ -1960,7 +1961,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   const { tool: doorTool, doorAt, setDoorType, hoveredDoorId, setHoveredDoorId } = useDoorTool({
     mapId: currentMap?.id, wallSegments, doorViewer, zoom: mapControls.zoom,
     wallMode, fogMode, lightMode, holdingToken: draggedToken !== null,
-    tokenTakesClick: ({ gridCoords }) => draggedToken !== null || getMovableTokenAtPosition(gridCoords.x, gridCoords.y) !== null,
+    tokenTakesClick: (at) => draggedToken !== null || getMovableTokenAt(at) !== null,
     carryWallHistory, socket, ownEdits, showToast, markDirty,
   });
 
@@ -2533,9 +2534,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   }, [currentMap, previewing, tokens, tokenView, mapControls.zoom, mapControls.panOffset, ruleFor, viewerOwn, previewControls, previewedPlane, viewerRevealed, gmShowSpiritTokens]);
   const drawnIds = useMemo(() => new Set(drawnTokens.map((t) => t.id)), [drawnTokens]);
 
-  /**
-   * Check if a grid coordinate is within a token's bounds
-   */
+  /** A pointer on a map, as the tokens under it are looked for (map/tokenHitTest.ts). */
+  const tokenPointer = useCallback(
+    (map: CampaignMap, { gridCoords, mapPx }: PointerOnMap): TokenPointer =>
+      ({ position: gridCoords, point: exactPositionAt(mapGrid(map), mapPx), images: tokenImages }),
+    [tokenImages]
+  );
+
   /**
    * The token the hover panel may name. In a preview that is only what the
    * preview draws, by the same shown-token rule and the previewed fog: the
@@ -2543,13 +2548,14 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
    * watching the projector.
    */
   const getHoverTokenAt = useCallback(
-    (gridX: number, gridY: number): Token | null => {
+    (at: PointerOnMap): Token | null => {
       if (!currentMap) return null;
-      if (!previewing) return pickTokenAt(tokens, gridX, gridY, currentMap, tokenView);
+      const pointer = tokenPointer(currentMap, at);
+      if (!previewing) return pickTokenAt(tokens, pointer, currentMap, tokenView);
       const viewport = viewportOf(currentMap, mapControls.zoom, mapControls.panOffset);
       const rule = (currentMap.lightingEnabled ?? false) ? ruleFor(tokens.filter(viewerOwn), viewport) : null;
       const shown = previewTokens(tokens, viewerOwn, previewControls, rule?.canSee ?? null, viewport, previewedPlane);
-      return pickTokenAt(shown, gridX, gridY, currentMap, {
+      return pickTokenAt(shown, pointer, currentMap, {
         isGM: false,
         revealedCells: viewerRevealed,
         isOwnToken: viewerOwn,
@@ -2558,15 +2564,15 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         mapHeight: currentMap.height,
       });
     },
-    [tokens, currentMap, tokenView, previewing, previewedPlane, mapControls.zoom, mapControls.panOffset, ruleFor, viewerOwn, viewerRevealed, gmShowSpiritTokens, previewControls]
+    [tokens, currentMap, tokenPointer, tokenView, previewing, previewedPlane, mapControls.zoom, mapControls.panOffset, ruleFor, viewerOwn, viewerRevealed, gmShowSpiritTokens, previewControls]
   );
 
-  const getTokenAtPosition = useCallback(
-    (gridX: number, gridY: number): Token | null => {
+  const getTokenAt = useCallback(
+    (at: PointerOnMap): Token | null => {
       if (!currentMap) return null;
-      return pickTokenAt(tokens, gridX, gridY, currentMap, tokenView);
+      return pickTokenAt(tokens, tokenPointer(currentMap, at), currentMap, tokenView);
     },
-    [tokens, currentMap, tokenView]
+    [tokens, currentMap, tokenPointer, tokenView]
   );
 
   /**
@@ -2593,9 +2599,9 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
   );
 
   /**
-   * The topmost token on a cell that this user is allowed to move.
+   * The topmost token under a pointer that this user is allowed to move.
    *
-   * Distinct from `getTokenAtPosition`, which answers "what is drawn here" and
+   * Distinct from `getTokenAt`, which answers "what is drawn here" and
    * is what hovering and the context menu want. Picking a token up has to look
    * further down the stack: an NPC sharing the square is drawn on top of it, and
    * stopping at that NPC left a player unable to pick up their own token at all.
@@ -2604,16 +2610,17 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
    * view counts hidden creatures, so a click on a hidden creature's square
    * picked it up unseen and the next click put it down somewhere new.
    */
-  const getMovableTokenAtPosition = useCallback(
-    (gridX: number, gridY: number): Token | null => {
+  const getMovableTokenAt = useCallback(
+    (at: PointerOnMap): Token | null => {
       if (!currentMap) return null;
-      if (!previewing) return pickMovableTokenAt(tokens, gridX, gridY, currentMap, canMoveToken, tokenView);
+      const pointer = tokenPointer(currentMap, at);
+      if (!previewing) return pickMovableTokenAt(tokens, pointer, currentMap, canMoveToken, tokenView);
       // The drawn list holds the tokens as the viewer is sent them; the one
       // taken is the token as it is.
-      const hit = pickMovableTokenAt(drawnTokens, gridX, gridY, currentMap, canMoveToken);
+      const hit = pickMovableTokenAt(drawnTokens, pointer, currentMap, canMoveToken);
       return hit ? tokens.find((t) => t.id === hit.id) ?? null : null;
     },
-    [tokens, currentMap, canMoveToken, tokenView, previewing, drawnTokens]
+    [tokens, currentMap, tokenPointer, canMoveToken, tokenView, previewing, drawnTokens]
   );
 
   // ============================================
@@ -2711,13 +2718,17 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
    * a drag anywhere else pans the map with the token still held.
    */
   const tokenTool: MapTool = {
-    down({ e, via, gridCoords }: PointerAt) {
+    down(at: PointerAt) {
+      const { e, via, gridCoords } = at;
       if (!currentMap) return false;
         // If we're already holding a token, place it on this click
         if (draggedToken && dragOffset && heldIdRef.current === draggedToken.id) {
           const own = useGameStore.getState().tokens[draggedToken.id] ?? draggedToken;
+          // Under the pointer as this screen draws it: a preview draws the token its viewer is sent.
+          const shown = (previewing && drawnTokens.find((t) => t.id === own.id)) || own;
+          const pointer = tokenPointer(currentMap, at);
           if (via === 'drag') {
-            if (tokenCoversCell(own, gridCoords.x, gridCoords.y)) {
+            if (isPointerOn(shown, pointer, currentMap)) {
               // Taken again by whichever of its squares the finger landed on.
               const offset = { x: gridCoords.x - own.position.x, y: gridCoords.y - own.position.y };
               carryRef.current = { tokenId: own.id, offset };
@@ -2729,7 +2740,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
             }
             return true;
           }
-          if (pressPutsBack(own, { at: gridCoords, byMouse: e.kind === 'mouse', carried: carrierSquare !== null }, currentMap)) {
+          if (pressPutsBack(shown, { at: pointer, byMouse: e.kind === 'mouse', carried: carrierSquare !== null }, currentMap)) {
             cancelHold();
             return true;
           }
@@ -2742,7 +2753,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
         // Deliberately looks past tokens this user cannot move rather than stopping
         // at whatever is drawn on top: a player standing on the same square as an
         // NPC could otherwise never pick their own token up again.
-        const token = getMovableTokenAtPosition(gridCoords.x, gridCoords.y);
+        const token = getMovableTokenAt(at);
         console.log('🔍 Movable token at click position:', token?.name || 'none');
 
         if (token) {
@@ -2782,7 +2793,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           // found as the viewer sees the map: in Player Preview, only what
           // the preview draws. On empty ground it clears the selection when
           // the button lifts, unless the press dragged the map.
-          const seen = via === 'drag' ? null : getHoverTokenAt(gridCoords.x, gridCoords.y);
+          const seen = via === 'drag' ? null : getHoverTokenAt(at);
           if (seen) {
             useGameStore.getState().selectToken(seen.id);
             setSelectionDetailsClosedFor(null);
@@ -2819,7 +2830,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       mapControls.stopDrag();
       if (carryRef.current) cancelHold();
     },
-    move({ e, via, gridCoords }: PointerAt) {
+    move(at: PointerAt) {
+      const { e, via, gridCoords } = at;
       if (!currentMap) return false;
         // What this move carries: for a finger, the token its drag took; for
         // a mouse or a pen, the held token, wherever it goes over the map.
@@ -2852,7 +2864,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           // read sitting beside live coordinates — "Brave Fighter (12, 8)" while
           // the cursor was over something else entirely. Reading the square under
           // the cursor also shows what you are about to land on.
-          setHoverToken(getHoverTokenAt(gridCoords.x, gridCoords.y));
+          setHoverToken(getHoverTokenAt(at));
 
           // Ghost follows the cursor — tokens layer only.
           markDirty('tokens');
@@ -2863,7 +2875,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           if (press && !press.panned && Math.hypot(e.clientX - press.x, e.clientY - press.y) > CLICK_COUNT_PX) press.panned = true;
 
           // Update hover token
-          const token = getHoverTokenAt(gridCoords.x, gridCoords.y);
+          const token = getHoverTokenAt(at);
           setHoverToken(token);
 
           // Pan moves the whole scene → repaint every layer.
@@ -3788,6 +3800,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           conditions: [],
         });
         useGameStore.getState().addToken(result.token, currentMap.id);
+        const note = newSizeNote(token.size, 'copy');
+        if (note) showToast(note, 'warning');
       } catch (err) {
         // Copied as the table held it before an update of the game system: the map is read again, as the update left it.
         if (await readAgainAfterUpdate(err, token.statBlock?.gameSystem, refreshCurrentMap)) {
@@ -3808,7 +3822,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           type: token.type,
           disposition: token.disposition,
           displayMode: token.displayMode || 'pog',
-          size: token.size,
+          size: sizeOfNew(token.size),
           notes: token.notes || null,
           hp: token.hp || null,
           showHpBar: token.showHpBar,
@@ -3816,6 +3830,8 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           sightRadius: token.sightRadius == null ? null : sightRadiusInCells(token.sightRadius),
         });
         showToast(`Saved ${tokenDisplayName(token)} as a template`, 'success');
+        const note = newSizeNote(token.size, 'template');
+        if (note) showToast(note, 'warning');
       } catch (err) {
         showToast(apiErrorMessage(err) || 'Could not save the token as a template', 'error');
       }
@@ -3888,13 +3904,13 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     const rect = canvasRef.current.getBoundingClientRect();
     const screenX = clientX - rect.left;
     const screenY = clientY - rect.top;
-    const gridCoords = mapControls.screenToGrid({ x: screenX, y: screenY });
+    const mapPx = screenToMapPx(screenX, screenY);
 
     // Check tokens first — they sit on a higher visual layer than doors. A
     // token whose menu would be empty for this viewer is passed over.
     // In Player Preview this finds a creature the preview hides too, and opens
     // the GM's menu for it: the GM previewing is still the GM.
-    const token = getTokenAtPosition(gridCoords.x, gridCoords.y);
+    const token = getTokenAt({ gridCoords: mapControls.screenToGrid({ x: screenX, y: screenY }), mapPx });
     if (token && tokenMenuHasItems(token, tokenMenuView(token))) {
       rememberMenuPoint(clientX, clientY);
       if (drawnIds.has(token.id)) useGameStore.getState().selectToken(token.id);
@@ -3908,7 +3924,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
     // Door hit-test: right-click opens the full door state menu (only in pan
     // mode), for a door the map offers this viewer
     if (!wallMode && !fogMode) {
-      const door = doorAt(screenToMapPx(screenX, screenY));
+      const door = doorAt(mapPx);
       if (door) {
         setDoorContextMenu({ door, x: clientX, y: clientY });
         return true;

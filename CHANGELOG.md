@@ -85,6 +85,16 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A duplicated token lands on a free square.** It went one square along and one up whatever stood there, so two copies of a token lay on each other, and the copy of a large creature covered part of it. See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
 
+- **A token larger than its map one way is added beside the others.** On a map two squares high, **Add to Map** put each creature three squares wide where you were looking, on top of the last. It now goes on the nearest free squares along the map.
+
+- **A token larger than 10×10 can be duplicated.** An older version may have left one on a map, and **Duplicate Token** failed on it. The copy is now made as large as a token may be, with a message that says so, and **Save as Template** and **Place on Map** do the same.
+
+- **A token's hit point bar and badges stay in view beside other tokens.** A token put on the map later, right below it or reaching over its edge, covered part of them. They now lie over the pictures of the tokens beside it; a token standing on another still covers what is under it.
+
+- **A token's condition badges are no wider than the token.** Zoomed out, a row of them ran over the tokens beside it, several squares to each side. Those with no room are now counted in the grey **+N** badge: zoom in to see up to four, or hover the token for them all.
+
+- **A turned Full Art token is hovered and picked up where you see it.** A click on the part of its picture that reached over the squares beside it missed it, and the card at the bottom left named a creature hidden under it. See [Turning a Token](docs/GM_GUIDE.md#turning-a-token).
+
 - **The arrow keys move a token that stands between two squares.** One left there by an older version or a script stayed where it was at every press, until it was dragged. A press now puts it on a whole square.
 
 - **A double click on the button that answers a question counts once.** The second click could do the same thing again as the question closed, so **Import** could make two copies of a Universal VTT map, and **Delete** could report an error for a map already gone.
@@ -205,6 +215,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Making a map much larger keeps its walls and lights within reach.** One reaching far past the map's edge could be moved millions of pixels away, and importing an archive of the campaign then left it out. A wall now ends 500 squares from the map, along the same line, and a light stops there.
 
+- **A map made larger is seen to its new edge at once.** On a map with dynamic lighting, what a token sees and a light reaches stopped at the old edge on pages already open, until the token, the light or a wall changed.
+
 - **Changing the size of a very large older map keeps its drawings in place.** On the largest maps made before version 1.5.1, drawings near the far edge were pushed together on one line.
 
 - **Importing a campaign keeps the fog of a map whose Grid Size was changed.** Such a map came in with every square hidden.
@@ -234,6 +246,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 - **Changing a token your players do not see no longer tells their browsers that something changed.** Editing, adding or deleting a hidden creature, or one out of a player's sight on a lit map, sent them the whole map again, without it, and so did changing the notes of one they see. Giving a character a new token picture told them it had a token, even a hidden one.
 
 - **How long a player's own change takes no longer hints at what you keep from them.** Moving their token or giving their character a new picture took a little longer during a fight they were not shown, and a new picture also while the character had a token hidden from them. Both are now answered first.
+
+- **A light behind a wall or a closed door no longer glows on your players' side of it.** On a map with dynamic lighting they saw a warm half circle against the wall where it stood. A light now glows only on ground that it lights and they can see. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
 
 - **On a map with dynamic lighting, players no longer hear of a move they do not see.** Putting down a creature out of a player's sight told their browser that it had gone, though it had never been there, and moving their own token named every creature out of its sight.
 

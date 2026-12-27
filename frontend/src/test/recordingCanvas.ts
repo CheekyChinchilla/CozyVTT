@@ -71,6 +71,20 @@ export function recordPaint(ctx: CanvasRenderingContext2D): { patterns: Recorded
   return { patterns, fills, strokes };
 }
 
+/** A Path2D that records what is traced into it, for `vi.stubGlobal('Path2D', RecordedPath)`: jsdom has none. */
+export class RecordedPath {
+  /** Every one made since the test set this empty. */
+  static made: RecordedPath[] = [];
+  readonly calls: Call[] = [];
+  constructor() { RecordedPath.made.push(this); }
+  private record(method: string, args: unknown[]) { this.calls.push({ method, args }); }
+  moveTo(...args: unknown[]) { this.record('moveTo', args); }
+  lineTo(...args: unknown[]) { this.record('lineTo', args); }
+  closePath() { this.record('closePath', []); }
+  rect(...args: unknown[]) { this.record('rect', args); }
+  ellipse(...args: unknown[]) { this.record('ellipse', args); }
+}
+
 /** Every picture the map asked for, to load by hand: jsdom loads none. */
 export const pictures: FakeImage[] = [];
 export class FakeImage {
