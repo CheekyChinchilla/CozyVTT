@@ -71,7 +71,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The Map Library and Edit Map keep up with your other tabs.** A map you create, import, rename or delete in one tab shows at once in the others, in an open Map Library too. An open **Edit Map** shows what was saved elsewhere and keeps what you have changed in it. See [Adding Maps to Your Campaign](docs/GM_GUIDE.md#adding-maps-to-your-campaign).
 
-- **The Activity tab names a deleted account's file that could not be deleted.** The server goes on trying for five minutes first. Such a file has no owner, so only an administrator can see it and delete it.
+- **The Activity tab names a deleted account's files that were left behind.** The server goes on trying to delete each for five minutes, and when it starts it names any that no line has named yet. Such a file has no owner, so only an administrator can see it and delete it.
 
 - **The library behind the backend's security headers moved to a new major version.** The headers sent are the same.
 

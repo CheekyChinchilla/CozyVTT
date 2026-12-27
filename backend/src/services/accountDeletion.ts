@@ -366,7 +366,7 @@ export const personalFilesBeingRemoved = {
  * person with many uploads waited on seven queries per file for an answer
  * that was already settled. Never rejects; removePersonalFiles says which it
  * could not delete, and what it had not reached when the server stopped stays
- * as assets owned by no one, which an administrator can delete.
+ * as assets owned by no one, which the next start names (filesWithNoOwner.ts).
  */
 export function removePersonalFilesAfterwards(personal: PersonalAsset[]): void {
   if (personal.length === 0) return;
