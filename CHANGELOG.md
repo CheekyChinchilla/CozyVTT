@@ -275,6 +275,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Nobody outside a campaign can hold up its table.** Someone running a campaign of their own on the same server could send changes naming your map, and yours waited behind them. They were always refused, and are now refused before they wait.
 
+- **The initiative order lists each combatant once.** A program signed in as the GM could put one creature in it thousands of times, and everyone at the table was sent every copy.
+
 - **A change, a message or a roll is made only if its sender may still make it.** One still waiting when its sender stopped being the GM, was removed from the campaign or lost the right to what it changed or deleted went through all the same. It is now refused, and nothing is changed.
 
 - **An administrator who loses the role changes nobody's account any more.** An invitation, an approval, a new password or a deletion still waiting its turn went through all the same. So did a change to someone else's character template by a person who had just lost the right to edit those.

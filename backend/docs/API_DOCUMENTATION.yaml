@@ -10055,6 +10055,7 @@ paths:
               properties:
                 tokenIds:
                   type: array
+                  description: The tokens to move. An id sent more than once counts once.
                   minItems: 1
                   maxItems: 500
                   items:

@@ -268,6 +268,15 @@ describe('a change made over REST to a map the table is not on', () => {
     expect(toPlayer).toEqual([]);
   });
 
+  it('moves a token whose id is sent several times once, and tells of it once', async () => {
+    await holds(preparedId, tokenOf('ash'), tokenOf('birch'));
+    const { toGm } = await sentWhile(async () => {
+      const { moved, message } = ok(await rest.post(`${maps(preparedId)}/tokens/move`).send({ tokenIds: ['ash', 'ash', 'ash'], targetMapId: otherId })).body;
+      expect([moved, message]).toEqual([[tokenOf('ash')], '1 token(s) moved']);
+    });
+    expect(toGm.map(([event]) => event).sort()).toEqual(['token:appeared', 'token:disappeared']);
+  });
+
   it('reads each map once, in its turn, to say which tokens stand there and which have gone', async () => {
     await holds(preparedId, tokenOf('ash'), tokenOf('birch'));
     const locked = jest.spyOn(mapTokens, 'withMapsLocked');

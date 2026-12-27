@@ -244,9 +244,10 @@ export function validateTokenShapes(
 
 /**
  * Moving tokens to another map of the campaign, all in one step. Token ids
- * are whatever the map stores (older maps hold ids that are not UUIDs).
+ * are whatever the map stores (older maps hold ids that are not UUIDs). One
+ * sent more than once is one token, moved and told of once.
  */
 export const MoveTokensSchema = z.object({
-  tokenIds: z.array(z.string().min(1).max(100)).min(1).max(500),
+  tokenIds: z.array(z.string().min(1).max(100)).min(1).max(500).transform((ids) => [...new Set(ids)]),
   targetMapId: z.uuid(),
 });

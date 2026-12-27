@@ -257,6 +257,13 @@ describe('the GM, sending the same payloads', () => {
     gm.emit('initiative.reorder', PAYLOADS['initiative.reorder']());
     expect((await state).combatants.map((c) => c.tokenId)).toEqual([tokenB, tokenA]);
   });
+
+  it('initiative.reorder lists each combatant once, however often its id is sent, and those left out after them', async () => {
+    const state = waitForEvent<{ combatants: Array<{ tokenId: string }> }>(player, 'initiative.state');
+    gm.emit('initiative.reorder', { orderedTokenIds: [tokenB, tokenB, 'nobody', tokenB] });
+    expect((await state).combatants.map((c) => c.tokenId)).toEqual([tokenB, tokenA]);
+    expect(getState(campaignId).combatants.map((c) => c.tokenId)).toEqual([tokenB, tokenA]);
+  });
 });
 
 describe('ping', () => {

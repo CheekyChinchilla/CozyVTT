@@ -789,17 +789,17 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (!Array.isArray(orderedTokenIds)) { refuse('orderedTokenIds must be an array'); return; }
 
       const state = getCombatState(socket.campaignId);
-      const combatantMap = new Map(state.combatants.map((c) => [c.tokenId, c]));
+      const left = new Map(state.combatants.map((c) => [c.tokenId, c]));
       const reordered: CombatantEntry[] = [];
       for (const id of orderedTokenIds) {
-        const c = combatantMap.get(id);
-        if (c) reordered.push(c);
+        const c = left.get(id);
+        if (!c) continue;
+        reordered.push(c);
+        // Each has one place, the first its id is sent for.
+        left.delete(id);
       }
-      // Keep any combatants not in the orderedTokenIds at the end
-      for (const c of state.combatants) {
-        if (!reordered.includes(c)) reordered.push(c);
-      }
-      state.combatants = reordered;
+      // Those whose id was not sent come after, as they stood.
+      state.combatants = [...reordered, ...left.values()];
       setCombatState(socket.campaignId, state);
       ack?.({ ok: true });
       await broadcastInitiativeState(socket.campaignId);
