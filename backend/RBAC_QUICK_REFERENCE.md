@@ -224,7 +224,11 @@ A change of a map waits for the ones ahead of it, so the role read as it
 arrived is read again under the map's lock (`roleNow` in
 `websocket/mapAccess.ts`), and the lower of the two decides. A new write of a
 map gets this by going through `withMapLockedFor` (a socket event) or
-`withMapsLockedForGm` (a route in `routes/maps.ts`).
+`withMapsLockedForGm` (a route in `routes/maps.ts`). A new row waits too, for
+its campaign's, so whoever writes one is asked once it is written: a GM's with
+`writeAsGm`, a member's note or macro with `writeAsMember` (both in
+`services/gmNow.ts`), a roll with `storeRoll` (`websocket/tokenRolls.ts`) and a
+message in its handler.
 
 The spectator clause matters: `controlledBy` is set once and is not cleared when
 someone is demoted, so a spectator can still hold a token from their time as a player.
@@ -287,14 +291,15 @@ these rules, and sends through `drawingSentTo`.**
 #### Who may read a whisper
 
 ```typescript
-// Any current member but the sender; null for anyone else.
+// Any current member but the sender; null for anyone else. Asked again, with
+// the transaction, once the whisper is written.
 const recipient = await whisperRecipient(campaignId, socket.userId, recipientId);
 if (!recipient) return refuse(WHISPER_RECIPIENT_REFUSAL);
 ```
 
 A whisper is a chat message with a `recipientId`. Whoever may chat may send
 one, spectators included, to any current member of the campaign but
-themselves (`whisperRecipient`, one membership read; the handler refuses a
+themselves (`whisperRecipient`, a membership read; the handler refuses a
 whisper to oneself first, with `WHISPER_SELF_REFUSAL`). It is stored as type
 `WHISPER` with the recipient, and two people read it: its sender and its
 recipient. The GM is not copied, and reads a whisper only when they are one

@@ -1,6 +1,6 @@
 // ============================================
-// Whether the one who asked for a GM's change is still the GM, asked once the
-// change has what it waited for.
+// Whether the one who asked for a GM's change is still the GM, and for a
+// member's still in the campaign, asked once the change has what it waited for.
 //
 // A change can wait: for its campaign's row, for a session step ahead of it,
 // for the package its stat block is of. The route or the event asked the role
@@ -26,15 +26,24 @@ export class NotTheGmNow extends Error {
   }
 }
 
+/** Thrown where the sender of a member's change has left the campaign, or been taken out, by the time it is made. */
+class NotAMemberNow extends Error {
+  constructor() {
+    super('The sender is no longer in the campaign');
+  }
+}
+
 export const NOT_THE_GM = { status: 403, error: 'Forbidden', message: GM_ROLE_NEEDED_MESSAGE } as const;
 export const NOT_A_MEMBER = { status: 403, error: 'Forbidden', message: NOT_A_MEMBER_MESSAGE } as const;
 
 /** What a route answers a sender who is not the GM any more: what campaignGM answers them (middleware/rbac.ts). */
 export const gmRefusalFor = (role: string | undefined): typeof NOT_THE_GM | typeof NOT_A_MEMBER => (role === undefined ? NOT_A_MEMBER : NOT_THE_GM);
 
-/** What a route answers for an error it caught: that its sender is not the GM any more, or that its change could not wait (notMadeAnswer). Null for any other error. */
-export const refusalOf = (error: unknown): { status: number; error: string; message: string } | null =>
-  (error instanceof NotTheGmNow ? gmRefusalFor(error.role) : notMadeAnswer(error));
+/** What a route answers for an error it caught: that its sender is not the GM or a member any more, or that its change could not wait (notMadeAnswer). Null for any other error. */
+export const refusalOf = (error: unknown): { status: number; error: string; message: string } | null => {
+  if (error instanceof NotTheGmNow) return gmRefusalFor(error.role);
+  return error instanceof NotAMemberNow ? NOT_A_MEMBER : notMadeAnswer(error);
+};
 
 /** What an event answers for an error its handler caught, where its sender is not the GM any more: `gmOnly`, or that they are in no campaign. Null for any other error. */
 export const gmEventRefusal = (error: unknown, gmOnly: string): string | null => (error instanceof NotTheGmNow ? refusalFor(error.role, gmOnly) : null);
@@ -81,6 +90,15 @@ export function writeAsGm<T>(sender: MapMember, write: (tx: Prisma.TransactionCl
   return changeThatWaits(sender.userId, async (tx) => {
     const written = await write(tx);
     await holdToGm(tx, sender);
+    return written;
+  });
+}
+
+/** Store, change or remove something of a member's own in the campaign, as writeAsGm does for its GM: whether they are still in it is asked once it is written. Throws NotAMemberNow, having changed nothing. */
+export function writeAsMember<T>(sender: MapMember, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return changeThatWaits(sender.userId, async (tx) => {
+    const written = await write(tx);
+    if ((await roleNow(tx, sender)) === undefined) throw new NotAMemberNow();
     return written;
   });
 }

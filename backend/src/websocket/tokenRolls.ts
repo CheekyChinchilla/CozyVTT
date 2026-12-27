@@ -1,11 +1,16 @@
 /**
- * Who a roll made from a token is for: as it is made, and in the dice log.
+ * Who a roll made from a token is for, as it is made and in the dice log, and
+ * how a roll is stored there.
  */
 
+import type { DiceRoll, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
+import { changeThatWaits, LIVE_CHANGE } from '../services/changeThatWaits';
+import { canRollDice } from '../services/permissions';
 import { listedInOrder, planesOn, tokensSentTo, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
 import { readTokens } from '../utils/prisma-json';
 import { getState as getCombatState } from './initiativeState';
+import { roleNow, type MapMember } from './mapAccess';
 
 /** The members but the GM who are told of a roll, and whether that is every one of them. */
 export interface ToldOfRoll { told: ReadonlySet<string>; everyone: boolean }
@@ -50,4 +55,21 @@ export async function playersToldOfRoll(campaignId: string, mapId: string, token
     return has.some((t) => t.id === tokenId);
   });
   return { told: new Set(players.length > 0 ? told.map((m) => m.userId) : []), everyone: told.length === asked.length };
+}
+
+/** Thrown where the one who rolled is a spectator, or has left the campaign (undefined), by the time their roll is stored. */
+export class MayNotRollNow extends Error {
+  constructor(readonly role: string | undefined) {
+    super('The one who rolled may not roll any more');
+  }
+}
+
+/** Store a member's roll in the dice log, after the ones they made there before it. Whether they may still roll is asked once it is written, which it may have waited for. Throws MayNotRollNow, having stored nothing. */
+export function storeRoll(member: MapMember, roll: Omit<Prisma.DiceRollUncheckedCreateInput, 'campaignId' | 'userId'>): Promise<DiceRoll> {
+  return changeThatWaits(member.userId, async (tx) => {
+    const stored = await tx.diceRoll.create({ data: { ...roll, campaignId: member.campaignId, userId: member.userId! } });
+    const role = await roleNow(tx, member);
+    if (!canRollDice(role)) throw new MayNotRollNow(role);
+    return stored;
+  }, { ...LIVE_CHANGE, line: `dice:${member.campaignId}` });
 }

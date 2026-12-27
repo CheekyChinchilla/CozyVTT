@@ -101,15 +101,17 @@ export { WHISPER_SELF_REFUSAL, WHISPER_RECIPIENT_REFUSAL } from '../validators/c
  * right to chat, which every member has. Returns the recipient's id and
  * display name, for the message sent to both, or null when they may not be
  * whispered to. The chat handler refuses a whisper to oneself before asking,
- * with its own answer; this refuses it too.
+ * with its own answer; this refuses it too. It asks twice, the second time
+ * in the transaction that stores the whisper (`db`).
  */
 export async function whisperRecipient(
   campaignId: string,
   senderId: string,
-  recipientId: string
+  recipientId: string,
+  db: Prisma.TransactionClient = prisma
 ): Promise<{ id: string; displayName: string } | null> {
   if (recipientId === senderId) return null;
-  const membership = await prisma.campaignMembership.findUnique({
+  const membership = await db.campaignMembership.findUnique({
     where: { userId_campaignId: { userId: recipientId, campaignId } },
     select: { user: { select: { id: true, displayName: true } } },
   });

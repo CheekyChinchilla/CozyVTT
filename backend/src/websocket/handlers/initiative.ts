@@ -19,7 +19,6 @@ import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/pris
 import { ofTheServersOwn, withMapsLocked } from '../../utils/mapTokens';
 import { JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
 import { getSpiritVisibilityBatch, listedInOrder, tokenNamed, tokensSentTo, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
-import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
   getState as getCombatState,
@@ -42,7 +41,7 @@ import {
 import { bestEffort, campaignSockets, getSocketInstance, hasSocketInstance, stillInCampaign } from '../utils';
 import { inBackground } from '../../utils/backgroundWork';
 import { stateRequestAllowed, withinCeiling, toldNotMade } from '../shared';
-import { playersToldOfRoll, storedForTold } from '../tokenRolls';
+import { MayNotRollNow, playersToldOfRoll, storedForTold, storeRoll } from '../tokenRolls';
 import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
 
 /** What a send needs of a socket; a connected one and a fetched one both have it. */
@@ -712,18 +711,20 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const byGm = role === 'GM';
       const visibility = byGm ? storedForTold(audience) : { secret: !audience.everyone };
       const { secret } = visibility;
-      const stored = await changeThatWaits(userId, (tx) => tx.diceRoll.create({
-        data: {
-          campaignId,
-          userId: userId!,
-          expression: usedExpression,
-          result: rolledValue,
-          breakdown: toJson(roll),
-          characterName: publicName,
-          purpose: `${publicName} Initiative`,
-          ...visibility,
-        },
-      }), { ...LIVE_CHANGE, line: `dice:${campaignId}` });
+      const stored = await storeRoll(member, {
+        expression: usedExpression,
+        result: rolledValue,
+        breakdown: toJson(roll),
+        characterName: publicName,
+        purpose: `${publicName} Initiative`,
+        ...visibility,
+      }).catch((error: unknown) => {
+        // One who became a spectator, or left the campaign, since the number
+        // was stored has no roll in its log, and nobody is told of one.
+        if (error instanceof MayNotRollNow) return null;
+        throw error;
+      });
+      if (!stored) return;
       const rollData = {
         id: stored.id,
         userId,

@@ -20,6 +20,7 @@ import { LIVE_CHANGE, NOT_MADE } from '../../services/changeThatWaits';
 import { MAP_TURN_LIMITS, tellInMapTurn, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import { prisma as appPrisma } from '../../config/database';
+import { WHISPER_RECIPIENT_REFUSAL } from '../../validators/chat';
 import { NOT_IN_CAMPAIGN } from '../mapAccess';
 import { getState, clearState, markPlayerRolled, playerHasRolled, setState } from '../initiativeState';
 import { applyRoleToLiveSockets, clearCampaignFromLiveSockets } from '../utils';
@@ -275,6 +276,59 @@ it('dice.clearHistory, which waits for the campaign, ends the same ways', async 
     limit.restore();
   }
   expect(await cleared()).toEqual(before);
+});
+
+describe('what is said and rolled while the campaign is held', () => {
+  const said = () => prisma.message.findMany({ where: { campaignId }, select: { type: true, content: true } });
+  const rolled = () => prisma.diceRoll.findMany({ where: { campaignId }, select: { expression: true } });
+  const say: Event = ['chat.message', { content: 'The mill is empty.' }, true];
+  const roll: Event = ['dice.roll', { expression: '1d20', tokenId: TOKEN.id }, true];
+  /** What `socket` is answered, where `meanwhile` happens while its event waits for the campaign. */
+  const once = (socket: Socket, event: Event, meanwhile: () => Promise<unknown>) => askedWhileHeld(prisma, { lock: theCampaign, ask: () => answerOf(socket, event), meanwhile });
+
+  afterEach(async () => {
+    clearState(campaignId);
+    await prisma.message.deleteMany({ where: { campaignId } });
+    await prisma.diceRoll.deleteMany({ where: { campaignId } });
+  });
+
+  it('a GM’s message is a player’s once they are one', async () => {
+    const heard = waitForEvent<{ type: string }>(player, 'chat.message', 4000);
+    expect(await once(sender, say, () => become('PLAYER'))).toMatchObject({ ok: true });
+    expect((await heard).type).toBe('PLAYER');
+    expect(await said()).toEqual([{ type: 'PLAYER', content: 'The mill is empty.' }]);
+  });
+
+  it.each<[string, Event, 'SPECTATOR' | null, string]>([
+    ['a message of one who has been taken out', say, null, NOT_IN_CAMPAIGN],
+    ['a roll of one who has been taken out', roll, null, NOT_IN_CAMPAIGN],
+    ['a roll of one who only watches by now', roll, 'SPECTATOR', 'Spectators cannot roll dice'],
+  ])('%s is refused, and nobody hears of it', async (_what, event, role, error) => {
+    const heard: string[] = [];
+    player.onAny((name: string) => { heard.push(name); });
+    expect(await once(sender, event, () => become(role))).toEqual({ ok: false, error });
+    expect([...await said(), ...await rolled()]).toEqual([]);
+    expect(heard.filter((name) => name === 'chat.message' || name.startsWith('dice.'))).toEqual([]);
+  });
+
+  it('a whisper is refused once the one it is for has been taken out', async () => {
+    const whisper: Event = ['chat.message', { content: 'Follow the reeve.', recipientId: gmId }, true];
+    expect(await once(player, whisper, () => become(null))).toEqual({ ok: false, error: WHISPER_RECIPIENT_REFUSAL });
+    expect(await said()).toEqual([]);
+  });
+
+  it.each(['SPECTATOR', null] as const)('an initiative roll is not put in the dice log of a table its roller is %s at by then', async (role) => {
+    const heard: string[] = [];
+    player.onAny((name: string) => { heard.push(name); });
+    const order = waitForEvent(player, 'initiative.state', 6000);
+    await askedWhileHeld(prisma, {
+      lock: theCampaign,
+      ask: async () => { sender.emit('initiative.roll', { mapId, tokenId: TOKEN.id }); await order; },
+      meanwhile: () => become(role),
+    });
+    expect(await rolled()).toEqual([]);
+    expect(heard.filter((name) => name.startsWith('dice.'))).toEqual([]);
+  });
 });
 
 it('leaves a door its sender may open as a player to them, and shows them a locked one as a player is', async () => {

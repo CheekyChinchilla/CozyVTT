@@ -13,8 +13,9 @@ import type { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
-import { takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
+import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { changesWaiting, NOT_MADE, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { NOT_A_MEMBER_MESSAGE } from '../../middleware/rbac';
 import { getCharacterTemplate } from '../../utils/character-templates';
 import { toJson } from '../../utils/prisma-json';
 
@@ -137,6 +138,15 @@ it.each(WRITES)('%s is made once nobody has the row', async (_what, lock, asked)
   await hold.letGo();
   expect([200, 201]).toContain(await sent);
   expect(await stored()).not.toEqual(before);
+});
+
+it.each(WRITES.slice(0, 6))('%s is refused to one who has been taken out of the campaign while it waited', async (_what, lock, asked) => {
+  const { notes, macros } = await stored();
+  const { status, body } = await askedWhileHeld(prisma, {
+    lock, ask: asked, meanwhile: () => prisma.campaignMembership.delete({ where: { userId_campaignId: { userId: playerId, campaignId } } }),
+  });
+  expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_A_MEMBER_MESSAGE } });
+  expect(await stored()).toMatchObject({ notes, macros });
 });
 
 it('leaves the database to everyone else while many wait, and all are made once it is free', async () => {

@@ -7,7 +7,7 @@ import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permis
 import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
 import { changeThatWaits } from '../services/changeThatWaits';
-import { changeCampaignAsGm, refusalOf, holdToGm, senderOf, writeAsGm } from '../services/gmNow';
+import { changeCampaignAsGm, refusalOf, holdToGm, senderOf, writeAsGm, writeAsMember } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiative } from '../websocket/handlers/initiative';
 import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
@@ -1818,7 +1818,7 @@ router.post('/:campaignId/notes', campaignMember, async (req: AuthenticatedReque
       });
     }
 
-    const note = await changeThatWaits(userId, (tx) => tx.personalNote.create({
+    const note = await writeAsMember(senderOf(req), (tx) => tx.personalNote.create({
       data: {
         campaignId,
         userId,
@@ -1891,7 +1891,7 @@ router.put('/:campaignId/notes/:noteId', campaignMember, async (req: Authenticat
       return res.status(404).json({ error: 'Not Found', message: 'Note not found' });
     }
 
-    const note = await changeThatWaits(req.session.userId, (tx) => tx.personalNote.update({
+    const note = await writeAsMember(senderOf(req), (tx) => tx.personalNote.update({
       where: { id: owned.id },
       data: {
         ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
@@ -1916,7 +1916,7 @@ router.delete('/:campaignId/notes/:noteId', campaignMember, async (req: Authenti
   try {
     // deleteMany rather than delete: the whole ownership scope goes into the
     // one statement, so there is no window between checking and deleting.
-    const { count } = await changeThatWaits(req.session.userId, (tx) => tx.personalNote.deleteMany({
+    const { count } = await writeAsMember(senderOf(req), (tx) => tx.personalNote.deleteMany({
       where: {
         id: req.params.noteId,
         campaignId: req.params.campaignId,

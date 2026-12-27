@@ -11,14 +11,15 @@ import { toldNotMade, withinCeiling } from '../shared';
 import { toJson } from '../../utils/prisma-json';
 import { canRollDice } from '../../services/permissions';
 import { campaignSockets } from '../utils';
-import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
+import { LIVE_CHANGE } from '../../services/changeThatWaits';
 import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { DiceRollSchema } from '../../validators/dice';
 import { ackFrom, refuseRequest } from '../ack';
-import { playersToldOfRoll, storedForTold } from '../tokenRolls';
-import { NOT_IN_CAMPAIGN, refusalFor, roleIn, roleSince } from '../mapAccess';
+import { MayNotRollNow, playersToldOfRoll, storedForTold, storeRoll } from '../tokenRolls';
+import { NOT_IN_CAMPAIGN, refusalFor, roleIn } from '../mapAccess';
 
 const CLEAR_GM_ONLY = 'Only the GM can clear roll history';
+const SPECTATORS_CANNOT_ROLL = 'Spectators cannot roll dice';
 
 export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -45,7 +46,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
 
       // Spectators watch: they may talk in chat, and they may not roll.
       if (!canRollDice(role)) {
-        refuse('Spectators cannot roll dice');
+        refuse(SPECTATORS_CANNOT_ROLL);
         return;
       }
 
@@ -101,27 +102,16 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       const visibility = fromToken ? storedForTold(fromToken) : { secret: asksSecret };
       const { secret } = visibility;
 
-      // Asked again of a member whose role or campaign changed meanwhile.
-      const roleByNow = await roleSince(socket, { campaignId, userId, role });
-      if (!canRollDice(roleByNow)) {
-        refuse(refusalFor(roleByNow, 'Spectators cannot roll dice'));
-        return;
-      }
-
       // SECURITY: Save ALL rolls to database (including secret rolls for audit)
       // Secret rolls are marked but still saved for GM oversight and dispute resolution
-      const diceRoll = await changeThatWaits(userId, (tx) => tx.diceRoll.create({
-        data: {
-          campaignId,
-          userId: userId!,
-          expression,
-          result: rollResult.total,
-          breakdown: toJson(rollResult), // Store full RollResult
-          characterName: characterName || null,
-          purpose: purpose || null,
-          ...visibility, // What the history goes by
-        },
-      }), { ...LIVE_CHANGE, line: `dice:${campaignId}` });
+      const diceRoll = await storeRoll({ campaignId, userId, role }, {
+        expression,
+        result: rollResult.total,
+        breakdown: toJson(rollResult), // Store full RollResult
+        characterName: characterName || null,
+        purpose: purpose || null,
+        ...visibility, // What the history goes by
+      });
 
       // A roll is not a chat message, and no second row is written for it.
       //
@@ -191,6 +181,10 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       logger.debug('dice.roll', { expression, result: rollResult.total, userId, secret, campaignId });
     } catch (error) {
       if (toldNotMade(socket, ack, 'dice.roll', error)) return;
+      if (error instanceof MayNotRollNow) {
+        refuse(refusalFor(error.role, SPECTATORS_CANNOT_ROLL));
+        return;
+      }
       logger.error('dice.roll failed', { err: error });
       refuse(error instanceof DiceParserError ? `Dice roll failed: ${error.message}` : 'Failed to roll dice');
     }

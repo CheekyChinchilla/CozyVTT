@@ -9,8 +9,7 @@ import { Router, Response } from 'express';
 import { AuthenticatedRequest } from '../middleware/rbac';
 import { campaignMember } from '../middleware/compose';
 import { prisma } from '../config/database';
-import { changeThatWaits } from '../services/changeThatWaits';
-import { refusalOf } from '../services/gmNow';
+import { refusalOf, senderOf, writeAsMember } from '../services/gmNow';
 import { CreateDiceMacroSchema, UpdateDiceMacroSchema, MAX_MACROS_PER_CAMPAIGN } from '../validators/diceMacros';
 import logger from '../utils/logger';
 
@@ -63,7 +62,7 @@ router.post('/:campaignId/macros', campaignMember, async (req: AuthenticatedRequ
       });
     }
 
-    const macro = await changeThatWaits(userId, (tx) => tx.diceMacro.create({
+    const macro = await writeAsMember(senderOf(req), (tx) => tx.diceMacro.create({
       data: {
         campaignId,
         userId,
@@ -138,7 +137,7 @@ router.put('/:campaignId/macros/:macroId', campaignMember, async (req: Authentic
       return res.status(404).json({ error: 'Not Found', message: 'Macro not found' });
     }
 
-    const macro = await changeThatWaits(req.session.userId, (tx) => tx.diceMacro.update({
+    const macro = await writeAsMember(senderOf(req), (tx) => tx.diceMacro.update({
       where: { id: owned.id },
       data: {
         ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
@@ -165,7 +164,7 @@ router.delete('/:campaignId/macros/:macroId', campaignMember, async (req: Authen
   try {
     // deleteMany rather than delete: the whole ownership scope goes into the
     // one statement, so there is no window between checking and deleting.
-    const { count } = await changeThatWaits(req.session.userId, (tx) => tx.diceMacro.deleteMany({
+    const { count } = await writeAsMember(senderOf(req), (tx) => tx.diceMacro.deleteMany({
       where: {
         id: req.params.macroId,
         campaignId: req.params.campaignId,
