@@ -58,11 +58,11 @@ const TELL_AGAIN_MS = 250;
  * holds one map for a while and not until the server restarts.
  *
  * `tellMs`: for telling its pages, both tries together, less the time spent
- * working out what they are sent (MapTurn's `workOut`), which waits for
- * nobody and comes to its end, seconds on a map of thousands of walls. The rest
- * is a few reads of milliseconds; a try that waits for a connection fails
- * after CONNECT_TIMEOUT_MS (5 seconds), and two of those and the wait between
- * them fit. `saveMs`: beyond the time a change's transaction is given, which it is
+ * working out what they are sent (MapTurn's `workOut`), which waits for no
+ * database, only for other work of the kind, and comes to its end: seconds on a
+ * map of thousands of walls. The rest is a few reads of milliseconds; a try that
+ * waits for a connection fails after CONNECT_TIMEOUT_MS (5 seconds), and two of
+ * those and the wait between them fit. `saveMs`: beyond the time a change's transaction is given, which it is
  * undone after, so what is saved is not given up on.
  */
 export const MAP_TURN_LIMITS = { tellMs: 12_000, saveMs: 5_000 };
@@ -75,8 +75,8 @@ export interface MapTurn {
   /**
    * Work out what the pages are sent, ahead of sending it, with the server's
    * thread given back now and then to everybody else (givingWay). The turn
-   * is not given back for the time it takes, the wait for another map's work
-   * to be done among it. A page's share at a time (workOutAhead in
+   * is not given back for the time it takes, a long piece's wait for another
+   * map's to be done among it. A page's share at a time (workOutAhead in
    * websocket/utils.ts), so a map with many waits its turn between them.
    */
   workOut<T>(work: InSteps<T>): Promise<T>;

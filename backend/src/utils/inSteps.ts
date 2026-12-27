@@ -34,35 +34,56 @@ export function* timed<T>(work: InSteps<T>): InSteps<{ value: T; heldMs: number 
   }
 }
 
-/** How long the steps of one piece of work may hold the thread between them, in milliseconds, before it is given back. A step is never cut short, so one that takes longer holds it for as long as it takes. */
-export const THREAD_HELD = { atMostMs: 50 };
+/**
+ * How long the steps of one piece of work may hold the thread between them, in
+ * milliseconds, before it is given back, and how much of a piece is done
+ * without a place in the line for it (givingWay). A step is never cut short, so
+ * one that takes longer holds the thread for as long as it takes.
+ */
+export const THREAD_HELD = { atMostMs: 50, outOfLineMs: 25 };
+
+/** The steps of `work` until they have taken this long, one at least: what it comes to where that is all of it. */
+function goOn<T>(work: InSteps<T>, forMs: number): IteratorResult<void, T> {
+  const since = performance.now();
+  for (;;) {
+    const step = work.next();
+    if (step.done || performance.now() - since >= forMs) return step;
+  }
+}
 
 /**
- * The one piece of work in this process that is part done, and those waiting
- * for it. A piece keeps in memory all it has worked out so far, tens of
- * megabytes on the largest map, so the next is begun once it is done, however
+ * The one long piece of work in this process that is under way, and those
+ * waiting for it. A piece keeps in memory all it has worked out so far, tens of
+ * megabytes on the largest map, so the next goes on once it is done, however
  * many there are.
  */
-const inTurn = serialQueue();
+const inLine = serialQueue();
 
 /**
- * All of it, once whatever is part done has been finished, with the thread
- * given back to everybody else once it has been held for THREAD_HELD. It
- * waits for nothing but the thread: all behind it would wait for that too.
+ * All of it, with the thread given back to everybody else once it has been
+ * held for THREAD_HELD. What a map of ordinary size takes is done within
+ * `outOfLineMs`, and waits for nobody: or whoever has a few accounts and a map
+ * made for it could keep every other table waiting. More than that goes on in
+ * the line, one piece after another. It waits for nothing but the thread, as
+ * all behind it would wait for that too.
  *
  * Whoever asks has one piece here at a time, or one of them could keep the
- * rest waiting for a hundred: a map's pages are told in its turn, and a
- * member's requests are answered one after another
+ * rest of the line waiting for a hundred: a map's pages are told in its turn,
+ * and a member's requests are answered one after another
  * (middleware/oneAfterAnother.ts).
  */
-export function givingWay<T>(work: InSteps<T>): Promise<T> {
-  return inTurn(async () => {
-    for (let since = performance.now();;) {
-      const step = work.next();
+export async function givingWay<T>(work: InSteps<T>): Promise<T> {
+  const outOfLineMs = Math.min(THREAD_HELD.outOfLineMs, THREAD_HELD.atMostMs);
+  if (outOfLineMs > 0) {
+    const begun = goOn(work, outOfLineMs);
+    if (begun.done) return begun.value;
+    await nextTurn();
+  }
+  return inLine(async () => {
+    for (;;) {
+      const step = goOn(work, THREAD_HELD.atMostMs);
       if (step.done) return step.value;
-      if (performance.now() - since < THREAD_HELD.atMostMs) continue;
       await nextTurn();
-      since = performance.now();
     }
   });
 }

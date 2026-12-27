@@ -59,6 +59,55 @@ it('is begun once whatever is part done has been finished, however many ask, and
   expect(others).toBeGreaterThanOrEqual(9);
 });
 
+describe('beside a long piece that is part done', () => {
+  /** A clock that a step moves on by a millisecond, and a piece of ten seconds, whose steps are counted. */
+  function longPiece() {
+    let clock = 0;
+    jest.spyOn(performance, 'now').mockImplementation(() => clock);
+    const step = () => { clock += 1; };
+    const long = { steps: 0, isDone: false };
+    const work = function* (): InSteps<void> {
+      for (; long.steps < 10_000; long.steps += 1) {
+        step();
+        yield;
+      }
+      long.isDone = true;
+    };
+    return { long, work, step };
+  }
+
+  it('a short one is done without waiting for it', async () => {
+    const { long, work, step } = longPiece();
+    const first = givingWay(work());
+    const short = function* (): InSteps<string> {
+      for (let i = 0; i < 5; i += 1) {
+        step();
+        yield;
+      }
+      return 'a small map';
+    };
+    expect(await givingWay(short())).toBe('a small map');
+    expect(long.isDone).toBe(false);
+    await first;
+  });
+
+  it('another long one waits, once as much of it is done as a short one has', async () => {
+    const { long, work, step } = longPiece();
+    const first = givingWay(work());
+    let [steps, meanwhile] = [0, 0];
+    const second = givingWay((function* (): InSteps<void> {
+      for (; steps < 1000; steps += 1) {
+        step();
+        if (!long.isDone) meanwhile += 1;
+        yield;
+      }
+    })());
+    await Promise.all([first, second]);
+    expect(steps).toBe(1000);
+    expect(meanwhile).toBe(THREAD_HELD.outOfLineMs);
+  });
+});
+
 it('does not keep the next waiting once it has failed', async () => {
   const failing = function* (): InSteps<void> {
     yield;
