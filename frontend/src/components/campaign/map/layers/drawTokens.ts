@@ -7,7 +7,7 @@
 // ============================================
 
 import { TOKEN_HUES, HP_HUES, TEMP_HP_FILL, hpTier, hueColour, tokenKind } from '@/utils/tokenColours';
-import type { Position, Size, Token } from '@/types';
+import type { Token } from '@/types';
 import { TokenLayer, TokenType, TokenDisposition } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
 import { viewportGrid, type TokenAnimation, type Viewport } from './types';
@@ -15,7 +15,8 @@ import { tokenRectPx } from '../coords';
 import { conditionAbbreviation, MAX_CONDITION_BADGES } from '@/utils/conditions';
 import type { SystemEntry } from '@/game-systems/registry';
 import { isTokenDowned, isTokenVisibleTo, visibleTokenHp } from '../tokenHitTest';
-import { facing, turnedBox } from '@/utils/tokenRotation';
+import { cachedTokenImage, isWholePicture, type TokenImages } from '../tokenPicture';
+import { facing, isOnTurned, turnOf, type Turn } from '@/utils/tokenRotation';
 
 /** A badge code of one or two plain letters, digits or signs, drawn in the fixed width. */
 const PLAIN_CODE = /^[\x21-\x7e]{1,2}$/;
@@ -26,9 +27,6 @@ export const DOWNED_TOKEN_ALPHA = 0.45;
 /** The held token's picture is drawn this faded, on its square or carried. */
 const HELD_TOKEN_ALPHA = 0.6;
 
-/** How far past an edge still counts as on it, in map pixels: a turn is worked out in fractions. */
-const AT_EDGE_PX = 1e-6;
-
 /** Whether the held token is drawn on the square it stands on. */
 function heldOnOwnSquare(token: Token, drawnAt: { x: number; y: number } | null): boolean {
   return drawnAt !== null && drawnAt.x === token.position.x && drawnAt.y === token.position.y;
@@ -36,7 +34,7 @@ function heldOnOwnSquare(token: Token, drawnAt: { x: number; y: number } | null)
 
 export interface TokenDrawState {
   tokens: readonly Token[];
-  tokenImages: ReadonlyMap<string, HTMLImageElement>;
+  tokenImages: TokenImages;
   animatingTokens: ReadonlyMap<string, TokenAnimation>;
   /**
    * Where a token someone else is carrying is drawn (the store's `heldAt`).
@@ -184,27 +182,6 @@ function drawSelectionRing(ctx: CanvasRenderingContext2D, displayMode: string, z
   ctx.restore();
 }
 
-/**
- * Colour of the lettered circle drawn for a token with no art.
- *
- * Exported because the hover panel shows the same placeholder, and a second
- * copy of this would drift into showing a different colour for the same token.
- */
-/**
- * The cached art for a token, if the token has an address for it.
- *
- * The cache is keyed by token id, and the GM's holds the real art of every
- * token. A masked token arrives with no address under the same id, so the
- * address decides, not the cache; otherwise the GM's preview, the hover card
- * and the drag ghost would show the table a picture the player is not sent.
- */
-export function cachedTokenImage(
-  token: Pick<Token, 'id' | 'imageUrl'>,
-  images: ReadonlyMap<string, HTMLImageElement>
-): HTMLImageElement | undefined {
-  return token.imageUrl ? images.get(token.id) : undefined;
-}
-
 /** Turn what is drawn next to face `rotation` degrees, about a centre point. */
 function turnAboutCentre(ctx: CanvasRenderingContext2D, rotation: number | undefined, centerX: number, centerY: number): void {
   const degrees = facing(rotation);
@@ -214,6 +191,12 @@ function turnAboutCentre(ctx: CanvasRenderingContext2D, rotation: number | undef
   ctx.translate(-centerX, -centerY);
 }
 
+/**
+ * Colour of the lettered circle drawn for a token with no art.
+ *
+ * Exported because the hover panel shows the same placeholder, and a second
+ * copy of this would drift into showing a different colour for the same token.
+ */
 export function placeholderColor(token: Token): string {
   // An obscured token reaches a player with no kind and no disposition, so it
   // lands on the neutral stone below by itself; the GM, who holds the real
@@ -240,24 +223,13 @@ export function tokenDrawnAt(token: Token, state: TokenDrawState): { x: number; 
   return drawnPlace(token, state);
 }
 
-/** Whether a token is drawn as its whole picture, a rectangle that turns with it. Any other is a circle, a letter in one where it has no picture. */
-const isWholePicture = (token: Token, images: ReadonlyMap<string, HTMLImageElement>): boolean =>
-  token.displayMode === 'full-art' && cachedTokenImage(token, images) !== undefined;
-
-/** The upright box a token put at a position is drawn in: its own, or the one its turned picture reaches to. */
-export function drawnBox(token: Token, at: Position, images: ReadonlyMap<string, HTMLImageElement>): { position: Position; size: Size } {
-  if (!isWholePicture(token, images)) return { position: at, size: token.size };
-  const size = turnedBox(token.size, token.rotation);
-  return { position: { x: at.x + (token.size.width - size.width) / 2, y: at.y + (token.size.height - size.height) / 2 }, size };
-}
-
 /** A token drawn this frame, and where. */
 interface DrawnToken {
   token: Token;
   displayMode: string;
   geom: TokenGeometry;
-  /** Whether it is its whole picture (isWholePicture). */
-  picture: boolean;
+  /** The turn its whole picture is drawn with (isWholePicture); null for a circle, which is the same any way round. */
+  turn: Turn | null;
   /** Whether it is the held token, on its own square. */
   heldHere: boolean;
 }
@@ -272,18 +244,12 @@ interface DrawnToken {
 function isStoodOn(drawn: readonly DrawnToken[], index: number): boolean {
   const { centerX, centerY } = drawn[index].geom;
   for (let i = index + 1; i < drawn.length; i += 1) {
-    const { token, picture, geom } = drawn[i];
+    const { turn, geom } = drawn[i];
     const across = centerX - geom.centerX;
     const down = centerY - geom.centerY;
-    if (!picture) {
-      if (across * across + down * down < geom.radius * geom.radius) return true;
-      continue;
-    }
-    // The way back from the turn it is drawn with (turnAboutCentre).
-    const angle = (facing(token.rotation) * Math.PI) / 180;
-    const along = Math.abs(across * Math.cos(angle) + down * Math.sin(angle));
-    const beside = Math.abs(down * Math.cos(angle) - across * Math.sin(angle));
-    if (along <= geom.tokenWidth / 2 + AT_EDGE_PX && beside <= geom.tokenHeight / 2 + AT_EDGE_PX) return true;
+    if (turn
+      ? isOnTurned({ width: geom.tokenWidth, height: geom.tokenHeight }, turn, across, down)
+      : across * across + down * down < geom.radius * geom.radius) return true;
   }
   return false;
 }
@@ -548,7 +514,9 @@ export function drawTokens(
     const centerX = tokenX + tokenWidth / 2;
     const centerY = tokenY + tokenHeight / 2;
     const radius = Math.min(tokenWidth, tokenHeight) / 2;
-    drawn.push({ token, displayMode: token.displayMode || 'pog', picture: isWholePicture(token, state.tokenImages), geom: { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius }, heldHere });
+    // Worked out here once: isStoodOn asks it of every token drawn before this one.
+    const turn = isWholePicture(token, state.tokenImages) ? turnOf(token.rotation) : null;
+    drawn.push({ token, displayMode: token.displayMode || 'pog', turn, geom: { tokenX, tokenY, tokenWidth, tokenHeight, centerX, centerY, radius }, heldHere });
   }
 
   const beside: DrawnToken[] = [];

@@ -12,11 +12,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Token } from '@/types';
+import type { TokenImages } from './tokenPicture';
 
 /** `left` is whether no token wanted it at some moment while it was loading. */
 type Loaded = { state: 'loading'; left: boolean } | { state: 'loaded'; image: HTMLImageElement } | { state: 'failed' };
 
-export function useTokenImages(tokens: readonly Token[]): ReadonlyMap<string, HTMLImageElement> {
+export function useTokenImages(tokens: readonly Token[]): TokenImages {
   const byAddress = useRef(new Map<string, Loaded>());
   // Bumped when a picture finishes, so the map below is worked out again.
   const [finished, setFinished] = useState(0);

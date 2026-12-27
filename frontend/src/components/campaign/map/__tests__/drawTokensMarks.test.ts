@@ -4,7 +4,7 @@
  * covers what is under it, marks and all.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { Token } from '@/types';
 import { TokenDisposition, TokenLayer, TokenType } from '@/types';
 import { recordingContext, type Call } from '@/test/recordingCanvas';
@@ -102,6 +102,18 @@ describe("a token's bar and badges", () => {
   ])('lie over one beside a long picture turned %s', (_how, rotation, [ax, ay]) => {
     const calls = draw([token('A', ax, ay, 1), long(rotation, 4, 5)], { tokenImages: images });
     expect(aAndB(calls)).toEqual(['A', 'picture', 'bar', 'PO']);
+  });
+
+  // Asked of every token under every picture drawn after it, in every frame.
+  it('have the way each picture is turned worked out once in a frame, however many are on the map', () => {
+    const pictures = Array.from({ length: 30 }, (_, i) => ({ ...long(45, 4, 1 + (i % 9)), id: `B${i}` }));
+    const loaded = new Map(pictures.map(({ id }) => [id, document.createElement('img')]));
+    const cos = vi.spyOn(Math, 'cos');
+    draw([token('A', 18, 18, 1), ...pictures], { tokenImages: loaded });
+    const worked = cos.mock.calls.length;
+    cos.mockRestore();
+    expect(worked).toBeGreaterThan(0);
+    expect(worked).toBeLessThanOrEqual(pictures.length);
   });
 
   it('lie over a long token with no picture, whose letter in a circle is all there is of it', () => {

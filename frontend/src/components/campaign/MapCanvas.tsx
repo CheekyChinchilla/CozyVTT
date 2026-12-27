@@ -70,7 +70,7 @@ import { createVisionCache } from './map/vision';
 import { lightsThatShine, sightRadiusInCells } from '@/utils/storedGeometry';
 import { pickTokenAt, pickMovableTokenAt, blockingTokensAt, visibleTokenHp, isTokenVisibleTo, tokenCoversCell } from './map/tokenHitTest';
 import { dropHexLines, type HexLinesCache } from './map/layers/drawHexGrid';
-import { cachedTokenImage } from './map/layers/drawTokens';
+import { cachedTokenImage } from './map/tokenPicture';
 import { revealedSetFromFogState } from './map/fogSelection';
 import { exploredCellsFromCoverage, diffNew } from './map/exploration';
 import { explorationReports } from './map/fogSends';

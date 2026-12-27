@@ -23,7 +23,8 @@ import { cellsUnder, pxToGridSquares, tokenFogCell, tokenRectPx } from '../coord
 import { applyViewport, clearLayer, drawSaved, pixelsUnder } from '../layerCanvas';
 import { isTokenVisibleTo } from '../tokenHitTest';
 import { ensureCanvas, type CanvasHolder } from './drawLights';
-import { drawnBox, drawTokens, tokenDrawnAt, type TokenDrawState } from './drawTokens';
+import { drawnBox } from '../tokenPicture';
+import { drawTokens, tokenDrawnAt, type TokenDrawState } from './drawTokens';
 import { fogColour, type FogDrawState } from './drawFog';
 import { mapSizePx, viewportGrid, type Viewport } from './types';
 
