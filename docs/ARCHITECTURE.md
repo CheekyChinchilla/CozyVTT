@@ -476,7 +476,8 @@ read bare channels as a color and paint nothing.
    clears WCAG AA against that theme's surfaces, and against its own tint (a chip or alert at 15%).
    `ink-secondary` and `ink-muted` are derived the same way against a 10% wash of the ink, which
    inset panels and hovered rows use. Authored values that already pass are left alone.
-   A few fills are derived too: the brand
+   `ink-muted` is also the placeholder of every text box, so a box with a fill of its own that is
+   not one of the theme's names a `placeholder-…` color. A few fills are derived too: the brand
    button's hover, the danger button, and `glass`, which is a wash of white under dark text and
    the paper itself under light text, where a wash would bring the panel nearer to the words.
    Custom themes get the same treatment, so a user-picked palette cannot produce unreadable text.
@@ -503,7 +504,8 @@ sheet's header colour presets, which are the player's choice), and on any `dark:
 themes (rule 2), and `utils/__tests__/themes.contrast.test.ts` checks that every preset theme's text
 tokens, the `-ink` ones included, meet AA on the backgrounds and tints they are used on.
 `src/__tests__/partStrengthText.test.ts` holds rule 5: it lists every text color used in part, each
-with why it may be, and fails on one more.
+with why it may be, and fails on one more. `src/__tests__/wordsOnFills.test.ts` measures
+the placeholders.
 
 ### Data Flow (Campaign Page)
 

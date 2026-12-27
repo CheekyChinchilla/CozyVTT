@@ -128,7 +128,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, onUpdate }) =
                     value={row.cells[column.id] || ''}
                     onChange={(e) => updateCell(row.id, column.id, e.target.value)}
                     maxLength={SHEET_SHORT_TEXT_MAX}
-                    className="w-full bg-transparent border-b border-transparent focus:border-moss-green focus:outline-hidden text-warm-gray"
+                    className="w-full bg-transparent border-b border-transparent focus:border-moss-green focus:outline-hidden text-ink"
                     placeholder="-"
                   />
                 </td>

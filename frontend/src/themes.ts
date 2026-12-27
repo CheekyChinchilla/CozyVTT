@@ -535,6 +535,12 @@ export const STATE_HUES = {
 } as const;
 
 /**
+ * The lightest fill browsers give a text box of their own on a dark page
+ * (`color-scheme: dark`). On a light page it is white.
+ */
+export const BROWSER_DARK_BOX = '59 59 59';
+
+/**
  * Tokens computed from a theme rather than authored in it.
  *
  * Two kinds live here:
@@ -565,7 +571,9 @@ export function deriveReadableTokens(colors: ThemeColors): Record<string, string
 
   return {
     '--rgb-ink-secondary': ensureReadableOnAll(colors.inkSecondary, andInkWash),
-    '--rgb-ink-muted': ensureReadableOnAll(colors.inkMuted, andInkWash),
+    // Muted text is also what an empty box shows (index.css), and a box with
+    // no fill of its own has the browser's.
+    '--rgb-ink-muted': ensureReadableOnAll(colors.inkMuted, lightText ? [...andInkWash, BROWSER_DARK_BOX] : andInkWash),
     // Label on an accent-filled button. Authored values that already contrast
     // are kept; the rest are nudged until the label is legible.
     '--rgb-accent-text': ensureReadableChannels(colors.accentText, colors.accent),

@@ -147,10 +147,12 @@
 /*
   Tailwind CSS 3's defaults that Tailwind CSS 4 changed, kept so the app looks
   and behaves as before: a bare `border` is gray-200 (4 uses currentcolor),
-  placeholders are gray-400 (4 dims the text color), buttons show the pointer
-  cursor (4 uses the default arrow), and text boxes and dropdowns keep the
-  browser's own background (4 makes every form control transparent). To drop
-  one, give every element that relies on it an explicit utility first.
+  buttons show the pointer cursor (4 uses the default arrow), and text boxes
+  and dropdowns keep the browser's own background (4 makes every form control
+  transparent). To drop one, give every element that relies on it an explicit
+  utility first. A placeholder is the theme's muted text (4 dims the text
+  color), which reads in a box on any of the theme's surfaces; a box with a
+  fill of another kind names a placeholder color of its own.
 */
 @layer base {
   /* With viewport-fit=cover (index.html) a page runs under a notch, a
@@ -174,7 +176,7 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: var(--color-gray-400);
+    color: var(--color-ink-muted);
   }
 
   button:not(:disabled),
