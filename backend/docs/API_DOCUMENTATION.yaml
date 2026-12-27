@@ -3070,7 +3070,9 @@ paths:
         what is stored is told as the live table's switch tells it: every
         connected member is sent `spirit_layer.toggled`, `map.changed` with
         the tokens they are sent now, `initiative.state` where theirs changed
-        and a `chat.system` notice. Open pages see a change to `status` or
+        and a `chat.system` notice. The switch is sent as the campaign has it
+        by then, and one changed back meanwhile gets no notice. Open pages
+        see a change to `status` or
         `spiritLayerStyle` on their next fetch.
       operationId: updateCampaign
       security:

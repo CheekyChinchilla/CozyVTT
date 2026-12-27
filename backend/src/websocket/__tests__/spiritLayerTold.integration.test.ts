@@ -8,6 +8,8 @@
 
 import { foggedTable, token, type FoggedTable, type Listener } from '../../__tests__/helpers/foggedTable';
 import { prisma } from '../../__tests__/helpers/db';
+import { prisma as appPrisma } from '../../config/database';
+import * as vibeSave from '../../services/vibeSave';
 import { clearState } from '../initiativeState';
 
 jest.setTimeout(30000);
@@ -97,4 +99,50 @@ it('no frame of a drag reaches a player once the layer is hidden by the settings
   expect(table.player.events()).toEqual([]);
   await table.told(() => table.gm.client.emit('token.move.end', { tokenId: WRAITH, mapId: table.mapId, x: 7, y: 5 }));
   expect(table.player.storyOf(WRAITH)).toEqual([]);
+});
+
+describe('shown, and hidden again before the table was told', () => {
+  const switched = (visible: boolean) => table.told(() => table.gm.client.emit('spirit_layer.toggle', { visible }), { gm: 1 });
+  const stored = async () => (await prisma.campaign.findUniqueOrThrow({ where: { id: table.campaignId } })).spiritLayerEnabled;
+  const shown = (listener: Listener) => listener.events('spirit_layer.toggled').map(({ data }) => (data as { visible: boolean }).visible);
+
+  let letGo!: () => void;
+  let held!: Promise<void>;
+  beforeEach(async () => {
+    held = new Promise((resolve) => { letGo = resolve; });
+    await prisma.campaign.update({ where: { id: table.campaignId }, data: { spiritLayerEnabled: false } });
+  });
+  afterEach(() => { letGo(); jest.restoreAllMocks(); });
+
+  it('is told as it is where the vibe saved with it was slow to be told', async () => {
+    jest.spyOn(vibeSave, 'tellOfVibeSave').mockImplementationOnce(() => held);
+    const saved = await table.rest.gm.put(`/api/campaigns/${table.campaignId}`)
+      .send({ spiritLayerEnabled: true, description: 'Mist.', vibeSettings: { enabled: true, periods: [{ name: 'Dawn', hue: '#FFB347', filter: 'none' }] } });
+    expect(saved.status).toBe(200);
+    // What waits for nobody is told by then.
+    for (const listener of everyone()) expect(listener.events('campaign.settings.updated')).toHaveLength(1);
+    await switched(false);
+    await table.told(() => { letGo(); }, { gm: 1 });
+    expect(await stored()).toBe(false);
+    for (const listener of everyone()) expect(shown(listener).at(-1)).toBe(false);
+    expect(table.player.events('chat.system').map(({ data }) => (data as { content: string }).content)).toEqual(['The spirit layer has been hidden.']);
+  });
+
+  it('is told as it is where it was read just before', async () => {
+    const { findUnique } = appPrisma.campaign;
+    let isRead!: () => void;
+    const read = new Promise<void>((resolve) => { isRead = resolve; });
+    const spy = jest.spyOn(appPrisma.campaign, 'findUnique').mockImplementation(((args: { select?: object }) => {
+      const found = findUnique.call(appPrisma.campaign, args as never) as Promise<unknown>;
+      if (Object.keys(args.select ?? {}).join() !== 'spiritLayerEnabled') return found;
+      spy.mockRestore();
+      return found.then(async (row) => { isRead(); await held; return row; });
+    }) as never);
+    table.gm.client.emit('spirit_layer.toggle', { visible: true });
+    await read;
+    table.gm.client.emit('spirit_layer.toggle', { visible: false });
+    for (let tries = 0; (await stored()) && tries < 200; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    await table.told(() => { letGo(); }, { gm: 2 });
+    for (const listener of everyone()) expect(shown(listener)).toEqual([true, false]);
+  });
 });

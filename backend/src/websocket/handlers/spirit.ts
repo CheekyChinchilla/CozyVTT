@@ -19,9 +19,13 @@ import { orderFollows, resendInitiativeState } from './initiative';
 import { tokenNews } from '../fogTokens';
 import { noteSightChange } from '../sightChanges';
 import { bestEffort } from '../utils';
+import { createTurnQueue } from '../../utils/turnQueue';
 
 const LAYER_GM_ONLY = 'Only the GM can toggle the spirit layer';
 const TOGGLE_GM_ONLY = 'Only the GM can toggle token visibility';
+
+/** The turns of the tellings of a campaign's layer: what one reads is sent before another reads it. */
+const layerTellings = createTurnQueue();
 
 /**
  * Tell a campaign's table that its spirit layer was just shown or hidden, by
@@ -29,18 +33,35 @@ const TOGGLE_GM_ONLY = 'Only the GM can toggle token visibility';
  * map and the order again, as which plane a player sees decides the tokens and
  * the combatants they are sent, and a notice in the chat. `currentMapId` is
  * the table's map as the change was saved. It never fails: the change stands.
+ *
+ * The switch is sent as the campaign has it by then. It may have been changed
+ * again before this was told, and the pages keep what they are sent last. A
+ * change that no longer stands gets no notice.
  */
 export async function tellOfSpiritLayer(io: Server, campaignId: string, { visible, by, currentMapId }: { visible: boolean; by: string | undefined; currentMapId: string | null }): Promise<void> {
   // First, so that no frame of a drag goes by the plane as it was.
   if (currentMapId) noteSightChange(currentMapId);
-  // The sender included, as confirmation.
-  io.to(campaignId).emit('spirit_layer.toggled', { visible, toggledBy: by, timestamp: new Date().toISOString() });
+  const next = await layerTellings.turnFor(campaignId);
+  let stands: boolean;
+  try {
+    const stored = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { spiritLayerEnabled: true } }).catch((error: unknown) => {
+      logger.warn('The spirit layer could not be read again; the table is told of it as it was saved', { err: error, campaignId });
+      return undefined;
+    });
+    if (stored === null) return;
+    stands = stored === undefined || stored.spiritLayerEnabled === visible;
+    // The sender included, as confirmation.
+    io.to(campaignId).emit('spirit_layer.toggled', { visible: stands ? visible : !visible, toggledBy: by, timestamp: new Date().toISOString() });
+  } finally {
+    next();
+  }
   await bestEffort('spirit layer re-send', async () => {
     const campaign = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
     if (!campaign?.currentMapId) return;
     await broadcastMapData(io, campaignId, campaign.currentMapId);
     if (getCombatState(campaignId).combatants.length > 0) await resendInitiativeState(io, campaignId);
   });
+  if (!stands) return;
   await sendSystemMessage(
     campaignId,
     visible ? 'The spirit layer has been revealed...' : 'The spirit layer has been hidden.',

@@ -560,25 +560,12 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     const campaign = { ...outcome.campaign, ...outcome.vibe?.saved };
     const { before, vibe } = outcome;
     const by = req.session.userId!;
-    await waitAMomentFor('the table told of its vibe and spirit layer', async () => {
-      if (vibe) await tellOfVibeSave(campaignId, by, vibe);
-
-      // As the live switch tells it, where it was changed: players are sent
-      // other tokens for it, and a page that only had the setting would go on
-      // holding those it is no longer sent.
-      const visible = campaign.spiritLayerEnabled;
-      if (visible === before.spiritLayerEnabled) return;
-      try {
-        await tellOfSpiritLayer(getSocketInstance(), campaignId, { visible, by, currentMapId: campaign.currentMapId });
-      } catch (error) {
-        logger.error('Spirit layer saved but the table not told', { err: error, campaignId });
-      }
-    });
 
     // Every member's page shows these, so a player at the table follows them
     // without a reload: the chat box's cooldown, the campaign's name, whether
     // they may draw. The change is saved either way, so a failed broadcast is
-    // only logged.
+    // only logged. First, as what follows may take a while and a later save
+    // would be told before this one.
     if ([name, description, gameSystem, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw].some((value) => value !== undefined)) {
       try {
         const settings: CampaignSettingsUpdatedBroadcast = {
@@ -597,6 +584,21 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
         logger.error('Campaign settings saved but not sent to the table', { err: error, campaignId });
       }
     }
+
+    await waitAMomentFor('the table told of its vibe and spirit layer', async () => {
+      if (vibe) await tellOfVibeSave(campaignId, by, vibe);
+
+      // As the live switch tells it, where it was changed: players are sent
+      // other tokens for it, and a page that only had the setting would go on
+      // holding those it is no longer sent.
+      const visible = campaign.spiritLayerEnabled;
+      if (visible === before.spiritLayerEnabled) return;
+      try {
+        await tellOfSpiritLayer(getSocketInstance(), campaignId, { visible, by, currentMapId: campaign.currentMapId });
+      } catch (error) {
+        logger.error('Spirit layer saved but the table not told', { err: error, campaignId });
+      }
+    });
 
     return res.status(200).json({
       message: 'Campaign updated successfully',
