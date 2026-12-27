@@ -1,0 +1,198 @@
+/**
+ * A sign-in made with a password that is replaced while it is being made comes
+ * to nothing: it is answered and counted as a wrong password is, and leaves no
+ * session. A change of password ends the sign-ins there are once it has
+ * committed, and a sign-in looks at the password once its session is stored,
+ * so whichever comes second finds the other. Both orders are here, for a
+ * change by its owner and for a reset by link, with and without two-factor
+ * sign-in.
+ *
+ * The sessions are kept where the server keeps them (config/session.ts), since
+ * what ends them there is half of what is tested. The provider's sign-in, which
+ * proves no password, is in openidSignIn.e2e.test.ts.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import express from 'express';
+import request from 'supertest';
+import { generateSecret, generateSync } from 'otplib';
+import { createApp } from '../../app';
+import { sessionConfig, sessionPool } from '../../config/session';
+import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { accountLoginKey, accountLoginLimiter } from '../../middleware/authLimiters';
+import { issueResetToken } from '../../services/passwordResetTokens';
+import { hashBackupCodes } from '../../utils/backupCodes';
+import * as session from '../../utils/session';
+import { credentialLimiter } from '../auth';
+
+jest.setTimeout(60000);
+
+const app = express();
+app.set('trust proxy', 1);
+app.use(createApp({ session: sessionConfig, generalApiLimiter: false, setupGate: false }));
+
+const NEW_PASSWORD = 'Another1!Password';
+const BACKUP_CODE = 'ABCD-EFGH-JK';
+const created: string[] = [];
+let addresses = 0;
+let wrongPassword: request.Response;
+
+/** Someone at an address no other case has used, so that no case meets another's limit. */
+function visitor(): { agent: request.Agent; address: string } {
+  addresses += 1;
+  const address = `10.83.0.${addresses}`;
+  return { agent: request.agent(app).set('X-Forwarded-For', address), address };
+}
+
+beforeAll(async () => {
+  wrongPassword = await visitor().agent.post('/api/auth/login').send({ email: testEmail('nobody'), password: TEST_PASSWORD });
+  expect(wrongPassword.status).toBe(401);
+});
+afterEach(() => { jest.restoreAllMocks(); });
+afterAll(async () => {
+  await prisma.$executeRaw`DELETE FROM session WHERE sess->>'userId' = ANY(${created}) OR sess->>'mfaPendingUserId' = ANY(${created})`;
+  await cleanupUsers(created);
+  await prisma.$disconnect();
+  await sessionPool.end();
+});
+
+interface Person { id: string; email: string; secret: string }
+
+async function person(twoFactor: boolean): Promise<Person> {
+  const user = await createTestUser({ displayName: 'Changing' });
+  created.push(user.id);
+  const secret = generateSecret();
+  if (twoFactor) await prisma.user.update({ where: { id: user.id }, data: { mfaEnabled: true, mfaSecret: secret, mfaBackupCodes: await hashBackupCodes([BACKUP_CODE]) } });
+  return { id: user.id, email: user.email, secret };
+}
+
+const signingIn = (agent: request.Agent, who: Person) => agent.post('/api/auth/login').send({ email: who.email, password: TEST_PASSWORD });
+const sendingCode = (agent: request.Agent, who: Person) => agent.post('/api/auth/mfa/verify-login').send({ token: generateSync({ secret: who.secret }) });
+
+/** How each way of replacing a password is made ready, and then carried out. */
+const WAYS: Record<string, (who: Person) => Promise<() => Promise<number>>> = {
+  'its owner changes it': async (who) => {
+    const { agent } = visitor();
+    await signingIn(agent, who);
+    if ((await prisma.user.findUniqueOrThrow({ where: { id: who.id } })).mfaEnabled) {
+      const codes = await prisma.user.findUniqueOrThrow({ where: { id: who.id }, select: { mfaBackupCodes: true } });
+      expect((await agent.post('/api/auth/mfa/verify-login').send({ backupCode: BACKUP_CODE })).status).toBe(200);
+      await prisma.user.update({ where: { id: who.id }, data: codes });
+    }
+    return async () => (await agent.post('/api/auth/change-password').send({ currentPassword: TEST_PASSWORD, newPassword: NEW_PASSWORD })).status;
+  },
+  'it is reset by link': async (who) => {
+    const token = await issueResetToken(who.id, 60 * 60 * 1000);
+    return async () => (await visitor().agent.post('/api/auth/reset-password').send({ token, newPassword: NEW_PASSWORD })).status;
+  },
+};
+
+/** Runs `change` once, when the next sign-in has proved its password and `at` that point of its session. */
+function changedMeanwhile(at: 'before it is stored' | 'once it is stored', change: () => Promise<number>): { answered: () => number | undefined } {
+  let answered: number | undefined;
+  if (at === 'before it is stored') {
+    const regenerate = session.regenerateSession;
+    jest.spyOn(session, 'regenerateSession').mockImplementationOnce(async (req) => {
+      answered = await change();
+      return regenerate(req);
+    });
+  } else {
+    const save = session.saveSession;
+    jest.spyOn(session, 'saveSession').mockImplementationOnce(async (req) => {
+      await save(req);
+      answered = await change();
+    });
+  }
+  return { answered: () => answered };
+}
+
+const sessionsOf = async (who: Person): Promise<number> =>
+  prisma.$queryRaw<unknown[]>`SELECT sid FROM session WHERE sess->>'userId' = ${who.id} OR sess->>'mfaPendingUserId' = ${who.id}`.then((rows) => rows.length);
+
+/** Refused as a wrong password is and counted as one, with nothing signed in after it but what `left` were. */
+async function expectRefused(who: Person, { agent, address }: ReturnType<typeof visitor>, answer: request.Response, left: number): Promise<void> {
+  expect([answer.status, answer.body]).toEqual([wrongPassword.status, wrongPassword.body]);
+  expect(answer.headers['set-cookie']).toBeUndefined();
+  expect((await agent.get('/api/campaigns')).status).toBe(401);
+  expect(await sessionsOf(who)).toBe(left);
+  expect(accountLoginLimiter.peek(accountLoginKey(who.email)).failures).toBe(1);
+  expect(credentialLimiter.peek(address).failures).toBe(1);
+}
+
+describe.each(Object.keys(WAYS))('a sign-in made with a password as %s', (way) => {
+  // The change is made from a sign-in of its owner's, which it leaves; a reset leaves none.
+  const left = way === 'its owner changes it' ? 1 : 0;
+
+  it.each(['before it is stored', 'once it is stored'] as const)('ends where the password goes %s', async (at) => {
+    const who = await person(false);
+    const change = await WAYS[way](who);
+    const at_ = visitor();
+    const made = changedMeanwhile(at, change);
+    const answer = await signingIn(at_.agent, who);
+    expect(made.answered()).toBe(200);
+    await expectRefused(who, at_, answer, left);
+    expect(Object.keys(answer.headers).sort()).toEqual(Object.keys(wrongPassword.headers).sort());
+  });
+
+  it('ends at its code where the password went before the first step was stored', async () => {
+    const who = await person(true);
+    const change = await WAYS[way](who);
+    const at = visitor();
+    const made = changedMeanwhile('before it is stored', change);
+    expect((await signingIn(at.agent, who)).body.mfaRequired).toBe(true);
+    expect(made.answered()).toBe(200);
+    await expectRefused(who, at, await sendingCode(at.agent, who), left);
+  });
+
+  it.each(['before it is stored', 'once it is stored'] as const)('ends at its code where the password goes %s', async (when) => {
+    const who = await person(true);
+    const change = await WAYS[way](who);
+    const at = visitor();
+    expect((await signingIn(at.agent, who)).body.mfaRequired).toBe(true);
+    const made = changedMeanwhile(when, change);
+    const answer = await sendingCode(at.agent, who);
+    expect(made.answered()).toBe(200);
+    await expectRefused(who, at, answer, left);
+  });
+
+  it('is ended by the change where that comes after it', async () => {
+    const who = await person(false);
+    const change = await WAYS[way](who);
+    const { agent } = visitor();
+    expect((await signingIn(agent, who)).status).toBe(200);
+    expect((await agent.get('/api/campaigns')).status).toBe(200);
+    expect(await change()).toBe(200);
+    expect((await agent.get('/api/campaigns')).status).toBe(401);
+    expect(await sessionsOf(who)).toBe(left);
+  });
+});
+
+it('is made, with and without a code, where the password stays', async () => {
+  for (const twoFactor of [false, true]) {
+    const who = await person(twoFactor);
+    const { agent } = visitor();
+    const first = await signingIn(agent, who);
+    const last = twoFactor ? await sendingCode(agent, who) : first;
+    expect(last.status).toBe(200);
+    expect((await agent.get('/api/campaigns')).status).toBe(200);
+  }
+});
+
+it('keeps no password hash in a session that waits for its code', async () => {
+  const who = await person(true);
+  await signingIn(visitor().agent, who);
+  const { passwordHash } = await prisma.user.findUniqueOrThrow({ where: { id: who.id } });
+  const [{ sess }] = await prisma.$queryRaw<{ sess: Record<string, unknown> }[]>`SELECT sess FROM session WHERE sess->>'mfaPendingUserId' = ${who.id}`;
+  expect(sess.mfaPasswordMark).toEqual(expect.any(String));
+  expect(JSON.stringify(sess)).not.toContain(passwordHash!.split('$').pop());
+});
+
+it('is made anew where it waited for its code from before its password was remembered', async () => {
+  const who = await person(true);
+  const { agent } = visitor();
+  await signingIn(agent, who);
+  await prisma.$executeRaw`UPDATE session SET sess = (sess::jsonb - 'mfaPasswordMark')::json WHERE sess->>'mfaPendingUserId' = ${who.id}`;
+  const answer = await sendingCode(agent, who);
+  expect([answer.status, answer.body.error]).toEqual([401, 'Sign-In Expired']);
+});

@@ -5,6 +5,9 @@
  * AES-256-GCM, with a key of its own for each purpose, so a value sealed for
  * one is never accepted for another. Anything that does not open (altered, cut
  * short, or sealed under a SESSION_SECRET since replaced) is null.
+ *
+ * `markOf` is for a value that is only ever compared: what a password was
+ * proved against, in a sign-in that waits for its code (routes/auth.ts).
  */
 
 import crypto from 'crypto';
@@ -15,6 +18,11 @@ const TAG_BYTES = 16;
 
 function keyFor(purpose: string): Buffer {
   return Buffer.from(crypto.hkdfSync('sha256', signingSecret(process.env.SESSION_SECRET), '', `cozyvtt:${purpose}`, 32));
+}
+
+/** A keyed digest of `text`: the same for the same text, and nothing of the text can be read from it. */
+export function markOf(purpose: string, text: string): string {
+  return crypto.createHmac('sha256', keyFor(purpose)).update(text).digest('base64url');
 }
 
 export function seal(purpose: string, text: string): string {

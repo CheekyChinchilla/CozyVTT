@@ -28,6 +28,10 @@ import { prisma } from '../config/database';
  * `mfaPendingUserId`. It goes too: the password it proved is the one being
  * replaced, so it must not be turned into a sign-in afterwards.
  *
+ * This ends the sessions there are. A new password is committed before it is
+ * called, so a sign-in whose session is stored later finds that password and
+ * ends itself (signIn in routes/auth.ts).
+ *
  * `exceptSessionId` keeps one session alive, which is what a self-service
  * password change wants: the other devices are signed out and the person who
  * just changed it stays where they are.

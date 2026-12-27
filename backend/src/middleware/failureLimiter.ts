@@ -42,8 +42,12 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { ipKeyGenerator } from 'express-rate-limit';
 
 export interface FailureLimiter extends RequestHandler {
-  /** Count one wrong answer against this request's key (its address, unless `key` says otherwise). */
-  recordFailure(req: Request): void;
+  /**
+   * Count one wrong answer against this request's key (its address, unless
+   * the `key` option says otherwise), or against `key` where a route this
+   * limiter does not hold finds one that belongs to it.
+   */
+  recordFailure(req: Request, key?: string): void;
   /** Forget the wrong answers counted against `key`, as the `key` option returns it. Requests waiting on it are let through. */
   forget(key: string): void;
   /** The wrong answers counted against `key` within the window, and when its refusals end if it is refused now. */
@@ -248,8 +252,8 @@ export function failureLimiter(options: FailureLimiterOptions): FailureLimiter {
   }, 60 * 1000).unref();
 
   return Object.assign(limiter, {
-    recordFailure(req: Request): void {
-      const key = keys.get(req) ?? keyOf(req);
+    recordFailure(req: Request, named?: string): void {
+      const key = named ?? keys.get(req) ?? keyOf(req);
       if (key === null) return;
       const state = stateOf(key);
       const now = Date.now();

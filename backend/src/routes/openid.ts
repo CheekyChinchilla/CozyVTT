@@ -252,13 +252,13 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
 
     const user = await accountFor(identity, config.settings);
     if (user.mfaEnabled && !config.settings.skipTwoFactor) {
-      await holdForMfa(req, user.id, false);
+      await holdForMfa(req, user.id, { rememberMe: false, passwordMark: null });
       req.session.viaOpenid = true;
       await saveSession(req);
       return res.redirect(`/auth/mfa-verify?next=${encodeURIComponent(flow.next)}`);
     }
     // Deleted meanwhile: refused as someone the server has no account for is.
-    if (!(await signIn(req, user, { mustChangePassword: user.mustChangePassword, viaOpenid: true }))) throw new SignInRefused('no_account');
+    if (!(await signIn(req, user, { mustChangePassword: user.mustChangePassword, viaOpenid: true, passwordMark: null }))) throw new SignInRefused('no_account');
     return res.redirect(flow.next);
   } catch (error) {
     if (error instanceof SignInRefused) {

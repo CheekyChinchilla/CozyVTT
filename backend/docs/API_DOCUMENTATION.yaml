@@ -844,8 +844,9 @@ paths:
                 message: Email already registered
         '401':
           description: >-
-            The new account was deleted while it was being signed in, answered
-            as `/api/auth/login` answers a wrong password.
+            The new account was deleted, or its password replaced, while it was
+            being signed in, answered as `/api/auth/login` answers a wrong
+            password.
           content:
             application/json:
               schema:
@@ -964,8 +965,8 @@ paths:
         '401':
           description: >-
             No account has that email, the password is wrong, or the account was
-            deleted while it was being signed in. The answer is the same for
-            each, and each counts.
+            deleted or its password replaced while it was being signed in. The
+            answer is the same for each, and each counts.
           content:
             application/json:
               schema:
@@ -1575,9 +1576,10 @@ paths:
             code step. Sign in again with your password."); the account no
             longer has MFA on (`Unauthorized`, `Invalid MFA state`); the
             token or backup code is invalid or already used (`Invalid Code`);
-            or the account was deleted while it was being signed in, answered
-            as `/api/auth/login` answers a wrong password (`Authentication
-            Failed`), with the sign-in ended.
+            or the account was deleted, or its password replaced, since the
+            password step, answered and counted as `/api/auth/login` answers
+            and counts a wrong password (`Authentication Failed`), with the
+            sign-in ended.
           content:
             application/json:
               schema:

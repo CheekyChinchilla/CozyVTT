@@ -15,6 +15,7 @@ import { voidOutstandingResetLinks, issueResetToken, findResetTokenRow, RESET_LI
 import { endLiveSockets, announceRosterChange } from '../websocket/utils';
 import { generateBackupCodes, hashBackupCodes, verifyBackupCode } from '../utils/backupCodes';
 import { destroySession, regenerateSession, saveSession } from '../utils/session';
+import { markOf } from '../utils/sealed';
 import { acceptTotp, verifyTotpOnce, forgetTotpSteps, newTotpSecret, totpSetupUri, type AcceptedTotp } from '../utils/totp';
 import { requireAuth, withinSignInLimitOr401 } from '../middleware/auth';
 import { prisma } from '../config/database';
@@ -47,10 +48,25 @@ const invalid = (res: Response, message: string) => res.status(400).json({ error
 /** The answer to a wrong password, the same whether or not the address has an account. */
 export const WRONG_PASSWORD = { error: 'Authentication Failed', message: 'Invalid email or password' };
 
-/** What a completed sign-in's session holds beside whose it is. */
-interface SignedIn extends Pick<Partial<SessionData>, 'mustChangePassword' | 'viaOpenid'> {
-  rememberMe?: boolean;
+/**
+ * Which password someone proved, to be compared with the one the account has
+ * later; null for an account that has none. A keyed digest of the stored hash,
+ * so a session can hold it without holding the hash. The account's row has
+ * nothing else that says so: its `updatedAt` changes with every sign-in.
+ */
+export function passwordMark(passwordHash: string | null): string | null {
+  return passwordHash === null ? null : markOf('password-proved', passwordHash);
 }
+
+/** What a sign-in was made with. */
+interface ProvedBy {
+  rememberMe?: boolean;
+  /** The password it proved (`passwordMark`), or null where it proved none: the provider vouched for the person. */
+  passwordMark: string | null;
+}
+
+/** What a completed sign-in's session holds beside whose it is, and what it was made with. */
+interface SignedIn extends Pick<Partial<SessionData>, 'mustChangePassword' | 'viaOpenid'>, ProvedBy {}
 
 /**
  * Sign `user` in, once they have proved who they are: a password sign-in, the
@@ -67,13 +83,16 @@ interface SignedIn extends Pick<Partial<SessionData>, 'mustChangePassword' | 'vi
  * something else has the account's row. An account left unstamped is stamped
  * by its next GET /api/auth/me.
  *
- * False where the account is gone: it can be deleted while it is stamped, and
- * the guards ask the session and not the account, so the session is ended and
- * the caller answers as for a wrong password. It is asked once the session is
- * stored: a deletion ends the sessions there are once it has committed, so one
- * stored before that is ended by it, and one stored after it is found here.
+ * False where the account is gone, or no longer has the password that was
+ * proved: either can happen while the sign-in is made, and the guards ask the
+ * session and not the account, so the session is ended and the caller answers
+ * as for a wrong password. It is asked once the session is stored. A deletion,
+ * a change of password and a reset commit first and then end the sessions
+ * there are, so whichever comes second finds the other: a session stored
+ * before they end them is ended by them, and one stored after that finds here
+ * what they committed.
  */
-export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole'>, { rememberMe, ...rest }: SignedIn = {}): Promise<boolean> {
+export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole'>, { rememberMe, passwordMark: proved, ...rest }: SignedIn): Promise<boolean> {
   await regenerateSession(req);
   Object.assign(req.session, rest);
   req.session.userId = user.id;
@@ -85,15 +104,16 @@ export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole
   } catch (err) {
     logger.error('Failed to stamp the account\'s last sign-in', { err, userId: user.id });
   }
-  let isThere = false;
+  let stands = false;
   try {
     await saveSession(req);
-    isThere = (await prisma.user.findUnique({ where: { id: user.id }, select: { id: true } })) !== null;
+    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { passwordHash: true } });
+    stands = account !== null && (proved === null || passwordMark(account.passwordHash) === proved);
   } finally {
-    if (!isThere) await destroySession(req);
+    if (!stands) await destroySession(req);
   }
-  if (!isThere) {
-    logger.warn('A sign-in ended with its account, which was deleted meanwhile', { userId: user.id });
+  if (!stands) {
+    logger.warn('A sign-in ended: its account was deleted, or its password replaced, meanwhile', { userId: user.id });
     return false;
   }
   const { sessionID } = req;
@@ -165,20 +185,26 @@ export const MFA_PENDING_MAX_AGE_MS = 5 * 60 * 1000;
 /** The code on GET /me's 401 while a sign-in waits for its two-factor code. */
 export const MFA_PENDING = 'MFA_PENDING';
 
-/** Whether a sign-in is waiting for its code and still may have it. */
+/** Whether a sign-in is waiting for its code and still may have it: in time, and with what its first step proved. */
 function mfaStepOpen(req: Request): boolean {
-  const since = req.session.mfaPendingAt;
-  return req.session.mfaPending === true && since !== undefined && Date.now() - since <= MFA_PENDING_MAX_AGE_MS;
+  const { mfaPending, mfaPendingAt: since, mfaPasswordMark, viaOpenid } = req.session;
+  return mfaPending === true && since !== undefined && Date.now() - since <= MFA_PENDING_MAX_AGE_MS
+    && (viaOpenid === true || mfaPasswordMark !== undefined);
 }
 
-/** Leave a fresh session at the code step: the first factor is proved, and nothing is signed in yet. */
-export async function holdForMfa(req: Request, userId: string, rememberMe: boolean): Promise<void> {
+/**
+ * Leave a fresh session at the code step: the first factor is proved, and
+ * nothing is signed in yet. A password it proved can be replaced before the
+ * code comes, so the session keeps which one it was for `signIn` to compare.
+ */
+export async function holdForMfa(req: Request, userId: string, { rememberMe, passwordMark: proved }: ProvedBy): Promise<void> {
   // A privilege transition: a fresh id before the session carries any weight.
   await regenerateSession(req);
   req.session.mfaPending = true;
   req.session.mfaPendingUserId = userId;
   req.session.mfaRememberMe = rememberMe;
   req.session.mfaPendingAt = Date.now();
+  if (proved !== null) req.session.mfaPasswordMark = proved;
 }
 
 /**
@@ -342,7 +368,7 @@ router.post('/register', hashingPerAddress, accountCreationLimiter, async (req: 
       }
 
       // Auto-approved registration — create session and log in.
-      if (!(await signIn(req, user))) return res.status(401).json(WRONG_PASSWORD);
+      if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash) }))) return res.status(401).json(WRONG_PASSWORD);
 
       // Signed in, so answered as a sign-in is: the page then knows whether
       // this person may change their email address and make API keys.
@@ -355,7 +381,7 @@ router.post('/register', hashingPerAddress, accountCreationLimiter, async (req: 
     // First user — no restrictions, register as normal
     const user = await registerUser({ email, password, displayName });
 
-    if (!(await signIn(req, user))) return res.status(401).json(WRONG_PASSWORD);
+    if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash) }))) return res.status(401).json(WRONG_PASSWORD);
 
     return res.status(201).json({
       message: 'User registered successfully',
@@ -416,8 +442,9 @@ router.post('/login', hashingPerAddress, credentialLimiter, accountLoginLimiter,
       });
     }
 
+    const proved = passwordMark(user.passwordHash);
     if (user.mfaEnabled) {
-      await holdForMfa(req, user.id, !!rememberMe);
+      await holdForMfa(req, user.id, { rememberMe: !!rememberMe, passwordMark: proved });
 
       return res.status(200).json({
         mfaRequired: true,
@@ -427,7 +454,7 @@ router.post('/login', hashingPerAddress, credentialLimiter, accountLoginLimiter,
 
     // No MFA - create full session. `mustChangePassword` gates every other API
     // call until the password is replaced.
-    if (!(await signIn(req, user, { rememberMe, mustChangePassword: user.mustChangePassword }))) return refused();
+    if (!(await signIn(req, user, { rememberMe, passwordMark: proved, mustChangePassword: user.mustChangePassword }))) return refused();
 
     // Return sanitized user with mustChangePassword flag
     return res.status(200).json({
@@ -1044,6 +1071,7 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
       req.session.mfaPendingUserId = undefined;
       req.session.mfaRememberMe = undefined;
       req.session.mfaPendingAt = undefined;
+      req.session.mfaPasswordMark = undefined;
       return res.status(401).json({
         error: 'Sign-In Expired',
         message: 'Your sign-in timed out at the code step. Sign in again with your password.',
@@ -1118,8 +1146,14 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
 
     // MFA passed — create full session, which has nothing of the pending one
     // but what that says of the sign-in.
-    const { mfaRememberMe: rememberMe, viaOpenid } = req.session;
-    if (!(await signIn(req, user, { rememberMe, viaOpenid }))) return res.status(401).json(WRONG_PASSWORD);
+    const { mfaRememberMe: rememberMe, viaOpenid, mfaPasswordMark: proved = null } = req.session;
+    if (!(await signIn(req, user, { rememberMe, viaOpenid, passwordMark: proved }))) {
+      // The code was right and the password no longer is, so it counts where a
+      // wrong password does.
+      credentialLimiter.recordFailure(req);
+      accountLoginLimiter.recordFailure(req, accountLoginKey(user.email));
+      return res.status(401).json(WRONG_PASSWORD);
+    }
 
     // Typed rather than `any` because the backup-code fields below are added
     // conditionally: with `any` a typo in one of those names would have compiled

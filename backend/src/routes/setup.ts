@@ -2,7 +2,7 @@ import type {} from '../types/express';
 import { Router, Request, Response } from 'express';
 import { setupState } from '../services/systemSettings';
 import { RegistrationError, answeredBusy } from '../services/auth';
-import { clientUser, signIn, WRONG_PASSWORD } from './auth';
+import { clientUser, passwordMark, signIn, WRONG_PASSWORD } from './auth';
 import { setUpInstance, SetupAlreadyRunError } from '../services/setup';
 import { setupTokenMatches, setupTokenHint } from '../services/setupToken';
 import { systemConfigFromSetupBody } from '../utils/setupConfig';
@@ -89,7 +89,7 @@ router.post('/init', hashingPerAddress, async (req: Request, res: Response) => {
 
     const user = await setUpInstance(body.data, config);
 
-    if (!(await signIn(req, user))) return res.status(401).json(WRONG_PASSWORD);
+    if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash) }))) return res.status(401).json(WRONG_PASSWORD);
 
     return res.status(201).json({
       message: 'Setup completed successfully',
