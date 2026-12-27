@@ -231,7 +231,8 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
 
 /**
  * A turn at what one change has at a time, such as a file, as one of
- * `sender`'s changes that wait and no longer than `until`. Returns what gives
+ * `sender`'s changes that wait and no longer than `until`. Those who wait for
+ * it have it by turns (utils/turnQueue.ts). Returns what gives
  * the turn back. Throws WaitedTooLong where it had none by then, and
  * TooManyWaiting where too many wait already, in `room` where they are counted
  * apart from the rest.
@@ -240,12 +241,10 @@ export async function turnThatIsWaitedFor(sender: string | undefined, turns: Tur
   const place = room.enter(sender ?? NOBODY, undefined, false, keptWhileItWaits());
   try {
     if (turns.isTaken(key)) place.waits();
-    const turn = turns.turnFor(key);
-    // Where it is not had it goes to the next as soon as it comes.
-    const passOn = () => { void turn.then((late) => { late(); }); };
-    const release = await place.unlessItGivesWay(by(until, turn, null)).catch((error: unknown) => { passOn(); throw error; });
+    const asked = turns.askFor(key, sender);
+    const release = await place.unlessItGivesWay(by(until, asked.turn, null)).catch((error: unknown) => { asked.giveUp(); throw error; });
     if (release !== null) return release;
-    passOn();
+    asked.giveUp();
     throw gaveUp('It was not its turn in time');
   } finally {
     place.leave();

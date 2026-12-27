@@ -553,7 +553,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           }
         }
       });
-    }));
+    }), socket.userId);
   }
 
   /**
@@ -580,7 +580,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * drag is over: the token goes back, after the pick-up that began the drag
    * has been judged and before the next one is. Only the drop that ends a
    * drag comes here, and a drag needs a pick-up inside its own ceiling, so
-   * drops alone, however many, cost nothing past the refusal.
+   * drops alone, however many, cost nothing past the refusal. It waits for no
+   * more than one of these for each pick-up, and those are counted as they
+   * wait (turnThatIsWaitedFor).
    */
   async function putBackUnjudged(campaignId: string, tokenId: string): Promise<void> {
     const done = await moveTurns.turnFor(tokenId);
@@ -638,8 +640,9 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         if (carrying.get(tokenId) === drag) carrying.delete(tokenId);
       };
 
-      // After this token's last drop has been judged, which reads the drag.
-      done = await moveTurns.turnFor(tokenId);
+      // After this token's last drop has been judged, which reads the drag, and
+      // put back where it was refused, which waits for the map.
+      done = await turnThatIsWaitedFor(userId, moveTurns, tokenId, Date.now() + MAP_TURN_LIMITS.waitMs, mapChangesWaiting);
 
       // A new drag: whoever this token's frames went to last time is decided
       // afresh, in case the last drag never reached token.move.end. Cleared
@@ -701,6 +704,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
 
       logger.debug('token.move.start', { tokenId, userId, mapId });
     } catch (error) {
+      if (toldNotMade(socket, null, 'token.move.start', error)) return;
       logger.error('token.move.start failed', { err: error });
       socket.emit('error', { message: 'Failed to start token movement' });
     } finally {
@@ -907,7 +911,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         });
       });
       /** A drop refused before the map's lock is asked for: put back by the map as it is now. */
-      const putBackAsItStands = () => tellInMapTurn(mapId, puttingBack);
+      const putBackAsItStands = () => tellInMapTurn(mapId, puttingBack, userId);
       putBack = putBackAsItStands;
 
       // One a player is not sent and does not control is no token to them. A

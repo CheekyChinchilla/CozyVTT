@@ -21,12 +21,14 @@ import { inBackground } from './backgroundWork';
 import logger from './logger';
 import { createTurnQueue } from './turnQueue';
 import { createWaitingRoom } from './waitingRoom';
-import { askBriefly, changeThatWaits, KEPT_AT_ONCE, theServerFor, turnThatIsWaitedFor } from '../services/changeThatWaits';
+import { askBriefly, changeThatWaits, KEPT_AT_ONCE, notMade, theServerFor, turnThatIsWaitedFor } from '../services/changeThatWaits';
 
 /**
  * Writers in line for each map in this process (see utils/turnQueue.ts): a
  * writer waits for the one before it, holding nothing, and only then opens its
- * transaction, so a burst of edits to one map cannot take the whole pool.
+ * transaction, so a burst of edits to one map cannot take the whole pool. The
+ * members who wait have their turns after one another, so one who sends a
+ * hundred changes keeps the GM waiting for one of them at a time.
  */
 const mapTurns = createTurnQueue();
 
@@ -192,12 +194,24 @@ async function tellThenRelease({ tell, missed }: MapTelling, release: () => void
  * as those the update of a game system holds on many maps for as long as it
  * takes. Returns as tellThenRelease does, and never fails.
  *
- * The wait has no limit: what the pages are told is read once it has the turn,
- * so it is never late news, and the pages would go without it. It keeps an id
- * or two while it waits, and each turn ahead of it ends (MAP_TURN_LIMITS).
+ * `sender` is whoever's event asks for it, such as a refused drop that is put
+ * back. It is one of their changes that wait for the map then, and past
+ * MAP_CHANGES_WAITING, or once it has waited as long as a change may, it is
+ * `missed`: kept as what the pages could not be told is, of which there is one
+ * for each map however much that comes to. What the server tells by itself has
+ * no limit on its wait: it is read once it has the turn, so it is never late
+ * news, and each turn ahead of it ends (MAP_TURN_LIMITS).
  */
-export async function tellInMapTurn(mapId: string, telling: MapTelling): Promise<void> {
-  await tellThenRelease(telling, await mapTurns.turnFor(mapId));
+export async function tellInMapTurn(mapId: string, telling: MapTelling, sender?: string): Promise<void> {
+  let release: () => void;
+  try {
+    release = await (sender === undefined ? mapTurns.turnFor(mapId) : turnThatIsWaitedFor(sender, mapTurns, mapId, Date.now() + MAP_TURN_LIMITS.waitMs, mapChangesWaiting));
+  } catch (error) {
+    if (notMade(error) === null) throw error;
+    telling.missed();
+    return;
+  }
+  await tellThenRelease(telling, release);
 }
 
 /** What withMapsLocked may be given beside the change itself. */

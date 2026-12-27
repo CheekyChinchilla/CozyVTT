@@ -16,10 +16,11 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 import { backgroundWork } from '../../utils/backgroundWork';
-import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import { MAP_CHANGES_WAITING, mapChangesWaiting, tellInMapTurn, withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import { NOT_MADE } from '../../services/changeThatWaits';
 import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
-import { broadcastMapData } from '../shared';
+import { broadcastMapData, mapsWithUntoldNews } from '../shared';
 import { applyRoleToLiveSockets } from '../utils';
 
 jest.setTimeout(20000);
@@ -207,5 +208,55 @@ describe('one player on several devices', () => {
     gm.emit('token.move.start', { tokenId: ROOK, mapId });
     await told;
     expect(sight).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('while something has the map', () => {
+  const until = async (is: () => boolean) => { for (let tries = 0; !is() && tries < 200; tries += 1) await new Promise((again) => { setTimeout(again, 10); }); };
+  /** Has the map's turn until what it returns is called. */
+  async function held(): Promise<() => Promise<void>> {
+    let letGo!: () => void;
+    const free = new Promise<void>((resolve) => { letGo = resolve; });
+    let holding!: Promise<void>;
+    await new Promise<void>((resolve) => { holding = tellInMapTurn(mapId, { tell: () => { resolve(); return free; }, missed: () => undefined }); });
+    return async () => { letGo(); await holding; };
+  }
+
+  it("puts a member's refused drops back as so many of their changes and no more, and the rest a little later", async () => {
+    jest.replaceProperty(MAP_CHANGES_WAITING, 'each', 3);
+    const rooks = [0, 1, 2, 3, 4, 5].map((n) => `rook ${n}`);
+    await holds(mapId, ...rooks.map((id) => token(id)));
+    const player = await joins(playerId);
+    const [errors, back] = [[] as unknown[], new Set<string>()];
+    player.on('error', (error: unknown) => errors.push(error));
+    player.on('token.moved', ({ tokenId }: { tokenId: string }) => back.add(tokenId));
+    const letGo = await held();
+    for (const id of rooks) player.emit('token.move.end', { tokenId: id, mapId, x: 7, y: 2 });
+    await until(() => errors.length === rooks.length && mapsWithUntoldNews().includes(mapId));
+    expect(errors).toHaveLength(rooks.length);
+    expect([writersWaitingFor(mapId), mapChangesWaiting.waiting(playerId)]).toEqual([3, 3]);
+    expect(mapsWithUntoldNews()).toEqual([mapId]);
+    const toldTheMap = waitForEvent(player, 'map.changed');
+    await letGo();
+    await toldTheMap;
+    await until(() => !mapsWithUntoldNews().includes(mapId) && writersWaitingFor(mapId) === 0);
+    expect([mapsWithUntoldNews(), mapChangesWaiting.waiting()]).toEqual([[], 0]);
+  });
+
+  it('counts the pick-ups that wait for the last drop of their token', async () => {
+    jest.replaceProperty(MAP_CHANGES_WAITING, 'each', 3);
+    const player = await joins(playerId);
+    const letGo = await held();
+    const refused = waitForEvent(player, 'error');
+    drop(player);
+    await refused;
+    await until(() => writersWaitingFor(mapId) === 1);
+    const tooMany = waitForEvent<{ message: string }>(player, 'error');
+    for (let n = 0; n < 6; n += 1) player.emit('token.move.start', { tokenId: ROOK, mapId });
+    expect((await tooMany).message).toBe(NOT_MADE.yours);
+    expect(mapChangesWaiting.waiting(playerId)).toBe(3);
+    await letGo();
+    await until(() => mapChangesWaiting.waiting() === 0);
+    expect(mapChangesWaiting.waiting()).toBe(0);
   });
 });

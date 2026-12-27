@@ -18,6 +18,8 @@
  * it, and only the first of a line asks.
  */
 
+import { createTurnQueue } from './turnQueue';
+
 /** Refused past a limit: `theirs`, the sender's own, or everyone's together. Nothing of the change was made. */
 export class TooManyWaiting extends Error {
   constructor(readonly theirs: boolean) {
@@ -95,55 +97,13 @@ function signal(): { given: Promise<void>; give: () => void } {
   return { given, give };
 }
 
-/** Turns one at a time, the senders after one another and each sender's in the order they were asked for. None is given once `gaveWay` is. */
-function createFairTurns(): (sender: string, until: number, gaveWay: Promise<void>) => Promise<(() => void) | null> {
-  /** Those ready to ask, by sender. The sender whose turn is next comes first. */
-  const ready = new Map<string, Array<() => void>>();
-  let taken = false;
-  const next = () => {
-    const first = ready.entries().next();
-    taken = !first.done;
-    if (first.done) return;
-    const [sender, theirs] = first.value;
-    const start = theirs.shift();
-    // Behind the others who are ready.
-    ready.delete(sender);
-    if (theirs.length > 0) ready.set(sender, theirs);
-    start?.();
-  };
-  const release = () => {
-    let given = false;
-    return () => {
-      if (given) return;
-      given = true;
-      next();
-    };
-  };
-  return async (sender, until, gaveWay) => {
-    if (!taken) {
-      taken = true;
-      return release();
-    }
-    const { given, give } = signal();
-    const theirs = ready.get(sender) ?? [];
-    theirs.push(give);
-    ready.set(sender, theirs);
-    if ((await by(until, Promise.race([given.then(() => 'its turn' as const), gaveWay]), 'late' as const)) === 'its turn') return release();
-    const at = theirs.indexOf(give);
-    // Not among them any more: its turn came as it stopped waiting, and goes to the next.
-    if (at === -1) next();
-    else theirs.splice(at, 1);
-    if (theirs.length === 0 && ready.get(sender) === theirs) ready.delete(sender);
-    return null;
-  };
-}
-
 export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
   /** What each sender has waiting, in the order it began to. */
   const bySender = new Map<string, readonly Waiting[]>();
   let all = 0;
   let allBytes = 0;
-  const turnFor = createFairTurns();
+  /** Turns to ask, one at a time whatever each asks for, sender after sender. */
+  const turns = createTurnQueue();
   /** The last of each line: when it and all before it have left, and when it is known to wait. */
   const lastInLine = new Map<string, { left: Promise<void>; held: Promise<void> }>();
   const waitingOf = (sender: string) => bySender.get(sender) ?? [];
@@ -231,7 +191,9 @@ export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
           bySender.set(sender, [...waitingOf(sender), counts]);
         },
         async turn(until) {
-          const release = await turnFor(sender, until, gaveWay.given);
+          const asked = turns.askFor('to ask', sender);
+          const release = await by(until, Promise.race([asked.turn, gaveWay.given.then(() => null)]), null);
+          if (release === null) asked.giveUp();
           if (release === null && hasGivenWay) throw new TooManyWaiting(true);
           return release;
         },

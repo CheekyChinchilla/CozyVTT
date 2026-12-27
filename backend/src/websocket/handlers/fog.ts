@@ -118,7 +118,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       const { mapId } = data;
       if (!mapId) return;
 
-      const { campaignId } = socket;
+      const { campaignId, userId } = socket;
       const map = await prisma.map.findUnique({
         where: { id: mapId, campaignId },
         select: {
@@ -138,7 +138,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
       // Fog hides tokens from a player, and one the GM uncovered after
       // their page read the map and before it joined the table was told to
       // everyone but them. They are given what the map sends them now.
-      if (role !== 'GM') await tellInMapTurn(mapId, tellingFogAsked(io, campaignId, mapId, socket));
+      if (role !== 'GM') await tellInMapTurn(mapId, tellingFogAsked(io, campaignId, mapId, socket), userId);
       else sendFogTo(socket, mapId, fog);
     } catch (error) {
       // A map stored before the size limits can be too large for fog. Say

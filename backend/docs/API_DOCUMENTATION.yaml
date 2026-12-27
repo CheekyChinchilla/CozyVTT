@@ -93,8 +93,8 @@ info:
     not made. Try again in a moment.` A change of a map, its walls, lights,
     fog, drawings and tokens included, waits 7 seconds for the other changes
     of that map and for whoever else has it, such as an update of its game
-    system. A save over a document or a drawn
-    picture has 38 seconds for all it waits for, the deletion of an account
+    system; the accounts that wait for one map have their turns one after
+    another. A save over a document or a drawn picture has 38 seconds for all it waits for, the deletion of an account
     30, and that of a campaign 40. A change is judged again once its wait is
     over, and refused where its sender may not make it any more, as an
     administrator who is none by then. One account may have 20

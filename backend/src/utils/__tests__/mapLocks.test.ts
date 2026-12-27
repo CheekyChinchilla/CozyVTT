@@ -157,7 +157,7 @@ describe('changes that wait for their turn at a map', () => {
     const outcomes = await Promise.all(flood);
     await Promise.all([first, other]);
     expect(outcomes.map((outcome) => outcome instanceof TooManyWaiting)).toEqual([false, false, false, true, true]);
-    expect(ran).toEqual(['first', 'flood 0', 'flood 1', 'flood 2', 'other']);
+    expect(ran).toEqual(['first', 'other', 'flood 0', 'flood 1', 'flood 2']);
     expect(mapChangesWaiting.waiting()).toBe(0);
   });
 
@@ -182,6 +182,34 @@ describe('changes that wait for their turn at a map', () => {
     letGo.settle();
     await Promise.all([...holding, ...flooded]);
     expect(mapChangesWaiting.waiting()).toBe(0);
+  });
+
+  it('are made by turns, so a GM waits for one of a player\'s however many the player has ahead', async () => {
+    const [mapId, letGo, ran] = [randomUUID(), pending<void>(), [] as string[]];
+    const holding = tellInMapTurn(mapId, { tell: () => letGo.promise, missed: () => undefined });
+    const change = (sender: string) => withMapsLocked([mapId], async () => { ran.push(sender); }, { sender });
+    const all = [...Array.from({ length: 40 }, () => change('player')), change('gm'), change('gm')];
+    letGo.settle();
+    await Promise.all([holding, ...all]);
+    expect(ran.slice(0, 5)).toEqual(['player', 'gm', 'player', 'gm', 'player']);
+    expect(ran).toHaveLength(42);
+  });
+
+  it('count what a member has told in the map\'s turn, which is kept for later past the limit and once it has waited so long', async () => {
+    jest.replaceProperty(MAP_CHANGES_WAITING, 'each', 3);
+    jest.replaceProperty(MAP_TURN_LIMITS, 'waitMs', 200);
+    const [mapId, letGo, went] = [randomUUID(), pending<void>(), [] as string[]];
+    const holding = tellInMapTurn(mapId, { tell: () => letGo.promise, missed: () => undefined });
+    const telling = (n: number) => tellInMapTurn(mapId, { tell: async () => { went.push(`told ${n}`); }, missed: () => { went.push(`kept ${n}`); } }, 'player');
+    const all = [0, 1, 2, 3, 4].map(telling);
+    expect([writersWaitingFor(mapId), mapChangesWaiting.waiting('player')]).toEqual([3, 3]);
+    await Promise.all(all.slice(3));
+    expect(went).toEqual(['kept 3', 'kept 4']);
+    await Promise.all(all);
+    expect(went).toEqual(['kept 3', 'kept 4', 'kept 0', 'kept 1', 'kept 2']);
+    expect([writersWaitingFor(mapId), mapChangesWaiting.waiting()]).toEqual([0, 0]);
+    letGo.settle();
+    await holding;
   });
 
   it('give back the turn they had at one map where they may not wait for another', async () => {

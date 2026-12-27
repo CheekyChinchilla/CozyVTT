@@ -34,7 +34,7 @@ it('is refused to a sender who has as many waiting as they may, and not to the o
   const his = turnThatIsWaitedFor('bo', turns, 'map', inAWhile());
   expect(changesWaiting()).toBe(3);
   release();
-  for (const turn of [...hers, his]) (await turn)();
+  await Promise.all([...hers, his].map((turn) => turn.then((letGo) => { letGo(); })));
   expect([changesWaiting(), turns.waitingFor('map'), turns.isTaken('map')]).toEqual([0, 0, false]);
 });
 

@@ -202,7 +202,7 @@ describe('whose turn it is to ask', () => {
   it('goes round the senders, however many changes one of them has', async () => {
     const room = createWaitingRoom({ each: 20, all: 50, ...ROOMY });
     const flood = Array.from({ length: 12 }, () => 'ada');
-    expect(await asked(room, [...flood, 'bo', 'cy', 'bo'])).toEqual(['ada', 'bo', 'cy', 'ada', 'bo', ...flood.slice(3)]);
+    expect(await asked(room, [...flood, 'bo', 'cy', 'bo'])).toEqual(['bo', 'cy', 'ada', 'bo', ...flood.slice(2)]);
   });
 
   it('is one at a time, and given back only once', async () => {
