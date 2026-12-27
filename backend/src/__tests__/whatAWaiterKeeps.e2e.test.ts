@@ -20,6 +20,7 @@ import type { Socket } from 'socket.io-client';
 import sharp from 'sharp';
 import request from 'supertest';
 import { bytesWaiting, changesWaiting } from '../services/changeThatWaits';
+import * as uvttParser from '../services/uvttParser';
 import { getCharacterTemplate } from '../utils/character-templates';
 import { bytesOf } from '../utils/keptMeanwhile';
 import { toJson } from '../utils/prisma-json';
@@ -173,6 +174,43 @@ it('an upload is counted by what the fields of its form hold', async () => {
   } finally {
     await hold.letGo();
     await answered;
+  }
+  expect(await answered).toBe(201);
+});
+
+it('an import is counted by the walls it is to store, and keeps its picture no longer than until it is on the disk', async () => {
+  const picture = await sharp({ create: { width: 20, height: 20, channels: 3, background: 'red' } }).png().toBuffer();
+  const file = Buffer.from(JSON.stringify({
+    format: 0.3, resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: 10, y: 10 }, pixels_per_grid: 2 }, portals: [], lights: [], image: picture.toString('base64'),
+    line_of_sight: Array.from({ length: 300 }, (_, n) => [{ x: 1, y: n / 100 }, { x: 2, y: n / 100 }]),
+  }));
+  let read: WeakRef<Buffer> | undefined;
+  const { readUVTT } = uvttParser;
+  const reading = jest.spyOn(uvttParser, 'readUVTT').mockImplementation((...given) => {
+    const contents = readUVTT(...given);
+    read = new WeakRef(contents.imageBuffer);
+    return contents;
+  });
+  const hold = takeRows(prisma, theCampaign);
+  await hold.taken();
+  const answered = status(gm.post(at('/maps/import-uvtt')).field('name', 'The cellar').attach('file', file, 'cellar.uvtt'));
+  try {
+    for (let tries = 0; changesWaiting() === 0 && tries < 200; tries += 1) await pause(10);
+    expect(changesWaiting()).toBe(1);
+    // Each wall has a name of 36 letters and four numbers.
+    expect(bytesWaiting()).toBeGreaterThan(300 * 150);
+    // What it was given and answered is kept by the spy too.
+    reading.mockClear();
+    for (let tries = 0; read?.deref() !== undefined && tries < 6; tries += 1) {
+      await pause(20);
+      collect();
+    }
+    expect(read).toBeDefined();
+    expect(read?.deref()).toBeUndefined();
+  } finally {
+    await hold.letGo();
+    await answered;
+    jest.restoreAllMocks();
   }
   expect(await answered).toBe(201);
 });

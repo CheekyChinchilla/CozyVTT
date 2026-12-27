@@ -4,10 +4,13 @@
  */
 
 import { EventEmitter } from 'events';
-import type { Request, Response } from 'express';
+import express, { type Request, type Response } from 'express';
+import request from 'supertest';
 import { changeThatWaits, turnThatIsWaitedFor, untilFree } from '../../services/changeThatWaits';
 import { bodyKeptUntilAChange, bytesOf, eventCameWith, keptWhileItWaits } from '../keptMeanwhile';
+import { serialQueue } from '../serialQueue';
 import { createTurnQueue } from '../turnQueue';
+import { failureLimiter } from '../../middleware/failureLimiter';
 
 jest.mock('../../config/database', () => ({
   prisma: { $transaction: (run: (tx: unknown) => Promise<unknown>) => run({ $executeRawUnsafe: () => Promise.resolve(0) }) },
@@ -53,6 +56,32 @@ describe('what came', () => {
     });
     eventCameWith(['x'.repeat(50)], () => elsewhere.emit('here'));
     expect(await asked).toBe(bytesOf(['mine']));
+  });
+
+  it('is that of whoever asked for a piece of work, though the end of another\'s starts it', async () => {
+    const queue = serialQueue();
+    let letGo!: () => void;
+    const free = new Promise<void>((resolve) => { letGo = resolve; });
+    const kept = ['a', 'bb', 'ccc'].map((text) => eventCameWith([text], () => queue(async () => {
+      await free;
+      return keptWhileItWaits();
+    })));
+    letGo();
+    expect(await Promise.all(kept)).toEqual(['a', 'bb', 'ccc'].map((text) => bytesOf([text])));
+  });
+
+  it('is its own request\'s where that waited for another\'s password to be checked', async () => {
+    let letGo!: () => void;
+    const free = new Promise<void>((resolve) => { letGo = resolve; });
+    const app = express().use(express.json(), bodyKeptUntilAChange, failureLimiter({ windowMs: 60_000, max: 1, message: 'Too many' }), async (req: Request, res: Response) => {
+      await free;
+      res.json({ kept: keptWhileItWaits(), body: req.body ?? null });
+    });
+    const answers = ['a', 'bb'].map((password) => request(app).post('/').send({ password }).then(({ body }) => body as unknown));
+    // One is checked at a time, so the other waits for its answer.
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    letGo();
+    expect(await Promise.all(answers)).toEqual(['a', 'bb'].map((password) => ({ kept: bytesOf({ password }), body: null })));
   });
 
   it('is on its request until a change of it may wait, and counted all the same after', () => {

@@ -8,7 +8,7 @@ import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
-import { bodyKeptUntilAChange } from '../utils/keptMeanwhile';
+import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
 import {
@@ -624,7 +624,8 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
       } finally {
         fileBuffer = null;
       }
-      const { imageBuffer } = contents;
+      // Let go of once it is on the disk: the import may wait for its campaign after that.
+      let imageBuffer: Buffer | null = contents.imageBuffer;
 
       // ── Check the picture before it reaches disk ─────────────────────────
       // This route writes the image itself instead of going through the upload
@@ -706,8 +707,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
       // Import wrote these straight to the row while every later edit checks
       // them, so an oversized file used to import and then refuse the first
       // wall edit. Say it here, where it can still be acted on.
-      const wallCheck = WallSegmentsArraySchema.safeParse(parsed.wallSegments);
-      if (!wallCheck.success) {
+      if (!WallSegmentsArraySchema.safeParse(parsed.wallSegments).success) {
         return answer(400, {
           error: 'Validation Error',
           message:
@@ -717,11 +717,11 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
               : 'Split it into smaller maps in the tool that made it.'),
         });
       }
-      const lightCheck = LightSourcesArraySchema.safeParse(parsed.lightSources);
-      if (!lightCheck.success) {
+      const lightProblem = LightSourcesArraySchema.safeParse(parsed.lightSources).error?.issues[0]?.message;
+      if (lightProblem !== undefined) {
         return answer(400, {
           error: 'Validation Error',
-          message: `This file's lights cannot be imported: ${lightCheck.error.issues[0]?.message ?? 'they are outside the limits a map allows'}.`,
+          message: `This file's lights cannot be imported: ${lightProblem}.`,
         });
       }
 
@@ -746,6 +746,9 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
       let asset;
       try {
         await fs.writeFile(filePath, imageBuffer);
+        const fileSize = imageBuffer.length;
+        imageBuffer = null;
+        keepsToo([parsed.wallSegments, parsed.lightSources]);
         thumbnailPath = await generateThumbnail(filePath);
         signal.throwIfAborted();
 
@@ -758,7 +761,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
           filename,
           originalName: `${mapName}${ext}`,
           mimeType: imageType.mime,
-          fileSize: imageBuffer.length,
+          fileSize,
           filePath,
           thumbnailPath,
           name: mapName,

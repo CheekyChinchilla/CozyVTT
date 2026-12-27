@@ -38,6 +38,7 @@
  * Kept in memory, like the other limiters: a restart forgets it.
  */
 
+import { AsyncResource } from 'node:async_hooks';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { ipKeyGenerator } from 'express-rate-limit';
 
@@ -201,7 +202,10 @@ export function failureLimiter(options: FailureLimiterOptions): FailureLimiter {
       res.on('close', onGone);
     };
 
-    const admit = (): void => {
+    // Run as part of this request, where it waited too: what lets it in then is
+    // the end of another one, and what a request brought is counted, and let go
+    // of, as its own (utils/keptMeanwhile.ts).
+    const admit = AsyncResource.bind((): void => {
       // Gone while it waited: there is nobody to answer.
       if (res.destroyed || res.writableEnded) {
         stopWaiting();
@@ -236,7 +240,7 @@ export function failureLimiter(options: FailureLimiterOptions): FailureLimiter {
       res.on('finish', release);
       res.on('close', release);
       next();
-    };
+    });
 
     admit();
   };

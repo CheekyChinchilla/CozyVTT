@@ -21,7 +21,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { RequestHandler } from 'express';
 
 /** What came, in bytes, and what empties it. */
-const came = new AsyncLocalStorage<{ readonly bytes: number; readonly letGo: () => void }>();
+const came = new AsyncLocalStorage<{ bytes: number; readonly letGo: () => void }>();
 
 /** What V8 gives, in bytes, an object or a list before what it holds, a string before its text, and each of an object's values beside its name. */
 const SIZES = { object: 56, text: 24, entry: 16, item: 8 };
@@ -73,6 +73,12 @@ export const bodyKeptUntilAChange: RequestHandler = (req, _res, next) => {
   const letGo = () => { empty(req.body); req.body = undefined; };
   came.run({ bytes: bytesOf(req.body), letGo }, next);
 };
+
+/** Count `made` among what this request's changes keep, where that is no part of its body: what was read out of a file it sent. */
+export function keepsToo(made: unknown): void {
+  const mine = came.getStore();
+  if (mine) mine.bytes += bytesOf(made);
+}
 
 /** Empties what came with the request or the event that this is asked in, and says how many bytes what is made of it may take: all that came. */
 export function keptWhileItWaits(): number {
