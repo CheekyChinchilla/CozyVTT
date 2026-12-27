@@ -945,8 +945,7 @@ export function fogChangesLights(
     Math.max(0, Math.floor((at - reach) / gridSize)), Math.min(side, Math.ceil((at + reach) / gridSize)),
   ];
   return shining.some(({ x, y, dimRadius }) => {
-    // A reach of 0 has no end (reachFrom).
-    const reach = dimRadius > 0 ? dimRadius * gridSize : Infinity;
+    const reach = dimRadius * gridSize;
     const [[left, right], [top, bottom]] = [within(x, reach, width), within(y, reach, height)];
     for (let row = top; left < right && row < bottom; row += 1) {
       if (others.subarray(row * width + left, row * width + right).includes(1)) return true;

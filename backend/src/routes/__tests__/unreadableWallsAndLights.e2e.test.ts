@@ -177,6 +177,7 @@ describe('opening the map', () => {
     ['text, and too far from the cat', { x: '100', y: '0', brightRadius: '1', dimRadius: '2' }, { x: 100, y: 0, brightRadius: 1, dimRadius: 2 }, false],
     ['a side that gives no number', { x: 'left' }, { x: 'left' }, false],
     ['no dim radius', { dimRadius: undefined }, { dimRadius: 4 }, true],
+    ['a dim radius of 0', { dimRadius: 0 }, { dimRadius: 4 }, true],
     ['neither radius', { brightRadius: null, dimRadius: null }, { brightRadius: 0, dimRadius: 3 }, true],
     ['radii that give no number', { brightRadius: 'wide', dimRadius: {} }, { brightRadius: 0, dimRadius: 0 }, false],
     ['text for being on', { enabled: 'false' }, { enabled: false }, false],

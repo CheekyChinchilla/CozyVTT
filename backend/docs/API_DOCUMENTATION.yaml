@@ -18489,7 +18489,9 @@ components:
           type: number
           minimum: 0.5
           maximum: 100
-          description: Dim-light radius in grid squares (must be ≥ brightRadius)
+          description: |
+            Dim-light radius in grid squares (must be ≥ brightRadius). One
+            stored as 0, or not at all, is sent as the `brightRadius`.
           example: 8
         color:
           type: string

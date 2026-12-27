@@ -46,3 +46,19 @@ it('reads a light as on only where that is stored as true, and off otherwise', (
     expect(lightAsRead({ ...lamp, enabled: JSON.parse(held) })).toEqual({ ...lamp, enabled: false });
   }
 });
+
+it.each<[string, string, { brightRadius: number; dimRadius: number }]>([
+  ['2', '5', { brightRadius: 2, dimRadius: 5 }],
+  ['2', 'null', { brightRadius: 2, dimRadius: 2 }],
+  ['2', '0', { brightRadius: 2, dimRadius: 2 }],
+  ['2', '"0"', { brightRadius: 2, dimRadius: 2 }],
+  ['2', '{}', { brightRadius: 2, dimRadius: 2 }],
+  ['4', '1', { brightRadius: 4, dimRadius: 1 }],
+  ['0', 'null', { brightRadius: 0, dimRadius: 0 }],
+  ['0', '0', { brightRadius: 0, dimRadius: 0 }],
+  ['null', '0', { brightRadius: 0, dimRadius: 0 }],
+  ['null', 'null', { brightRadius: 0, dimRadius: 3 }],
+])('reads a bright radius of %s and a dim one of %s as ones that end', (bright, dim, read) => {
+  const lamp = { id: 'l', x: 10, y: 10, color: '#ffcc66', enabled: true };
+  expect(lightAsRead({ ...lamp, brightRadius: JSON.parse(bright), dimRadius: JSON.parse(dim) })).toEqual({ ...lamp, ...read });
+});

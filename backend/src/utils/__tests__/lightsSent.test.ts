@@ -85,6 +85,12 @@ describe('the lights a player is sent', () => {
     expect(sent({ lights })).toEqual([]);
   });
 
+  it('are none for the ground past its bright radius that a light stored with a dim one of 0 has', () => {
+    const old = light('old', 700, 100, { brightRadius: 1, dimRadius: 0 });
+    expect(sent({ walls: split(), lights: [old] })).toEqual([]);
+    expect(sent({ walls: split(), lights: [{ ...old, brightRadius: 5 }] })).toEqual(['old']);
+  });
+
   it('are every one for the GM, those that are off too, with dynamic lighting or without', () => {
     const lights = [light('near', 200, 375), light('off', 200, 375, { enabled: false }), beyond];
     for (const lit of [true, false]) expect(sent({ lights, lit, tokens: [], walls: split('wall') }, { role: 'GM' })).toEqual(['near', 'off', 'beyond']);
@@ -188,8 +194,10 @@ describe('whether a change of the fog may change the lights anyone is sent', () 
     expect(changes({ lights: [lamp] }, fogBut(squareAt(6, 7)), [{ ...wide, position: { x: 4, y: 8 }, size: { width: 4, height: 1 } }])).toBe(false);
   });
 
-  it('it does as far as one stored with no end reaches', () => {
-    expect(changes({ lights: [{ ...lamp, dimRadius: 0, brightRadius: 1 }] }, fogBut(0))).toBe(true);
+  it('it does as far as the bright radius of one stored with a dim one of 0', () => {
+    const old = { ...lamp, dimRadius: 0, brightRadius: 2 };
+    expect(changes({ lights: [old] }, fogBut(squareAt(8, 7)))).toBe(true);
+    expect(changes({ lights: [old] }, fogBut(0))).toBe(false);
   });
 });
 
