@@ -2381,6 +2381,7 @@ describe('where the page puts a token and where the server does', () => {
     expect([...compiledFiles.keys()].sort()).toEqual([
       'components/campaign/map/coords', 'components/campaign/map/gridUnits', 'components/campaign/map/hexGrid',
       'utils/rules/clearPlaces', 'utils/rules/hexPlaces', 'utils/rules/mapGrid', 'utils/rules/markedRuns', 'utils/tokenCentre',
+      'utils/tokenRotation',
     ]);
   });
 
