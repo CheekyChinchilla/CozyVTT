@@ -8,12 +8,12 @@ import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import logger from '../../utils/logger';
 import { foreignKeyConstraint } from '../../utils/errors';
-import { chatMessageLimiter, withinCeiling } from '../shared';
+import { chatMessageLimiter, toldNotMade, withinCeiling } from '../shared';
 import { campaignSockets } from '../utils';
 import { ackFrom, refuseRequest } from '../ack';
 import { NOT_IN_CAMPAIGN, roleSince } from '../mapAccess';
 import { ChatMessageSchema, CHAT_CONTENT_REFUSAL, WHISPER_RECIPIENT_REFUSAL, WHISPER_SELF_REFUSAL } from '../../validators/chat';
-import { changeThatWaits } from '../../services/changeThatWaits';
+import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
 import { whisperRecipient } from '../../services/permissions';
 
 /**
@@ -150,9 +150,9 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         const role = await roleSince(socket, { campaignId, userId, role: sentAs });
         if (role === undefined) throw new LeftCampaignError();
         const type: 'PLAYER' | 'GM' | 'WHISPER' = whisperTo ? 'WHISPER' : role === 'GM' ? (askedType ?? 'GM') : 'PLAYER';
-        const message = await changeThatWaits((tx) => tx.message.create({
+        const message = await changeThatWaits(socket.userId, (tx) => tx.message.create({
           data: { campaignId, userId: socket.userId!, type, content, recipientId: whisperTo?.id ?? null },
-        }));
+        }), { ...LIVE_CHANGE, line: `chat:${campaignId}` });
         return { user, message };
       })();
       if (rememberedKey) {
@@ -212,6 +212,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
       logger.debug('chat.message', { type: message.type, userId: socket.userId, campaignId });
     } catch (error) {
       if (rememberedKey) sentByClientId.delete(rememberedKey);
+      if (toldNotMade(socket, ack, 'chat.message', error)) return;
       logger.error('chat.message failed', { err: error });
       refuse('Failed to send chat message');
     }

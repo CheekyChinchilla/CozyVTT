@@ -21,7 +21,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { prisma as appPrisma } from '../../config/database';
-import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { NOT_MADE, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { getCharacterTemplate } from '../../utils/character-templates';
 import { getFilePath } from '../../utils/fileUtils';
 import { toJson } from '../../utils/prisma-json';
@@ -225,6 +225,16 @@ describe('a write whose row is held for longer than it may wait', () => {
     } finally {
       await hold.letGo();
     }
+    expect(await everything()).toEqual(before);
+  });
+
+  it.each([...WRITES, ...MORE_WRITES])('%s is refused where its sender has as many waiting as they may, and says that it was not made', async (what, lock, asked) => {
+    if (lock === invitation) ids.invitation = (await prisma.campaignInvitation.create({ data: { campaignId, userId: strangerId } })).id;
+    const everything = async () => [await stored(), await storedElsewhere(), files()];
+    const before = await everything();
+    jest.replaceProperty(WAITING_AT_ONCE, 'each', 0);
+    const { status, body } = await asked(sender);
+    expect({ what, status, body: body as unknown }).toEqual({ what, status: 429, body: { error: 'Too Many Requests', message: NOT_MADE.yours } });
     expect(await everything()).toEqual(before);
   });
 

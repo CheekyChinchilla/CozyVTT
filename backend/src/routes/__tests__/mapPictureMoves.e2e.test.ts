@@ -595,13 +595,13 @@ describe('fog and explored areas, when a picture moves', () => {
     const { deleteExploredNow: works } = jest.requireActual<typeof exploration>('../../websocket/handlers/exploration');
     // Forgotten with the save, then once more when the report is written.
     let written = 0;
-    deleteExploredNow.mockImplementationOnce(async (id, isWanted) => {
+    deleteExploredNow.mockImplementationOnce(async (sender, id, isWanted) => {
       const giveUp = Date.now() + 3000;
       while (written === 0 && Date.now() < giveUp) {
         await pause(20);
         written = await prisma.mapExploration.count({ where: { mapId } });
       }
-      await works(id, isWanted);
+      await works(sender, id, isWanted);
     });
     const reported = waitForEvent(player, 'walls:replaced').then(() => { player.emit('exploration:reveal', { mapId, cells: [40] }); });
     await save(mapId, FAR);

@@ -21,6 +21,7 @@ import { parseDisplayName, parseAvatarUrl } from '../validators/users';
 import crypto from 'crypto';
 import logger from '../utils/logger';
 import { deleteAccount, removePersonalFilesAfterwards, runsCampaignsMessage } from '../services/accountDeletion';
+import { notMadeAnswer } from '../services/changeThatWaits';
 import { removeAvatars } from '../services/avatars';
 import { writeSystemLog, writeAdminLog } from '../services/systemLog';
 import { assertSignedInSession } from '../middleware/apiKeys';
@@ -614,7 +615,7 @@ router.delete('/:id', requireAuth, requireAdmin, async (req: Request<{ id: strin
     });
 
     // See services/accountDeletion.ts for what stays and what goes.
-    const deletion = await deleteAccount(id);
+    const deletion = await deleteAccount(id, req.session.userId);
     if (!deletion.deleted && deletion.refused === 'onlyAdmin') {
       return res.status(409).json({
         error: 'Conflict',
@@ -646,6 +647,8 @@ router.delete('/:id', requireAuth, requireAdmin, async (req: Request<{ id: strin
       deletedUserAssetCount: userAssetCount,
     });
   } catch (error) {
+    const refused = notMadeAnswer(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error deleting user', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

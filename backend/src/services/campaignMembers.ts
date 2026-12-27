@@ -47,7 +47,7 @@ export async function takeMemberOut(
   removedBy?: MapMember,
 ): Promise<TakeOutRefusal | null> {
   const checkFirst = reason === 'left' ? 'owner' : 'gm';
-  return changeThatWaits(async (tx): Promise<TakeOutRefusal | null> => {
+  return changeThatWaits(removedBy ? removedBy.userId : userId, async (tx): Promise<TakeOutRefusal | null> => {
     if (removedBy) await holdToGm(tx, removedBy);
     const membership = await tx.campaignMembership.findUnique({
       where: { userId_campaignId: { userId, campaignId } },

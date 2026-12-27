@@ -20,7 +20,7 @@ import { extractAssetId } from '../utils/asset-urls';
 import logger from '../utils/logger';
 import { tokenPictures } from '../utils/prisma-json';
 import { documentsThatMayShow, findUses, usedByATemplate } from './assetUsage';
-import { changeThatWaits, type TimeToWait } from './changeThatWaits';
+import { changeThatWaits, theServerFor, type TimeToWait } from './changeThatWaits';
 import { JudgedByWhatWas } from './judgedAgain';
 import { isAdminNow } from './permissions';
 
@@ -83,7 +83,7 @@ export async function noteOthersUses(judged: AssetGrounds): Promise<void> {
  * so any more.
  */
 export function changeAsJudged<T>({ change, read, uses }: AssetGrounds, make: (tx: Prisma.TransactionClient) => Promise<T>, time?: TimeToWait): Promise<T> {
-  return changeThatWaits(async (tx) => {
+  return changeThatWaits(change.userId, async (tx) => {
     // The campaign it goes to first, which the write would wait for otherwise, and in the order the deletion of a campaign takes the two.
     if (change.into !== undefined) {
       const campaign = await tx.$queryRaw<unknown[]>`SELECT id FROM "Campaign" WHERE id = ${change.into} FOR KEY SHARE`;
@@ -98,7 +98,7 @@ export function changeAsJudged<T>({ change, read, uses }: AssetGrounds, make: (t
 
 /** Write the row of a file whose new contents are in place, though the change that put them there was not stored. Never throws. */
 export async function keepWhatIsThere(assetId: string, write: (tx: Prisma.TransactionClient) => Promise<unknown>, time: TimeToWait): Promise<void> {
-  await changeThatWaits(write, time).catch((error: unknown) => {
+  await changeThatWaits(theServerFor(assetId), write, { ...time, neverRefused: true }).catch((error: unknown) => {
     logger.error('A file was replaced and its row still says what was there before', { err: error, assetId });
   });
 }

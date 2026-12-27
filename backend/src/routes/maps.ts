@@ -49,8 +49,8 @@ import { measureNewPicture, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
 import { roleNow } from '../websocket/mapAccess';
-import { changeThatWaits } from '../services/changeThatWaits';
-import { changeCampaignAsGm, gmRefusal, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
+import { changeThatWaits, theServerFor } from '../services/changeThatWaits';
+import { changeCampaignAsGm, refusalOf, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
 import { orderFollows, sendInitiativeState, resendInitiative, resendInitiativeSoon } from '../websocket/handlers/initiative';
@@ -468,7 +468,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
 
     return res.status(201).json({ map });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error creating map', { err: error });
     return res.status(500).json({
@@ -757,7 +757,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
           tags: ['uvtt-import'],
         };
         // An import that was stopped meanwhile waits for the campaign no longer.
-        asset = await changeThatWaits((tx) => {
+        asset = await changeThatWaits(userId, (tx) => {
           signal.throwIfAborted();
           return tx.asset.create({ data });
         });
@@ -803,10 +803,10 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         // it still names.
         try {
           const made = { map: map?.id, asset: asset.id };
-          await changeThatWaits(async (tx) => {
+          await changeThatWaits(theServerFor(made.asset), async (tx) => {
             if (made.map) await tx.map.delete({ where: { id: made.map } });
             await tx.asset.delete({ where: { id: made.asset } });
-          });
+          }, { neverRefused: true });
           await removeFiles();
         } catch (err) {
           logger.error('[uvtt-import] Could not remove the asset of a failed import', { err, assetId: asset.id });
@@ -835,7 +835,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         logger.warn('[uvtt-import] An import that ran past its time limit has stopped');
         return undefined;
       }
-      const refused = gmRefusal(error);
+      const refused = refusalOf(error);
       if (refused) return answer(refused.status, { error: refused.error, message: refused.message });
       logger.error('Error importing UVTT file:', error);
       return answer(500, { error: 'Internal Server Error', message: 'Failed to import UVTT file' });
@@ -1379,7 +1379,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
             // sends, since players explore the map they were sent by then.
             if (!forgotten) {
               await bestEffort('explored areas forgotten again', async () => {
-                await deleteExploredNow(id, () => !turn.over);
+                await deleteExploredNow(theServerFor(id), id, () => !turn.over);
                 forgotten = true;
               });
             }
@@ -1467,7 +1467,7 @@ router.delete('/:id', campaignGM, async (req: AuthenticatedRequest, res: Respons
       message: 'Map deleted successfully',
     });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting map', { err: error });
     return res.status(500).json({
@@ -1539,7 +1539,7 @@ router.put('/:id/set-current', campaignGM, async (req: AuthenticatedRequest, res
       campaign: updatedCampaign,
     });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return sendRefusal(res, refused);
     logger.error('Error setting current map', { err: error });
     return res.status(500).json({
@@ -1757,7 +1757,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // footprint is kept on the map, as the client keeps it on a move:
     // placing from a library puts a token at the map's centre, so a large
     // creature on a small map would otherwise hang off the far edge.
-    const appended = await untilPackageFree(() => withMapsLockedForGm(req, [mapId], async (tx): Promise<LockedEdit<{ map: MapRow; token: typeof newToken }>> => {
+    const appended = await untilPackageFree(req.session.userId, () => withMapsLockedForGm(req, [mapId], async (tx): Promise<LockedEdit<{ map: MapRow; token: typeof newToken }>> => {
       const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, gridType: true, width: true, height: true } });
       const { position, problem } = positionOnMap(fresh, requested, size);
       if (problem) return positionRefusal('Token position', problem, fresh);
@@ -2005,7 +2005,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // between this route's read and the lock used to be judged by the old
     // token, leaving it off the map's edge or its metadata written over.
     const requested = shapes.value.position;
-    const written = await untilPackageFree(() => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ was: Token; token: Token; map: MapRow; role: string }>> => {
+    const written = await untilPackageFree(req.session.userId, () => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ was: Token; token: Token; map: MapRow; role: string }>> => {
       const fresh = await tx.map.findUniqueOrThrow({
         where: { id: mapId }, select: { ...TOKEN_SIGHT_SELECT, gridType: true, campaign: { select: { status: true, ...PLANES_SELECT } } },
       });
@@ -2135,7 +2135,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     const before = await prisma.map.findUnique({ where: { id: sourceId }, select: { tokens: true } });
     const named = packagesNamed(before === null ? [] : readTokens(before.tokens).filter((token) => wanted.has(token.id)).map((token) => token.statBlock));
 
-    const outcome = await untilPackageFree(() => withMapsLockedForGm(req, [sourceId, targetMapId], async (tx) => {
+    const outcome = await untilPackageFree(req.session.userId, () => withMapsLockedForGm(req, [sourceId, targetMapId], async (tx) => {
       const source = await tx.map.findUnique({ where: { id: sourceId } });
       if (!source || source.campaignId !== campaignId) {
         return { refused: MOVE_SOURCE_NOT_FOUND };

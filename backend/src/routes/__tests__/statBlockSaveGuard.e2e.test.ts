@@ -44,6 +44,7 @@ import { push, put } from '../../validators/systemPackage/__fixtures__/refused/c
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import * as statBlockInCampaign from '../../services/statBlockInCampaign';
+import { changesWaiting } from '../../services/changeThatWaits';
 import { GM_ROLE_NEEDED_MESSAGE } from '../../middleware/rbac';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { prisma as appPrisma } from '../../config/database';
@@ -436,7 +437,7 @@ const rowHeldDuring = <T>(holdMs: number, during: () => Promise<T>): Promise<T> 
 /** Settles once a write in this process has met a change of the package holding its row, and waits for it to let go. */
 async function waitingForPackageRow(): Promise<void> {
   for (let tries = 0; tries < 200; tries += 1) {
-    if (statBlockInCampaign.writesWaitingForPackage() > 0) return;
+    if (changesWaiting() > 0) return;
     await new Promise((resolve) => { setTimeout(resolve, 25); });
   }
   throw new Error('No write waited for the package row');

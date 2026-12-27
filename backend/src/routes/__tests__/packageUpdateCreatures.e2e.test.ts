@@ -32,7 +32,7 @@ import * as walkPace from '../../services/walkPace';
 import { sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
-import { writesWaitingForPackage } from '../../services/statBlockInCampaign';
+import { changesWaiting } from '../../services/changeThatWaits';
 
 jest.setTimeout(120_000);
 
@@ -481,7 +481,7 @@ describe('a stat block written while the update walks the maps', () => {
   /** Settles once a write in this process has met the update holding the package's row, and waits for it to let go. */
   async function waitingForPackageRow(): Promise<void> {
     for (let tries = 0; tries < 200; tries += 1) {
-      if (writesWaitingForPackage() > 0) return;
+      if (changesWaiting() > 0) return;
       await new Promise((resolve) => { setTimeout(resolve, 25); });
     }
     throw new Error('No write waited for the package row');

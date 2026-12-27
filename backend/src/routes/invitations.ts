@@ -8,6 +8,7 @@ import { AuthenticatedRequest } from '../middleware/rbac';
 import { authenticated } from '../middleware/compose';
 import { prisma } from '../config/database';
 import { changeThatWaits } from '../services/changeThatWaits';
+import { refusalOf } from '../services/gmNow';
 import { broadcastToCampaign } from '../websocket/utils';
 import logger from '../utils/logger';
 import { acceptInvitationSchema } from '../validators/invitations';
@@ -157,7 +158,7 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
     // the writes themselves: the invitation is accepted only while it is still
     // pending, and a character is brought only while it is still in no
     // campaign. Either failing undoes the rest.
-    const result = await changeThatWaits(async (tx) => {
+    const result = await changeThatWaits(userId, async (tx) => {
       const accepted = await tx.campaignInvitation.updateMany({
         where: { id: invitationId, status: 'PENDING' },
         data: { status: 'ACCEPTED' },
@@ -218,6 +219,8 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
       membership: result,
     });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error accepting invitation', { err: error });
     return res.status(500).json({ message: 'Failed to accept invitation' });
   }
@@ -247,13 +250,15 @@ router.post('/:id/decline', authenticated, async (req: AuthenticatedRequest, res
     }
 
     // Update invitation status
-    await changeThatWaits((tx) => tx.campaignInvitation.update({
+    await changeThatWaits(userId, (tx) => tx.campaignInvitation.update({
       where: { id: invitationId },
       data: { status: 'DECLINED' },
     }));
 
     return res.json({ message: 'Invitation declined' });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error declining invitation', { err: error });
     return res.status(500).json({ message: 'Failed to decline invitation' });
   }

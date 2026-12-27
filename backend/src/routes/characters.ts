@@ -29,13 +29,14 @@ import {
 } from '../utils/gmNotes';
 import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
-import { flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
+import { convertedFrom, flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { cutText } from '../utils/cutText';
 import { toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp, sameCharacterHp } from '../utils/characterHp';
 import { migrateLegacySheetFields } from '../utils/sheetFieldMigrations';
 import { systemsCompatible } from '../utils/gameSystemCompatibility';
 import { changeThatWaits } from '../services/changeThatWaits';
+import { refusalOf } from '../services/gmNow';
 import { holdOwnerCreates } from '../utils/ownerLimit';
 import { getCharacterTemplate } from '../utils/character-templates';
 import { FLEXIBLE_TEMPLATES } from '../utils/character-templates/flexible-templates';
@@ -387,7 +388,7 @@ router.post('/', authenticated, judgedAsItIsNow(async (req, res) => {
     // Both halves in one transaction. Written separately, a failure between
     // them would produce exactly the state this fixes: a character carrying a
     // campaignId that the campaign itself does not know about.
-    const character = await changeThatWaits(async (tx) => {
+    const character = await changeThatWaits(userId, async (tx) => {
       await roomForCharacter(tx, userId);
       const created = await tx.character.create({
         data: {
@@ -429,6 +430,8 @@ router.post('/', authenticated, judgedAsItIsNow(async (req, res) => {
     if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error creating character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -706,6 +709,25 @@ router.get('/:id/validate', authenticated, async (req: AuthenticatedRequest, res
   }
 });
 
+/** A character a save names, with what its sheet was converted from, and without the sheet. */
+async function characterToSave(id: string) {
+  const stored = await prisma.character.findUnique({ where: { id } });
+  if (stored === null) return null;
+  const { data, ...character } = stored;
+  return { ...character, cameFrom: convertedFrom(data) };
+}
+
+/**
+ * What a save writes over the stored sheet, by `sheetToStore`, and the hit
+ * points the character had. Read here, so the stored sheet is not kept while
+ * the save waits. Null where the character is gone.
+ */
+async function overStoredSheet(id: string, sheetToStore: (stored: Prisma.JsonValue) => unknown): Promise<{ data: Prisma.InputJsonValue; previousHp: ReturnType<typeof extractCharacterHp> } | null> {
+  const stored = await prisma.character.findUnique({ where: { id }, select: { data: true, gameSystem: true } });
+  if (stored === null) return null;
+  return { data: toJson(sheetToStore(stored.data)), previousHp: extractCharacterHp(systemEntry(stored.gameSystem).rules, readJsonObject(stored.data)) };
+}
+
 /**
  * PUT /api/characters/:id
  * Update a character
@@ -726,10 +748,9 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     }
     const { name, data, tokenImageUrl, gameSystem, systemChecksum, updatedAt: loadedAt } = parsed.data;
 
-    // Find character first to check authorization
-    const character = await prisma.character.findUnique({
-      where: { id },
-    });
+    // Find character first to check authorization. Without its sheet, which
+    // would be kept for as long as the save waits.
+    const character = await characterToSave(id);
 
     if (!character) {
       return res.status(404).json({
@@ -856,8 +877,12 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
       const withNotes = keepsGmNotes ? sheetKeepingGmNotes(character.gameSystem, withRecord, storedData) : withRecord;
       return isPackageSheet ? sheetKeepingRetired(withNotes, storedData) : withNotes;
     };
+    let previousHp: ReturnType<typeof extractCharacterHp> = null;
     if (data !== undefined) {
-      updateData.data = toJson(sheetToStore(character.data));
+      const over = await overStoredSheet(id, sheetToStore);
+      if (over === null) return res.status(404).json({ error: 'Not Found', message: 'Character not found' });
+      updateData.data = over.data;
+      previousHp = over.previousHp;
     }
 
     // Keep the `name` column in step with the name typed on the sheet.
@@ -900,7 +925,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
       // Checked in the write itself, so a change landing after the read above
       // is caught too. Without it, a sheet open while the GM took hit points
       // put the old number back on its next save.
-      change = await changeThatWaits(async (tx) => {
+      change = await changeThatWaits(userId, async (tx) => {
         const written = await tx.character.updateMany({
           where: { ...stillOnSystem, updatedAt: new Date(loadedAt) },
           data: updateData,
@@ -915,7 +940,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
       // kept are the ones stored at the moment of the write, under the row's
       // lock: a GM's edit, the conversion of the stored sheet or an update of
       // its package landing after the read above is not put back.
-      change = await changeThatWaits(async (tx) => {
+      change = await changeThatWaits(userId, async (tx) => {
         await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
         await holdToJudgement(tx, character, userId, membership?.role);
         const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
@@ -928,7 +953,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
         return asSaved(tx, id);
       });
     } else {
-      change = await changeThatWaits(async (tx) => {
+      change = await changeThatWaits(userId, async (tx) => {
         const { count } = await tx.character.updateMany({ where: stillOnSystem, data: updateData });
         await holdToJudgement(tx, character, userId, membership?.role);
         return count === 0 ? null : asSaved(tx, id);
@@ -956,9 +981,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
         //
         // Sent only when the value really moved: every roster card and token bar
         // re-renders on this, and most sheet saves do not touch hit points.
-        const { rules } = systemEntry(updatedCharacter.gameSystem);
-        const previousHp = extractCharacterHp(rules, readJsonObject(character.data));
-        const currentHp = extractCharacterHp(rules, readJsonObject(updatedCharacter.data));
+        const currentHp = data === undefined ? null : extractCharacterHp(systemEntry(updatedCharacter.gameSystem).rules, readJsonObject(updatedCharacter.data));
         if (currentHp && !sameCharacterHp(previousHp, currentHp)) {
           broadcastToCampaign(tableId, 'character.hp.updated', {
             characterId: updatedCharacter.id,
@@ -984,6 +1007,8 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
   } catch (error) {
     if (error instanceof JudgedByWhatWas) throw error;
     if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1014,7 +1039,7 @@ router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req,
     const { id, partId } = req.params;
     if (typeof partId !== 'string' || !PACKAGE_FIELD_ID_PATTERN.test(partId)) return res.status(400).json(RETIRED_PART_REFUSED);
 
-    const character = await prisma.character.findUnique({ where: { id } });
+    const character = await prisma.character.findUnique({ where: { id }, omit: { data: true } });
     if (!character || !(await mayReadCharacter(character, userId))) {
       return res.status(404).json({ error: 'Not Found', message: 'Character not found' });
     }
@@ -1032,7 +1057,7 @@ router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req,
     // same name as a key of its own, which is not discarded here.
     if (systemEntry(character.gameSystem).kind !== 'package') return res.status(404).json(RETIRED_NOT_KEPT);
 
-    const change = await changeThatWaits(async (tx) => {
+    const change = await changeThatWaits(userId, async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${id} FOR UPDATE`;
       await holdToJudgement(tx, character, userId, membership?.role);
       const fresh = await tx.character.findUniqueOrThrow({ where: { id }, select: { data: true, gameSystem: true } });
@@ -1056,6 +1081,8 @@ router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req,
     return res.status(200).json({ message: 'Value discarded', character: characterForReader(updated, isGm) });
   } catch (error) {
     if (error instanceof JudgedByWhatWas) throw error;
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error discarding a value no longer on the sheet', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to discard the value' });
   }
@@ -1074,6 +1101,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
 
     const character = await prisma.character.findUnique({
       where: { id },
+      omit: { data: true },
     });
 
     if (!character) {
@@ -1100,7 +1128,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
 
     // Off every member's list as it goes, so no list names a character that
     // is not there, and the campaign's open pages take it off their roster.
-    const deletedFrom = await changeThatWaits(async (tx) => {
+    const deletedFrom = await changeThatWaits(userId, async (tx) => {
       const campaignId = (await holdCharacter(tx, id))?.campaignId;
       const onRoster = campaignId && (await ownerStillIn(userId, campaignId, tx));
       await removeFromEveryMemberCharacters(tx, id);
@@ -1113,6 +1141,8 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
       message: 'Character deleted successfully',
     });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error deleting character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1144,6 +1174,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
 
     const character = await prisma.character.findUnique({
       where: { id },
+      omit: { data: true },
     });
 
     if (!character) {
@@ -1189,7 +1220,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
     if (unassigning) {
       // Out of the campaign the character is in as it stands under its lock,
       // and off the owner's list there, whoever asked.
-      const { updatedCharacter, leftRosterOf } = await changeThatWaits(async (tx) => {
+      const { updatedCharacter, leftRosterOf } = await changeThatWaits(userId, async (tx) => {
         const held = await holdCharacter(tx, id);
         // Its owner may, wherever it is by now; anyone else asked as the GM of the campaign it was in.
         if (ownerId !== userId) await holdToJudgement(tx, character, userId, 'GM');
@@ -1275,7 +1306,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
     // from another campaign, or from none, it leaves the GM's Notes
     // behind: they are the last GM's, and the owner may be this
     // campaign's GM.
-    const { updatedCharacter, leftRosterOf } = await changeThatWaits(async (tx) => {
+    const { updatedCharacter, leftRosterOf } = await changeThatWaits(userId, async (tx) => {
       const held = await holdCharacter(tx, id);
       const fromCampaignId = held?.campaignId ?? null;
       const leftRosterOf = fromCampaignId && fromCampaignId !== campaignId && (await ownerStillIn(userId, fromCampaignId, tx)) ? fromCampaignId : null;
@@ -1310,6 +1341,8 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
     });
   } catch (error) {
     if (error instanceof JudgedByWhatWas) throw error;
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error assigning character to campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1329,9 +1362,10 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
     const userId = req.session.userId!;
     const { id } = req.params;
 
-    // Fetch the original character
+    // Fetch the original character, without its sheet: that is read where the copy is made.
     const originalCharacter = await prisma.character.findUnique({
       where: { id },
+      omit: { data: true },
     });
 
     if (!originalCharacter) {
@@ -1360,27 +1394,27 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
     // of a sheet the server cannot read.
     if (sheetUnavailable(originalCharacter.gameSystem)) return systemNotAvailable(res);
 
-    // Create a copy with modified name. Not the GM's Notes: they are the
-    // GM's, and the copy is in no campaign. The copy's name goes into the
-    // sheet too: a save takes the sheet's name for the record.
-    // A Horror d100 sheet still in the shape before 1.7.0 is copied converted.
-    const name = copyName(originalCharacter.name);
-    const readSheet = systemEntry(originalCharacter.gameSystem).sheetConversion?.asRead(originalCharacter.data) ?? originalCharacter.data;
-    const sheet = sheetWithGmDefaults(originalCharacter.gameSystem, sheetWithoutGmNotes(originalCharacter.gameSystem, readSheet));
-    const stored = readJsonObject(sheet);
-    const copiedSheet = originalCharacter.gameSystem && stored
-      ? applyIdentityToSheet(originalCharacter.gameSystem, stored, name, '')
-      : sheet;
-    const copiedEntry = systemEntry(originalCharacter.gameSystem);
-    const copiedCharacter = await changeThatWaits(async (tx) => {
+    const { gameSystem } = originalCharacter;
+    const copiedEntry = systemEntry(gameSystem);
+    const copiedCharacter = await changeThatWaits(userId, async (tx) => {
       await roomForCharacter(tx, userId);
+      const original = await tx.character.findUnique({ where: { id, gameSystem }, select: { name: true, data: true, tokenImageUrl: true } });
+      if (original === null) throw new GameSystemChanged();
+      // Create a copy with modified name. Not the GM's Notes: they are the
+      // GM's, and the copy is in no campaign. The copy's name goes into the
+      // sheet too: a save takes the sheet's name for the record.
+      // A Horror d100 sheet still in the shape before 1.7.0 is copied converted.
+      const name = copyName(original.name);
+      const readSheet = copiedEntry.sheetConversion?.asRead(original.data) ?? original.data;
+      const sheet = sheetWithGmDefaults(gameSystem, sheetWithoutGmNotes(gameSystem, readSheet));
+      const stored = readJsonObject(sheet);
       const copy = await tx.character.create({
         data: {
           userId,
           name,
-          data: toJson(copiedSheet),
-          tokenImageUrl: originalCharacter.tokenImageUrl,
-          gameSystem: originalCharacter.gameSystem,
+          data: toJson(gameSystem && stored ? applyIdentityToSheet(gameSystem, stored, name, '') : sheet),
+          tokenImageUrl: original.tokenImageUrl,
+          gameSystem,
           campaignId: null, // Copies are unassigned by default
         },
       });
@@ -1401,6 +1435,8 @@ router.post('/:id/copy', authenticated, async (req: AuthenticatedRequest, res: R
     if (error instanceof GameSystemChanged) return res.status(409).json(GAME_SYSTEM_CHANGED);
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error copying character', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

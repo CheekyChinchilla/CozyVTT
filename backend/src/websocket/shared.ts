@@ -9,7 +9,9 @@
 import type { FogState, FogOperation } from '../types/walls';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
-import type { SocketAck } from './ack';
+import { refuseRequest, type SocketAck } from './ack';
+import { notMade } from '../services/changeThatWaits';
+import { TooManyWaiting } from '../utils/waitingRoom';
 import { filterMapChange, filterMapData, lightListChangeReachesPlayers, lightsReplacedSentTo, lightsSentTo, planesOn, PLANES_SELECT, wallListChangeReachesPlayers, wallsReplacedSentTo, wallsSentTo, type TokenChanged } from '../utils/spirit-layer';
 import { isGridOf, readFog, readTokens } from '../utils/prisma-json';
 import { drawingSentTo } from '../utils/drawingRules';
@@ -393,6 +395,20 @@ export function refuseOncePerNotice(socket: AuthenticatedSocket, ack: SocketAck 
   } else if (refusalNotices.check(`${socket.id}:${kind}`, 1, REFUSAL_NOTICE_MS)) {
     socket.emit('error', { message });
   }
+}
+
+/**
+ * Tell the sender of `event` that its change was not made for what it had to
+ * wait for (notMade): once in REFUSAL_NOTICE_MS where they have too many
+ * waiting, and each time where it waited too long. False for any other error,
+ * which is the handler's to answer.
+ */
+export function toldNotMade(socket: AuthenticatedSocket, ack: SocketAck | null, event: string, error: unknown): boolean {
+  const why = notMade(error);
+  if (why === null) return false;
+  if (error instanceof TooManyWaiting) refuseOncePerNotice(socket, ack, `${event} waiting`, why);
+  else refuseRequest(socket, ack, why);
+  return true;
 }
 
 // Cleanup old events every 5 minutes, in every limiter there is. unref() so

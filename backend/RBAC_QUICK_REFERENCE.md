@@ -1409,7 +1409,8 @@ it, and the refusal undoes the transaction. A map's change goes through
 campaign's own row through `changeCampaignAsGm`, and any other write of the
 GM's through `writeAsGm`, which asks once it is written (`services/gmNow.ts`);
 a transaction of its own calls `holdToGm`. A change that may wait for long
-goes through `changeThatWaits` (`services/changeThatWaits.ts`), as `writeAsGm`
+goes through `changeThatWaits` (`services/changeThatWaits.ts`), which is given
+whose change it is, since each account may have only so many waiting, as `writeAsGm`
 does: it runs again from its start, so it does nothing its transaction cannot
 undo. Placing a file asks
 `canPlaceAssetAtScope` again (`placeAsset` in `routes/assets.ts`). A
@@ -1425,7 +1426,7 @@ deletion of a campaign asks for its owner and for `isAdminNow`
 try {
   await changeCampaignAsGm(senderOf(req), (tx) => tx.campaign.update({ where: { id }, data }));
 } catch (error) {
-  const refused = gmRefusal(error);
+  const refused = refusalOf(error);
   if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
   throw error;
 }

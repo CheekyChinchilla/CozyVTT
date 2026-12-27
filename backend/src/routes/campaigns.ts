@@ -7,7 +7,7 @@ import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permis
 import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
 import { changeThatWaits } from '../services/changeThatWaits';
-import { changeCampaignAsGm, gmRefusal, holdToGm, senderOf, writeAsGm } from '../services/gmNow';
+import { changeCampaignAsGm, refusalOf, holdToGm, senderOf, writeAsGm } from '../services/gmNow';
 import { captureGameState, getNextSessionNumber, withSessionsHeld, openSession } from '../services/sessionState';
 import { resendInitiative } from '../websocket/handlers/initiative';
 import { tellOfSpiritLayer } from '../websocket/handlers/spirit';
@@ -245,7 +245,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
 
     // The campaign and its creator's membership as its GM together: without
     // the membership nobody could open it. What is answered is read with them.
-    const campaign = await changeThatWaits(async (tx) => {
+    const campaign = await changeThatWaits(userId, async (tx) => {
       const { id } = await tx.campaign.create({
         data: {
           name,
@@ -271,6 +271,8 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
   } catch (error) {
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error creating campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -597,7 +599,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
   } catch (error) {
     const unknownSystem = unknownGameSystemRefusal(error);
     if (unknownSystem) return res.status(400).json(unknownSystem);
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating campaign', { err: error });
     return res.status(500).json({
@@ -631,7 +633,7 @@ router.put('/:campaignId/vibe', campaignGM, async (req: AuthenticatedRequest, re
     const { saved } = stored;
     return res.status(200).json({ message: 'Vibe settings updated successfully', ...saved });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating vibe settings', { err: error });
     return res.status(500).json({
@@ -728,6 +730,8 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
         ? res.status(404).json({ error: 'Not Found', message: 'Campaign not found' })
         : res.status(403).json(NOT_THEIRS_TO_DELETE);
     }
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error deleting campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1008,7 +1012,7 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
       emailSent,
     });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error inviting user to campaign', { err: error });
     return res.status(500).json({
@@ -1057,7 +1061,7 @@ router.delete('/:campaignId/invitations/:invitationId', campaignGM, async (req: 
     }
     return res.json({ message: 'Invitation withdrawn' });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error withdrawing invitation', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to withdraw invitation' });
@@ -1092,7 +1096,7 @@ router.delete('/:campaignId/members/:userId', campaignGM, async (req: Authentica
       message: 'Member removed successfully',
     });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error removing member from campaign', { err: error });
     return res.status(500).json({
@@ -1144,6 +1148,8 @@ router.post('/:campaignId/leave', campaignMember, async (req: AuthenticatedReque
 
     return res.status(200).json({ message: LEFT_MESSAGE });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error leaving campaign', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1196,7 +1202,7 @@ router.put('/:campaignId/members/:userId/role', campaignGM, async (req: Authenti
     // (utils/serializable.ts): a GM hand-over landing in between could
     // otherwise give this member the seat just before this took it away,
     // leaving the campaign with no GM, or a second GM could be made.
-    const outcome = await changeThatWaits(async (tx) => {
+    const outcome = await changeThatWaits(req.session.userId, async (tx) => {
       await holdToGm(tx, senderOf(req));
       const membership = await tx.campaignMembership.findUnique({
         where: { userId_campaignId: { userId, campaignId } },
@@ -1255,7 +1261,7 @@ router.put('/:campaignId/members/:userId/role', campaignGM, async (req: Authenti
       membership: updatedMembership,
     });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating member role', { err: error });
     return res.status(500).json({
@@ -1319,7 +1325,7 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
     // cannot be caught half-applied. Two hand-overs at once each read the same
     // sitting GM and each seated their own member, leaving two GMs; now the
     // second one runs again and sees the first.
-    const transfer = await changeThatWaits(async (tx) => {
+    const transfer = await changeThatWaits(callerId, async (tx) => {
       if (!(await canTransferGM(callerId, campaignId, platformRole, tx))) {
         return {
           ok: false,
@@ -1405,6 +1411,8 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
       memberships,
     });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error transferring GM role', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1619,7 +1627,7 @@ router.delete('/:campaignId/messages/join-leave', campaignGM, async (req: Authen
       deleted: result.count,
     });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error clearing join/leave messages', { err: error });
     return res.status(500).json({
@@ -1810,7 +1818,7 @@ router.post('/:campaignId/notes', campaignMember, async (req: AuthenticatedReque
       });
     }
 
-    const note = await changeThatWaits((tx) => tx.personalNote.create({
+    const note = await changeThatWaits(userId, (tx) => tx.personalNote.create({
       data: {
         campaignId,
         userId,
@@ -1821,6 +1829,8 @@ router.post('/:campaignId/notes', campaignMember, async (req: AuthenticatedReque
 
     return res.status(201).json({ note });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error creating personal note', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create note' });
   }
@@ -1881,7 +1891,7 @@ router.put('/:campaignId/notes/:noteId', campaignMember, async (req: Authenticat
       return res.status(404).json({ error: 'Not Found', message: 'Note not found' });
     }
 
-    const note = await changeThatWaits((tx) => tx.personalNote.update({
+    const note = await changeThatWaits(req.session.userId, (tx) => tx.personalNote.update({
       where: { id: owned.id },
       data: {
         ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
@@ -1891,6 +1901,8 @@ router.put('/:campaignId/notes/:noteId', campaignMember, async (req: Authenticat
 
     return res.status(200).json({ note });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating personal note', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update note' });
   }
@@ -1904,7 +1916,7 @@ router.delete('/:campaignId/notes/:noteId', campaignMember, async (req: Authenti
   try {
     // deleteMany rather than delete: the whole ownership scope goes into the
     // one statement, so there is no window between checking and deleting.
-    const { count } = await changeThatWaits((tx) => tx.personalNote.deleteMany({
+    const { count } = await changeThatWaits(req.session.userId, (tx) => tx.personalNote.deleteMany({
       where: {
         id: req.params.noteId,
         campaignId: req.params.campaignId,
@@ -1918,6 +1930,8 @@ router.delete('/:campaignId/notes/:noteId', campaignMember, async (req: Authenti
 
     return res.status(200).json({ message: 'Note deleted' });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error deleting personal note', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete note' });
   }
@@ -2023,7 +2037,7 @@ router.put('/:campaignId/sessions/:sessionId/notes', campaignGM, async (req: Aut
 
     return res.status(200).json({ session });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating session notes', { err: error });
     return res.status(500).json({
@@ -2088,7 +2102,7 @@ router.post('/:campaignId/sessions', campaignGM, async (req: AuthenticatedReques
       },
     });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error starting session', { err: error });
     return res.status(500).json({
@@ -2143,7 +2157,7 @@ router.put('/:campaignId/sessions/:sessionId/pause', campaignGM, async (req: Aut
       stateSaved: true,
     });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error pausing session', { err: error });
     return res.status(500).json({
@@ -2218,7 +2232,7 @@ router.put('/:campaignId/sessions/:sessionId/end', campaignGM, async (req: Authe
       stateSaved: saveState,
     });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error ending session', { err: error });
     return res.status(500).json({
@@ -2284,7 +2298,7 @@ router.put('/:campaignId/resume', campaignGM, async (req: AuthenticatedRequest, 
       },
     });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error resuming session', { err: error });
     return res.status(500).json({

@@ -24,7 +24,7 @@ import { hitPointsKept } from '../game-systems/registry';
 import { jsonOrNull } from '../utils/prisma-json';
 import { normalizeAssetUrl } from '../utils/asset-urls';
 import { canReferenceAsset, isTokenPicture } from '../services/permissions';
-import { gmRefusal, senderOf, writeAsGm } from '../services/gmNow';
+import { refusalOf, senderOf, writeAsGm } from '../services/gmNow';
 import { roleNow } from '../websocket/mapAccess';
 import logger from '../utils/logger';
 import { escapeLikePattern } from '../utils/likePattern';
@@ -160,7 +160,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
 
     return res.status(201).json(template);
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
@@ -235,7 +235,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
 
     return res.json(updated);
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
@@ -262,7 +262,7 @@ router.delete('/:id', campaignGM, async (req: AuthenticatedRequest, res: Respons
     await writeAsGm(senderOf(req), (tx) => tx.tokenTemplate.delete({ where: { id } }));
     return res.json({ message: 'Token template deleted' });
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error deleting token template:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete token template' });
@@ -328,7 +328,7 @@ router.post('/from-token', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     return res.status(201).json(template);
   } catch (error) {
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
@@ -422,7 +422,7 @@ router.post('/:id/copy-to/:targetCampaignId', campaignGM, async (req: Authentica
     return res.status(201).json(copy);
   } catch (error) {
     if (error instanceof NotTheTargetsGmNow) return res.status(403).json(NOT_THE_TARGETS_GM);
-    const refused = gmRefusal(error);
+    const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);

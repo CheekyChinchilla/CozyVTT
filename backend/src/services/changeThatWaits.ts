@@ -9,6 +9,13 @@
 // back, and it is made again from its start after a pause, up to one limit
 // for all of it.
 //
+// What waits is in this process's memory, and one member can send many changes
+// a second. So one sender may have so many waiting, and all of them together so
+// many (WAITING_AT_ONCE); one past that is refused, having changed nothing.
+// They ask again by turns, sender after sender (utils/waitingRoom.ts). A change
+// that waits keeps what its caller's closure names, so a caller keeps ids and
+// what is to be changed there, and no row it has read.
+//
 // A change is given its limit here and nowhere else, so none can be without
 // one: the client gives up on a transaction that has run out of time, but the
 // database would go on waiting for the lock in it.
@@ -19,7 +26,7 @@ import { prisma } from '../config/database';
 import { errorMessage, lockWaitRanOut } from '../utils/errors';
 import logger from '../utils/logger';
 import { inSerializableTransaction, isSerializationFailure } from '../utils/serializable';
-import { createTurnQueue } from '../utils/turnQueue';
+import { createWaitingRoom, TooManyWaiting } from '../utils/waitingRoom';
 
 /**
  * What a change does. From `waitForTheRest` on it waits in the database, on its
@@ -64,53 +71,58 @@ export class WaitedTooLong extends Error {
   }
 }
 
-/** Counts what waits outside the database, holding nothing. */
-export interface Waiting {
-  count: number;
-}
+/**
+ * How many changes may wait at once: of one sender, and of all of them. One
+ * who changes things by hand has a few waiting at most. A request's body is
+ * at most a megabyte, so all of them together hold no more than a hundred.
+ */
+export const WAITING_AT_ONCE = { each: 20, all: 100 };
+
+const waitingRoom = createWaitingRoom(WAITING_AT_ONCE);
+/** How many changes in this process wait for someone to let a row go. A test reads it to know a change has met one that is held. */
+export const changesWaiting = (): number => waitingRoom.waiting();
+
+/** What is counted for a change that names no sender. */
+const NOBODY = 'nobody';
+/** The sender of what the server does by itself for a campaign or an account, so that it neither uses up a member's places nor is refused for them. */
+export const theServerFor = (id: string): string => `server:${id}`;
 
 /**
  * Run `attempt` until it does not fail as `isHeld` says, or until there is no
  * time for another before `until`: then its last failure is thrown. It holds
- * nothing in between. `pauseMs` is how long each pause is, by its number.
+ * nothing in between, and is one of `sender`'s changes that wait, of which
+ * there may be so many (WAITING_AT_ONCE). `pauseMs` is how long each pause is.
  */
 export async function untilFree<T>(
-  attempt: (nth: number) => Promise<T>,
-  { until, isHeld, pauseMs, waiting }: { until: number; isHeld: (error: unknown) => boolean; pauseMs: (nth: number) => number; waiting: Waiting },
+  sender: string | undefined,
+  attempt: () => Promise<T>,
+  { until, isHeld, pauseMs }: { until: number; isHeld: (error: unknown) => boolean; pauseMs: number },
 ): Promise<T> {
-  let waits = false;
+  const place = waitingRoom.enter(sender ?? NOBODY);
   try {
-    for (let nth = 0; ; nth += 1) {
+    for (;;) {
       try {
-        return await attempt(nth);
+        return await attempt();
       } catch (error) {
-        const pause = pauseMs(nth);
-        if (!isHeld(error) || Date.now() + pause > until) throw error;
-        if (!waits) {
-          waits = true;
-          waiting.count += 1;
-        }
-        await new Promise((resolve) => { setTimeout(resolve, pause); });
+        if (!isHeld(error) || Date.now() + pauseMs > until) throw error;
+        place.waits();
+        await pauseFor(pauseMs);
       }
     }
   } finally {
-    if (waits) waiting.count -= 1;
+    place.leave();
   }
 }
 
-const waiting: Waiting = { count: 0 };
-/** How many changes in this process wait for someone to let a row go. A test reads it to know a change has met one that is held. */
-export const changesWaiting = (): number => waiting.count;
+const pauseFor = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 /** Wait `ms` at most for each lock the transaction takes from here on. */
 const waitAtMost = async (tx: Prisma.TransactionClient, ms: number): Promise<void> => {
   await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${Math.max(1, Math.ceil(ms))}ms'`);
 };
 
-/** Those that ask again do it one after another, so that however many wait, they have one connection between them. */
-const askingAgain = createTurnQueue();
-async function inTurn<T>(attempt: () => Promise<T>): Promise<T> {
-  const release = await askingAgain.turnFor('');
+/** Make an attempt in a turn of its own: those that ask again do it one after another, so that however many wait, they have one connection between them. */
+async function inTurn<T>(release: () => void, attempt: () => Promise<T>): Promise<T> {
   // One that has what it needs by then keeps nobody from asking.
   const timer = setTimeout(release, ASKING.turnMs);
   try {
@@ -125,6 +137,12 @@ async function inTurn<T>(attempt: () => Promise<T>): Promise<T> {
 export interface TimeToWait {
   maxWait?: number;
   timeout?: number;
+  /** What it is given at least once it asks, however little of its time is left. */
+  workMs?: number;
+  /** Changes of one sender that name the same line are made in the order they came. Any others are made in the order their rows come free. */
+  line?: string;
+  /** Never refused for how many wait: for what puts right something already done, of which there is one at a time for each thing done. */
+  neverRefused?: true;
   /** When it gives up, for one of several changes with one limit between them. */
   until?: number;
   /** Each attempt is a serializable transaction (utils/serializable.ts), which has its own way with one refused for overlapping another. */
@@ -135,13 +153,21 @@ export interface TimeToWait {
 export const longestFor = (changes: number): number => WAITING_TRANSACTION.timeout + changes * (WAITING_TRANSACTION.maxWait + ASKING.workMs);
 
 /**
- * Make a change that may need a row someone else has for long. It holds no
- * connection while it waits, and is run again from its start, so it does
- * nothing but what its transaction undoes. Throws WaitedTooLong where it is
- * not made in the time it has.
+ * What a change that an event of the live table asks for is given: whoever
+ * sent it watches for what it does, and one made long after would surprise the
+ * table. The page gives up on an answer after ten seconds.
  */
-export async function changeThatWaits<T>(change: Change<T>, time: TimeToWait = {}): Promise<T> {
-  const { maxWait = WAITING_TRANSACTION.maxWait, timeout = WAITING_TRANSACTION.timeout } = time;
+export const LIVE_CHANGE = { maxWait: 2_000, timeout: 5_000, workMs: 2_000 };
+
+/**
+ * Make a change of `sender`'s that may need a row someone else has for long.
+ * It holds no connection while it waits, and is run again from its start, so
+ * it does nothing but what its transaction undoes. Throws WaitedTooLong where
+ * it is not made in the time it has, and TooManyWaiting where too many wait
+ * already.
+ */
+export async function changeThatWaits<T>(sender: string | undefined, change: Change<T>, time: TimeToWait = {}): Promise<T> {
+  const { maxWait = WAITING_TRANSACTION.maxWait, timeout = WAITING_TRANSACTION.timeout, workMs = ASKING.workMs } = time;
   const until = time.until ?? Date.now() + timeout;
   const left = () => until - Date.now();
   const attempt = (): Promise<T> => {
@@ -149,23 +175,57 @@ export async function changeThatWaits<T>(change: Change<T>, time: TimeToWait = {
       await waitAtMost(tx, Math.min(ASKING.askMs, left()));
       return change(tx, () => waitAtMost(tx, left()));
     };
-    const limits = { maxWait, timeout: Math.max(ASKING.workMs, left()) };
+    const limits = { maxWait, timeout: Math.max(workMs, left()) };
     return time.serializable ? inSerializableTransaction(asked, limits) : prisma.$transaction(asked, limits);
   };
   const isHeld = (error: unknown) => error instanceof RowHeld || (lockWaitRanOut(error) && !(time.serializable && isSerializationFailure(error)));
+  const gaveUp = (why: string) => {
+    logger.warn('A change gave up on a row someone else has', { why });
+    return new WaitedTooLong(timeout);
+  };
+
+  const place = waitingRoom.enter(sender ?? NOBODY, time.line, time.neverRefused);
   try {
-    return await untilFree((nth) => (nth === 0 ? attempt() : inTurn(attempt)), {
-      until,
-      isHeld,
-      // Not all at once, where many wait for one row.
-      pauseMs: (nth) => Math.min(ASKING.longestPauseMs, ASKING.firstPauseMs * 2 ** nth) * (0.75 + Math.random() / 4),
-      waiting,
-    });
-  } catch (error) {
-    if (!isHeld(error)) throw error;
-    logger.warn('A change gave up on a row someone else has', { why: errorMessage(error) });
-    throw new WaitedTooLong(timeout);
+    if (!(await place.first(until))) throw gaveUp('Those before it had not been made');
+    for (let nth = 0; ; nth += 1) {
+      try {
+        if (nth === 0) return await attempt();
+        const release = await place.turn(until);
+        if (release === null) throw gaveUp('It was not its turn in time');
+        return await inTurn(release, attempt);
+      } catch (error) {
+        if (!isHeld(error)) throw error;
+        // Not all at once, where many wait for one row.
+        const pause = Math.min(ASKING.longestPauseMs, ASKING.firstPauseMs * 2 ** nth) * (0.75 + Math.random() / 4);
+        if (Date.now() + pause > until) throw gaveUp(errorMessage(error) ?? 'Someone else has a row it needs');
+        place.waits();
+        await pauseFor(pause);
+      }
+    }
+  } finally {
+    place.leave();
   }
+}
+
+/** What the one who sent a change is told where it was not made for what it had to wait for. Each says that nothing was changed, which is so: the change was undone, or never begun. */
+export const NOT_MADE = {
+  yours: 'You have too many changes waiting already. This one was not made: try again in a moment.',
+  everyones: 'The server has too many changes waiting already. This one was not made: try again in a moment.',
+  tooLong: 'Someone else is changing this, so your change was not made. Try again in a moment.',
+} as const;
+
+/** What an event answers whose change could not wait, or waited too long; null for any other error. */
+export function notMade(error: unknown): string | null {
+  if (error instanceof TooManyWaiting) return error.theirs ? NOT_MADE.yours : NOT_MADE.everyones;
+  return error instanceof WaitedTooLong ? NOT_MADE.tooLong : null;
+}
+
+/** What a route answers whose change could not wait; null for any other error. */
+export function notMadeAnswer(error: unknown): { status: number; error: string; message: string } | null {
+  if (!(error instanceof TooManyWaiting)) return null;
+  return error.theirs
+    ? { status: 429, error: 'Too Many Requests', message: NOT_MADE.yours }
+    : { status: 503, error: 'Service Unavailable', message: NOT_MADE.everyones };
 }
 
 /** Make a change that waits in the database, on its connection, for each lock as long as WAITING_TRANSACTION says and no longer. For one of which few can wait at once. */

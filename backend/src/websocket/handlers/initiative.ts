@@ -19,7 +19,7 @@ import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/pris
 import { withMapsLocked } from '../../utils/mapTokens';
 import { JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
 import { getSpiritVisibilityBatch, listedInOrder, tokenNamed, tokensSentTo, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
-import { changeThatWaits } from '../../services/changeThatWaits';
+import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
   getState as getCombatState,
@@ -710,7 +710,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const byGm = role === 'GM';
       const visibility = byGm ? storedForTold(audience) : { secret: !audience.everyone };
       const { secret } = visibility;
-      const stored = await changeThatWaits((tx) => tx.diceRoll.create({
+      const stored = await changeThatWaits(userId, (tx) => tx.diceRoll.create({
         data: {
           campaignId,
           userId: userId!,
@@ -721,7 +721,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
           purpose: `${publicName} Initiative`,
           ...visibility,
         },
-      }));
+      }), { ...LIVE_CHANGE, line: `dice:${campaignId}` });
       const rollData = {
         id: stored.id,
         userId,

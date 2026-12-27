@@ -160,7 +160,7 @@ export async function deleteCampaignAndFiles(
     }
   }
 
-  const gone = await changeThatWaits(async (tx, waitForTheRest) => {
+  const gone = await changeThatWaits(viewer.userId, async (tx, waitForTheRest) => {
     // An asset written into the campaign holds a share lock on this row
     // until it commits, so none lands between the reads and the delete.
     const [campaign] = await tx.$queryRaw<{ ownerId: string }[]>`SELECT "ownerId" FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;

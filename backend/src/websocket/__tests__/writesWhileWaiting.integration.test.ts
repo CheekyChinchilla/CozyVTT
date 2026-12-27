@@ -14,7 +14,7 @@ import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import type { Socket } from 'socket.io-client';
 import { prisma } from '../../config/database';
-import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { changesWaiting, LIVE_CHANGE, NOT_MADE, WAITING_AT_ONCE } from '../../services/changeThatWaits';
 import { sendSystemMessage } from '../utils';
 import { takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
@@ -37,7 +37,7 @@ beforeAll(async () => {
   [gmId, playerId] = [gm.id, member.id];
   campaignId = (await prisma.campaign.create({ data: { name: `Table waits ${runId}`, ownerId: gmId, vibeSettings: {}, gameSystem: 'FIFTH_EDITION' } })).id;
   characterId = (await prisma.character.create({
-    data: { userId: playerId, campaignId, name: 'Smith', gameSystem: 'FIFTH_EDITION', data: { combat: { hitPoints: { current: 9, max: 9, temporary: 0 }, hitDice: [{ class: 'Fighter', dieType: 'd10', total: 1, used: 0 }] } } },
+    data: { userId: playerId, campaignId, name: 'Smith', gameSystem: 'FIFTH_EDITION', data: { hp: { current: 40, maximum: 40, temporary: 0 }, hitDice: [{ dieType: 'd10', total: 1, remaining: 1 }] } },
   })).id;
   await prisma.campaignMembership.createMany({
     data: [{ userId: gmId, campaignId, role: 'GM', characterIds: [] }, { userId: playerId, campaignId, role: 'PLAYER', characterIds: [characterId] }],
@@ -72,11 +72,11 @@ const refused = async (event: string, payload: object): Promise<unknown> => {
 };
 
 const WRITES: [what: string, lock: Lock, asked: () => Promise<unknown>, failure: unknown][] = [
-  ['a message', campaign, () => acknowledged('chat.message', { content: 'Who goes there?' }), { ok: false, error: 'Failed to send chat message' }],
-  ['a roll', campaign, () => acknowledged('dice.roll', { expression: '1d20' }), { ok: false, error: 'Failed to roll dice' }],
-  ['a change of hit points', character, () => refused('character.hp.update', { characterId, delta: -2 }), { message: 'Failed to update character HP' }],
-  ['temporary hit points', character, () => refused('character.hp.temporary', { characterId, temporary: 3 }), { message: 'Failed to update character HP' }],
-  ['a hit die spent', character, () => refused('character.hitdice.spend', { characterId, index: 0 }), { message: 'Failed to spend hit die' }],
+  ['a message', campaign, () => acknowledged('chat.message', { content: 'Who goes there?' }), { ok: false, error: NOT_MADE.tooLong }],
+  ['a roll', campaign, () => acknowledged('dice.roll', { expression: '1d20' }), { ok: false, error: NOT_MADE.tooLong }],
+  ['a change of hit points', character, () => refused('character.hp.update', { characterId, delta: -2 }), { message: NOT_MADE.tooLong }],
+  ['temporary hit points', character, () => refused('character.hp.temporary', { characterId, temporary: 3 }), { message: NOT_MADE.tooLong }],
+  ['a hit die spent', character, () => refused('character.hitdice.spend', { characterId, index: 0 }), { message: NOT_MADE.tooLong }],
   // It is sent by the server and answers nobody.
   ['a system message', campaign, () => sendSystemMessage(campaignId, 'The bridge is out.').then(() => 'done'), 'done'],
 ];
@@ -87,8 +87,8 @@ const stored = async () => ({
   character: await prisma.character.findUnique({ where: { id: characterId } }),
 });
 
-it.each(WRITES)('%s fails as it does when the database does, stores nothing, and gives its connection back', async (_what, lock, asked, failure) => {
-  jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 700);
+it.each(WRITES)('%s is not made after its time, says so, stores nothing, and gives its connection back', async (_what, lock, asked, failure) => {
+  jest.replaceProperty(LIVE_CHANGE, 'timeout', 400);
   const before = await stored();
   const hold = takeRows(prisma, lock);
   const pid = await hold.taken();
@@ -113,4 +113,49 @@ it('leaves the database to everyone else while many wait, and stores them all on
   }
   expect((await Promise.all(sent)).map(({ ok }) => ok)).toEqual(Array.from({ length: 10 }, () => true));
   expect(await prisma.diceRoll.count({ where: { campaignId } })).toBe(10);
+});
+
+const hitPoints = async (): Promise<number> => {
+  const { data } = await prisma.character.findUniqueOrThrow({ where: { id: characterId }, select: { data: true } });
+  return (data as { hp: { current: number } }).hp.current;
+};
+
+describe('a member who sends more changes than may wait', () => {
+  it('has so many waiting and no more, is told once that the rest were not made, and has those made', async () => {
+    const told: { message: string }[] = [];
+    player.on('error', (error: { message: string }) => told.push(error));
+    const before = await hitPoints();
+    const hold = takeRows(prisma, character);
+    await hold.taken();
+    try {
+      for (let n = 0; n < 30; n += 1) player.emit('character.hp.update', { characterId, delta: -1 });
+      // Answered in the order they came in, so every change before it is waiting or refused.
+      await pause(1_000);
+      expect(changesWaiting()).toBe(WAITING_AT_ONCE.each);
+      expect(told).toEqual([{ message: NOT_MADE.yours }]);
+    } finally {
+      await hold.letGo();
+      player.off('error');
+    }
+    for (let tries = 0; changesWaiting() > 0 && tries < 100; tries += 1) await pause(25);
+    expect(await hitPoints()).toBe(before - WAITING_AT_ONCE.each);
+  });
+
+  it('has them made in the order they were sent', async () => {
+    const hold = takeRows(prisma, campaign);
+    await hold.taken();
+    const sent = Array.from({ length: 8 }, (_, n) => player.timeout(15_000).emitWithAck('chat.message', { content: `Line ${n}` }) as Promise<{ ok: boolean }>);
+    await pause(700);
+    await hold.letGo();
+    expect((await Promise.all(sent)).every(({ ok }) => ok)).toBe(true);
+    const lines = await prisma.message.findMany({ where: { campaignId }, orderBy: { createdAt: 'asc' }, select: { content: true } });
+    expect(lines.map(({ content }) => content)).toEqual(Array.from({ length: 8 }, (_, n) => `Line ${n}`));
+  });
+});
+
+it('gives an event of the live table seconds, which are over before its page stops waiting for an answer', () => {
+  const { maxWait, timeout, workMs } = LIVE_CHANGE;
+  expect(timeout).toBeLessThanOrEqual(5_000);
+  // CHAT_ANSWER_TIMEOUT_MS and its kin (frontend/src/services/socket.ts).
+  expect(timeout + maxWait + workMs).toBeLessThan(10_000);
 });

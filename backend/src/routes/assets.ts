@@ -34,6 +34,7 @@ import {
 import { within } from '../utils/mapTokens';
 import { FILE_SAVE_LIMITS, saveInTurn } from '../services/fileSaves';
 import { changeThatWaits, WAITING_TRANSACTION } from '../services/changeThatWaits';
+import { refusalOf } from '../services/gmNow';
 import { changeAsJudged, groundsFor, keepWhatIsThere, noteOthersUses } from '../services/assetGrounds';
 import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
 import { JUDGED_AGAIN_AT_MOST } from '../websocket/mapAccess';
@@ -119,7 +120,7 @@ function placeAsset<T>(
   { userId, type, scope, campaignId, isAdmin }: { userId: string; type: AssetTypes; scope: AssetScopes; campaignId: string | null | undefined; isAdmin: boolean },
   place: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
-  return changeThatWaits(async (tx) => {
+  return changeThatWaits(userId, async (tx) => {
     const placed = await place(tx);
     const decision = await canPlaceAssetAtScope(userId, type, scope, campaignId ?? undefined, await isAdminNow(tx, userId, isAdmin), tx);
     if (!decision.allowed) throw new PlacedByWhoMayNot(decision);
@@ -641,7 +642,7 @@ router.post(
         asset,
       });
     } catch (error) {
-      const refused = error instanceof PlacedByWhoMayNot ? error.decision : null;
+      const refused = error instanceof PlacedByWhoMayNot ? { status: error.decision.status, error: 'Forbidden', message: error.decision.message } : refusalOf(error);
       if (!refused) logger.error('Error creating asset record', { err: error });
 
       // Clean up the uploaded file, and its thumbnail, if the insert fails
@@ -654,7 +655,7 @@ router.post(
         }
       }
 
-      if (refused) return res.status(refused.status).json({ error: 'Forbidden', message: refused.message });
+      if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
       return res.status(500).json({
         error: 'Internal Server Error',
         message: 'Failed to save asset',
@@ -852,6 +853,8 @@ router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     });
   } catch (error) {
     if (error instanceof JudgedByWhatWas) throw error;
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error deleting asset', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -984,6 +987,8 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
     return res.status(201).json({ asset });
   } catch (error) {
     if (error instanceof PlacedByWhoMayNot) return res.status(error.decision.status).json({ error: 'Forbidden', message: error.decision.message });
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error creating document', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create document' });
   }
@@ -1071,6 +1076,8 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     return res.status(200).json({ asset: updated });
   } catch (error) {
     if (error instanceof JudgedByWhatWas) throw error;
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating document content', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to save document' });
   }
@@ -1222,8 +1229,11 @@ router.put(
       }
       answer ??= [409, ASSET_CHANGED];
     } catch (error) {
-      logger.error('Error saving over a drawn picture', { err: error });
-      answer = [500, { error: 'Internal Server Error', message: 'Failed to save the picture' }];
+      const refused = refusalOf(error);
+      if (!refused) logger.error('Error saving over a drawn picture', { err: error });
+      answer = refused
+        ? [refused.status, { error: refused.error, message: refused.message }]
+        : [500, { error: 'Internal Server Error', message: 'Failed to save the picture' }];
     }
     // The upload and its thumbnail were copied into place, or are not wanted.
     // Removed before the answer, so a caller told the outcome finds neither
@@ -1839,6 +1849,8 @@ router.patch('/:id/scope', authenticated, judgedAsItIsNow(async (req, res) => {
     return res.json({ message: 'Asset scope updated successfully', asset: { ...updated, canChange } });
   } catch (error) {
     if (error instanceof JudgedByWhatWas) throw error;
+    const refused = refusalOf(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error updating asset scope', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',

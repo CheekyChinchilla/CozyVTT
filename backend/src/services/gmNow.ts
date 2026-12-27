@@ -13,7 +13,7 @@ import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest
 import { within } from '../utils/mapTokens';
 import { createTurnQueue } from '../utils/turnQueue';
 import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
-import { changeThatWaits, changeWaitingInside, WAITING_TRANSACTION } from './changeThatWaits';
+import { changeThatWaits, changeWaitingInside, notMade, notMadeAnswer, WAITING_TRANSACTION } from './changeThatWaits';
 
 /** Who sent a request, by the role it came in with (middleware/rbac.ts), for a change that asks it again once it has waited. */
 export const senderOf = (req: AuthenticatedRequest): MapMember => ({
@@ -33,11 +33,12 @@ export const NOT_A_MEMBER = { status: 403, error: 'Forbidden', message: NOT_A_ME
 /** What a route answers a sender who is not the GM any more: what campaignGM answers them (middleware/rbac.ts). */
 export const gmRefusalFor = (role: string | undefined): typeof NOT_THE_GM | typeof NOT_A_MEMBER => (role === undefined ? NOT_A_MEMBER : NOT_THE_GM);
 
-/** That answer, for an error a route caught; null for any other error. */
-export const gmRefusal = (error: unknown): ReturnType<typeof gmRefusalFor> | null => (error instanceof NotTheGmNow ? gmRefusalFor(error.role) : null);
+/** What a route answers for an error it caught: that its sender is not the GM any more, or that its change could not wait (notMadeAnswer). Null for any other error. */
+export const refusalOf = (error: unknown): { status: number; error: string; message: string } | null =>
+  (error instanceof NotTheGmNow ? gmRefusalFor(error.role) : notMadeAnswer(error));
 
-/** What an event answers, for an error its handler caught: `gmOnly`, or that they are in no campaign; null for any other error. */
-export const gmEventRefusal = (error: unknown, gmOnly: string): string | null => (error instanceof NotTheGmNow ? refusalFor(error.role, gmOnly) : null);
+/** What an event answers for an error its handler caught: `gmOnly`, or that they are in no campaign, or why its change was not made (notMade). Null for any other error. */
+export const gmEventRefusal = (error: unknown, gmOnly: string): string | null => (error instanceof NotTheGmNow ? refusalFor(error.role, gmOnly) : notMade(error));
 
 /** Ask, in a transaction that has the lock it waited for, that `sender` is still the GM. Throws NotTheGmNow otherwise. */
 export async function holdToGm(tx: Prisma.TransactionClient, sender: MapMember): Promise<void> {
@@ -103,7 +104,7 @@ export async function changeCampaignAsGm<T>(sender: MapMember, change: (tx: Pris
  * is written. Throws NotTheGmNow, having changed nothing.
  */
 export function writeAsGm<T>(sender: MapMember, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  return changeThatWaits(async (tx) => {
+  return changeThatWaits(sender.userId, async (tx) => {
     const written = await write(tx);
     await holdToGm(tx, sender);
     return written;

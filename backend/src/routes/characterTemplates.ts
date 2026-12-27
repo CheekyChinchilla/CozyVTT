@@ -31,7 +31,7 @@ import {
   sheetWithoutPlayerName,
 } from '../validators/game-systems';
 import { sheetUnavailable, sheetWithoutGmNotes } from '../utils/gmNotes';
-import { flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
+import { convertedFrom, flexibleKeepingRecord, flexibleWithoutRecord } from '../game-systems/packageConversion';
 import { heldPackage, heldPackages, systemIsOffered } from '../game-systems/registry';
 import { DRAWN_ON_AN_EARLIER_SYSTEM, GAME_SYSTEM_CHANGED, GameSystemChanged, drawnOn, holdToLoadedPackage, mayReadPackage } from '../services/gameSystemAccess';
 import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/retiredValues';
@@ -451,7 +451,7 @@ router.put('/:id', authenticated, async (req: AuthenticatedRequest, res: Respons
 
     // A save drawn on a game system or a version the template is no longer
     // on, or naming one it was never on, is answered as a character's is.
-    const drawn = drawnOn(existing, data.gameSystem, data.data === undefined ? undefined : data.systemChecksum);
+    const drawn = drawnOn({ gameSystem: existing.gameSystem, cameFrom: convertedFrom(existing.data) }, data.gameSystem, data.data === undefined ? undefined : data.systemChecksum);
     if (drawn === 'anotherSystem') {
       return res.status(400).json({ error: 'Bad Request', message: 'Cannot change the game system of a template. Create a new template instead.' });
     }

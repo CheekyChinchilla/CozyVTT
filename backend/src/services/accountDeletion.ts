@@ -38,7 +38,7 @@ import { deleteFile } from '../utils/fileUtils';
 import logger from '../utils/logger';
 import { destroyUserLoginSessions } from './sessionStore';
 import { isOnlyAdmin } from './platformAdmins';
-import { changeThatWaits } from './changeThatWaits';
+import { changeThatWaits, theServerFor } from './changeThatWaits';
 
 /**
  * A campaign that stops a deletion, with the other members its GM seat could
@@ -120,7 +120,7 @@ async function personalUploadUses(userId: string): Promise<Map<string, FoundUse[
 }
 
 /**
- * Delete an account, unless it is the instance's only admin
+ * Delete an account, as `by` asks, unless it is the instance's only admin
  * (services/platformAdmins) or runs a campaign. One serializable transaction
  * (utils/serializable.ts), so an admin removed at the same moment, or a GM
  * seat handed over meanwhile, is seen before anything is written. Where
@@ -128,12 +128,12 @@ async function personalUploadUses(userId: string): Promise<Map<string, FoundUse[
  * deleted, it waits holding nothing (changeThatWaits) and gives up at
  * ACCOUNT_DELETION's limit, with nothing changed.
  */
-export async function deleteAccount(userId: string): Promise<AccountDeletion> {
+export async function deleteAccount(userId: string, by: string = userId): Promise<AccountDeletion> {
   type Inside =
     | Exclude<AccountDeletion, { deleted: true }>
     | (Extract<AccountDeletion, { deleted: true }> & { email: string; leftPersonal: LeftPersonal[] });
   const usesRead = await personalUploadUses(userId);
-  return changeThatWaits(async (tx, waitForTheRest): Promise<Inside> => {
+  return changeThatWaits(by, async (tx, waitForTheRest): Promise<Inside> => {
     const account = await tx.user.findUnique({ where: { id: userId }, select: { platformRole: true, email: true } });
     if (account?.platformRole === 'ADMIN' && (await isOnlyAdmin(userId, tx))) {
       return { deleted: false, refused: 'onlyAdmin' };
@@ -276,7 +276,7 @@ export async function removePersonalFiles(personal: PersonalAsset[]): Promise<vo
     if (doomed.length === 0) return;
     // Owned by no one now; nobody but an admin could have claimed one since.
     // One an admin put in a campaign while this waited for it stays there.
-    const files = await changeThatWaits(async (tx) => {
+    const files = await changeThatWaits(theServerFor(doomed[0]), async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ANY(${doomed}::text[]) ORDER BY id FOR UPDATE`;
       const where = { id: { in: doomed }, uploadedById: null, scope: 'USER' as const };
       const going = await tx.asset.findMany({ where, select: { filePath: true, thumbnailPath: true } });

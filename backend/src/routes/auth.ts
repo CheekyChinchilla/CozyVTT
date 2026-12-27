@@ -24,6 +24,7 @@ import { hashingPerAddress, hashingPerAddressWhen } from '../middleware/hashingP
 import logger from '../utils/logger';
 import { inBackground } from '../utils/backgroundWork';
 import { deleteAccount, removePersonalFilesAfterwards, runsCampaignsMessage } from '../services/accountDeletion';
+import { notMadeAnswer } from '../services/changeThatWaits';
 import { adminMfaDeadline, restartAdminMfaGrace } from '../services/adminMfaPolicy';
 import {
   parseBody,
@@ -856,6 +857,8 @@ router.delete('/account', requireAuth, hashingPerAddress, passwordCheckLimiter, 
     return res.status(200).json({ message: 'Account deleted successfully' });
   } catch (error) {
     if (answeredBusy(res, error)) return;
+    const refused = notMadeAnswer(error);
+    if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error deleting account', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete account' });
   }

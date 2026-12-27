@@ -22,12 +22,12 @@ import { MAX_EXPLORATION_REPORT_CELLS, MAX_FOG_CELLS } from '../../validators/ma
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
 import { exploredOf, sendAsRead } from '../readAgain';
-import { explorationRevealLimiter, limiterKey, stateRequestAllowed, withinCeiling, loadFogState, applyWsFogOperation, revealedCellIndices, broadcastExplorationState, fogFits, FogTooLargeError, tellNews } from '../shared';
+import { explorationRevealLimiter, limiterKey, stateRequestAllowed, toldNotMade, withinCeiling, loadFogState, applyWsFogOperation, revealedCellIndices, broadcastExplorationState, fogFits, FogTooLargeError, tellNews } from '../shared';
 import { emitNewestState } from '../outgoingQueue';
 import { toJson } from '../../utils/prisma-json';
 import { canReadMap } from '../../services/permissions';
 import { roleIn, roleSince } from '../mapAccess';
-import { changeThatWaits, WAITING_TRANSACTION, type TimeToWait } from '../../services/changeThatWaits';
+import { changeThatWaits, LIVE_CHANGE, notMade } from '../../services/changeThatWaits';
 import { gmEventRefusal, holdToGm } from '../../services/gmNow';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
 
@@ -118,7 +118,7 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
     // One writer per (map, user) at a time. Two tabs, or two reports in
     // flight, would each read the row and write back only their own cells;
     // the lock is released when the transaction ends.
-    const cellsNow = await changeThatWaits(async (tx) => {
+    const cellsNow = await changeThatWaits(userId, async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${userId}))`;
       if (isForgotten()) return null;
       // An edit that moves the squares holds this lock until it is saved.
@@ -140,10 +140,13 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
         update: { explored: toJson(explored) },
       });
       return after;
-    });
+    }, LIVE_CHANGE);
     if (cellsNow) await broadcastExplorationState(io, campaignId, mapId, userId, cellsNow, () => !isForgotten());
   } catch (error) {
-    logger.error('exploration:reveal failed', { err: error });
+    // It waited too long for the memory's row, or too many wait: what was seen is written with the next report, or a second from now.
+    // Not of a map that has another shape by then: the squares are numbered by it.
+    if (notMade(error) === null) logger.error('exploration:reveal failed', { err: error });
+    else if (!isForgotten() && isOfMapAsItIs(queued.seenOn, seenOn)) for (const cell of cells) queued.cells.add(cell);
   } finally {
     queued.writing = null;
     if (queued.cells.size > 0) {
@@ -210,33 +213,31 @@ export async function deleteExplored(tx: Prisma.TransactionClient, mapId: string
   return putBack;
 }
 
-/** How long a deletion of the explored areas may take that is part of telling a map's pages, which the map's turn is only given so long for (MAP_TURN_LIMITS). */
-const WHILE_TOLD = { maxWait: 2_000, timeout: 5_000 };
-
 /**
- * deleteExplored in a change of its own, which waits for the reports being
- * written (changeThatWaits), and is undone where `isWanted` says no, or
- * throws, by the time it would be saved. It is asked before anything is
- * forgotten too. `time` is what the change is given.
+ * deleteExplored in a change of its own by `sender`, which waits for the
+ * reports being written (changeThatWaits), and is undone where `isWanted` says
+ * no, or throws, by the time it would be saved. It is asked before anything is
+ * forgotten too. It has as long as an event's change (LIVE_CHANGE), which is
+ * within what a map's turn is given for telling its pages (MAP_TURN_LIMITS).
  */
 export async function deleteExploredNow(
+  sender: string | undefined,
   mapId: string,
   isWanted: (tx: Prisma.TransactionClient) => boolean | Promise<boolean> = () => true,
-  time: TimeToWait = WHILE_TOLD,
 ): Promise<void> {
   const askWanted = async (tx: Prisma.TransactionClient) => {
     if (!(await isWanted(tx))) throw new Error('The explored areas are no longer to be deleted');
   };
   let putBack: (() => void) | undefined;
   try {
-    await changeThatWaits(async (tx) => {
+    await changeThatWaits(sender, async (tx) => {
       // What an attempt that was undone had forgotten.
       putBack?.();
       putBack = undefined;
       await askWanted(tx);
       putBack = await deleteExplored(tx, mapId);
       await askWanted(tx);
-    }, time);
+    }, LIVE_CHANGE);
   } catch (error) {
     putBack?.();
     throw error;
@@ -390,13 +391,14 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
         return;
       }
       // It waits for the reports being written (deleteExplored).
-      await deleteExploredNow(mapId, async (tx) => {
+      await deleteExploredNow(userId, mapId, async (tx) => {
         await holdToGm(tx, { campaignId, userId, role });
         return true;
-      }, WAITING_TRANSACTION);
+      });
       // In the map's turn, after any telling that read them before this.
       await tellNews(io, campaignId, mapId, { explored: true });
     } catch (error) {
+      if (toldNotMade(socket, null, 'exploration:reset', error)) return;
       const refused = gmEventRefusal(error, RESET_GM_ONLY);
       if (refused) {
         socket.emit('error', { message: refused });

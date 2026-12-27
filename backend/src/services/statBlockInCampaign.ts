@@ -55,7 +55,7 @@ import type { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import { prisma } from '../config/database';
 import type { MapMember } from '../websocket/mapAccess';
-import { untilFree, type Waiting } from './changeThatWaits';
+import { untilFree } from './changeThatWaits';
 import { holdToGm, writeAsGm } from './gmNow';
 import { heldPackage, namesAnotherPackage, statBlockEntry } from '../game-systems/registry';
 import { droppedBy } from '../game-systems/creatureValues';
@@ -271,7 +271,7 @@ export async function holdToPackage(tx: Prisma.TransactionClient, hold: PackageH
  */
 export function writeHolding<T>(sender: MapMember, hold: PackageHold | null, labelled: boolean, write: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   if (hold === null || !labelled) return writeAsGm(sender, write);
-  return untilPackageFree(() => prisma.$transaction(async (tx) => {
+  return untilPackageFree(sender.userId, () => prisma.$transaction(async (tx) => {
     await holdToPackage(tx, hold);
     const written = await write(tx);
     await holdToGm(tx, sender);
@@ -280,23 +280,15 @@ export function writeHolding<T>(sender: MapMember, hold: PackageHold | null, lab
 }
 
 /**
- * Runs `attempt`, a transaction of a write that holds to a package, again
+ * Runs `attempt`, a transaction of a write of `sender`'s that holds to a package, again
  * while the package's row is held by a change of it (PackageRowBusy), a
  * pause at a time and up to PACKAGE_ROW_WAIT_MS in all, and then answers
  * that the package is busy. Between tries the write holds nothing: no
  * connection, no map's turn.
  */
-export function untilPackageFree<T>(attempt: () => Promise<T>): Promise<T> {
-  return untilFree(attempt, {
-    until: Date.now() + PACKAGE_ROW_WAIT_MS, isHeld: (error) => error instanceof PackageRowBusy, pauseMs: () => PACKAGE_ROW_PAUSE_MS, waiting: writesWaiting,
-  });
+export function untilPackageFree<T>(sender: string | undefined, attempt: () => Promise<T>): Promise<T> {
+  return untilFree(sender, attempt, { until: Date.now() + PACKAGE_ROW_WAIT_MS, isHeld: (error) => error instanceof PackageRowBusy, pauseMs: PACKAGE_ROW_PAUSE_MS });
 }
-
-/** Writes in this process waiting for a change of a package to let go of its row (untilPackageFree). */
-const writesWaiting: Waiting = { count: 0 };
-
-/** How many writes in this process are waiting for a package's row. A test reads it to know a write has met a change being made before it goes on. */
-export const writesWaitingForPackage = (): number => writesWaiting.count;
 
 /** The 400 answer for a `systemChecksum` or `drawnFrom` no such text can be, where the save's stat block is one they are read for (labelled with the package of `hold`); null otherwise, where they are not read. */
 export function drawnOnRefused(sent: StatBlockRequest, hold: PackageHold | null): typeof BAD_SYSTEM_CHECKSUM | typeof BAD_DRAWN_FROM | null {

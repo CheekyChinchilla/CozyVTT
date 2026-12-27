@@ -14,7 +14,7 @@
 
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
-import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { LIVE_CHANGE, NOT_MADE } from '../../services/changeThatWaits';
 import { readFog, toJson } from '../../utils/prisma-json';
 import { takeRows, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
@@ -101,16 +101,39 @@ it('says so where a write keeps the memory for longer than the reset may wait, a
     player.emit('exploration:reveal', { mapId, cells: [5] });
     await untilBlockedBy(prisma, pid, 'the report');
     // The reset's limit alone: the report goes on waiting.
-    limited = jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 700);
+    limited = jest.replaceProperty(LIVE_CHANGE, 'timeout', 700);
     const refused = waitForEvent(gm, 'error', 5000);
     gm.emit('exploration:reset', { mapId });
-    expect(await refused).toEqual({ message: 'Failed to reset explored areas' });
-    expect(await waitingFor(prisma, pid)).toEqual([]);
+    expect(await refused).toEqual({ message: NOT_MADE.tooLong });
+    // The report asks again now and then, for a moment each time.
+    let waits = await waitingFor(prisma, pid);
+    for (let tries = 0; tries < 20 && waits.length > 0; tries += 1) {
+      await pause(20);
+      waits = await waitingFor(prisma, pid);
+    }
+    expect(waits).toEqual([]);
   } finally {
     limited?.restore();
     await hold.letGo();
   }
   const reported = async () => readFog((await prisma.mapExploration.findUniqueOrThrow({ where: { mapId_userId: { mapId, userId: playerId } } })).explored)?.revealed;
   for (let tries = 0; tries < 100 && !(await reported())?.[5]; tries += 1) await pause(50);
+  expect(await reported()).toEqual(memory([0, 1, 5]).revealed);
+});
+
+it('writes what was reported once the memory is free, also where that took longer than a change may wait', async () => {
+  await prisma.mapExploration.deleteMany({ where: { mapId } });
+  await prisma.mapExploration.create({ data: { mapId, userId: playerId, explored: toJson({ ...memory([0, 1]), fogCols: 4, fogRows: 4 }) } });
+  const player = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
+  const limited = jest.replaceProperty(LIVE_CHANGE, 'timeout', 200);
+  const hold = takeRows(prisma, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}), hashtext(${playerId}))`);
+  const pid = await hold.taken();
+  player.emit('exploration:reveal', { mapId, cells: [5] });
+  await untilBlockedBy(prisma, pid, 'the report');
+  await pause(500);
+  limited.restore();
+  await hold.letGo();
+  const reported = async () => readFog((await prisma.mapExploration.findUniqueOrThrow({ where: { mapId_userId: { mapId, userId: playerId } } })).explored)?.revealed;
+  for (let tries = 0; tries < 60 && !(await reported())?.[5]; tries += 1) await pause(50);
   expect(await reported()).toEqual(memory([0, 1, 5]).revealed);
 });

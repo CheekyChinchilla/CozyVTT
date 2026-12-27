@@ -13,7 +13,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { heldPackage, systemEntry, type HeldPackage, type SystemEntry } from '../game-systems/registry';
-import { convertedFrom } from '../game-systems/packageConversion';
 
 /** What the reader is known by: their id, and their platform role as their session holds it. */
 export interface SystemReader {
@@ -78,7 +77,8 @@ export const DRAWN_ON_AN_EARLIER_SYSTEM = {
 /** A stored character or template, as far as what its sheet was drawn on is concerned. */
 interface DrawnRow {
   gameSystem: string | null;
-  data: Prisma.JsonValue;
+  /** The package its sheet was converted from when that was removed (convertedFrom); null where it was not. */
+  cameFrom: string | null;
 }
 
 /**
@@ -93,7 +93,7 @@ interface DrawnRow {
  */
 export function drawnOn(row: DrawnRow, gameSystem: string | null | undefined, checksum: string | undefined): 'current' | 'earlier' | 'anotherSystem' {
   if (gameSystem !== undefined && gameSystem !== row.gameSystem) {
-    return row.gameSystem === null && gameSystem !== null && convertedFrom(row.data) === gameSystem ? 'earlier' : 'anotherSystem';
+    return row.gameSystem === null && gameSystem !== null && row.cameFrom === gameSystem ? 'earlier' : 'anotherSystem';
   }
   if (checksum === undefined) return 'current';
   const entry = systemEntry(row.gameSystem);
