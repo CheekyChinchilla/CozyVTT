@@ -39,6 +39,7 @@ import type { UpdateRefusal } from '../services/installedGameSystems';
 import type { RetiredValueCounts } from '../services/retiredSheetValues';
 import type { CreatureValueCounts } from '../services/storedCreatureValues';
 import { notMadeAnswer } from '../services/changeThatWaits';
+import { NOT_AN_ADMIN_MESSAGE, NotAnAdminNow } from '../services/platformAdmins';
 import { writeAdminLog } from '../services/systemLog';
 import { GAME_SYSTEM_BUSY } from '../services/gameSystemAccess';
 import { broadcastToCampaign } from '../websocket/utils';
@@ -279,6 +280,7 @@ async function timedOut(res: Response, id: string, answer: { error: string; mess
 }
 
 function failed(res: Response, what: string, message: string, error: unknown): Response {
+  if (error instanceof NotAnAdminNow) return res.status(403).json({ error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE });
   const refused = notMadeAnswer(error);
   if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
   logger.error(what, { err: error });

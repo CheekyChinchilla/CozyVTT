@@ -251,6 +251,25 @@ describe('an administrator who is none by the time their change of an account is
   });
 });
 
+it('imports no game system for an administrator who is none by the time it is stored', async () => {
+  const { definition } = packageOf('late-import');
+  const file = Buffer.from(JSON.stringify(definition));
+  // A demotion with the whole row, which a new row that names the account waits for.
+  const demoted: Lock = async (tx) => {
+    await account(() => ids.admin)(tx);
+    await tx.user.update({ where: { id: ids.admin }, data: { platformRole: 'USER' } });
+  };
+  try {
+    const { status, body } = await askedWhileHeld(prisma, {
+      lock: demoted, ask: () => agents.admin.post('/api/admin/game-systems').attach('file', file, 'late-import.json'), meanwhile: () => Promise.resolve(),
+    });
+    expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } });
+    expect(await prisma.installedGameSystem.count({ where: { id: 'late-import' } })).toBe(0);
+  } finally {
+    await prisma.installedGameSystem.deleteMany({ where: { id: 'late-import' } });
+  }
+});
+
 describe('someone who may not change a character template any more once their change of it is made', () => {
   const setEditor = (templateEditor: boolean) => prisma.user.update({ where: { id: ids.guarded }, data: { templateEditor } });
   const CHANGES: [what: string, who: 'guarded' | 'admin', lose: () => Promise<unknown>, asked: (agent: Agent) => request.Test, message: string][] = [
