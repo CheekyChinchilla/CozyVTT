@@ -73,6 +73,20 @@ describe.each(HEX_GRID_TYPES)('on a map of %s', (type) => {
     expect(isFreePlace(map, { position: { x: 'far', y: 1 } }, alone)).toBe(true);
   });
 
+  // The page copies such a token, stored before sizes had a limit, among others of any size.
+  it('the nearest free place of a token wider than there may be now is off every other', () => {
+    const large: HexCells = { type, cols: 40, rows: 40 };
+    for (const wide of [11, 12, 16]) {
+      const site = tokenSite(large, token(14, 14, wide));
+      const beside = tokenSite(large, token(14 + wide / 2, 14 + wide / 2 + 5, 1));
+      if (!site || !beside) throw new Error('a token with a place has a site');
+      const others = tokensStanding(large, [{ position: positionAbout(large, beside.at, { width: 1, height: 1 }), size: { width: 1, height: 1 } }]);
+      const size = { width: wide, height: wide };
+      const free = nearestFreePlace(large, site.at, size, others);
+      expect(free && isFreePlace(large, { position: positionAbout(large, free, size), size }, others)).toBe(true);
+    }
+  });
+
   it('the nearest free place is the point\'s own hex, or else the nearest to it', () => {
     const one = { width: 1, height: 1 };
     const there = stood(5, 5, 1);

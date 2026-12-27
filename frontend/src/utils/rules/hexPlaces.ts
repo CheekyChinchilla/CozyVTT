@@ -256,9 +256,17 @@ export interface Standing {
   centre: Point;
   /** What it stands on (tokenSite). */
   site: Site;
-  /** Whether it is stored there. Such a token stands on another (standsOnOther) only where a hex is under both. */
-  isOnSite: boolean;
+  /**
+   * Whether to share no hex with it is to be clear of it: it is stored on its
+   * site, and none of its ground is past its hexes (isAllHexes). It and
+   * another such token stand on each other (standsOnOther) only where a hex is
+   * under both.
+   */
+  isItsHexes: boolean;
 }
+
+/** Whether every hex under a token of `size` is counted (runsUnder). Its ground (ownReach) goes further where it is wider than there may be now. */
+const isAllHexes = ({ width, height }: Size): boolean => Math.max(width, height) <= WIDEST_SIDE;
 
 /** The tokens of a list that have a place, and where each stands. */
 export function tokensStanding(map: HexCells, tokens: readonly CentredToken[]): Standing[] {
@@ -267,7 +275,7 @@ export function tokensStanding(map: HexCells, tokens: readonly CentredToken[]): 
     if (!site || !centre) return [];
     const size = sizeInCells(token.size);
     const stored = positionAbout(map, site.at, size);
-    return [{ token, size, centre, site, isOnSite: stored.x === token.position?.x && stored.y === token.position.y }];
+    return [{ token, size, centre, site, isItsHexes: isAllHexes(size) && stored.x === token.position?.x && stored.y === token.position.y }];
   });
 }
 
@@ -310,7 +318,8 @@ function sharingWith(type: HexLayout, part: Site['part'], size: Size): (other: S
 /**
  * Whether a token at a position is in nobody's way: no hex is under it and
  * under one of `others`, and it stands on none of them, nor they on it
- * (standsOnOther), which one that was put on no hex may.
+ * (standsOnOther), which one that was put on no hex may, and one wider than
+ * there may be now.
  */
 export function isFreePlace(map: HexCells, token: CentredToken, others: readonly Standing[]): boolean {
   const site = tokenSite(map, token);
@@ -361,7 +370,7 @@ export function nearestFreePlace(map: HexCells, at: Point, size: Size, others: r
         const line = from.line + run.line;
         markRun(taken, line - firstLine, (along + run.first - offsetOf(line)) / 2 - firstPlace, (along + run.last - offsetOf(line)) / 2 - firstPlace);
       }
-      if (other.isOnSite) continue;
+      if (other.isItsHexes && isAllHexes(size)) continue;
       const reach = Math.max(ownReach(size), ownReach(other.size)) + ROUNDED_OFF;
       for (const run of runsWithin(type, part, other.centre, reach, [firstLine, lastLine])) markRun(taken, run.line - firstLine, run.first - firstPlace, run.last - firstPlace);
     }

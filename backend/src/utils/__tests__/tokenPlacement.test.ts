@@ -263,6 +263,23 @@ describe('placeWithNoDrop', () => {
     expect(moved).toBeGreaterThan(20);
   });
 
+  // A map may hold a token stored before sizes had a limit. Its hexes are counted as those of the widest one there may be, and its own ground is larger.
+  it.each(HEX_GRID_TYPES.flatMap((gridType) => [11, 12, 14, 16].map((wide) => [gridType, wide] as const)))('is off the ground of a stored token on hexes, on a map of %s, %i hexes wide', (gridType, wide) => {
+    const hexes = { width: 40, height: 40, gridType };
+    const size = { width: wide, height: wide };
+    const stand = nearest(placesFor(hexes, wide), { x: 18, y: 18 });
+    const there = at(roundPosition(stand.x - wide / 2), roundPosition(stand.y - wide / 2), size);
+    for (const side of [1, 2, 3]) {
+      const own = { width: side, height: side };
+      const from = nearest(placesFor(hexes, side), stand);
+      const got = placeWithNoDrop({ x: roundPosition(from.x - side / 2), y: roundPosition(from.y - side / 2) }, own, 'token', hexes, [there]);
+      expect(between(middleOf(at(got.x, got.y, own)), middleOf(there))).toBeGreaterThanOrEqual(wide / 2);
+      expect(between(middleOf(at(got.x, got.y, own)), middleOf(there))).toBeLessThan((wide + side) / 2 + 1);
+      // And it is kept where it was put.
+      expect(placeWithNoDrop(got, own, 'token', hexes, [there])).toEqual(got);
+    }
+  });
+
   // It is asked while the map is locked, so a map made to be slow must not be.
   it.each([
     ['hex-rows', 'one place left'],
