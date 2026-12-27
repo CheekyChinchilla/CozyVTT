@@ -17,6 +17,7 @@
 
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
+import { MAP_CHANGES_WAITING } from '../../utils/mapTokens';
 import * as spiritLayer from '../../utils/spirit-layer';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 
@@ -202,6 +203,41 @@ describe('a drop sent right behind its pick-up', () => {
     mover.disconnect();
     await expect(nothingMore).resolves.toBeUndefined();
     gm.disconnect();
+  });
+});
+
+describe('a drop refused for how many of its sender\'s changes wait', () => {
+  it('is put back after its pick-up, however many of theirs wait for the token', async () => {
+    jest.replaceProperty(MAP_CHANGES_WAITING, 'each', 4);
+    await placeTokens(moverId);
+    const gm = await server.connectAndAuth(gmCookie, campaignId);
+    const mover = await server.connectAndAuth(moverCookie, campaignId);
+    const [gmHeard, moverHeard] = [listen(gm), listen(mover)];
+    const slow = holdTheNextPickUp();
+    const pickUp = () => mover.emit('token.move.start', { tokenId: LANTERN, mapId });
+    const drop = (x: number) => mover.emit('token.move.end', { tokenId: LANTERN, mapId, x, y: 1 });
+    try {
+      pickUp();
+      await slow.reached;
+      drop(5);
+      pickUp();
+      drop(6);
+      pickUp();
+      // Four of theirs wait behind the first pick-up by now.
+      drop(7);
+      await waitForEvent(mover, 'error');
+      slow.release();
+      await pause(700);
+    } finally {
+      slow.restore();
+      jest.restoreAllMocks();
+    }
+    expect(moverHeard.filter(({ event }) => event === 'error')).toHaveLength(1);
+    const pickedUp = { event: 'token.move.start', tokenId: LANTERN, movedBy: moverId };
+    const at = (x: number, movedBy: string | null) => ({ event: 'token.moved', tokenId: LANTERN, x, y: 1, movedBy });
+    expect(gmHeard).toEqual([pickedUp, at(5, moverId), pickedUp, at(6, moverId), pickedUp, at(6, null)]);
+    gm.disconnect();
+    mover.disconnect();
   });
 });
 

@@ -585,7 +585,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * wait (turnThatIsWaitedFor).
    */
   async function putBackUnjudged(campaignId: string, tokenId: string): Promise<void> {
-    const done = await moveTurns.turnFor(tokenId);
+    // As one of this member's, or it would go before a pick-up of theirs that waits behind more of theirs.
+    const done = await moveTurns.turnFor(tokenId, socket.userId);
     try {
       const drag = drags.get(tokenId);
       drags.delete(tokenId);

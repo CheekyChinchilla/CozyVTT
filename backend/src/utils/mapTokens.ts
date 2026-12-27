@@ -21,7 +21,7 @@ import { ANSWER_BY_MS, inBackground } from './backgroundWork';
 import logger from './logger';
 import { createTurnQueue } from './turnQueue';
 import { createWaitingRoom } from './waitingRoom';
-import { askBriefly, changeThatWaits, KEPT_AT_ONCE, notMade, theServerFor, turnThatIsWaitedFor } from '../services/changeThatWaits';
+import { askBriefly, changeThatWaits, KEPT_AT_ONCE, notMade, turnThatIsWaitedFor } from '../services/changeThatWaits';
 
 /**
  * Writers in line for each map in this process (see utils/turnQueue.ts): a
@@ -80,7 +80,8 @@ const TELL_AGAIN_MS = 250;
  * `waitMs`: for the turn and for the map itself together, after which the
  * change is given up and its sender told so. The page waits ten seconds for
  * an answer to an event. `ownMs`: the same for a change the server makes by
- * itself, which nobody waits for and nobody would send again. `connectMs`:
+ * itself once something else was changed, which nobody waits for and nobody
+ * would send again. `connectMs`:
  * for a connection, each time it asks.
  * `tellMs`: for telling its pages, both tries together. A telling is a few
  * reads of milliseconds and each player's sight, 0.2 seconds a player on the
@@ -214,7 +215,7 @@ export async function tellInMapTurn(mapId: string, telling: MapTelling, sender?:
 
 /** What withMapsLocked may be given beside the change itself. */
 export interface MapChange<T> {
-  /** Whose change it is, by their id, for how many of theirs may wait (MAP_CHANGES_WAITING), or the server's own (theServerFor). */
+  /** Whose change it is, by their id: how many of theirs may wait (MAP_CHANGES_WAITING), and what it is made after. What the server changes once they have changed something is theirs too. */
   sender?: string;
   /** When it stops waiting for the maps, where that is not MAP_TURN_LIMITS.waitMs from now. */
   until?: number;
@@ -247,9 +248,6 @@ export interface MapChange<T> {
    */
   telling?: (result: T) => MapTelling | null;
 }
-
-/** What withMapsLocked is given for a change of a map the server makes by itself, once something else has been changed. */
-export const ofTheServersOwn = (mapId: string): Pick<MapChange<unknown>, 'sender' | 'until'> => ({ sender: theServerFor(mapId), until: Date.now() + MAP_TURN_LIMITS.ownMs });
 
 /**
  * Run `fn` inside a transaction that holds a lock on each of the given maps

@@ -239,6 +239,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A chat message that cannot be stored no longer stops the server.** If the database was away for a moment, one message sent then was enough, and every table was disconnected until the backend had started again. The message is now answered as not sent, and can be sent again.
 
+- **An initiative number given just before a creature leaves the order goes with it.** Set and removed in quick succession, or as the fight ended, the number could stay on its token.
+
 ### Security
 
 - **Your creatures' tokens under fog of war stay out of players' browsers until you reveal them.** They were sent before and left undrawn. On a map with dynamic lighting, a player is sent one once it is revealed and in their character's sight. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).

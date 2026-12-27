@@ -16,7 +16,7 @@ import { rollDice, parseDiceExpression, DiceParserError } from '../../utils/dice
 import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../utils/rules/initiative';
 import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
-import { ofTheServersOwn, withMapsLocked } from '../../utils/mapTokens';
+import { MAP_TURN_LIMITS, withMapsLocked } from '../../utils/mapTokens';
 import { JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
 import { getSpiritVisibilityBatch, listedInOrder, tokenNamed, tokensSentTo, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
@@ -271,10 +271,11 @@ async function setTokenInitiative(mapId: string, tokenId: string, value: number 
  * Clear the number each combatant's token was given in the fight, once it
  * has left the order: removed, or the fight ended, or rolled for after
  * either (initiative.roll clears it then). A token keeps no number
- * between fights (initiative.add never reads one). A failure is logged and
- * the order's change stands.
+ * between fights (initiative.add never reads one). It is a change of whoever
+ * had it leave, `userId`, made after the numbers they gave before. A failure
+ * is logged and the order's change stands.
  */
-async function clearStoredInitiative(combatants: readonly Pick<CombatantEntry, 'tokenId' | 'mapId'>[]): Promise<void> {
+async function clearStoredInitiative(combatants: readonly Pick<CombatantEntry, 'tokenId' | 'mapId'>[], userId: string | undefined): Promise<void> {
   const byMap = new Map<string, Set<string>>();
   for (const c of combatants) byMap.set(c.mapId, (byMap.get(c.mapId) ?? new Set()).add(c.tokenId));
   for (const [mapId, ids] of byMap) {
@@ -285,7 +286,7 @@ async function clearStoredInitiative(combatants: readonly Pick<CombatantEntry, '
         if (!readTokens(fresh.tokens).some((t) => ids.has(t.id) && t.initiative !== null && t.initiative !== undefined)) return;
         const cleared = changeTokens(fresh.tokens, (t) => (ids.has(t.id) ? { ...t, initiative: null } : t));
         await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(cleared) } });
-      }, ofTheServersOwn(mapId));
+      }, { sender: userId, until: Date.now() + MAP_TURN_LIMITS.ownMs });
     } catch (error) {
       logger.warn('A token kept its initiative number after leaving the order; the change stands', { err: error, mapId });
     }
@@ -390,15 +391,16 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       const { tokenId } = data;
       if (typeof tokenId !== 'string' || !tokenId) { socket.emit('error', { message: 'tokenId required' }); return; }
 
+      const { campaignId, userId } = socket;
       // The turn passes on, and an emptied order ends the fight, as when a
       // combatant's token is deleted (withoutCombatants).
-      const before = getCombatState(socket.campaignId);
+      const before = getCombatState(campaignId);
       const next = withoutCombatants(before, (c) => c.tokenId === tokenId);
-      if (next) setCombatState(socket.campaignId, next);
-      await broadcastInitiativeState(socket.campaignId);
+      if (next) setCombatState(campaignId, next);
+      await broadcastInitiativeState(campaignId);
       // After the send: a roll writing the token's number holds its map, and
       // the order must not wait for it.
-      if (next) await clearStoredInitiative(before.combatants.filter((c) => c.tokenId === tokenId));
+      if (next) await clearStoredInitiative(before.combatants.filter((c) => c.tokenId === tokenId), userId);
     } catch (error) {
       logger.error('initiative.remove failed', { err: error });
       socket.emit('error', { message: 'Failed to remove from initiative' });
@@ -419,6 +421,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (typeof tokenId !== 'string' || !tokenId || typeof mapId !== 'string' || !mapId) { socket.emit('error', { message: 'tokenId and mapId required' }); return; }
       if (value !== null && typeof value !== 'number') { socket.emit('error', { message: 'value must be a number or null' }); return; }
 
+      const wasInOrder = getCombatState(campaignId).combatants.some((c) => c.tokenId === tokenId);
       // Persist to DB token record
       const map = await prisma.map.findUnique({ where: { id: mapId, campaignId } });
       if (!map || map.campaignId !== campaignId) { socket.emit('error', { message: 'Map not found' }); return; }
@@ -433,6 +436,9 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
         state.combatants[combatantIndex].initiative = value;
         state.combatants = sortCombatants(state.combatants);
         setCombatState(campaignId, state);
+      } else if (wasInOrder) {
+        // It left the order, or the fight ended, before its number was stored.
+        await clearStoredInitiative([{ tokenId, mapId }], userId);
       }
 
       await broadcastInitiativeState(campaignId);
@@ -690,7 +696,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     } else {
       // The token left the order, or the fight ended, while it was rolled
       // for: the number just stored is cleared again, as leaving does.
-      await clearStoredInitiative([{ tokenId, mapId }]);
+      await clearStoredInitiative([{ tokenId, mapId }], userId);
     }
 
     // Store the roll in the dice history and announce it, but only when dice
@@ -865,11 +871,11 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       if (!withinCeiling(socket, 'initiative.end')) return;
       if (socket.role !== 'GM') { socket.emit('error', { message: 'Only the GM can end combat' }); return; }
 
-      const { campaignId } = socket;
+      const { campaignId, userId } = socket;
       const { combatants } = getCombatState(campaignId);
       clearCombatState(campaignId);
       await broadcastInitiativeState(campaignId);
-      await clearStoredInitiative(combatants);
+      await clearStoredInitiative(combatants, userId);
       logger.info('initiative.end', { campaignId });
     } catch (error) {
       logger.error('initiative.end failed', { err: error });

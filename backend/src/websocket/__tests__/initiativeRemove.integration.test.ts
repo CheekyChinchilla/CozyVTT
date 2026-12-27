@@ -15,7 +15,10 @@
 import { randomUUID } from 'crypto';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
+import { mapHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { prisma as appPrisma } from '../../config/database';
+import { writersWaitingFor } from '../../utils/mapTokens';
 import { setState, getState, clearState, type CombatantEntry } from '../initiativeState';
 
 jest.setTimeout(20000);
@@ -121,5 +124,54 @@ describe('the number a token was given in the fight', () => {
     gm.emit('initiative.end');
     await sent;
     expect(await storedInitiativeComesTo({ a: null, b: null, outside: 7 })).toEqual({ a: null, b: null, outside: 7 });
+  });
+});
+
+describe('a number the GM gives a token just before taking it out of the order', () => {
+  /** The map's turn is held, and these are sent one after another, each once the one before it waits for the map. */
+  const inLine = async (sends: ReadonlyArray<readonly [event: string, data: object]>) => {
+    const { letGo } = await mapHeld(mapId);
+    for (const [n, [event, data]] of sends.entries()) {
+      gm.emit(event, data);
+      for (let tries = 0; writersWaitingFor(mapId) <= n && tries < 300; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+      expect(writersWaitingFor(mapId)).toBe(n + 1);
+    }
+    await letGo();
+  };
+
+  it('goes with it, however many changes of theirs were waiting', async () => {
+    await prisma.map.update({ where: { id: mapId }, data: { tokens: [token('a', 3), token('b', 6)] } });
+    setState(campaignId, { active: true, round: 1, currentTokenId: 'b', combatants: [entry('b', 6), entry('a', 3)] });
+    const set = (tokenId: string, value: number) => ['initiative.set', { tokenId, mapId, value }] as const;
+    await inLine([set('b', 7), set('b', 8), set('b', 9), set('a', 15), ['initiative.remove', { tokenId: 'a' }]]);
+    expect(await storedInitiativeComesTo({ a: null, b: 9 })).toEqual({ a: null, b: 9 });
+  });
+
+  it('goes with it where the map was read slowly for the number', async () => {
+    await prisma.map.update({ where: { id: mapId }, data: { tokens: [token('a', null), token('b', 6)] } });
+    setState(campaignId, { active: true, round: 1, currentTokenId: 'b', combatants: [entry('b', 6), entry('a', 3)] });
+    const read = appPrisma.map.findUnique.bind(appPrisma.map);
+    let [letGo, isRead]: Array<() => void> = [() => undefined, () => undefined];
+    const free = new Promise<void>((resolve) => { letGo = resolve; });
+    const reads = new Promise<void>((resolve) => { isRead = resolve; });
+    // The first read is the one the number is judged by.
+    const slowly = jest.spyOn(appPrisma.map, 'findUnique').mockImplementationOnce(((args: object) => {
+      isRead();
+      return free.then(() => read(args as never));
+    }) as never);
+    try {
+      gm.emit('initiative.set', { tokenId: 'a', mapId, value: 15 });
+      await reads;
+      const sent = waitForEvent<Sent>(gm, 'initiative.state');
+      gm.emit('initiative.remove', { tokenId: 'a' });
+      expect((await sent).combatants.map(({ tokenId }) => tokenId)).toEqual(['b']);
+      const next = waitForEvent<Sent>(gm, 'initiative.state');
+      letGo();
+      expect((await next).combatants.map(({ tokenId }) => tokenId)).toEqual(['b']);
+    } finally {
+      letGo();
+      slowly.mockRestore();
+    }
+    expect(await storedInitiativeComesTo({ a: null, b: 6 })).toEqual({ a: null, b: 6 });
   });
 });
