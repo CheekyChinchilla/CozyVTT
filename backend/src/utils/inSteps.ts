@@ -22,6 +22,17 @@ export function atOnce<T>(work: InSteps<T>): T {
   }
 }
 
+/** The same work, with how long its own steps held the thread, in milliseconds. */
+export function* timed<T>(work: InSteps<T>): InSteps<{ value: T; heldMs: number }> {
+  for (let heldMs = 0; ;) {
+    const since = performance.now();
+    const step = work.next();
+    heldMs += performance.now() - since;
+    if (step.done) return { value: step.value, heldMs };
+    yield;
+  }
+}
+
 /** How long the steps of one piece of work may hold the thread between them, in milliseconds, before it is given back. A step is never cut short, so one that takes longer holds it for as long as it takes. */
 export const THREAD_HELD = { atMostMs: 50 };
 

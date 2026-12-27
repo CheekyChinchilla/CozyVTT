@@ -96,9 +96,9 @@ it('sees to others between one player and the next, and between the tokens they 
   /** Whose part was begun, and at which turn of the thread. */
   const begun: Array<{ who: string | undefined; what: string; turn: number }> = [];
   const workOut = spiritLayer.tokensAndLightsSentTo;
-  jest.spyOn(spiritLayer, 'tokensAndLightsSentTo').mockImplementation((map, role, spirits, userId) => {
+  jest.spyOn(spiritLayer, 'tokensAndLightsSentTo').mockImplementation(function* (map, role, spirits, userId) {
     begun.push({ who: userId, what: 'tokens', turn: turns });
-    const theirs = workOut(map, role, spirits, userId);
+    const theirs = yield* workOut(map, role, spirits, userId);
     return { ...theirs, lights: function* () { begun.push({ who: userId, what: 'lights', turn: turns }); return yield* theirs.lights(); } };
   });
   setImmediate(other);
@@ -159,12 +159,12 @@ describe('what changes who may be sent what while it is worked out', () => {
     jest.replaceProperty(THREAD_HELD, 'atMostMs', 0);
     let state: 'before' | 'on its way' | 'made' = 'before';
     const workOut = spiritLayer.tokensAndLightsSentTo;
-    jest.spyOn(spiritLayer, 'tokensAndLightsSentTo').mockImplementation((...asked) => {
+    jest.spyOn(spiritLayer, 'tokensAndLightsSentTo').mockImplementation(function* (...asked) {
       if (state === 'before') {
         state = 'on its way';
         void change().finally(() => { state = 'made'; });
       }
-      const theirs = workOut(...asked);
+      const theirs = yield* workOut(...asked);
       return { ...theirs, lights: function* () { while (state !== 'made') yield; return yield* theirs.lights(); } };
     });
   }

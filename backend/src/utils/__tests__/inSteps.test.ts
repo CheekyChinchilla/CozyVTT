@@ -4,7 +4,7 @@
  * held it long enough.
  */
 
-import { atOnce, givingWay, THREAD_HELD, type InSteps } from '../inSteps';
+import { atOnce, givingWay, THREAD_HELD, timed, type InSteps } from '../inSteps';
 
 afterEach(() => { jest.restoreAllMocks(); });
 
@@ -39,6 +39,20 @@ it('keeps the thread for work that takes less than that', async () => {
   setImmediate(() => { done.push('other'); });
   await givingWay(steps(1000, done));
   expect(done).not.toContain('other');
+});
+
+it('is timed by its own steps, and not by what is done between them', () => {
+  let clock = 0;
+  jest.spyOn(performance, 'now').mockImplementation(() => clock);
+  const work = timed((function* (): InSteps<string> {
+    clock += 10;
+    yield;
+    clock += 15;
+    return 'made';
+  })());
+  work.next();
+  clock += 600;
+  expect(work.next()).toEqual({ done: true, value: { value: 'made', heldMs: 25 } });
 });
 
 it('fails as the work does', async () => {

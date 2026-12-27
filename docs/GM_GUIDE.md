@@ -1910,6 +1910,12 @@ Three practical consequences when you are building a map:
   nothing has no glow on your players' map either. Put a lamp that hangs on a
   wall a little to the side it should light.
 
+A player who controls very many tokens on a map with thousands of walls sees by
+the first of them. The server looks through at least 20 of one player's tokens,
+in the order they were put on the map, and through more than a hundred on most
+maps. The others stay on that player's screen and move as before, but a creature
+or a lamp that only they could see is missing there. You still see all of it.
+
 > Maps made before 1.5.0 have **Global Illumination** on, so a lit room is
 > visible to everyone with line of sight into it, as it always was. Untick it
 > in **Edit Map** to make lights and darkvision decide what a player sees.

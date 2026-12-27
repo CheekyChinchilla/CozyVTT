@@ -30,9 +30,12 @@ const LINES_PER_CELL = 8;
  * of 5,000 walls three cells long, 500 cells a side, crosses them about
  * 200,000 times. It bounds what a map's walls can make one polygon cost, in
  * time and in memory. A light's is asked along fewer, as a map may have two
- * hundred of them for each token that looks at it.
+ * hundred of them for each token that looks at it, and so is what fog leaves
+ * of a light's (groundOn), which a map of single squares may cut to shreds.
  */
-export const CROSSINGS_AT_MOST = { sight: 400_000, light: 50_000 };
+export const CROSSINGS_AT_MOST = { sight: 400_000, light: 50_000, shown: 100_000 };
+/** What a polygon is of: what a token looks out on, or what a light reaches. */
+export type GroundOf = 'sight' | 'light';
 
 /** The thinnest ground there is, in map pixels, however near. */
 const THINNEST_PX = 1;
@@ -175,16 +178,30 @@ const thinnestOn = ({ width, height, gridSize }: MapSize): number => Math.max(TH
 /** How many numbers a ground holds, along the net's lines both ways. */
 export const crossingsOf = ({ along }: Ground): number => along.x.ends.length + along.y.ends.length;
 
-/** The ground of a map that lies in the polygon seen from `centre` (computeVisibility). */
-export function groundOf({ points }: VisibilityPolygon, centre: Point, map: MapSize, of: keyof typeof CROSSINGS_AT_MOST): Ground {
-  const step = map.gridSize / LINES_PER_CELL;
-  const netOf = (cells: number, every: number): Lines => ({ first: step / 2, step: step * every, count: Math.ceil((cells * LINES_PER_CELL) / every) });
-  const times = timesCrossed(points, 'x', netOf(map.height, 1)) + timesCrossed(points, 'y', netOf(map.width, 1));
+/** The net's lines on a map each way, or every second of them, or fourth, and so on. */
+function netOver({ width, height, gridSize }: MapSize, every: number): Record<Axis, Lines> {
+  const step = gridSize / LINES_PER_CELL;
+  const lines = (cells: number): Lines => ({ first: step / 2, step: step * every, count: Math.ceil((cells * LINES_PER_CELL) / every) });
+  return { x: lines(height), y: lines(width) };
+}
+
+/** Which of the net's lines a polygon is asked along, and about how many times its outline crosses those. */
+export function linesAsked({ points }: VisibilityPolygon, map: MapSize, of: GroundOf): { every: number; times: number } {
+  const net = netOver(map, 1);
+  const times = timesCrossed(points, 'x', net.x) + timesCrossed(points, 'y', net.y);
   let every = 1;
   while (times / every > CROSSINGS_AT_MOST[of]) every *= 2;
+  return { every, times: Math.ceil(times / every) };
+}
+
+/** The ground of a map that lies in the polygon seen from `centre` (computeVisibility). */
+export function groundOf(polygon: VisibilityPolygon, centre: Point, map: MapSize, of: GroundOf): Ground {
+  const { points } = polygon;
+  const { every } = linesAsked(polygon, map, of);
+  const net = netOver(map, every);
   return {
-    points, centre, step, thinnest: thinnestOn(map), every,
-    along: { x: crossings(points, centre, 'x', netOf(map.height, every)), y: crossings(points, centre, 'y', netOf(map.width, every)) },
+    points, centre, step: map.gridSize / LINES_PER_CELL, thinnest: thinnestOn(map), every,
+    along: { x: crossings(points, centre, 'x', net.x), y: crossings(points, centre, 'y', net.y) },
     further: {},
     asked: { x: 0, y: 0 },
   };
@@ -225,8 +242,40 @@ export function squaresOf({ width, height, gridSize }: MapSize, among: (square: 
   };
 }
 
-/** Whether two polygons of one map share any ground, or any on these `squares` of it: a stretch of a line, and the same stretch of the line `thinnest` further on. */
-export function groundsMeet(a: Ground, b: Ground, squares?: Squares): boolean {
+/** As much of every `each`th of a polygon's lines as lies on some squares of a map, or null where that comes to more than `atMost` numbers. */
+function stretchesOn(of: Stretches, every: number, each: number, squares: Stretches, thinnest: number, atMost: number): Stretches | null {
+  const lines = Math.ceil((of.starts.length - 1) / each);
+  const starts = new Uint32Array(lines + 1);
+  const ends: number[] = [];
+  let [first, end] = [lines, 0];
+  for (let line = 0; line < lines; line += 1) {
+    const from = line * each;
+    if (from >= of.first && from < of.end) {
+      const on = shared(of, from, squares, Math.floor((from * every) / LINES_PER_CELL), thinnest);
+      if (on.length > 0) [first, end] = [Math.min(first, line), line + 1];
+      for (const at of on) ends.push(at);
+      if (ends.length > atMost && lines > 1) return null;
+    }
+    starts[line + 1] = ends.length;
+  }
+  return { starts, ends: Float32Array.from(ends), first, end };
+}
+
+/** As much of a polygon's ground as lies on these squares of the map: none where it comes to no crossings (crossingsOf). Where they cut it into more than CROSSINGS_AT_MOST it is asked along fewer lines, which finds less of it and never more. */
+export function groundOn(ground: Ground, squares: Squares): Ground {
+  const { every, thinnest, along } = ground;
+  for (let each = 1; ; each *= 2) {
+    const on = (axis: Axis) => stretchesOn(along[axis], every, each, squares[axis], thinnest, CROSSINGS_AT_MOST.shown / 2);
+    const x = on('x');
+    const y = x && on('y');
+    if (!x || !y) continue;
+    // Where the lines are the same ones, so are those further on.
+    return each === 1 ? { ...ground, along: { x, y } } : { ...ground, every: every * each, along: { x, y }, further: {}, asked: { x: 0, y: 0 } };
+  }
+}
+
+/** Whether two polygons of one map share any ground: a stretch of a line, and the same stretch of the line `thinnest` further on. */
+export function groundsMeet(a: Ground, b: Ground): boolean {
   const { thinnest } = a;
   const every = Math.max(a.every, b.every);
   const meetAlong = (along: Axis): boolean => {
@@ -234,8 +283,7 @@ export function groundsMeet(a: Ground, b: Ground, squares?: Squares): boolean {
     const from = Math.ceil(Math.max(ofA.first * a.every, ofB.first * b.every) / every) * every;
     const to = Math.min(ofA.end * a.every, ofB.end * b.every);
     for (let line = from; line < to; line += every) {
-      let here = shared(ofA, line / a.every, ofB, line / b.every, thinnest);
-      if (squares && here.length > 0) here = shared(asOneLine(here), 0, squares[along], Math.floor(line / LINES_PER_CELL), thinnest);
+      const here = shared(ofA, line / a.every, ofB, line / b.every, thinnest);
       if (here.length === 0) continue;
       const [furtherA, furtherB] = [furtherOn(a, along, line), furtherOn(b, along, line)];
       const further = shared(furtherA.lines, furtherA.at, furtherB.lines, furtherB.at, thinnest);

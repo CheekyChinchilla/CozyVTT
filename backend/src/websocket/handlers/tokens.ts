@@ -321,11 +321,11 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       // not have given them, and never with the GM's notes.
       const sentOf = oncePerMemberInSteps(function* (role = 'PLAYER', userId) {
         const byId = (tokens: Token[]) => new Map(tokens.map((t) => [t.id, t]));
-        const { tokens, lights } = tokensAndLightsSentTo(stored, role, seesSpirits(userId), userId);
-        yield;
+        const { tokens, lights } = yield* tokensAndLightsSentTo(stored, role, seesSpirits(userId), userId);
         const hasLights = yield* lights();
+        const { tokens: held } = yield* tokensAndLightsSentTo(before, role, seesSpirits(userId), userId);
         return {
-          viewer: viewerIdFor(role, userId), had: byId(tokensAndLightsSentTo(before, role, seesSpirits(userId), userId).tokens), has: byId(tokens), hasLights,
+          viewer: viewerIdFor(role, userId), had: byId(held), has: byId(tokens), hasLights,
           mayHave: filterTokensByRole([written], role, seesSpirits(userId), userId).length > 0,
         };
       });

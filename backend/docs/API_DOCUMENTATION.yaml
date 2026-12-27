@@ -10418,6 +10418,13 @@ paths:
         and anyone but the GM on a map with `lightingEnabled` off get an
         empty list. The same lights are in `lights` of the map wherever it is
         sent, and are the ones the light events tell them of.
+
+
+        What a player's tokens see is looked at up to a limit, which only a
+        player with dozens of tokens on a map with thousands of walls comes
+        to. Their tokens are looked through in the order `tokens` has them, at
+        least the first 20 and more than a hundred on most maps; another token
+        or a light that only the later ones see is not sent, here or anywhere.
       operationId: listLights
       security:
         - cookieAuth: []

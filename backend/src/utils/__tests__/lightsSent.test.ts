@@ -253,7 +253,7 @@ describe('on any map', () => {
           const theirs = lightsSentTo(row, role, spirits, userId);
           // Those that are on, in the order they are stored, less some.
           expect(on.filter((l) => theirs.some((t) => t.id === l.id))).toEqual(theirs);
-          expect(atOnce(tokensAndLightsSentTo(row, role, spirits, userId).lights())).toEqual(theirs);
+          expect(atOnce(atOnce(tokensAndLightsSentTo(row, role, spirits, userId)).lights())).toEqual(theirs);
           among += theirs.length;
           of += on.length;
         }
@@ -313,7 +313,7 @@ describe('on any map', () => {
       const litBy = (lights: readonly LightSource[]): Lit[] => lights.filter((l) => l.enabled).map((l) => ({
         cx: l.x, cy: l.y, reach: computeVisibility(l, walls, width, height, l.dimRadius * CELL), brightPx: l.brightRadius * CELL, dimPx: l.dimRadius * CELL,
       }));
-      const { tokens, lights } = tokensAndLightsSentTo(row, 'PLAYER', false, 'user-a');
+      const { tokens, lights } = atOnce(tokensAndLightsSentTo(row, 'PLAYER', false, 'user-a'));
       const viewers: Viewer[] = tokens.filter((t) => t.controlledBy === 'user-a').map((t) => {
         const [cx, cy] = [(t.position.x + 0.5) * CELL, height - (t.position.y + 0.5) * CELL];
         return { cx, cy, sight: computeVisibility({ x: cx, y: cy }, walls, width, height, 0), darkvisionPx: (t.sightRadius ?? 0) * CELL, selfPx: CELL / 2 };

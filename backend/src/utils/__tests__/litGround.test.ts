@@ -7,7 +7,7 @@
  */
 
 import { computeVisibility } from '../raycasting';
-import { CROSSINGS_AT_MOST, groundOf, groundsMeet, squaresOf, type Ground } from '../litGround';
+import { CROSSINGS_AT_MOST, crossingsOf, groundOf, groundOn, groundsMeet, squaresOf, type Ground } from '../litGround';
 import type { WallSegment, WallType } from '../../types/walls';
 
 const MAP = { width: 20, height: 20, gridSize: 50 };
@@ -162,25 +162,45 @@ describe('lit ground in sight, on the squares a page shows', () => {
       for (let column = 6; column < 14; column += 1) {
         // A round light leaves a corner of its square dark, not the whole of any here.
         const on = row >= 8 && row < 12 && column >= 8 && column < 12;
-        expect([column, row, groundsMeet(seen, lit, shown([column, row]))]).toEqual([column, row, on]);
+        expect([column, row, groundsMeet(seen, groundOn(lit, shown([column, row])))]).toEqual([column, row, on]);
       }
     }
   });
 
   it('meets on none where none is shown, and as it does without where all are', () => {
-    expect(groundsMeet(seen, lit, shown())).toBe(false);
-    expect(groundsMeet(seen, lit, squaresOf(MAP, () => true))).toBe(true);
-    expect(groundsMeet(seen, reach(-60, 500, 1, []), squaresOf(MAP, () => true))).toBe(false);
+    expect(groundsMeet(seen, groundOn(lit, shown()))).toBe(false);
+    expect(groundsMeet(seen, groundOn(lit, squaresOf(MAP, () => true)))).toBe(true);
+    expect(groundsMeet(seen, groundOn(reach(-60, 500, 1, []), squaresOf(MAP, () => true)))).toBe(false);
   });
 
   it('does not meet on a square lit on the one side of a wall and seen on the other', () => {
     const walls = [wall(525, 0, 525, SIDE)];
-    expect(groundsMeet(sight(100, 500, walls), reach(700, 500, 6, walls), shown([10, 10]))).toBe(false);
+    expect(groundsMeet(sight(100, 500, walls), groundOn(reach(700, 500, 6, walls), shown([10, 10])))).toBe(false);
     // Past the end of the wall they share the ground, but on the square there.
     const short = [wall(525, 0, 525, 600)];
     const [past, beyond] = [sight(100, 500, short), reach(700, 500, 6, short)];
     expect(groundsMeet(past, beyond)).toBe(true);
-    expect(groundsMeet(past, beyond, shown([10, 10]))).toBe(false);
-    expect(groundsMeet(past, beyond, shown([12, 13]))).toBe(true);
+    expect(groundsMeet(past, groundOn(beyond, shown([10, 10])))).toBe(false);
+    expect(groundsMeet(past, groundOn(beyond, shown([12, 13])))).toBe(true);
+  });
+
+  it('has none where nothing it reaches is shown', () => {
+    expect(crossingsOf(groundOn(lit, shown([2, 2], [12, 10])))).toBe(0);
+    expect(crossingsOf(groundOn(lit, shown([11, 10])))).toBeGreaterThan(0);
+  });
+
+  // Every second square of the largest map cuts what one light reaches into far more pieces than its walls can.
+  it('is asked along fewer lines where the fog cuts it to shreds, and still answers', () => {
+    const everywhere = reach(125_000, 125_000, 500, [], LARGEST);
+    const chequered = squaresOf(LARGEST, (square) => (square + Math.floor(square / LARGEST.width)) % 2 === 0);
+    const cut = groundOn(everywhere, chequered);
+    expect(everywhere.every).toBe(1);
+    expect(cut.every).toBeGreaterThan(1);
+    expect(crossingsOf(cut)).toBeLessThanOrEqual(CROSSINGS_AT_MOST.shown);
+    expect(groundsMeet(sight(1000, 1000, [], LARGEST), cut)).toBe(true);
+    // The same light through a wall, with all of what is shown on the far side of it.
+    const walls = [wall(125_000, 0, 125_000, 250_000)];
+    const [here, there] = [sight(1000, 1000, walls, LARGEST), reach(200_000, 125_000, 500, walls, LARGEST)];
+    expect(groundsMeet(here, groundOn(there, chequered))).toBe(false);
   });
 });

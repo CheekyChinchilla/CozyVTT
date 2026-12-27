@@ -188,19 +188,25 @@ function* crossingsFor(
   map: MapSeen, role = 'PLAYER', spiritVisible: boolean, userId: string | undefined, { uncovered, covered }: FogCrossings, lit: boolean
 ): InSteps<{ tokens: Crossed[]; lights: LightSource[] | null }> {
   const viewer = viewerIdFor(role, userId);
-  const { tokens, sees, lights } = tokensAndLightsSentTo(map, role, spiritVisible, userId);
+  const { tokens, sees, lights } = yield* tokensAndLightsSentTo(map, role, spiritVisible, userId);
   const sent = new Map(tokens.map((t) => [t.id, t]));
   // Only tokens the role filter keeps for them: no word names a hidden one,
   // or one on the other plane. Their own they had all along. One covered out
   // of their sight on a lit map they never had.
-  const crossed = filterTokensByRole(map.tokens, role, spiritVisible, userId).flatMap((held): Crossed[] => {
+  const crossed: Crossed[] = [];
+  for (const held of filterTokensByRole(map.tokens, role, spiritVisible, userId)) {
     const { id } = held;
-    if (viewer !== undefined && held.controlledBy === viewer) return [];
+    if ((!uncovered.has(id) && !covered.has(id)) || (viewer !== undefined && held.controlledBy === viewer)) continue;
     const token = sent.get(id);
-    if (token) return uncovered.has(id) || covered.has(id) ? [{ appears: token }] : [];
-    return covered.has(id) && sees(held) ? [{ covered: id }] : [];
-  });
-  yield;
+    if (token) {
+      crossed.push({ appears: token });
+      continue;
+    }
+    if (!covered.has(id)) continue;
+    yield* sees.ahead();
+    if (sees(held)) crossed.push({ covered: id });
+    yield;
+  }
   return { tokens: crossed, lights: lit && map.lightingEnabled ? yield* lights() : null };
 }
 
