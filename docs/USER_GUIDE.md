@@ -441,6 +441,8 @@ Each token has:
 - **Hidden** or **Obscured** — Hidden tokens are not sent to players at all; an obscured one shows only as a grey shape with a question mark
 - **Stat Block** — NPC tokens can carry a stat block with AC, HP, speed, attacks, and abilities
 
+A token's HP bar and badges lie over the pictures of the tokens beside it. A token standing on another covers what is under it.
+
 **Colored-letter placeholders:** Tokens without an assigned image display a colored circle with the first letter of their name. Player tokens are blue; for creatures the color reflects the disposition, and objects are grey.
 
 **Moving tokens:** During a session, click a token to pick it up, move the pointer to where it should go, and click that square to put it down. On a map with no grid it goes down exactly where you click. On a hex map it goes to the hex you click. Letting go of the mouse button does not put it down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. Everyone connected sees the movement as it happens.

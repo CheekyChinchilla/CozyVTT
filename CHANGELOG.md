@@ -89,6 +89,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token larger than 10×10 can be duplicated.** An older version may have left one on a map, and **Duplicate Token** answered with `Too big: expected number to be <=10`. The copy is now made as large as a token may be, with a message that says so, and **Save as Template** and **Place on Map** do the same.
 
+- **A token's hit point bar and badges stay in view beside other tokens.** A token put on the map later, right below it or reaching over its edge, covered part of them. They now lie over the pictures of the tokens beside it; a token standing on another still covers what is under it.
+
 - **The arrow keys move a token that stands between two squares.** One left there by an older version or a script stayed where it was at every press, until it was dragged. A press now puts it on a whole square.
 
 - **A double click on the button that answers a question counts once.** The second click could do the same thing again as the question closed, so **Import** could make two copies of a Universal VTT map, and **Delete** could report an error for a map already gone.
