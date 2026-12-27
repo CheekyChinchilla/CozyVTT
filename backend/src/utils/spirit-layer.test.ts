@@ -569,7 +569,7 @@ describe('filterMapData on a whole map', () => {
   };
 
   // Anyone but the GM: no time of last change, a locked door as a closed one,
-  // only the lights that are on, and no fog data.
+  // only the lights that are on, both players seeing that one, and no fog data.
   const { updatedAt: _updatedAt, ...withoutTime } = row;
   const asPlayersHaveIt = {
     wallSegments: [wall, { ...lockedDoor, type: 'door-closed' }],
@@ -600,11 +600,12 @@ describe('filterMapData on a whole map', () => {
     });
   });
 
-  it('sends a spectator no tokens on a lit map, and the rest as a player has it', () => {
+  it('sends a spectator no tokens and no lights on a lit map, and the rest as a player has it', () => {
     expect(filterMapData(row, 'SPECTATOR', false, 'spectator-c')).toStrictEqual({
       ...withoutTime,
       ...asPlayersHaveIt,
       tokens: [],
+      lights: [],
       spiritLayerUrl: null,
       annotations: [],
     });

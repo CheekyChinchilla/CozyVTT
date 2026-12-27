@@ -1,0 +1,331 @@
+/**
+ * The lights a player's browser is sent: those that light ground one of their
+ * tokens can see, and nothing of any other.
+ *
+ * On a map with dynamic lighting each player is sent the walls, since their
+ * browser works out what they see, and was sent every light that was on: a
+ * lit room behind a closed door gave away where it was before anyone opened
+ * it. What each connection receives is read here, at every moment that may
+ * change it. Of a light a player does not see they are to hear nothing: no
+ * event, and no map sent again, whatever the GM does to it.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { failReadsOfTellings } from '../../__tests__/helpers/tellingReads';
+import { foggedTable, Listener, square, token, type FoggedTable, type Sent, type Who } from '../../__tests__/helpers/foggedTable';
+import type { LightSource, WallSegment } from '../../types/walls';
+import { toJson } from '../../utils/prisma-json';
+import type { AuthenticatedSocket } from '../auth';
+import { lightsHeldBy } from '../lightsHeld';
+import { campaignSockets } from '../utils';
+
+jest.setTimeout(30000);
+
+let table: FoggedTable;
+beforeAll(async () => { table = await foggedTable('lights-in-sight'); });
+afterAll(async () => { await table?.close(); });
+afterEach(() => { jest.restoreAllMocks(); });
+
+// Two rooms side by side, with a door between them. The player's scout stands
+// in the one on the left, and the other player's guard in the one on the right.
+const id = (n: number) => `${String(n).repeat(8)}-0000-4000-8000-000000000000`;
+const DOOR: WallSegment = { id: id(1), x1: 500, y1: 200, x2: 500, y2: 300, type: 'door-closed' };
+const WALLS: WallSegment[] = [
+  { id: id(2), x1: 500, y1: 0, x2: 500, y2: 200, type: 'wall' }, DOOR,
+  { id: id(3), x1: 500, y1: 300, x2: 500, y2: 500, type: 'wall' },
+];
+const light = (n: number, x: number, over: Partial<LightSource> = {}): LightSource => ({ id: id(n), x, y: 250, brightRadius: 1, dimRadius: 3, color: '#ffcc66', enabled: true, ...over });
+const HEARTH = light(5, 250);
+const VAULT = light(6, 750);
+const SHUTTERED = light(7, 150, { enabled: false });
+const NAMES = new Map([[HEARTH.id, 'hearth'], [VAULT.id, 'vault'], [SHUTTERED.id, 'shuttered'], [id(8), 'new']]);
+const nameOf = (lightId: string) => NAMES.get(lightId) ?? lightId;
+
+const SCOUT = 'scout';
+const GUARD = 'guard';
+type Setting = Omit<Partial<Parameters<FoggedTable['set']>[0]>, 'lights'> & { lights?: LightSource[] };
+
+/** What a connection was told of lights, in order, and `map` with the lights of each map it was sent. */
+function told(listener: Listener): string[] {
+  return listener.events().flatMap(({ event, data }) => {
+    const sent = data as { light?: LightSource; lightId?: string; lights?: LightSource[]; mapData?: { lights: LightSource[] } };
+    const names = (lights: LightSource[] = []) => lights.map((l) => nameOf(l.id)).join(' ') || 'none';
+    if (event === 'light:added' || event === 'light:updated') return [`${event.slice(6)} ${nameOf(sent.light?.id ?? '')}`];
+    if (event === 'light:removed') return [`removed ${nameOf(sent.lightId ?? '')}`];
+    if (event === 'lights:replaced') return [`all ${names(sent.lights)}`];
+    return event === 'map.changed' ? [`map ${names(sent.mapData?.lights)}`] : [];
+  });
+}
+const everyone = ['gm', 'player', 'other', 'spectator'] as const;
+const clear = () => { for (const who of everyone) table[who].clear(); };
+
+/** The two rooms, with every page open on them and its lights asked for. */
+async function open({ lights = [HEARTH, VAULT, SHUTTERED], ...over }: Setting = {}): Promise<void> {
+  await table.set({
+    fogEnabled: false, lightingEnabled: true, globalIllumination: false, wallSegments: toJson(WALLS), lights: toJson(lights),
+    tokens: [token(SCOUT, 3, 3, { controlledBy: table.ids.player }), token(GUARD, 16, 3, { controlledBy: table.ids.other })], ...over,
+  });
+  await asked();
+  clear();
+}
+async function asked(): Promise<void> {
+  await table.told(() => { for (const who of everyone) say(who, 'lights:request'); }, { gm: 1, player: 1, other: 1, spectator: 1 });
+}
+const say = (who: Who, event: string, data: Record<string, unknown> = {}) => { table[who].client.emit(event, { mapId: table.mapId, ...data }); };
+const maps = (path = '') => `/api/campaigns/${table.campaignId}/maps/${table.mapId}${path}`;
+const ok = (res: { status: number; body: unknown }) => { if (res.status >= 300) throw new Error(`answered ${res.status}: ${JSON.stringify(res.body)}`); };
+/** Make a change and read what each was told of lights, and the map. */
+async function after(change: () => unknown, sent: Sent = {}): Promise<Record<Who, string[]>> {
+  clear();
+  await table.told(change, sent);
+  return { gm: told(table.gm), player: told(table.player), other: told(table.other), spectator: told(table.spectator) };
+}
+
+describe('a page that asks for the lights', () => {
+  it('is sent those that light ground its tokens see, and the GM every one', async () => {
+    await open();
+    await asked();
+    expect(everyone.map((who) => told(table[who]))).toEqual([['all hearth vault shuttered'], ['all hearth'], ['all vault'], ['all none']]);
+    expect(table.player.heardOf(VAULT.id)).toBe(false);
+  });
+
+  it('is sent the same by both reads over REST', async () => {
+    await open();
+    const lightsOf = async (who: Who) => {
+      const [map, list] = [await table.rest[who].get(maps()), await table.rest[who].get(maps('/lights'))];
+      ok(map);
+      ok(list);
+      const [inMap, listed] = [(map.body as { map: { lights: LightSource[] } }).map.lights, (list.body as { lights: LightSource[] }).lights];
+      expect(listed).toEqual(inMap);
+      return listed;
+    };
+    expect(await lightsOf('gm')).toEqual([HEARTH, VAULT, SHUTTERED]);
+    expect(await lightsOf('player')).toEqual([HEARTH]);
+    expect(await lightsOf('other')).toEqual([VAULT]);
+    expect(await lightsOf('spectator')).toEqual([]);
+  });
+
+  it.each<[string, Setting]>([
+    ['whose token is hidden', { tokens: [token(SCOUT, 3, 3, { visible: false })] }],
+    ['whose token is on the plane they are not on', { tokens: [token(SCOUT, 3, 3, { layer: 'spirit', visible: false })] }],
+    ['who has no token', { tokens: [] }],
+    ['on a map without dynamic lighting', { lightingEnabled: false }],
+  ])('is sent none by a player %s', async (_who, over) => {
+    const tokens = (over.tokens ?? [token(SCOUT, 3, 3)]).map((t) => ({ ...t, controlledBy: table.ids.player }));
+    await open({ ...over, tokens });
+    await asked();
+    expect(told(table.player)).toEqual(['all none']);
+  });
+
+  it('is sent those its own token sees from under the fog', async () => {
+    await open({ fogEnabled: true, revealed: [square(16, 3), square(4, 3)] });
+    await asked();
+    expect(told(table.player)).toEqual(['all hearth']);
+  });
+
+  it('is answered whole again after it reconnects, and what was kept of the old connection is gone', async () => {
+    await open();
+    const again = await table.connect('player');
+    const kept = async () => (await campaignSockets(table.server.io, table.campaignId))
+      .find((s) => s.id === again.client.id) as unknown as AuthenticatedSocket;
+    const connection = await kept();
+    again.client.emit('lights:request', { mapId: table.mapId });
+    await again.came(1, 'lights:replaced');
+    expect(told(again)).toEqual(['all hearth']);
+    expect(lightsHeldBy(connection, table.mapId)).toEqual([HEARTH]);
+    again.client.disconnect();
+    await table.settled();
+    expect(connection.connected).toBe(false);
+    expect(lightsHeldBy(connection, table.mapId)).toBeUndefined();
+  });
+});
+
+describe('a light the GM changes', () => {
+  const NEW = light(8, 800);
+  type Edit = [string, () => unknown, string];
+  const socketEdits: Edit[] = [
+    ['adds', () => say('gm', 'light:add', { light: NEW }), 'added new'],
+    ['moves', () => say('gm', 'light:update', { light: { ...VAULT, x: 800 } }), 'updated vault'],
+    ['recolours', () => say('gm', 'light:update', { light: { ...VAULT, color: '#66ccff' } }), 'updated vault'],
+    ['switches off', () => say('gm', 'light:update', { light: { ...VAULT, enabled: false } }), 'removed vault'],
+    ['switches on', () => say('gm', 'light:update', { light: { ...VAULT, enabled: true } }), 'added vault'],
+    ['deletes', () => say('gm', 'light:remove', { lightId: VAULT.id }), 'removed vault'],
+    ['replaces the list without', () => say('gm', 'lights:replace', { lights: [HEARTH, SHUTTERED] }), 'removed vault'],
+  ];
+  const restEdits: Edit[] = [
+    ['adds over REST', async () => ok(await table.rest.gm.post(maps('/lights')).send(NEW)), 'added new'],
+    ['moves over REST', async () => ok(await table.rest.gm.patch(maps(`/lights/${VAULT.id}`)).send({ x: 800 })), 'updated vault'],
+    ['switches off over REST', async () => ok(await table.rest.gm.patch(maps(`/lights/${VAULT.id}`)).send({ enabled: false })), 'removed vault'],
+    ['switches on over REST', async () => ok(await table.rest.gm.patch(maps(`/lights/${VAULT.id}`)).send({ enabled: true })), 'added vault'],
+    ['deletes over REST', async () => ok(await table.rest.gm.delete(maps(`/lights/${VAULT.id}`))), 'removed vault'],
+    ['replaces the list over REST without', async () => ok(await table.rest.gm.put(maps('/lights')).send({ lights: [HEARTH, SHUTTERED] })), 'removed vault'],
+  ];
+  const withVault = (what: string): Setting => (what.includes('switches on') ? { lights: [HEARTH, { ...VAULT, enabled: false }, SHUTTERED] } : {});
+
+  it.each([...socketEdits, ...restEdits])('is told to nobody who does not see it when the GM %s one', async (what, edit, toOther) => {
+    await open(withVault(what));
+    const heard = await after(edit, { gm: 1, other: 2 });
+    // Not one event of any kind.
+    expect(table.player.events()).toEqual([]);
+    expect(table.spectator.events()).toEqual([]);
+    const map = toOther.startsWith('removed') ? 'map none' : what.includes('adds') ? 'map vault new' : 'map vault';
+    expect(heard.other).toEqual([toOther, map]);
+    expect(heard.gm).toHaveLength(1);
+  });
+
+  it('is told by what became of theirs: one they see moved out of their sight goes, and one moved into it comes', async () => {
+    await open();
+    expect((await after(() => say('gm', 'light:update', { light: { ...HEARTH, x: 850 } }), { player: 2, other: 2 }))).toMatchObject({
+      gm: ['updated hearth'], player: ['removed hearth', 'map none'], other: ['added hearth', 'map hearth vault'],
+    });
+    expect(table.player.heardOf('850')).toBe(false);
+    expect((await after(() => say('gm', 'lights:replace', { lights: [{ ...HEARTH, x: 300 }, { ...VAULT, x: 200 }] }), { player: 2, other: 2 }))).toMatchObject({
+      player: ['all hearth vault', 'map hearth vault'], other: ['all none', 'map none'],
+    });
+  });
+
+  it('is told to no player on a map without dynamic lighting', async () => {
+    await open({ lightingEnabled: false });
+    for (const edit of [() => say('gm', 'light:update', { light: { ...HEARTH, x: 300 } }), () => say('gm', 'light:remove', { lightId: HEARTH.id })]) {
+      await after(edit);
+      expect(table.members().map((member) => member.events())).toEqual([[], [], []]);
+    }
+  });
+
+  it('is told of later as it was meant, where the pages could not be told at once', async () => {
+    await open();
+    clear();
+    const reads = failReadsOfTellings();
+    say('gm', 'light:update', { light: { ...VAULT, x: 800 } });
+    await new Promise((resolve) => { setTimeout(resolve, 600); });
+    reads.mend();
+    await table.other.came(2);
+    await table.gm.came(1, 'lights:replaced');
+    await table.settled();
+    expect(told(table.gm)).toEqual(['all hearth vault shuttered']);
+    expect(told(table.other)).toEqual(['updated vault', 'map vault']);
+    expect(table.player.events()).toEqual([]);
+    expect(table.spectator.events()).toEqual([]);
+  });
+});
+
+describe('a token that comes to see other lights', () => {
+  it.each<[string, Who]>([['its player', 'player'], ['the GM', 'gm']])('has them with what else it sees, put down by %s', async (_who, mover) => {
+    await open();
+    const heard = await after(() => say(mover, 'token.move.end', { tokenId: SCOUT, x: 12, y: 3 }), { player: 3 });
+    expect(heard).toEqual({ gm: [], player: ['all vault'], other: [], spectator: [] });
+    // With the word that it was put down, and no map.
+    expect(table.player.events().map((e) => e.event)).toEqual(expect.arrayContaining(['lights:replaced', 'token.moved', 'token:appeared']));
+  });
+
+  it('hears of none while it is carried', async () => {
+    await open();
+    const heard = await after(async () => {
+      say('gm', 'token.move.start', { tokenId: SCOUT });
+      say('gm', 'token.move', { tokenId: SCOUT, x: 12, y: 3 });
+      await table.player.came(1, 'token.moved');
+    }, { gm: 0 });
+    expect(heard).toEqual({ gm: [], player: [], other: [], spectator: [] });
+    await after(() => say('gm', 'token.move.end', { tokenId: SCOUT, x: 3, y: 3 }), { player: 1 });
+    expect(told(table.player)).toEqual([]);
+  });
+
+  it('nor does its player where another token is put down', async () => {
+    await open();
+    const heard = await after(() => say('gm', 'token.move.end', { tokenId: GUARD, x: 12, y: 3 }), { other: 1 });
+    expect(heard).toEqual({ gm: [], player: [], other: [], spectator: [] });
+    expect(table.player.events()).toEqual([]);
+  });
+
+  it.each<[string, () => Promise<unknown>, string[], string[]]>([
+    ['the GM moves it with an edit', () => table.rest.gm.put(maps(`/tokens/${SCOUT}`)).send({ position: { x: 12, y: 3 } }), ['all vault', 'map vault'], ['map vault']],
+    ['the GM hides it', () => table.rest.gm.put(maps(`/tokens/${SCOUT}`)).send({ visible: false }), ['removed hearth', 'map none'], []],
+    ['the GM deletes it', () => table.rest.gm.delete(maps(`/tokens/${SCOUT}`)), ['removed hearth', 'map none'], []],
+    ['the GM gives it to another player', () => table.rest.gm.put(maps(`/tokens/${SCOUT}`)).send({ controlledBy: table.ids.other }),
+      ['removed hearth', 'map none'], ['added hearth', 'map hearth vault']],
+  ])('has them ahead of the map when %s', async (_what, change, toPlayer, toOther) => {
+    await open();
+    const heard = await after(async () => ok(await change() as { status: number; body: unknown }), { player: 2, other: toOther.length });
+    expect([heard.player, heard.other, heard.spectator]).toEqual([toPlayer, toOther, []]);
+  });
+
+  it('has them where a new token of theirs is put on the map', async () => {
+    await open({ tokens: [] });
+    const heard = await after(async () => ok(await table.rest.gm.post(maps('/tokens')).send({ name: 'Scout', position: { x: 3, y: 3 }, controlledBy: table.ids.player })), { player: 2 });
+    expect([heard.player, heard.other]).toEqual([['added hearth', 'map hearth'], []]);
+  });
+});
+
+describe('a map that changes about the lights', () => {
+  it('gives a player the light behind a door that opens ahead of the map, and takes it as the door closes', async () => {
+    await open();
+    const turn = (type: WallSegment['type']) => () => say('gm', 'wall:update', { segment: { ...DOOR, type } });
+    const opened = await after(turn('door-open'), { player: 3, other: 3, spectator: 2 });
+    expect([opened.player, opened.other]).toEqual([['added vault', 'map hearth vault'], ['added hearth', 'map hearth vault']]);
+    const closed = await after(turn('door-closed'), { player: 3, other: 3, spectator: 2 });
+    expect([closed.player, closed.other]).toEqual([['removed vault', 'map hearth'], ['removed hearth', 'map vault']]);
+  });
+
+  it('says nothing of a light where a door that shows none is opened', async () => {
+    await open({ lights: [HEARTH] });
+    const heard = await after(() => say('gm', 'wall:update', { segment: { ...DOOR, type: 'door-locked' } }));
+    expect([heard.player, heard.other]).toEqual([[], []]);
+    expect(table.player.events()).toEqual([]);
+  });
+
+  it('gives and takes them as dynamic lighting is switched', async () => {
+    await open({ lightingEnabled: false });
+    const light = (enabled: boolean) => async () => ok(await table.rest.gm.put(maps('/lighting')).send({ enabled }));
+    const on = await after(light(true), { player: 3, other: 3, spectator: 2 });
+    expect([on.player, on.other, on.spectator]).toEqual([['added hearth', 'map hearth'], ['added vault', 'map vault'], ['map none']]);
+    // Before the switch, so nothing is drawn lit from no light; and taken after it, so nothing goes dark.
+    expect(table.player.events().map((e) => e.event)).toEqual(['light:added', 'map:settings:updated', 'map.changed']);
+    const off = await after(light(false), { player: 3, other: 3, spectator: 2 });
+    expect([off.player, off.other, off.spectator]).toEqual([['removed hearth', 'map none'], ['removed vault', 'map none'], ['map none']]);
+    expect(table.player.events().map((e) => e.event)).toEqual(['map:settings:updated', 'light:removed', 'map.changed']);
+  });
+
+  it('sends only theirs where they stand once the map is another size', async () => {
+    await open();
+    const heard = await after(async () => ok(await table.rest.gm.put(maps()).send({ gridSize: 100 })), { gm: 3, player: 3, other: 3, spectator: 2 });
+    expect([heard.player, heard.other, heard.spectator]).toEqual([['updated hearth', 'map hearth'], ['updated vault', 'map vault'], ['map none']]);
+    expect(table.player.heardOf(VAULT.id)).toBe(false);
+  });
+
+  it('carries only theirs as the table moves to it, which the page then asks for', async () => {
+    await open();
+    const other = await table.anotherMap({ fogEnabled: false });
+    const moveTo = (mapId: string) => async () => ok(await table.rest.gm.put(`/api/campaigns/${table.campaignId}/maps/${mapId}/set-current`));
+    await after(moveTo(other.id), { player: 1, other: 1, spectator: 1 });
+    const back = await after(moveTo(table.mapId), { player: 1, other: 1, spectator: 1 });
+    expect([back.player, back.other, back.spectator]).toEqual([['map hearth'], ['map vault'], ['map none']]);
+    clear();
+    await asked();
+    expect(told(table.player)).toEqual(['all hearth']);
+  });
+});
+
+describe('a member whose role changes', () => {
+  it('is sent the lights of the new one', async () => {
+    await open();
+    const role = (to: string) => async () => ok(await table.rest.gm.put(`/api/campaigns/${table.campaignId}/members/${table.ids.player}/role`).send({ role: to }));
+    const watching = await after(role('SPECTATOR'), { player: 3 });
+    expect(watching.player).toEqual(['all none', 'map none']);
+    const playing = await after(role('PLAYER'), { player: 3 });
+    expect(playing.player).toEqual(['all hearth', 'map hearth']);
+  });
+
+  it('keeps a player who hands the GM seat over to the lights their own tokens see', async () => {
+    await open();
+    const seat = (who: 'gm' | 'other') => async () => ok(await table.rest.gm.put(`/api/campaigns/${table.campaignId}/gm`).send({ userId: table.ids[who] }));
+    try {
+      const heard = await after(seat('other'), { gm: 3, player: 1, other: 3, spectator: 1 });
+      expect(heard.gm).toEqual(['all none', 'map none']);
+      expect(heard.other).toEqual(['all hearth vault shuttered', 'map hearth vault shuttered']);
+      expect(heard.player).toEqual(['map hearth']);
+    } finally {
+      await after(seat('gm'));
+    }
+  });
+});

@@ -181,7 +181,7 @@ describe('one player on several devices', () => {
   it('has what they see after a drop worked out once', async () => {
     await lit();
     const [gm, ...pages] = [await joins(gmId), await joins(playerId), await joins(playerId), await joins(playerId)];
-    const sight = jest.spyOn(spiritLayer, 'tokensSentTo');
+    const sight = jest.spyOn(spiritLayer, 'tokensAndLightsSentTo');
     const told = Promise.all(pages.map((page) => waitForEvent(page, 'token.moved')));
     drop(gm);
     await told;

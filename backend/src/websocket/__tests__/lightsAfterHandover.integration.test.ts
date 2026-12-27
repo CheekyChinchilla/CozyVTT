@@ -29,6 +29,8 @@ let campaignId: string;
 let mapId: string;
 
 const LAMP: LightSource = { id: randomUUID(), x: 300, y: 300, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };
+/** A member's own token, by the lamp. */
+const tokenOf = (userId: string) => ({ id: randomUUID(), name: 'Scout', imageUrl: '', position: { x: 4, y: 12 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: userId });
 const SHUTTERED: LightSource = { id: randomUUID(), x: 600, y: 300, brightRadius: 2, dimRadius: 4, color: '#66ccff', enabled: false };
 
 beforeAll(async () => {
@@ -44,7 +46,7 @@ beforeAll(async () => {
   mapId = (await prisma.map.create({
     data: {
       campaignId, name: 'Handover', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: 20, height: 20, gridSize: 50, tokens: [], annotations: [], lightingEnabled: false, fogEnabled: false,
+      width: 20, height: 20, gridSize: 50, tokens: toJson([ids.first, ids.third].map(tokenOf)), annotations: [], lightingEnabled: true, fogEnabled: false,
       wallSegments: [], lights: toJson([LAMP, SHUTTERED]),
     },
   })).id;

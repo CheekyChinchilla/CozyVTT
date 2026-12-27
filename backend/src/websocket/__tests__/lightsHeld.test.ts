@@ -56,13 +56,13 @@ describe('a page told of its lights', () => {
 
   it('goes by what it is taken to have where nothing was sent it, and is sent the whole list where that is not known', () => {
     const page = pageOf();
-    expect(tellLights(page, MAP, [LAMP], { had: [LAMP] })).toBe(false);
+    expect(tellLights(page, MAP, [LAMP], { had: () => [LAMP] })).toBe(false);
     expect(page.heard).toEqual([]);
     const other = pageOf();
     expect(tellLights(other, MAP, [LAMP])).toBe(true);
     expect(other.heard).toEqual([['lights:replaced', { mapId: MAP, lights: [LAMP] }]]);
     // What it was sent counts, whatever it is taken to have.
-    expect(tellLights(other, MAP, [LAMP], { had: [] })).toBe(false);
+    expect(tellLights(other, MAP, [LAMP], { had: () => [] })).toBe(false);
     expect(other.heard).toHaveLength(1);
   });
 });

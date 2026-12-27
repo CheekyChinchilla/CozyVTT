@@ -10,8 +10,8 @@ import type { FogState, FogOperation } from '../types/walls';
 import type { Server } from 'socket.io';
 import type { AuthenticatedSocket } from './auth';
 import type { SocketAck } from './ack';
-import { filterMapChange, filterMapData, lightListChangeReachesPlayers, lightsSentTo, planesOn, PLANES_SELECT, wallListChangeReachesPlayers, wallsReplacedSentTo, wallsSentTo, type TokenChanged } from '../utils/spirit-layer';
-import { isGridOf, readFog, readTokens } from '../utils/prisma-json';
+import { filterMapChange, filterMapData, lightListChangeReachesPlayers, planesOn, PLANES_SELECT, wallListChangeReachesPlayers, wallsReplacedSentTo, wallsSentTo, type TokenChanged } from '../utils/spirit-layer';
+import { isGridOf, readFog, readLights, readTokens } from '../utils/prisma-json';
 import { drawingSentTo } from '../utils/drawingRules';
 import { drawingsFor, type DrawingsStateBroadcast } from '../services/mapDrawings';
 import { campaignSockets, getSocketInstance, oncePerMember, sendToReadersAmong, stillInCampaign, type CampaignSocket, type SendForReader } from './utils';
@@ -25,7 +25,7 @@ import { tellInMapTurn, type MapTelling, type MapTurn } from '../utils/mapTokens
 import { preparedMapSettings } from './mapNews';
 import { exploredOf, sendAsRead, tableOf, toldApart } from './readAgain';
 import { noteTokensGiven } from './sightChanges';
-import { forgetLights, lightsHeldBy, noteLights, tellLights } from './lightsHeld';
+import { forgetLights, lightsHeldBy, lightsOf, noteLights, tellLights } from './lightsHeld';
 
 /**
  * A token as stored in the `Map.tokens` JSON column.
@@ -839,24 +839,25 @@ function sendToPages(
   // of a difference between its lights and the ones it now has. One that was
   // sent none yet asks for them itself.
   const tellLightsOfMap = () => {
+    const [lightsNow, lightsBefore] = [lightsOf(map, seesSpirits), lightsOf(map, seesSpirits, lights?.before)];
     for (const s of here) {
       const page = s as unknown as AuthenticatedSocket;
       if (!canReadMap(page.role, mapId, currentMapId)) continue;
       const whateverItHolds = page.userId !== undefined && news.again?.includes(page.userId) === true;
       attempt('lights:replaced', () => {
         if (page.role === 'GM') {
-          if (lights || whateverItHolds) emitNewestState(page, 'lights:replaced', { mapId, lights: lightsSentTo('GM', map.lights) }, mapId);
+          if (lights || whateverItHolds) emitNewestState(page, 'lights:replaced', { mapId, lights: readLights(map.lights) }, mapId);
           return;
         }
         const sent = maps.get(s);
         if (!lights && !whateverItHolds && !sent) return;
-        const has = sent?.mapData.lights ?? lightsSentTo(page.role, map.lights);
+        const has = sent?.mapData.lights ?? lightsNow(s);
         if (!lights && !whateverItHolds && !lightsHeldBy(page, mapId)) {
           noteLights(page, mapId, has);
           return;
         }
         if (whateverItHolds) forgetLights(page);
-        const had = lights && !lights.apart && !whateverItHolds ? lightsSentTo(page.role, lights.before) : undefined;
+        const had = lights && !lights.apart && !whateverItHolds ? () => lightsBefore(s) : undefined;
         // On a lit map its tokens are others too.
         if (tellLights(page, mapId, has, { had }) && !sent && onTable && map.lightingEnabled) {
           const theirs = whole(s);
@@ -875,7 +876,9 @@ function sendToPages(
   if (walls) tellMapReadersAs('walls:replaced', (role) => (
     walls.apart ? { event: 'walls:replaced', data: { mapId, segments: wallsSentTo(role, map.wallSegments) } } : wallsReplacedSentTo(role, mapId, walls.before, map.wallSegments)
   ));
-  tellLightsOfMap();
+  // A page draws a lit map dark but for its lights. So it has them before the
+  // word that dynamic lighting is on, and keeps them until the word that it is off.
+  if (map.lightingEnabled) tellLightsOfMap();
   if (news.drawings) {
     tellMapReadersAs('drawings:state', (role) => ({
       event: 'drawings:state', data: { mapId, drawings: drawings.filter((d) => drawingSentTo(role, d)) } satisfies DrawingsStateBroadcast,
@@ -895,6 +898,7 @@ function sendToPages(
       return { event: 'map:settings:updated', data: role === 'GM' ? { ...flags, updatedAt } : flags };
     });
   }
+  if (!map.lightingEnabled) tellLightsOfMap();
   if (news.fog === 'shown') tellFog();
   own?.(here);
   for (const [s, sent] of maps) {

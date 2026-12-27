@@ -94,6 +94,7 @@ async function resetGameState() {
       wallSegments: toJson(seedWalls()),
       fogData: Prisma.JsonNull,
       fogEnabled: false,
+      lightingEnabled: false,
       lights: toJson([]),
     },
   });
@@ -489,7 +490,8 @@ describe('lights', () => {
     enabled: true,
   });
 
-  it('GM can add a light: broadcast + persisted', async () => {
+  it('GM can add a light: broadcast to a player who sees it + persisted', async () => {
+    await prisma.map.update({ where: { id: mapId }, data: { lightingEnabled: true } });
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(player1Cookie, campaignId);
 

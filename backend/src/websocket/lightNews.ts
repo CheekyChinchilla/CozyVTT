@@ -12,9 +12,9 @@ import type { Server } from 'socket.io';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
 import type { MapTelling } from '../utils/mapTokens';
-import { lightsSentTo, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
+import { planesOn, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
 import type { AuthenticatedSocket } from './auth';
-import { forgetLights, tellLights } from './lightsHeld';
+import { forgetLights, lightsOf, tellLights } from './lightsHeld';
 import { emitNewestState } from './outgoingQueue';
 import { sendAsRead, tableOf } from './readAgain';
 import { keepNews, tellingOr } from './shared';
@@ -38,6 +38,8 @@ export function tellingLights(io: Server, campaignId: string, mapId: string, bef
   }), ({ members, map }) => turn.send(() => {
     if (!map) return;
     const changedFor = new Set<string>();
+    const seesSpirits = planesOn(map.tokens, map.campaign);
+    const [has, had] = [lightsOf(map, seesSpirits), lightsOf(map, seesSpirits, before)];
     for (const s of stillInCampaign(members, campaignId)) {
       const page = s as unknown as AuthenticatedSocket;
       if (!canReadMap(page.role, mapId, map.campaign.currentMapId)) continue;
@@ -45,7 +47,7 @@ export function tellingLights(io: Server, campaignId: string, mapId: string, bef
         const data = { ...toGm.data, ...extra };
         if (toGm.event === 'lights:replaced') emitNewestState(page, 'lights:replaced', data, mapId);
         else page.emit(toGm.event, data);
-      } else if (tellLights(page, mapId, lightsSentTo(page.role, map.lights), { had: lightsSentTo(page.role, before), extra })) {
+      } else if (tellLights(page, mapId, has(s), { had: () => had(s), extra })) {
         changedFor.add(page.id);
       }
     }
@@ -64,7 +66,7 @@ export function tellingLightsAsked(io: Server, campaignId: string, mapId: string
     tell: (turn) => sendAsRead([tableOf(campaignId)], () => prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }), (map) => turn.send(() => {
       if (!map || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, map.campaign.currentMapId)) return;
       forgetLights(asker);
-      tellLights(asker, mapId, lightsSentTo(asker.role, map.lights));
+      tellLights(asker, mapId, lightsOf(map, planesOn(map.tokens, map.campaign))(asker));
     })),
     missed: () => keepNews(io, campaignId, mapId, { again: asker.userId ? [asker.userId] : [] }),
   };

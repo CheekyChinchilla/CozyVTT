@@ -9,7 +9,7 @@ import { AuthenticatedFields, AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import {
   canActOnTokenPlane, filterTokensByRole, planesOn, PLANES_SELECT, TOKEN_SIGHT_SELECT, tokenForRecipient, tokenKnownTo, tokenNamed,
-  tokenSight, tokensSentTo, viewerIdFor, type MapSeen,
+  tokensAndLightsSentTo, tokenSight, viewerIdFor, type MapSeen,
 } from '../../utils/spirit-layer';
 import logger from '../../utils/logger';
 import { broadcastMapData, tellingOr, type TokenNews, Token, tokenMoveLimiter, limiterKey, withinCeiling } from '../shared';
@@ -25,6 +25,7 @@ import { noteSightChange, noteTokensGiven, sightChangesOf, sightIsToTell, tokens
 import { noteCarriedPicture } from '../../utils/carriedPictures';
 import { getState as getCombatState } from '../initiativeState';
 import { orderFollows, resendInitiativeSoon } from './initiative';
+import { tellLights } from '../lightsHeld';
 import { createTurnQueue } from '../../utils/turnQueue';
 
 /** A drop that is saved: the token as it was and as it is, and the map as it was stored, which decides which of its readers see it. */
@@ -301,7 +302,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
    * are sent of the map is as the frame found it (`changes` is the map's count
    * as the drop was stored) and their page has been given nothing since. On a
    * lit map a player's own token takes their sight with it, so they are given
-   * every other token it now sees, and told of each they had that it does not.
+   * every other token it now sees, and told of each they had that it does not;
+   * and ahead of those, of the lights it now sees and those it does not.
    */
   async function tellOfDrop(turn: MapTurn, campaignId: string, mapId: string, { was, written, stored }: Dropped, sawTheDrag: DragAudience | null, changes: number): Promise<void> {
     const tokenId = written.id;
@@ -314,10 +316,12 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const before = tokensAsTold(mapId, stored.tokens.map((token) => (token.id === tokenId ? was : token)));
     // What each player had, and has: never with a token opening the map would
     // not have given them, and never with the GM's notes.
-    const tokensOf = oncePerMember((role = 'PLAYER', userId) => {
-      const sent = (tokens: Token[]) => new Map(tokensSentTo({ ...stored, tokens }, role, seesSpirits(userId), userId).map((t) => [t.id, t]));
+    const sentOf = oncePerMember((role = 'PLAYER', userId) => {
+      const byId = (tokens: Token[]) => new Map(tokens.map((t) => [t.id, t]));
+      const { tokens, lights } = tokensAndLightsSentTo(stored, role, seesSpirits(userId), userId);
+      const asBefore = tokensAndLightsSentTo({ ...stored, tokens: before }, role, seesSpirits(userId), userId);
       return {
-        viewer: viewerIdFor(role, userId), had: sent(before), has: sent(stored.tokens),
+        viewer: viewerIdFor(role, userId), had: byId(asBefore.tokens), has: byId(tokens), hadLights: asBefore.lights, hasLights: lights(),
         mayHave: filterTokensByRole([written], role, seesSpirits(userId), userId).length > 0,
       };
     });
@@ -332,7 +336,8 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           continue;
         }
         if (!member.userId) continue;
-        const { viewer, had, has, mayHave } = tokensOf(s);
+        const { viewer, had, has, mayHave, hadLights, hasLights } = sentOf(s);
+        if (stored.lightingEnabled) tellLights(member, mapId, hasLights, { had: hadLights });
         // A change of the walls or lights this page has not been sent yet: what
         // it let them see they never had, and the map it is sent with takes
         // from them what they no longer see.

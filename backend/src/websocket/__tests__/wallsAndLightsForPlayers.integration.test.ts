@@ -8,7 +8,9 @@
  * included. A player (or spectator) is now sent a locked door as a closed
  * one and no light that is off, on every path: the map itself, the replies to
  * walls:request and lights:request, the REST reads, and each live edit. A
- * light turned on or off reaches them as appearing or going.
+ * light turned on or off where the player's token sees it reaches them as
+ * appearing or going. On a map without dynamic lighting they are sent no
+ * light at all.
  *
  * Requires PostgreSQL at DATABASE_URL.
  */
@@ -43,12 +45,15 @@ const PLAIN: Wall = { id: randomUUID(), x1: 200, y1: 100, x2: 300, y2: 100, type
 const LIT: Light = { id: randomUUID(), x: 300, y: 300, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };
 const OUT: Light = { id: randomUUID(), x: 600, y: 300, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: false };
 
-/** A map on screen holding LOCKED, PLAIN, LIT and OUT; `lit` turns dynamic lighting on. */
+/** The player's own token, in the light of LIT and with nothing between it and where OUT stands. */
+const scout = () => ({ id: randomUUID(), name: 'Scout', imageUrl: '', position: { x: 5, y: 12 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: playerId });
+
+/** A map on screen holding LOCKED, PLAIN, LIT, OUT and the player's token; `lit` turns dynamic lighting on. */
 async function newMap(lit = false): Promise<string> {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Secrets', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: 20, height: 20, gridSize: 50, tokens: [], annotations: [], lightingEnabled: lit,
+      width: 20, height: 20, gridSize: 50, tokens: toJson([scout()]), annotations: [], lightingEnabled: lit,
       // Fog off: a player's door under fog is refused (doorSight.integration.test.ts).
       fogEnabled: false,
       wallSegments: toJson([LOCKED, PLAIN]), lights: toJson([LIT, OUT]),
@@ -111,7 +116,7 @@ afterAll(async () => {
 
 describe('opening a map', () => {
   it('answers walls:request and lights:request with locked doors closed and no light that is off', async () => {
-    const mapId = await newMap();
+    const mapId = await newMap(true);
     const player = await server.connectAndAuth(playerCookie, campaignId);
     const gm = await server.connectAndAuth(gmCookie, campaignId);
 
@@ -133,7 +138,7 @@ describe('opening a map', () => {
   });
 
   it('sends the map, and the REST reads, the same way', async () => {
-    const mapId = await newMap();
+    const mapId = await newMap(true);
     const map = await playerAgent.get(`/api/campaigns/${campaignId}/maps/${mapId}`);
     expect(map.status).toBe(200);
     expect(map.body.map.wallSegments).toEqual([asClosed, PLAIN]);
@@ -141,6 +146,17 @@ describe('opening a map', () => {
 
     expect((await playerAgent.get(`/api/campaigns/${campaignId}/maps/${mapId}/walls`)).body.segments).toEqual([asClosed, PLAIN]);
     expect((await playerAgent.get(`/api/campaigns/${campaignId}/maps/${mapId}/lights`)).body.lights).toEqual([LIT]);
+  });
+
+  it('sends a player no light of a map without dynamic lighting', async () => {
+    const mapId = await newMap();
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    const lights = waitForEvent<{ lights: Light[] }>(player, 'lights:replaced');
+    player.emit('lights:request', { mapId });
+    expect((await lights).lights).toEqual([]);
+    expect((await playerAgent.get(`/api/campaigns/${campaignId}/maps/${mapId}`)).body.map.lights).toEqual([]);
+    expect((await playerAgent.get(`/api/campaigns/${campaignId}/maps/${mapId}/lights`)).body.lights).toEqual([]);
+    player.disconnect();
   });
 });
 
@@ -185,7 +201,7 @@ describe('a live edit', () => {
   });
 
   it('sends a player no light that is off, and a light turned on or off as appearing or going', async () => {
-    const mapId = await newMap();
+    const mapId = await newMap(true);
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(playerCookie, campaignId);
 
@@ -220,10 +236,10 @@ describe('a live edit', () => {
 
 /**
  * Nothing at all, when nothing a player has changes. A player has a locked
- * door as a closed one, and no light that is off, so a closed door locked or
- * unlocked, or a light that is off deleted, leaves their copy as it was. An
- * event for it told them something had just happened to that door, or that
- * a light they never had was there.
+ * door as a closed one, and no light of a map without dynamic lighting, so a
+ * closed door locked or unlocked, or a light deleted, leaves their copy as it
+ * was. An event for it told them something had just happened to that door, or
+ * that a light they never had was there.
  */
 describe('a change a player cannot see', () => {
   it('sends a player nothing when the GM locks or unlocks a closed door', async () => {
@@ -249,20 +265,19 @@ describe('a change a player cannot see', () => {
     player.disconnect();
   });
 
-  it('sends a player nothing when the GM deletes a light that is off, and the light going when it is on', async () => {
+  it('sends a player nothing when the GM deletes a light, off or on', async () => {
     const mapId = await newMap();
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(playerCookie, campaignId);
 
-    const quiet = expectNoEvent(player, 'light:removed', 500);
-    const gmGone = waitForEvent<{ lightId: string }>(gm, 'light:removed');
-    gm.emit('light:remove', { mapId, lightId: OUT.id });
-    expect((await gmGone).lightId).toBe(OUT.id);
-    await quiet;
-
-    const gone = waitForEvent<{ lightId: string }>(player, 'light:removed');
-    gm.emit('light:remove', { mapId, lightId: LIT.id });
-    expect((await gone).lightId).toBe(LIT.id);
+    const told = heard(player);
+    for (const { id } of [OUT, LIT]) {
+      const gmGone = waitForEvent<{ lightId: string }>(gm, 'light:removed');
+      gm.emit('light:remove', { mapId, lightId: id });
+      expect((await gmGone).lightId).toBe(id);
+    }
+    await settled();
+    expect(told).toEqual([]);
 
     gm.disconnect();
     player.disconnect();
@@ -274,19 +289,17 @@ describe('a change a player cannot see', () => {
     const player = await server.connectAndAuth(playerCookie, campaignId);
     const base = `/api/campaigns/${campaignId}/maps/${mapId}`;
 
-    const quietWall = expectNoEvent(player, 'wall:updated', 800);
-    const quietLight = expectNoEvent(player, 'light:removed', 800);
+    const told = heard(player);
     const gmWall = waitForEvent<{ segment: Wall }>(gm, 'wall:updated');
     expect((await gmAgent.patch(`${base}/walls/${LOCKED.id}`).send({ type: 'door-closed' })).status).toBe(200);
     expect((await gmWall).segment).toEqual(asClosed);
-    const gmLight = waitForEvent<{ lightId: string }>(gm, 'light:removed');
-    expect((await gmAgent.delete(`${base}/lights/${OUT.id}`)).status).toBe(200);
-    expect((await gmLight).lightId).toBe(OUT.id);
-    await Promise.all([quietWall, quietLight]);
-
-    const gone = waitForEvent<{ lightId: string }>(player, 'light:removed');
-    expect((await gmAgent.delete(`${base}/lights/${LIT.id}`)).status).toBe(200);
-    expect((await gone).lightId).toBe(LIT.id);
+    for (const { id } of [OUT, LIT]) {
+      const gmLight = waitForEvent<{ lightId: string }>(gm, 'light:removed');
+      expect((await gmAgent.delete(`${base}/lights/${id}`)).status).toBe(200);
+      expect((await gmLight).lightId).toBe(id);
+    }
+    await settled();
+    expect(told).toEqual([]);
 
     gm.disconnect();
     player.disconnect();
@@ -461,13 +474,12 @@ describe.each([
     await settled();
     expect(told).toEqual([]);
 
-    // The last light that is on goes, which a player is sent; then Clear All.
-    const lastOn = waitForEvent<{ lightId: string }>(player, 'light:removed');
-    const resent = lit ? waitForEvent(player, 'map.changed') : Promise.resolve();
+    // The last light that is on goes, which a player is sent on a lit map; then Clear All.
+    const without = waitForEvent(gm, 'lights:replaced');
     gm.emit('lights:replace', { mapId, lights: [OUT, dark] });
-    expect((await lastOn).lightId).toBe(LIT.id);
-    await resent;
+    await without;
     await settled();
+    expect(told).toEqual(lit ? ['light:removed', 'map.changed'] : []);
     const toldAfter = heard(player);
     const cleared = waitForEvent<{ lights: Light[] }>(gm, 'lights:replaced');
     gm.emit('lights:replace', { mapId, lights: [] });
@@ -490,11 +502,9 @@ describe.each([
     await settled();
     expect(told).toEqual([]);
 
-    const gone = waitForEvent<{ lightId: string }>(player, 'light:removed');
-    const resent = lit ? waitForEvent(player, 'map.changed') : Promise.resolve();
     expect((await gmAgent.put(`${base}/lights`).send({ lights: [] })).status).toBe(200);
-    expect((await gone).lightId).toBe(LIT.id);
-    await resent;
+    await settled();
+    expect(told).toEqual(lit ? ['light:removed', 'map.changed'] : []);
 
     player.disconnect();
   });

@@ -25,10 +25,10 @@ const room = (left: number, top: number, right: number, bottom: number): WallSeg
 
 /** What is seen from a point, as far as walls let it. */
 const sight = (x: number, y: number, walls: WallSegment[], map = MAP): Ground =>
-  groundOf(computeVisibility({ x, y }, walls, map.width * map.gridSize, map.height * map.gridSize, 0), { x, y }, map);
+  groundOf(computeVisibility({ x, y }, walls, map.width * map.gridSize, map.height * map.gridSize, 0), { x, y }, map, 'sight');
 /** What a light reaches, out to `cells`. */
 const reach = (x: number, y: number, cells: number, walls: WallSegment[], map = MAP): Ground =>
-  groundOf(computeVisibility({ x, y }, walls, map.width * map.gridSize, map.height * map.gridSize, cells * map.gridSize), { x, y }, map);
+  groundOf(computeVisibility({ x, y }, walls, map.width * map.gridSize, map.height * map.gridSize, cells * map.gridSize), { x, y }, map, 'light');
 
 describe('lit ground in sight', () => {
   it('meets where a light stands in the open, near or across the map', () => {
@@ -134,7 +134,11 @@ describe('lit ground in sight', () => {
     const seen = sight(25000, 25000, walls, map);
     const crossed = (ground: Ground) => ground.along.x.ends.length + ground.along.y.ends.length;
     expect(seen.every).toBeGreaterThan(1);
-    expect(crossed(seen)).toBeLessThanOrEqual(CROSSINGS_AT_MOST);
+    expect(crossed(seen)).toBeLessThanOrEqual(CROSSINGS_AT_MOST.sight);
+    const wide = reach(26000, 26000, 60, walls, map);
+    expect(wide.every).toBeGreaterThan(1);
+    expect(crossed(wide)).toBeLessThanOrEqual(CROSSINGS_AT_MOST.light);
+    expect(groundsMeet(seen, wide)).toBe(true);
     expect(groundsMeet(seen, reach(26000, 26000, 3, walls, map))).toBe(true);
     expect(groundsMeet(seen, reach(24250, 24250, 20, walls, map))).toBe(false);
   });

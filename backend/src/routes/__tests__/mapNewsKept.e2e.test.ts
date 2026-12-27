@@ -43,7 +43,7 @@ let player: Socket;
 
 const WALL = { id: randomUUID(), x1: 100, y1: 100, x2: 200, y2: 100, type: 'wall' };
 const DOOR = { id: randomUUID(), x1: 200, y1: 100, x2: 250, y2: 100, type: 'door-closed' };
-const LIGHT = { id: randomUUID(), x: 100, y: 100, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };
+const LIGHT = { id: randomUUID(), x: 100, y: 60, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };
 const TOKEN = { id: randomUUID(), name: 'Rook', position: { x: 2, y: 2 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: null };
 const [NEW_WALL, NEW_LIGHT] = [{ ...WALL, id: randomUUID(), y1: 300 }, { ...LIGHT, id: randomUUID(), x: 300 }];
 const LINE = { kind: 'line', color: '#3d8bd9', width: 4, points: [[100, 100], [200, 200]] };
@@ -106,6 +106,11 @@ const tableIsOn = (id: string | null) => prisma.campaign.update({ where: { id: c
 const address = () => `/api/campaigns/${campaignId}/maps/${mapId}`;
 const ok = (res: { status: number }) => expect(res.status).toBeLessThan(300);
 const stored = () => prisma.map.findUniqueOrThrow({ where: { id: mapId } });
+/** Light the map, with a token of the player's by its light, so what becomes of its lights is theirs to hear. */
+const lightItForThePlayer = async (): Promise<void> => {
+  const scout = { id: randomUUID(), name: 'Scout', position: { x: 3, y: 8 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: playerId };
+  await prisma.map.update({ where: { id: mapId }, data: { lightingEnabled: true, tokens: toJson([TOKEN, scout]) } });
+};
 /** Players are told of a token wherever it is put. */
 const withoutFog = () => prisma.map.update({ where: { id: mapId }, data: { fogEnabled: false } });
 /** Once every event sent to a page so far has arrived. */
@@ -163,9 +168,9 @@ describe('a change whose reads for telling the pages fail', () => {
     ['every wall replaced', () => sendAndSave('walls:replace', { segments: [NEW_WALL] }), 'walls:replaced', 'walls:replaced', wallsAreStored],
     ['a wall added over REST', () => agent.post(`${address()}/walls`).send(NEW_WALL).then(ok), 'wall:added', 'walls:replaced', wallsAreStored],
     ['a wall removed over REST', () => agent.delete(`${address()}/walls/${WALL.id}`).then(ok), 'wall:removed', 'walls:replaced', wallsAreStored],
-    ['a light added over the socket', () => sendAndSave('light:add', { light: NEW_LIGHT }), 'light:added', 'light:added', lightsAreStored],
-    ['a light removed over the socket', () => sendAndSave('light:remove', { lightId: LIGHT.id }), 'light:removed', 'light:removed', lightsAreStored],
-    ['a light changed over REST', () => agent.patch(`${address()}/lights/${LIGHT.id}`).send({ dimRadius: 6 }).then(ok), 'light:updated', 'light:updated', lightsAreStored],
+    ['a light added over the socket', () => lightItForThePlayer().then(() => sendAndSave('light:add', { light: NEW_LIGHT })), 'light:added', 'light:added', lightsAreStored],
+    ['a light removed over the socket', () => lightItForThePlayer().then(() => sendAndSave('light:remove', { lightId: LIGHT.id })), 'light:removed', 'light:removed', lightsAreStored],
+    ['a light changed over REST', () => lightItForThePlayer().then(() => agent.patch(`${address()}/lights/${LIGHT.id}`).send({ dimRadius: 6 })).then(ok), 'light:updated', 'light:updated', lightsAreStored],
     ['a drawing added', () => sendAndSave('drawing:add', { drawing: LINE }), 'drawing:added', 'drawings:state', drawingsAreStored],
     ['the drawings cleared', () => sendAndSave('drawing:clear', { layer: 'MARKUP' }), 'drawings:cleared', 'drawings:state', drawingsAreStored],
     ['a fog operation over the socket', () => sendAndSave('fog:operation', { operation: { op: 'reveal', cells: [3] } }), 'fog:cells', 'fog:cells', async (events) => {
@@ -347,6 +352,7 @@ describe('news that is kept', () => {
     });
 
     it('answers a page that asked for the lights between them, once it can: without a light that came and went', async () => {
+      await lightItForThePlayer();
       const failing = failReadsOfTellings();
       const toPlayer = eventsOf(player);
       await sendAndSave('light:add', { light: NEW_LIGHT });
@@ -360,7 +366,8 @@ describe('news that is kept', () => {
       await until('the answer', () => names(toPlayer).includes('lights:replaced'));
       await backgroundWork.finished();
       await everythingArrived(player);
-      expect(names(toPlayer)).toEqual(['lights:replaced']);
+      // And the map, whose tokens may be others by those lights.
+      expect(names(toPlayer)).toEqual(['lights:replaced', 'map.changed']);
       expect(last(toPlayer, 'lights:replaced')?.lights).toEqual([LIGHT]);
     });
 
@@ -446,6 +453,7 @@ describe('news that is kept', () => {
   });
 
   it('is told without a part that cannot be worked out', async () => {
+    await lightItForThePlayer();
     const [toGm, toPlayer] = [eventsOf(otherGm), eventsOf(player)];
     const { filterMapData } = spiritLayer;
     jest.spyOn(spiritLayer, 'filterMapData').mockImplementation((...args) => {

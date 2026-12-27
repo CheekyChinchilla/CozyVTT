@@ -2676,10 +2676,13 @@ router.patch('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, re
 router.get('/:id/lights', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, id } = req.params;
-    const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
+    const { role } = req.campaignMembership!;
+    const map = await findMapInCampaign(campaignId, id, res, role);
     if (!map) return;
-    // A light that is off goes to the GM alone.
-    return res.status(200).json({ lights: lightsSentTo(req.campaignMembership!.role, map.lights) });
+    const userId = req.session.userId!;
+    // The spirit plane decides which tokens anyone but the GM looks through.
+    const spiritVisible = role === 'GM' || await getSpiritVisibility(campaignId, userId);
+    return res.status(200).json({ lights: lightsSentTo(map, role, spiritVisible, userId) });
   } catch (error) {
     logger.error('Error fetching light sources:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch light sources' });

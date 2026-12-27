@@ -8,7 +8,6 @@ import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import { LightSourceSchema, LightSourcesArraySchema, DUPLICATE_LIGHT_ID_MESSAGE, MAX_LIGHT_SOURCES, TOO_MANY_LIGHTS_MESSAGE } from '../../validators/walls';
 import logger from '../../utils/logger';
-import { lightsSentTo } from '../../utils/spirit-layer';
 import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed } from '../shared';
 import { tellingLights, tellingLightsAsked } from '../lightNews';
 import { tellInMapTurn } from '../../utils/mapTokens';
@@ -257,7 +256,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       // Which lights anyone else is sent may change as they ask, so they are
       // answered in the map's turn.
       if (role !== 'GM') await tellInMapTurn(mapId, tellingLightsAsked(io, campaignId, mapId, socket));
-      else emitNewestState(socket, 'lights:replaced', { mapId, lights: lightsSentTo(role, map.lights) }, mapId);
+      else emitNewestState(socket, 'lights:replaced', { mapId, lights: readLights(map.lights) }, mapId);
     } catch (error) {
       logger.error('lights:request failed', { err: error });
     }

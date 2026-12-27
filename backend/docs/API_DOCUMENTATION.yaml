@@ -9026,7 +9026,8 @@ paths:
         lighting off only those whose centre is on a revealed square plus
         their own), each cut down to the fields they may see; `spiritLayerUrl` null unless the spirit layer is visible to them;
         `fogData` always null; every wall, with a `door-locked` door sent as
-        `door-closed`; and only the lights whose `enabled` is true.
+        `door-closed`; and only the lights that light ground one of their own
+        tokens sees, on a lit map (see `listLights`).
 
 
         A player or spectator may fetch only the campaign's current map; any
@@ -10396,7 +10397,21 @@ paths:
       tags:
         - Walls & Lighting
       summary: List light sources
-      description: Returns all placed lights on the map. Available to the GM for any map, and to other members for the campaign's current map only (404 otherwise). Anyone but the GM is sent only the lights whose `enabled` is true.
+      description: |
+        Returns the lights on the map: every one to the GM, for any map, and
+        to other members, for the campaign's current map only (404
+        otherwise), the ones they are sent of it.
+
+
+        A player is sent, on a map with `lightingEnabled` on, each light that
+        is on and lights ground that a token they control, and are sent, has
+        in its line of sight: what the light reaches, stopped by walls and
+        closed doors and ending at its `dimRadius`, shares ground with what
+        that token looks out on. It is sent whole, however little of its
+        reach is in their sight. A spectator, a player with no such token,
+        and anyone but the GM on a map with `lightingEnabled` off get an
+        empty list. The same lights are in `lights` of the map wherever it is
+        sent, and are the ones the light events tell them of.
       operationId: listLights
       security:
         - cookieAuth: []
@@ -10405,7 +10420,7 @@ paths:
       x-api-key-level: read
       responses:
         '200':
-          description: All lights on the map.
+          description: The lights on the map, as the caller is sent them.
           content:
             application/json:
               schema:
@@ -10442,17 +10457,16 @@ paths:
         Each light route tells connected clients of the change with the event
         the matching socket edit sends (`lights:replaced`, `light:added`,
         `light:updated`, `light:removed`): to every member for the map the
-        campaign is showing, and to the GM's connections for any other. On a
-        lit map that the campaign is showing, each player is then sent
-        `map.changed` with the map as they can now see it, since lights decide
-        which tokens a player is sent. Anyone but the GM is told what became
-        of the lights they are sent, the ones that are on, whichever route
-        changed them: `light:added`, `light:updated` or `light:removed` where
-        one is another, `lights:replaced` with their whole list where more
-        are, and nothing where they are the same, as after an empty list
-        replacing lights that are all off. A change that sends players no
-        event, such as adding, changing or deleting a light that is off, sends
-        them no `map.changed` either.
+        campaign is showing, and to the GM's connections for any other.
+        Anyone but the GM is told what became of the lights they are sent
+        (`listLights`), whichever route changed them: `light:added`,
+        `light:updated` or `light:removed` where one is another,
+        `lights:replaced` with their whole list where more are, and nothing
+        where they are the same, as after a change of lights in a room none of
+        their tokens sees into, or of lights that are off. Each player it told
+        anything is then sent `map.changed` with the map as they can now see
+        it, since lights decide which tokens a player is sent, and nobody else
+        is.
       operationId: replaceLights
       security:
         - cookieAuth: []
@@ -10502,9 +10516,9 @@ paths:
         map (400 otherwise). `dimRadius` must be
         at least `brightRadius`, and the position is held to the bounds
         `replaceLights` describes. A map holds at most 200 lights; adding to a
-        full map answers 400 with `error: Limit Exceeded`. GM only. Connected
-        clients are sent `light:added` (see `replaceLights`); anyone but the
-        GM only when the light is on, and for one that is off nothing at all.
+        full map answers 400 with `error: Limit Exceeded`. GM only. The GM's
+        connections are sent `light:added` (see `replaceLights`), and anyone
+        else only where it is a light they are sent (`listLights`).
       operationId: addLight
       security:
         - cookieAuth: []
@@ -10576,10 +10590,10 @@ paths:
         must be >= brightRadius`) and changes nothing. A new position is held
         to the bounds `replaceLights` describes. GM only. The GM's
         connections are sent `light:updated` (see `replaceLights`). Anyone
-        else, who is sent only the lights that are on, is sent `light:added`
-        for a light turned on, `light:removed` for one turned off,
-        `light:updated` for one that stays on, and nothing at all for one
-        that stays off.
+        else is sent `light:added` where it becomes a light they are sent
+        (`listLights`), turned on or moved to where they see its light,
+        `light:removed` where it no longer is one, `light:updated` where it
+        stays one, and nothing at all where it was none and is none.
       operationId: updateLight
       security:
         - cookieAuth: []
@@ -10625,7 +10639,7 @@ paths:
       tags:
         - Walls & Lighting
       summary: Delete a light source
-      description: Remove a light. GM only. Connected clients are sent `light:removed` (see `replaceLights`); anyone but the GM only when the light was on, since they are never sent one that is off, and for one that was off nothing at all.
+      description: Remove a light. GM only. The GM's connections are sent `light:removed` (see `replaceLights`), and anyone else only where it was a light they were sent (`listLights`).
       operationId: deleteLight
       security:
         - cookieAuth: []
@@ -17436,9 +17450,9 @@ components:
           items:
             $ref: '#/components/schemas/LightSource'
           description: >
-            Every light for the GM; for anyone else, only those with `enabled`
-            true. A stored entry that is no object is no light, as for
-            `wallSegments`.
+            Every light for the GM; for anyone else, those `listLights` gives
+            them, which on a map with `lightingEnabled` off is none. A stored
+            entry that is no object is no light, as for `wallSegments`.
         fogData:
           allOf:
             - $ref: '#/components/schemas/FogState'

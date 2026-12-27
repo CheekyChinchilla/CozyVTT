@@ -9,8 +9,14 @@
 // ============================================
 
 import type { LightSource } from '../types/walls';
-import { sameLight } from '../utils/spirit-layer';
+import { lightsSentTo, sameLight, type MapTokenSight } from '../utils/spirit-layer';
 import { emitNewestState } from './outgoingQueue';
+import { oncePerMember } from './utils';
+
+/** The lights each member is sent of a map as it was read, or as it would be with other `lights`. `seesSpirits` is whether a member sees the spirit plane (planesOn). */
+export function lightsOf(map: MapTokenSight, seesSpirits: (userId: string | undefined) => boolean, lights: unknown = map.lights): (socket: unknown) => LightSource[] {
+  return oncePerMember((role, userId) => lightsSentTo({ ...map, lights }, role, seesSpirits(userId), userId));
+}
 
 /** A page's live connection, as much of it as this needs. */
 export interface LightsPage {
@@ -51,13 +57,13 @@ const eachItsOwn = (lights: readonly LightSource[]) => new Set(lights.map((l) =>
  * Tell a page, not the GM's, that the lights it has of a map are now `has`:
  * nothing where they are the ones it holds; the one light that came
  * (`light:added`), changed (`light:updated`) or went (`light:removed`); and
- * otherwise the whole list (`lights:replaced`). `had` is what to take it to
- * hold where nothing was sent it yet, and without that it is sent the whole
+ * otherwise the whole list (`lights:replaced`). `had` works out what to take it
+ * to hold where nothing was sent it yet, and without that it is sent the whole
  * list. `extra` (an operation id) rides on the event. Returns whether it was
  * told anything.
  */
-export function tellLights(page: LightsPage, mapId: string, has: readonly LightSource[], { had, extra }: { had?: readonly LightSource[]; extra?: Record<string, unknown> } = {}): boolean {
-  const before = lightsHeldBy(page, mapId) ?? had;
+export function tellLights(page: LightsPage, mapId: string, has: readonly LightSource[], { had, extra }: { had?: () => readonly LightSource[]; extra?: Record<string, unknown> } = {}): boolean {
+  const before = lightsHeldBy(page, mapId) ?? had?.();
   noteLights(page, mapId, has);
   if (before && eachItsOwn(before) && eachItsOwn(has)) {
     const old = new Map(before.map((l) => [l.id, l]));

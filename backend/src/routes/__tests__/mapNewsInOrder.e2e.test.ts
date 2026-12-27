@@ -44,7 +44,7 @@ type Wall = { id: string; x1: number; y1: number; x2: number; y2: number; type: 
 type Light = { id: string; x: number; y: number; brightRadius: number; dimRadius: number; color: string; enabled: boolean };
 const WALL: Wall = { id: randomUUID(), x1: 100, y1: 100, x2: 200, y2: 100, type: 'wall' };
 const DOOR: Wall = { id: randomUUID(), x1: 200, y1: 100, x2: 250, y2: 100, type: 'door-closed' };
-const LIGHT: Light = { id: randomUUID(), x: 100, y: 100, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };
+const LIGHT: Light = { id: randomUUID(), x: 100, y: 60, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };
 const ADDED_WALL: Wall = { id: randomUUID(), x1: 0, y1: 0, x2: 50, y2: 0, type: 'wall' };
 const ADDED_LIGHT: Light = { ...LIGHT, id: randomUUID(), x: 50 };
 
@@ -107,6 +107,11 @@ const resize = async (change: object = { width: 20 }): Promise<void> => {
   expect((await agent.put(address()).send(change)).status).toBe(200);
 };
 const stored = () => prisma.map.findUniqueOrThrow({ where: { id: mapId } });
+/** Light the map, with a token of the player's by its light, so what becomes of its lights is theirs to hear. */
+const lightItForThePlayer = async (): Promise<void> => {
+  const scout = { id: randomUUID(), name: 'Scout', position: { x: 3, y: 8 }, size: { width: 1, height: 1 }, layer: 'token', visible: true, controlledBy: playerId };
+  await prisma.map.update({ where: { id: mapId }, data: { lightingEnabled: true, tokens: toJson([scout]) } });
+};
 
 /** Take the map's turn, and answer what gives it back. */
 async function holdTurn(): Promise<() => Promise<void>> {
@@ -176,6 +181,7 @@ function heldBy(socket: Socket): { walls: Wall[]; lights: Light[] } {
 const inOrderOfId = <T extends { id: string }>(list: T[]) => [...list].sort((a, b) => a.id.localeCompare(b.id));
 
 it('sends players the covered fog before the new map, when a send of the map was waiting behind the edit', async () => {
+  await lightItForThePlayer();
   const [toGm, toPlayer] = [eventsOf(gm), eventsOf(player)];
   await inLine(() => resize(), () => gm.emit('map.change', { mapId }));
   expect(toPlayer[0]).toBe('fog:cells');
@@ -198,6 +204,7 @@ it('sends it first when the first try to tell the pages fails', async () => {
 });
 
 it('sends no map until the covered fog has gone, when both tries fail, and the fog with the next news of the map', async () => {
+  await lightItForThePlayer();
   const toPlayer = eventsOf(player);
   const down = jest.spyOn(server.io, 'in').mockImplementation(() => { throw new Error('the database is down'); });
   await resize();
@@ -211,6 +218,7 @@ it('sends no map until the covered fog has gone, when both tries fail, and the f
 });
 
 it('does not send the later fog of an operation ahead of the edit the pages have not heard of', async () => {
+  await lightItForThePlayer();
   const toPlayer = eventsOf(player);
   const down = jest.spyOn(server.io, 'in').mockImplementation(() => { throw new Error('the database is down'); });
   await resize();
@@ -238,6 +246,7 @@ describe('a change saved first and slow to be sent', () => {
   }
 
   it('does not put its list back over a later one', async () => {
+    await lightItForThePlayer();
     const held = [gm, otherGm, player].map(heldBy);
     await inLineWithTheFirstSlow(
       () => gm.emit('walls:replace', { mapId, segments: [WALL] }),
@@ -480,6 +489,7 @@ describe.each([['the table is on', true], ['the table is not on', false]])('on a
     ['every wall and light replaced', () => { gm.emit('walls:replace', { mapId, segments: [ADDED_WALL] }); gm.emit('lights:replace', { mapId, lights: [ADDED_LIGHT] }); }],
     ['a wall and a light erased', () => { gm.emit('wall:remove', { mapId, segmentId: WALL.id }); gm.emit('light:remove', { mapId, lightId: LIGHT.id }); }],
   ])('leaves every page on the stored walls and lights, with %s behind an edit that moves them', async (_change, send) => {
+    await lightItForThePlayer();
     const held = pages().map(heldBy);
     await inLine(() => resize(), [2, send], () => resize({ name: 'Ordered again' }));
     const { wallSegments, lights, width } = await stored();
