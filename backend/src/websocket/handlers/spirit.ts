@@ -19,6 +19,7 @@ import { orderFollows, resendInitiativeState } from './initiative';
 import { tokenNews } from '../fogTokens';
 import { noteSightChange } from '../sightChanges';
 import { bestEffort } from '../utils';
+import { MAP_TURN_LIMITS, within } from '../../utils/mapTokens';
 import { createTurnQueue } from '../../utils/turnQueue';
 
 const LAYER_GM_ONLY = 'Only the GM can toggle the spirit layer';
@@ -44,7 +45,11 @@ export async function tellOfSpiritLayer(io: Server, campaignId: string, { visibl
   const next = await layerTellings.turnFor(campaignId);
   let stands: boolean;
   try {
-    const stored = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { spiritLayerEnabled: true } }).catch((error: unknown) => {
+    // For so long and no longer, as everyone who tells of the layer after this one waits for it.
+    const stored = await within(
+      MAP_TURN_LIMITS.tellMs, 'Reading the spirit layer again',
+      prisma.campaign.findUnique({ where: { id: campaignId }, select: { spiritLayerEnabled: true } })
+    ).catch((error: unknown) => {
       logger.warn('The spirit layer could not be read again; the table is told of it as it was saved', { err: error, campaignId });
       return undefined;
     });

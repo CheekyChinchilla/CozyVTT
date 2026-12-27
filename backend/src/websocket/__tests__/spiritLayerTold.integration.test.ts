@@ -10,6 +10,7 @@ import { foggedTable, token, type FoggedTable, type Listener } from '../../__tes
 import { prisma } from '../../__tests__/helpers/db';
 import { prisma as appPrisma } from '../../config/database';
 import * as vibeSave from '../../services/vibeSave';
+import { MAP_TURN_LIMITS } from '../../utils/mapTokens';
 import { clearState } from '../initiativeState';
 
 jest.setTimeout(30000);
@@ -128,21 +129,34 @@ describe('shown, and hidden again before the table was told', () => {
     expect(table.player.events('chat.system').map(({ data }) => (data as { content: string }).content)).toEqual(['The spirit layer has been hidden.']);
   });
 
-  it('is told as it is where it was read just before', async () => {
+  /** The next time the server asks how the layer is, `answer` stands between it and what it reads. */
+  const readOnce = (answer: (row: unknown) => Promise<unknown>) => {
     const { findUnique } = appPrisma.campaign;
-    let isRead!: () => void;
-    const read = new Promise<void>((resolve) => { isRead = resolve; });
     const spy = jest.spyOn(appPrisma.campaign, 'findUnique').mockImplementation(((args: { select?: object }) => {
       const found = findUnique.call(appPrisma.campaign, args as never) as Promise<unknown>;
       if (Object.keys(args.select ?? {}).join() !== 'spiritLayerEnabled') return found;
       spy.mockRestore();
-      return found.then(async (row) => { isRead(); await held; return row; });
+      return found.then(answer);
     }) as never);
+  };
+
+  it('is told as it is where it was read just before', async () => {
+    let isRead!: () => void;
+    const read = new Promise<void>((resolve) => { isRead = resolve; });
+    readOnce(async (row) => { isRead(); await held; return row; });
     table.gm.client.emit('spirit_layer.toggle', { visible: true });
     await read;
     table.gm.client.emit('spirit_layer.toggle', { visible: false });
     for (let tries = 0; (await stored()) && tries < 200; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
     await table.told(() => { letGo(); }, { gm: 2 });
+    for (const listener of everyone()) expect(shown(listener)).toEqual([true, false]);
+  });
+
+  it('is told, and what comes after it too, where the database does not answer', async () => {
+    jest.replaceProperty(MAP_TURN_LIMITS, 'tellMs', 100);
+    readOnce(async (row) => { await held; return row; });
+    await switched(true);
+    await switched(false);
     for (const listener of everyone()) expect(shown(listener)).toEqual([true, false]);
   });
 });
