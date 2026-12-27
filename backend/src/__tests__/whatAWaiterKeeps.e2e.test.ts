@@ -28,6 +28,9 @@ import { TEST_PASSWORD, cleanupCampaigns, cleanupUsers, createTestCampaign, crea
 import { takeRows } from './helpers/lockWaits';
 import { createTestApp } from './helpers/test-app';
 import { createWsTestServer, type WsTestServer } from './helpers/websocket-test-server';
+import { packageOf } from './helpers/installedPackage';
+import { zipBuffer } from './helpers/zipFixtures';
+import { IMPORT_LIMITS } from '../validators/campaignImport';
 
 jest.setTimeout(20_000);
 
@@ -42,6 +45,9 @@ const SHEET = getCharacterTemplate('HORROR_D100', 'blank')?.data as Record<strin
 /** Each with what nothing reads inside of it, where its schema looks. */
 const STAT_BLOCK = { ac: 12, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10, unread: UNREAD } };
 const wall = () => ({ id: randomUUID(), x1: 0, y1: 0, x2: 50, y2: 50, type: 'wall', unread: UNREAD });
+
+/** The campaigns that came of an archive. */
+const imported: string[] = [];
 
 let gm: Agent;
 let server: WsTestServer;
@@ -104,7 +110,7 @@ afterAll(async () => {
   await server?.close();
   await prisma.characterTemplate.deleteMany({ where: { createdById: ids.gm } });
   await prisma.character.deleteMany({ where: { userId: ids.gm } });
-  await cleanupCampaigns([ids.campaign, ids.other]);
+  await cleanupCampaigns([ids.campaign, ids.other, ...imported]);
   await cleanupUsers([ids.gm]);
   await prisma.$disconnect();
 });
@@ -211,6 +217,63 @@ it('an import is counted by the walls it is to store, and keeps its picture no l
     await hold.letGo();
     await answered;
     jest.restoreAllMocks();
+  }
+  expect(await answered).toBe(201);
+});
+
+it('an import of a campaign is counted by what it read out of the archive, and keeps none of what it has read for the last time', async () => {
+  unread = [];
+  const description = 'The road ends here. '.repeat(100);
+  const archive = await zipBuffer({
+    'manifest.json': JSON.stringify({
+      formatVersion: IMPORT_LIMITS.FORMAT_VERSION, exportedAt: new Date().toISOString(), exportedFrom: 'a test', campaignName: 'The weir', gameSystem: '',
+      mapCount: 0, tokenCount: 0, creatureCount: 0, tokenTemplateCount: 0, assetCount: 1, includesAudio: false, totalSizeBytes: 0,
+    }),
+    'campaign.json': JSON.stringify({ name: 'The weir', description, unread: UNREAD }),
+    'assets/asset-manifest.json': JSON.stringify({ [randomUUID()]: { type: 'MAP', originalName: 'weir.png', mimeType: 'image/png', unread: UNREAD } }),
+  });
+  const hold = takeRows(prisma, row('User', () => ids.gm));
+  await hold.taken();
+  const answered = gm.post('/api/campaigns/import').attach('file', archive, 'weir.cozyvtt').then(({ status: code, body }) => {
+    if (code === 201) imported.push(body.campaignId as string);
+    return code;
+  });
+  try {
+    for (let tries = 0; changesWaiting() === 0 && tries < 200; tries += 1) await pause(10);
+    expect(changesWaiting()).toBe(1);
+    expect(unread).toHaveLength(2);
+    for (let tries = 0; isKept() && tries < 6; tries += 1) {
+      await pause(20);
+      collect();
+    }
+    expect(isKept()).toBe(false);
+    expect(bytesWaiting()).toBeGreaterThan(bytesOf(description));
+    expect(bytesWaiting()).toBeLessThan(bytesOf(description) + UNREAD_BYTES);
+  } finally {
+    await hold.letGo();
+    await answered;
+  }
+  expect(await answered).toBe(201);
+});
+
+it('an import of a game system is counted by what its file holds', async () => {
+  const { definition } = packageOf('waiting-room');
+  const file = Buffer.from(JSON.stringify(definition));
+  const keeper = await createTestUser({ displayName: 'Admin', role: 'ADMIN' });
+  const admin = request.agent(createTestApp());
+  expect((await admin.post('/api/auth/login').send({ email: keeper.email, password: TEST_PASSWORD })).status).toBe(200);
+  const hold = takeRows(prisma, row('User', () => keeper.id));
+  await hold.taken();
+  const answered = status(admin.post('/api/admin/game-systems').attach('file', file, 'waiting-room.json'));
+  try {
+    for (let tries = 0; changesWaiting() === 0 && tries < 200; tries += 1) await pause(10);
+    expect(changesWaiting()).toBe(1);
+    expect(bytesWaiting()).toBeGreaterThanOrEqual(bytesOf(definition) + file.length);
+  } finally {
+    await hold.letGo();
+    await answered;
+    await prisma.installedGameSystem.deleteMany({ where: { id: 'waiting-room' } });
+    await cleanupUsers([keeper.id]);
   }
   expect(await answered).toBe(201);
 });

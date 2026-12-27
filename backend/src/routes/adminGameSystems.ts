@@ -19,7 +19,7 @@ import multer from 'multer';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
-import { bodyKeptUntilAChange } from '../utils/keptMeanwhile';
+import { bodyKeptUntilAChange, keepsToo } from '../utils/keptMeanwhile';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
 import { oneAtATime } from '../utils/oneAtATime';
 import { isBuiltInSystemId } from '../utils/rules/systemRules';
@@ -127,7 +127,10 @@ function readUpload(req: Request): PackageFileResult {
   const bytes = uploads.get(req)?.bytes ?? null;
   if (bytes === null) return { ok: false, issues: placedIssues([packageTooLarge()], Buffer.alloc(0)) };
   const read = readPackageFile(bytes);
-  return read.ok ? read : { ok: false, issues: placedIssues(read.issues, bytes) };
+  if (!read.ok) return { ok: false, issues: placedIssues(read.issues, bytes) };
+  // Both are kept while the change that stores the package waits.
+  keepsToo([bytes, read.accepted]);
+  return read;
 }
 
 /**

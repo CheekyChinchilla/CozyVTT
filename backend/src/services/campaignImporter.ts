@@ -76,6 +76,7 @@ import {
 import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtension, storedFileType, ALLOWED_EXTENSIONS, uploadsDirectorySetting } from '../utils/fileUtils';
 import { errorMessage } from '../utils/errors';
 import { changeThatWaits, notMade } from './changeThatWaits';
+import { keepsToo } from '../utils/keptMeanwhile';
 import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
 import { GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
 import { writeSystemLog } from './systemLog';
@@ -850,6 +851,8 @@ export async function importCampaign(
   try {
     // 5. Unpack the pictures and tracks, so their new ids are known.
     const assets = await stageAssets(archivePath, directory.files, assetManifest, total, path.resolve(staging), newCampaignId, report);
+    // Read for the last time, and it may be far larger than what came of it.
+    assetManifest = {};
     const assetRefMap = new Map(assets.map((a) => [a.oldId, `/api/assets/${a.typeDir}/${a.newId}`])); // old id → new address
     // Old id → new id, for the sound files this import brought in: the only
     // assets the atmosphere may name.
@@ -887,6 +890,8 @@ export async function importCampaign(
     // each asset and map is given its own, a millisecond apart, in the
     // archive's order.
     const importedAt = Date.now();
+    // What this keeps while the change waits is no part of its request's body.
+    keepsToo([campaignSettings, vibeSettings, assets, directory.files, report.result()]);
     let counts: Pick<ImportResult, 'mapCount' | 'tokenCount' | 'creatureCount' | 'tokenTemplateCount'>;
     try {
       counts = await changeThatWaits(
