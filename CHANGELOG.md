@@ -209,6 +209,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A failed import says so when it left a campaign behind.** If the server could not save the archive's files and then could not remove the campaign either, the window still said that nothing was imported. It now names the campaign and says where to delete it.
 
+- **An invitation that could not be emailed says so when its account is still there.** The message always said that no account was created, also where the server had failed to remove it again.
+
 - **A new campaign always has its GM.** If the server stopped in the moment between storing the two, a campaign was left that nobody could open, not even whoever made it.
 
 - **A character sheet that was saved no longer says it was not.** When the server's database stopped answering just after the save, the page showed an error, the table was not told, and saving again was refused because the character had changed.

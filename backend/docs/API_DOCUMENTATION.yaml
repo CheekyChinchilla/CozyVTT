@@ -13522,7 +13522,10 @@ paths:
             `Email is already in use`, including when another request created an
             account with the address after the check.
         '502':
-          description: The invitation email could not be delivered; no account was created
+          description: >-
+            The invitation email could not be delivered; no account was
+            created. Where the account made for it could not be removed again,
+            the message says that it is in the Users list.
         '429':
           $ref: '#/components/responses/HashingAtOnce'
         '503':

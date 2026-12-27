@@ -425,6 +425,28 @@ describe('a new account', () => {
     }
   });
 
+  it('that an administrator invited and could not be emailed is taken back, or said to be there', async () => {
+    jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 400);
+    const invite = () => agents.admin.post('/api/admin/users/invite').send({ email: newcomer, displayName: 'Newcomer' }).timeout(4_000);
+    const there = () => prisma.user.count({ where: { email: newcomer } });
+    const failed = 'Email Delivery Failed';
+
+    emails.mockRejectedValueOnce(new Error('No such mail server'));
+    const undone = await invite();
+    expect([undone.status, undone.body, await there()]).toEqual([502, { error: failed, message: 'The invitation could not be emailed, so the account was not created. Check your SMTP settings and try again.' }, 0]);
+
+    let hold: ReturnType<typeof takeRows> | undefined;
+    emails.mockImplementationOnce(async () => {
+      hold = takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE email = ${newcomer} FOR UPDATE`);
+      await hold.taken();
+      throw new Error('No such mail server');
+    });
+    const left = await invite();
+    await hold?.letGo();
+    expect([left.status, left.body, await there()]).toEqual([502, { error: failed, message: 'The invitation could not be emailed, and the account made for it could not be removed. Check your SMTP settings, then use Resend Invite on it in the Users list, or delete it there.' }, 1]);
+    await prisma.user.deleteMany({ where: { email: newcomer } });
+  });
+
   it('holds no connection while others register', async () => {
     jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 400);
     const hold = takeRows(prisma, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(${REGISTRATION_LOCK_KEY})`);

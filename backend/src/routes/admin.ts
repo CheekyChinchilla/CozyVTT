@@ -514,11 +514,16 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
       // The account exists but is unreachable without the emailed link, so roll
       // it back rather than leaving an unusable account behind
       const { id } = user;
-      await changeThatWaits(theServerFor(id), (tx) => tx.user.delete({ where: { id } }), { neverRefused: true }).catch(() => undefined);
       logger.error(`[admin] Failed to send invitation to ${user.email}`, { err });
+      const isGone = await changeThatWaits(theServerFor(id), (tx) => tx.user.deleteMany({ where: { id } }), { neverRefused: true }).then(() => true, (error: unknown) => {
+        logger.error('Could not remove the account of an invitation that was not sent', { err: error, userId: id });
+        return false;
+      });
       return res.status(502).json({
         error: 'Email Delivery Failed',
-        message: 'The invitation could not be emailed, so the account was not created. Check your SMTP settings and try again.',
+        message: isGone
+          ? 'The invitation could not be emailed, so the account was not created. Check your SMTP settings and try again.'
+          : 'The invitation could not be emailed, and the account made for it could not be removed. Check your SMTP settings, then use Resend Invite on it in the Users list, or delete it there.',
       });
     }
 
