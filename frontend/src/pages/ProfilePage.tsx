@@ -873,7 +873,7 @@ export default function ProfilePage() {
                   </>
                 ) : (
                   <p className="text-sm text-warm-gray">
-                    {user?.bio || <span className="italic opacity-60">No bio yet.</span>}
+                    {user?.bio || <span className="italic">No bio yet.</span>}
                   </p>
                 )}
               </div>

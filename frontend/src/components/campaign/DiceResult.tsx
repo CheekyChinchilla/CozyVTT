@@ -155,7 +155,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                   whose it is already. */}
               <span className="min-w-0 max-w-full shrink-0 truncate text-ink-secondary">
                 <span className="font-medium text-ink">{subject}</span>
-                {attribution && <span className={isCurrentUser ? 'sr-only' : 'opacity-70'}> {attribution}</span>}
+                {attribution && <span className={isCurrentUser ? 'sr-only' : undefined}> {attribution}</span>}
               </span>
               {secret && (
                 <span className="shrink-0 rounded-sm bg-ink/10 px-1 text-ink-muted" title={secretTitle}>
@@ -226,7 +226,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
               )}
             </span>
             {attribution && (
-              <span className="text-xs text-ink-secondary truncate opacity-70">
+              <span className="text-xs text-ink-secondary truncate">
                 {attribution}
               </span>
             )}
@@ -273,7 +273,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
           {/* Formula; a lone count's would only say the count again. */}
           {formula && !onlyCounts(breakdown) && (
             <div className="font-mono">
-              <span className="opacity-60">Formula: </span>
+              <span>Formula: </span>
               {formula}
             </div>
           )}
@@ -284,7 +284,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
               <div key={idx} className="flex items-center gap-1">
                 {roll.type === 'dice' && roll.notation && (
                   <div className="inline-flex flex-wrap items-center gap-1 bg-ink/5 px-2 py-1 rounded-sm">
-                    <span className="font-mono text-xs opacity-80">{roll.notation}:</span>
+                    <span className="font-mono text-xs">{roll.notation}:</span>
                     <div className="flex flex-wrap gap-1">
                       {/* A term that rolled no dice, as 0d6 does, says so. */}
                       {roll.results?.length === 0 && <span className="font-mono text-xs">no dice</span>}
@@ -316,10 +316,9 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                     </div>
                     {roll.total !== undefined && (
                       roll.counting
-                        // The count is what the roll says, so it is drawn at full strength.
                         ? <span className="font-mono text-xs whitespace-nowrap">{successesText(roll.total)}</span>
                         : (
-                          <span className="font-mono text-xs opacity-60">
+                          <span className="font-mono text-xs">
                             = {roll.total}
                           </span>
                         )
@@ -329,7 +328,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
 
                 {roll.type === 'modifier' && roll.value !== undefined && (
                   <div data-modifier className="inline-flex items-center gap-1 bg-warm-amber/10 px-2 py-1 rounded-sm">
-                    <span className="font-mono text-xs opacity-80">
+                    <span className="font-mono text-xs">
                       {modifierText(roll.value, operators[idx])}
                     </span>
                   </div>

@@ -1139,7 +1139,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         {/* ── Initiative ── */}
         <section>
           <h3 id={initiativeHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
-            Initiative <span className="font-normal normal-case opacity-60">(optional)</span>
+            Initiative <span className="font-normal normal-case">(optional)</span>
           </h3>
           <input
             type="number"
@@ -1168,7 +1168,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         {/* ── Size ── */}
         <section>
           <h3 id={sizeHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
-            Size <span className="font-normal normal-case opacity-60">(grid cells)</span>
+            Size <span className="font-normal normal-case">(grid cells)</span>
           </h3>
           {/* Keyed, so a size of one token's own is not offered to the next, as the boxes that keep what is typed are. */}
           <TokenSizeField
@@ -1281,7 +1281,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         {/* ── GM Notes ── */}
         <section>
           <h3 id={notesHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
-            GM Notes <span className="font-normal normal-case opacity-60">(not shown to players)</span>
+            GM Notes <span className="font-normal normal-case">(not shown to players)</span>
           </h3>
           <textarea
             aria-labelledby={notesHeadingId}

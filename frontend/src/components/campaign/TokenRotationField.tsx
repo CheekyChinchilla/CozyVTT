@@ -45,7 +45,7 @@ export default function TokenRotationField({ value, onCommit }: TokenRotationFie
   return (
     <div>
       <label htmlFor={boxId} className="text-xs text-stone-gray font-medium block mb-1">
-        Facing <span className="font-normal opacity-60">(degrees)</span>
+        Facing <span className="font-normal">(degrees)</span>
       </label>
       <input
         id={boxId}

@@ -132,7 +132,7 @@ function ChatMessageInner({ message, isCurrentUser = false, isPending = false, n
     message.metadata.action !== 'session.ended' &&
     message.metadata.action !== 'session.resumed' && (
       <div className="mt-2 pt-2 border-t">
-        <pre className="text-xs opacity-70 font-mono">
+        <pre className="text-xs font-mono">
           {JSON.stringify(message.metadata, null, 2)}
         </pre>
       </div>

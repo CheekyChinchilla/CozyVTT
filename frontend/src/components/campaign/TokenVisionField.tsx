@@ -55,7 +55,7 @@ export default function TokenVisionField({ value, scale, onChange, onCommit, dis
   return (
     <div className="mb-3">
       <label htmlFor={boxId} className="text-xs text-stone-gray font-medium block mb-1">
-        Darkvision <span className="font-normal opacity-60">(squares)</span>
+        Darkvision <span className="font-normal">(squares)</span>
       </label>
       <input
         id={boxId}

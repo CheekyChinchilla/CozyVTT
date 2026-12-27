@@ -572,7 +572,7 @@ describe('Move to Map…', () => {
     show(goblin());
     rightClick(0, 19);
     const opener = screen.getByText('Move to Map…').parentElement!;
-    expect(opener.innerHTML).toBe('<span>Move to Map…</span><span class="text-xs opacity-60">▶</span>');
+    expect(opener.innerHTML).toBe('<span>Move to Map…</span><span class="text-xs">▶</span>');
 
     fireEvent.click(opener);
     expect(rows().slice(-6)).toEqual(['---', 'Move to Map…▶ (accent, opens a submenu)', '› Map B', '› Map C', '---', 'Remove from Map (danger)']);

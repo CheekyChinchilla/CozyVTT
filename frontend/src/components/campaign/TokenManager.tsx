@@ -459,7 +459,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
             />
 
             <div className="flex items-center justify-between mb-2">
-              <p className="text-xs text-stone-gray">Token image <span className="opacity-50">(optional - uses placeholder if empty)</span>:</p>
+              <p className="text-xs text-stone-gray">Token image (optional - uses placeholder if empty):</p>
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isUploading}
@@ -571,7 +571,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
               {/* Hit points' maximum */}
               <div className="mb-3">
                 <label htmlFor={hpMaxBoxId} className="text-xs text-stone-gray font-medium block mb-1 wrap-anywhere">
-                  {hpWords.short} Max <span className="font-normal opacity-60">(0 = no {hpWords.short} bar)</span>
+                  {hpWords.short} Max <span className="font-normal">(0 = no {hpWords.short} bar)</span>
                 </label>
                 <input
                   id={hpMaxBoxId}
@@ -597,7 +597,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
               {/* Initiative */}
               <div className="mb-3">
                 <label htmlFor={initiativeBoxId} className="text-xs text-stone-gray font-medium block mb-1">
-                  Initiative <span className="font-normal opacity-60">(optional)</span>
+                  Initiative <span className="font-normal">(optional)</span>
                 </label>
                 <input
                   id={initiativeBoxId}
@@ -612,7 +612,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
               {/* GM Notes */}
               <div className="mb-3">
                 <label htmlFor={notesBoxId} className="text-xs text-stone-gray font-medium block mb-1">
-                  GM Notes <span className="font-normal opacity-60">(not shown to players)</span>
+                  GM Notes <span className="font-normal">(not shown to players)</span>
                 </label>
                 <textarea
                   id={notesBoxId}
@@ -650,7 +650,7 @@ export default function TokenManager({ isOpen, onClose }: TokenManagerProps) {
               {/* GM Notes */}
               <div className="mb-3">
                 <label htmlFor={notesBoxId} className="text-xs text-stone-gray font-medium block mb-1">
-                  GM Notes <span className="font-normal opacity-60">(not shown to players)</span>
+                  GM Notes <span className="font-normal">(not shown to players)</span>
                 </label>
                 <textarea
                   id={notesBoxId}

@@ -414,7 +414,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                       }`}
                     >
                       <p className="text-[11px] font-semibold">{eff.label}</p>
-                      <p className="text-[9px] leading-tight mt-0.5 opacity-70">{eff.description}</p>
+                      <p className="text-[9px] leading-tight mt-0.5">{eff.description}</p>
                     </button>
                   ))}
                 </div>
