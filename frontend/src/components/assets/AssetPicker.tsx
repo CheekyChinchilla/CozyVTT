@@ -155,7 +155,7 @@ export default function AssetPicker({
           >
             <div className="border border-moss-green/20 rounded-lg bg-parchment/30 p-3 space-y-3">
               <div className="relative">
-                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-gray/40" />
+                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-gray" />
                 <input
                   type="text"
                   placeholder={searchPlaceholder}
@@ -163,7 +163,7 @@ export default function AssetPicker({
                   aria-label={searchPlaceholder.replace(/\.+$/, '')}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 text-sm bg-paper-white border border-moss-green/20 rounded-sm focus:outline-hidden focus:ring-1 focus:ring-moss-green text-stone-gray"
+                  className="w-full pl-8 pr-3 py-1.5 text-sm bg-paper-white border border-moss-green/20 rounded-sm focus:outline-hidden focus:ring-1 focus:ring-moss-green text-ink placeholder-stone-gray"
                 />
               </div>
 
