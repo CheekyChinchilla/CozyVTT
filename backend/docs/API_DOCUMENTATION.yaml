@@ -721,6 +721,19 @@ paths:
               example:
                 error: Validation Error
                 message: Password must contain at least one uppercase letter, Password must contain at least one special character
+        '401':
+          description: >-
+            Setup is complete, and the administrator was made, but their
+            account was deleted, or its password replaced, while it was being
+            signed in. Answered as `/api/auth/login` answers a wrong password.
+            Sign in there.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Authentication Failed
+                message: Invalid email or password
         '403':
           description: >-
             `Forbidden`: the setup token is missing, not text, or wrong. The

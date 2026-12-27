@@ -467,7 +467,6 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
       return res.status(409).json(ADDRESS_TAKEN);
     }
 
-
     // The account is created with an unusable password: a hash of random bytes
     // that are discarded immediately. Nobody — including this admin — holds a
     // credential for it. The invitation token is the only way in.

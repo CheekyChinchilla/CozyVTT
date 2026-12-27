@@ -2190,7 +2190,7 @@ Check whether the setup wizard has been completed. Public.
 
 ### `POST /api/setup/init`
 
-Run the wizard: create the first administrator, apply the instance settings and mark setup complete, in one step, then sign the administrator in. Public, but it needs the setup token the backend printed in its log at start (or `SETUP_TOKEN`), as `setupToken` in the body; without it, or with the wrong one, the answer is `403 Forbidden` before the rest of the body is read. Once setup is complete, a call with the right token and a body that passes the administrator checks answers `400 Setup Already Completed`, and one whose body fails them answers `400 Validation Error`; without a token it still answers `403` first. The full request and every answer are in the OpenAPI document.
+Run the wizard: create the first administrator, apply the instance settings and mark setup complete, in one step, then sign the administrator in. Public, but it needs the setup token the backend printed in its log at start (or `SETUP_TOKEN`), as `setupToken` in the body; without it, or with the wrong one, the answer is `403 Forbidden` before the rest of the body is read. Once setup is complete, a call with the right token and a body that passes the administrator checks answers `400 Setup Already Completed`, and one whose body fails them answers `400 Validation Error`; without a token it still answers `403` first. Where the new administrator's account is deleted, or its password replaced, while they are being signed in, setup is complete and the answer is `401`, as for a wrong password. The full request and every answer are in the OpenAPI document.
 
 ---
 
