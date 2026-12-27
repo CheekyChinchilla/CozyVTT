@@ -3828,7 +3828,8 @@ paths:
         made as one serializable transaction, so of two hand-overs at the same
         moment the second sees the first: a sitting GM whose seat was handed
         on meanwhile is refused with 403 unless they own the campaign or are
-        an admin. Every GM row is stepped down, so a
+        an admin. An admin whose role was taken away meanwhile is answered as
+        anyone else is. Every GM row is stepped down, so a
         campaign left with two GMs by an older version comes out with one;
         `previousGmId` names the first of them.
         Also answered at `PUT /api/campaigns/{campaignId}/dm`, the path

@@ -3,7 +3,7 @@ import multer from 'multer';
 import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { authenticated, campaignMember, campaignGM, adminOnly } from '../middleware/compose';
 import { prisma } from '../config/database';
-import { canDeleteCampaign, canTransferGM, canReadMap } from '../services/permissions';
+import { canDeleteCampaign, canTransferGM, canReadMap, isAdminNow } from '../services/permissions';
 import { getSpiritVisibility, mapSelectFor } from '../utils/spirit-layer';
 import { scaleInStep } from '../utils/rules/mapGrid';
 import { changeThatWaits } from '../services/changeThatWaits';
@@ -1305,28 +1305,28 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
     }
     const { userId: incomingId } = parsed.data;
 
-    // A campaign the caller is not in, does not own and cannot run as an
-    // admin answers as one that is not there; a member who may not hand the
-    // seat over is told so below.
-    const campaign = await prisma.campaign.findUnique({
-      where: { id: campaignId },
-      select: { ownerId: true, memberships: { where: { userId: callerId }, select: { userId: true } } },
-    });
-
-    if (!campaign || (platformRole !== 'ADMIN' && campaign.ownerId !== callerId && campaign.memberships.length === 0)) {
-      return res.status(404).json({
-        error: 'Not Found',
-        message: 'Campaign not found',
-      });
-    }
-
     // Who may hand the seat over, who holds it, and the hand-over itself, in
     // one serializable transaction (utils/serializable.ts), so the one-GM rule
     // cannot be caught half-applied. Two hand-overs at once each read the same
     // sitting GM and each seated their own member, leaving two GMs; now the
-    // second one runs again and sees the first.
+    // second one runs again and sees the first. It can wait, so whether the
+    // caller is an admin is asked in it, of a row nobody changes until it ends.
     const transfer = await changeThatWaits(callerId, async (tx) => {
-      if (!(await canTransferGM(callerId, campaignId, platformRole, tx))) {
+      const askedAsAdmin = platformRole === 'ADMIN';
+      if (askedAsAdmin) await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${callerId} FOR SHARE`;
+      const isAdmin = await isAdminNow(tx, callerId, askedAsAdmin);
+
+      // A campaign the caller is not in, does not own and cannot run as an
+      // admin answers as one that is not there; a member who may not hand the
+      // seat over is told so.
+      const campaign = await tx.campaign.findUnique({
+        where: { id: campaignId },
+        select: { ownerId: true, memberships: { where: { userId: callerId }, select: { userId: true } } },
+      });
+      if (!campaign || (!isAdmin && campaign.ownerId !== callerId && campaign.memberships.length === 0)) {
+        return { ok: false, refused: { status: 404, error: 'Not Found', message: 'Campaign not found' } } as const;
+      }
+      if (!(await canTransferGM(callerId, campaignId, isAdmin ? 'ADMIN' : 'USER', tx))) {
         return {
           ok: false,
           refused: { status: 403, error: 'Forbidden', message: 'Only the GM, the campaign owner, or an admin can transfer the GM role' },

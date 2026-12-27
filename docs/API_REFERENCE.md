@@ -683,6 +683,8 @@ transaction: a campaign is never observable with two GMs or none. A campaign
 still has exactly one GM — the seat moves rather than being shared. Of two
 hand-overs at the same moment, the second sees the first, and a role change or
 removal of a member who has just been handed the seat is refused as for any GM.
+An admin whose role is taken away while the hand-over waits for another change is
+answered as anyone else is.
 
 **The campaign's owner does not change.** Ownership and the GM role are separate
 facts, which is what allows an owner to hand the game to a co-GM or to an
