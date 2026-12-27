@@ -48,7 +48,7 @@ export interface WaitingRoom {
 }
 
 /** `soon`, or `late` where it has not come by `until`. */
-async function by<T, L>(until: number, soon: Promise<T>, late: L): Promise<T | L> {
+export async function by<T, L>(until: number, soon: Promise<T>, late: L): Promise<T | L> {
   let timer: NodeJS.Timeout | undefined;
   const over = new Promise<L>((resolve) => { timer = setTimeout(() => resolve(late), Math.max(0, until - Date.now())); });
   try {

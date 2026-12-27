@@ -24,7 +24,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { sessionOf, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { prisma as appPrisma } from '../../config/database';
-import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { NOT_MADE, WAITING_AT_ONCE } from '../../services/changeThatWaits';
 import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
 import { readSomeUnreadDocuments } from '../../services/sharedDocumentPictures';
 import { getFilePath } from '../../utils/fileUtils';
@@ -142,7 +142,7 @@ describe.each(SAVES)('many %s saved at once to a slow disk', (_what, type, which
 describe.each(SAVES)('a save of %s that the disk never finishes', (_what, type, which, save) => {
   it('gives the file up to the next save, and writes nothing over it later', async () => {
     const its = await file(type);
-    const limits = jest.replaceProperty(FILE_SAVE_LIMITS, 'writeMs', 1_000);
+    const limits = jest.replaceProperty(FILE_SAVE_LIMITS, 'timeout', 1_000);
     const disk = slowDisk(which, 1);
     const stuck = save(its);
     try {
@@ -160,9 +160,30 @@ describe.each(SAVES)('a save of %s that the disk never finishes', (_what, type, 
   });
 });
 
+it.each<[string, number, number, string]>([
+  ['whose turn at the document does not come in time', 20, 503, NOT_MADE.tooLong],
+  ['past the ones of its sender that wait already', 0, 429, NOT_MADE.yours],
+])('a save %s is refused, and changes nothing', async (_which, each, status, message) => {
+  const its = await file('DOCUMENT');
+  const disk = slowDisk('writeFile', 1);
+  const first = saveText(its, 'First.');
+  try {
+    await until(() => disk.waits.writing === 1, 'the first write');
+    // The first has read how long it is given.
+    const limits = [jest.replaceProperty(FILE_SAVE_LIMITS, 'timeout', 300), jest.replaceProperty(WAITING_AT_ONCE, 'each', each)];
+    const second = await saveText(its, 'Second.');
+    expect({ status: second.status, message: (second.body as { message: string }).message }).toEqual({ status, message });
+    for (const limit of limits) limit.restore();
+  } finally {
+    disk.free();
+  }
+  expect((await first).status).toBe(200);
+  expect(text(its)).toBe('First.');
+});
+
 it('a save of a picture is answered where the disk removes nothing either', async () => {
   const its = await file('MAP');
-  jest.replaceProperty(FILE_SAVE_LIMITS, 'writeMs', 1_000);
+  jest.replaceProperty(FILE_SAVE_LIMITS, 'timeout', 1_000);
   jest.replaceProperty(FILE_SAVE_LIMITS, 'tidyMs', 300);
   const disk = slowDisk('copyFile');
   let free!: () => void;
@@ -184,7 +205,7 @@ it('a save of a picture is answered where the disk removes nothing either', asyn
 
 it('a save of a picture whose thumbnail the disk never gives ends with its write', async () => {
   const its = await file('MAP');
-  const limits = jest.replaceProperty(FILE_SAVE_LIMITS, 'writeMs', 1_000);
+  const limits = jest.replaceProperty(FILE_SAVE_LIMITS, 'timeout', 1_000);
   let free!: () => void;
   const freed = new Promise<void>((resolve) => { free = resolve; });
   const make = thumbnails.generateThumbnail;
@@ -228,7 +249,7 @@ describe.each(SAVES)('a save of %s whose change cannot be stored once its file i
 
 it('a change of a file gives its connection back where the row is held for longer than any change waits', async () => {
   const its = await file('DOCUMENT');
-  jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 1_500);
+  jest.replaceProperty(FILE_SAVE_LIMITS, 'timeout', 1_500);
   let letGo!: () => void;
   const free = new Promise<void>((resolve) => { letGo = resolve; });
   let held!: (pid: number) => void;
@@ -242,7 +263,7 @@ it('a change of a file gives its connection back where the row is held for longe
     const pid = await session;
     const saving = saveText(its);
     await untilBlockedBy(prisma, pid, 'the save');
-    expect((await saving).status).toBe(500);
+    expect((await saving).status).toBe(503);
     expect(await waitingFor(prisma, pid)).toEqual([]);
   } finally {
     letGo();
@@ -254,7 +275,7 @@ it('a change of a file gives its connection back where the row is held for longe
 // A save makes two changes: what the document shows no more, and then its new text.
 it.each([1, 2])('a save whose change %i the database never answers gives the document up too, and writes nothing over the next one', async (stuckAt) => {
   const its = await file('DOCUMENT');
-  const limits = [jest.replaceProperty(FILE_SAVE_LIMITS, 'writeMs', 1_000), jest.replaceProperty(FILE_SAVE_LIMITS, 'changeMs', 1_000)];
+  const limits = [jest.replaceProperty(FILE_SAVE_LIMITS, 'timeout', 1_000), jest.replaceProperty(FILE_SAVE_LIMITS, 'maxWait', 200), jest.replaceProperty(FILE_SAVE_LIMITS, 'workMs', 300)];
   let free!: () => void;
   const freed = new Promise<void>((resolve) => { free = resolve; });
   const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
@@ -280,7 +301,9 @@ it.each([1, 2])('a save whose change %i the database never answers gives the doc
   await until(() => leftBeside().length === 0, 'the removal of what was not wanted');
   expect(text(its)).toBe(second);
   expect((await prisma.asset.findUniqueOrThrow({ where: { id: its.id } })).fileSize).toBe(second.length);
-  await until(() => change >= 4, 'the last change of the save that was given up');
+  // The one given up in its first change does not begin its second, and the next one makes two.
+  await until(() => change >= stuckAt + 2, 'the last change');
+  expect(change).toBe(stuckAt + 2);
   const shows = async () => (await prisma.documentPicture.findMany({ where: { documentId: its.id }, select: { pictureId: true } })).map(({ pictureId }) => pictureId);
   for (let tries = 0; tries < 100 && (await shows()).length === 0; tries += 1) {
     await new Promise((resolve) => { setTimeout(resolve, 20); });

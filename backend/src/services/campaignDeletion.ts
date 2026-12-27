@@ -29,7 +29,7 @@ import { Prisma, type Asset, type AssetType } from '@prisma/client';
 import { prisma } from '../config/database';
 import { findUses, type AssetUseKind } from './assetUsage';
 import { mayRemoveAsset } from './assetRemoval';
-import { CAMPAIGN_DELETION_TIMEOUT_MS, changeThatWaits } from './changeThatWaits';
+import { changeThatWaits } from './changeThatWaits';
 import { isAdminNow } from './permissions';
 import { readSomeUnreadDocuments, readUnreadDocumentsBy, type NamedUnkept } from './sharedDocumentPictures';
 import { deleteFile } from '../utils/fileUtils';
@@ -113,8 +113,8 @@ export async function campaignFilesOnDeletion(
   return { files: deletable, kept: files.length - deletable.length };
 }
 
-/** How long the deletion may wait for a connection, and how long it may take in all, its waiting included. */
-export const CAMPAIGN_DELETION = { maxWait: 10_000, timeout: CAMPAIGN_DELETION_TIMEOUT_MS };
+/** How long the deletion may wait for a connection, and how long it may take in all, its waiting included: a large campaign's cascade is a long write. */
+export const CAMPAIGN_DELETION = { maxWait: 10_000, timeout: 120_000 };
 
 /** Thrown where the caller may not delete the campaign by the time the deletion has its row, or there is none any more. Nothing has changed. */
 export class NotDeleted extends Error {

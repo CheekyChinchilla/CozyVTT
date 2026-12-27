@@ -10,20 +10,28 @@
 import type { Response } from 'express';
 import type { AuthenticatedRequest } from '../middleware/rbac';
 import { JUDGED_AGAIN_AT_MOST } from '../websocket/mapAccess';
+import { WAITING_TRANSACTION } from './changeThatWaits';
 
 /** Thrown in a change's transaction, which it undoes, where the request was judged by a role, a campaign or a use that is not so any more. */
 export class JudgedByWhatWas extends Error {}
 
 /**
  * A handler that is run from its start again where its change was judged by
- * what was so before it waited. `gaveUp` answers one that was judged so each
- * of the JUDGED_AGAIN_AT_MOST times.
+ * what was so before it waited. All its changes have one limit between them,
+ * however often it is judged: `answer` is given when that is (`until`), and
+ * makes them by then. `gaveUp` answers one that was judged so each of the
+ * JUDGED_AGAIN_AT_MOST times, or until its time was over.
  */
-export function judgedAsItIsNow<R extends AuthenticatedRequest>(answer: (req: R, res: Response) => Promise<Response | void>, gaveUp: (res: Response) => Response) {
+export function judgedAsItIsNow<R extends AuthenticatedRequest>(
+  answer: (req: R, res: Response, until: number) => Promise<Response | void>,
+  gaveUp: (res: Response) => Response,
+  limits: { readonly timeout: number } = WAITING_TRANSACTION,
+) {
   return async (req: R, res: Response): Promise<Response | void> => {
-    for (let attempt = 0; attempt < JUDGED_AGAIN_AT_MOST; attempt += 1) {
+    const until = Date.now() + limits.timeout;
+    for (let attempt = 0; attempt === 0 || (attempt < JUDGED_AGAIN_AT_MOST && Date.now() < until); attempt += 1) {
       try {
-        return await answer(req, res);
+        return await answer(req, res, until);
       } catch (error) {
         if (!(error instanceof JudgedByWhatWas)) throw error;
       }

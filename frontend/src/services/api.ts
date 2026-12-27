@@ -116,6 +116,14 @@ export interface RestoreReply {
   apiKeys: string;
 }
 
+/**
+ * For a change that waits for what someone else has for longer than the
+ * page's 30 seconds. The server gives up on its own before the proxy does,
+ * and says that nothing was changed; cut off sooner, the page would say that
+ * it had failed while the server could still make it.
+ */
+const LEFT_TO_THE_PROXY = { timeout: 0 } as const;
+
 class ApiClient {
   private client: AxiosInstance;
 
@@ -303,7 +311,7 @@ class ApiClient {
   }
 
   async deleteAccount(password: string): Promise<{ message: string }> {
-    const response = await this.client.delete('/api/auth/account', { data: { password }, ...CREDENTIAL_CHECK });
+    const response = await this.client.delete('/api/auth/account', { data: { password }, ...CREDENTIAL_CHECK, ...LEFT_TO_THE_PROXY });
     return response.data;
   }
 
@@ -389,7 +397,7 @@ class ApiClient {
   }
 
   async deleteUser(id: string): Promise<{ message: string }> {
-    const response = await this.client.delete(`/api/users/${id}`);
+    const response = await this.client.delete(`/api/users/${id}`, LEFT_TO_THE_PROXY);
     return response.data;
   }
 
@@ -761,7 +769,7 @@ class ApiClient {
    * other file moves to its uploader's personal library.
    */
   async deleteCampaign(id: string, deleteFiles: readonly string[] = []): Promise<{ message: string; deletedFiles: number }> {
-    const response = await this.client.delete(`/api/campaigns/${id}`, deleteFiles.length > 0 ? { data: { deleteFiles } } : undefined);
+    const response = await this.client.delete(`/api/campaigns/${id}`, { ...(deleteFiles.length > 0 ? { data: { deleteFiles } } : {}), ...LEFT_TO_THE_PROXY });
     return response.data;
   }
 
@@ -940,7 +948,7 @@ class ApiClient {
 
   /** Replace a text or Markdown document's content. Uploader or admin only. */
   async updateDocumentContent(assetId: string, content: string): Promise<{ asset: import('@/types').Asset }> {
-    const response = await this.client.put(`/api/assets/documents/${assetId}/content`, { content });
+    const response = await this.client.put(`/api/assets/documents/${assetId}/content`, { content }, LEFT_TO_THE_PROXY);
     return response.data;
   }
 

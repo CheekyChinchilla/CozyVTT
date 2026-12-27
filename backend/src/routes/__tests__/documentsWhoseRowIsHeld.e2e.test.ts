@@ -26,7 +26,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { takeFiles, takeRows, takeUnreadDocuments, waitingFor, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 import { prisma as appPrisma } from '../../config/database';
-import { changesWaiting, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { changesWaiting, NOT_MADE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
 import { UNREAD_READ_AGAIN } from '../../services/sharedDocumentPictures';
 import { getFilePath } from '../../utils/fileUtils';
@@ -66,10 +66,12 @@ beforeAll(async () => {
   });
 });
 
-let limited: jest.ReplaceProperty<number>;
+/** The limit of a save, and of any other change. */
+let limited: jest.ReplaceProperty<number>[];
 beforeEach(() => {
-  limited = jest.replaceProperty(WAITING_TRANSACTION, 'timeout', LIMIT_MS);
+  limited = [FILE_SAVE_LIMITS, WAITING_TRANSACTION].map((limits) => jest.replaceProperty(limits, 'timeout', LIMIT_MS));
 });
+const GAVE_UP = { status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } };
 
 afterEach(() => {
   jest.restoreAllMocks();
@@ -174,7 +176,7 @@ describe('what a document showed before a save that is held up between its chang
     try {
       await held.taken();
       await refused();
-      expect(await answeredInTime(held.saving)).toMatchObject({ status: 500 });
+      expect(await answeredInTime(held.saving)).toMatchObject(GAVE_UP);
       expect(fs.readFileSync(doc.filePath, 'utf8')).toBe(showing(theirs, own));
       expect(await gm.delete(`/api/assets/${own}`)).toMatchObject({ status: 409 });
     } finally {
@@ -196,7 +198,7 @@ describe('what a document showed before a save that is held up between its chang
       await held.taken();
       await refused();
       expect(await prisma.documentPicture.count({ where: { pictureId: shown } })).toBe(0);
-      expect(await answeredInTime(held.saving)).toMatchObject({ status: 500 });
+      expect(await answeredInTime(held.saving)).toMatchObject(GAVE_UP);
       expect(fs.readFileSync(doc.filePath, 'utf8')).toBe(showing(shown));
       await refused();
     } finally {
@@ -269,7 +271,7 @@ describe('a save of a document', () => {
     const held = saveHeldUp(doc.id, showing(stays, comes));
     try {
       const answer = await answeredInTime(held.saving);
-      expect(answer).toMatchObject({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to save document' } });
+      expect(answer).toMatchObject(GAVE_UP);
       expect(await waitingFor(prisma, await held.taken())).toEqual([]);
       expect(await readAt(doc.id)).toBeNull();
       expect(fs.readFileSync(doc.filePath, 'utf8')).toBe(showing(goes, stays));
@@ -285,12 +287,12 @@ describe('a save of a document', () => {
 
   it('has one limit for both its changes, so it is never at its document after its turn', async () => {
     const limitMs = 3_000;
-    limited.replaceValue(limitMs);
+    limited[0].replaceValue(limitMs);
     const doc = await file('DOCUMENT');
     const started = Date.now();
     const held = saveHeldUp(doc.id, 'Nothing to see.', { lateMs: limitMs * 0.7 });
     try {
-      expect(await answeredInTime(held.saving)).toMatchObject({ status: 500 });
+      expect(await answeredInTime(held.saving)).toMatchObject(GAVE_UP);
       expect(Date.now() - started).toBeLessThan(limitMs * 1.4);
     } finally {
       await held.letGo();
@@ -355,7 +357,9 @@ describe('a save of a document', () => {
 it('a save given up whose text lands on that of a later one shows players nothing it does not name, though the server cannot say so', async () => {
   const [late, both, newer] = await pictures(3);
   const doc = await file('DOCUMENT', []);
-  const limits = [jest.replaceProperty(FILE_SAVE_LIMITS, 'writeMs', 500), jest.replaceProperty(FILE_SAVE_LIMITS, 'changeMs', 500)];
+  // Given up a second after it was asked for.
+  limited[0].replaceValue(500);
+  const limits = [jest.replaceProperty(FILE_SAVE_LIMITS, 'maxWait', 100), jest.replaceProperty(FILE_SAVE_LIMITS, 'workMs', 150)];
   const words = showing(late, both);
   let land!: () => void;
   const landing = new Promise<void>((resolve) => { land = resolve; });
@@ -367,7 +371,7 @@ it('a save given up whose text lands on that of a later one shows players nothin
   });
   expect(await save(doc.id, words)).toMatchObject({ status: 500 });
   // The next is given what it always is: the first has the row until its own change is given up.
-  for (const limit of [...limits, limited]) limit.restore();
+  for (const limit of [...limits, ...limited]) limit.restore();
   expect(await save(doc.id, showing(both, newer))).toMatchObject({ status: 200 });
   expect(renaming).toHaveBeenCalledTimes(2);
   const seen = async () => [await seenByPlayer(late), await seenByPlayer(both), await seenByPlayer(newer)];
@@ -427,7 +431,7 @@ describe.each<[how: string, send: (words: string) => Promise<request.Response>]>
   const deleting = (id: string) => takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${id} FOR UPDATE`);
 
   it('is answered once all it names is kept', async () => {
-    limited.restore();
+    for (const limit of limited) limit.restore();
     const [free, taken] = await pictures(2);
     const hold = deleting(taken);
     await hold.taken();
@@ -449,7 +453,7 @@ describe.each<[how: string, send: (words: string) => Promise<request.Response>]>
     await hold.taken();
     try {
       const before = await prisma.asset.count({ where: { campaignId, type: 'DOCUMENT' } });
-      expect(await answeredInTime(send(showing(free, taken)))).toMatchObject({ status: 500 });
+      expect(await answeredInTime(send(showing(free, taken)))).toMatchObject(GAVE_UP);
       expect(await prisma.documentPicture.count({ where: { pictureId: { in: [free, taken] } } })).toBe(0);
       expect(await prisma.asset.count({ where: { campaignId, type: 'DOCUMENT' } })).toBe(how === 'saved' ? before + 1 : before);
     } finally {

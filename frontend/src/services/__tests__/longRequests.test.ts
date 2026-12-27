@@ -96,6 +96,32 @@ describe('a game system package\'s update and restore, and their previews', () =
   });
 });
 
+describe('the requests that may wait for what someone else is changing for longer than the page\'s 30 seconds', () => {
+  // The server gives up on its own, and says that nothing was changed, before
+  // the proxy's time is over. Cut off after 30 seconds, the page said that it
+  // had failed and the server could still make it.
+  it.each([
+    ['the save of a document', 'put', () => api.updateDocumentContent('doc-1', 'The bridge is out.')],
+    ['the deletion of a campaign', 'delete', () => api.deleteCampaign('campaign-1')],
+    ['the deletion of a campaign with files', 'delete', () => api.deleteCampaign('campaign-1', ['asset-1'])],
+    ['the deletion of one\'s own account', 'delete', () => api.deleteAccount('a password')],
+    ['the deletion of an account', 'delete', () => api.deleteUser('user-1')],
+  ] as const)('leaves %s to the proxy', async (_name, method, call) => {
+    const put = vi.spyOn(client, 'put').mockResolvedValue({ data: {} });
+    const remove = vi.spyOn(client, 'delete').mockResolvedValue({ data: {} });
+    await call();
+    const config = method === 'put' ? put.mock.calls[0][2] : remove.mock.calls[0][1];
+    expect(config?.timeout).toBe(0);
+  });
+
+  it('sends the files to delete with a campaign as before', async () => {
+    const remove = vi.spyOn(client, 'delete').mockResolvedValue({ data: {} });
+    await api.deleteCampaign('campaign-1', ['asset-1']);
+    await api.deleteCampaign('campaign-1');
+    expect(remove.mock.calls.map(([, config]) => (config?.data as unknown) ?? null)).toEqual([{ deleteFiles: ['asset-1'] }, null]);
+  });
+});
+
 describe('the asset upload', () => {
   // Map pictures, PDFs, token art, avatars and sheet portraits all go through
   // it, up to 50 MB. The shared 30 seconds counted the upload itself, so a

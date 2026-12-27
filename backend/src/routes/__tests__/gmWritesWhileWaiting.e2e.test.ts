@@ -127,26 +127,26 @@ const messages: Lock = (tx) => tx.$queryRaw`SELECT id FROM "Message" WHERE "camp
 const STAT_BLOCK = { ac: 10, hpMax: 4, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 14, cha: 10 } };
 const TOKEN = { name: 'Ferrier', type: 'npc', displayMode: 'pog', size: { width: 1, height: 1 } };
 
-/** Each write, the row it waits for, and what it answers where the database fails. */
-type Write = [what: string, lock: Lock, asked: (agent: Agent) => request.Test, failure: string];
+/** Each write, and the row it waits for. */
+type Write = [what: string, lock: Lock, asked: (agent: Agent) => request.Test];
 const WRITES: Write[] = [
-  ['making a creature', campaign, (agent) => agent.post(at('/creatures')).send({ name: 'Bog hound', statBlock: STAT_BLOCK }), 'Failed to create creature template'],
-  ['copying a creature', campaign, (agent) => agent.post(at(`/creatures/${ids.creature}/duplicate`)).send({}), 'Failed to duplicate creature template'],
-  ['changing a creature', creature, (agent) => agent.put(at(`/creatures/${ids.creature}`)).send({ name: 'Renamed' }), 'Failed to update creature template'],
-  ['deleting a creature', creature, (agent) => agent.delete(at(`/creatures/${ids.creature}`)), 'Failed to delete creature template'],
-  ['marking a creature a favourite', campaign, (agent) => agent.post(at(`/creatures/${ids.creature}/favorite`)).send({}), 'Failed to toggle favorite'],
-  ['making a token template', campaign, (agent) => agent.post(at('/token-templates')).send(TOKEN), 'Failed to create token template'],
-  ['saving a token as a template', campaign, (agent) => agent.post(at('/token-templates/from-token')).send(TOKEN), 'Failed to save token as template'],
-  ['changing a token template', template, (agent) => agent.put(at(`/token-templates/${ids.template}`)).send({ name: 'Renamed' }), 'Failed to update token template'],
-  ['deleting a token template', template, (agent) => agent.delete(at(`/token-templates/${ids.template}`)), 'Failed to delete token template'],
-  ['copying a token template to another campaign', otherCampaign, (agent) => agent.post(at(`/token-templates/${ids.template}/copy-to/${otherId}`)).send({}), 'Failed to copy token template'],
-  ['sharing a document', campaign, (agent) => agent.post(at('/documents')).send({ assetId: ids.unshared }), 'Failed to share document'],
-  ['stopping sharing a document', share, (agent) => agent.delete(at(`/documents/${ids.shared}`)), 'Failed to unshare document'],
-  ['inviting someone', campaign, (agent) => agent.post(at('/invite')).send({ userId: strangerId }), 'Failed to invite user'],
-  ['withdrawing an invitation', invitation, (agent) => agent.delete(at(`/invitations/${ids.invitation}`)), 'Failed to withdraw invitation'],
-  ['clearing the join and leave messages', messages, (agent) => agent.delete(at('/messages/join-leave')), 'Failed to clear join and leave messages'],
-  ['uploading a picture to the campaign', campaign, (agent) => agent.post('/api/assets/upload').field({ type: 'MAP', scope: 'CAMPAIGN', campaignId, name: 'Cellar' }).attach('file', PNG, 'cellar.png'), 'Failed to save asset'],
-  ['writing a document of the campaign', campaign, (agent) => agent.post('/api/assets/documents').send({ name: 'Notice', format: 'md', content: 'The bridge is out.', scope: 'CAMPAIGN', campaignId }), 'Failed to create document'],
+  ['making a creature', campaign, (agent) => agent.post(at('/creatures')).send({ name: 'Bog hound', statBlock: STAT_BLOCK })],
+  ['copying a creature', campaign, (agent) => agent.post(at(`/creatures/${ids.creature}/duplicate`)).send({})],
+  ['changing a creature', creature, (agent) => agent.put(at(`/creatures/${ids.creature}`)).send({ name: 'Renamed' })],
+  ['deleting a creature', creature, (agent) => agent.delete(at(`/creatures/${ids.creature}`))],
+  ['marking a creature a favourite', campaign, (agent) => agent.post(at(`/creatures/${ids.creature}/favorite`)).send({})],
+  ['making a token template', campaign, (agent) => agent.post(at('/token-templates')).send(TOKEN)],
+  ['saving a token as a template', campaign, (agent) => agent.post(at('/token-templates/from-token')).send(TOKEN)],
+  ['changing a token template', template, (agent) => agent.put(at(`/token-templates/${ids.template}`)).send({ name: 'Renamed' })],
+  ['deleting a token template', template, (agent) => agent.delete(at(`/token-templates/${ids.template}`))],
+  ['copying a token template to another campaign', otherCampaign, (agent) => agent.post(at(`/token-templates/${ids.template}/copy-to/${otherId}`)).send({})],
+  ['sharing a document', campaign, (agent) => agent.post(at('/documents')).send({ assetId: ids.unshared })],
+  ['stopping sharing a document', share, (agent) => agent.delete(at(`/documents/${ids.shared}`))],
+  ['inviting someone', campaign, (agent) => agent.post(at('/invite')).send({ userId: strangerId })],
+  ['withdrawing an invitation', invitation, (agent) => agent.delete(at(`/invitations/${ids.invitation}`))],
+  ['clearing the join and leave messages', messages, (agent) => agent.delete(at('/messages/join-leave'))],
+  ['uploading a picture to the campaign', campaign, (agent) => agent.post('/api/assets/upload').field({ type: 'MAP', scope: 'CAMPAIGN', campaignId, name: 'Cellar' }).attach('file', PNG, 'cellar.png')],
+  ['writing a document of the campaign', campaign, (agent) => agent.post('/api/assets/documents').send({ name: 'Notice', format: 'md', content: 'The bridge is out.', scope: 'CAMPAIGN', campaignId })],
 ];
 
 it.each(WRITES)('%s ends as a player’s once its sender is no longer the GM', async (what, lock, asked) => {
@@ -181,16 +181,16 @@ const UVTT = Buffer.from(JSON.stringify({
 const seatOf = (person: () => string): Lock => (tx) => tx.$queryRaw`SELECT id FROM "CampaignMembership" WHERE "campaignId" = ${campaignId} AND "userId" = ${person()} FOR UPDATE`;
 
 const MORE_WRITES: Write[] = [
-  ['changing a member’s role', seatOf(() => playerId), (agent) => agent.put(at(`/members/${playerId}/role`)).send({ role: 'SPECTATOR' }), 'Failed to update member role'],
-  ['handing the GM seat over', seatOf(() => playerId), (agent) => agent.put(at('/gm')).send({ userId: playerId }), 'Failed to transfer the GM role'],
-  ['removing a member', seatOf(() => playerId), (agent) => agent.delete(at(`/members/${playerId}`)), 'Failed to remove member'],
-  ['making a map', campaign, (agent) => agent.post(at('/maps')).send({ name: 'Made', imageUrl: ids.picture, width: 10, height: 10 }), 'Failed to create map'],
-  ['importing a map', campaign, (agent) => agent.post(at('/maps/import-uvtt')).attach('file', UVTT, 'imported.uvtt'), 'Failed to import UVTT file'],
-  ['writing the recap of a session', session, (agent) => agent.put(at(`/sessions/${ids.session}/notes`)).send({ notes: 'The mill burnt down.' }), 'Failed to update session notes'],
-  ['making a campaign', theSender, (agent) => agent.post('/api/campaigns').send({ name: 'Another table' }), 'Failed to create campaign'],
-  ['renaming a character', character, (agent) => agent.put(`/api/characters/${ids.character}`).send({ name: 'Renamed' }), 'Failed to update character'],
-  ['saving a character’s sheet as it was loaded', character, (agent) => agent.put(`/api/characters/${ids.character}`).send({ name: 'Renamed', updatedAt: ids.loadedAt }), 'Failed to update character'],
-  ['saving a character’s sheet whatever changed meanwhile', character, (agent) => agent.put(`/api/characters/${ids.character}`).send({ data: SHEET }), 'Failed to update character'],
+  ['changing a member’s role', seatOf(() => playerId), (agent) => agent.put(at(`/members/${playerId}/role`)).send({ role: 'SPECTATOR' })],
+  ['handing the GM seat over', seatOf(() => playerId), (agent) => agent.put(at('/gm')).send({ userId: playerId })],
+  ['removing a member', seatOf(() => playerId), (agent) => agent.delete(at(`/members/${playerId}`))],
+  ['making a map', campaign, (agent) => agent.post(at('/maps')).send({ name: 'Made', imageUrl: ids.picture, width: 10, height: 10 })],
+  ['importing a map', campaign, (agent) => agent.post(at('/maps/import-uvtt')).attach('file', UVTT, 'imported.uvtt')],
+  ['writing the recap of a session', session, (agent) => agent.put(at(`/sessions/${ids.session}/notes`)).send({ notes: 'The mill burnt down.' })],
+  ['making a campaign', theSender, (agent) => agent.post('/api/campaigns').send({ name: 'Another table' })],
+  ['renaming a character', character, (agent) => agent.put(`/api/characters/${ids.character}`).send({ name: 'Renamed' })],
+  ['saving a character’s sheet as it was loaded', character, (agent) => agent.put(`/api/characters/${ids.character}`).send({ name: 'Renamed', updatedAt: ids.loadedAt })],
+  ['saving a character’s sheet whatever changed meanwhile', character, (agent) => agent.put(`/api/characters/${ids.character}`).send({ data: SHEET })],
 ];
 
 describe('a write whose row is held for longer than it may wait', () => {
@@ -211,7 +211,7 @@ describe('a write whose row is held for longer than it may wait', () => {
     await prisma.campaign.deleteMany({ where: { ownerId: gmId, id: { notIn: [campaignId, otherId] } } });
   });
 
-  it.each([...WRITES, ...MORE_WRITES])('%s answers as it does when the database fails, changes nothing, and gives its connection back', async (what, lock, asked, message) => {
+  it.each([...WRITES, ...MORE_WRITES])('%s says that it was not made once it has waited its time, changes nothing, and gives its connection back', async (what, lock, asked) => {
     if (lock === invitation) ids.invitation = (await prisma.campaignInvitation.create({ data: { campaignId, userId: strangerId } })).id;
     jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 700);
     const everything = async () => [await stored(), await storedElsewhere(), files()];
@@ -220,7 +220,7 @@ describe('a write whose row is held for longer than it may wait', () => {
     const pid = await hold.taken();
     try {
       const { status, body } = await asked(sender);
-      expect({ what, status, body: body as unknown }).toEqual({ what, status: 500, body: { error: 'Internal Server Error', message } });
+      expect({ what, status, body: body as unknown }).toEqual({ what, status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
       expect(await waitingFor(prisma, pid)).toEqual([]);
     } finally {
       await hold.letGo();

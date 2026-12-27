@@ -11,6 +11,8 @@ export interface TurnQueue {
   turnFor(key: string): Promise<() => void>;
   /** How many callers are waiting their turn for a key, not counting the one whose turn it is. */
   waitingFor(key: string): number;
+  /** Whether a key's turn is someone's, so that the next caller would wait. */
+  isTaken(key: string): boolean;
 }
 
 export function createTurnQueue(): TurnQueue {
@@ -18,6 +20,7 @@ export function createTurnQueue(): TurnQueue {
   const waiting = new Map<string, number>();
   return {
     waitingFor: (key) => waiting.get(key) ?? 0,
+    isTaken: (key) => lastInLine.has(key),
     async turnFor(key) {
       const before = lastInLine.get(key) ?? Promise.resolve();
       let release!: () => void;

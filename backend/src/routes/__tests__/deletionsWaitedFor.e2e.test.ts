@@ -24,7 +24,7 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { takeRows, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { ACCOUNT_DELETION, personalFilesBeingRemoved, removePersonalFiles } from '../../services/accountDeletion';
 import { CAMPAIGN_DELETION } from '../../services/campaignDeletion';
-import { changesWaiting } from '../../services/changeThatWaits';
+import { changesWaiting, NOT_MADE } from '../../services/changeThatWaits';
 import { getFilePath } from '../../utils/fileUtils';
 
 jest.setTimeout(30_000);
@@ -97,7 +97,7 @@ async function picture(uploadedById: string | null, campaignId: string | null): 
 const onDisk = () => fs.readdirSync(UPLOAD_DIR, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map(({ parentPath, name }) => path.join(parentPath, name)).sort();
 const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 const answered = ({ status, body }: request.Response) => ({ status, body: body as unknown });
-const failed = (message: string) => ({ status: 500, body: { error: 'Internal Server Error', message } });
+const gaveUp = { status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } };
 
 /** Everything of the campaigns and the accounts under test. */
 const stored = async () => ({
@@ -140,11 +140,11 @@ describe('the deletion of a campaign', () => {
     ['one of its messages', ({ message }) => (tx) => tx.$queryRaw`SELECT id FROM "Message" WHERE id = ${message} FOR UPDATE`],
   ];
 
-  it.each(HELD)('that gives up on %s fails as it always did and deletes nothing', async (_what, lock) => {
+  it.each(HELD)('that gives up on %s says so and deletes nothing', async (_what, lock) => {
     jest.replaceProperty(CAMPAIGN_DELETION, 'timeout', 700);
     const made = await campaign();
     const before = await stored();
-    expect(await askedWhileTaken(lock(made), () => remove(made))).toEqual(failed('Failed to delete campaign'));
+    expect(await askedWhileTaken(lock(made), () => remove(made))).toEqual(gaveUp);
     expect(await stored()).toEqual(before);
 
     jest.restoreAllMocks();
@@ -205,17 +205,17 @@ describe('the deletion of an account', () => {
     ['a file they uploaded to a campaign', ({ shared }) => (tx) => tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${shared} FOR UPDATE`],
     ['their character', ({ character }) => (tx) => tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${character} FOR UPDATE`],
   ];
-  const ASKED: [who: string, ask: (made: Made) => request.Test, failure: string, success: string][] = [
-    ['by the person', byThemselves, 'Failed to delete account', 'Account deleted successfully'],
-    ['by an administrator', byAnAdmin, 'Failed to delete user', 'User deleted successfully'],
+  const ASKED: [who: string, ask: (made: Made) => request.Test, success: string][] = [
+    ['by the person', byThemselves, 'Account deleted successfully'],
+    ['by an administrator', byAnAdmin, 'User deleted successfully'],
   ];
 
-  describe.each(ASKED)('%s', (_who, ask, failure, success) => {
-    it.each(HELD)('that gives up on %s fails as it always did and changes nothing', async (_what, lock) => {
+  describe.each(ASKED)('%s', (_who, ask, success) => {
+    it.each(HELD)('that gives up on %s says so and changes nothing', async (_what, lock) => {
       jest.replaceProperty(ACCOUNT_DELETION, 'timeout', 700);
       const made = await player();
       const before = await stored();
-      expect(await askedWhileTaken(lock(made), () => ask(made))).toEqual(failed(failure));
+      expect(await askedWhileTaken(lock(made), () => ask(made))).toEqual(gaveUp);
       expect(await stored()).toEqual(before);
       expect((await made.agent.get('/api/auth/me')).status).toBe(200);
 

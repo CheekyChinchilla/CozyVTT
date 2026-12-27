@@ -94,32 +94,32 @@ const invitation: Lock = (tx) => tx.$queryRaw`SELECT id FROM "CampaignInvitation
 const its = campaign(() => campaignId);
 const theirSeat: Lock = (tx) => tx.$queryRaw`SELECT id FROM "CampaignMembership" WHERE "campaignId" = ${campaignId} AND "userId" = ${playerId} FOR UPDATE`;
 
-/** Each write, the row it waits for, and what it answers where the database fails. */
-const WRITES: [what: string, lock: Lock, asked: () => request.Test, failure: string][] = [
-  ['a new note', its, () => player.post(at('/notes')).send({ title: 'The ford' }), 'Failed to create note'],
-  ['a change of a note', note, () => player.put(at(`/notes/${ids.note}`)).send({ title: 'The reeve' }), 'Failed to update note'],
-  ['the deletion of a note', note, () => player.delete(at(`/notes/${ids.note}`)), 'Failed to delete note'],
-  ['a new macro', its, () => player.post(at('/macros')).send({ name: 'Spot', expression: '1d100' }), 'Failed to create macro'],
-  ['a change of a macro', macro, () => player.put(at(`/macros/${ids.macro}`)).send({ name: 'Hear' }), 'Failed to update macro'],
-  ['the deletion of a macro', macro, () => player.delete(at(`/macros/${ids.macro}`)), 'Failed to delete macro'],
-  ['a new character of the campaign', its, () => player.post('/api/characters').send({ name: 'Smith', campaignId, gameSystem: 'HORROR_D100', data: SHEET }), 'Failed to create character'],
-  ['a copy of a character', themselves, () => player.post(`/api/characters/${ids.character}/copy`).send({}), 'Failed to copy character'],
-  ['bringing a character into the campaign', character(() => ids.character), () => player.post(`/api/characters/${ids.character}/assign`).send({ campaignId }), 'Failed to assign character to campaign'],
-  ['taking a character out of it', character(() => ids.placed), () => player.post(`/api/characters/${ids.placed}/assign`).send({ campaignId: null }), 'Failed to assign character to campaign'],
-  ['the deletion of a character', character(() => ids.placed), () => player.delete(`/api/characters/${ids.placed}`), 'Failed to delete character'],
-  ['leaving the campaign', theirSeat, () => player.post(at('/leave')).send({}), 'Failed to leave the campaign'],
-  ['accepting an invitation', campaign(() => invitedTo), () => player.post(`/api/invitations/${ids.invitation}/accept`).send({ characterIds: [ids.character] }), 'Failed to accept invitation'],
-  ['declining an invitation', invitation, () => player.post(`/api/invitations/${ids.invitation}/decline`).send({}), 'Failed to decline invitation'],
+/** Each write, and the row it waits for. */
+const WRITES: [what: string, lock: Lock, asked: () => request.Test][] = [
+  ['a new note', its, () => player.post(at('/notes')).send({ title: 'The ford' })],
+  ['a change of a note', note, () => player.put(at(`/notes/${ids.note}`)).send({ title: 'The reeve' })],
+  ['the deletion of a note', note, () => player.delete(at(`/notes/${ids.note}`))],
+  ['a new macro', its, () => player.post(at('/macros')).send({ name: 'Spot', expression: '1d100' })],
+  ['a change of a macro', macro, () => player.put(at(`/macros/${ids.macro}`)).send({ name: 'Hear' })],
+  ['the deletion of a macro', macro, () => player.delete(at(`/macros/${ids.macro}`))],
+  ['a new character of the campaign', its, () => player.post('/api/characters').send({ name: 'Smith', campaignId, gameSystem: 'HORROR_D100', data: SHEET })],
+  ['a copy of a character', themselves, () => player.post(`/api/characters/${ids.character}/copy`).send({})],
+  ['bringing a character into the campaign', character(() => ids.character), () => player.post(`/api/characters/${ids.character}/assign`).send({ campaignId })],
+  ['taking a character out of it', character(() => ids.placed), () => player.post(`/api/characters/${ids.placed}/assign`).send({ campaignId: null })],
+  ['the deletion of a character', character(() => ids.placed), () => player.delete(`/api/characters/${ids.placed}`)],
+  ['leaving the campaign', theirSeat, () => player.post(at('/leave')).send({})],
+  ['accepting an invitation', campaign(() => invitedTo), () => player.post(`/api/invitations/${ids.invitation}/accept`).send({ characterIds: [ids.character] })],
+  ['declining an invitation', invitation, () => player.post(`/api/invitations/${ids.invitation}/decline`).send({})],
 ];
 
-it.each(WRITES)('%s answers as it does when the database fails, changes nothing, and gives its connection back', async (what, lock, asked, message) => {
+it.each(WRITES)('%s says that it was not made once it has waited its time, changes nothing, and gives its connection back', async (what, lock, asked) => {
   jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 700);
   const before = await stored();
   const hold = takeRows(prisma, lock);
   const pid = await hold.taken();
   try {
     const { status, body } = await asked().timeout(3_000);
-    expect({ what, status, body: body as unknown }).toMatchObject({ what, status: 500, body: { message } });
+    expect({ what, status, body: body as unknown }).toEqual({ what, status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
     expect(await waitingFor(prisma, pid)).toEqual([]);
   } finally {
     await hold.letGo();

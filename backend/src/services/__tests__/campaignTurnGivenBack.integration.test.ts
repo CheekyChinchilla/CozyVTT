@@ -125,7 +125,6 @@ describe('the turn of a change of the campaign’s row', () => {
   // The deletion of a map waits, once it has the campaign, for an update of a game system that is changing the map.
   it('is given longer than an update of a game system holds a map', () => {
     expect(CAMPAIGN_TURN_LIMITS.workMs).toBeGreaterThanOrEqual(REPLACING_TRANSACTION.timeout + 15_000);
-    expect(CAMPAIGN_TURN_LIMITS.workMs).toBeLessThan(WAITING_TRANSACTION.timeout / 2);
   });
 
   it('ends nothing but itself where a change it gave up on fails later', async () => {

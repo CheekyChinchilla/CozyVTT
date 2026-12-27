@@ -16,9 +16,6 @@ import { backgroundWork } from '../../utils/backgroundWork';
 import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { toJson } from '../../utils/prisma-json';
-import { ACCOUNT_DELETION } from '../../services/accountDeletion';
-import { CAMPAIGN_DELETION_TIMEOUT_MS, WAITING_TRANSACTION } from '../../services/changeThatWaits';
-import { REPLACING_TRANSACTION } from '../../services/installedGameSystems';
 
 jest.setTimeout(20000);
 
@@ -293,10 +290,6 @@ describe('a change that waits for the campaign', () => {
     });
     expect(status).toBe(200);
     expect((await stored()).sessions[0].notes).toBe('The mill burnt down.');
-  });
-
-  it('gives a change that waits longer than a deletion may hold what it waits for', () => {
-    expect(WAITING_TRANSACTION.timeout).toBeGreaterThan(Math.max(CAMPAIGN_DELETION_TIMEOUT_MS, ACCOUNT_DELETION.timeout, REPLACING_TRANSACTION.timeout));
   });
 
   it('ends the same way for the deletion of a map, which waits for a change of it', async () => {

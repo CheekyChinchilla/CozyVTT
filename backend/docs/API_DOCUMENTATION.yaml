@@ -88,7 +88,11 @@ info:
 
     ## Changes that wait
     A change that needs something another request has for long, such as a
-    campaign that is being deleted, waits for it. One account may have 20
+    campaign that is being deleted, waits for it. One that has waited 18
+    seconds answers 503 `Someone else is changing this, so your change was
+    not made. Try again in a moment.` A save over a document or a drawn
+    picture has 38 seconds for all it waits for, the deletion of an account
+    30, and that of a campaign two minutes. One account may have 20
     changes waiting at once, over REST and at the live table together; past
     that, a request that could wait answers 429 `You have too many changes
     waiting already. This one was not made: try again in a moment.` All
@@ -375,8 +379,8 @@ tags:
       handed the role over meanwhile, or a member who has left, is answered
       403 as they would be any day, and nothing is changed. The same goes for
       Sessions, Maps, Creatures, Token Templates, Documents and Invitations.
-      A change that has waited too long, two and a half minutes for most, is
-      answered 500, and nothing is changed.
+      A change that has waited 18 seconds is answered 503, and nothing is
+      changed ("Changes that wait", above).
   - name: Sessions
     description: Game session lifecycle management
   - name: Characters
@@ -386,8 +390,8 @@ tags:
       A save, a discard and an assignment wait for another change of the same
       character. The caller's role in its campaign, and which campaign that
       is, are read again once the wait is over, and the request is answered
-      as if it had come then. A save that has waited two and a half minutes
-      is answered 500, and nothing is changed.
+      as if it had come then. A save that has waited 18 seconds is answered
+      503, and nothing is changed.
   - name: Assets
     description: |
       File upload and asset management.
@@ -1760,7 +1764,7 @@ paths:
         not change the answer; a shutdown waits up to 4 seconds for the
         removal to finish. A deletion that is not done after half a minute,
         such as one that waits for a campaign being deleted that has files of
-        the user's, is answered 500, and nothing is changed.
+        the user's, is answered 503, and nothing is changed.
 
         The user's campaigns are checked before anything is written. A campaign
         the user owns whose GM seat another member holds passes to that GM.
@@ -2476,7 +2480,7 @@ paths:
         checked, and the 409 for a user who sits as GM of any campaign, owned
         or not, or owns one whose GM seat is empty, are as for
         `DELETE /api/auth/account`, and so are the removal of the personal files
-        just after the answer and the 500 after half a minute. No password is asked for, so the wrong-password
+        just after the answer and the 503 after half a minute. No password is asked for, so the wrong-password
         allowance does not apply; only the general API limit can answer 429.
       operationId: deleteUser
       security:
@@ -3165,10 +3169,10 @@ paths:
         and who the caller is is asked again after that: one who is neither
         its owner nor an admin by then gets 403 and nothing is deleted, and
         one whose role changed but who still may delete it deletes none of
-        the assets in `deleteFiles`. A deletion that is not done after two
-        minutes, its waiting included, is answered 500, and nothing is
-        deleted, no asset either. So is one with `deleteFiles` where the
-        server's disk does not give the text of a document that someone is
+        the assets in `deleteFiles`. A deletion that still waits for another
+        change after two minutes is answered 503, and one whose own work is
+        not done by then 500; nothing is deleted, no asset either. One with
+        `deleteFiles` is answered 500 as well where the server's disk does not give the text of a document that someone is
         saving within ten seconds.
       operationId: deleteCampaign
       security:
@@ -8000,10 +8004,11 @@ paths:
         thumbnail is made again, `fileSize` and `mimeType` are updated, and
         the picture is then served with a new ETag (see
         `GET /api/assets/maps/{id}`). Saves of one picture run one at a time;
-        one whose file the disk has not written 45 seconds after its turn
-        came answers 500, and the next has its turn. The bundled proxy
-        answers 504 itself after 60 seconds, the wait for the turn included;
-        another proxy may give up sooner.
+        each has 38 seconds for its turn, for the disk, and for whoever else
+        is changing the picture. One whose file the disk has not written by
+        then answers 500, and one that still waits for somebody 503, with the
+        old picture kept, before the bundled proxy stops waiting after 60
+        seconds; another proxy may give up sooner.
         The answer's `imageUrl` is the address to give the map with
         `PUT /api/campaigns/{campaignId}/maps/{id}`: the picture's address with
         `?v=<the time in ms>`, which changes on every save, so each open table
@@ -8279,13 +8284,12 @@ paths:
         text replaces the old whole: a save that fails before the new text is
         in place leaves the previous text, and one the database fails to
         store after that answers 500 with the new text kept. Of two saves at
-        once the later one wins; one whose file the disk has not written 45
-        seconds after its turn came answers 500, and the next has its turn.
-        The bundled proxy answers 504 itself after 60 seconds, the wait for
-        the turn included; another proxy may give up sooner. A save waits two
-        and a half minutes at most for whoever else is changing the document
-        or a picture it names, such as the deletion of its campaign, and then
-        answers 500 with the previous text kept. A document
+        once the later one wins. A save has 38 seconds for its turn, for the
+        disk, and for whoever else is changing the document or a picture it
+        names, such as the deletion of its campaign. One whose file the disk
+        has not written by then answers 500, and one that still waits for
+        somebody 503, with the previous text kept, before the bundled proxy
+        stops waiting after 60 seconds; another proxy may give up sooner. A document
         deleted while it is being saved answers 404, and nothing of it is kept.
       operationId: updateDocumentContent
       security:

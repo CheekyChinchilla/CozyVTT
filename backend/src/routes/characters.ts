@@ -194,7 +194,7 @@ const CHARACTER_SUMMARY_SELECT = {
  * Create a new character
  * Requires: Authentication
  */
-router.post('/', authenticated, judgedAsItIsNow(async (req, res) => {
+router.post('/', authenticated, judgedAsItIsNow(async (req, res, until) => {
   try {
     const userId = req.session.userId!;
 
@@ -411,7 +411,7 @@ router.post('/', authenticated, judgedAsItIsNow(async (req, res) => {
       await holdToLoadedPackage(tx, entry);
 
       return created;
-    });
+    }, { until });
 
     // The campaign's open pages bring the new character into their roster.
     if (campaignId) announceCharacter(campaignId, 'character.assigned', character.id, userId);
@@ -734,7 +734,7 @@ async function overStoredSheet(id: string, sheetToStore: (stored: Prisma.JsonVal
  * Requires: Authentication
  * Authorization: Character owner OR campaign GM (if character is in a campaign)
  */
-router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
+router.put('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -934,7 +934,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
         if (written.count === 0) return null;
         if (isPackageSheet) await holdToLoadedPackage(tx, entry);
         return asSaved(tx, id);
-      });
+      }, { until });
     } else if (keepsGmNotes || isPackageSheet || (data !== undefined && conversion !== null)) {
       // Saved whatever changed in between, so the GM's notes and the records
       // kept are the ones stored at the moment of the write, under the row's
@@ -951,13 +951,13 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
         });
         if (isPackageSheet) await holdToLoadedPackage(tx, entry);
         return asSaved(tx, id);
-      });
+      }, { until });
     } else {
       change = await changeThatWaits(userId, async (tx) => {
         const { count } = await tx.character.updateMany({ where: stillOnSystem, data: updateData });
         await holdToJudgement(tx, character, userId, membership?.role);
         return count === 0 ? null : asSaved(tx, id);
-      });
+      }, { until });
     }
     if (change === null) return characterChanged(res);
     const { saved: updatedCharacter, tableId } = change;
@@ -1033,7 +1033,7 @@ export const RETIRED_PART_REFUSED = { error: 'Validation Error', message: 'That 
  * under the row's lock; the answer is the sheet as the reader reads it,
  * with its new version, and the campaign is told as for a save.
  */
-router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req, res) => {
+router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req, res, until) => {
   try {
     const userId = req.session.userId!;
     const { id, partId } = req.params;
@@ -1067,7 +1067,7 @@ router.delete('/:id/retired/:partId', authenticated, judgedAsItIsNow(async (req,
       if (!discarded.found) return null;
       await tx.character.update({ where: { id }, data: { data: toJson(discarded.sheet) } });
       return asSaved(tx, id);
-    });
+    }, { until });
     if (change === null) return res.status(404).json(RETIRED_NOT_KEPT);
 
     const { saved: updated, tableId } = change;
@@ -1158,7 +1158,7 @@ router.delete('/:id', authenticated, async (req: AuthenticatedRequest, res: Resp
  * Authorization: Character owner only
  * Validation: User must be a member of the target campaign (if assigning)
  */
-router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
+router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res, until) => {
   try {
     const userId = req.session.userId!;
     const { id } = req.params;
@@ -1241,7 +1241,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
           },
         });
         return { updatedCharacter, leftRosterOf };
-      });
+      }, { until });
 
       if (leftRosterOf) announceCharacter(leftRosterOf, 'character.unassigned', id, ownerId);
 
@@ -1329,7 +1329,7 @@ router.post('/:id/assign', authenticated, judgedAsItIsNow(async (req, res) => {
         },
       });
       return { updatedCharacter, leftRosterOf };
-    });
+    }, { until });
 
     // Both campaigns' open pages follow: the one it left, and the one it joined.
     if (leftRosterOf) announceCharacter(leftRosterOf, 'character.unassigned', id, userId);

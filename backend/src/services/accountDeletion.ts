@@ -92,7 +92,7 @@ export type AccountDeletion =
  * sessions) are not bounded, and a deletion that ran out of time answered
  * 500 and changed nothing, so the account could not be deleted at all.
  */
-export const ACCOUNT_DELETION = { maxWait: 10_000, timeout: 30_000 };
+export const ACCOUNT_DELETION = { maxWait: 10_000, timeout: 30_000, workMs: 5_000 };
 
 /** The uses of a personal upload that count at deletion: their own characters go with them. */
 async function usesAtDeletion(assetId: string, userId: string, db?: Prisma.TransactionClient): Promise<FoundUse[]> {

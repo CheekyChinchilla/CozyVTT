@@ -33,7 +33,7 @@ import {
 } from '../services/permissions';
 import { within } from '../utils/mapTokens';
 import { FILE_SAVE_LIMITS, saveInTurn } from '../services/fileSaves';
-import { changeThatWaits, WAITING_TRANSACTION } from '../services/changeThatWaits';
+import { changeThatWaits } from '../services/changeThatWaits';
 import { refusalOf } from '../services/gmNow';
 import { changeAsJudged, groundsFor, keepWhatIsThere, noteOthersUses } from '../services/assetGrounds';
 import { JudgedByWhatWas, judgedAsItIsNow } from '../services/judgedAgain';
@@ -768,7 +768,7 @@ const assetInUse = ({ usage, omitted }: { usage: AssetUsageView['usage'] | [type
  * may see, and what is theirs is answered before a refusal: the rest is
  * looked at only where there is nothing of theirs to answer with.
  */
-router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
+router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
   try {
     const { id } = req.params;
     const userId = req.session.userId!;
@@ -821,7 +821,7 @@ router.delete('/:id', authenticated, judgedAsItIsNow(async (req, res) => {
     // that still names it.
     await changeAsJudged(judged, (tx) => tx.asset.delete({
       where: { id },
-    }));
+    }), { until });
 
     // Delete file from filesystem
     try {
@@ -1005,7 +1005,7 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
  * A PDF cannot be edited here; it is a file, not text. The size recorded on
  * the row is updated so the library keeps telling the truth about it.
  */
-router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, res) => {
+router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, res, until) => {
   try {
     const parsed = UpdateDocumentContentSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -1044,11 +1044,10 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     // together. Two at once each replaced the whole file, but their size
     // updates could land the other way round and record the size of the text
     // that lost.
-    const updated = await saveInTurn(asset.id, (turn) => savingText(asset.id, assetIdsNamedInBytes(bytes), async (names) => {
+    const updated = await saveInTurn(userId, asset.id, until, (turn) => savingText(asset.id, assetIdsNamedInBytes(bytes), async (names) => {
       // On the disk before the transaction, which then holds a connection for a rename and no longer.
       const text = await turn.written(writeBeside(documentPath, bytes));
-      // One limit for all it changes.
-      const time = { until: Date.now() + WAITING_TRANSACTION.timeout };
+      const time = { ...FILE_SAVE_LIMITS, until };
       // Players are shown nothing the text in place does not name from here on, whatever becomes of the rest.
       await changeAsJudged(judged, names.leaveUnread, time);
       // With its row held, so who may change it is as it was judged, and a delete waits and then removes what is put here.
@@ -1081,7 +1080,7 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     logger.error('Error updating document content', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to save document' });
   }
-}, assetChanged));
+}, assetChanged, FILE_SAVE_LIMITS));
 
 /** What a request to write over a picture other than a drawn one is told. */
 export const NOT_A_DRAWN_PICTURE = 'Only a picture drawn in CozyVTT can be saved over. Upload a new picture instead.';
@@ -1162,8 +1161,9 @@ router.put(
   async (req: PictureReplaceRequest, res: Response) => {
     const upload = req.file!.path;
     let making: Promise<string | null> | undefined;
+    const until = Date.now() + FILE_SAVE_LIMITS.timeout;
     /** The save, as the status and body to answer with. */
-    const save = (): Promise<[number, object]> => saveInTurn(req.replacing!, async (turn) => {
+    const save = (): Promise<[number, object]> => saveInTurn(req.session.userId!, req.replacing!, until, async (turn) => {
       // Asked again in the picture's turn: a save, a delete or a move may
       // have landed since the upload began, and its sender stopped being the GM.
       const judged = await groundsFor({ assetId: req.replacing!, userId: req.session.userId!, isAdmin: false, removes: false });
@@ -1194,7 +1194,7 @@ router.put(
         thumbnail && thumbnailPath ? turn.written(copyBeside(thumbnail, storedFilePath(thumbnailPath))) : null,
       ]);
       // With its row held, so whose it is is as it was judged, and a delete waits and then removes what is put here.
-      const time = { until: Date.now() + WAITING_TRANSACTION.timeout };
+      const time = { ...FILE_SAVE_LIMITS, until };
       const updated = await changeAsJudged(judged, async (tx) => {
         const saved = await tx.asset.update({
           where: { id: asset.id },
@@ -1221,7 +1221,7 @@ router.put(
     let answer: [number, object] | null = null;
     try {
       // Judged again where it was judged by what was so before it had the picture.
-      for (let attempt = 0; answer === null && attempt < JUDGED_AGAIN_AT_MOST; attempt += 1) {
+      for (let attempt = 0; answer === null && (attempt === 0 || (attempt < JUDGED_AGAIN_AT_MOST && Date.now() < until)); attempt += 1) {
         answer = await save().catch((error: unknown) => {
           if (error instanceof JudgedByWhatWas) return null;
           throw error;
@@ -1706,7 +1706,7 @@ router.get('/avatars/:userId', authenticated, async (req: AuthenticatedRequest, 
  * An admin moving someone else's personal file out of their library puts it in
  * front of a table or everyone, so that move is written to the Activity log.
  */
-router.patch('/:id/scope', authenticated, judgedAsItIsNow(async (req, res) => {
+router.patch('/:id/scope', authenticated, judgedAsItIsNow(async (req, res, until) => {
   try {
     const { id } = req.params;
     const parsed = UpdateAssetScopeSchema.safeParse(req.body);
@@ -1828,7 +1828,7 @@ router.patch('/:id/scope', authenticated, judgedAsItIsNow(async (req, res) => {
         campaignId: resolvedCampaignId,
       },
       select: ASSET_PUBLIC_SELECT,
-    }));
+    }), { until });
 
     // Only an admin can move another user's personal file: anyone else is
     // refused above by mayChangeAsset.

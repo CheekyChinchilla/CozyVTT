@@ -24,7 +24,8 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
-import { WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { NOT_MADE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { FILE_SAVE_LIMITS } from '../../services/fileSaves';
 import { getFilePath } from '../../utils/fileUtils';
 import { DRAWN_MAP_TAG } from '../../validators/assetLimits';
 
@@ -66,14 +67,14 @@ type Rows = (ids: string[]) => (tx: Prisma.TransactionClient) => Promise<unknown
 const theFiles: Rows = (ids) => (tx) => tx.asset.updateMany({ where: { id: { in: ids } }, data: { description: 'Held' } });
 const theCampaign: Rows = () => (tx) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
 
-const CHANGES: [what: string, on: AssetType, mine: boolean, held: Rows, send: Send, failure: string][] = [
-  ['the delete of a file', 'MAP', false, theFiles, (id) => gm.delete(`/api/assets/${id}?force=true`), 'Failed to delete asset'],
-  ['the move of a file out of its campaign', 'MAP', false, theFiles, (id) => gm.patch(`/api/assets/${id}/scope`).send({ scope: 'USER' }), 'Failed to update asset scope'],
-  ['the move of a file into a campaign', 'MAP', true, theCampaign, (id) => gm.patch(`/api/assets/${id}/scope`).send({ scope: 'CAMPAIGN', campaignId }), 'Failed to update asset scope'],
-  ['the save of a document', 'DOCUMENT', false, theFiles, (id) => gm.put(`/api/assets/documents/${id}/content`).send({ content: 'The bridge is out.' }), 'Failed to save document'],
-  ['the save of a picture', 'MAP', false, theFiles, (id) => gm.put(`/api/assets/${id}/picture`).attach('file', PNG, 'cellar.png'), 'Failed to save the picture'],
-  ['a new document of a campaign', 'DOCUMENT', false, theCampaign, () => gm.post('/api/assets/documents').send({ name: 'Notice', format: 'md', content: 'The bridge is out.', scope: 'CAMPAIGN', campaignId }), 'Failed to create document'],
-  ['an upload to a campaign', 'MAP', false, theCampaign, () => gm.post('/api/assets/upload').field({ type: 'MAP', scope: 'CAMPAIGN', campaignId }).attach('file', PNG, 'cellar.png'), 'Failed to save asset'],
+const CHANGES: [what: string, on: AssetType, mine: boolean, held: Rows, send: Send][] = [
+  ['the delete of a file', 'MAP', false, theFiles, (id) => gm.delete(`/api/assets/${id}?force=true`)],
+  ['the move of a file out of its campaign', 'MAP', false, theFiles, (id) => gm.patch(`/api/assets/${id}/scope`).send({ scope: 'USER' })],
+  ['the move of a file into a campaign', 'MAP', true, theCampaign, (id) => gm.patch(`/api/assets/${id}/scope`).send({ scope: 'CAMPAIGN', campaignId })],
+  ['the save of a document', 'DOCUMENT', false, theFiles, (id) => gm.put(`/api/assets/documents/${id}/content`).send({ content: 'The bridge is out.' })],
+  ['the save of a picture', 'MAP', false, theFiles, (id) => gm.put(`/api/assets/${id}/picture`).attach('file', PNG, 'cellar.png')],
+  ['a new document of a campaign', 'DOCUMENT', false, theCampaign, () => gm.post('/api/assets/documents').send({ name: 'Notice', format: 'md', content: 'The bridge is out.', scope: 'CAMPAIGN', campaignId })],
+  ['an upload to a campaign', 'MAP', false, theCampaign, () => gm.post('/api/assets/upload').field({ type: 'MAP', scope: 'CAMPAIGN', campaignId }).attach('file', PNG, 'cellar.png')],
 ];
 
 /** A file on disk and its row, in the campaign or in its GM's own library. */
@@ -94,7 +95,7 @@ const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolv
 const stored = () => prisma.asset.findMany({ where: { uploadedById: gmId }, omit: { picturesReadAt: true }, orderBy: { id: 'asc' } });
 const onDisk = () => fs.readdirSync(UPLOAD_DIR, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map(({ parentPath, name }) => path.join(parentPath, name)).sort();
 
-describe.each(CHANGES)('%s whose row is held', (_what, on, mine, held, send, failure) => {
+describe.each(CHANGES)('%s whose row is held', (_what, on, mine, held, send) => {
   it('leaves the database to everyone else while many wait, and is made once the row is free', async () => {
     const ids = await Promise.all(Array.from({ length: MANY }, () => file(on, mine)));
     const hold = takeRows(prisma, held(ids));
@@ -110,15 +111,15 @@ describe.each(CHANGES)('%s whose row is held', (_what, on, mine, held, send, fai
     for (const { status, body } of await Promise.all(sent)) expect({ made: status === 200 || status === 201, body: body as unknown }).toMatchObject({ made: true });
   });
 
-  it('gives up as it always did, having changed nothing, once it has waited as long as it may', async () => {
-    jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 700);
+  it('gives up and says so, having changed nothing, once it has waited as long as it may', async () => {
+    for (const limits of [WAITING_TRANSACTION, FILE_SAVE_LIMITS]) jest.replaceProperty(limits, 'timeout', 700);
     const id = await file(on, mine);
     const before = [await stored(), onDisk()];
     const hold = takeRows(prisma, held([id]));
     const pid = await hold.taken();
     try {
       const { status, body } = await send(id);
-      expect({ status, body: body as unknown }).toEqual({ status: 500, body: { error: 'Internal Server Error', message: failure } });
+      expect({ status, body: body as unknown }).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
       expect(await waitingFor(prisma, pid)).toEqual([]);
     } finally {
       await hold.letGo();

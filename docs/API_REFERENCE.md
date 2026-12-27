@@ -120,7 +120,7 @@ All endpoints are prefixed with `/api`. Requests and responses use JSON (`Conten
 
 A request holding U+0000, the null character, anywhere in its body, a key included, as `%00` in its path or query string, or in an upload's form field or file name, answers `400` with `{ "error": "Validation Error", "message": "Text cannot contain the null character (U+0000)." }` and changes nothing, whichever endpoint it is for: the database cannot store the character. A password is the exception, and is taken as it is sent: `password`, `newPassword` and `currentPassword` on the sign-in, registration, setup, password, account deletion and two-factor routes, and `currentPassword` on `PUT /api/users/:id` and on making, changing and regenerating an API key, each only at the top of its own route's body. The live table refuses an event holding one with the same message.
 
-A change that needs something another request has for long, such as a campaign that is being deleted, waits for it. One that has waited too long, two and a half minutes for most, answers the `500` it gives where the database fails, and nothing is changed. At the live table a message, a roll, a change of hit points or hit dice and a reset of the explored areas wait five seconds, and are then refused with a message saying that the change was not made; one member's are made in the order they were sent, for each campaign's messages, its rolls and each character. The deletion of a campaign has two minutes in all, its own work included, and an account's has half a minute; one that gives up has deleted nothing.
+A change that needs something another request has for long, such as a campaign that is being deleted, waits for it. One that has waited too long, 18 seconds for most, answers `503` with "Someone else is changing this, so your change was not made. Try again in a moment.", and nothing is changed: that comes before the 30 seconds after which CozyVTT's own pages stop waiting. At the live table a message, a roll, a change of hit points or hit dice and a reset of the explored areas wait five seconds, and are then refused with a message saying that the change was not made; one member's are made in the order they were sent, for each campaign's messages, its rolls and each character. A save over a document or a drawn picture has 38 seconds for all it waits for, the deletion of an account half a minute, and that of a campaign two minutes; a deletion that gives up has deleted nothing.
 
 One account may have 20 changes waiting at once, over REST and at the live table together. Past that, a request that could wait answers `429` with "You have too many changes waiting already. This one was not made: try again in a moment." All accounts together may have 100 waiting; one that would have to wait past that answers `503` with "The server has too many changes waiting already. This one was not made: try again in a moment.", and one that need not wait is made. At the live table the same messages are sent as an `error`, once in ten seconds for each event.
 
@@ -967,7 +967,7 @@ A character that had the value of an unreleased game system before 1.7.0 now has
 
 Send `updatedAt` exactly as `GET /api/characters/:id` gave it, and the save is refused with **409 Conflict** if the character has changed since (another save, or hit points changed at the table). Nothing is written; load the character again and make the change on the new version. Leave `updatedAt` out and the save is made whatever changed in between. A successful save returns the character with its new `updatedAt`.
 
-A save waits for another change of the same character. Where the campaign's GM has handed the role over by then, or the character has left the campaign, it is answered as if it had come then. The same goes for discarding a kept value and for assigning a character. A save that has waited two and a half minutes answers `500`, and nothing is changed. One whose campaign has changed each of the five times it is about to be made is answered `409` with `code: "CHARACTER_CHANGED"`, and nothing is changed.
+A save waits for another change of the same character. Where the campaign's GM has handed the role over by then, or the character has left the campaign, it is answered as if it had come then. The same goes for discarding a kept value and for assigning a character. A save that has waited 18 seconds answers `503`, and nothing is changed. One whose campaign has changed each of the five times it is about to be made is answered `409` with `code: "CHARACTER_CHANGED"`, and nothing is changed.
 
 A new `tokenImageUrl` is also put on the character's tokens, in every campaign the caller is a player or the GM of; for a GM saving a player's character, only in campaigns that GM runs. The tokens take it a moment after the answer, which does not wait for them or mention them. Tokens left in a campaign the owner is no longer in keep their picture.
 
@@ -1679,14 +1679,14 @@ its uploader or a platform admin. Anyone else gets `404`. A PDF answers `400`: o
 Markdown can be edited in place. Takes `{ content }` under the same limits as
 creation. Readers see the new text the next time they open it; there is no
 live refresh. A document that changed hands while the save waited is judged as
-it is by then. Saves of one document run one at a time, and one whose file the
-server's disk has not written 45 seconds after its turn came answers `500`, and
-so does one that has waited two and a half minutes for whoever else is changing
-the document or a picture it names, such as the deletion of its campaign. The
-bundled proxy answers `504` itself after 60 seconds, the wait for the turn
-included; another proxy may give up sooner. A `500` leaves the old text, unless
-the database failed once the new one was in place: read the document again
-before you send it again.
+it is by then. Saves of one document run one at a time. A save has 38 seconds
+for its turn, for the server's disk, and for whoever else is changing the
+document or a picture it names, such as the deletion of its campaign. One whose
+file the disk has not written by then answers `500`, and one that still waits
+for somebody `503`, before the bundled proxy stops waiting after 60 seconds;
+another proxy may give up sooner. A `503` leaves the old text. So does a `500`,
+unless the database failed once the new one was in place: read the document
+again before you send it again.
 
 ---
 
@@ -1706,9 +1706,8 @@ leaves the old picture as it was. Answers `{ asset, imageUrl }`, where
 save: give it to the map with `PUT /api/campaigns/:id/maps/:mapId` so open
 tables load the new picture. Counted against the upload rate limit. A picture
 that was moved, or whose campaign has another GM, once the saves ahead of this
-one are done is judged as it is by then. One whose file the server's disk has
-not written 45 seconds after its turn came answers `500`, and a proxy may give
-up first, as for a document's text above.
+one are done is judged as it is by then. It has 38 seconds for all it waits for
+and answers `500` or `503` after them, as for a document's text above.
 
 ---
 

@@ -256,7 +256,9 @@ import {
   NewDrawingSchema, DrawingPreviewSchema, DrawingAddEventSchema, DrawingRemoveEventSchema, DrawingClearMineEventSchema,
   DrawingClearEventSchema, DrawingPreviewEventSchema, DrawingsRequestEventSchema,
 } from '../validators/drawings';
-import { FILE_SAVE_LIMITS } from '../services/fileSaves';
+import { ACCOUNT_DELETION } from '../services/accountDeletion';
+import { longestChange } from '../services/changeThatWaits';
+import { longestSave } from '../services/fileSaves';
 import { UVTT_IMPORT_MAX_WAIT_MS, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/uvttImportQueue';
 import { Prisma, type MapDrawing } from '@prisma/client';
 import { GameSystem, SUPPORTED_GAME_SYSTEMS, isSupportedGameSystem } from '../game-systems';
@@ -1977,11 +1979,25 @@ describe('the Universal VTT import\'s longest wait', () => {
   });
 });
 
-describe('a save over a document or a drawn picture that the disk stops', () => {
+describe('a change that waits for what someone else has', () => {
+  // Beside the change, a request does a few short reads.
+  const READS_MS = 2_000;
+
+  it('says that it was not made before the page stops waiting', () => {
+    const page = /axios\.create\(\{[^}]*\btimeout: (\d+),/.exec(read('frontend/src/services/api.ts'));
+    if (!page) throw new Error('the page\'s client sets no timeout; teach this test where it is');
+    expect(longestChange() + READS_MS).toBeLessThanOrEqual(Number(page[1]));
+  });
+
+  // The page leaves these to the proxy (longRequests.test.ts).
+  it.each(['/api/auth/account', '/api/users/u1'])('%s says that the account was not deleted at least five seconds before nginx stops waiting', (route) => {
+    expect(longestChange(ACCOUNT_DELETION) + READS_MS + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
+  });
+});
+
+describe('a save over a document or a drawn picture that has to wait', () => {
   it.each(['/api/assets/documents/d1/content', '/api/assets/a1/picture'])('%s is answered at least five seconds before nginx stops waiting', (route) => {
-    // The write, then what was written beside the file removed, then the upload.
-    const slowest = FILE_SAVE_LIMITS.writeMs + 2 * FILE_SAVE_LIMITS.tidyMs;
-    expect(slowest + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
+    expect(longestSave() + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
   });
 });
 
