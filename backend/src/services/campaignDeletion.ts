@@ -19,15 +19,17 @@
  *   offered or deleted (as mayRemoveAsset holds an uploader to); others'
  *   as far as one request reads, as the Asset Library's delete does.
  *
- * The uses are read again inside the deletion, under the lock on the
- * campaign's row, so a file that came to be used elsewhere after the list
- * was shown moves to its uploader as the others do. The rows go with the
- * campaign in one transaction and the files after it commits.
+ * What uses the files is read again by the deletion, so a file that came to
+ * be used elsewhere after the list was shown moves to its uploader as the
+ * others do. That is a long look, taken before the deletion has any row; once
+ * it has them it looks only at what has changed since (namedElsewhereSince).
+ * The rows go with the campaign in one transaction and the files after it
+ * commits.
  */
 
 import { Prisma, type Asset, type AssetType } from '@prisma/client';
 import { prisma } from '../config/database';
-import { findUses, type AssetUseKind } from './assetUsage';
+import { findUses, namedElsewhereSince, thisMoment, type AssetUseKind } from './assetUsage';
 import { mayRemoveAsset } from './assetRemoval';
 import { changeThatWaits } from './changeThatWaits';
 import { isAdminNow } from './permissions';
@@ -54,13 +56,13 @@ const GOES_WITH_THE_CAMPAIGN: ReadonlySet<AssetUseKind> = new Set<AssetUseKind>(
   'map', 'token', 'creature', 'tokenTemplate', 'campaignSetting', 'vibePeriod',
 ]);
 
-/** Whether everything that uses the asset goes with the campaign, read through `db`, and by what documentsRead read just before (`unkept`). */
-async function usedOnlyBy(campaignId: string, assetId: string, unkept: NamedUnkept, db: Prisma.TransactionClient): Promise<boolean> {
+/** Whether everything that uses the asset goes with the campaign, and by what documentsRead read just before (`unkept`). */
+async function usedOnlyBy(campaignId: string, assetId: string, unkept: NamedUnkept): Promise<boolean> {
   if ([...unkept.values()].some((named) => named.has(assetId))) return false;
   const [uses, shownInDocuments, sharedElsewhere] = await Promise.all([
-    findUses(assetId, db),
-    db.documentPicture.count({ where: { pictureId: assetId } }),
-    db.campaignDocument.count({ where: { assetId, campaignId: { not: campaignId } } }),
+    findUses(assetId),
+    prisma.documentPicture.count({ where: { pictureId: assetId } }),
+    prisma.campaignDocument.count({ where: { assetId, campaignId: { not: campaignId } } }),
   ]);
   if (shownInDocuments > 0 || sharedElsewhere > 0) return false;
   return uses.every((use) => GOES_WITH_THE_CAMPAIGN.has(use.kind) && use.campaignId === campaignId);
@@ -90,8 +92,8 @@ async function filesTheyMayRemove(files: CampaignFile[], viewer: { userId: strin
   return allowed;
 }
 
-function campaignFiles(campaignId: string, db: Prisma.TransactionClient = prisma): Promise<CampaignFile[]> {
-  return db.asset.findMany({
+function campaignFiles(campaignId: string): Promise<CampaignFile[]> {
+  return prisma.asset.findMany({
     where: { campaignId, scope: 'CAMPAIGN' },
     select: { id: true, name: true, type: true, scope: true, uploadedById: true, campaignId: true },
     orderBy: { name: 'asc' },
@@ -108,13 +110,21 @@ export async function campaignFilesOnDeletion(
   const unkept = await documentsRead(campaignId, files, viewer.userId);
   if (unkept === null) return { files: deletable, kept: files.length };
   for (const file of await filesTheyMayRemove(files, viewer)) {
-    if (await usedOnlyBy(campaignId, file.id, unkept, prisma)) deletable.push({ id: file.id, name: file.name, type: file.type });
+    if (await usedOnlyBy(campaignId, file.id, unkept)) deletable.push({ id: file.id, name: file.name, type: file.type });
   }
   return { files: deletable, kept: files.length - deletable.length };
 }
 
-/** How long the deletion may wait for a connection, and how long it may take in all, its waiting included: a large campaign's cascade is a long write. */
-export const CAMPAIGN_DELETION = { maxWait: 10_000, timeout: 120_000 };
+/**
+ * How long the deletion may take. `timeout`: to look at what uses the files,
+ * and to go on asking for what someone else has; one that has not all it needs
+ * by then deletes nothing, and says so before the bundled proxy stops waiting
+ * after 60 seconds. `maxWait`: for a connection. `workMs`: once it has its
+ * rows, for the deletion itself, which nobody else holds up: a large
+ * campaign's cascade is a long write, and one that was cut off could never be
+ * made. The proxy may answer 504 while that goes on.
+ */
+export const CAMPAIGN_DELETION = { maxWait: 5_000, timeout: 40_000, workMs: 120_000 };
 
 /** Thrown where the caller may not delete the campaign by the time the deletion has its row, or there is none any more. Nothing has changed. */
 export class NotDeleted extends Error {
@@ -135,9 +145,9 @@ async function standingOf(db: Prisma.TransactionClient, campaignId: string, view
  * the campaign moves to its uploader's personal library. An id that is not
  * one of the campaign's files is ignored. Answers how many files went.
  *
- * It may wait a long time for the campaign's row and its files', holding
- * nothing (changeThatWaits), and gives up at CAMPAIGN_DELETION's limit with
- * nothing deleted. Throws NotDeleted where the caller is neither its owner nor
+ * It takes every row it changes or deletes at once, for that change alone, and
+ * waits for them holding nothing (changeThatWaits). It gives up at
+ * CAMPAIGN_DELETION's limit with nothing deleted. Throws NotDeleted where the caller is neither its owner nor
  * an administrator by then. One who still is, but has lost a role that let
  * them delete its files, deletes none.
  */
@@ -147,16 +157,19 @@ export async function deleteCampaignAndFiles(
   deleteFiles: readonly string[]
 ): Promise<{ deletedFiles: number }> {
   const asked = new Set(deleteFiles);
-  // Decided before the transaction: it reads other tables and may read older
-  // documents for the pictures they show, which is no work to hold a lock for.
-  let mayGo = new Set<string>();
-  let unkept: NamedUnkept | null = null;
+  const until = Date.now() + CAMPAIGN_DELETION.timeout;
+  // Decided before the transaction: it reads every table that can name a file
+  // and may read older documents for the pictures they show, which is no work
+  // to hold a lock for.
+  const mayGo: string[] = [];
+  const moment = await thisMoment();
   const judged = await standingOf(prisma, campaignId, viewer);
   if (asked.size > 0) {
     const files = await campaignFiles(campaignId);
-    unkept = await documentsRead(campaignId, files, viewer.userId);
-    if (unkept !== null) {
-      mayGo = new Set((await filesTheyMayRemove(files.filter((f) => asked.has(f.id)), { userId: viewer.userId, isAdmin: judged.isAdmin })).map((f) => f.id));
+    const unkept = await documentsRead(campaignId, files, viewer.userId);
+    for (const file of unkept === null ? [] : await filesTheyMayRemove(files.filter((f) => asked.has(f.id)), { userId: viewer.userId, isAdmin: judged.isAdmin })) {
+      if (Date.now() > until) throw new Error('What uses the campaign\'s files took too long to read');
+      if (unkept !== null && await usedOnlyBy(campaignId, file.id, unkept)) mayGo.push(file.id);
     }
   }
 
@@ -173,22 +186,20 @@ export async function deleteCampaignAndFiles(
       await tx.$queryRaw`SELECT id FROM ${Prisma.raw(`"${table}"`)} WHERE "campaignId" = ${campaignId} ORDER BY id FOR UPDATE`;
     }
     await waitForTheRest();
-    const may = now.isAdmin === judged.isAdmin && now.role === judged.role ? [...mayGo] : [];
-    const doomed: Array<Pick<Asset, 'id' | 'filePath' | 'thumbnailPath'>> = [];
-    if (unkept !== null && may.length > 0) {
-      const candidates = await tx.asset.findMany({
-        where: { id: { in: may }, campaignId, scope: 'CAMPAIGN' },
+    const may = now.isAdmin === judged.isAdmin && now.role === judged.role ? mayGo : [];
+    let doomed: Array<Pick<Asset, 'id' | 'filePath' | 'thumbnailPath'>> = [];
+    if (may.length > 0) {
+      const usedByNow = await namedElsewhereSince(moment, campaignId, may, tx);
+      doomed = await tx.asset.findMany({
+        where: { id: { in: may.filter((id) => !usedByNow.has(id)) }, campaignId, scope: 'CAMPAIGN' },
         select: { id: true, filePath: true, thumbnailPath: true },
       });
-      for (const file of candidates) {
-        if (await usedOnlyBy(campaignId, file.id, unkept, tx)) doomed.push(file);
-      }
       await tx.asset.deleteMany({ where: { id: { in: doomed.map((f) => f.id) } } });
     }
     await tx.asset.updateMany({ where: { campaignId, scope: 'CAMPAIGN' }, data: { scope: 'USER', campaignId: null } });
     await tx.campaign.delete({ where: { id: campaignId } });
     return doomed;
-  }, CAMPAIGN_DELETION);
+  }, { ...CAMPAIGN_DELETION, until });
 
   // The rows are gone; a file that cannot be removed is left for the Admin
   // Panel's leftover files check.

@@ -217,6 +217,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A file an administrator moves to a campaign while its owner's account is being deleted is kept.** It could be deleted with the account's own files.
 
+- **A campaign being deleted keeps nobody waiting while the server looks at what uses its files.** With many files that can take a while, and its table could not chat or roll until it was over. A file another campaign starts to use in that time is now kept, and goes to its uploader.
+
 - **A chat message that cannot be stored no longer stops the server.** If the database was away for a moment, one message sent then was enough, and every table was disconnected until the backend had started again. The message is now answered as not sent, and can be sent again.
 
 ### Security

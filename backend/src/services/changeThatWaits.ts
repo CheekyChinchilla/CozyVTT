@@ -1,13 +1,13 @@
 // ============================================
 // Changes that wait for a row someone else has
 //
-// The deletion of a campaign has the campaign's row and its files' for as
-// long as it takes. A change that waited for one of them in the database kept
-// a connection until then, and the server has ten: ten such requests, and
-// nobody else was answered. So a change asks for what it needs for a moment
-// only. Where someone has it the change is undone and gives its connection
-// back, and it is made again from its start after a pause, up to one limit
-// for all of it.
+// The deletion of a campaign has the campaign's row, its maps' and its files'
+// until it is made, and an update of a game system the maps it changes. A
+// change that waited for one of them in the database kept a connection until
+// then, and the server has ten: ten such requests, and nobody else was
+// answered. So a change asks for what it needs for a moment only. Where
+// someone has it the change is undone and gives its connection back, and it is
+// made again from its start after a pause, up to one limit for all of it.
 //
 // What waits is in this process's memory, and one member can send many changes
 // a second. So one sender may have so many waiting, and all of them together so

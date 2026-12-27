@@ -235,6 +235,41 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
   return uses;
 }
 
+/** A moment in the database's own count of its changes, for namedElsewhereSince. */
+export async function thisMoment(): Promise<string> {
+  const [{ now }] = await prisma.$queryRaw<{ now: string }[]>`SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS now`;
+  return now;
+}
+
+/**
+ * Which of `assetIds` anything that stays when the campaign goes has come to
+ * name since `moment`: a second look for a deletion that has its rows, after
+ * findUses was asked of each file before them. It reads only the rows changed
+ * since, by the transaction that wrote each (`xmin`), so it takes as long for
+ * a server with many maps as for one with few. An address is found wherever it
+ * stands in such a row, so a file may count as named that findUses would not
+ * list, and never the other way round.
+ */
+export async function namedElsewhereSince(moment: string, campaignId: string, assetIds: readonly string[], db: Prisma.TransactionClient): Promise<Set<string>> {
+  const ids = [...assetIds];
+  const since = Prisma.sql`age(xmin) <= age(${moment}::xid8::xid)`;
+  const named = await db.$queryRaw<{ id: string }[]>`
+    WITH changed(names) AS (
+      SELECT concat_ws(' ', "imageUrl", "baseLayerUrl", "spiritLayerUrl", tokens::text) FROM "Map" WHERE "campaignId" <> ${campaignId} AND ${since}
+      UNION ALL SELECT "tokenImageUrl" FROM "Character" WHERE ${since}
+      UNION ALL SELECT "tokenImageUrl" FROM "CharacterTemplate" WHERE ${since}
+      UNION ALL SELECT "imageUrl" FROM "CreatureTemplate" WHERE "campaignId" IS DISTINCT FROM ${campaignId} AND ${since}
+      UNION ALL SELECT "imageUrl" FROM "TokenTemplate" WHERE "campaignId" <> ${campaignId} AND ${since}
+      UNION ALL SELECT "vibeSettings"::text FROM "Campaign" WHERE id <> ${campaignId} AND ${since}
+    )
+    SELECT DISTINCT lower(found[1]) AS id
+    FROM changed, regexp_matches(names, '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', 'g') AS found
+    WHERE lower(found[1]) = ANY(${ids})
+    UNION SELECT "pictureId" FROM "DocumentPicture" WHERE "pictureId" = ANY(${ids})
+    UNION SELECT "assetId" FROM "CampaignDocument" WHERE "assetId" = ANY(${ids}) AND "campaignId" <> ${campaignId}`;
+  return new Set(named.map(({ id }) => id));
+}
+
 /** What a caller is shown of the uses of an asset. */
 export interface AssetUsageView {
   usage: AssetUse[];

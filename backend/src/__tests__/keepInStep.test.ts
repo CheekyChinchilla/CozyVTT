@@ -257,6 +257,7 @@ import {
   DrawingClearEventSchema, DrawingPreviewEventSchema, DrawingsRequestEventSchema,
 } from '../validators/drawings';
 import { ACCOUNT_DELETION } from '../services/accountDeletion';
+import { CAMPAIGN_DELETION } from '../services/campaignDeletion';
 import { longestChange } from '../services/changeThatWaits';
 import { longestSave } from '../services/fileSaves';
 import { UVTT_IMPORT_MAX_WAIT_MS, UVTT_IMPORT_TIME_LIMIT_MS } from '../services/uvttImportQueue';
@@ -1990,6 +1991,11 @@ describe('a change that waits for what someone else has', () => {
   });
 
   // The page leaves these to the proxy (longRequests.test.ts).
+  it('says that a campaign was not deleted at least five seconds before nginx stops waiting', () => {
+    // One that has its rows by then goes on, however long that takes.
+    expect(CAMPAIGN_DELETION.timeout + CAMPAIGN_DELETION.maxWait + READS_MS + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), '/api/campaigns/c1')));
+  });
+
   it.each(['/api/auth/account', '/api/users/u1'])('%s says that the account was not deleted at least five seconds before nginx stops waiting', (route) => {
     expect(longestChange(ACCOUNT_DELETION) + READS_MS + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
   });

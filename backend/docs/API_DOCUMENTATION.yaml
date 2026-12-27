@@ -92,7 +92,7 @@ info:
     seconds answers 503 `Someone else is changing this, so your change was
     not made. Try again in a moment.` A save over a document or a drawn
     picture has 38 seconds for all it waits for, the deletion of an account
-    30, and that of a campaign two minutes. One account may have 20
+    30, and that of a campaign 40. One account may have 20
     changes waiting at once, over REST and at the live table together; past
     that, a request that could wait answers 429 `You have too many changes
     waiting already. This one was not made: try again in a moment.` All
@@ -3170,9 +3170,12 @@ paths:
         its owner nor an admin by then gets 403 and nothing is deleted, and
         one whose role changed but who still may delete it deletes none of
         the assets in `deleteFiles`. A deletion that still waits for another
-        change after two minutes is answered 503, and one whose own work is
-        not done by then 500; nothing is deleted, no asset either. One with
-        `deleteFiles` is answered 500 as well where the server's disk does not give the text of a document that someone is
+        change after 40 seconds is answered 503, and nothing is deleted, no
+        asset either. Once it has all it needs, a large campaign may take up
+        to two minutes to delete; the bundled proxy answers 504 after 60
+        seconds while that goes on. A deletion with `deleteFiles` is answered
+        500, with nothing deleted, where what uses them takes longer than 40
+        seconds to read, or where the server's disk does not give the text of a document that someone is
         saving within ten seconds.
       operationId: deleteCampaign
       security:
