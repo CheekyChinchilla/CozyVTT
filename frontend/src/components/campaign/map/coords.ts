@@ -425,23 +425,27 @@ export function resizedPosition(cells: GridCells, token: CentredToken, size: Siz
   return standPosition(hexes, standWithin(hexes, stands, size, hexOfToken(hexes, token)), size);
 }
 
+/** A token another is put beside: where it stands (placeOf), and as large as it is, which the other may not be. */
+interface Original { position: Position; size: Size }
+
 /**
- * Where a copy of a token goes: beside it (nextTo) while that is clear of the
- * token itself and of `others`, and else the nearest place to it that is, by
- * whole squares, or on hexes as the server finds one (nearestFreeStand). With
- * no grid, whole squares from the place beside it can be other places, where
- * the map's edge moved that one. They are asked last, as the server asks them
- * (placeKeptClear), so what is sent is what is stored. With none left there
+ * Where a copy of a token, `size` large, goes: beside it (nextTo) while that
+ * is clear of the token itself and of `others`, and else the nearest place to
+ * it that is, by whole squares, or on hexes as the server finds one
+ * (nearestFreeStand). With no grid, whole squares from the place beside it can
+ * be other places, where the map's edge moved that one. They are asked last,
+ * as the server asks them (placeKeptClear), and of the same tokens, each by
+ * its own ground, so what is sent is what is stored. With none left there
  * either, beside it all the same.
  */
-export function besidePosition(cells: GridCells, from: Position, size: Size, others: readonly CentredToken[] = []): Position {
-  const all: readonly CentredToken[] = [{ position: from, size }, ...others];
-  const next = nextTo(cells, from, size);
+export function besidePosition(cells: GridCells, original: Original, size: Size, others: readonly CentredToken[] = []): Position {
+  const all: readonly CentredToken[] = [original, ...others];
+  const next = nextTo(cells, original, size);
   if (isClearOf(cells, next, size, all)) return next;
   const hexes = hexesOf(cells);
-  if (!hexes) return nearestClearPlace(cells, keptOnMap(cells, from, size), size, all) ?? nearestClearPlace(cells, next, size, all) ?? next;
+  if (!hexes) return nearestClearPlace(cells, keptOnMap(cells, original.position, size), size, all) ?? nearestClearPlace(cells, next, size, all) ?? next;
   // From the hex itself: its place as stored is rounded, which would pick between places as near.
-  const free = nearestFreeStand(hexes, standWithin(hexes, middleIn(hexes, from, size), size), size, all);
+  const free = nearestFreeStand(hexes, standWithin(hexes, middleIn(hexes, original.position, original.size), size), size, all);
   return free ? standPosition(hexes, free, size) : next;
 }
 
@@ -452,31 +456,36 @@ function isClearOf(cells: GridCells, position: Position, size: Size, others: rea
 }
 
 /**
- * The place beside a token: on a map of squares, one along and one up from
- * it. With no grid, directly to its right, edge to edge, or to its left where
- * the map has no room on the right. On hexes, the nearest place to its right,
- * and then to its left, where the two share no hex.
+ * The place beside a token for one of `size`: on a map of squares, one along
+ * and one up from it. With no grid, directly to its right, edge to edge, or to
+ * its left where the map has no room on the right. On hexes, the nearest place
+ * to its right, and then to its left, where the two share no hex.
  */
-function nextTo(cells: GridCells, from: Position, size: Size): Position {
-  if (isHex(cells.type)) return besideOnHexes(cells, from, size);
-  if (!standsAnywhere(cells.type)) return keptOnMap(cells, { x: from.x + 1, y: from.y + 1 }, size);
-  const right = from.x + size.width;
-  const left = from.x - size.width;
-  return keptOnMap(cells, { x: right + size.width <= cells.cols || left < 0 ? right : left, y: from.y }, size);
+function nextTo(cells: GridCells, original: Original, size: Size): Position {
+  if (isHex(cells.type)) return besideOnHexes(cells, original, size);
+  const { x, y } = original.position;
+  if (!standsAnywhere(cells.type)) return keptOnMap(cells, { x: x + 1, y: y + 1 }, size);
+  const right = x + original.size.width;
+  const left = x - size.width;
+  return keptOnMap(cells, { x: right + size.width <= cells.cols || left < 0 ? right : left, y }, size);
 }
 
 /**
- * The first place a token as wide as this one can be, by steps to one side,
- * where it shares no hex with it; with none on either side, where the last
- * step ended.
+ * The first place one of `size` can be, by steps to one side from a token's
+ * own middle, where it shares no hex with it; with none on either side, where
+ * the last step ended.
  */
-function besideOnHexes(cells: GridCells, from: Position, size: Size): Position {
+function besideOnHexes(cells: GridCells, original: Original, size: Size): Position {
+  const { position, size: own } = original;
+  // Where it would be with its middle on the original's.
+  const from = { x: position.x + (own.width - size.width) / 2, y: position.y + (own.height - size.height) / 2 };
+  const apart = Math.floor((Math.max(own.width, own.height) + Math.max(size.width, size.height)) / 2);
   let at = from;
   for (const key of ['ArrowRight', 'ArrowLeft'] as const) {
     let before: Position | null = null;
-    for (let steps = Math.ceil(Math.max(size.width, size.height)); ; steps++) {
+    for (let steps = apart; ; steps++) {
       at = stepFrom(cells, from, key, steps, size);
-      if (!footprintsOverlap(cells, { position: from, size }, { position: at, size })) return at;
+      if (!footprintsOverlap(cells, original, { position: at, size })) return at;
       // It went no further than the step before: the map ends here.
       if (before && before.x === at.x && before.y === at.y) break;
       before = at;

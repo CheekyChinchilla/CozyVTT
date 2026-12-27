@@ -188,7 +188,7 @@ describe("an arrow key's step", () => {
 });
 
 describe('the place of a copy', () => {
-  const beside = (type: HexLayout, from: Position, size: Size, cells: GridCells = cellsOf(type)) => besidePosition(cells, from, size);
+  const beside = (type: HexLayout, from: Position, size: Size, cells: GridCells = cellsOf(type)) => besidePosition(cells, { position: from, size }, size);
 
   it.each([1, 2, 3])('is to the right along the row, as far as the token is wide: %i', (side) => {
     const from = [...placesOn('hex-rows', sized(side), 1)][0];

@@ -7,7 +7,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Position, Size } from '@/types';
-import { besidePosition, footprintsOverlap, mapCells } from '../coords';
+import { HEX_GRID_TYPES } from '@/utils/rules/mapGrid';
+import { besidePosition, droppedPosition, footprintsOverlap, mapCells, stepFrom } from '../coords';
 
 // What two tokens share, across or up, is rounded once each time it is asked (footprintsOverlap).
 const work = vi.hoisted(() => ({ rounded: 0 }));
@@ -64,11 +65,11 @@ describe('the nearest clear place to an original', () => {
       const original = put(1 + (round % 3));
       const cells = mapCells({ width, height, gridType });
       // One over the place beside it, which is asked before any other.
-      const beside = { position: besidePosition(cells, original.position, original.size), size: original.size };
+      const beside = { position: besidePosition(cells, original, original.size), size: original.size };
       const others = [beside, ...Array.from({ length: round }, () => put(1 + Math.floor(next() * 3)))];
       const place = byTheRule(gridType, original, others, width, height);
       if (!place) continue;
-      expect(besidePosition(cells, original.position, original.size, others)).toEqual(place);
+      expect(besidePosition(cells, original, original.size, others)).toEqual(place);
       found += 1;
     }
     expect(found).toBeGreaterThan(40);
@@ -82,7 +83,7 @@ describe('the nearest clear place to an original', () => {
   ] as const)('is found on a crowded map of the type %s with %s by comparing each token a few times', (gridType, left, expected) => {
     const crowd = Array.from({ length: 100 }, (_, i) => at((i % 10) * 10, Math.floor(i / 10) * 10, 10)).filter((_, i) => left === 'none' || i !== 77);
     const [original, ...others] = crowd;
-    expect(besidePosition(mapCells({ width: 100, height: 100, gridType }), original.position, original.size, others)).toEqual(expected);
+    expect(besidePosition(mapCells({ width: 100, height: 100, gridType }), original, original.size, others)).toEqual(expected);
     // The steps across, and up, that a token ten squares wide can keep one as wide from.
     expect(work.rounded).toBeGreaterThanOrEqual(crowd.length * 2);
     expect(work.rounded).toBeLessThanOrEqual(crowd.length * 2 * 25);
@@ -92,9 +93,9 @@ describe('the nearest clear place to an original', () => {
     const cells = mapCells({ width: 10, height: 10, gridType });
     const original = at(4, 4, 1);
     const near = [at(5, 5, 1), at(5, 4, 1)];
-    const alone = besidePosition(cells, original.position, original.size, near);
+    const alone = besidePosition(cells, original, original.size, near);
     const far = [at(1e300, 4, 1), at(-1e300, 4, 1), at(1e16, 4, 1), at(4, -1e16, 1)];
-    expect(besidePosition(cells, original.position, original.size, [...near, ...far])).toEqual(alone);
+    expect(besidePosition(cells, original, original.size, [...near, ...far])).toEqual(alone);
   });
 });
 
@@ -112,12 +113,12 @@ describe('a copy on a map with no grid where none of the places asked from its o
   const walls = [0, 4].map((x) => ({ position: { x, y: 0 }, size: { width: 1, height: 5 } }));
 
   it('goes to the nearest clear one whole squares from the place beside it', () => {
-    expect(besidePosition(cells, from, size, [])).toEqual({ x: 1.665, y: 2.74 });
-    expect(besidePosition(cells, from, size, walls)).toEqual({ x: 1, y: 2.74 });
+    expect(besidePosition(cells, { position: from, size }, size, [])).toEqual({ x: 1.665, y: 2.74 });
+    expect(besidePosition(cells, { position: from, size }, size, walls)).toEqual({ x: 1, y: 2.74 });
   });
 
   it('goes beside it with none there either', () => {
-    expect(besidePosition(cells, from, size, [...walls, at(2, 0, 1), at(2, 1, 1), at(2, 2, 1)])).toEqual({ x: 2, y: 3.74 });
+    expect(besidePosition(cells, { position: from, size }, size, [...walls, at(2, 0, 1), at(2, 1, 1), at(2, 2, 1)])).toEqual({ x: 2, y: 3.74 });
   });
 });
 
@@ -135,7 +136,7 @@ describe('copies of one token larger than its map along one side', () => {
     const cells = mapCells({ ...map, gridType });
     const placed: Placed[] = [];
     for (const [x, y] of places) {
-      const to = besidePosition(cells, { x: 0, y: 0 }, { width: side, height: side }, placed);
+      const to = besidePosition(cells, at(0, 0, side), { width: side, height: side }, placed);
       expect(to).toEqual({ x, y });
       placed.push(at(to.x, to.y, side));
     }
@@ -147,6 +148,34 @@ describe('the place beside an original wider than its map of hexes', () => {
     ['hex-columns', { width: 13, height: 1 }, 2, { x: 7.949, y: 0 }, { x: 6.217, y: 0 }],
     ['hex-rows', { width: 1, height: 13 }, 5, { x: 0, y: 6.459 }, { x: 0, y: 2.128 }],
   ] as const)('is clear of it (%s)', (gridType, map, side, from, expected) => {
-    expect(besidePosition(mapCells({ ...map, gridType }), from, { width: side, height: side })).toEqual(expected);
+    const size = { width: side, height: side };
+    expect(besidePosition(mapCells({ ...map, gridType }), { position: from, size }, size)).toEqual(expected);
+  });
+});
+
+// A map may hold a token larger than its copy may be, or one whose side is no whole number of squares.
+describe('the place beside an original of another size', () => {
+  it.each([
+    ['none', { x: 10, y: 9 }, { width: 14, height: 3 }, { width: 10, height: 3 }, { x: 24, y: 9 }],
+    ['none', { x: 24, y: 9 }, { width: 14, height: 3 }, { width: 10, height: 3 }, { x: 14, y: 9 }],
+    ['none', { x: 10, y: 9 }, { width: 2.5, height: 1 }, { width: 3, height: 1 }, { x: 12.5, y: 9 }],
+    ['square', { x: 10, y: 9 }, { width: 0.5, height: 0.5 }, { width: 1, height: 1 }, { x: 11, y: 10 }],
+  ] as const)('is edge to edge with it with no grid, and one along and one up on squares (%s, from %j, %j)', (gridType, position, own, size, expected) => {
+    expect(besidePosition(mapCells({ width: 40, height: 30, gridType }), { position, size: own }, size)).toEqual(expected);
+  });
+
+  it.each(HEX_GRID_TYPES)('is the nearest along its row where the two share no hex (%s)', (type) => {
+    const cells = { type, cols: 60, rows: 40 };
+    for (const own of [{ width: 11, height: 11 }, { width: 12, height: 5 }, { width: 14, height: 14 }, { width: 15, height: 2 }]) {
+      const original = { position: droppedPosition(cells, { x: 20, y: 20 }, own), size: own };
+      const size = { width: Math.min(own.width, 10), height: Math.min(own.height, 10) };
+      const to = besidePosition(cells, original, size);
+      expect(footprintsOverlap(cells, original, { position: to, size })).toBe(false);
+      expect(footprintsOverlap(cells, original, { position: stepFrom(cells, to, 'ArrowLeft', 1, size), size })).toBe(true);
+      const middles = [original, { position: to, size }].map(({ position, size: { width, height } }) => ({ x: position.x + width / 2, y: position.y + height / 2 }));
+      expect(middles[1].x).toBeGreaterThan(middles[0].x);
+      // On its row, as near as a token centred on a hex and one centred on a corner can be.
+      expect(Math.abs(middles[1].y - middles[0].y)).toBeLessThan(0.6);
+    }
   });
 });

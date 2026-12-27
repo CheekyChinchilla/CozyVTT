@@ -3,7 +3,7 @@ import { extractAssetId } from './assetUrl';
 import { besidePosition, mapCells, type CellsOfMap } from '@/components/campaign/map/coords';
 import { tokensOnLayer } from '@/components/campaign/map/viewCentre';
 import { sizeOfNew } from './newTokenSize';
-import { placeOf } from './tokenCentre';
+import { placeOf, sizeInCells } from './tokenCentre';
 
 /**
  * The request that puts an existing token somewhere else.
@@ -45,9 +45,8 @@ export function tokenCopyRequest(token: Token, position: Position): CreateTokenR
  */
 export function copyPosition(token: Token, map: CellsOfMap & { id: string }): Position | null {
   const place = placeOf(token.position);
-  // With the token itself as large as it is, which its copy may not be.
-  const there = [token, ...tokensOnLayer(map.id, token.layer).filter(({ id }) => id !== token.id)];
-  return place && besidePosition(mapCells(map), place, sizeOfNew(token.size), there);
+  const others = tokensOnLayer(map.id, token.layer).filter(({ id }) => id !== token.id);
+  return place && besidePosition(mapCells(map), { position: place, size: sizeInCells(token.size) }, sizeOfNew(token.size), others);
 }
 
 export const NO_PLACE_TO_COPY = 'This token has no place on the map, so it cannot be duplicated.';
