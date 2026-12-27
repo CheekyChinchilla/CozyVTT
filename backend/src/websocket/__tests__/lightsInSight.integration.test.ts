@@ -251,6 +251,26 @@ describe('the map sent again for a light', () => {
   });
 });
 
+describe('a page that asks for the lights again and again', () => {
+  it('is answered once for all it asks before it is, and again for what it asks after that', async () => {
+    await open();
+    clear();
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    const reads = whenPagesAreRead(async (read) => { await held; return read(); });
+    for (let i = 0; i < 5; i += 1) say('player', 'lights:request');
+    await table.received('player');
+    answer();
+    await table.player.came(1, 'lights:replaced');
+    await table.settled();
+    expect(told(table.player)).toEqual(['all hearth']);
+    expect(reads.calls).toBe(1);
+    say('player', 'lights:request');
+    await table.player.came(2, 'lights:replaced');
+    expect(told(table.player)).toEqual(['all hearth', 'all hearth']);
+  });
+});
+
 describe('a token that comes to see other lights', () => {
   it.each<[string, Who]>([['its player', 'player'], ['the GM', 'gm']])('has them with what else it sees, put down by %s', async (_who, mover) => {
     await open();
