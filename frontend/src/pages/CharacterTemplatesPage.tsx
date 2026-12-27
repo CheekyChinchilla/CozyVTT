@@ -177,7 +177,7 @@ export default function CharacterTemplatesPage() {
                 <button
                   onClick={() => setSearch('')}
                   aria-label="Clear search"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray/60 hover:text-brand-ink"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray hover:text-brand-ink"
                 >
                   <X className="w-4 h-4" />
                 </button>
