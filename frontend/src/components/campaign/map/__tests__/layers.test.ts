@@ -882,6 +882,7 @@ describe('drawDynamicLighting', () => {
     const gradients: number[][] = [];
     const gradient = { addColorStop: () => {} };
     const ctx = {
+      canvas: { width: 1200, height: 800 },
       globalCompositeOperation: 'source-over',
       fillStyle: '', filter: 'none', globalAlpha: 1, imageSmoothingEnabled: true,
       createRadialGradient: (...args: number[]) => { gradients.push(args); return gradient; },

@@ -5,16 +5,16 @@
  * It was held to the token's sight alone, so a lamp behind a closed door
  * tinted the player's side of the door, and showed where it stood.
  */
-import { describe, expect, it } from 'vitest';
-import type { Token } from '@/types';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { TokenLayer, TokenType, type Token } from '@/types';
 import type { LightSource, WallSegment } from '@/types/walls';
 import { HEX_GRID_TYPES, type GridType } from '@/utils/rules/mapGrid';
 import { isPointVisible, type Point } from '@/utils/raycasting';
-import { recordDrawing } from '@/test/recordingCanvas';
+import { recordDrawing, RecordedPath, type Call } from '@/test/recordingCanvas';
 import { glowAt } from '@/test/glowAt';
 import { drawDynamicLighting } from '../layers/drawLights';
 import type { Viewport } from '../layers/types';
-import { computeVisionState } from '../vision';
+import { computeVisionState, createVisionCache, type VisionState } from '../vision';
 
 const drawing = recordDrawing();
 
@@ -25,7 +25,11 @@ const wall = (id: string, y1: number, y2: number, type: WallSegment['type'] = 'w
 const walls = (door: WallSegment['type']) => [wall('above', 0, 350), wall('door', 350, 450, door), wall('below', 450, 800)];
 const lamp = (x: number, y: number, extra: Partial<LightSource> = {}): LightSource => ({ id: 'lamp', x, y, brightRadius: 4, dimRadius: 8, color: '#ffcc66', enabled: true, ...extra });
 /** The player's, left of the door: its centre is at 425, 425. */
-const mine = { id: 'mine', position: { x: 8, y: 7 }, size: { width: 1, height: 1 }, sightRadius: 0 } as unknown as Token;
+const mine: Token = {
+  id: 'mine', name: 'Scout', type: TokenType.PLAYER, characterId: null, controlledBy: 'player-1', disposition: null, imageUrl: '',
+  position: { x: 8, y: 7 }, size: { width: 1, height: 1 }, rotation: 0, layer: TokenLayer.TOKEN, visible: true,
+  conditions: [], sightRadius: 0, initiative: null, hp: null, showHpBar: false, metadata: {},
+};
 
 /** Points all over the map, none of them on a wall. */
 const POINTS: Point[] = Array.from({ length: 30 * 20 }, (_, i) => ({ x: (i % 30) * 40 + 21, y: Math.floor(i / 30) * 40 + 21 }));
@@ -59,7 +63,9 @@ function drawn(lights: LightSource[], segments: WallSegment[], options: { global
 
 const BEHIND = lamp(630, 400);
 
-describe('the glow of a light on a player\'s map', () => {
+describe.each([['kept as a path', true], ['traced each time, where there are no paths to keep', false]])('the glow of a light on a player\'s map, its outline %s', (_how, paths) => {
+  beforeEach(() => { if (paths) vi.stubGlobal('Path2D', RecordedPath); });
+
   it.each([
     ['a closed door', walls('door-closed'), BEHIND],
     ['a locked door', walls('door-locked'), BEHIND],
@@ -122,5 +128,108 @@ describe('the glow of a light on a player\'s map', () => {
     const light = lamp(630, 400, { brightRadius: 6, dimRadius: 6 });
     expect(drawn([light], walls('door-closed')).glow(light)).toEqual([]);
     expect(drawn([light], walls('door-open')).glow(light).filter(isLeft).length).toBeGreaterThan(5);
+  });
+});
+
+/**
+ * The overlay is drawn on every frame of a pan, a drag or a ruler, so what a
+ * light costs it is counted: the corners of the outlines traced.
+ */
+describe('the work a frame does for the lights', () => {
+  /** 200 by 200 squares of 50 pixels, on a screen that shows 24 by 16 of them. */
+  const big: Viewport = { ...viewport, mapWidth: 200, mapHeight: 200 };
+  const SCREEN = { width: 1200, height: 800 };
+  /** A short post every 330 pixels each way, so that every outline has corners. */
+  const posts: WallSegment[] = Array.from({ length: 30 * 30 }, (_, i) => {
+    const [x, y] = [(i % 30) * 330 + 40, Math.floor(i / 30) * 330 + 40];
+    return { id: `post-${i}`, x1: x, y1: y, x2: x + 20, y2: y + 10, type: 'wall' };
+  });
+  /** 100 lamps of 8 squares' reach, one in every 20 by 20 squares. */
+  const lamps = Array.from({ length: 100 }, (_, i) => lamp((i % 10) * 1000 + 510, Math.floor(i / 10) * 1000 + 510, { id: `lamp-${i}` }));
+
+  const corners = (calls: readonly Call[]) => calls.filter(({ method }) => method === 'moveTo' || method === 'lineTo').length;
+  const cornersOf = (vision: VisionState, which: (light: LightSource) => boolean, lights: readonly LightSource[] = lamps) =>
+    vision.lightVision.reduce((sum, { poly }, i) => sum + (which(lights[i]) ? poly.points.length : 0), 0);
+
+  /** A screen drawn to frame by frame, with its composite kept as the map keeps it. */
+  function screen(dpr = 1) {
+    const holder = () => ({ current: null });
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [SCREEN.width * dpr, SCREEN.height * dpr];
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('the recording canvas has no context');
+    const kept = { lightingCanvas: holder(), coverageCanvas: holder(), lightCanvas: holder(), memoryMaskCanvas: holder(), memoryCanvas: holder(), compositeCache: holder() };
+    /** One frame: the calls it made on the screen, and the paths it made. */
+    return (vision: VisionState, lights: readonly LightSource[], view: Partial<Viewport> = {}) => {
+      RecordedPath.made = [];
+      drawDynamicLighting(ctx, { ...vision, ...kept, myTokens: [mine], enabledLights: lights, globalIllumination: false, explored: null, terrainCanvas: null, dpr }, { ...big, ...view });
+      const calls = drawing.take(canvas);
+      return { calls, paths: RecordedPath.made, glows: (light: LightSource) => calls.some(({ method, args }) => method === 'createRadialGradient' && args[0] === light.x && args[1] === light.y) };
+    };
+  }
+
+  const seeAll = computeVisionState([mine], lamps, posts, big);
+  const sightCorners = seeAll.tokenSight[0].poly.points.length;
+  /** Those whose circle comes onto the screen, at zoom 1 and no pan. */
+  const onScreen = ({ x, y }: LightSource) => x - 400 < SCREEN.width && y - 400 < SCREEN.height;
+
+  it('traces no outline of a light whose reach is off the screen', () => {
+    const { calls } = screen()(seeAll, lamps);
+    const near = cornersOf(seeAll, onScreen);
+    expect(lamps.filter(onScreen)).toHaveLength(2);
+    expect(near).toBeGreaterThan(50);
+    // Each lamp's for its bright glow and its dim one, and the token's for its own glow and to hold the lamps to.
+    expect(corners(calls)).toBe(2 * near + 2 * sightCorners);
+    expect(cornersOf(seeAll, () => true)).toBeGreaterThan(20 * near);
+  });
+
+  it('traces the outline of a light once, and draws it from that as the view moves', () => {
+    vi.stubGlobal('Path2D', RecordedPath);
+    const frame = screen();
+    const first = frame(seeAll, lamps);
+    // The token's, and the lamps' on the screen.
+    expect(first.paths.map(({ calls }) => corners(calls)).reduce((a, b) => a + b, 0)).toBe(cornersOf(seeAll, onScreen) + sightCorners);
+    for (const panOffset of [{ x: 0, y: 0 }, { x: -30, y: 12 }, { x: 40, y: -20 }]) {
+      const next = frame(seeAll, lamps, { panOffset });
+      expect(next.paths).toEqual([]);
+      expect(corners(next.calls)).toBe(sightCorners);
+      expect(lamps.filter(next.glows)).toEqual(lamps.filter(onScreen));
+    }
+  });
+
+  it('traces it again when the light moves, or a wall does', () => {
+    vi.stubGlobal('Path2D', RecordedPath);
+    const cache = createVisionCache();
+    const frame = screen();
+    const [one, two] = lamps;
+    const traced = (lights: LightSource[], segments: WallSegment[]) => frame(cache.compute([mine], lights, segments, big), lights).paths.length;
+    // The token's outline and two lamps'.
+    expect(traced([one, two], posts)).toBe(3);
+    expect(traced([one, two], posts)).toBe(0);
+    expect(traced([{ ...one, x: one.x + 50 }, two], posts)).toBe(1);
+    expect(traced([{ ...one, x: one.x + 50 }, two], posts.slice(1))).toBe(3);
+  });
+
+  // The reach of each is 400 map pixels, or 6 squares where only its bright part has any.
+  it.each([
+    ['left', { x: -390, y: 300 }, { x: -410, y: 300 }],
+    ['right', { x: 1590, y: 300 }, { x: 1610, y: 300 }],
+    ['top', { x: 500, y: -390 }, { x: 500, y: -410 }],
+    ['bottom', { x: 500, y: 1190 }, { x: 500, y: 1210 }],
+  ])('draws a light that reaches over the %s side of the screen, and none that stops short of it', (_side, over, short) => {
+    // Panned so that the screen's corner is at 2,000, 2,000 of the map.
+    const place = ({ x, y }: Point, extra: Partial<LightSource> = {}) => lamp(x + 2000, y + 2000, extra);
+    const panned = { panOffset: { x: -2000, y: -2000 } };
+    for (const dpr of [1, 2]) {
+      const drawnAt = (light: LightSource, view: Partial<Viewport>) =>
+        screen(dpr)(computeVisionState([mine], [light], [], big), [light], view).glows(light);
+      expect(drawnAt(place(over), panned)).toBe(true);
+      expect(drawnAt(place(short), panned)).toBe(false);
+      expect(drawnAt(place(over, { brightRadius: 8, dimRadius: 0 }), panned)).toBe(true);
+      // Drawn at half the size the screen shows twice as much, and past its near sides no more.
+      const half = { zoom: 0.5, panOffset: { x: -1000, y: -1000 } };
+      expect(drawnAt(place(over), half)).toBe(true);
+      expect(drawnAt(place(short), half)).toBe(short.x > 0 && short.y > 0);
+    }
   });
 });
