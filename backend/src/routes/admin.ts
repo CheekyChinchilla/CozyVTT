@@ -36,7 +36,7 @@ import { toJson } from '../utils/prisma-json';
 import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets';
 import * as loadedGameSystems from '../services/loadedGameSystems';
 import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
-import { changeThatWaits, theServerFor } from '../services/changeThatWaits';
+import { changeThatWaits } from '../services/changeThatWaits';
 import { changeAsAdmin } from '../services/platformAdmins';
 import { buildDumpArgs, buildRestoreArgs, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
 import { SERVER_BUILT_PATH, UPLOAD_LIMITS, getUploadsDirectory } from '../utils/fileUtils';
@@ -515,7 +515,7 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
       // it back rather than leaving an unusable account behind
       const { id } = user;
       logger.error(`[admin] Failed to send invitation to ${user.email}`, { err });
-      const isGone = await changeThatWaits(theServerFor(id), (tx) => tx.user.deleteMany({ where: { id } }), { neverRefused: true }).then(() => true, (error: unknown) => {
+      const isGone = await changeThatWaits(req.session.userId, (tx) => tx.user.deleteMany({ where: { id } }), { neverRefused: true }).then(() => true, (error: unknown) => {
         logger.error('Could not remove the account of an invitation that was not sent', { err: error, userId: id });
         return false;
       });

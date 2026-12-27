@@ -1071,7 +1071,7 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
       }, time).catch(async (error: unknown) => {
         // The new text is there all the same, and may be in the place of a newer one (saveInTurn).
         if (text.placed) {
-          await keepWhatIsThere(asset.id, async (tx) => {
+          await keepWhatIsThere(judged.change, async (tx) => {
             await names.textIsThere(tx);
             await tx.asset.updateMany({ where: { id: asset.id }, data: { fileSize: text.size } });
           }, time);
@@ -1217,7 +1217,7 @@ router.put(
         return saved;
       }, time).catch(async (error: unknown) => {
         if (painting.placed) {
-          await keepWhatIsThere(asset.id, (tx) => tx.asset.updateMany({
+          await keepWhatIsThere(judged.change, (tx) => tx.asset.updateMany({
             where: { id: asset.id },
             data: { fileSize: painting.size, mimeType: req.detectedMimeType ?? asset.mimeType, thumbnailPath: thumbnail && !small?.placed ? asset.thumbnailPath : thumbnailPath },
           }), time);

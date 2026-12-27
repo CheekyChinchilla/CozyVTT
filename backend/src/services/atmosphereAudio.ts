@@ -16,7 +16,7 @@ import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { readJsonObject } from '../utils/prisma-json';
 import { canReadAsset } from './permissions';
-import { changeThatWaits, LIVE_CHANGE, theServerFor } from './changeThatWaits';
+import { changeThatWaits, LIVE_CHANGE } from './changeThatWaits';
 import { changeCampaignAsGm } from './gmNow';
 import { setVibeSettingsLiveKey } from './vibeSettingsColumn';
 import type { MapMember } from '../websocket/mapAccess';
@@ -74,7 +74,7 @@ export async function setCampaignAmbientAudio(
 
   // Its own part of the vibe settings, in one statement (vibeSettingsColumn).
   const store = (db: Prisma.TransactionClient) => setVibeSettingsLiveKey(db, campaignId, 'atmosphereAudio', assetId ? { assetId, volume, loop } : null);
-  await (opts.sender ? changeCampaignAsGm(opts.sender, store, LIVE_CHANGE) : changeThatWaits(theServerFor(campaignId), store, { ...LIVE_CHANGE, neverRefused: true }));
+  await (opts.sender ? changeCampaignAsGm(opts.sender, store, LIVE_CHANGE) : changeThatWaits(actingUserId, store, { ...LIVE_CHANGE, neverRefused: true }));
 
   io.to(campaignId).emit('atmosphere.audio.updated', {
     assetId,

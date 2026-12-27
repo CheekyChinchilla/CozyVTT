@@ -75,7 +75,7 @@ import {
 } from '../utils/archive';
 import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtension, storedFileType, ALLOWED_EXTENSIONS, uploadsDirectorySetting } from '../utils/fileUtils';
 import { errorMessage } from '../utils/errors';
-import { changeThatWaits, notMade, theServerFor } from './changeThatWaits';
+import { changeThatWaits, notMade } from './changeThatWaits';
 import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
 import { GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
 import { writeSystemLog } from './systemLog';
@@ -706,9 +706,9 @@ async function moveIntoPlace(assets: StagedAsset[]): Promise<void> {
  * the rows could not be removed: the campaign stays then, and so do the files
  * it has.
  */
-async function undoImport(campaignId: string): Promise<boolean> {
+async function undoImport(campaignId: string, importingUserId: string): Promise<boolean> {
   try {
-    await changeThatWaits(theServerFor(campaignId), async (tx) => {
+    await changeThatWaits(importingUserId, async (tx) => {
       await tx.asset.deleteMany({ where: { campaignId } });
       await tx.campaign.deleteMany({ where: { id: campaignId } });
     }, { neverRefused: true });
@@ -1042,7 +1042,7 @@ export async function importCampaign(
       await moveIntoPlace(assets);
     } catch (error) {
       logger.error('Campaign import could not move its files into place', { campaignId: newCampaignId, error: errorMessage(error) });
-      if (await undoImport(newCampaignId)) throw new CampaignImportFailedError();
+      if (await undoImport(newCampaignId, importingUserId)) throw new CampaignImportFailedError();
       await writeSystemLog({
         level: 'WARNING',
         message: `The import of "${name}" failed and could not be taken back, so the campaign is still there, with pictures or sounds missing`,

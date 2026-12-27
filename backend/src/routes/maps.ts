@@ -50,7 +50,7 @@ import { measureNewPicture, pictureSize } from '../utils/pictureLimits';
 import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
 import { roleNow } from '../websocket/mapAccess';
-import { changeThatWaits, theServerFor } from '../services/changeThatWaits';
+import { changeThatWaits } from '../services/changeThatWaits';
 import { changeCampaignAsGm, refusalOf, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
@@ -811,7 +811,7 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         // it still names.
         try {
           const made = { map: map?.id, asset: asset.id };
-          await changeThatWaits(theServerFor(made.asset), async (tx) => {
+          await changeThatWaits(userId, async (tx) => {
             if (made.map) await tx.map.delete({ where: { id: made.map } });
             await tx.asset.delete({ where: { id: made.asset } });
           }, { neverRefused: true });
@@ -1389,7 +1389,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
             // sends, since players explore the map they were sent by then.
             if (!forgotten) {
               await bestEffort('explored areas forgotten again', async () => {
-                await deleteExploredNow(theServerFor(id), id, () => !turn.over);
+                await deleteExploredNow(req.session.userId, id, () => !turn.over);
                 forgotten = true;
               });
             }

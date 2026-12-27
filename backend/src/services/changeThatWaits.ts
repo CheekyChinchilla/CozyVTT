@@ -107,7 +107,13 @@ export const bytesWaiting = (): number => waitingRoom.bytes();
 
 /** What is counted for a change that names no sender. */
 const NOBODY = 'nobody';
-/** The sender of what the server does by itself for a campaign or an account, so that it neither uses up a member's places nor is refused for them. */
+/**
+ * The sender of what the server does by itself for a campaign or an account, so
+ * that it neither uses up a member's places nor is refused for them. For
+ * neither a map nor a file: one member has any number of those, and as many
+ * senders would keep out everyone else. What the server does there once a
+ * member has changed something is counted as that member's.
+ */
 export const theServerFor = (id: string): string => `server:${id}`;
 
 /**

@@ -20,7 +20,7 @@ import { extractAssetId } from '../utils/asset-urls';
 import logger from '../utils/logger';
 import { tokenPictures } from '../utils/prisma-json';
 import { documentsThatMayShow, findUses, usedByATemplate } from './assetUsage';
-import { changeThatWaits, theServerFor, type TimeToWait } from './changeThatWaits';
+import { changeThatWaits, type TimeToWait } from './changeThatWaits';
 import { JudgedByWhatWas } from './judgedAgain';
 import { isAdminNow } from './permissions';
 
@@ -96,9 +96,9 @@ export function changeAsJudged<T>({ change, read, uses }: AssetGrounds, make: (t
   }, time);
 }
 
-/** Write the row of a file whose new contents are in place, though the change that put them there was not stored. Never throws. */
-export async function keepWhatIsThere(assetId: string, write: (tx: Prisma.TransactionClient) => Promise<unknown>, time: TimeToWait): Promise<void> {
-  await changeThatWaits(theServerFor(assetId), write, { ...time, neverRefused: true }).catch((error: unknown) => {
+/** Write the row of a file whose new contents are in place, though the change that put them there was not stored. Counted as one of whose change it was, and never refused. Never throws. */
+export async function keepWhatIsThere({ assetId, userId }: Pick<AssetChange, 'assetId' | 'userId'>, write: (tx: Prisma.TransactionClient) => Promise<unknown>, time: TimeToWait): Promise<void> {
+  await changeThatWaits(userId, write, { ...time, neverRefused: true }).catch((error: unknown) => {
     logger.error('A file was replaced and its row still says what was there before', { err: error, assetId });
   });
 }

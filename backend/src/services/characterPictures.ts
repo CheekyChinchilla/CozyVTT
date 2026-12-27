@@ -15,7 +15,7 @@
 import { prisma } from '../config/database';
 import { inBackground } from '../utils/backgroundWork';
 import logger from '../utils/logger';
-import { ofTheServersOwn, withMapsLocked } from '../utils/mapTokens';
+import { MAP_TURN_LIMITS, withMapsLocked } from '../utils/mapTokens';
 import { changeTokens, toJson } from '../utils/prisma-json';
 import { createTurnQueue } from '../utils/turnQueue';
 import { tokenNews } from '../websocket/fogTokens';
@@ -156,7 +156,9 @@ async function repaintMap(map: BoundMap, roles: Map<string, string | undefined>,
     await tx.map.update({ where: { id: map.id }, data: { tokens: toJson(nextTokens) } });
     return tokenNews(fresh, changed);
   }, {
-    ...ofTheServersOwn(map.id),
+    // One of theirs that wait, however many maps have the character: it gives way as theirs do, and is tried again.
+    sender: userId,
+    until: Date.now() + MAP_TURN_LIMITS.ownMs,
     telling: (news) => (news && hasSocketInstance() ? tellingNews(getSocketInstance(), map.campaignId, map.id, { map: { ...news, gm: false } }) : null),
   });
   return repainted !== null;
