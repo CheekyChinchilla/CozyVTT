@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { FifthEditionCharacterView } from '../fifth-edition/FifthEditionCharacterView';
 import { FifthEditionCharacterEditor } from '../fifth-edition/FifthEditionCharacterEditor';
 import { FantasyD20CharacterView } from '../fantasy-d20/FantasyD20CharacterView';
@@ -95,8 +95,27 @@ describe.each([
       const classes = input.className.split(/\s+/);
       expect(classes, input.getAttribute('aria-label') ?? input.id).toEqual(expect.arrayContaining([...headerInk(hex).box.split(' '), headerInk(hex).text]));
       expect(classes.filter((name) => name.startsWith('bg-'))).toHaveLength(1);
+      // Its edge is the text's colour, and the only colour of edge it has.
+      expect(classes.filter((name) => /^(?:focus:)?border-(?!\d)/.test(name)).sort()).toEqual([headerInk(hex).boxEdge, 'focus:border-current'].sort());
       expect(fadedBy(input, top)).toEqual([]);
     }
+  });
+});
+
+describe.each([
+  ['5E', <FifthEditionCharacterEditor character={fifthEditionCharacter({ themeColor: '#ffeecc', race: '' })} onSave={save} onCancel={vi.fn()} />, 'Race'],
+  ['Fantasy d20', <FantasyD20CharacterEditor character={fantasyD20Character({ themeColor: '#ffeecc', ancestry: '' })} onSave={save} onCancel={vi.fn()} />, 'Ancestry'],
+])('a box the %s editor refused', (_system, editor, label) => {
+  it('is marked in the header text colour, apart from the others', () => {
+    render(editor);
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    const refused = screen.getByRole('textbox', { name: label }).className.split(/\s+/);
+    const other = screen.getByRole('textbox', { name: 'Class' }).className.split(/\s+/);
+    const { boxEdge, boxRefused } = headerInk('#ffeecc');
+    expect(refused).toEqual(expect.arrayContaining(boxRefused.split(' ')));
+    expect(refused).not.toContain(boxEdge);
+    expect(other).toContain(boxEdge);
+    expect(other).not.toContain('outline-2');
   });
 });
 

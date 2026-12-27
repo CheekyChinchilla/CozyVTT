@@ -396,9 +396,6 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
     // Text and boxes light on a dark header and dark on a pale one, as the
     // read-only sheet's.
     const ink = headerInk(isCustomColor ? customColorHex : themeColor.hex);
-    const dark = ink.text === 'text-black';
-    const box = `${ink.box} ${dark ? 'border-black/30 focus:ring-black/40' : 'border-white/30 focus:ring-white/60'}`;
-    const refusedBox = dark ? 'border-2 border-black' : 'border-2 border-white';
     const age = splitStoredAge(formData.age);
     const headerClasses = isCustomColor
       ? `${ink.text} p-3 sm:p-6 rounded-t-lg relative border-b-4 ${ink.border}`
@@ -551,7 +548,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             maxLength={SHEET_NAME_MAX}
             placeholder="Character Name"
             aria-label="Character name"
-            className={`text-3xl font-bold border-2 ${box} rounded-sm px-3 py-1 w-full ${ink.text} focus:outline-hidden focus:ring-2`}
+            className={`text-3xl font-bold border-2 ${ink.boxEdge} ${ink.box} rounded-sm px-3 py-1 w-full ${ink.text}`}
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -567,7 +564,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Profession"
               aria-label="Profession"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              className={`text-sm ${box} ${errors.profession ? refusedBox : 'border'} rounded-sm px-2 py-1 ${ink.text} focus:outline-hidden focus:ring-2`}
+              className={`text-sm ${ink.box} ${errors.profession ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-1 ${ink.text}`}
             />
             <input
               type="text"
@@ -576,7 +573,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Era (e.g., 1920s)"
               aria-label="Era"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              className={`text-sm ${box} ${errors.era ? refusedBox : 'border'} rounded-sm px-2 py-1 ${ink.text} focus:outline-hidden focus:ring-2`}
+              className={`text-sm ${ink.box} ${errors.era ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-1 ${ink.text}`}
             />
           </div>
 
@@ -587,7 +584,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               onChange={(v: number) => setFormData({ ...formData, age: v })}
               placeholder="Age"
               aria-label="Age"
-              className={`text-sm border ${box} rounded-sm px-2 py-1 ${ink.text} focus:outline-hidden focus:ring-2`}
+              className={`text-sm border ${ink.boxEdge} ${ink.box} rounded-sm px-2 py-1 ${ink.text}`}
               fallback={age.number === null ? null : 0}
             />
             <input
@@ -597,7 +594,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Sex"
               aria-label="Sex"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              className={`text-sm border ${box} rounded-sm px-2 py-1 ${ink.text} focus:outline-hidden focus:ring-2`}
+              className={`text-sm border ${ink.boxEdge} ${ink.box} rounded-sm px-2 py-1 ${ink.text}`}
             />
             <input
               type="text"
@@ -606,7 +603,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               placeholder="Residence"
               aria-label="Residence"
               maxLength={SHEET_SHORT_TEXT_MAX}
-              className={`text-sm border ${box} rounded-sm px-2 py-1 col-span-2 ${ink.text} focus:outline-hidden focus:ring-2`}
+              className={`text-sm border ${ink.boxEdge} ${ink.box} rounded-sm px-2 py-1 col-span-2 ${ink.text}`}
             />
           </div>
           {age.text !== null && (
@@ -622,7 +619,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             placeholder="Birthplace"
             aria-label="Birthplace"
             maxLength={SHEET_SHORT_TEXT_MAX}
-            className={`text-sm border ${box} rounded-sm px-2 py-1 w-full ${ink.text} focus:outline-hidden focus:ring-2`}
+            className={`text-sm border ${ink.boxEdge} ${ink.box} rounded-sm px-2 py-1 w-full ${ink.text}`}
           />
         </div>
       </div>

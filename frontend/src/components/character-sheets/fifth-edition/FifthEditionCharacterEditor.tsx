@@ -1339,10 +1339,10 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 <img
                   src={tokenImagePreview}
                   alt={formData.characterName || 'Character'}
-                  className="w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 border-white/20 object-cover"
+                  className={`w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 ${ink.border} object-cover`}
                 />
               ) : (
-                <div className="w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 border-white/20 bg-black/70 flex items-center justify-center">
+                <div className={`w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 ${ink.border} bg-black/70 flex items-center justify-center`}>
                   <User className="w-12 h-12 sm:w-20 sm:h-20 text-white/40" />
                 </div>
               )}
@@ -1363,9 +1363,9 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               maxLength={SHEET_NAME_MAX}
               placeholder="Character Name"
               aria-label="Character name"
-              className={`w-full text-3xl font-bold ${ink.box} border-2 ${
-                errors.characterName ? 'border-white' : 'border-white/20'
-              } rounded px-3 py-1 ${headerTextColor} focus:outline-hidden focus:border-white/40`}
+              className={`w-full text-3xl font-bold ${ink.box} ${
+                errors.characterName ? ink.boxRefused : `border-2 ${ink.boxEdge}`
+              } rounded px-3 py-1 ${headerTextColor}`}
             />
             {/* Player name is who owns this character, not free text — it is
                 filled from their display name when the character is created
@@ -1393,9 +1393,9 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   max={20}
                   value={formData.level}
                   onChange={changeLevel}
-                  className={`w-16 ${ink.box} border ${
-                    errors.level ? 'border-white border-2' : 'border-white/20'
-                  } rounded px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`}
+                  className={`w-16 ${ink.box} ${
+                    errors.level ? ink.boxRefused : `border ${ink.boxEdge}`
+                  } rounded px-2 py-0.5 text-sm ${headerTextColor}`}
                 fallback={1}
                 />
                 </span>
@@ -1408,7 +1408,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 aria-label="Race"
                 maxLength={SHEET_SHORT_TEXT_MAX}
                 aria-invalid={!!errors.race}
-                className={`${ink.box} border ${errors.race ? 'border-white border-2' : 'border-white/20'} rounded-sm px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`}
+                className={`${ink.box} ${errors.race ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`}
               />
               <input
                 type="text"
@@ -1418,7 +1418,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 aria-label="Class"
                 maxLength={SHEET_SHORT_TEXT_MAX}
                 aria-invalid={!!errors.class}
-                className={`${ink.box} border ${errors.class ? 'border-white border-2' : 'border-white/20'} rounded-sm px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`}
+                className={`${ink.box} ${errors.class ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`}
               />
             </div>
           </div>
@@ -1431,7 +1431,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             min={0}
             value={formData.experiencePoints}
             onChange={(v: number) => updateField('experiencePoints', v)}
-            className={`w-24 text-xl font-bold ${ink.box} border border-white/20 rounded-sm px-2 py-1 ${headerTextColor} text-right focus:outline-hidden focus:border-white/40`}
+            className={`w-24 text-xl font-bold ${ink.box} border ${ink.boxEdge} rounded-sm px-2 py-1 ${headerTextColor} text-right`}
           fallback={0}
           />
         </div>

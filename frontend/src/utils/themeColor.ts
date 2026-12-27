@@ -57,6 +57,11 @@ export function headerGradient(hexColor: string, towards: 'to right' | 'to botto
  * the header itself. There is one colour for words: some headers leave it
  * little over 4.5:1, so a softer one falls below. The placeholder of an empty
  * box can be softer than what is typed there, on the box's own fill.
+ *
+ * A box is known by its edge, in the text's colour: `boxEdge` is as soft as
+ * keeps 3:1 with any header. A box whose entry was refused has `boxRefused`
+ * in its place, the whole colour with a second line round it, and the focused
+ * box (in `box`) has a ring.
  */
 export function headerInk(hexColor: string) {
   const white = shouldUseWhiteText(hexColor);
@@ -65,7 +70,9 @@ export function headerInk(hexColor: string) {
     button: white ? 'bg-black/20 hover:bg-black/30' : 'bg-white/30 hover:bg-white/45',
     chip: white ? 'bg-black/20' : 'bg-white/30',
     chipFaint: white ? 'bg-black/10' : 'bg-white/15',
-    box: white ? 'bg-black/20 placeholder-current/80' : 'bg-white/30 placeholder-current/80',
+    box: `${white ? 'bg-black/20' : 'bg-white/30'} placeholder-current/80 focus:outline-hidden focus:border-current focus:ring-2 focus:ring-current/80`,
+    boxEdge: 'border-current/80',
+    boxRefused: 'border-2 border-current outline-2 outline-offset-2 outline-current',
     border: white ? 'border-white/20' : 'border-black/20',
   };
 }

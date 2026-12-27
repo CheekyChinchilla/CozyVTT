@@ -1068,9 +1068,9 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
             <div className="shrink-0 relative group w-24 sm:w-40">
               <PortraitPicker inputId="token-upload" onChange={handleTokenImageChange} disabled={isSaving} labelClassName="cursor-pointer block relative">
                 {tokenImagePreview ? (
-                  <img src={tokenImagePreview} alt={formData.characterName || 'Character'} className="w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 border-white/20 object-cover" />
+                  <img src={tokenImagePreview} alt={formData.characterName || 'Character'} className={`w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 ${ink.border} object-cover`} />
                 ) : (
-                  <div className="w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 border-white/20 bg-black/40 flex items-center justify-center">
+                  <div className={`w-24 h-24 sm:w-40 sm:h-40 rounded-full border-4 ${ink.border} bg-black/70 flex items-center justify-center`}>
                     <User className="w-12 h-12 sm:w-20 sm:h-20 text-white/40" />
                   </div>
                 )}
@@ -1083,7 +1083,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
             )}
 
             <div className="space-y-2 min-w-0">
-              <input type="text" value={formData.characterName || ''} onChange={(e) => updateField('characterName', e.target.value)} maxLength={SHEET_NAME_MAX} aria-label="Character name" placeholder="Character Name" className={`w-full text-3xl font-bold ${ink.box} border-2 ${errors.characterName ? 'border-white' : 'border-white/20'} rounded-sm px-3 py-1 ${headerTextColor} focus:outline-hidden focus:border-white/40`} />
+              <input type="text" value={formData.characterName || ''} onChange={(e) => updateField('characterName', e.target.value)} maxLength={SHEET_NAME_MAX} aria-label="Character name" placeholder="Character Name" className={`w-full text-3xl font-bold ${ink.box} ${errors.characterName ? ink.boxRefused : `border-2 ${ink.boxEdge}`} rounded-sm px-3 py-1 ${headerTextColor}`} />
               <div className="flex items-center flex-wrap gap-2">
                 {/* Read-only: the player name is whoever owns the character,
                     filled from their display name at creation. */}
@@ -1093,17 +1093,17 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
                 <div className="flex items-center space-x-2">
                   <label htmlFor="fantasy-d20-level" className="text-xs">Level</label>
                   <NumberField
-id="fantasy-d20-level" min={1} max={20} value={formData.level} onChange={(v: number) => updateField('level', v)} className={`w-16 ${ink.box} ${errors.level ? 'border-2 border-white' : 'border border-white/20'} rounded-sm px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`} fallback={1} />
+id="fantasy-d20-level" min={1} max={20} value={formData.level} onChange={(v: number) => updateField('level', v)} className={`w-16 ${ink.box} ${errors.level ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} fallback={1} />
                 </div>
-                <input type="text" value={formData.class || ''} onChange={(e) => updateField('class', e.target.value)} aria-label="Class" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Class" className={`${ink.box} ${errors.class ? 'border-2 border-white' : 'border border-white/20'} rounded-sm px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`} />
-                <input type="text" value={formData.ancestry || ''} onChange={(e) => updateField('ancestry', e.target.value)} aria-label="Ancestry" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Ancestry" className={`${ink.box} ${errors.ancestry ? 'border-2 border-white' : 'border border-white/20'} rounded-sm px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`} />
-                <input type="text" value={formData.heritage || ''} onChange={(e) => updateField('heritage', e.target.value)} aria-label="Heritage" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Heritage" className={`${ink.box} ${errors.heritage ? 'border-2 border-white' : 'border border-white/20'} rounded-sm px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`} />
-                <input type="text" value={formData.background || ''} onChange={(e) => updateField('background', e.target.value)} aria-label="Background" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Background" className={`${ink.box} border border-white/20 rounded-sm px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`} />
+                <input type="text" value={formData.class || ''} onChange={(e) => updateField('class', e.target.value)} aria-label="Class" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Class" className={`${ink.box} ${errors.class ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} />
+                <input type="text" value={formData.ancestry || ''} onChange={(e) => updateField('ancestry', e.target.value)} aria-label="Ancestry" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Ancestry" className={`${ink.box} ${errors.ancestry ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} />
+                <input type="text" value={formData.heritage || ''} onChange={(e) => updateField('heritage', e.target.value)} aria-label="Heritage" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Heritage" className={`${ink.box} ${errors.heritage ? ink.boxRefused : `border ${ink.boxEdge}`} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} />
+                <input type="text" value={formData.background || ''} onChange={(e) => updateField('background', e.target.value)} aria-label="Background" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Background" className={`${ink.box} border ${ink.boxEdge} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} />
                 {/* Deity and alignment are part of the sheet the schema
                     describes, and matter for a cleric, champion or oracle, but
                     had no field anywhere in the app until now. */}
-                <input type="text" value={formData.deity || ''} onChange={(e) => updateField('deity', e.target.value)} aria-label="Deity" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Deity" className={`${ink.box} border border-white/20 rounded-sm px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`} />
-                <input type="text" value={formData.alignment || ''} onChange={(e) => updateField('alignment', e.target.value)} aria-label="Alignment" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Alignment" className={`${ink.box} border border-white/20 rounded-sm px-2 py-0.5 text-sm ${headerTextColor} focus:outline-hidden focus:border-white/40`} />
+                <input type="text" value={formData.deity || ''} onChange={(e) => updateField('deity', e.target.value)} aria-label="Deity" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Deity" className={`${ink.box} border ${ink.boxEdge} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} />
+                <input type="text" value={formData.alignment || ''} onChange={(e) => updateField('alignment', e.target.value)} aria-label="Alignment" maxLength={SHEET_SHORT_TEXT_MAX} placeholder="Alignment" className={`${ink.box} border ${ink.boxEdge} rounded-sm px-2 py-0.5 text-sm ${headerTextColor}`} />
               </div>
             </div>
           </div>
@@ -1111,10 +1111,10 @@ id="fantasy-d20-level" min={1} max={20} value={formData.level} onChange={(v: num
           <div className="sm:text-right space-y-2">
             <label htmlFor="fantasy-d20-experience" className="block text-xs">Experience Points</label>
             <NumberField
-id="fantasy-d20-experience" min={0} value={formData.experiencePoints} onChange={(v: number) => updateField('experiencePoints', v)} className={`w-24 text-xl font-bold ${ink.box} border border-white/20 rounded-sm px-2 py-1 ${headerTextColor} text-right focus:outline-hidden focus:border-white/40`} fallback={0} />
+id="fantasy-d20-experience" min={0} value={formData.experiencePoints} onChange={(v: number) => updateField('experiencePoints', v)} className={`w-24 text-xl font-bold ${ink.box} border ${ink.boxEdge} rounded-sm px-2 py-1 ${headerTextColor} text-right`} fallback={0} />
             <label htmlFor="fantasy-d20-hero-points" className="block text-xs">Hero Points</label>
             <NumberField
-id="fantasy-d20-hero-points" min={0} max={3} value={formData.heroPoints} onChange={(v: number) => updateField('heroPoints', Math.min(v, 3))} className={`w-16 text-lg font-bold ${ink.box} border border-white/20 rounded-sm px-2 py-1 ${headerTextColor} text-right focus:outline-hidden focus:border-white/40`} fallback={0} />
+id="fantasy-d20-hero-points" min={0} max={3} value={formData.heroPoints} onChange={(v: number) => updateField('heroPoints', Math.min(v, 3))} className={`w-16 text-lg font-bold ${ink.box} border ${ink.boxEdge} rounded-sm px-2 py-1 ${headerTextColor} text-right`} fallback={0} />
           </div>
         </div>
       </div>

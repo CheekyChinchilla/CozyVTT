@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { headerGradient, headerInk, shouldUseWhiteText, toStoredHexColor } from '../themeColor';
-import { AA_TEXT, contrastRatio, contrastRatioChannels, parseRgb } from '../color';
+import { AA_LARGE, AA_TEXT, contrastRatio, contrastRatioChannels, parseRgb } from '../color';
 import { THEME_COLOR_PATTERN } from '../styleAllowlists';
 import { COLOR_PRESETS as FIFTH_EDITION } from '@/components/character-sheets/fifth-edition/colorPresets';
 import { COLOR_PRESETS as FANTASY_D20 } from '@/components/character-sheets/fantasy-d20/colorPresets';
@@ -65,20 +65,36 @@ describe('headerInk fills', () => {
     }
   });
 
+  const steps = [0, 51, 102, 153, 204, 255].map((value) => value.toString(16).padStart(2, '0'));
+  const any = headers.concat(steps.flatMap((r) => steps.flatMap((g) => steps.map((b) => `#${r}${g}${b}`))));
+  /** `part` percent of the header's text colour over `ground`. */
+  const inPart = (label: [number, number, number], ground: [number, number, number], part: number) =>
+    label.map((c, i) => (c * part + ground[i] * (100 - part)) / 100) as [number, number, number];
+
   // An empty box says what it is for in its placeholder alone.
   it('keep a box readable on any header, and the name it shows while empty', () => {
-    const steps = [0, 51, 102, 153, 204, 255].map((value) => value.toString(16).padStart(2, '0'));
-    const any = steps.flatMap((r) => steps.flatMap((g) => steps.map((b) => `#${r}${g}${b}`)));
-    for (const hex of headers.concat(any)) {
+    for (const hex of any) {
       const { box } = headerInk(hex);
       const label = labelOf(hex);
       const [fill, ...others] = fills(box);
       expect(others).toEqual([]);
       const ground = under(rgb(hex), fill);
       expect(contrastRatio(label, ground), hex).toBeGreaterThanOrEqual(AA_TEXT);
-      const part = Number(/placeholder-current\/(\d+)/.exec(box)?.[1]) / 100;
-      const name = label.map((c, i) => c * part + ground[i] * (1 - part)) as [number, number, number];
+      const name = inPart(label, ground, Number(/placeholder-current\/(\d+)/.exec(box)?.[1]));
       expect(contrastRatio(name, ground), `${hex} placeholder`).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+
+  // White at a fifth drew no edge on a pale header, and 1.1:1 on a red one.
+  it('give a box an edge that shows on any header, and a ring that does while it is focused', () => {
+    for (const hex of any) {
+      const { box, boxEdge, boxRefused } = headerInk(hex);
+      const header = rgb(hex);
+      const edge = inPart(labelOf(hex), under(header, fills(box)[0]), Number(/^border-current\/(\d+)$/.exec(boxEdge)?.[1]));
+      expect(contrastRatio(edge, header), `${hex} edge`).toBeGreaterThanOrEqual(AA_LARGE);
+      const ring = inPart(labelOf(hex), header, Number(/focus:ring-current\/(\d+)/.exec(box)?.[1]));
+      expect(contrastRatio(ring, header), `${hex} ring`).toBeGreaterThanOrEqual(AA_LARGE);
+      expect(boxRefused.split(' ')).toEqual(expect.arrayContaining(['border-current', 'outline-current']));
     }
   });
 });
