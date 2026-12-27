@@ -66,7 +66,10 @@ interface ProvedBy {
 }
 
 /** What a completed sign-in's session holds beside whose it is, and what it was made with. */
-interface SignedIn extends Pick<Partial<SessionData>, 'viaOpenid'>, ProvedBy {}
+interface SignedIn extends Pick<Partial<SessionData>, 'viaOpenid'>, ProvedBy {
+  /** Whether it gave a two-factor code, or needs none: one through the provider, where the instance leaves two-factor sign-in to that. */
+  pastTwoFactor: boolean;
+}
 
 /**
  * Sign `user` in, once they have proved who they are: a password sign-in, the
@@ -89,15 +92,16 @@ interface SignedIn extends Pick<Partial<SessionData>, 'viaOpenid'>, ProvedBy {}
  * again as that is answered, also where it was ended meanwhile.
  *
  * False where the account is gone, no longer has the password that was
- * proved, or must change it by now: each can happen while the sign-in is made,
- * and the guards ask the session and not the account, so the session is ended
- * and the caller answers as for a wrong password. It is asked once the session is stored. A deletion,
- * a change of password and a reset commit first and then end the sessions
- * there are, so whichever comes second finds the other: a session stored
+ * proved, must change it by now, or asks for a two-factor code that this
+ * sign-in gave none of: each can happen while the sign-in is made, and the
+ * guards ask the session and not the account, so the session is ended and the
+ * caller answers as for a wrong password. It is asked once the session is stored. A deletion,
+ * a change of password, a reset and turning two-factor sign-in on commit
+ * first and then end the sessions there are, so whichever comes second finds the other: a session stored
  * before they end them is ended by them, and one stored after that finds here
  * what they committed.
  */
-export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole' | 'mustChangePassword'>, { rememberMe, passwordMark: proved, ...rest }: SignedIn): Promise<boolean> {
+export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole' | 'mustChangePassword'>, { rememberMe, passwordMark: proved, pastTwoFactor, ...rest }: SignedIn): Promise<boolean> {
   await regenerateSession(req);
   Object.assign(req.session, rest);
   req.session.userId = user.id;
@@ -113,14 +117,14 @@ export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole
   let stands = false;
   try {
     await saveSession(req);
-    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { passwordHash: true, mustChangePassword: true } });
+    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { passwordHash: true, mustChangePassword: true, mfaEnabled: true } });
     stands = account !== null && (proved === null || passwordMark(account.passwordHash) === proved)
-      && account.mustChangePassword === user.mustChangePassword;
+      && account.mustChangePassword === user.mustChangePassword && (pastTwoFactor || !account.mfaEnabled);
   } finally {
     if (!stands) await destroySession(req);
   }
   if (!stands) {
-    logger.warn('A sign-in ended: its account was deleted, or its password replaced, meanwhile', { userId: user.id });
+    logger.warn('A sign-in ended: its account was deleted, its password replaced, or its two-factor sign-in turned on, meanwhile', { userId: user.id });
     return false;
   }
   const { sessionID } = req;
@@ -379,7 +383,7 @@ router.post('/register', hashingPerAddress, accountCreationLimiter, async (req: 
       }
 
       // Auto-approved registration — create session and log in.
-      if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash) }))) return res.status(401).json(WRONG_PASSWORD);
+      if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash), pastTwoFactor: false }))) return res.status(401).json(WRONG_PASSWORD);
 
       // Signed in, so answered as a sign-in is: the page then knows whether
       // this person may change their email address and make API keys.
@@ -392,7 +396,7 @@ router.post('/register', hashingPerAddress, accountCreationLimiter, async (req: 
     // First user — no restrictions, register as normal
     const user = await registerUser({ email, password, displayName });
 
-    if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash) }))) return res.status(401).json(WRONG_PASSWORD);
+    if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash), pastTwoFactor: false }))) return res.status(401).json(WRONG_PASSWORD);
 
     return res.status(201).json({
       message: 'User registered successfully',
@@ -465,7 +469,7 @@ router.post('/login', hashingPerAddress, credentialLimiter, accountLoginLimiter,
 
     // No MFA - create full session. `mustChangePassword` gates every other API
     // call until the password is replaced.
-    if (!(await signIn(req, user, { rememberMe, passwordMark: proved }))) return refused();
+    if (!(await signIn(req, user, { rememberMe, passwordMark: proved, pastTwoFactor: false }))) return refused();
 
     // Return sanitized user with mustChangePassword flag
     return res.status(200).json({
@@ -1158,7 +1162,7 @@ router.post('/mfa/verify-login', hashingPerAddressWhen(sendsBackupCode), mfaLogi
     // MFA passed — create full session, which has nothing of the pending one
     // but what that says of the sign-in.
     const { mfaRememberMe: rememberMe, viaOpenid, mfaPasswordMark: proved = null } = req.session;
-    if (!(await signIn(req, user, { rememberMe, viaOpenid, passwordMark: proved }))) {
+    if (!(await signIn(req, user, { rememberMe, viaOpenid, passwordMark: proved, pastTwoFactor: true }))) {
       // The code was right and the password no longer is, so it counts where a
       // wrong password does.
       credentialLimiter.recordFailure(req);

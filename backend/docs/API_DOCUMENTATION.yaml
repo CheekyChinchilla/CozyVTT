@@ -984,8 +984,9 @@ paths:
         '401':
           description: >-
             No account has that email, the password is wrong, or the account was
-            deleted or its password replaced while it was being signed in. The
-            answer is the same for each, and each counts.
+            deleted, its password replaced or its two-factor sign-in turned on
+            while it was being signed in. The answer is the same for each, and
+            each counts.
           content:
             application/json:
               schema:
@@ -2109,8 +2110,9 @@ paths:
         (`/profile` for a connection) instead, except for `expired` when the
         sign-in was started in another browser or more than 10 minutes ago,
         which always goes to the sign-in page. A sign-in whose account was given
-        a temporary password while it was being made goes back with `expired`
-        too, and the next try finds the account as it is. The codes: `expired`,
+        a temporary password, or turned two-factor sign-in on, while it was
+        being made goes back with `expired` too, and the next try finds the
+        account as it is. The codes: `expired`,
         `cancelled` (the provider answered `access_denied`), `provider`
         (anything else went wrong; the server log says what), `off` (the
         provider is no longer set up), `no_group`, `no_permissions`,

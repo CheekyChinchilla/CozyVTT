@@ -257,7 +257,7 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
       await saveSession(req);
       return res.redirect(`/auth/mfa-verify?next=${encodeURIComponent(flow.next)}`);
     }
-    if (!(await signIn(req, user, { viaOpenid: true, passwordMark: null }))) {
+    if (!(await signIn(req, user, { viaOpenid: true, passwordMark: null, pastTwoFactor: config.settings.skipTwoFactor }))) {
       // The account changed while this was made, and the next try finds it as it is by then.
       if ((await prisma.user.count({ where: { id: user.id } })) > 0) return failed('expired');
       // Deleted meanwhile: refused as someone the server has no account for is.

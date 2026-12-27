@@ -188,9 +188,9 @@ a temporary password, or change it from a browser that is still signed in. Give
 the script the new password before it runs again, and have it stop on a `401`
 from this route in place of trying again.
 
-A sign-in whose account is deleted, or whose password is replaced, while it is
-being made is answered `401`, as a wrong password is, and counts as one. So is its
-code step.
+A sign-in whose account is deleted, whose password is replaced or whose two-factor
+sign-in is turned on while it is being made is answered `401`, as a wrong password
+is, and counts as one. So is its code step where the first two happen.
 
 While an administrator has turned **Password sign-in** off, this route answers
 `403` with `"error": "Password Sign-In Off"` and the message `Signing in with a

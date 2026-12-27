@@ -729,6 +729,22 @@ describe('what an attacker might try', () => {
     expect((await agent.get('/api/campaigns')).status).toBe(401);
   });
 
+  it.each([[false, 'expired'], [true, null]] as const)('is not left signed in without a code where two-factor sign-in was turned on meanwhile, unless the provider is trusted with it (%s)', async (skipTwoFactor, refusal) => {
+    await set({ skipTwoFactor });
+    const sub = `dunlin-${skipTwoFactor}`;
+    const { id } = await account(`${sub}@test.invalid`, { oidcIssuer: provider.issuer, oidcSubject: sub });
+    const session = require('../../utils/session') as typeof import('../../utils/session');
+    const regenerate = session.regenerateSession;
+    const once = jest.spyOn(session, 'regenerateSession').mockImplementationOnce(async (req) => {
+      await db.user.update({ where: { id }, data: { mfaEnabled: true, mfaSecret: 'JBSWY3DPEHPK3PXP' } });
+      return regenerate(req);
+    });
+    const { agent, to } = await signIn({ sub });
+    once.mockRestore();
+    expect(to).toBe(refusal === null ? '/dashboard' : refused(refusal));
+    expect((await agent.get('/api/campaigns')).status).toBe(refusal === null ? 200 : 401);
+  });
+
   it('cannot sign in with an unsigned ID token', async () => {
     provider.next = { person: { sub: 'wren' }, unsigned: true };
     expect((await signIn({ sub: 'wren' })).to).toBe(refused('provider'));

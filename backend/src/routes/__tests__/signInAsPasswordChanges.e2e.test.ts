@@ -1,7 +1,8 @@
 /**
  * A sign-in made with a password that is replaced while it is being made comes
  * to nothing: it is answered and counted as a wrong password is, and leaves no
- * session. A change of password ends the sign-ins there are once it has
+ * session. One that gave no two-factor code comes to nothing where two-factor
+ * sign-in is turned on meanwhile. A change of password ends the sign-ins there are once it has
  * committed, and a sign-in looks at the password once its session is stored,
  * so whichever comes second finds the other. Both orders are here, for a
  * change by its owner and for a reset by link, with and without two-factor
@@ -165,6 +166,29 @@ describe.each(Object.keys(WAYS))('a sign-in made with a password as %s', (way) =
     expect(await change()).toBe(200);
     expect((await agent.get('/api/campaigns')).status).toBe(401);
     expect(await sessionsOf(who)).toBe(left);
+  });
+});
+
+describe('a sign-in made without a code as two-factor sign-in is turned on', () => {
+  /** Turned on by its owner, from a sign-in of theirs. */
+  const turningOn = async (who: Person): Promise<() => Promise<number>> => {
+    const { agent } = visitor();
+    expect((await signingIn(agent, who)).status).toBe(200);
+    const { status, body } = await agent.post('/api/auth/mfa/setup').send({ password: TEST_PASSWORD });
+    expect(status).toBe(200);
+    return async () => (await agent.post('/api/auth/mfa/verify').send({ token: generateSync({ secret: body.secret }) })).status;
+  };
+
+  it.each(['before it is stored', 'once it is stored'] as const)('ends where that is %s', async (when) => {
+    const who = await person(false);
+    const turnOn = await turningOn(who);
+    const at = visitor();
+    const made = changedMeanwhile(when, turnOn);
+    const answer = await signingIn(at.agent, who);
+    expect(made.answered()).toBe(200);
+    // Its owner's own sign-in is left.
+    await expectRefused(who, at, answer, 1);
+    expect((await signingIn(visitor().agent, who)).body.mfaRequired).toBe(true);
   });
 });
 

@@ -89,7 +89,7 @@ router.post('/init', hashingPerAddress, async (req: Request, res: Response) => {
 
     const user = await setUpInstance(body.data, config);
 
-    if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash) }))) return res.status(401).json(WRONG_PASSWORD);
+    if (!(await signIn(req, user, { passwordMark: passwordMark(user.passwordHash), pastTwoFactor: false }))) return res.status(401).json(WRONG_PASSWORD);
 
     return res.status(201).json({
       message: 'Setup completed successfully',
