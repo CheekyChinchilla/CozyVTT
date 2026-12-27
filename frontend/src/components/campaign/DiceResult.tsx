@@ -179,7 +179,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
             <span className="shrink-0 pl-1 text-ink-muted">{formatTimestamp(timestamp)}</span>
           </div>
           <div className="flex items-start gap-1.5">
-            <span className="shrink-0 font-mono text-ink/90">{expression}</span>
+            <span className="shrink-0 font-mono text-ink">{expression}</span>
             <span className="min-w-0 whitespace-normal wrap-break-word font-mono text-ink-secondary">{workingOf(formula, detail)}</span>
             {crits.map((crit) => (
               <span key={crit.said} className={`shrink-0 font-bold ${crit.ink}`}>
@@ -250,7 +250,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
       <div className="flex items-center gap-3 mb-2">
         <div className="flex items-center gap-2">
           <Dices className="w-5 h-5 text-brand-ink" />
-          <span className="text-sm font-mono text-ink/90">
+          <span className="text-sm font-mono text-ink">
             {expression}
           </span>
         </div>
