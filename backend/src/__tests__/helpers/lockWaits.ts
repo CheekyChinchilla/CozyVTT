@@ -37,12 +37,14 @@ export async function waitingFor(db: Reader, pid: number): Promise<string[]> {
 /**
  * Until another session waits on a lock the session `pid` holds (waitingFor),
  * or a change of this test file's own server has met a row someone has and
- * waits for it on no connection (changesWaiting). Throws when nothing has
- * waited after five seconds.
+ * waits for it on no connection (changesWaiting). Which row a change waits
+ * for is not known, so a test that has others waiting says how many had met
+ * one before `what` was asked (`others`). Throws when nothing has waited after
+ * five seconds.
  */
-export async function untilBlockedBy(db: Reader, pid: number, what: string): Promise<void> {
+export async function untilBlockedBy(db: Reader, pid: number, what: string, others = 0): Promise<void> {
   for (let tries = 0; tries < 200; tries += 1) {
-    if (changesWaiting() > 0 || (await waitingFor(db, pid)).length > 0) return;
+    if (changesWaiting() > others || (await waitingFor(db, pid)).length > 0) return;
     await new Promise((resolve) => { setTimeout(resolve, 25); });
   }
   throw new Error(`${what} never waited on the lock this test holds`);
@@ -64,9 +66,10 @@ export async function askedWhileHeld<T>(
   }, { timeout: 15_000 });
   try {
     const pid = await session;
+    const others = changesWaiting();
     // `then` is what sends a supertest request.
     const answer = ask().then((given) => given);
-    await untilBlockedBy(db, pid, 'what was asked');
+    await untilBlockedBy(db, pid, 'what was asked', others);
     await meanwhile();
     letGo();
     return await answer;

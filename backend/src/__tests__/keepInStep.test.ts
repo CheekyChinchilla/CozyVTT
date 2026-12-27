@@ -256,7 +256,7 @@ import {
   NewDrawingSchema, DrawingPreviewSchema, DrawingAddEventSchema, DrawingRemoveEventSchema, DrawingClearMineEventSchema,
   DrawingClearEventSchema, DrawingPreviewEventSchema, DrawingsRequestEventSchema,
 } from '../validators/drawings';
-import { ACCOUNT_DELETION } from '../services/accountDeletion';
+import { ACCOUNT_DELETION, FILE_REMOVAL } from '../services/accountDeletion';
 import { CAMPAIGN_DELETION } from '../services/campaignDeletion';
 import { longestChange } from '../services/changeThatWaits';
 import { longestSave } from '../services/fileSaves';
@@ -2009,6 +2009,10 @@ describe('a change that waits for what someone else has', () => {
 
   it.each(['/api/auth/account', '/api/users/u1'])('%s says that the account was not deleted at least five seconds before nginx stops waiting', (route) => {
     expect(longestChange(ACCOUNT_DELETION) + READS_MS + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
+  });
+
+  it('goes on removing an account\'s files for longer than the deletion of a campaign may have them', () => {
+    expect(FILE_REMOVAL.timeout).toBeGreaterThan(CAMPAIGN_DELETION.workMs + longestChange());
   });
 });
 

@@ -22,9 +22,9 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { takeRows, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lockWaits';
-import { ACCOUNT_DELETION, personalFilesBeingRemoved, removePersonalFiles } from '../../services/accountDeletion';
+import { ACCOUNT_DELETION, FILE_REMOVAL, personalFilesBeingRemoved, removePersonalFiles } from '../../services/accountDeletion';
 import { CAMPAIGN_DELETION } from '../../services/campaignDeletion';
-import { changesWaiting, NOT_MADE } from '../../services/changeThatWaits';
+import { changesWaiting, NOT_MADE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { getFilePath } from '../../utils/fileUtils';
 
 jest.setTimeout(30_000);
@@ -261,6 +261,43 @@ describe('the deletion of an account', () => {
     }
     expect(await prisma.asset.count({ where: { id: { in: files } } })).toBe(0);
     expect(onDisk()).toEqual([]);
+  });
+
+  it('removes the files nobody has at once, and one that somebody has when it is free, however long after', async () => {
+    // Longer than any change somebody waits for the answer to goes on asking.
+    jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 100);
+    const [held, ...free] = [await picture(null, null), await picture(null, null), await picture(null, null)];
+    const hold = takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${held} FOR UPDATE`);
+    await hold.taken();
+    const removal = removePersonalFiles([held, ...free].map((id) => ({ id, type: 'MAP' })));
+    const left = () => prisma.asset.findMany({ where: { id: { in: [held, ...free] } }, select: { id: true } });
+    try {
+      for (let tries = 0; (await left()).length > 1 && tries < 40; tries += 1) await pause(25);
+      expect(await left()).toEqual([{ id: held }]);
+      expect(onDisk()).toHaveLength(1);
+      await pause(300);
+    } finally {
+      await hold.letGo();
+      await removal;
+    }
+    expect(await left()).toEqual([]);
+    expect(onDisk()).toEqual([]);
+  });
+
+  it('tells the administrators of one of their own files that somebody had all the while', async () => {
+    jest.replaceProperty(FILE_REMOVAL, 'timeout', 200);
+    const id = await picture(null, null);
+    const hold = takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${id} FOR UPDATE`);
+    await hold.taken();
+    try {
+      await removePersonalFiles([{ id, type: 'MAP' }]);
+    } finally {
+      await hold.letGo();
+    }
+    expect(onDisk()).toHaveLength(1);
+    const logged = await prisma.systemLog.findMany({ where: { context: { path: ['assetId'], equals: id } }, select: { level: true, message: true } });
+    await prisma.systemLog.deleteMany({ where: { context: { path: ['assetId'], equals: id } } });
+    expect(logged).toEqual([{ level: 'WARNING', message: 'Could not delete "Cellar", a personal file of a deleted account that nothing uses. It has no owner now, so only an admin can see it and delete it' }]);
   });
 
   it('keeps one of their own files that an administrator put in a campaign meanwhile', async () => {

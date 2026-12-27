@@ -94,6 +94,16 @@ export type AccountDeletion =
  */
 export const ACCOUNT_DELETION = { maxWait: 10_000, timeout: 30_000, workMs: 5_000 };
 
+/**
+ * How long the removal of a deleted account's own files goes on asking for
+ * those someone else has, all of them together (removePersonalFiles). Nobody
+ * waits for its answer, so that is longer than anything keeps a file's row,
+ * the deletion of a campaign with its 120 seconds included. `onceMs`: how
+ * long it asks for each the first time, so that one that is held keeps none
+ * of the others.
+ */
+export const FILE_REMOVAL = { onceMs: 100, maxWait: 5_000, timeout: 300_000, workMs: 5_000 };
+
 /** The uses of a personal upload that count at deletion: their own characters go with them. */
 async function usesAtDeletion(assetId: string, userId: string, db?: Prisma.TransactionClient): Promise<FoundUse[]> {
   return (await findUses(assetId, db)).filter((u) => !(u.kind === 'character' && u.ownerId === userId));
@@ -254,41 +264,66 @@ export async function deleteAccount(userId: string, by: string = userId): Promis
 }
 
 /**
+ * Delete one of them, unless something has come to use it: its row, and then
+ * its files. A file that cannot be removed is left for the Admin Panel's
+ * leftover files check.
+ */
+async function removePersonalFile({ id, type }: PersonalAsset, until: number): Promise<void> {
+  if (type !== 'AVATAR') {
+    if (await isAssetInUse(id)) return;
+    if ((await prisma.campaignDocument.count({ where: { assetId: id } })) > 0) return;
+  }
+  // Owned by no one now; nobody but an admin could have claimed it since.
+  // One an admin put in a campaign while this waited for it stays there.
+  const files = await changeThatWaits(theServerFor(id), async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${id} FOR UPDATE`;
+    const where = { id, uploadedById: null, scope: 'USER' as const };
+    const going = await tx.asset.findMany({ where, select: { filePath: true, thumbnailPath: true } });
+    await tx.asset.deleteMany({ where });
+    return going;
+  }, { ...FILE_REMOVAL, until, neverRefused: true });
+  for (const file of files.flatMap((f) => [f.filePath, f.thumbnailPath])) {
+    if (file) await deleteFile(file).catch((error) => logger.error("Could not delete a deleted account's file", { err: error }));
+  }
+}
+
+/**
  * Delete the personal uploads of an account just deleted: the avatar, and
  * every other one nothing uses and no campaign has shared. Run after the
  * deletion, so a character that went with the account no longer counts as a
  * use, and after its sessions have ended, so the time this takes is not time
- * a deleted account can still act. The rows go first and the files after; a
- * file that cannot be removed is left for the Admin Panel's leftover files
- * check. The account is already gone, so nothing here fails the request: a
- * failure is logged.
+ * a deleted account can still act. Each is asked for once and deleted if
+ * nobody has it, and then the ones left are waited for, up to FILE_REMOVAL.
+ * The account is already gone, so nothing here fails the request: the
+ * activity log names each file that could not be deleted, since only an
+ * administrator is shown one with no owner.
  */
 export async function removePersonalFiles(personal: PersonalAsset[]): Promise<void> {
-  try {
-    const doomed: string[] = [];
-    for (const asset of personal) {
-      if (asset.type !== 'AVATAR') {
-        if (await isAssetInUse(asset.id)) continue;
-        if ((await prisma.campaignDocument.count({ where: { assetId: asset.id } })) > 0) continue;
-      }
-      doomed.push(asset.id);
+  const givesUpAt = Date.now() + FILE_REMOVAL.timeout;
+  let left = personal;
+  for (const until of [() => Date.now() + FILE_REMOVAL.onceMs, () => givesUpAt]) {
+    const missed: PersonalAsset[] = [];
+    for (const asset of left) {
+      await removePersonalFile(asset, until()).catch((error: unknown) => {
+        missed.push(asset);
+        logger.warn("A deleted account's personal file is not deleted yet", { err: error, assetId: asset.id });
+      });
     }
-    if (doomed.length === 0) return;
-    // Owned by no one now; nobody but an admin could have claimed one since.
-    // One an admin put in a campaign while this waited for it stays there.
-    const files = await changeThatWaits(theServerFor(doomed[0]), async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ANY(${doomed}::text[]) ORDER BY id FOR UPDATE`;
-      const where = { id: { in: doomed }, uploadedById: null, scope: 'USER' as const };
-      const going = await tx.asset.findMany({ where, select: { filePath: true, thumbnailPath: true } });
-      await tx.asset.deleteMany({ where });
-      return going;
-    });
-    for (const file of files.flatMap((f) => [f.filePath, f.thumbnailPath])) {
-      if (!file) continue;
-      await deleteFile(file).catch((error) => logger.error("Could not delete a deleted account's file", { err: error }));
+    left = missed;
+  }
+  if (left.length === 0) return;
+  logger.error('Account deleted, but its personal files could not all be removed', { left: left.map(({ id }) => id) });
+  try {
+    const still = await prisma.asset.findMany({ where: { id: { in: left.map(({ id }) => id) }, uploadedById: null, scope: 'USER' }, select: { id: true, name: true } });
+    for (const { id, name } of still) {
+      await writeSystemLog({
+        level: 'WARNING',
+        message: `Could not delete "${name}", a personal file of a deleted account that nothing uses. It has no owner now, so only an admin can see it and delete it`,
+        context: { assetId: id },
+      });
     }
   } catch (error) {
-    logger.error("Account deleted, but its personal files could not all be removed", { err: error });
+    logger.error('Could not name them in the activity log', { err: error });
   }
 }
 
@@ -315,9 +350,9 @@ export const personalFilesBeingRemoved = {
  * Remove the personal files of an account just deleted without making the
  * caller wait: the account is gone, so what is left is housekeeping, and a
  * person with many uploads waited on seven queries per file for an answer
- * that was already settled. Never rejects; removePersonalFiles logs its own
- * failures, and what it did not reach stays as assets owned by no one, which
- * an administrator can delete.
+ * that was already settled. Never rejects; removePersonalFiles says which it
+ * could not delete, and what it had not reached when the server stopped stays
+ * as assets owned by no one, which an administrator can delete.
  */
 export function removePersonalFilesAfterwards(personal: PersonalAsset[]): void {
   if (personal.length === 0) return;
