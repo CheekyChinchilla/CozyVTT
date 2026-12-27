@@ -32,7 +32,7 @@ const LEAST_ZOOM = -3.3;
 const USUAL_ZOOM = 4;
 const doublings = (zoom: number) => Math.ceil(Math.log2(zoom) * 10) / 10;
 
-const hint = 'text-xs text-stone-gray/50 text-center leading-relaxed';
+const hint = 'text-xs text-stone-gray text-center leading-relaxed';
 
 export default function MapPreviewPanel({ title, picture, width, height, gridType, placement, liningUp, detection, onApply }: {
   title: string;
@@ -59,6 +59,8 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
   const withLines = lines ? zoomWithLines(width, height) : 0;
   const mostZoom = Math.max(USUAL_ZOOM, close ? Math.max(width, height) / 2 : 2 * withLines);
   const shown = Math.min(zoom, mostZoom);
+  // The two hints on zooming in are about lines that are drawn, so neither shows with this one.
+  const tooClose = picture.state === 'ready' && shown < withLines;
   const suggested = isSquares && picture.state === 'ready' && !detection.settled ? detection.grid : null;
 
   return (
@@ -67,12 +69,12 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
         <span className="block text-sm font-medium text-stone-gray">{title}</span>
         <div className="flex items-center gap-2">
           {detection.state === 'looking' && !measured && (
-            <span className="flex items-center gap-1 text-xs text-stone-gray/50">
+            <span className="flex items-center gap-1 text-xs text-stone-gray">
               <Loader2 className="w-3 h-3 animate-spin" />
               Analysing…
             </span>
           )}
-          <span className="text-xs text-stone-gray/50 tabular-nums">{shown.toFixed(2)}×</span>
+          <span className="text-xs text-stone-gray tabular-nums">{shown.toFixed(2)}×</span>
         </div>
       </div>
 
@@ -107,24 +109,27 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
       />
 
       {/* Zoom control */}
-      <div className="flex items-center gap-2">
-        <ZoomOut className="w-4 h-4 text-stone-gray/50 shrink-0" />
-        <input
-          type="range"
-          min={LEAST_ZOOM}
-          max={doublings(mostZoom)}
-          step="0.1"
-          value={Math.log2(shown)}
-          onChange={(e) => setZoom(2 ** parseFloat(e.target.value))}
-          className="flex-1 min-w-0 accent-moss-green cursor-pointer"
-          aria-label="Preview zoom level"
-          aria-valuetext={`${shown.toFixed(2)}×`}
-        />
-        <ZoomIn className="w-4 h-4 text-stone-gray/50 shrink-0" />
+      <div>
+        <div className="flex items-center gap-2">
+          <ZoomOut className="w-4 h-4 text-stone-gray shrink-0" />
+          <input
+            type="range"
+            min={LEAST_ZOOM}
+            max={doublings(mostZoom)}
+            step="0.1"
+            value={Math.log2(shown)}
+            onChange={(e) => setZoom(2 ** parseFloat(e.target.value))}
+            className="flex-1 min-w-0 accent-moss-green cursor-pointer"
+            aria-label="Preview zoom level"
+            aria-valuetext={`${shown.toFixed(2)}×`}
+          />
+          <ZoomIn className="w-4 h-4 text-stone-gray shrink-0" />
+        </div>
+        {/* It stays in the page, so that a screen reader reads each change of it. */}
+        <p role="status" className={tooClose ? `${hint} mt-3` : ''}>
+          {tooClose ? 'The grid\'s lines are too close together to draw here. Zoom in to see them.' : ''}
+        </p>
       </div>
-      {picture.state === 'ready' && shown < withLines && (
-        <p className={hint}>The grid&apos;s lines are too close together to draw here. Zoom in to see them.</p>
-      )}
 
       {/* A grid found in the picture is offered for a map of squares alone, and kept for when Square is chosen again. */}
       {suggested && picture.state === 'ready' && (
@@ -174,8 +179,8 @@ export default function MapPreviewPanel({ title, picture, width, height, gridTyp
             : <BoldNames text="CozyVTT does not look for printed hexes. Tick **Line the grid up** and measure them." />}
         </p>
       )}
-      {close && <p className={hint}>Zoom in and look at each corner. The grid&apos;s lines should sit on your picture&apos;s own in all four.</p>}
-      {lines && !liningUp && !measured && detection.state !== 'none' && (
+      {close && !tooClose && <p className={hint}>Zoom in and look at each corner. The grid&apos;s lines should sit on your picture&apos;s own in all four.</p>}
+      {lines && !liningUp && !measured && !tooClose && detection.state !== 'none' && (
         <p className={hint}>Zoom in to verify the grid aligns with the lines on your map image.</p>
       )}
     </div>

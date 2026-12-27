@@ -11,6 +11,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import MapGridPreview from '../MapGridPreview';
 import MapPreviewPanel from '../MapPreviewPanel';
+import type { GridDetection } from '../useGridDetection';
 import type { MapPicture } from '../useMapPicture';
 import { recordDrawing } from '@/test/recordingCanvas';
 import type { PicturePlacement } from '../map/picturePlacement';
@@ -147,13 +148,14 @@ describe('the lines of a large map of squares', () => {
 describe.each(GRID_TYPES)('the preview panel of a map of the type %s', (gridType) => {
   const WHY = 'The grid\'s lines are too close together to draw here. Zoom in to see them.';
   const nothing = () => undefined;
-  function panel(side: number, liningUp = false) {
-    render(<MapPreviewPanel title="Preview" picture={picture} width={side} height={side} gridType={gridType} placement={null} liningUp={liningUp}
-      detection={{ state: 'none', grid: null, settled: false, settle: nothing, dismiss: nothing, reset: nothing }} onApply={nothing} />);
+  function panel(side: number, liningUp = false, state: GridDetection['state'] = 'none') {
+    const { container } = render(<MapPreviewPanel title="Preview" picture={picture} width={side} height={side} gridType={gridType} placement={null} liningUp={liningUp}
+      detection={{ state, grid: null, settled: false, settle: nothing, dismiss: nothing, reset: nothing }} onApply={nothing} />);
     const slider = screen.getByLabelText<HTMLInputElement>('Preview zoom level');
     const canvas = screen.getByLabelText<HTMLCanvasElement>(/preview$/i);
     drawing.take(canvas);
     return {
+      container,
       why: () => screen.queryByText(WHY),
       /** How many lines the preview has at a zoom, by the slider's own steps. */
       linesAt: (step: string) => {
@@ -174,6 +176,42 @@ describe.each(GRID_TYPES)('the preview panel of a map of the type %s', (gridType
 
   it('says nothing of it where they are drawn', () => {
     expect(panel(40).why()).toBeNull();
+  });
+
+  // A screen reader reads a change of a place that was there before it.
+  it('has a place for it from the start, which a screen reader reads as it fills', () => {
+    const { linesAt, closest } = panel(500);
+    const place = screen.getByRole('status');
+    const said = gridType === 'none' ? '' : WHY;
+    expect(place.textContent).toBe(said);
+    linesAt(closest);
+    expect(place.textContent).toBe('');
+    linesAt('0');
+    expect(place.textContent).toBe(said);
+    expect(screen.getByRole('status')).toBe(place);
+  });
+
+  it.each([
+    ['nothing found yet', false, 'off'], ['a grid found', false, 'found'], ['none found', false, 'none'], ['the grid lined up', true, 'found'],
+  ] as const)('gives one reason to zoom in at a time, with %s', (_case, liningUp, state) => {
+    const { linesAt, closest } = panel(500, liningUp, state);
+    const reasons = () => screen.queryAllByText(/Zoom in/).map(({ textContent }) => textContent);
+    expect(reasons()).toEqual(gridType === 'none' ? [] : [WHY]);
+    linesAt(closest);
+    expect(reasons()).not.toContain(WHY);
+    if (gridType !== 'none' && liningUp) expect(reasons()).toEqual([expect.stringMatching(/^Zoom in and look at each corner/)]);
+    if (gridType !== 'none' && state === 'off') expect(reasons()).toEqual([expect.stringMatching(/^Zoom in to verify the grid aligns/)]);
+    if (gridType === 'square' && !liningUp && state === 'found') expect(reasons()).toHaveLength(1);
+  });
+
+  it.each([
+    [false, 'off'], [false, 'looking'], [false, 'found'], [false, 'none'], [true, 'found'], [true, 'none'],
+  ] as const)('has no faint words (lined up: %s, %s)', (liningUp, state) => {
+    const { container, linesAt, closest } = panel(500, liningUp, state);
+    const faint = () => container.querySelectorAll('[class*="text-stone-gray/"]').length;
+    expect(faint()).toBe(0);
+    linesAt(closest);
+    expect(faint()).toBe(0);
   });
 });
 
