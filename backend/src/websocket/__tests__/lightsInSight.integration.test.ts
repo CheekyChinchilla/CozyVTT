@@ -12,7 +12,7 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
-import { failReadsOfTellings } from '../../__tests__/helpers/tellingReads';
+import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
 import { foggedTable, Listener, square, token, type FoggedTable, type Sent, type Who } from '../../__tests__/helpers/foggedTable';
 import type { LightSource, WallSegment } from '../../types/walls';
 import { toJson } from '../../utils/prisma-json';
@@ -39,7 +39,7 @@ const light = (n: number, x: number, over: Partial<LightSource> = {}): LightSour
 const HEARTH = light(5, 250);
 const VAULT = light(6, 750);
 const SHUTTERED = light(7, 150, { enabled: false });
-const NAMES = new Map([[HEARTH.id, 'hearth'], [VAULT.id, 'vault'], [SHUTTERED.id, 'shuttered'], [id(8), 'new']]);
+const NAMES = new Map([[HEARTH.id, 'hearth'], [VAULT.id, 'vault'], [SHUTTERED.id, 'shuttered'], [id(8), 'new'], [id(9), 'lantern']]);
 const nameOf = (lightId: string) => NAMES.get(lightId) ?? lightId;
 
 const SCOUT = 'scout';
@@ -303,6 +303,132 @@ describe('a map that changes about the lights', () => {
     clear();
     await asked();
     expect(told(table.player)).toEqual(['all hearth']);
+  });
+});
+
+describe('a light under the fog', () => {
+  // One in either room, on neither token's own square, which shows over the
+  // fog. They light columns 7 and 8, and 12 and 13, of the rows either side of
+  // the middle.
+  const LANTERN = light(9, 400, { dimRadius: 1 });
+  const EMBER = { ...VAULT, x: 650, dimRadius: 1 };
+  const [LIT, DARK, FAR] = [square(7, 5), square(1, 9), square(3, 9)];
+  const covered: Setting = { fogEnabled: true, revealed: [DARK], lights: [LANTERN, EMBER] };
+  const uncovered: Setting = { ...covered, revealed: [DARK, LIT] };
+  const OPERATIONS: Array<[string, (op: 'reveal' | 'hide', cells: number[]) => () => unknown]> = [
+    ['over the socket', (op, cells) => () => say('gm', 'fog:operation', { operation: { op, cells } })],
+    ['over REST', (op, cells) => async () => ok(await table.rest.gm.post(maps('/fog/operation')).send({ op, cells }))],
+  ];
+
+  it('is not sent to a player who sees its glow on covered squares alone', async () => {
+    await open(covered);
+    await asked();
+    expect(everyone.map((who) => told(table[who]))).toEqual([['all lantern vault'], ['all none'], ['all none'], ['all none']]);
+    for (const [path, lights] of [['', (body: { map: { lights: unknown } }) => body.map.lights], ['/lights', (body: { lights: unknown }) => body.lights]] as const) {
+      const res = await table.rest.player.get(maps(path));
+      ok(res);
+      expect(lights(res.body as never)).toEqual([]);
+    }
+  });
+
+  it.each(OPERATIONS)('comes as the GM reveals a square it lights, and goes as they cover it again, %s', async (_how, operation) => {
+    await open(covered);
+    const shown = await after(operation('reveal', [LIT]), { player: 2 });
+    expect(shown).toEqual({ gm: [], player: ['added lantern'], other: [], spectator: [] });
+    // With the fog, so the square is not dark until it is told of the light.
+    expect(table.player.events().map((e) => e.event)).toEqual(['light:added', 'fog:cells']);
+    const hidden = await after(operation('hide', [LIT]), { player: 2 });
+    expect(hidden).toEqual({ gm: [], player: ['removed lantern'], other: [], spectator: [] });
+    expect(table.player.events().map((e) => e.event)).toEqual(['light:removed', 'fog:cells']);
+  });
+
+  it('is not told of by a change of the fog that shows none of its glow, though it shows another', async () => {
+    await open(covered);
+    const heard = await after(() => say('gm', 'fog:operation', { operation: { op: 'reveal', cells: [FAR, square(12, 5)] } }), { player: 1, other: 2 });
+    expect(table.player.events().map((e) => e.event)).toEqual(['fog:cells']);
+    expect(heard.other).toEqual(['added vault']);
+  });
+
+  it.each<[string, Setting, number]>([
+    ['changes no square a light reaches', { ...covered, revealed: [DARK] }, FAR],
+    ['is of a map whose lights are all off', { ...covered, lights: [{ ...LANTERN, enabled: false }] }, LIT],
+    ['is of a map without dynamic lighting', { ...covered, lightingEnabled: false }, LIT],
+  ])('is not worked out again by a change of the fog that %s', async (_what, setting, cell) => {
+    await open(setting);
+    // Whoever's sight is worked out for it, the map is read for that first.
+    const reads = whenPagesAreRead((read) => read());
+    for (const op of ['reveal', 'hide']) {
+      await after(() => say('gm', 'fog:operation', { operation: { op, cells: [cell] } }));
+      expect(table.members().map((member) => member.events().map((e) => e.event))).toEqual([['fog:cells'], ['fog:cells'], ['fog:cells']]);
+    }
+    expect(reads.calls).toBe(0);
+  });
+
+  it('is told of nobody by a change of the fog that uncovers a creature far from every light', async () => {
+    await open({ ...covered, globalIllumination: true, tokens: [token(SCOUT, 3, 3, { controlledBy: table.ids.player }), token('beast', 3, 9)] });
+    const heard = await after(() => say('gm', 'fog:operation', { operation: { op: 'reveal', cells: [FAR] } }), { player: 2 });
+    expect(heard).toEqual({ gm: [], player: [], other: [], spectator: [] });
+    expect(table.player.events().map((e) => e.event)).toEqual(['fog:cells', 'token:appeared']);
+  });
+
+  it('is changed, added and deleted by the GM with no word to anyone else', async () => {
+    await open(covered);
+    const { id: _id, ...rest } = LANTERN;
+    for (const edit of [
+      () => say('gm', 'light:update', { light: { ...LANTERN, x: 380 } }),
+      () => say('gm', 'light:update', { light: { ...LANTERN, color: '#66ccff' } }),
+      () => say('gm', 'light:update', { light: { ...LANTERN, enabled: false } }),
+      () => say('gm', 'light:add', { light: { ...rest, id: id(8) } }),
+      () => say('gm', 'light:remove', { lightId: LANTERN.id }),
+    ]) {
+      await after(edit, { gm: 1 });
+      expect(table.members().map((member) => member.events())).toEqual([[], [], []]);
+    }
+  });
+
+  it('comes as the fog is switched off, and goes as it is switched on', async () => {
+    await open(covered);
+    const fog = (fogEnabled: boolean) => async () => ok(await table.rest.gm.put(maps()).send({ fogEnabled }));
+    const off = await after(fog(false), { gm: 2, player: 3, other: 3, spectator: 2 });
+    expect([off.player, off.other, off.spectator]).toEqual([['added lantern', 'map lantern'], ['added vault', 'map vault'], ['map none']]);
+    const on = await after(fog(true), { gm: 3, player: 4, other: 4, spectator: 3 });
+    expect([on.player, on.other, on.spectator]).toEqual([['removed lantern', 'map none'], ['removed vault', 'map none'], ['map none']]);
+  });
+
+  it('goes with the fog that starts again on a map of another size', async () => {
+    await open(uncovered);
+    await asked();
+    expect(told(table.player)).toEqual(['all lantern']);
+    const heard = await after(async () => ok(await table.rest.gm.put(maps()).send({ width: 21 })), { gm: 2, player: 3 });
+    expect(heard.player).toEqual(['removed lantern', 'map none']);
+    expect(table.player.events()[0].event).toBe('fog:cells');
+  });
+
+  it('comes with a creature they see that is put down in its glow, and goes with it', async () => {
+    // Its middle is on the square before the glow, and its edge in it.
+    const beast = (x: number) => token('beast', x, 5, { size: { width: 3, height: 1 } });
+    await open({
+      ...covered, globalIllumination: true, revealed: [square(6, 5), square(2, 5)],
+      tokens: [token(SCOUT, 3, 3, { controlledBy: table.ids.player }), beast(1)],
+    });
+    const drop = (x: number) => () => say('gm', 'token.move.end', { tokenId: 'beast', x, y: 5 });
+    const there = await after(drop(5), { player: 2 });
+    expect(there).toMatchObject({ player: ['added lantern'], other: [], spectator: [] });
+    const back = await after(drop(1), { player: 2 });
+    expect(back).toMatchObject({ player: ['removed lantern'], other: [], spectator: [] });
+  });
+
+  it('is told of later, where the pages could not be told as the square was revealed', async () => {
+    await open(covered);
+    clear();
+    const reads = failReadsOfTellings();
+    say('gm', 'fog:operation', { operation: { op: 'reveal', cells: [LIT] } });
+    await new Promise((resolve) => { setTimeout(resolve, 600); });
+    reads.mend();
+    await table.player.came(1, 'map.changed');
+    await table.settled();
+    expect(told(table.player)).toEqual(['added lantern', 'map lantern']);
+    expect(table.other.heardOf(LANTERN.id) || table.spectator.heardOf(LANTERN.id)).toBe(false);
   });
 });
 

@@ -2908,7 +2908,7 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
     const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<{ fog: FogState; crossings: FogCrossings }>> => {
       const fresh = await tx.map.findUnique({
         where: { id },
-        select: { ...GEOMETRY, imageCellSize: true, imageOffsetX: true, imageOffsetY: true, fogEnabled: true, fogData: true, tokens: true },
+        select: { ...GEOMETRY, imageCellSize: true, imageOffsetX: true, imageOffsetY: true, fogEnabled: true, fogData: true, tokens: true, lightingEnabled: true, lights: true },
       });
       if (!fresh) return MAP_GONE;
       // The map's flag is the single source of truth, here as on the socket.

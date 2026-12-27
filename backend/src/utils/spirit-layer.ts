@@ -5,12 +5,12 @@ import type { Map as MapRow, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { computeVisibility, isPointVisible, type Point, type VisibilityPolygon } from './raycasting';
 import { isSeen, type Viewer, type Lit, type InsideFn } from './visibilityRule';
-import { centreCell, ownReach, placeOf, tokenCentre } from './tokenCentre';
-import { CROSSINGS_AT_MOST, crossingsOf, groundOf, groundsMeet, type Ground, type MapSize } from './litGround';
+import { centreCell, ownReach, placeOf, sizeInCells, tokenCentre } from './tokenCentre';
+import { CROSSINGS_AT_MOST, crossingsOf, groundOf, groundsMeet, squaresOf, type Ground, type MapSize, type Squares } from './litGround';
 import type { FogState, LightSource, WallSegment } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { readFog, readLights, readTokens, readWalls, revealedSquares } from './prisma-json';
-import { scaleInStep } from './rules/mapGrid';
+import { roundPosition, scaleInStep } from './rules/mapGrid';
 import { lightsThatShine, sightRadiusInCells } from './storedGeometry';
 import logger from './logger';
 import type { Token } from '../websocket/shared';
@@ -709,18 +709,19 @@ function groundWithin(polygon: VisibilityPolygon, centre: Point, map: MapSize, o
   return ground;
 }
 
-/** Whether a token looks out on any of the ground a light reaches, to ask of one light after another. */
-function looksOutOn({ cx, cy, sight }: Viewer, map: MapSize): (lit: Lit) => boolean {
+/** Whether a token looks out on any of the ground a light reaches, or on any of it on the squares given, to ask of one light after another. */
+function looksOutOn({ cx, cy, sight }: Viewer, map: MapSize, squares?: () => Squares): (lit: Lit) => boolean {
   const known = groundsMet.get(sight) ?? new WeakMap<VisibilityPolygon, boolean>();
   groundsMet.set(sight, known);
   let ground: Ground | undefined;
   return (lit) => {
     const answered = known.get(lit.reach);
-    if (answered !== undefined) return answered;
+    if (answered === false || (answered && !squares)) return answered;
     ground ??= groundWithin(sight, { x: cx, y: cy }, map, 'sight');
-    const meet = groundsMeet(ground, groundWithin(lit.reach, { x: lit.cx, y: lit.cy }, map, 'light'));
+    const reached = groundWithin(lit.reach, { x: lit.cx, y: lit.cy }, map, 'light');
+    const meet = answered ?? groundsMeet(ground, reached);
     known.set(lit.reach, meet);
-    return meet;
+    return meet && (!squares || groundsMeet(ground, reached, squares()));
   };
 }
 
@@ -730,7 +731,9 @@ function looksOutOn({ cx, cy, sight }: Viewer, map: MapSize): (lit: Lit) => bool
  * tokens has in line of sight. Their browser draws what they see from them,
  * and any other would tell them of a room they have not seen. A spectator and
  * a player with no token see nothing of such a map, and a map without dynamic
- * lighting is drawn without its lights, so they are sent none.
+ * lighting is drawn without its lights, so they are sent none. On a map with
+ * fog some of that ground is to be on a square their page shows (squaresShown):
+ * the fog covers every other, whatever lights it.
  *
  * A light is sent whole or not at all: one round a corner whose glow they see
  * has its place in it. One that is off lights nothing (lightsThatShine), so it
@@ -746,9 +749,11 @@ function lightsSeen(map: Omit<MapTokenSight, 'tokens'>, sightOf: () => PlayerSig
   if (lights.length === 0) return [];
   const { viewers, lits } = sightOf();
   if (viewers.length === 0) return [];
+  let shown: Squares | undefined;
+  const squares = map.fogEnabled ? () => (shown ??= squaresShown(map, sent)) : undefined;
   const seen = new Set<Lit>();
   for (const viewer of viewers) {
-    const looksOn = looksOutOn(viewer, map);
+    const looksOn = looksOutOn(viewer, map, squares);
     for (const lit of lits) if (!seen.has(lit) && looksOn(lit)) seen.add(lit);
   }
   // A token is seen by the point at its centre, and that point may be all of a
@@ -879,6 +884,64 @@ export function outOfFog(map: Pick<MapRow, 'fogData' | 'width' | 'height'>): (to
     const cell = centreCell(token, map);
     return cell !== null && revealed(cell);
   };
+}
+
+/** The squares a token's picture covers any of, by their numbers as fog counts them. A picture shown whole and turned may reach over the squares around its own: as far as its corners do. */
+function squaresUnder(token: Token, { width, height }: Pick<MapRow, 'width' | 'height'>): number[] {
+  const place = placeOf(token.position);
+  if (!place) return [];
+  const own = sizeInCells(token.size);
+  const isTurned = token.displayMode === 'full-art' && (token.rotation ?? 0) % 180 !== 0;
+  const [wide, tall] = isTurned ? [Math.hypot(own.width, own.height), Math.hypot(own.width, own.height)] : [own.width, own.height];
+  const covered = (from: number, own: number, side: number, limit: number): [number, number] => {
+    const start = from + (own - side) / 2;
+    return [Math.max(0, Math.floor(roundPosition(start))), Math.min(limit, Math.ceil(roundPosition(start + side)))];
+  };
+  const [left, right] = covered(place.x, own.width, wide, width);
+  const [bottom, top] = covered(place.y, own.height, tall, height);
+  const squares: number[] = [];
+  for (let y = bottom; y < top; y += 1) for (let x = left; x < right; x += 1) squares.push((height - 1 - y) * width + x);
+  return squares;
+}
+
+/** The squares of a map with fog that a page shows any of, given the tokens it is sent: those revealed, and those under each token, which it draws over the fog as light as the ground there is. */
+function squaresShown(map: Omit<MapTokenSight, 'tokens'>, sent: readonly Token[]): Squares {
+  const revealed = revealedSquares(map.fogData, map);
+  const under = new Set(sent.flatMap((token) => squaresUnder(token, map)));
+  return squaresOf(map, (square) => revealed(square) || under.has(square));
+}
+
+/**
+ * Whether a change of a map's fog may change which of its lights anyone is
+ * sent (lightsSentTo), asked without working out what anyone sees: `after` is
+ * the fog it comes to, and `crossed` the tokens it uncovers or covers. It may
+ * where a square that comes to be shown or no longer is, by the fog or by the
+ * picture of one of those tokens, is one that a light which shines would reach
+ * with no wall in its way.
+ */
+export function fogChangesLights(
+  map: Pick<MapTokenSight, 'lightingEnabled' | 'lights' | 'fogData' | 'width' | 'height' | 'gridSize'>, after: FogState, crossed: readonly Token[]
+): boolean {
+  const shining = map.lightingEnabled ? lightsThatShine(readLights(map.lights)) : [];
+  if (shining.length === 0) return false;
+  const { width, height, gridSize } = map;
+  const [was, is] = [revealedSquares(map.fogData, map), revealedSquares(after, map)];
+  const others = new Uint8Array(width * height);
+  for (let square = 0; square < others.length; square += 1) if (was(square) !== is(square)) others[square] = 1;
+  for (const token of crossed) for (const square of squaresUnder(token, map)) others[square] = 1;
+  /** The first square along a side that a light so far along it may reach any of, and the one after the last. */
+  const within = (at: number, reach: number, side: number): [number, number] => [
+    Math.max(0, Math.floor((at - reach) / gridSize)), Math.min(side, Math.ceil((at + reach) / gridSize)),
+  ];
+  return shining.some(({ x, y, dimRadius }) => {
+    // A reach of 0 has no end (reachFrom).
+    const reach = dimRadius > 0 ? dimRadius * gridSize : Infinity;
+    const [[left, right], [top, bottom]] = [within(x, reach, width), within(y, reach, height)];
+    for (let row = top; left < right && row < bottom; row += 1) {
+      if (others.subarray(row * width + left, row * width + right).includes(1)) return true;
+    }
+    return false;
+  });
 }
 
 /**

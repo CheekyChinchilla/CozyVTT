@@ -7,7 +7,7 @@
  */
 
 import { computeVisibility } from '../raycasting';
-import { CROSSINGS_AT_MOST, groundOf, groundsMeet, type Ground } from '../litGround';
+import { CROSSINGS_AT_MOST, groundOf, groundsMeet, squaresOf, type Ground } from '../litGround';
 import type { WallSegment, WallType } from '../../types/walls';
 
 const MAP = { width: 20, height: 20, gridSize: 50 };
@@ -148,5 +148,39 @@ describe('lit ground in sight', () => {
     const [seen, near, far] = [sight(100, 500, walls), reach(550, 500, 3, walls), reach(550, 50, 3, walls)];
     expect([groundsMeet(seen, near), groundsMeet(near, seen)]).toEqual([true, true]);
     expect([groundsMeet(seen, far), groundsMeet(far, seen)]).toEqual([false, false]);
+  });
+});
+
+describe('lit ground in sight, on the squares a page shows', () => {
+  /** The squares at these columns and rows, from the top left. */
+  const shown = (...squares: Array<[number, number]>) => squaresOf(MAP, (square) => squares.some(([column, row]) => square === row * MAP.width + column));
+  // From 400 to 600 each way, so on the squares 8 to 11.
+  const [seen, lit] = [sight(100, 500, []), reach(500, 500, 2, [])];
+
+  it('meets on any one of the squares both lie on, and on no other', () => {
+    for (let row = 6; row < 14; row += 1) {
+      for (let column = 6; column < 14; column += 1) {
+        // A round light leaves a corner of its square dark, not the whole of any here.
+        const on = row >= 8 && row < 12 && column >= 8 && column < 12;
+        expect([column, row, groundsMeet(seen, lit, shown([column, row]))]).toEqual([column, row, on]);
+      }
+    }
+  });
+
+  it('meets on none where none is shown, and as it does without where all are', () => {
+    expect(groundsMeet(seen, lit, shown())).toBe(false);
+    expect(groundsMeet(seen, lit, squaresOf(MAP, () => true))).toBe(true);
+    expect(groundsMeet(seen, reach(-60, 500, 1, []), squaresOf(MAP, () => true))).toBe(false);
+  });
+
+  it('does not meet on a square lit on the one side of a wall and seen on the other', () => {
+    const walls = [wall(525, 0, 525, SIDE)];
+    expect(groundsMeet(sight(100, 500, walls), reach(700, 500, 6, walls), shown([10, 10]))).toBe(false);
+    // Past the end of the wall they share the ground, but on the square there.
+    const short = [wall(525, 0, 525, 600)];
+    const [past, beyond] = [sight(100, 500, short), reach(700, 500, 6, short)];
+    expect(groundsMeet(past, beyond)).toBe(true);
+    expect(groundsMeet(past, beyond, shown([10, 10]))).toBe(false);
+    expect(groundsMeet(past, beyond, shown([12, 13]))).toBe(true);
   });
 });

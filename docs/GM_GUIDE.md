@@ -1552,7 +1552,7 @@ Click **End combat** (the circled ✕ beside **Next Turn**) and confirm with **E
 
 Fog of war covers your map and lets you reveal it a piece at a time, so players discover a dungeon room by room instead of seeing the whole floor plan at once. You control it by hand — nothing is revealed until you say so.
 
-**Under fog, players' screens show nothing at all**: not the map artwork, not the tokens standing there, not the walls, doors or light glows. The one exception is a player's own token, which is always drawn wherever it stands. You see fogged areas as a translucent tint instead, so you can keep working under it. A token under fog stays out of their browsers too, with dynamic lighting or without, and a creature there is not in their initiative tracker. The rest is sent, and only not drawn. [What players' browsers receive](#what-players-browsers-receive) below says exactly what reaches them.
+**Under fog, players' screens show nothing at all**: not the map artwork, not the tokens standing there, not the walls, doors or light glows. The one exception is a player's own token, which is always drawn wherever it stands. You see fogged areas as a translucent tint instead, so you can keep working under it. A token under fog stays out of their browsers too, with dynamic lighting or without, and a creature there is not in their initiative tracker. So does a light whose glow they would see only under fog. The rest is sent, and only not drawn. [What players' browsers receive](#what-players-browsers-receive) below says exactly what reaches them.
 
 > 💡 **Fog of war and dynamic lighting are two different things.** Fog is manual: you decide what has been revealed, and it stays revealed. Dynamic lighting (the next section) is automatic and depends on where each character is standing and what walls block their view. You can use either on its own, or both together.
 
@@ -1609,7 +1609,7 @@ A **hidden** token is never sent to anyone but you, whatever is revealed.
 
 ### What players' browsers receive
 
-Fog is drawn over the map in each player's browser, so the picture, the walls, the lights and the drawings under it have already arrived there. A determined player can read what their browser was sent, with the browser's developer tools, even where their screen shows nothing. For the map you are showing, each player and spectator receives:
+Fog is drawn over the map in each player's browser, so the picture, the walls and the drawings under it have already arrived there. A determined player can read what their browser was sent, with the browser's developer tools, even where their screen shows nothing. For the map you are showing, each player and spectator receives:
 
 | What | What they receive |
 |---|---|
@@ -1619,18 +1619,18 @@ Fog is drawn over the map in each player's browser, so the picture, the walls, t
 | **The initiative order** | Every combatant on this map and on the plane they are on that is not **hidden** or under fog, even one out of their sight in the dark: its name, picture, disposition and place in the order, and its hit points only when its HP bar is on. An obscured one is listed as an unknown creature. Their own token is always listed, unless you hide it. While nobody in the fight is listed for them, they receive no fight. |
 | **Your dice rolls** | Every roll you make in the **Dice** tab without **Secret Roll** ticked, and from the **Campaign Roster**. One you make from a token only while they receive that token, or it is listed in their initiative order. |
 | **Walls, windows and doors** | Every one, because their browser works out what their characters can see from them. Each door arrives open or closed. A **locked** door arrives as an ordinary closed door, so the lock is not given away, and locking or unlocking a closed door sends them nothing at all, whether you change one door or a whole selection with **Change type**; a player who tries it is told it is locked. |
-| **Lights** | With dynamic lighting on, each light whose glow falls on ground one of their own characters can see: where it is, how far it reaches and its colour, all of it even when only the edge of the glow is in view. Any other light is not sent until a character comes to see its glow, and neither is one you have switched off, so adding, moving, changing or deleting one sends them nothing at all. Without dynamic lighting, none, and none to a spectator or to a player with no token on the map. |
+| **Lights** | With dynamic lighting on, each light whose glow falls on ground one of their own characters can see and no fog covers: where it is, how far it reaches and its colour, all of it even when only the edge of the glow is in view. Any other light is not sent until a character comes to see its glow, and neither is one you have switched off, so adding, moving, changing or deleting one sends them nothing at all. Without dynamic lighting, none, and none to a spectator or to a player with no token on the map. |
 | **Fog** | Only which squares are revealed to them. |
 | **Drawings** | Every drawing for everyone on the map, wherever it is, fog or no fog. A drawing made with **Only I can see this** is never sent. |
 | **Whether something uses a picture they uploaded** | A player who deletes a picture from their **Personal** library while nothing they can see uses it is told "Somewhere you cannot see" if something of yours does, never what or where. A picture they added to the campaign cannot be deleted or moved out by them while something of anyone else's uses it, and saying so tells them that something does. For a surprise, use a picture a player did not upload. |
 
-With dynamic lighting on, a change to a wall or door also sends each player the lights and the tokens their characters can now see, and so does a change to a light for the players who see its glow. A change that sends them nothing in the table above, such as locking a closed door or moving a light in a room they cannot see into, does not, so nothing reaches their browser to say that anything happened.
+With dynamic lighting on, a change to a wall, a door or the fog also sends each player the lights and the tokens their characters can now see, and so does a change to a light for the players who see its glow. A change that sends them nothing in the table above, such as locking a closed door or moving a light in a room they cannot see into, does not, so nothing reaches their browser to say that anything happened.
 
 A map you have prepared but not switched to sends them nothing at all. So, for anything that must stay secret:
 
 - a creature or object: set its token **hidden**;
 - a whole area: keep it on a separate map until the party gets there, since a map's picture arrives whole;
-- a lit room: turn dynamic lighting on, close its door and leave no gap in its walls. Its lights reach nobody until a character sees their glow.
+- a lit room: turn dynamic lighting on, and keep its door closed with no gap in its walls, or fog over it. Its lights reach nobody until a character sees their glow.
 
 ---
 

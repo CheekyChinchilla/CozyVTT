@@ -3,22 +3,25 @@
 //
 // On a map with fog a player is sent the tokens on revealed squares and their
 // own, and on a lit one only those of them in their sight (tokenSight in
-// utils/spirit-layer.ts). So a change of the fog changes which tokens a
-// player has, and players are told here of those it uncovers and those it
-// covers, by the events a lit map uses as tokens come into sight and leave it.
+// utils/spirit-layer.ts), and the lights whose glow they see on a square that
+// is not covered (lightsSentTo). So a change of the fog changes which tokens
+// and lights a player has, and players are told here of those it uncovers and
+// those it covers, by the events a lit map uses as they come into sight and
+// leave it.
 // ============================================
 
 import type { Server } from 'socket.io';
 import type { Map as MapRow } from '@prisma/client';
 import type { FogState } from '../types/walls';
 import type { AuthenticatedSocket } from './auth';
-import { filterTokensByRole, inSight, outOfFog, planesOn, TOKEN_SIGHT_SELECT, tokensSentTo, viewerIdFor, type MapSeen, type TokenAsItStood, type TokenChanged } from '../utils/spirit-layer';
+import { filterTokensByRole, fogChangesLights, inSight, outOfFog, planesOn, TOKEN_SIGHT_SELECT, tokensSentTo, viewerIdFor, type MapSeen, type TokenAsItStood, type TokenChanged } from '../utils/spirit-layer';
 import { canReadMap } from '../services/permissions';
 import { readTokens } from '../utils/prisma-json';
 import { prisma } from '../config/database';
 import type { MapTelling } from '../utils/mapTokens';
 import { fogFits, keepNews, loadFogState, sendFogTo, tellingFog, tellingOr, type Token, type TokenNews } from './shared';
 import { campaignSockets, stillInCampaign } from './utils';
+import { lightsOf, tellLights } from './lightsHeld';
 import { sendAsRead, tableOf } from './readAgain';
 import { noteSightChange, noteTokensGiven, sightIsToTell } from './sightChanges';
 import { getState as getCombatState } from './initiativeState';
@@ -58,14 +61,19 @@ export function tokensAsTold(mapId: string, tokens: readonly Token[]): Token[] {
   return [...tokens.filter((token) => !before.has(token.id)), ...[...before.values()].filter((token) => token !== null)];
 }
 
+/** A map before a change of its fog, as much of it as tells what the change does. */
+type FoggedMap = Pick<MapRow, 'tokens' | 'fogEnabled' | 'fogData' | 'width' | 'height' | 'gridSize' | 'lightingEnabled' | 'lights'>;
+
 /**
  * The tokens a change of a map's fog uncovers and covers, by id. `on` is
- * whether the map's fog is on, so that it changes who is sent them.
+ * whether the map's fog is on, so that it changes who is sent them, and `was`
+ * the map as it was, by whose fog a page has the lights it has.
  */
 export interface FogCrossings {
   uncovered: ReadonlySet<string>;
   covered: ReadonlySet<string>;
   on: boolean;
+  was: FoggedMap;
 }
 
 /**
@@ -73,10 +81,7 @@ export interface FogCrossings {
  * fog becomes `after`. Each token is looked up twice, whatever the size of
  * the map or of the change.
  */
-export function fogCrossings(
-  map: Pick<MapRow, 'tokens' | 'fogEnabled' | 'fogData' | 'width' | 'height'>,
-  after: FogState
-): FogCrossings {
+export function fogCrossings(map: FoggedMap, after: FogState): FogCrossings {
   const uncovered = new Set<string>();
   const covered = new Set<string>();
   const was = outOfFog(map);
@@ -85,27 +90,32 @@ export function fogCrossings(
     const clear = is(token);
     if (clear !== was(token)) (clear ? uncovered : covered).add(token.id);
   }
-  return { uncovered, covered, on: map.fogEnabled };
+  return { uncovered, covered, on: map.fogEnabled, was: map };
 }
 
 /**
  * How those who may read a map are told that its fog is now `fog`, and players
- * which tokens that uncovers and covers. Asked for as soon as the fog is saved
- * (withMapsLocked's `telling`), and told in the map's turn, so the change
- * before was told before this one was worked out, and the tokens it covers are
- * ones players have: a hide right after a reveal would else name, as gone, a
- * token they were never given. The change is counted at once (noteSightChange).
+ * which tokens and lights that uncovers and covers. Asked for as soon as the
+ * fog is saved (withMapsLocked's `telling`), and told in the map's turn, so the
+ * change before was told before this one was worked out, and the tokens it
+ * covers are ones players have: a hide right after a reveal would else name,
+ * as gone, a token they were never given. The change is counted at once
+ * (noteSightChange).
  *
- * Where a token changes, the map is read again. Each connection has the fog
- * first, then each token now clear of it as the map fetch gives it
- * (`token:appeared`), and the id of each one covered that they were sent
- * (`token:disappeared`). Where none changes, the fog is all there is to tell,
- * and nothing is read again. Where they could not be told, or have missed
- * something before this, they are sent the fog and then the map, as it is.
+ * Where a token changes, or somebody's lights may (fogChangesLights), the map
+ * is read again. Each connection has what became of its lights first, so that
+ * a square just uncovered is lit, and then the fog, each token now clear of it
+ * as the map fetch gives it (`token:appeared`), and the id of each one covered
+ * that they were sent (`token:disappeared`). Where neither does, the fog is all
+ * there is to tell, and nothing is read again. Where they could not be told, or
+ * have missed something before this, they are sent the fog and then the map, as
+ * it is.
  */
 export function tellingFogChange(io: Server, campaignId: string, mapId: string, fog: FogState, crossings: FogCrossings): MapTelling {
   if (crossings.on) noteSightChange(mapId);
-  if (!crossings.on || crossings.uncovered.size + crossings.covered.size === 0) return tellingFog(io, campaignId, mapId, fog);
+  const { uncovered, covered, on, was } = crossings;
+  const lit = on && fogChangesLights(was, fog, readTokens(was.tokens).filter(({ id }) => uncovered.has(id) || covered.has(id)));
+  if (!on || (!lit && uncovered.size + covered.size === 0)) return tellingFog(io, campaignId, mapId, fog);
   return tellingOr(io, campaignId, mapId, { fog: 'shown', map: 'players' }, (turn) => sendAsRead([tableOf(campaignId)], async () => ({
     members: await campaignSockets(io, campaignId),
     map: await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }),
@@ -113,9 +123,11 @@ export function tellingFogChange(io: Server, campaignId: string, mapId: string, 
     if (!map) return;
     const now = map.fogEnabled && fogFits(map) ? loadFogState(map, map.fogData) : null;
     const seesSpirits = planesOn(map.tokens, map.campaign);
+    const [has, had] = [lightsOf(map, seesSpirits), lightsOf({ ...map, fogData: was.fogData }, seesSpirits)];
     for (const s of stillInCampaign(members, campaignId)) {
       const member = s as unknown as AuthenticatedSocket;
       if (!canReadMap(member.role, mapId, map.campaign.currentMapId)) continue;
+      if (lit && member.role !== 'GM' && map.lightingEnabled) tellLights(member, mapId, has(s), { had: () => had(s) });
       if (now) sendFogTo(member, mapId, now);
       if (member.role === 'GM' || !member.userId) continue;
       tellCrossings(member, map, crossings, seesSpirits(member.userId));

@@ -145,7 +145,8 @@ and size they send being ignored, on a lit map only a door one of their
 tokens can see, and under manual fog only one beside a square revealed to
 them, or the answer is "You cannot see that door"). Anyone but the
 GM is sent a locked door as `door-closed`, and of the lights only those that
-light ground one of their own tokens sees on a lit map (`lightsSentTo`).
+light ground one of their own tokens sees on a lit map, out of the fog
+(`lightsSentTo`).
 Chat is a socket event (`chat.message`)
 and spectators may send it, whispers included (see
 [Who may read a whisper](#who-may-read-a-whisper)). `character.hp.update`, `character.hp.temporary`,

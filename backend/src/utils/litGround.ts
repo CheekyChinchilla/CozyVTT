@@ -200,8 +200,33 @@ function furtherOn(ground: Ground, along: Axis, line: number): { lines: Stretche
   return { lines: further[along] ??= crossings(points, centre, along, { first, step: step * every, count }), at: line / every };
 }
 
-/** Whether two polygons of one map share any ground: a stretch of a line, and the same stretch of the line `thinnest` further on. */
-export function groundsMeet(a: Ground, b: Ground): boolean {
+/** Some of a map's squares, as the runs of them along each row and down each column. */
+export type Squares = Record<Axis, Stretches>;
+
+/** The squares of a map that are `among` those asked for, by their numbers from the top left, row by row. */
+export function squaresOf({ width, height, gridSize }: MapSize, among: (square: number) => boolean): Squares {
+  const runs = (lines: number, along: number, squareAt: (line: number, at: number) => number): Stretches => {
+    const starts = new Uint32Array(lines + 1);
+    const ends: number[] = [];
+    for (let line = 0; line < lines; line += 1) {
+      let inRun = false;
+      for (let at = 0; at <= along; at += 1) {
+        const is = at < along && among(squareAt(line, at));
+        if (is !== inRun) ends.push(at * gridSize);
+        inRun = is;
+      }
+      starts[line + 1] = ends.length;
+    }
+    return { starts, ends: Float32Array.from(ends), first: 0, end: lines };
+  };
+  return {
+    x: runs(height, width, (row, column) => row * width + column),
+    y: runs(width, height, (column, row) => row * width + column),
+  };
+}
+
+/** Whether two polygons of one map share any ground, or any on these `squares` of it: a stretch of a line, and the same stretch of the line `thinnest` further on. */
+export function groundsMeet(a: Ground, b: Ground, squares?: Squares): boolean {
   const { thinnest } = a;
   const every = Math.max(a.every, b.every);
   const meetAlong = (along: Axis): boolean => {
@@ -209,7 +234,8 @@ export function groundsMeet(a: Ground, b: Ground): boolean {
     const from = Math.ceil(Math.max(ofA.first * a.every, ofB.first * b.every) / every) * every;
     const to = Math.min(ofA.end * a.every, ofB.end * b.every);
     for (let line = from; line < to; line += every) {
-      const here = shared(ofA, line / a.every, ofB, line / b.every, thinnest);
+      let here = shared(ofA, line / a.every, ofB, line / b.every, thinnest);
+      if (squares && here.length > 0) here = shared(asOneLine(here), 0, squares[along], Math.floor(line / LINES_PER_CELL), thinnest);
       if (here.length === 0) continue;
       const [furtherA, furtherB] = [furtherOn(a, along, line), furtherOn(b, along, line)];
       const further = shared(furtherA.lines, furtherA.at, furtherB.lines, furtherB.at, thinnest);

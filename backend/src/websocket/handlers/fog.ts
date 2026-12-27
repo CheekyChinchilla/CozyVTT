@@ -67,7 +67,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
           where: { id: mapId },
           select: {
             campaignId: true, fogData: true, fogEnabled: true, width: true, height: true, gridSize: true,
-            imageCellSize: true, imageOffsetX: true, imageOffsetY: true, tokens: true,
+            imageCellSize: true, imageOffsetX: true, imageOffsetY: true, tokens: true, lightingEnabled: true, lights: true,
           },
         });
         if (!map || map.campaignId !== campaignId) return { refused: 'Map not found' };

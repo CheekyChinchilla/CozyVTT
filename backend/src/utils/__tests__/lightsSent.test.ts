@@ -4,13 +4,15 @@
  * Two things have to hold whatever is on the map: nobody but the GM is sent a
  * light that is off, or any at all beyond the ones that are on, and a player's
  * page draws from the ones it is sent what it would draw from all of them. The
- * rule for how well a point is seen is the page's own (visibilityRule.ts).
+ * rule for how well a point is seen is the page's own (visibilityRule.ts). On
+ * a map with fog that is so of the squares the page shows, since the fog
+ * covers the rest.
  */
 
 import type { FogState, LightSource, WallSegment, WallType } from '../../types/walls';
 import type { Token } from '../../websocket/shared';
 import { computeVisibility, isPointVisible } from '../raycasting';
-import { lightsSentTo, tokensAndLightsSentTo, tokensSentTo } from '../spirit-layer';
+import { fogChangesLights, lightsSentTo, outOfFog, tokensAndLightsSentTo, tokensSentTo } from '../spirit-layer';
 import { tierAt, type Lit, type Viewer } from '../visibilityRule';
 
 const CELL = 50;
@@ -100,6 +102,95 @@ describe('the lights a player is sent', () => {
   });
 });
 
+describe('the lights a player is sent of a map with fog', () => {
+  const squareAt = (column: number, row: number) => row * COLS + column;
+  /** Fog with these squares revealed, by column and row from the top left. */
+  const fogBut = (...revealed: Array<[number, number]>): FogState => ({
+    fogCols: COLS, fogRows: ROWS, cellPx: CELL, revealed: Array.from({ length: COLS * ROWS }, (_, square) => revealed.some(([column, row]) => square === squareAt(column, row))),
+  });
+  // The scout is at column 3 of row 7. This lights columns 8 to 11 of rows 5 to 9.
+  const lamp = light('lamp', 500, 375, { dimRadius: 2 });
+
+  it.each<[string, FogState, WallSegment[], boolean]>([
+    ['a square its glow falls on is revealed', fogBut([10, 7]), [], true],
+    ['one at the edge of its glow is', fogBut([8, 7]), [], true],
+    ['nothing is', fogBut(), [], false],
+    ['a square it does not reach is', fogBut([20, 7]), [], false],
+    ['the square beside its glow is', fogBut([12, 7]), [], false],
+    ['a square they see is, that a wall keeps it from', fogBut([9, 7]), [wall(490, 300, 490, 450)], false],
+    ['a square it lights is, out of their sight', fogBut([9, 7]), [wall(450, 300, 450, 450)], false],
+  ])('has one in it where %s', (_what, fog, walls, there) => {
+    expect(sent({ fog, walls, lights: [lamp] })).toEqual(there ? ['lamp'] : []);
+    expect(sent({ fog, walls, lights: [lamp], tokens: [] }, { role: 'GM' })).toEqual(['lamp']);
+  });
+
+  it('has one that lights their own token, which stands clear of the fog', () => {
+    const near = light('near', 300, 375);
+    expect(sent({ fog: fogBut(), lights: [near] })).toEqual(['near']);
+    // On a map whose fog was never drawn too, which is covered all over.
+    expect(lightsSentTo({ ...map({ lights: [near, lamp] }), fogEnabled: true } as Row, 'PLAYER', false, 'user-a').map((l) => l.id)).toEqual(['near']);
+  });
+
+  // Their page draws a creature on a revealed square whole, over the fog
+  // beside it, as dark as the ground there is.
+  it('has one that lights part of a creature they are sent, under the fog beside its square', () => {
+    const wide = (over: Partial<Token> = {}) => [token('scout', 3, 8), token('creature', 8, 8, { controlledBy: null, size: { width: 3, height: 1 }, ...over })];
+    const edge = light('edge', 535, 375, { brightRadius: 0, dimRadius: 0.5 });
+    const table = (tokens: Token[], ...revealed: Array<[number, number]>): Table => ({ fog: fogBut(...revealed), tokens, lights: [edge], globalIllumination: true });
+    expect(sent(table(wide(), [9, 7]))).toEqual(['edge']);
+    expect(sent(table([token('scout', 3, 8)], [9, 7]))).toEqual([]);
+    expect(sent(table(wide({ visible: false }), [9, 7]))).toEqual([]);
+    expect(sent(table(wide(), [8, 7]))).toEqual([]);
+  });
+
+  it('has one that lights the picture of such a creature where it is turned over another square', () => {
+    const turned = (over: Partial<Token>) => [token('scout', 3, 8), token('creature', 8, 8, { controlledBy: null, size: { width: 3, height: 1 }, ...over })];
+    const above = light('above', 475, 310, { brightRadius: 0, dimRadius: 0.5 });
+    const table = (over: Partial<Token>): Table => ({ fog: fogBut([9, 7]), tokens: turned(over), lights: [above], globalIllumination: true });
+    expect(sent(table({ displayMode: 'full-art', rotation: 90 }))).toEqual(['above']);
+    expect(sent(table({ displayMode: 'full-art', rotation: 0 }))).toEqual([]);
+    expect(sent(table({ rotation: 90 }))).toEqual([]);
+  });
+});
+
+describe('whether a change of the fog may change the lights anyone is sent', () => {
+  const fogBut = (...revealed: number[]): FogState => ({
+    fogCols: COLS, fogRows: ROWS, cellPx: CELL, revealed: Array.from({ length: COLS * ROWS }, (_, square) => revealed.includes(square)),
+  });
+  const squareAt = (column: number, row: number) => row * COLS + column;
+  // Its glow lies on columns 8 to 11 of rows 5 to 9.
+  const lamp = light('lamp', 500, 375, { dimRadius: 2 });
+  const changes = (table: Table, after: FogState, crossed: Token[] = []) => fogChangesLights(map({ fog: fogBut(), ...table }) as Row, after, crossed);
+
+  it.each<[string, number[], boolean]>([
+    ['nothing', [], false], ['the square before its glow', [squareAt(7, 7)], false], ['the first in it', [squareAt(8, 7)], true],
+    ['the last', [squareAt(11, 7)], true], ['the one past it', [squareAt(12, 7)], false], ['its top row', [squareAt(10, 5)], true],
+    ['the row over that', [squareAt(10, 4)], false], ['its bottom row', [squareAt(10, 9)], true], ['the row under that', [squareAt(10, 10)], false],
+    ['every other row of the map', Array.from({ length: COLS * ROWS }, (_, square) => square).filter((square) => square < squareAt(0, 5) || square >= squareAt(0, 10)), false],
+  ])('it does as it uncovers or covers %s: %#', (_what, squares, may) => {
+    expect(changes({ lights: [lamp] }, fogBut(...squares))).toBe(may);
+    expect(changes({ lights: [lamp], fog: fogBut(...squares) }, fogBut())).toBe(may);
+  });
+
+  it('it does not where no light shines, or dynamic lighting is off', () => {
+    const all = fogBut(...Array.from({ length: COLS * ROWS }, (_, square) => square));
+    expect(changes({ lights: [] }, all)).toBe(false);
+    expect(changes({ lights: [{ ...lamp, enabled: false }] }, all)).toBe(false);
+    expect(changes({ lights: [lamp], lit: false }, all)).toBe(false);
+    expect(changes({ lights: [{ ...lamp, enabled: false }, lamp] }, all)).toBe(true);
+  });
+
+  it('it does as it uncovers a creature that stands partly in the glow of one', () => {
+    const wide = token('creature', 5, 8, { controlledBy: null, size: { width: 5, height: 1 } });
+    expect(changes({ lights: [lamp] }, fogBut(squareAt(7, 7)), [wide])).toBe(true);
+    expect(changes({ lights: [lamp] }, fogBut(squareAt(6, 7)), [{ ...wide, position: { x: 4, y: 8 }, size: { width: 4, height: 1 } }])).toBe(false);
+  });
+
+  it('it does as far as one stored with no end reaches', () => {
+    expect(changes({ lights: [{ ...lamp, dimRadius: 0, brightRadius: 1 }] }, fogBut(0))).toBe(true);
+  });
+});
+
 /** Numbers from 0 to 1, the same ones every time. */
 function numbersFrom(seed: number): () => number {
   let at = seed;
@@ -162,13 +253,52 @@ describe('on any map', () => {
     expect(among).toBeLessThan(of / 2);
   });
 
-  it('a player sees every point as well by the lights they are sent as by all of them', () => {
+  it('fog leaves a member no light they are not sent without it', () => {
+    let [among, of] = [0, 0];
+    for (const table of tables().filter(({ fog }) => fog)) {
+      const row = map(table) as Row;
+      for (const [role, userId] of members) {
+        const theirs = lightsSentTo(row, role, false, userId);
+        const without = lightsSentTo({ ...row, fogEnabled: false }, role, false, userId);
+        expect(without.filter((l) => theirs.some((t) => t.id === l.id))).toEqual(theirs);
+        among += theirs.length;
+        of += without.length;
+      }
+    }
+    expect(among).toBeGreaterThan(20);
+    expect(among).toBeLessThan(of);
+  });
+
+  it('a change of the fog that is taken to change nobody\'s lights changes none', () => {
+    const random = numbersFrom(11);
+    const told = { same: 0, may: 0 };
+    for (const table of tables()) {
+      const { fog } = table;
+      if (!fog) continue;
+      const lights = (table.lights ?? []).map((l) => ({ ...l, dimRadius: Math.min(2, l.dimRadius), brightRadius: Math.min(2, l.brightRadius) }));
+      for (let i = 0; i < 4; i += 1) {
+        const [column, row] = [Math.floor(random() * COLS), Math.floor(random() * ROWS)];
+        const is: FogState = { ...fog, revealed: fog.revealed.map((open, square) => (Math.floor(square / COLS) === row && Math.abs(square % COLS - column) < 2 ? !open : open)) };
+        const [was, now] = [map({ ...table, lights }) as Row, map({ ...table, lights, fog: is }) as Row];
+        const [wasOut, isOut] = [outOfFog(was), outOfFog(now)];
+        const crossed = (table.tokens ?? []).filter((t) => wasOut(t) !== isOut(t));
+        const may = fogChangesLights(was, is, crossed);
+        told[may ? 'may' : 'same'] += 1;
+        if (may) continue;
+        for (const [role, userId] of members) expect(lightsSentTo(now, role, false, userId)).toEqual(lightsSentTo(was, role, false, userId));
+      }
+    }
+    expect(told.same).toBeGreaterThan(10);
+    expect(told.may).toBeGreaterThan(10);
+  });
+
+  it('a player sees every point their page shows as well by the lights they are sent as by all of them', () => {
     const [width, height] = [COLS * CELL, ROWS * CELL];
     const random = numbersFrom(7);
     const at = { bright: 0, dim: 0, dark: 0 };
     let left = 0;
     for (const table of tables()) {
-      const row = map({ ...table, fog: undefined }) as Row;
+      const row = map(table) as Row;
       const walls = table.walls ?? [];
       const litBy = (lights: readonly LightSource[]): Lit[] => lights.filter((l) => l.enabled).map((l) => ({
         cx: l.x, cy: l.y, reach: computeVisibility(l, walls, width, height, l.dimRadius * CELL), brightPx: l.brightRadius * CELL, dimPx: l.dimRadius * CELL,
@@ -180,8 +310,14 @@ describe('on any map', () => {
       });
       const [all, theirs] = [litBy(table.lights ?? []), litBy(lights())];
       left += all.length - theirs.length;
+      /** Whether the page shows a point: one on a revealed square, or on one a token it is sent covers any of. */
+      const shows = ({ x, y }: { x: number; y: number }) => {
+        const [column, row] = [Math.floor(x / CELL), Math.floor(y / CELL)];
+        return !table.fog || table.fog.revealed[row * COLS + column] || tokens.some((t) => t.position.x === column && ROWS - 1 - t.position.y === row);
+      };
       for (let i = 0; i < 250; i += 1) {
         const p = { x: random() * width, y: random() * height };
+        if (!shows(p)) continue;
         const tier = tierAt(p, viewers, all, table.globalIllumination ?? false, isPointVisible);
         expect(tierAt(p, viewers, theirs, table.globalIllumination ?? false, isPointVisible)).toBe(tier);
         at[tier] += 1;

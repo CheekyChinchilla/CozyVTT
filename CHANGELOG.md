@@ -245,7 +245,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A light behind a wall or a closed door no longer glows on your players' side of it.** On a map with dynamic lighting they saw a warm half circle against the wall, just where the light stood. A light now glows only on ground that it lights and they can see, so one on the map's edge or past it, which lights nothing, has no glow. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
 
-- **A light your players' characters cannot see stays out of their browsers.** On a map with dynamic lighting every light that was on was sent, so a lit room behind a closed door was there to find before anyone opened it. A light is now sent once its glow falls on ground one of their characters sees. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
+- **A light your players' characters cannot see stays out of their browsers.** On a map with dynamic lighting every light that was on was sent, so a lit room behind a closed door was there to find before anyone opened it. A light is now sent once its glow falls on ground one of their characters sees and no fog covers. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).
 
 - **On a map with dynamic lighting, players no longer hear of a move they do not see.** Putting down a creature out of a player's sight told their browser that it had gone, though it had never been there, and moving their own token named every creature out of its sight.
 
