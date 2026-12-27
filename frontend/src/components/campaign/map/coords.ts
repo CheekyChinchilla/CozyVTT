@@ -30,7 +30,7 @@ import { boxesOverlap, isClearPlace, nearestClearPlace } from '@/utils/rules/cle
 import { gridTypeOf, HEX_GRID_TYPES, roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
 import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
 import type { ArrowKey, PxRect } from './gridUnits';
-import { hexAt, hexCentre, hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, isFreeStand, nearestFreeStand, nearestHexCentre, nearestHexCorner, standAfterSteps, standPosition, standWithin, type Hex, type HexMap } from './hexGrid';
+import { hexAt, hexCentre, hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, isFreeStand, nearestFreeStand, nearestHexCentre, nearestHexCorner, shareHex, standAfterSteps, standPosition, standWithin, type Hex, type HexMap } from './hexGrid';
 import type { Point } from './mapGeometry';
 
 export { gridSquaresToPx, pxToGridSquares, type ArrowKey, type PxRect } from './gridUnits';
@@ -520,7 +520,7 @@ export function onItsHexes(cells: GridCells, token: CentredToken, at: Position):
 
 /**
  * Whether two tokens stand in each other's space: on a map of hexes, when a
- * hex is under both (hexesUnder), and on any other as boxesOverlap says.
+ * hex is under both (shareHex), and on any other as boxesOverlap says.
  */
 export function footprintsOverlap(
   cells: GridCells,
@@ -528,9 +528,5 @@ export function footprintsOverlap(
   b: { position: Position; size: Size }
 ): boolean {
   const hexes = hexesOf(cells);
-  if (hexes) {
-    const under = hexesUnder(hexes, b);
-    return hexesUnder(hexes, a).some((hex) => under.some(({ col, row }) => col === hex.col && row === hex.row));
-  }
-  return boxesOverlap(cells.type, a, b);
+  return hexes ? shareHex(hexes, a, b) : boxesOverlap(cells.type, a, b);
 }

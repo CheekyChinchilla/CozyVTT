@@ -13,8 +13,8 @@
 //
 // Points are in map pixels from the top left, as walls and fog are. A token's
 // position, in cells from the bottom left, is taken only by `hexOfToken`,
-// `hexesUnder`, `isFreeStand` and `nearestFreeStand` and given only by
-// `standPosition`. `hexSteps` takes either, in cells.
+// `hexesUnder`, `shareHex`, `isFreeStand` and `nearestFreeStand` and given
+// only by `standPosition`. `hexSteps` takes either, in cells.
 //
 // A hex is named by its column and row, which is what a person reads, what an
 // arrow key changes by one and what a map's box is filled by. Counting hexes
@@ -26,7 +26,7 @@
 import type { Position, Size } from '@/types';
 import {
   CENTRE_TO_CORNER, centreOn, cornersOf, hasRoom, hexesCovered, hexIn, isFreePlace, keptCentre, LINE_APART, lineOf, middleUnder, nearestFreePlace, NEARLY, nearestSite,
-  offsetOf, pointOf, positionAbout, siteOf, siteUnder, siteWithRoom, tokenSite, tokensStanding, wholesFrom, type Hex, type HexCells, type Site,
+  offsetOf, pointOf, positionAbout, shareHex, siteOf, siteUnder, siteWithRoom, tokenSite, tokensStanding, wholesFrom, type Hex, type HexCells, type Site,
 } from '@/utils/rules/hexPlaces';
 import { GRID_REPEAT, roundPosition, type HexLayout } from '@/utils/rules/mapGrid';
 import type { CentredToken } from '@/utils/tokenCentre';
@@ -296,7 +296,10 @@ export function hexOfToken(map: HexMap, token: CentredToken): Hex | null {
   return site && middleUnder(map.type, site.at).hex;
 }
 
-/** The hexes a token covers (hexesCovered). Two tokens are in each other's way when a hex is under both. */
+/** Two tokens are in each other's way when a hex is under both. */
+export { shareHex };
+
+/** The hexes a token covers (hexesCovered). */
 export function hexesUnder(map: HexMap, token: CentredToken): Hex[] {
   return hexesCovered(map, token);
 }

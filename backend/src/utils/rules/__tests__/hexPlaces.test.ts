@@ -9,7 +9,7 @@
 import { readFileSync } from 'fs';
 import path from 'path';
 import { clampTokenPosition } from '../../tokenCentre';
-import { centreOn, hasRoom, hexesCovered, isFreePlace, nearestFreePlace, positionAbout, tokenSite, tokensStanding, type HexCells } from '../hexPlaces';
+import { centreOn, hasRoom, hexesCovered, isFreePlace, nearestFreePlace, positionAbout, shareHex, siteOf, tokenSite, tokensStanding, type HexCells } from '../hexPlaces';
 import { addUpRuns, isMarked, markRun, noRuns } from '../markedRuns';
 import { HEX_GRID_TYPES } from '../mapGrid';
 
@@ -50,6 +50,47 @@ describe.each(HEX_GRID_TYPES)('on a map of %s', (type) => {
   it('a token covers 1, 3, 7 and 12 hexes by its size, and none with no place', () => {
     expect([1, 2, 3, 4].map((side) => hexesCovered(map, stood(4, 4, side)).length)).toEqual([1, 3, 7, 12]);
     expect(hexesCovered(map, { position: { x: null, y: 4 } })).toEqual([]);
+  });
+
+  it('two tokens share a hex where one is under both, whichever is asked first', () => {
+    for (const [a, b] of [[1, 1], [2, 3], [4, 1], [3, 10]]) {
+      const there = stood(6, 6, a);
+      const covered = new Set(hexesCovered(map, there).map(({ col, row }) => `${col},${row}`));
+      for (let i = 0; i < 144; i++) {
+        const other = stood(i % 12, Math.floor(i / 12), b);
+        const isShared = hexesCovered(map, other).some(({ col, row }) => covered.has(`${col},${row}`));
+        expect([shareHex(map, there, other), shareHex(map, other, there)]).toEqual([isShared, isShared]);
+      }
+    }
+    expect(shareHex(map, stood(4, 4, 1), { position: null })).toBe(false);
+  });
+
+  // One stored before sizes had a limit covers every hex its circle has the middle of, though no more are listed than the widest has.
+  it('a token shares the outer hexes of one wider than there may be now', () => {
+    const large: HexCells = { type, cols: 40, rows: 40 };
+    const wide = token(13, 13, 14);
+    const site = tokenSite(large, wide);
+    if (!site) throw new Error('a token with a place has a site');
+    const one = { width: 1, height: 1 };
+    let shared = 0;
+    for (let i = 0; i < 1600; i++) {
+      const { at } = siteOf(type, { col: i % 40, row: Math.floor(i / 40) }, 'middle');
+      const small = { position: positionAbout(large, at, one), size: one };
+      const isUnder = Math.hypot(at.x - site.at.x, at.y - site.at.y) < 7;
+      expect([shareHex(large, small, wide), shareHex(large, wide, small)]).toEqual([isUnder, isUnder]);
+      if (isUnder) shared += 1;
+    }
+    expect(shared).toBeGreaterThan(150);
+    expect(hexesCovered(large, wide).length).toBeLessThan(100);
+  });
+
+  it('one far wider than its map is worked out by the map', () => {
+    const start = performance.now();
+    for (const side of [1e4, 1e9, 1e300]) {
+      const others = tokensStanding(map, Array.from({ length: 200 }, () => token(0, 0, side)));
+      expect(typeof isFreePlace(map, stood(11, 11, 1), others)).toBe('boolean');
+    }
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 
   it('a place is free where no hex is under two tokens and neither stands on the other', () => {

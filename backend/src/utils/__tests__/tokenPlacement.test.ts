@@ -327,18 +327,21 @@ describe('placeWithNoDrop', () => {
     expect(moved).toBeGreaterThan(25);
   });
 
-  // A map may hold a token stored before sizes had a limit. Its hexes are counted as those of the widest one there may be, and its own ground is larger.
+  // A map may hold a token stored before sizes had a limit.
   it.each(HEX_GRID_TYPES.flatMap((gridType) => [11, 12, 14, 16].map((wide) => [gridType, wide] as const)))('is off the ground of a stored token on hexes, on a map of %s, %i hexes wide', (gridType, wide) => {
     const hexes = { width: 40, height: 40, gridType };
     const size = square(wide);
     const stand = nearest(placesFor(hexes, size), { x: 18, y: 18 });
     const { x, y } = aboutPoint(stand, size);
     const there = at(x, y, size);
-    for (const side of [1, 2, 3]) {
+    for (const side of [1, 2, 3, 4, 7]) {
       const own = square(side);
       const got = placeWithNoDrop(aboutPoint(nearest(placesFor(hexes, own), stand), own), own, 'token', hexes, [there]);
       expect(between(middleOf(at(got.x, got.y, own)), middleOf(there))).toBeGreaterThanOrEqual(wide / 2);
       expect(between(middleOf(at(got.x, got.y, own)), middleOf(there))).toBeLessThan((wide + side) / 2 + 1);
+      // No hex of its own is on that ground either.
+      const theirs = under(hexesOf(hexes), placesFor(hexes, size), there);
+      expect(under(hexesOf(hexes), placesFor(hexes, own), at(got.x, got.y, own)).filter((hex) => theirs.includes(hex))).toEqual([]);
       // And it is kept where it was put.
       expect(placeWithNoDrop(got, own, 'token', hexes, [there])).toEqual(got);
     }
