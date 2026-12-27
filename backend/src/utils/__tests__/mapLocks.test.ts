@@ -13,9 +13,11 @@
 
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
-import { lockWaitRanOut } from '../errors';
 import logger from '../logger';
-import { MAP_TURN_LIMITS, tellInMapTurn, withMapsLocked, type MapTurn } from '../mapTokens';
+import { changesWaiting, WaitedTooLong } from '../../services/changeThatWaits';
+import { MAP_CHANGES_WAITING, MAP_TURN_LIMITS, mapChangesWaiting, tellInMapTurn, withMapsLocked, writersWaitingFor, type MapTurn } from '../mapTokens';
+import { TooManyWaiting } from '../waitingRoom';
+import { cleanupCampaigns, cleanupUsers, createTestCampaign, createTestUser } from '../../__tests__/helpers/db';
 
 afterAll(async () => {
   await prisma.$disconnect();
@@ -68,13 +70,116 @@ describe('withMapsLocked', () => {
   });
 });
 
+/** A promise, and what settles it. */
+function pending<T>() {
+  let settle!: (value: T) => void;
+  return { promise: new Promise<T>((resolve) => { settle = resolve; }), settle };
+}
+
+/** Holds the rows of the given maps, as the update of a game system does, until what it returns is called. */
+async function holdRows(mapIds: string[]): Promise<() => Promise<void>> {
+  const [held, letGo] = [pending<void>(), pending<void>()];
+  const holding = prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Map" WHERE id = ANY(${mapIds}) FOR UPDATE`;
+    held.settle();
+    await letGo.promise;
+  }, { timeout: 15_000 });
+  await held.promise;
+  return async () => { letGo.settle(); await holding; };
+}
+
+describe('maps somebody else has', () => {
+  let [ownerId, campaignId]: string[] = [];
+  let mapIds: string[];
+  beforeAll(async () => {
+    ownerId = (await createTestUser({ email: `${randomUUID()}@test.dev` })).id;
+    campaignId = (await createTestCampaign(ownerId)).id;
+    mapIds = [];
+    for (let n = 0; n < 6; n += 1) {
+      mapIds.push((await prisma.map.create({ data: { name: `Map ${n}`, campaignId, width: 10, height: 10, gridSize: 50, imageUrl: '', baseLayerUrl: '', annotations: [], tokens: [] } })).id);
+    }
+  });
+  afterAll(async () => {
+    await cleanupCampaigns([campaignId]);
+    await cleanupUsers([ownerId]);
+  });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('are waited for with no connection held, and written once, one after another', async () => {
+    const letGo = await holdRows(mapIds);
+    const written: string[] = [];
+    try {
+      const writers = mapIds.map((id, n) => withMapsLocked([id], async (tx) => { written.push(id); return tx.map.update({ where: { id }, data: { name: `Written ${n}` } }); }, { sender: `gm-${n}` }));
+      await pause(150);
+      // Each has asked for its map by now, and gone on waiting without it.
+      expect(await mostOpenAtOnce(() => pause(300))).toBe(1);
+      expect(written).toEqual([]);
+      expect(changesWaiting()).toBe(mapIds.length);
+      await letGo();
+      const names = (await Promise.all(writers)).map(({ name }) => name);
+      expect(names).toEqual(mapIds.map((_id, n) => `Written ${n}`));
+    } finally {
+      await letGo();
+    }
+    expect([...written].sort()).toEqual([...mapIds].sort());
+    expect(changesWaiting()).toBe(0);
+  });
+
+  it('are waited for no longer than the change may, whether for its turn or for the map, and nothing is written', async () => {
+    const letGo = await holdRows([mapIds[0]]);
+    const ran = jest.fn();
+    try {
+      const until = Date.now() + 300;
+      const failures = await Promise.all([0, 1, 2].map(() => withMapsLocked([mapIds[0]], ran, { sender: 'gm', until }).catch((error: unknown) => error)));
+      expect(failures.map((failure) => failure instanceof WaitedTooLong)).toEqual([true, true, true]);
+      expect(Date.now() - until).toBeLessThan(1000);
+    } finally {
+      await letGo();
+    }
+    expect(ran).not.toHaveBeenCalled();
+    expect(writersWaitingFor(mapIds[0])).toBe(0);
+    await expect(withMapsLocked([mapIds[0]], async () => 'ran')).resolves.toBe('ran');
+  });
+});
+
+describe('changes that wait for their turn at a map', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('are so many of one sender and no more, and leave room for the others', async () => {
+    jest.replaceProperty(MAP_CHANGES_WAITING, 'each', 3);
+    const [mapId, letGo, ran] = [randomUUID(), pending<void>(), [] as string[]];
+    const first = withMapsLocked([mapId], async () => { await letGo.promise; ran.push('first'); }, { sender: 'flooder' });
+    const flood = Array.from({ length: 5 }, (_, n) => withMapsLocked([mapId], async () => { ran.push(`flood ${n}`); }, { sender: 'flooder' }).catch((error: unknown) => error));
+    const other = withMapsLocked([mapId], async () => { ran.push('other'); }, { sender: 'other' });
+    expect(mapChangesWaiting.waiting('flooder')).toBe(3);
+    expect(mapChangesWaiting.waiting()).toBe(4);
+    letGo.settle();
+    const outcomes = await Promise.all(flood);
+    await Promise.all([first, other]);
+    expect(outcomes.map((outcome) => outcome instanceof TooManyWaiting)).toEqual([false, false, false, true, true]);
+    expect(ran).toEqual(['first', 'flood 0', 'flood 1', 'flood 2', 'other']);
+    expect(mapChangesWaiting.waiting()).toBe(0);
+  });
+
+  it('give back the turn they had at one map where they may not wait for another', async () => {
+    const [one, two] = [randomUUID(), randomUUID()].sort();
+    const letGo = pending<void>();
+    const holding = withMapsLocked([two], () => letGo.promise, { sender: 'gm' });
+    await expect(withMapsLocked([one, two], async () => 'never', { sender: 'gm', until: Date.now() + 50 })).rejects.toBeInstanceOf(WaitedTooLong);
+    await expect(withMapsLocked([one], async () => 'ran', { sender: 'gm' })).resolves.toBe('ran');
+    letGo.settle();
+    await holding;
+  });
+});
+
 describe("a map's turn", () => {
   afterEach(() => { jest.restoreAllMocks(); });
-  /** A promise, and what settles it. */
-  function pending<T>() {
-    let settle!: (value: T) => void;
-    return { promise: new Promise<T>((resolve) => { settle = resolve; }), settle };
-  }
+
+  /** A change then has only the time a connection and its transaction are given. */
+  const noTimeToWait = () => {
+    jest.replaceProperty(MAP_TURN_LIMITS, 'waitMs', 0);
+    jest.replaceProperty(MAP_TURN_LIMITS, 'connectMs', 500);
+  };
 
   it('is given back when the pages are not told in time, and what is read after that sends nothing', async () => {
     jest.replaceProperty(MAP_TURN_LIMITS, 'tellMs', 100);
@@ -107,13 +212,14 @@ describe("a map's turn", () => {
   });
 
   it('is given back when a save does not end, and the pages are told later of one that ends after all', async () => {
+    noTimeToWait();
     jest.replaceProperty(MAP_TURN_LIMITS, 'saveMs', 50);
     const [mapId, save] = [randomUUID(), pending<string>()];
     jest.spyOn(prisma, '$transaction').mockImplementationOnce((() => save.promise) as never);
     const [tell, missed, telling] = [jest.fn(), jest.fn(), jest.fn()];
     const saving = withMapsLocked([mapId], async () => '', { timeout: 50, telling: (saved) => { telling(saved); return { tell, missed }; } });
-    const next = withMapsLocked([mapId], async () => 'ran');
-    await expect(saving).rejects.toThrow('Saving a change of a map took longer than 0.1 seconds');
+    const next = withMapsLocked([mapId], async () => 'ran', { until: Date.now() + 2000 });
+    await expect(saving).rejects.toThrow('Saving a change of a map took longer than 0.6 seconds');
     await expect(next).resolves.toBe('ran');
     expect(telling).not.toHaveBeenCalled();
     save.settle('late');
@@ -134,9 +240,9 @@ describe("a map's turn", () => {
     const waitingNow = async () => Number((await prisma.$queryRaw<{ n: bigint }[]>`
       SELECT COUNT(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = (hashtext(${mapId})::bigint & 4294967295)`)[0].n);
     try {
-      jest.replaceProperty(MAP_TURN_LIMITS, 'saveMs', 700);
-      const failures = [0, 1, 2].map(() => withMapsLocked([mapId], async () => 'never', { timeout: 300 }).catch((error: unknown) => error));
-      for (const failure of failures) expect(lockWaitRanOut(await failure)).toBe(true);
+      const until = Date.now() + 300;
+      const failures = [0, 1, 2].map(() => withMapsLocked([mapId], async () => 'never', { until }).catch((error: unknown) => error));
+      for (const failure of failures) expect(await failure).toBeInstanceOf(WaitedTooLong);
       expect(await waitingNow()).toBe(0);
     } finally {
       letGo.settle();
@@ -169,6 +275,7 @@ describe("a map's turn", () => {
   });
 
   it('is not the end of the server where what is told of a late save cannot be worked out', async () => {
+    noTimeToWait();
     jest.replaceProperty(MAP_TURN_LIMITS, 'saveMs', 50);
     const save = pending<string>();
     jest.spyOn(prisma, '$transaction').mockImplementationOnce((() => save.promise) as never);
@@ -192,7 +299,7 @@ describe("a map's turn", () => {
     const change = { saved: (what: string) => { order.push(`saved ${what}`); }, telling: () => ({ tell: async () => { order.push('told'); }, missed: () => { order.push('kept'); } }) };
     await withMapsLocked([mapId], async () => 'wall', change);
     expect(order).toEqual(['saved wall', 'told']);
-    jest.spyOn(prisma, '$transaction').mockImplementationOnce((async (run: (tx: unknown) => Promise<unknown>) => { await run({ $executeRaw: async () => 0, $executeRawUnsafe: async () => 0 }); throw new Error('gone'); }) as never);
+    jest.spyOn(prisma, '$transaction').mockImplementationOnce((async (run: (tx: unknown) => Promise<unknown>) => { await run({ $executeRaw: async () => 0, $executeRawUnsafe: async () => 0, $queryRaw: async () => [] }); throw new Error('gone'); }) as never);
     await expect(withMapsLocked([mapId], async () => 'lost', change)).rejects.toThrow('gone');
     expect(order).toEqual(['saved wall', 'told', 'kept']);
   });

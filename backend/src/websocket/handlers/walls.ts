@@ -15,7 +15,7 @@ import {
   filterTokensByRole, getSpiritVisibility, playerSightOnLitMap, viewerIdFor, wallChangeReachesPlayers, wallChangeSentTo,
   wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo, type PlayerSight,
 } from '../../utils/spirit-layer';
-import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed, loadFogState, FogTooLargeError, tellingChange } from '../shared';
+import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed, loadFogState, FogTooLargeError, tellingChange, toldNotMade } from '../shared';
 import { resendSightAfterChange } from '../sightResend';
 import { emitNewestState } from '../outgoingQueue';
 import { readJsonArray, readWalls, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
@@ -155,6 +155,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       }
       resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
+      if (toldNotMade(socket, ack, 'wall:add', error)) return;
       logger.error('wall:add failed', { err: error });
       refuse('Failed to add wall segment');
     }
@@ -199,6 +200,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
 
       resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
+      if (toldNotMade(socket, null, 'wall:remove', error)) return;
       logger.error('wall:remove failed', { err: error });
       socket.emit('error', { message: 'Failed to remove wall segment' });
     }
@@ -326,6 +328,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       const { before, after } = outcome;
       if (wallChangeReachesPlayers(before, after)) resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
+      if (toldNotMade(socket, null, 'wall:update', error)) return;
       logger.error('wall:update failed', { err: error });
       socket.emit('error', { message: 'Failed to update wall segment' });
     }
@@ -382,6 +385,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
       }
       if (wallListChangeReachesPlayers(outcome.list, next)) resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
+      if (toldNotMade(socket, ack, 'walls:replace', error)) return;
       logger.error('walls:replace failed', { err: error });
       refuse('Failed to replace wall segments');
     }

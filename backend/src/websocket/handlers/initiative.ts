@@ -16,7 +16,7 @@ import { rollDice, parseDiceExpression, DiceParserError } from '../../utils/dice
 import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../utils/rules/initiative';
 import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
-import { withMapsLocked } from '../../utils/mapTokens';
+import { ofTheServersOwn, withMapsLocked } from '../../utils/mapTokens';
 import { JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
 import { getSpiritVisibilityBatch, listedInOrder, tokenNamed, tokensSentTo, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
 import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
@@ -41,7 +41,7 @@ import {
 } from '../initiativeState';
 import { bestEffort, campaignSockets, getSocketInstance, hasSocketInstance, stillInCampaign } from '../utils';
 import { inBackground } from '../../utils/backgroundWork';
-import { stateRequestAllowed, withinCeiling } from '../shared';
+import { stateRequestAllowed, withinCeiling, toldNotMade } from '../shared';
 import { playersToldOfRoll, storedForTold } from '../tokenRolls';
 import { creatureInitiativeIn, systemEntry } from '../../game-systems/registry';
 
@@ -265,7 +265,7 @@ async function setTokenInitiative(mapId: string, tokenId: string, value: number 
     if (!canControlToken(now, held.controlledBy, member.userId) || !canReadMap(now, mapId, fresh.campaign.currentMapId)) return { nowA: now };
     await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(replaceToken(fresh.tokens, { ...held, initiative: value })) } });
     return true;
-  });
+  }, { sender: member.userId });
 }
 
 /**
@@ -286,7 +286,7 @@ async function clearStoredInitiative(combatants: readonly Pick<CombatantEntry, '
         if (!readTokens(fresh.tokens).some((t) => ids.has(t.id) && t.initiative !== null && t.initiative !== undefined)) return;
         const cleared = changeTokens(fresh.tokens, (t) => (ids.has(t.id) ? { ...t, initiative: null } : t));
         await tx.map.update({ where: { id: mapId }, data: { tokens: toJson(cleared) } });
-      });
+      }, ofTheServersOwn(mapId));
     } catch (error) {
       logger.warn('A token kept its initiative number after leaving the order; the change stands', { err: error, mapId });
     }
@@ -439,6 +439,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
       await broadcastInitiativeState(campaignId);
       logger.debug('initiative.set', { tokenId, value, campaignId });
     } catch (error) {
+      if (toldNotMade(socket, null, 'initiative.set', error)) return;
       logger.error('initiative.set failed', { err: error });
       socket.emit('error', { message: 'Failed to set initiative value' });
     }
@@ -481,6 +482,7 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
     } catch (error) {
       // A roll that was never stored is not the one a player has.
       unstored.takeBack?.();
+      if (toldNotMade(socket, null, 'initiative.roll', error)) return;
       logger.error('initiative.roll failed', { err: error });
       socket.emit('error', { message: 'Failed to roll initiative' });
     }

@@ -23,7 +23,7 @@ import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canC
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, SeenMapSchema, fogOperationFits, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
 import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
 import { creatureTemporaryHitPoints, hitPointsKept } from '../game-systems/registry';
-import { tellInMapTurn, withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type MapChange, type MapTelling, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
+import { MAP_TURN_LIMITS, tellInMapTurn, withMapsLocked, positionOnMap, tokenOnMap, tokensOnMap, type MapChange, type MapTelling, type PositionedMap, type PositionProblem } from '../utils/mapTokens';
 import { placeOf } from '../utils/tokenCentre';
 import { cellsKept, lightMoved, movedASquare, moves, needsPictureSize, pictureMove, tokenWithPicture, wallMoved, type PicturedMap, type PictureMove, type PictureSize } from '../utils/picturePlacement';
 import { feetBesideDistance, gridTypeOf, scaleInStep } from '../utils/rules/mapGrid';
@@ -70,6 +70,12 @@ import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, 
 import { noteSightChange, noteTokensGiven } from '../websocket/sightChanges';
 import { resendSightAfterChange } from '../websocket/sightResend';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
+
+/**
+ * What a route that changes a map leaves out where it reads the map before it
+ * waits for it: each can be large, and what is read here is kept for the wait.
+ */
+const LISTS_OF_A_MAP = { tokens: true, annotations: true, wallSegments: true, fogData: true, lights: true } as const satisfies Prisma.MapOmit;
 
 /**
  * The largest UVTT file accepted. The picture travels as base64 text, about
@@ -1041,6 +1047,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // Fetch the map to verify it exists and belongs to campaign
     const existingMap = await prisma.map.findUnique({
       where: { id, campaignId },
+      omit: LISTS_OF_A_MAP,
     });
 
     if (!existingMap) {
@@ -1403,6 +1410,8 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     if (sightChanged) await resendInitiativeOf(campaignId, id);
     return res.status(200).json({ map: withReadLists(updatedMap) });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating map', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1424,6 +1433,7 @@ router.delete('/:id', campaignGM, async (req: AuthenticatedRequest, res: Respons
     // Fetch the map to verify it exists and belongs to campaign
     const map = await prisma.map.findUnique({
       where: { id, campaignId },
+      omit: LISTS_OF_A_MAP,
     });
 
     if (!map) {
@@ -1489,6 +1499,7 @@ router.put('/:id/set-current', campaignGM, async (req: AuthenticatedRequest, res
     // Verify the map exists and belongs to this campaign
     const map = await prisma.map.findUnique({
       where: { id, campaignId },
+      omit: LISTS_OF_A_MAP,
     });
 
     if (!map) {
@@ -1591,6 +1602,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // Fetch the map
     const map = await prisma.map.findUnique({
       where: { id: mapId, campaignId },
+      omit: LISTS_OF_A_MAP,
     });
 
     if (!map) {
@@ -1757,6 +1769,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
     // footprint is kept on the map, as the client keeps it on a move:
     // placing from a library puts a token at the map's centre, so a large
     // creature on a small map would otherwise hang off the far edge.
+    const until = Date.now() + MAP_TURN_LIMITS.waitMs;
     const appended = await untilPackageFree(req.session.userId, () => withMapsLockedForGm(req, [mapId], async (tx): Promise<LockedEdit<{ map: MapRow; token: typeof newToken }>> => {
       const fresh = await tx.map.findUniqueOrThrow({ where: { id: mapId }, select: { tokens: true, gridType: true, width: true, height: true } });
       const { position, problem } = positionOnMap(fresh, requested, size);
@@ -1773,7 +1786,7 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
           }
         : { ...newToken, position };
       return { done: { map: await tx.map.update({ where: { id: mapId }, data: { tokens: toJson([...readJsonArray(fresh.tokens), token]) } }), token } };
-    }, { first: labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS }));
+    }, { first: labelledFor(hold, sentBlock) ? (tx) => holdToPackage(tx, hold) : undefined, timeout: GUARDED_TRANSACTION_MS, until }));
     if (!('done' in appended)) return sendRefusal(res, appended);
     const { map: updatedMap, token: addedToken } = appended.done;
     tellOfTokensSoon(campaignId, mapId, req.session.userId!, tokenNews(updatedMap, [], [addedToken.id]));
@@ -1791,6 +1804,8 @@ router.post('/:id/tokens', campaignGM, async (req: AuthenticatedRequest, res: Re
   } catch (error) {
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error adding token', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -1835,6 +1850,35 @@ function gmTokenFieldIn(updates: Record<string, unknown>): Refusal | null {
 }
 
 /**
+ * The token an edit names, its sender's place in the campaign and what the
+ * edit asks of the campaign; or its refusal. The map is read for them here and
+ * not kept: its lists can be large, and an edit waits for the map.
+ */
+async function tokenToEdit(
+  campaignId: string, mapId: string, tokenId: string, userId: string,
+): Promise<Refusal | { token: Token; sender: { role: string }; campaign: { status: CampaignStatus; gameSystem: string | null } }> {
+  // With the campaign's status for the pause rule, its current map for the
+  // read rule and its game system for the stat block's.
+  const map = await prisma.map.findUnique({
+    where: { id: mapId, campaignId },
+    include: { campaign: { select: { status: true, currentMapId: true, gameSystem: true } } },
+  });
+  if (!map) return { status: 404, error: 'Not Found', message: 'Map not found' };
+  const sender = await prisma.campaignMembership.findUnique({ where: { userId_campaignId: { userId, campaignId } }, select: { role: true } });
+  if (!sender) return NOT_A_MEMBER;
+  // A player may change tokens only on the map the campaign is showing, as
+  // they may only fetch that one: a prepared map answers as if it were not
+  // here, even where it holds a token they control.
+  if (!canReadMap(sender.role, mapId, map.campaign.currentMapId)) return { status: 404, error: 'Not Found', message: 'Map not found' };
+  // One a player is not sent and does not control is no token to them, and is
+  // answered as an id that names none.
+  const token = await tokenNamed(map, sender.role, userId, tokenId);
+  if (!token) return { status: 404, error: 'Not Found', message: 'Token not found on this map' };
+  const { status, gameSystem } = map.campaign;
+  return { token, sender, campaign: { status, gameSystem } };
+}
+
+/**
  * PUT /api/campaigns/:campaignId/maps/:id/tokens/:tokenId
  * Update an existing token on the map
  * Requires: GM role OR player controlling the token
@@ -1848,57 +1892,11 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     const userId = req.session.userId!;
     const updates = req.body;
 
-    // Fetch the map, with the campaign's status for the pause rule below,
-    // its current map for the read rule and its game system for the stat block's
-    const map = await prisma.map.findUnique({
-      where: { id: mapId, campaignId },
-      include: { campaign: { select: { status: true, currentMapId: true, gameSystem: true } } },
-    });
-
-    if (!map) {
-      return res.status(404).json({
-        error: 'Not Found',
-        message: 'Map not found',
-      });
-    }
-
-    // Check user's role in campaign
-    const membership = await prisma.campaignMembership.findUnique({
-      where: {
-        userId_campaignId: {
-          userId,
-          campaignId,
-        },
-      },
-    });
-
-    if (!membership) {
-      return res.status(403).json({
-        error: 'Forbidden',
-        message: NOT_A_MEMBER_MESSAGE,
-      });
-    }
-
-    // A player may change tokens only on the map the campaign is showing, as
-    // they may only fetch that one: a prepared map answers as if it were not
-    // here, even where it holds a token they control.
-    if (!canReadMap(membership.role, mapId, map.campaign.currentMapId)) {
-      return res.status(404).json({ error: 'Not Found', message: 'Map not found' });
-    }
-
-    // Find the token. One a player is not sent and does not control is no
-    // token to them, and is answered as an id that names none.
-    const existingToken = await tokenNamed(map, membership.role, userId, tokenId);
-
-    if (!existingToken) {
-      return res.status(404).json({
-        error: 'Not Found',
-        message: 'Token not found on this map',
-      });
-    }
-
-    const isGM = membership.role === 'GM';
-    const refused = tokenEditRefusal(membership.role, userId, existingToken, updates, map.campaign.status, await canActOnTokenPlane(membership.role, existingToken, campaignId, userId));
+    const asked = await tokenToEdit(campaignId, mapId, tokenId, userId);
+    if (!('token' in asked)) return sendRefusal(res, asked);
+    const { token: existingToken, sender: { role: sentAs }, campaign } = asked;
+    const isGM = sentAs === 'GM';
+    const refused = tokenEditRefusal(sentAs, userId, existingToken, updates, campaign.status, await canActOnTokenPlane(sentAs, existingToken, campaignId, userId));
     if (refused) return sendRefusal(res, refused);
 
     // Validate layer if being updated (GM only)
@@ -1933,8 +1931,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // create route and the token templates use, and stored as parsed: a
     // position keeps only its square, a rotation is a number of degrees.
     // Read against the stat block stored, which may name another package from before the rule (statBlockInCampaign).
-    const hold = packageHold(map.campaign.gameSystem);
-    const sent = statBlockRequest(updates, map.campaign.gameSystem, existingToken.statBlock);
+    const hold = packageHold(campaign.gameSystem);
+    const sent = statBlockRequest(updates, campaign.gameSystem, existingToken.statBlock);
     const refusedField = drawnOnRefused(sent, hold);
     if (refusedField !== null) return res.status(400).json(refusedField);
     const sentBlock = (sent.body as { statBlock?: unknown }).statBlock;
@@ -1945,7 +1943,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     }
     // Temporary hit points by the stat block the token will have.
     const nextStatBlock = updates.statBlock !== undefined ? sent.stored(shapes.value.statBlock ?? null) : existingToken.statBlock;
-    if (temporaryHitPointsRefused(shapes.value.hp, nextStatBlock, map.campaign.gameSystem, existingToken.hp)) {
+    if (temporaryHitPointsRefused(shapes.value.hp, nextStatBlock, campaign.gameSystem, existingToken.hp)) {
       return res.status(400).json({ error: 'Validation Error', message: TOKEN_NO_TEMPORARY_HIT_POINTS });
     }
 
@@ -2005,6 +2003,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // between this route's read and the lock used to be judged by the old
     // token, leaving it off the map's edge or its metadata written over.
     const requested = shapes.value.position;
+    const until = Date.now() + MAP_TURN_LIMITS.waitMs;
     const written = await untilPackageFree(req.session.userId, () => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ was: Token; token: Token; map: MapRow; role: string }>> => {
       const fresh = await tx.map.findUniqueOrThrow({
         where: { id: mapId }, select: { ...TOKEN_SIGHT_SELECT, gridType: true, campaign: { select: { status: true, ...PLANES_SELECT } } },
@@ -2012,7 +2011,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       const current = readTokens(fresh.tokens).find((t) => t.id === tokenId);
       // The rules above, asked again of the sender, the token and the session
       // as they are now: the token may have been given to someone else.
-      const role = await roleNow(tx, { campaignId, userId, role: membership.role });
+      const role = await roleNow(tx, { campaignId, userId, role: sentAs });
       if (role === undefined) return NOT_A_MEMBER;
       if (!canReadMap(role, mapId, fresh.campaign.currentMapId)) return MAP_GONE;
       if (!current) return NO_SUCH_TOKEN;
@@ -2055,6 +2054,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     }, {
       first: updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined,
       timeout: GUARDED_TRANSACTION_MS,
+      sender: req.session.userId,
+      until,
     }));
     if (!('done' in written)) return sendRefusal(res, written);
     const { was, token: updatedToken, map: updatedMap, role } = written.done;
@@ -2090,6 +2091,8 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
   } catch (error) {
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating token', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2135,6 +2138,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     const before = await prisma.map.findUnique({ where: { id: sourceId }, select: { tokens: true } });
     const named = packagesNamed(before === null ? [] : readTokens(before.tokens).filter((token) => wanted.has(token.id)).map((token) => token.statBlock));
 
+    const until = Date.now() + MAP_TURN_LIMITS.waitMs;
     const outcome = await untilPackageFree(req.session.userId, () => withMapsLockedForGm(req, [sourceId, targetMapId], async (tx) => {
       const source = await tx.map.findUnique({ where: { id: sourceId } });
       if (!source || source.campaignId !== campaignId) {
@@ -2169,7 +2173,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
         lit: { lightingEnabled: source.lightingEnabled || target.lightingEnabled },
         news: [{ mapId: sourceId, map: tokenNews(source, left) }, { mapId: targetMapId, map: tokenNews(target, [], tokenIds) }],
       };
-    }, { first: named.length > 0 ? (tx) => lockPackageRows(tx, named) : undefined, timeout: GUARDED_TRANSACTION_MS }));
+    }, { first: named.length > 0 ? (tx) => lockPackageRows(tx, named) : undefined, timeout: GUARDED_TRANSACTION_MS, until }));
     if ('status' in outcome) return sendRefusal(res, outcome);
     if ('refused' in outcome) {
       return res.status(404).json({ error: 'Not Found', message: outcome.refused });
@@ -2212,10 +2216,18 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
   } catch (error) {
     const conflict = statBlockConflict(error);
     if (conflict !== null) return res.status(409).json(conflict);
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error moving tokens', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to move tokens' });
   }
 });
+
+/** The ids of a map's tokens; null where the campaign has no such map. */
+async function tokenIdsOn(campaignId: string, mapId: string): Promise<string[] | null> {
+  const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { tokens: true } });
+  return map && readTokens(map.tokens).map(({ id }) => id);
+}
 
 /**
  * DELETE /api/campaigns/:campaignId/maps/:id/tokens/:tokenId
@@ -2226,25 +2238,14 @@ router.delete('/:id/tokens/:tokenId', campaignGM, async (req: AuthenticatedReque
   try {
     const { campaignId, id: mapId, tokenId } = req.params;
 
-    // Fetch the map
-    const map = await prisma.map.findUnique({
-      where: { id: mapId, campaignId },
-    });
-
-    if (!map) {
+    const ids = await tokenIdsOn(campaignId, mapId);
+    if (!ids) {
       return res.status(404).json({
         error: 'Not Found',
         message: 'Map not found',
       });
     }
-
-    // Get existing tokens array
-    const tokensArray = readTokens(map.tokens);
-
-    // Find the token
-    const tokenIndex = tokensArray.findIndex((t) => t.id === tokenId);
-
-    if (tokenIndex === -1) {
+    if (!ids.includes(tokenId)) {
       return res.status(404).json({
         error: 'Not Found',
         message: 'Token not found on this map',
@@ -2280,6 +2281,8 @@ router.delete('/:id/tokens/:tokenId', campaignGM, async (req: AuthenticatedReque
       message: 'Token removed successfully',
     });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error removing token', { err: error });
     return res.status(500).json({
       error: 'Internal Server Error',
@@ -2296,15 +2299,18 @@ router.delete('/:id/tokens/:tokenId', campaignGM, async (req: AuthenticatedReque
  * Helper: verify map belongs to campaign and return it, or send error response.
  * Returns null if a response was already sent. Another campaign's map, and a
  * prepared map to anyone but the GM, are answered exactly as an id that names
- * nothing, so the answer cannot confirm that a map exists.
+ * nothing, so the answer cannot confirm that a map exists. It comes without
+ * its lists, which findMapWithLists reads too.
  */
-async function findMapInCampaign(
-  campaignId: string,
-  mapId: string,
-  res: Response,
-  role: string
-) {
-  const map = await prisma.map.findUnique({ where: { id: mapId, campaignId } });
+async function findMapInCampaign(campaignId: string, mapId: string, res: Response, role: string) {
+  return mapForRole(campaignId, await prisma.map.findUnique({ where: { id: mapId, campaignId }, omit: LISTS_OF_A_MAP }), res, role);
+}
+
+async function findMapWithLists(campaignId: string, mapId: string, res: Response, role: string) {
+  return mapForRole(campaignId, await prisma.map.findUnique({ where: { id: mapId, campaignId } }), res, role);
+}
+
+async function mapForRole<M extends { id: string }>(campaignId: string, map: M | null, res: Response, role: string): Promise<M | null> {
   if (!map) {
     res.status(404).json({ error: 'Not Found', message: 'Map not found' });
     return null;
@@ -2347,7 +2353,7 @@ async function withMapsLockedForGm<T>(
     const role = await roleNow(tx, senderOf(req));
     if (role !== 'GM') return { refusal: gmRefusalFor(role) };
     return { made: await fn(tx) };
-  }, { ...change, telling: (result) => ('made' in result ? telling?.(result.made) ?? null : null) });
+  }, { sender: req.session.userId, ...change, telling: (result) => ('made' in result ? telling?.(result.made) ?? null : null) });
   return 'made' in outcome ? outcome.made : outcome.refusal;
 }
 
@@ -2382,7 +2388,7 @@ function sendRefusal(res: Response, { status, error, code, message }: Refusal) {
 router.get('/:id/walls', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, id } = req.params;
-    const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
+    const map = await findMapWithLists(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
     // A locked door goes to anyone but the GM as a closed one.
     return res.status(200).json({ segments: wallsSentTo(req.campaignMembership!.role, map.wallSegments) });
@@ -2447,6 +2453,8 @@ router.put('/:id/walls', campaignGM, async (req: AuthenticatedRequest, res: Resp
     if (wallListChangeReachesPlayers(outcome.done, next)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ segments: next });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error replacing wall segments', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update wall segments' });
   }
@@ -2497,6 +2505,8 @@ router.post('/:id/walls', campaignGM, async (req: AuthenticatedRequest, res: Res
     resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(201).json({ segment, total: outcome.done.total });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error adding wall segment', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to add wall segment' });
   }
@@ -2578,6 +2588,8 @@ router.post('/:id/walls/batch', campaignGM, async (req: AuthenticatedRequest, re
     const answer: WallsAdded = { added, skipped, total: after.length };
     return res.status(200).json(answer);
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error adding wall segments', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to add wall segments' });
   }
@@ -2612,6 +2624,8 @@ router.delete('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, r
     resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ message: 'Wall segment deleted' });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting wall segment', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete wall segment' });
   }
@@ -2661,6 +2675,8 @@ router.patch('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, re
     if (wallChangeReachesPlayers(before, after)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ segment: after });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating wall segment', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update wall segment' });
   }
@@ -2677,7 +2693,7 @@ router.patch('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, re
 router.get('/:id/lights', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, id } = req.params;
-    const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
+    const map = await findMapWithLists(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
     // A light that is off goes to the GM alone.
     return res.status(200).json({ lights: lightsSentTo(req.campaignMembership!.role, map.lights) });
@@ -2722,6 +2738,8 @@ router.put('/:id/lights', campaignGM, async (req: AuthenticatedRequest, res: Res
     if (lightListChangeReachesPlayers(outcome.done, next)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ lights: next });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error replacing light sources:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update light sources' });
   }
@@ -2773,6 +2791,8 @@ router.post('/:id/lights', campaignGM, async (req: AuthenticatedRequest, res: Re
     if (lightReachesPlayers(added)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(201).json({ light: added, total: outcome.done.total });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error adding light source:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to add light source' });
   }
@@ -2834,6 +2854,8 @@ router.patch('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReques
     if (lightChangeReachesPlayers(before, after)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ light: after });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating light source:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update light source' });
   }
@@ -2870,6 +2892,8 @@ router.delete('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReque
     if (lightReachesPlayers(outcome.done.removed)) resendSightAfterChange(getSocketInstance(), campaignId, id);
     return res.status(200).json({ message: 'Light source deleted' });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error deleting light source:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to delete light source' });
   }
@@ -2885,7 +2909,7 @@ router.delete('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReque
 router.get('/:id/fog', campaignGM, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, id } = req.params;
-    const map = await findMapInCampaign(campaignId, id, res, req.campaignMembership!.role);
+    const map = await findMapWithLists(campaignId, id, res, req.campaignMembership!.role);
     if (!map) return;
 
     const fog = loadFogState(map, map.fogData);
@@ -2948,6 +2972,8 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
 
     return res.status(200).json({ fogState: outcome.done.fog });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     if (error instanceof FogTooLargeError) {
       return res.status(409).json({ error: 'Conflict', message: error.message });
     }
@@ -2991,6 +3017,8 @@ router.put('/:id/lighting', campaignGM, async (req: AuthenticatedRequest, res: R
 
     return res.status(200).json({ lightingEnabled: enabled });
   } catch (error) {
+    const refused = refusalOf(error);
+    if (refused) return sendRefusal(res, refused);
     logger.error('Error updating lighting setting', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update lighting setting' });
   }

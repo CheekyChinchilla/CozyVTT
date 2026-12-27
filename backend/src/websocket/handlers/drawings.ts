@@ -22,7 +22,7 @@ import { NOT_THEIR_MAP, roleIn, withMapLockedFor, type MapMember } from '../mapA
 import { ackFrom, refuseRequest } from '../ack';
 import { echoedOpId } from '../opId';
 import { campaignSockets } from '../utils';
-import { withinCeiling, stateRequestAllowed, drawingPreviewLimiter, DRAWING_PREVIEWS_PER_SECOND, limiterKey, tellingChange } from '../shared';
+import { withinCeiling, stateRequestAllowed, drawingPreviewLimiter, DRAWING_PREVIEWS_PER_SECOND, limiterKey, tellingChange, toldNotMade } from '../shared';
 import { emitNewestState } from '../outgoingQueue';
 import { tableOf, toldApart } from '../readAgain';
 import {
@@ -172,6 +172,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }
       ack?.({ ok: true, id: outcome.done.id, ...echoedOpId(data) });
     } catch (error) {
+      if (toldNotMade(socket, ack, 'drawing:add', error)) return;
       logger.error('drawing:add failed', { err: error, userId: socket.userId });
       refuse('Failed to add the drawing');
     }
@@ -218,6 +219,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }
       ack?.({ ok: true, ...echoedOpId(data) });
     } catch (error) {
+      if (toldNotMade(socket, ack, 'drawing:remove', error)) return;
       logger.error('drawing:remove failed', { err: error, userId: socket.userId });
       refuse('Failed to erase the drawing');
     }
@@ -273,6 +275,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }
       ack?.({ ok: true, ...echoedOpId(data) });
     } catch (error) {
+      if (toldNotMade(socket, ack, 'drawing:clear_mine', error)) return;
       logger.error('drawing:clear_mine failed', { err: error, userId: socket.userId });
       refuse('Failed to clear your drawings');
     }
@@ -330,6 +333,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }
       ack?.({ ok: true, ...echoedOpId(data) });
     } catch (error) {
+      if (toldNotMade(socket, ack, 'drawing:clear', error)) return;
       logger.error('drawing:clear failed', { err: error, userId: socket.userId });
       refuse('Failed to clear the drawings');
     }

@@ -525,13 +525,21 @@ describe('a save meeting a change of the package being made', () => {
     expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
   });
 
-  it.each(WRITERS)('%s: answers busy where the database ends its wait as a deadlock, nothing written', async (_name, write) => {
+  // A write to a map is asked for again by itself (withMapsLocked).
+  const madeAgain = new Map([['token create', 201], ['token update', 200]]);
+  it.each(WRITERS)('%s: is made again, or answers busy with nothing written, where the database ends its wait as a deadlock', async (_name, write) => {
     const campaignId = await campaignOn(ID);
     const held = before();
     const deadlock = Object.assign(new Error('Raw query failed. Code: `40P01`. Message: `deadlock detected`'), { code: 'P2010', meta: { code: '40P01', message: 'deadlock detected' } });
     // The database's answer to the write's transaction, as it ends a wait as a deadlock.
     jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(deadlock);
-    const written = await write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held);
+    const sent = blockOf(ID, { values: { grit: 70, knack: 42 } });
+    const written = await write(campaignId, { statBlock: sent, systemChecksum: loaded }, held);
+    if (madeAgain.has(_name)) {
+      expect(written.status).toBe(madeAgain.get(_name));
+      expect(await written.stored()).toMatchObject({ values: { grit: 70, knack: 42 } });
+      return;
+    }
     expect({ status: written.status, message: written.body.message }).toEqual(BUSY);
     expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
   });

@@ -6,7 +6,8 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
-import { MAP_TURN_LIMITS, within, withMapsLocked, type MapChange } from '../utils/mapTokens';
+import { turnThatIsWaitedFor } from '../services/changeThatWaits';
+import { MAP_TURN_LIMITS, mapChangesWaiting, within, withMapsLocked, type MapChange } from '../utils/mapTokens';
 import { SERIALIZABLE_ATTEMPTS } from '../utils/serializable';
 import { createTurnQueue } from '../utils/turnQueue';
 import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
@@ -103,7 +104,8 @@ export async function withMapLockedFor<T>(
   fn: (tx: Prisma.TransactionClient, role: string | undefined) => Promise<T>,
   { gmOnly, saved, telling, ...change }: MemberChange<T> = {},
 ): Promise<T | Refused> {
-  const next = await asking.turnFor(`${member.campaignId}:${mapId}`);
+  const until = Date.now() + MAP_TURN_LIMITS.waitMs;
+  const next = await turnThatIsWaitedFor(member.userId, asking, `${member.campaignId}:${mapId}`, until, mapChangesWaiting);
   let changing: Promise<{ made: T } | Refused>;
   try {
     if (!(await within(MAP_TURN_LIMITS.tellMs, 'Asking whose map it is', mayActOnMap(mapId, member)))) return NOT_THEIR_MAP;
@@ -114,6 +116,8 @@ export async function withMapLockedFor<T>(
       if (gmOnly !== undefined && role !== 'GM') return { refused: gmOnly };
       return { made: await fn(tx, role) };
     }, {
+      sender: member.userId,
+      until,
       ...change,
       saved: (outcome) => { if ('made' in outcome) saved?.(outcome.made); },
       telling: (outcome) => ('made' in outcome ? telling?.(outcome.made) ?? null : null),

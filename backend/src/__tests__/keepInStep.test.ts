@@ -290,6 +290,7 @@ import { PACKAGE_SHEET_ID_MAX, PACKAGE_SHEET_ISSUES_LISTED, PACKAGE_SHEET_NUMBER
 import { CREATURE_HIT_POINTS_MAX } from '../utils/rules/packageCreatures';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
 import { GUARDED_TRANSACTION_MS, PACKAGE_ROW_WAIT_MS } from '../services/statBlockInCampaign';
+import { MAP_TURN_LIMITS } from '../utils/mapTokens';
 
 const root = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -1988,6 +1989,16 @@ describe('a change that waits for what someone else has', () => {
     const page = /axios\.create\(\{[^}]*\btimeout: (\d+),/.exec(read('frontend/src/services/api.ts'));
     if (!page) throw new Error('the page\'s client sets no timeout; teach this test where it is');
     expect(longestChange() + READS_MS).toBeLessThanOrEqual(Number(page[1]));
+  });
+
+  it('says so of a change of a map before the page stops waiting, for a request and for an event', () => {
+    const { waitMs, connectMs } = MAP_TURN_LIMITS;
+    const [page, table] = [/axios\.create\(\{[^}]*\btimeout: (\d+),/.exec(read('frontend/src/services/api.ts')), /DRAWING_ANSWER_TIMEOUT_MS = (\d[\d_]*);/.exec(read('frontend/src/services/socket.ts'))];
+    if (!page || !table) throw new Error('the page\'s limits are elsewhere; teach this test where they are');
+    // One that asks as its time runs out is still made, by the longest work a write of a map is given.
+    expect(waitMs + connectMs + GUARDED_TRANSACTION_MS + READS_MS).toBeLessThanOrEqual(Number(page[1]));
+    // It is answered a second after it is saved at the latest, told to the table or not.
+    expect(waitMs + connectMs + 1_000).toBeLessThanOrEqual(Number(table[1].replaceAll('_', '')));
   });
 
   // The page leaves these to the proxy (longRequests.test.ts).

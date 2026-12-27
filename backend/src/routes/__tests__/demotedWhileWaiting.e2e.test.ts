@@ -13,7 +13,8 @@ import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { backgroundWork } from '../../utils/backgroundWork';
-import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import { NOT_MADE } from '../../services/changeThatWaits';
+import { MAP_TURN_LIMITS, tellInMapTurn, writersWaitingFor } from '../../utils/mapTokens';
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { toJson } from '../../utils/prisma-json';
 
@@ -101,7 +102,7 @@ async function answerWhile(agent: Agent, asked: Request, meanwhile: () => Promis
   let letGo!: () => void;
   const free = new Promise<void>((resolve) => { letGo = resolve; });
   let holding!: Promise<void>;
-  await new Promise<void>((resolve) => { holding = withMapsLocked([mapId], () => { resolve(); return free; }); });
+  await new Promise<void>((resolve) => { holding = tellInMapTurn(mapId, { tell: () => { resolve(); return free; }, missed: () => undefined }); });
   try {
     const answer = answerOf(agent, asked);
     for (let tries = 0; writersWaitingFor(mapId) === 0; tries += 1) {
@@ -151,6 +152,26 @@ it('refuses the delete of a token, and one from someone who has left, as it refu
   expect(await answerWhenDemoted(asked)).toEqual(await answerOf(player, asked));
   await become('GM');
   expect(await answerWhenDemoted(asked, null)).toEqual(await answerOf(sender, asked));
+  expect(await everything()).toEqual(before);
+});
+
+it.each<Request>([
+  ...GM_REQUESTS,
+  ['put', '/tokens/:rook', () => ({ name: 'Renamed' })],
+  ['delete', '/tokens/:rook', () => ({})],
+])('%s maps/:id%s says so, and changes nothing, where somebody has the map for as long as it may wait', async (method, path, body) => {
+  const before = await everything();
+  const limit = jest.replaceProperty(MAP_TURN_LIMITS, 'waitMs', 60);
+  try {
+    const { status, body: answer } = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Map" WHERE id = ${mapId} FOR UPDATE`;
+      return answerOf(sender, [method, path.replace(':rook', ROOK.id), body]);
+    }, { timeout: 10_000 });
+    expect({ status, body: answer }).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
+  } finally {
+    limit.restore();
+  }
+  await backgroundWork.finished();
   expect(await everything()).toEqual(before);
 });
 

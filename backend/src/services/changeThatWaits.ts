@@ -27,15 +27,16 @@ import { errorMessage, lockWaitRanOut } from '../utils/errors';
 import logger from '../utils/logger';
 import { inSerializableTransaction, isSerializationFailure } from '../utils/serializable';
 import type { TurnQueue } from '../utils/turnQueue';
-import { by, createWaitingRoom, TooManyWaiting } from '../utils/waitingRoom';
+import { by, createWaitingRoom, TooManyWaiting, type WaitingRoom } from '../utils/waitingRoom';
 
 /**
  * What a change does. From `waitForTheRest` on it waits in the database, on its
- * connection, for as long as it has left. That is for a deletion, whose work is
- * long: once it has the rows that others keep for long, one that somebody has
- * for a moment does not send it back to its start.
+ * connection, for each lock as long as it says there, or as long as the change
+ * has left, and is not begun again where that runs out. That is for a change
+ * that has the rows others keep for long by then: one that somebody has for a
+ * moment does not send it back to its start.
  */
-type Change<T> = (tx: Prisma.TransactionClient, waitForTheRest: () => Promise<void>) => Promise<T>;
+type Change<T> = (tx: Prisma.TransactionClient, waitForTheRest: (ms?: number) => Promise<void>) => Promise<T>;
 
 /**
  * How long a change of a request's may take. `timeout`: how long it goes on
@@ -128,6 +129,9 @@ const waitAtMost = async (tx: Prisma.TransactionClient, ms: number): Promise<voi
   await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${Math.max(1, Math.ceil(ms))}ms'`);
 };
 
+/** Ask for each lock the transaction takes from here on for a moment only, as a change does from its start. */
+export const askBriefly = (tx: Prisma.TransactionClient): Promise<void> => waitAtMost(tx, ASKING.askMs);
+
 /** Make an attempt in a turn of its own: those that ask again do it one after another, so that however many wait, they have one connection between them. */
 async function inTurn<T>(release: () => void, attempt: () => Promise<T>): Promise<T> {
   // One that has what it needs by then keeps nobody from asking.
@@ -176,10 +180,11 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
   const { maxWait = WAITING_TRANSACTION.maxWait, timeout = WAITING_TRANSACTION.timeout, workMs = WAITING_TRANSACTION.workMs } = time;
   const until = time.until ?? Date.now() + timeout;
   const left = () => until - Date.now();
+  let begun = false;
   const attempt = (): Promise<T> => {
     const asked = async (tx: Prisma.TransactionClient): Promise<T> => {
       await waitAtMost(tx, Math.min(ASKING.askMs, left()));
-      return change(tx, () => waitAtMost(tx, left()));
+      return change(tx, (ms = left()) => { begun = true; return waitAtMost(tx, ms); });
     };
     const limits = { maxWait, timeout: Math.max(workMs, left()) };
     return time.serializable ? inSerializableTransaction(asked, limits) : prisma.$transaction(asked, limits);
@@ -198,6 +203,7 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
         return await inTurn(release, attempt);
       } catch (error) {
         if (!isHeld(error)) throw error;
+        if (begun) throw gaveUp(errorMessage(error) ?? 'Someone else has a row it came to');
         // Not all at once, where many wait for one row.
         const pause = Math.min(ASKING.longestPauseMs, ASKING.firstPauseMs * 2 ** nth) * (0.75 + Math.random() / 4);
         if (Date.now() + pause > until) throw gaveUp(errorMessage(error) ?? 'Someone else has a row it needs');
@@ -214,10 +220,11 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
  * A turn at what one change has at a time, such as a file, as one of
  * `sender`'s changes that wait and no longer than `until`. Returns what gives
  * the turn back. Throws WaitedTooLong where it had none by then, and
- * TooManyWaiting where too many wait already.
+ * TooManyWaiting where too many wait already, in `room` where they are counted
+ * apart from the rest.
  */
-export async function turnThatIsWaitedFor(sender: string | undefined, turns: TurnQueue, key: string, until: number): Promise<() => void> {
-  const place = waitingRoom.enter(sender ?? NOBODY);
+export async function turnThatIsWaitedFor(sender: string | undefined, turns: TurnQueue, key: string, until: number, room: WaitingRoom = waitingRoom): Promise<() => void> {
+  const place = room.enter(sender ?? NOBODY);
   try {
     if (turns.isTaken(key)) place.waits();
     const turn = turns.turnFor(key);

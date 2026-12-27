@@ -13,7 +13,7 @@ import {
   lightChangeReachesPlayers, lightChangeSentTo, lightListChangeReachesPlayers, lightReachesPlayers, lightRemovalSentTo,
   lightsReplacedSentTo, lightsSentTo,
 } from '../../utils/spirit-layer';
-import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed, tellingChange } from '../shared';
+import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed, tellingChange, toldNotMade } from '../shared';
 import { resendSightAfterChange } from '../sightResend';
 import { emitNewestState } from '../outgoingQueue';
 import { readJsonArray, readLights, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
@@ -101,6 +101,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       }
       if (lightReachesPlayers(added)) resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
+      if (toldNotMade(socket, ack, 'light:add', error)) return;
       logger.error('light:add failed', { err: error });
       refuse('Failed to add light source');
     }
@@ -141,6 +142,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       }
       if (lightReachesPlayers(outcome.removed)) resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
+      if (toldNotMade(socket, null, 'light:remove', error)) return;
       logger.error('light:remove failed', { err: error });
       socket.emit('error', { message: 'Failed to remove light source' });
     }
@@ -196,6 +198,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       }
       if (lightChangeReachesPlayers(outcome.before, updated)) resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
+      if (toldNotMade(socket, null, 'light:update', error)) return;
       logger.error('light:update failed', { err: error });
       socket.emit('error', { message: 'Failed to update light source' });
     }
@@ -245,6 +248,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
       }
       if (lightListChangeReachesPlayers(outcome.list, next)) resendSightAfterChange(io, campaignId, mapId);
     } catch (error) {
+      if (toldNotMade(socket, null, 'lights:replace', error)) return;
       logger.error('lights:replace failed', { err: error });
       socket.emit('error', { message: 'Failed to replace light sources' });
     }

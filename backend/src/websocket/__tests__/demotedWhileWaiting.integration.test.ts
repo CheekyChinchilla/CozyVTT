@@ -16,7 +16,8 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { backgroundWork } from '../../utils/backgroundWork';
-import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
+import { NOT_MADE } from '../../services/changeThatWaits';
+import { MAP_TURN_LIMITS, tellInMapTurn, writersWaitingFor } from '../../utils/mapTokens';
 import { toJson } from '../../utils/prisma-json';
 import { prisma as appPrisma } from '../../config/database';
 import { NOT_IN_CAMPAIGN } from '../mapAccess';
@@ -119,7 +120,7 @@ async function answerWhile(socket: Socket, event: Event, meanwhile: () => Promis
   let letGo!: () => void;
   const free = new Promise<void>((resolve) => { letGo = resolve; });
   let holding!: Promise<void>;
-  await new Promise<void>((resolve) => { holding = withMapsLocked([mapId], () => { resolve(); return free; }); });
+  await new Promise<void>((resolve) => { holding = tellInMapTurn(mapId, { tell: () => { resolve(); return free; }, missed: () => undefined }); });
   try {
     const answer = answerOf(socket, event);
     for (let tries = 0; writersWaitingFor(mapId) === 0; tries += 1) {
@@ -166,6 +167,50 @@ it.each(GM_EVENTS)('%s %j ends as a player’s once its sender is no longer the 
   expect(answer).toEqual(await answerOf(player, event));
   await backgroundWork.finished();
   expect(await everything()).toEqual(before);
+});
+
+it.each<Event>([
+  ...GM_EVENTS,
+  ['drawing:clear_mine', {}, true],
+])('%s %j says so, and changes nothing, where somebody has the map for as long as it may wait', async (...event) => {
+  const before = await everything();
+  const [name, , acknowledged] = event;
+  const standing: unknown[] = [];
+  sender.on('token.moved', (moved: { x: number; y: number }) => { standing.push({ x: moved.x, y: moved.y }); });
+  const limit = jest.replaceProperty(MAP_TURN_LIMITS, 'waitMs', 60);
+  try {
+    const answer = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Map" WHERE id = ${mapId} FOR UPDATE`;
+      return answerOf(sender, event);
+    }, { timeout: 10_000 });
+    expect(answer).toEqual(acknowledged ? { ok: false, error: NOT_MADE.tooLong } : { message: NOT_MADE.tooLong });
+  } finally {
+    limit.restore();
+  }
+  await backgroundWork.finished();
+  await tellInMapTurn(mapId, { tell: async () => undefined, missed: () => undefined });
+  expect(await everything()).toEqual(before);
+  // A token that was carried is put back.
+  expect(standing).toEqual(name === 'token.move.end' ? [TOKEN.position] : []);
+});
+
+it('a second drop of a token counts its wait for the first in its own', async () => {
+  const answers: Array<{ message: string }> = [];
+  const both = new Promise<void>((resolve) => { sender.on('error', (refused: { message: string }) => { answers.push(refused); if (answers.length === 2) resolve(); }); });
+  const limit = jest.replaceProperty(MAP_TURN_LIMITS, 'waitMs', 500);
+  const started = Date.now();
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Map" WHERE id = ${mapId} FOR UPDATE`;
+      for (const x of [5, 6]) sender.emit('token.move.end', { mapId, tokenId: TOKEN.id, x, y: 5 });
+      await both;
+    }, { timeout: 10_000 });
+  } finally {
+    limit.restore();
+    sender.off('error');
+  }
+  expect(answers).toEqual([{ message: NOT_MADE.tooLong }, { message: NOT_MADE.tooLong }]);
+  expect(Date.now() - started).toBeLessThan(950);
 });
 
 /** `send` an event as the GM, and take the seat away while it waits for what `lock` holds. */

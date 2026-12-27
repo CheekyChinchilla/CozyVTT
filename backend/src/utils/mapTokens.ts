@@ -13,7 +13,6 @@
  */
 
 import type { Prisma } from '@prisma/client';
-import { prisma } from '../config/database';
 import type { Token } from '../websocket/shared';
 import { changeTokens } from './prisma-json';
 import { gridTypeOf, roundPosition } from './rules/mapGrid';
@@ -21,6 +20,8 @@ import { clampTokenPosition, placeOf, type StoredPosition, type StoredSize } fro
 import { inBackground } from './backgroundWork';
 import logger from './logger';
 import { createTurnQueue } from './turnQueue';
+import { createWaitingRoom } from './waitingRoom';
+import { askBriefly, changeThatWaits, theServerFor, turnThatIsWaitedFor } from '../services/changeThatWaits';
 
 /**
  * Writers in line for each map in this process (see utils/turnQueue.ts): a
@@ -38,11 +39,30 @@ export function writersWaitingFor(mapId: string): number {
   return mapTurns.waitingFor(mapId);
 }
 
-/** Wait for the turn of each of the given maps, taken in one order whoever asks; the returned function gives them all back. */
-async function turnsFor(ids: readonly string[]): Promise<() => void> {
+/**
+ * How many changes may wait their turn at a map at once: of one sender, and of
+ * everyone. They are counted apart from the other changes that wait
+ * (WAITING_AT_ONCE), and there may be more: a GM erasing walls sends one for
+ * each, and a turn takes as long as the players' pages take to be told.
+ */
+export const MAP_CHANGES_WAITING = { each: 100, all: 400 };
+export const mapChangesWaiting = createWaitingRoom(MAP_CHANGES_WAITING);
+
+/**
+ * Wait for the turn of each of the given maps as one of `sender`'s changes,
+ * no longer than `until` (turnThatIsWaitedFor). They are taken in one order
+ * whoever asks; the returned function gives them all back.
+ */
+async function turnsFor(ids: readonly string[], sender: string | undefined, until: number): Promise<() => void> {
   const releases: Array<() => void> = [];
-  for (const mapId of ids) releases.push(await mapTurns.turnFor(mapId));
-  return () => { for (const release of releases.reverse()) release(); };
+  const release = () => { for (const giveBack of releases.reverse()) giveBack(); };
+  try {
+    for (const mapId of ids) releases.push(await turnThatIsWaitedFor(sender, mapTurns, mapId, until, mapChangesWaiting));
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return release;
 }
 
 /** The longest a caller whose change is saved waits for the pages to be told of it. */
@@ -52,9 +72,15 @@ const ANSWER_BY_MS = 1000;
 const TELL_AGAIN_MS = 250;
 
 /**
- * How long a map's turn may be held, so that a read that never comes back
- * holds one map for a while and not until the server restarts.
+ * How long a change may wait for a map, and how long a map's turn may be held,
+ * so that a read that never comes back holds one map for a while and not until
+ * the server restarts.
  *
+ * `waitMs`: for the turn and for the map itself together, after which the
+ * change is given up and its sender told so. The page waits ten seconds for
+ * an answer to an event. `ownMs`: the same for a change the server makes by
+ * itself, which nobody waits for and nobody would send again. `connectMs`:
+ * for a connection, each time it asks.
  * `tellMs`: for telling its pages, both tries together. A telling is a few
  * reads of milliseconds and each player's sight, 0.2 seconds a player on the
  * largest map there can be; a try that waits for a connection fails after
@@ -62,7 +88,7 @@ const TELL_AGAIN_MS = 250;
  * fit. `saveMs`: beyond the time a change's transaction is given, which it is
  * undone after, so what is saved is not given up on.
  */
-export const MAP_TURN_LIMITS = { tellMs: 12_000, saveMs: 5_000 };
+export const MAP_TURN_LIMITS = { waitMs: 7_000, ownMs: 60_000, connectMs: 2_000, tellMs: 12_000, saveMs: 5_000 };
 
 /** The time Prisma gives a transaction that asks for none. */
 const TRANSACTION_MS = 5000;
@@ -164,13 +190,21 @@ async function tellThenRelease({ tell, missed }: MapTelling, release: () => void
  * of this map ahead of it in the line, and for no lock of the database, such
  * as those the update of a game system holds on many maps for as long as it
  * takes. Returns as tellThenRelease does, and never fails.
+ *
+ * The wait has no limit: what the pages are told is read once it has the turn,
+ * so it is never late news, and the pages would go without it. It keeps an id
+ * or two while it waits, and each turn ahead of it ends (MAP_TURN_LIMITS).
  */
 export async function tellInMapTurn(mapId: string, telling: MapTelling): Promise<void> {
-  await tellThenRelease(telling, await turnsFor([mapId]));
+  await tellThenRelease(telling, await mapTurns.turnFor(mapId));
 }
 
 /** What withMapsLocked may be given beside the change itself. */
 export interface MapChange<T> {
+  /** Whose change it is, by their id, for how many of theirs may wait (MAP_CHANGES_WAITING), or the server's own (theServerFor). */
+  sender?: string;
+  /** When it stops waiting for the maps, where that is not MAP_TURN_LIMITS.waitMs from now. */
+  until?: number;
   /**
    * Runs in the transaction before any map is locked: a write of a stat
    * block takes its package's row there (holdToPackage in
@@ -182,7 +216,7 @@ export interface MapChange<T> {
    * turn and no connection.
    */
   first?: (tx: Prisma.TransactionClient) => Promise<void>;
-  /** How many milliseconds the transaction is given. */
+  /** How many milliseconds the transaction is given at least once it has the maps, and may wait for each lock after them. */
   timeout?: number;
   /**
    * Called once the change is saved, before the pages are told: answers its
@@ -201,6 +235,9 @@ export interface MapChange<T> {
   telling?: (result: T) => MapTelling | null;
 }
 
+/** What withMapsLocked is given for a change of a map the server makes by itself, once something else has been changed. */
+export const ofTheServersOwn = (mapId: string): Pick<MapChange<unknown>, 'sender' | 'until'> => ({ sender: theServerFor(mapId), until: Date.now() + MAP_TURN_LIMITS.ownMs });
+
 /**
  * Run `fn` inside a transaction that holds a lock on each of the given maps
  * for its duration. The locks are taken in one order whoever asks, so two
@@ -210,11 +247,15 @@ export interface MapChange<T> {
  * Writers in this process take their turn for each map first (mapTurns), so
  * only one of them per map holds a connection; the advisory lock still
  * covers any other process writing the same database, and the update of a game
- * system, which locks the maps it changes without a turn. A wait for a lock
- * ends when the transaction's time does, so a writer behind such an update
- * gives its connection back before the next one takes one. So a caller has already
- * been shown to belong to the campaign of every map it names: one that has
- * not would hold up another campaign's table (withMapLockedFor in
+ * system, which locks the maps it changes without a turn. That, and the
+ * deletion of the campaign, can have a map for many seconds, and one person
+ * can change many maps at once, so a writer asks for the lock and the map's
+ * row for a moment and waits for them holding no connection
+ * (changeThatWaits). `fn` is run once, with both held. A writer that has not
+ * had them after MAP_TURN_LIMITS.waitMs fails with WaitedTooLong, and one past
+ * MAP_CHANGES_WAITING with TooManyWaiting, having changed nothing. So a caller
+ * has already been shown to belong to the campaign of every map it names: one
+ * that has not would hold up another campaign's table (withMapLockedFor in
  * websocket/mapAccess.ts, for the socket events that name a map).
  *
  * News of the change that is not read again as it is sent goes in `telling`,
@@ -223,10 +264,10 @@ export interface MapChange<T> {
 export async function withMapsLocked<T>(
   mapIds: string[],
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  { first, timeout = TRANSACTION_MS, saved, telling }: MapChange<T> = {},
+  { sender, until = Date.now() + MAP_TURN_LIMITS.waitMs, first, timeout = TRANSACTION_MS, saved, telling }: MapChange<T> = {},
 ): Promise<T> {
   const ids = [...new Set(mapIds)].sort();
-  const release = await turnsFor(ids);
+  const release = await turnsFor(ids, sender, until);
   const howTold = (result: T): MapTelling | null => {
     try {
       return telling?.(result) ?? null;
@@ -238,19 +279,22 @@ export async function withMapsLocked<T>(
   /** What the change came to, once it has only to be committed. */
   let made: { result: T } | null = null;
   let givenUp = false;
-  const saving = prisma.$transaction(async (tx) => {
-    // The client gives up on a transaction that has run out of time, but the
-    // database goes on waiting for a lock in it, on a connection nobody else
-    // can use.
-    await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${Math.ceil(timeout)}ms'`);
-    if (first !== undefined) await first(tx);
+  const saving = changeThatWaits(sender, async (tx, waitForTheRest) => {
+    if (first !== undefined) {
+      await first(tx);
+      // It may have set a wait of its own.
+      await askBriefly(tx);
+    }
     for (const mapId of ids) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${mapId}))`;
     }
+    // In the order the deletion of a campaign and the update of a game system take them.
+    await tx.$queryRaw`SELECT id FROM "Map" WHERE id = ANY(${ids}) ORDER BY id FOR NO KEY UPDATE`;
+    await waitForTheRest(timeout);
     const result = await fn(tx);
     made = { result };
     return result;
-  }, { timeout });
+  }, { maxWait: MAP_TURN_LIMITS.connectMs, timeout: MAP_TURN_LIMITS.waitMs, workMs: timeout, until: Math.max(until, Date.now() + 1) });
   // The pages are told later of one saved after all, once its turn was given
   // back, and of one whose commit failed: only the answer to it may be lost.
   saving.then(
@@ -259,7 +303,8 @@ export async function withMapsLocked<T>(
   ).catch((error: unknown) => { logger.error('The news of a change of a map could not be kept', { err: error }); });
   let result: T;
   try {
-    result = await within(timeout + MAP_TURN_LIMITS.saveMs, 'Saving a change of a map', saving);
+    const waiting = Math.max(0, until - Date.now()) + MAP_TURN_LIMITS.connectMs;
+    result = await within(waiting + timeout + MAP_TURN_LIMITS.saveMs, 'Saving a change of a map', saving);
   } catch (error) {
     givenUp = true;
     release();

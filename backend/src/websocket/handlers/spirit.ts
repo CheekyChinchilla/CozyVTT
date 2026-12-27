@@ -10,7 +10,7 @@ import { sendSystemMessage } from '../utils';
 import logger from '../../utils/logger';
 import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { isValidSpiritStyle } from '../../utils/styleAllowlists';
-import { Token, broadcastMapData, keepNews, tellMap, withinCeiling, type TokenNews } from '../shared';
+import { Token, broadcastMapData, keepNews, tellMap, withinCeiling, type TokenNews, toldNotMade } from '../shared';
 import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapLockedFor, type Refused } from '../mapAccess';
 import { getState as getCombatState } from '../initiativeState';
@@ -187,6 +187,7 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
 
       logger.debug('spirit_layer.token.toggle', { tokenId, visible, userId: socket.userId, mapId });
     } catch (error) {
+      if (toldNotMade(socket, null, 'spirit_layer.token.toggle', error)) return;
       logger.error('spirit_layer.token.toggle failed', { err: error });
       socket.emit('error', { message: 'Failed to toggle token visibility' });
     }

@@ -8,7 +8,7 @@ import { prisma } from '../../config/database';
 import { FogOperationSchema, fogOperationFits, isOfMapAsItIs, SeenMapSchema } from '../../validators/walls';
 import type { FogState } from '../../types/walls';
 import logger from '../../utils/logger';
-import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, sendFogTo, FogTooLargeError } from '../shared';
+import { fogOperationLimiter, limiterKey, stateRequestAllowed, loadFogState, applyWsFogOperation, sendFogTo, FogTooLargeError, toldNotMade } from '../shared';
 import { fogCrossings, orderCrosses, tellingFogChange, tellingFogAsked, type FogCrossings } from '../fogTokens';
 import { resendInitiativeState } from './initiative';
 import { toJson } from '../../utils/prisma-json';
@@ -96,6 +96,7 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
         await resendInitiativeState(io, campaignId);
       }
     } catch (error) {
+      if (toldNotMade(socket, null, 'fog:operation', error)) return;
       if (error instanceof FogTooLargeError) {
         socket.emit('error', { message: error.message });
         return;
