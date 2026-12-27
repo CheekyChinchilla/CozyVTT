@@ -12,6 +12,7 @@ import { prisma } from '../config/database';
 import { refusalOf, senderOf, writeAsMember } from '../services/gmNow';
 import { CreateDiceMacroSchema, UpdateDiceMacroSchema, MAX_MACROS_PER_CAMPAIGN } from '../validators/diceMacros';
 import logger from '../utils/logger';
+import { roomForOneMore, TooManyOwned } from '../utils/ownerLimit';
 
 const router = Router();
 
@@ -54,27 +55,28 @@ router.post('/:campaignId/macros', campaignMember, async (req: AuthenticatedRequ
     const { campaignId } = req.params;
     const userId = req.session.userId!;
 
-    const existing = await prisma.diceMacro.count({ where: { campaignId, userId } });
-    if (existing >= MAX_MACROS_PER_CAMPAIGN) {
+    const macro = await writeAsMember(senderOf(req), async (tx) => {
+      await roomForOneMore(tx, 'macros', `${userId}:${campaignId}`, MAX_MACROS_PER_CAMPAIGN, () => tx.diceMacro.count({ where: { campaignId, userId } }));
+      return tx.diceMacro.create({
+        data: {
+          campaignId,
+          userId,
+          name: parsed.data.name,
+          expression: parsed.data.expression,
+          characterName: parsed.data.characterName ?? null,
+          purpose: parsed.data.purpose ?? null,
+        },
+      });
+    });
+
+    return res.status(201).json({ macro });
+  } catch (error) {
+    if (error instanceof TooManyOwned) {
       return res.status(400).json({
         error: 'Validation Error',
         message: `You already have ${MAX_MACROS_PER_CAMPAIGN} macros in this campaign. Delete one to make room.`,
       });
     }
-
-    const macro = await writeAsMember(senderOf(req), (tx) => tx.diceMacro.create({
-      data: {
-        campaignId,
-        userId,
-        name: parsed.data.name,
-        expression: parsed.data.expression,
-        characterName: parsed.data.characterName ?? null,
-        purpose: parsed.data.purpose ?? null,
-      },
-    }));
-
-    return res.status(201).json({ macro });
-  } catch (error) {
     const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error creating dice macro', { err: error });

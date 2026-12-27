@@ -41,6 +41,7 @@ import { errorMessage } from '../utils/errors';
 import { toJson, readJsonObject } from '../utils/prisma-json';
 import { extractCharacterHp } from '../utils/characterHp';
 import logger from '../utils/logger';
+import { roomForOneMore, TooManyOwned } from '../utils/ownerLimit';
 import { encodeMessageCursor, decodeMessageCursor } from '../utils/messageCursor';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
 import { invitationEmailLimiter } from '../middleware/invitationEmailLimiter';
@@ -1810,25 +1811,26 @@ router.post('/:campaignId/notes', campaignMember, async (req: AuthenticatedReque
     const { campaignId } = req.params;
     const userId = req.session.userId!;
 
-    const existing = await prisma.personalNote.count({ where: { campaignId, userId } });
-    if (existing >= MAX_NOTES_PER_CAMPAIGN) {
+    const note = await writeAsMember(senderOf(req), async (tx) => {
+      await roomForOneMore(tx, 'notes', `${userId}:${campaignId}`, MAX_NOTES_PER_CAMPAIGN, () => tx.personalNote.count({ where: { campaignId, userId } }));
+      return tx.personalNote.create({
+        data: {
+          campaignId,
+          userId,
+          title: parsed.data.title,
+          content: parsed.data.content ?? '',
+        },
+      });
+    });
+
+    return res.status(201).json({ note });
+  } catch (error) {
+    if (error instanceof TooManyOwned) {
       return res.status(400).json({
         error: 'Validation Error',
         message: `You already have ${MAX_NOTES_PER_CAMPAIGN} notes in this campaign. Delete one to make room.`,
       });
     }
-
-    const note = await writeAsMember(senderOf(req), (tx) => tx.personalNote.create({
-      data: {
-        campaignId,
-        userId,
-        title: parsed.data.title,
-        content: parsed.data.content ?? '',
-      },
-    }));
-
-    return res.status(201).json({ note });
-  } catch (error) {
     const refused = refusalOf(error);
     if (refused) return res.status(refused.status).json({ error: refused.error, message: refused.message });
     logger.error('Error creating personal note', { err: error });

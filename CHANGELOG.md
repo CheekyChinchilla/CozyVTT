@@ -225,6 +225,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **An account being deleted keeps nobody waiting.** Where the deletion had to wait for something else, every request from the pages that person still had open waited with it, and ten of those were enough for nobody signed in to be answered.
 
+- **The limits on your notes, macros and API keys hold however many are saved at once.** Several sent together could go past them.
+
 - **Two-factor sign-in set up in two tabs at once works with the one that was finished.** The other could still put a secret of its own in its place, and the codes of your authenticator app were then refused.
 
 - **A chat message that did not get through no longer starts the chat cooldown.** Its **Retry** was refused until the cooldown had run out, though nobody had seen the message.

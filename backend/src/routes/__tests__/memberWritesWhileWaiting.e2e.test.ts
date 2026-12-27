@@ -16,6 +16,8 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { changesWaiting, NOT_MADE, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { NOT_A_MEMBER_MESSAGE } from '../../middleware/rbac';
+import { MAX_MACROS_PER_CAMPAIGN } from '../../validators/diceMacros';
+import { MAX_NOTES_PER_CAMPAIGN } from '../../validators/personalNotes';
 import { getCharacterTemplate } from '../../utils/character-templates';
 import { toJson } from '../../utils/prisma-json';
 
@@ -147,6 +149,25 @@ it.each(WRITES.slice(0, 6))('%s is refused to one who has been taken out of the 
   });
   expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_A_MEMBER_MESSAGE } });
   expect(await stored()).toMatchObject({ notes, macros });
+});
+
+it.each([
+  ['notes', { title: 'The ford' }, MAX_NOTES_PER_CAMPAIGN,
+    () => prisma.personalNote.createMany({ data: Array.from({ length: MAX_NOTES_PER_CAMPAIGN - 2 }, () => ({ campaignId, userId: playerId, title: 'Old', content: '' })) })],
+  ['macros', { name: 'Spot', expression: '1d100' }, MAX_MACROS_PER_CAMPAIGN,
+    () => prisma.diceMacro.createMany({ data: Array.from({ length: MAX_MACROS_PER_CAMPAIGN - 2 }, () => ({ campaignId, userId: playerId, name: 'Old', expression: '1d20' })) })],
+] as const)('counts a member\'s %s as each new one is made, so that two sent together leave no more than there may be', async (what, body, most, fill) => {
+  await fill();
+  const answers = await askedWhileHeld(prisma, {
+    lock: its,
+    ask: () => Promise.all([1, 2].map(() => player.post(at(`/${what}`)).send(body).then(({ status, body: { message } }) => ({ status, message: message as string | undefined })))),
+    meanwhile: async () => { for (let tries = 0; changesWaiting() < 2 && tries < 100; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 20); }); },
+  });
+  expect(answers.sort((a, b) => a.status - b.status)).toEqual([
+    { status: 201, message: undefined },
+    { status: 400, message: `You already have ${most} ${what} in this campaign. Delete one to make room.` },
+  ]);
+  expect((await stored())[what]).toHaveLength(most);
 });
 
 it('leaves the database to everyone else while many wait, and all are made once it is free', async () => {

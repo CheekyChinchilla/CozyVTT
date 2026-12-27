@@ -31,6 +31,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import type { Express } from 'express';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
+import { roomForOneMore, TooManyOwned } from '../utils/ownerLimit';
 import { requireAuth } from '../middleware/auth';
 import { asksForPassword, passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddressWhen } from '../middleware/hashingPerAddress';
@@ -293,19 +294,22 @@ router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
     const expiresAt = futureExpiry(parsed.data.expiresAt, res);
     if (expiresAt === false) return;
     if (!(await confirmedPassword(req, res, account, parsed.data.currentPassword, 'make an API key'))) return;
-    if ((await prisma.apiKey.count({ where: { userId: account.id } })) >= MAX_API_KEYS_PER_ACCOUNT) {
+    const { key, keyHash, prefix } = issueApiKey();
+    const row = await changeThatWaits(account.id, async (tx) => {
+      await roomForOneMore(tx, 'api-keys', account.id, MAX_API_KEYS_PER_ACCOUNT, () => tx.apiKey.count({ where: { userId: account.id } }));
+      return tx.apiKey.create({
+        data: { userId: account.id, name: parsed.data.name, permissions, expiresAt, keyHash, prefix },
+      });
+    });
+    await logKey(req, 'Made', row);
+    return res.status(201).json({ apiKey: serializeApiKey(row), key });
+  } catch (error) {
+    if (error instanceof TooManyOwned) {
       return res.status(409).json({
         error: 'Conflict',
         message: `An account can hold at most ${MAX_API_KEYS_PER_ACCOUNT} API keys. Revoke one you no longer use first.`,
       });
     }
-    const { key, keyHash, prefix } = issueApiKey();
-    const row = await changeThatWaits(account.id, (tx) => tx.apiKey.create({
-      data: { userId: account.id, name: parsed.data.name, permissions, expiresAt, keyHash, prefix },
-    }));
-    await logKey(req, 'Made', row);
-    return res.status(201).json({ apiKey: serializeApiKey(row), key });
-  } catch (error) {
     if (answeredBusy(res, error)) return;
     logger.error('Error creating an API key', { err: error });
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create the API key' });

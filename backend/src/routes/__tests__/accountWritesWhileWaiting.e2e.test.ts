@@ -38,7 +38,7 @@ import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '
 import { packageOf } from '../../__tests__/helpers/installedPackage';
 import { askedWhileHeld, takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
 import { registerUser, REGISTRATION_LOCK_KEY } from '../../services/auth';
-import { LIVE_CHANGE, NOT_MADE, WaitedTooLong, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { changesWaiting, LIVE_CHANGE, NOT_MADE, WaitedTooLong, WAITING_AT_ONCE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
 import { issueApiKey } from '../../services/apiKeys';
 import { importGameSystem } from '../../services/installedGameSystems';
 import { accountFor, connectAccount } from '../../services/openid/account';
@@ -48,6 +48,7 @@ import { getSignInConfig } from '../../services/signInSettings';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { hashBackupCodes } from '../../utils/backupCodes';
 import { forgetTotpSteps, newTotpSecret } from '../../utils/totp';
+import { MAX_API_KEYS_PER_ACCOUNT } from '../../validators/apiKeys';
 
 jest.setTimeout(30_000);
 
@@ -205,6 +206,19 @@ it.each(WRITES)('%s is made once nobody has the row', async (_what, lock, asked,
   });
   expect([200, 201, 204]).toContain(status);
   expect(await stored()).not.toEqual(was);
+});
+
+it('counts an account\'s API keys as each new one is made, so that two sent together leave no more than there may be', async () => {
+  await prisma.apiKey.createMany({
+    data: Array.from({ length: MAX_API_KEYS_PER_ACCOUNT - 2 }, () => { const { keyHash, prefix } = issueApiKey(); return { userId: ids.person, name: 'Old', permissions: {}, keyHash, prefix }; }),
+  });
+  const statuses = await askedWhileHeld(prisma, {
+    lock: person,
+    ask: () => Promise.all(['Second', 'Third'].map((name) => agents.person.post('/api/api-keys').send({ name, permissions: { '*': 'read' }, currentPassword: TEST_PASSWORD, expiresAt: null }).then(({ status }) => status))),
+    meanwhile: async () => { for (let tries = 0; changesWaiting() < 2 && tries < 100; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 20); }); },
+  });
+  expect(statuses.sort()).toEqual([201, 409]);
+  expect((await stored()).keys).toHaveLength(MAX_API_KEYS_PER_ACCOUNT);
 });
 
 it('answers one with too many changes waiting that this one was not made', async () => {
