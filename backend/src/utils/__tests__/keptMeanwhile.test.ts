@@ -23,6 +23,39 @@ describe('bytesOf', () => {
     expect(bytesOf(junk)).toBeGreaterThan(60_000);
   });
 
+  const times = (n: number, make: (n: number) => unknown): unknown[] => Array.from({ length: n }, (_, each) => make(each));
+  const named = (n: number, name: (n: number) => string): Record<string, number> => Object.fromEntries(Array.from({ length: n }, (_, each) => [name(each), 1]));
+  /** With what V8 was measured to give each of them in a list, their place there included, read from JSON on Node 26. */
+  it.each<[what: string, bytes: number, value: unknown[]]>([
+    ['objects with a name of their own', 194, times(500, (n) => ({ [`k${n}`]: 1 }))],
+    ['objects with two names of their own', 259, times(500, (n) => ({ [`k${n}`]: 1, [`m${n}`]: 1 }))],
+    ['objects with ten names of their own', 1_114, times(200, (n) => named(10, (each) => `k${n}_${each}`))],
+    ['objects with ten names of their own that begin with a number', 1_114, times(200, (n) => named(10, (each) => `${n}_${each}`))],
+    ['objects with a hundred names of their own', 14_170, times(20, (n) => named(100, (each) => `k${n}_${each}`))],
+    ['objects with the same thousand names', 51_686, times(3, () => named(1_010, (each) => `k${each}`))],
+    ['objects with the same names in any order', 632, times(500, (n) => { const names = [...'abcdefgh']; let left = n * 7_919; return named(8, () => { const [name] = names.splice(left % names.length, 1); left = Math.floor(left / 3) + n; return name; }); })],
+    ['objects with a number for a name', 208, times(500, () => ({ 4_000_000: 1 }))],
+    ['objects with a small number for a name', 360, times(500, () => ({ 34: 1 }))],
+    ['objects with fifty numbers for names', 3_184, times(50, () => named(50, (each) => String((each + 1) * 50)))],
+    ['numbers with a fraction', 24, times(500, (n) => n + 0.5)],
+    ['walls', 152, times(500, (n) => ({ id: `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-000000000000`, x1: 1, y1: 0.5, x2: 3, y2: 7, type: 'wall' }))],
+  ])('says no less of %s than they take', (_what, bytes, value) => {
+    expect(bytesOf(value)).toBeGreaterThanOrEqual(bytes * value.length);
+  });
+
+  it('counts the names many objects share once, so that a map\'s walls come to a few megabytes', () => {
+    const walls = times(500, (n) => ({ id: `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-000000000000`, x1: 1, y1: 0.5, x2: 3, y2: 7, type: 'wall' }));
+    // Ten thousand of these, two or three times over, are inside what one account may keep.
+    expect(bytesOf(walls) / walls.length).toBeLessThan(270);
+  });
+
+  it('knows so many shapes again and no more, and counts every name past those', () => {
+    const apart = times(1_500, (n) => ({ [`k${n}`]: 1 }));
+    const twice = bytesOf([apart, apart]);
+    expect(twice).toBeGreaterThan(bytesOf(apart) + 500 * 136);
+    expect(twice).toBeLessThan(2 * bytesOf(apart));
+  });
+
   it('grows with the text, the names and the depth', () => {
     expect(bytesOf('x'.repeat(1_000))).toBeGreaterThanOrEqual(2_000);
     expect(bytesOf({ ['x'.repeat(1_000)]: 1 })).toBeGreaterThan(1_000);
