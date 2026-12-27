@@ -32,7 +32,7 @@
 
 import type { AssetType, Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { findUses, isAssetInUse, type FoundUse } from './assetUsage';
+import { FILES_IN_A_LOOK, findUsesOfEach, isAssetInUse, type FoundUse } from './assetUsage';
 import { writeSystemLog } from './systemLog';
 import { deleteFile } from '../utils/fileUtils';
 import logger from '../utils/logger';
@@ -85,12 +85,11 @@ export type AccountDeletion =
   | { deleted: false; refused: 'onlyAdmin' };
 
 /**
- * How long the deletion may wait for a connection, and how long it may take
- * in all, its waiting for rows someone else has included. Prisma's five
- * seconds is enough for what it does now that the uses are
- * read beforehand, but the rows that go with an account (characters, notes,
- * sessions) are not bounded, and a deletion that ran out of time answered
- * 500 and changed nothing, so the account could not be deleted at all.
+ * How long the deletion may take. `timeout`: to look at what uses the
+ * account's files, and to go on asking for what someone else has; one that
+ * has not all it needs by then deletes nothing, and says so before the
+ * bundled proxy stops waiting. `maxWait`: for a connection. `workMs`: for the
+ * deletion itself, where little of its time is left once it has its rows.
  */
 export const ACCOUNT_DELETION = { maxWait: 10_000, timeout: 30_000, workMs: 5_000 };
 
@@ -104,28 +103,32 @@ export const ACCOUNT_DELETION = { maxWait: 10_000, timeout: 30_000, workMs: 5_00
  */
 export const FILE_REMOVAL = { onceMs: 100, maxWait: 5_000, timeout: 300_000, workMs: 5_000 };
 
-/** The uses of a personal upload that count at deletion: their own characters go with them. */
-async function usesAtDeletion(assetId: string, userId: string, db?: Prisma.TransactionClient): Promise<FoundUse[]> {
-  return (await findUses(assetId, db)).filter((u) => !(u.kind === 'character' && u.ownerId === userId));
+/** Add to `known` the uses of those of `assetIds` it lacks that count at deletion, as far as one can look by `until`: the account's own characters go with it. */
+async function addUsesAtDeletion(known: Map<string, FoundUse[]>, assetIds: readonly string[], userId: string, until: number, db?: Prisma.TransactionClient): Promise<void> {
+  const unknown = assetIds.filter((id) => !known.has(id));
+  for (let n = 0; n < unknown.length && Date.now() <= until; n += FILES_IN_A_LOOK) {
+    for (const [id, uses] of await findUsesOfEach(unknown.slice(n, n + FILES_IN_A_LOOK), db)) {
+      known.set(id, uses.filter((u) => !(u.kind === 'character' && u.ownerId === userId)));
+    }
+  }
 }
 
 /**
  * Where each of an account's personal uploads but the avatar is used, read
- * before the deletion's transaction. findUses takes seven queries a file, one
- * of them a search through the text of every map's tokens, and run for each
- * of a few hundred files inside the transaction it went past the
- * transaction's time limit, so the account could not be deleted. A use added
+ * before the deletion's transaction, since a look through every map's tokens
+ * is no work to hold a lock for. It has the deletion's time, and stops when
+ * that is over: the deletion is not begun then. A use added
  * or removed between this read and the transaction is not seen: the file is
  * then left personal, or given to a campaign that used it a moment before,
  * and removePersonalFiles checks again before it deletes anything.
  */
-async function personalUploadUses(userId: string): Promise<Map<string, FoundUse[]>> {
+async function personalUploadUses(userId: string, until: number): Promise<Map<string, FoundUse[]>> {
   const uploads = await prisma.asset.findMany({
     where: { uploadedById: userId, scope: 'USER', type: { not: 'AVATAR' } },
     select: { id: true },
   });
   const uses = new Map<string, FoundUse[]>();
-  for (const { id } of uploads) uses.set(id, await usesAtDeletion(id, userId));
+  await addUsesAtDeletion(uses, uploads.map(({ id }) => id), userId, until);
   return uses;
 }
 
@@ -142,7 +145,8 @@ export async function deleteAccount(userId: string, by: string = userId): Promis
   type Inside =
     | Exclude<AccountDeletion, { deleted: true }>
     | (Extract<AccountDeletion, { deleted: true }> & { email: string; leftPersonal: LeftPersonal[] });
-  const usesRead = await personalUploadUses(userId);
+  const until = Date.now() + ACCOUNT_DELETION.timeout;
+  const usesRead = await personalUploadUses(userId, until);
   return changeThatWaits(by, async (tx, waitForTheRest): Promise<Inside> => {
     const account = await tx.user.findUnique({ where: { id: userId }, select: { platformRole: true, email: true } });
     if (account?.platformRole === 'ADMIN' && (await isOnlyAdmin(userId, tx))) {
@@ -219,11 +223,12 @@ export async function deleteAccount(userId: string, by: string = userId): Promis
     const personal: PersonalAsset[] = [];
     const leftPersonal: LeftPersonal[] = [];
     const moves = new Map<string, string[]>();
+    // Those uploaded since the read are read here.
+    const uses = new Map(usesRead);
+    await addUsesAtDeletion(uses, uploads.flatMap(({ id, type }) => (type === 'AVATAR' ? [] : [id])), userId, Infinity, tx);
     for (const asset of uploads) {
       if (asset.type !== 'AVATAR') {
-        // One uploaded since the read is read here.
-        const uses = usesRead.get(asset.id) ?? (await usesAtDeletion(asset.id, userId, tx));
-        const where = new Set<string | null>(uses.map((u) => u.campaignId));
+        const where = new Set<string | null>(uses.get(asset.id)?.map((u) => u.campaignId));
         for (const link of links) if (link.assetId === asset.id) where.add(link.campaignId);
         const [only] = where;
         if (where.size === 1 && only && theirCampaigns.has(only)) {
@@ -251,7 +256,7 @@ export async function deleteAccount(userId: string, by: string = userId): Promis
     // last so that nothing of theirs waits for what the deletion waits for.
     if (by !== userId) await holdToAdmin(tx, by);
     return { deleted: true, campaignIds, personal, leftPersonal, email: account?.email ?? '' };
-  }, { ...ACCOUNT_DELETION, serializable: true }).then(async (result) => {
+  }, { ...ACCOUNT_DELETION, until, serializable: true }).then(async (result) => {
     if (!result.deleted) return result;
     // They could still sign in while the deletion waited, which it did not see.
     await destroyUserLoginSessions(userId).catch((error: unknown) => {

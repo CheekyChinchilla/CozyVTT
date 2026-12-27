@@ -2011,6 +2011,19 @@ describe('a change that waits for what someone else has', () => {
     expect(longestChange(ACCOUNT_DELETION) + READS_MS + 5_000).toBeLessThanOrEqual(proxyReadTimeoutMs(nginxLocationFor(read('nginx/locations.conf'), route)));
   });
 
+  // What uses the files is looked at first, for as long as the account or the campaign has files.
+  it.each([
+    ['accountDeletion', 'deleteAccount', 'ACCOUNT_DELETION'],
+    ['campaignDeletion', 'deleteCampaignAndFiles', 'CAMPAIGN_DELETION'],
+  ])('%s has one limit for looking at what uses the files and for deleting them', (file, name, limits) => {
+    const source = read(`backend/src/services/${file}.ts`);
+    const body = source.slice(source.indexOf(`export async function ${name}(`)).split('\n}\n')[0];
+    const begins = body.indexOf(`const until = Date.now() + ${limits}.timeout;`);
+    expect(begins).toBeGreaterThan(0);
+    expect(body.indexOf('await ')).toBeGreaterThan(begins);
+    expect(body).toMatch(new RegExp(`\\{ \\.\\.\\.${limits}, until\\b`));
+  });
+
   it('goes on removing an account\'s files for longer than the deletion of a campaign may have them', () => {
     expect(FILE_REMOVAL.timeout).toBeGreaterThan(CAMPAIGN_DELETION.workMs + longestChange());
   });

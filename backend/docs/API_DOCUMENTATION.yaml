@@ -1791,9 +1791,10 @@ paths:
         The account is gone when the 200 is sent. The personal files are
         removed just after it, and a failure to remove one is logged and does
         not change the answer; a shutdown waits up to 4 seconds for the
-        removal to finish. A deletion that is not done after half a minute,
-        such as one that waits for a campaign being deleted that has files of
-        the user's, is answered 503, and nothing is changed.
+        removal to finish. A deletion that has not all it needs after half a
+        minute, such as one that waits for a campaign being deleted that has
+        files of the user's, is answered 503, and nothing is changed. The half
+        minute begins before the server looks at what uses the personal files.
 
         The user's campaigns are checked before anything is written. A campaign
         the user owns whose GM seat another member holds passes to that GM.

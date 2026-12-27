@@ -83,17 +83,18 @@ interface MapTokenRow {
 }
 
 /**
- * The maps whose tokens mention `assetId`, with the tokens: of every
- * campaign, or of those in `runs`. Tokens are JSON on the map, so the search
- * is on the column read as text; the id is a UUID read from the asset row,
- * and is bound as a parameter.
+ * The maps whose tokens' pictures mention any of `assetIds`, with the tokens:
+ * of every campaign, or of those in `runs`. Tokens are JSON on the map, so
+ * the search is in every entry's picture there (tokenPictures reads the
+ * same); an id is a UUID read from the asset row, and is bound as a parameter.
  */
-function mapsWithTokensMentioning(assetId: string, db: Prisma.TransactionClient = prisma, runs?: readonly string[]): Promise<MapTokenRow[]> {
+function mapsWithTokensMentioning(assetIds: readonly string[], db: Prisma.TransactionClient = prisma, runs?: readonly string[]): Promise<MapTokenRow[]> {
   return db.$queryRaw<MapTokenRow[]>`
     SELECT m.id, m.name, m."campaignId", c.name AS "campaignName", m.tokens
     FROM "Map" m
     JOIN "Campaign" c ON c.id = m."campaignId"
-    WHERE m.tokens::text LIKE ${`%${assetId}%`} ${runs ? Prisma.sql`AND m."campaignId" = ANY(${[...runs]})` : Prisma.empty}
+    WHERE EXISTS (SELECT 1 FROM jsonb_path_query(m.tokens, '$[*].imageUrl') AS picture WHERE picture #>> '{}' LIKE ANY(${assetIds.map((id) => `%${id}%`)}))
+    ${runs ? Prisma.sql`AND m."campaignId" = ANY(${[...runs]})` : Prisma.empty}
   `;
 }
 
@@ -123,34 +124,50 @@ async function theirTokensOnTables(assetId: string, userId: string): Promise<Fou
  * character templates are read.
  */
 export async function findUses(assetId: string, db: Prisma.TransactionClient = prisma, of?: UsesOf): Promise<FoundUse[]> {
-  const names = (address: string | null | undefined): boolean => extractAssetId(address) === assetId;
-  const mentions = { contains: assetId };
+  return (await findUsesOfEach([assetId], db, of)).get(assetId) ?? [];
+}
+
+/**
+ * How many files one look finds the uses of. A look reads every map's
+ * tokens, for one file or for many.
+ */
+export const FILES_IN_A_LOOK = 50;
+
+/** What findUses finds for each of `assetIds`, FILES_IN_A_LOOK at most, in one look. */
+export async function findUsesOfEach(assetIds: readonly string[], db: Prisma.TransactionClient = prisma, of?: UsesOf): Promise<Map<string, FoundUse[]>> {
+  const uses = new Map<string, FoundUse[]>(assetIds.map((id) => [id, []]));
+  /** Those of them that any of these addresses names, each once. */
+  const namedBy = (...addresses: (string | null)[]): Set<string> => new Set(addresses.flatMap((address) => {
+    const id = extractAssetId(address);
+    return id !== null && uses.has(id) ? [id] : [];
+  }));
+  const mentioned = assetIds.map((id) => ({ contains: id }));
   const inTheirs = of ? { campaignId: { in: [...of.runs] } } : {};
 
   const [maps, mapsWithTokens, characters, characterTemplates, creatures, tokenTemplates, campaigns] =
     await Promise.all([
       db.map.findMany({
-        where: { ...inTheirs, OR: [{ imageUrl: mentions }, { baseLayerUrl: mentions }, { spiritLayerUrl: mentions }] },
+        where: { ...inTheirs, OR: mentioned.flatMap((id) => [{ imageUrl: id }, { baseLayerUrl: id }, { spiritLayerUrl: id }]) },
         select: {
           id: true, name: true, campaignId: true, imageUrl: true, baseLayerUrl: true, spiritLayerUrl: true,
           campaign: { select: { name: true } },
         },
       }),
-      mapsWithTokensMentioning(assetId, db, of?.runs),
+      mapsWithTokensMentioning(assetIds, db, of?.runs),
       db.character.findMany({
-        where: { tokenImageUrl: mentions, ...(of ? { OR: [{ userId: of.userId }, inTheirs] } : {}) },
+        where: { OR: mentioned.map((tokenImageUrl) => ({ tokenImageUrl })), ...(of ? { AND: { OR: [{ userId: of.userId }, inTheirs] } } : {}) },
         select: { name: true, userId: true, campaignId: true, tokenImageUrl: true, campaign: { select: { name: true } } },
       }),
       db.characterTemplate.findMany({
-        where: { tokenImageUrl: mentions },
+        where: { OR: mentioned.map((tokenImageUrl) => ({ tokenImageUrl })) },
         select: { name: true, tokenImageUrl: true },
       }),
       db.creatureTemplate.findMany({
-        where: { ...inTheirs, imageUrl: mentions },
+        where: { ...inTheirs, OR: mentioned.map((imageUrl) => ({ imageUrl })) },
         select: { name: true, campaignId: true, imageUrl: true, campaign: { select: { name: true } } },
       }),
       db.tokenTemplate.findMany({
-        where: { ...inTheirs, imageUrl: mentions },
+        where: { ...inTheirs, OR: mentioned.map((imageUrl) => ({ imageUrl })) },
         select: { name: true, campaignId: true, imageUrl: true, campaign: { select: { name: true } } },
       }),
       // The track a campaign is playing, and the tracks its time-of-day
@@ -158,38 +175,33 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
       db.campaign.findMany({
         where: {
           ...(of ? { id: { in: [...of.runs] } } : {}),
-          OR: [
-            { vibeSettings: { path: ['atmosphereAudio', 'assetId'], equals: assetId } },
-            { vibeSettings: { path: ['periods'], array_contains: [{ audio: assetId }] } },
-          ],
+          OR: assetIds.flatMap((id) => [
+            { vibeSettings: { path: ['atmosphereAudio', 'assetId'], equals: id } },
+            { vibeSettings: { path: ['periods'], array_contains: [{ audio: id }] } },
+          ]),
         },
         select: { id: true, name: true, vibeSettings: true },
       }),
     ]);
 
-  const uses: FoundUse[] = [];
-  const found = (use: Omit<FoundUse, 'count' | 'ownerId' | 'public'> & Partial<Pick<FoundUse, 'ownerId' | 'public'>>) =>
-    uses.push({ count: 1, ownerId: null, public: false, ...use });
+  const found = (id: string, use: Omit<FoundUse, 'count' | 'ownerId' | 'public'> & Partial<Pick<FoundUse, 'count' | 'ownerId' | 'public'>>) =>
+    uses.get(id)?.push({ count: 1, ownerId: null, public: false, ...use });
 
   for (const m of maps) {
-    if (names(m.imageUrl) || names(m.baseLayerUrl) || names(m.spiritLayerUrl)) {
-      found({ kind: 'map', name: m.name, campaignId: m.campaignId, campaignName: m.campaign.name });
+    for (const id of namedBy(m.imageUrl, m.baseLayerUrl, m.spiritLayerUrl)) {
+      found(id, { kind: 'map', name: m.name, campaignId: m.campaignId, campaignName: m.campaign.name });
     }
   }
 
   for (const m of mapsWithTokens) {
-    const count = tokenPictures(m.tokens).filter((t) => names(t.imageUrl)).length;
-    if (count > 0) {
-      uses.push({
-        kind: 'token', name: m.name, campaignId: m.campaignId, campaignName: m.campaignName,
-        count, ownerId: null, public: false,
-      });
-    }
+    const counts = new Map<string, number>();
+    for (const { imageUrl } of tokenPictures(m.tokens)) for (const id of namedBy(imageUrl)) counts.set(id, (counts.get(id) ?? 0) + 1);
+    for (const [id, count] of counts) found(id, { kind: 'token', name: m.name, campaignId: m.campaignId, campaignName: m.campaignName, count });
   }
 
   for (const c of characters) {
-    if (names(c.tokenImageUrl)) {
-      found({
+    for (const id of namedBy(c.tokenImageUrl)) {
+      found(id, {
         kind: 'character', name: c.name, campaignId: c.campaignId, campaignName: c.campaign?.name ?? null,
         ownerId: c.userId,
       });
@@ -198,20 +210,20 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
 
   // Every template is browsable by every signed-in user, so its name is no secret.
   for (const t of characterTemplates) {
-    if (names(t.tokenImageUrl)) {
-      found({ kind: 'characterTemplate', name: t.name, campaignId: null, campaignName: null, public: true });
+    for (const id of namedBy(t.tokenImageUrl)) {
+      found(id, { kind: 'characterTemplate', name: t.name, campaignId: null, campaignName: null, public: true });
     }
   }
 
   for (const c of creatures) {
-    if (names(c.imageUrl)) {
-      found({ kind: 'creature', name: c.name, campaignId: c.campaignId, campaignName: c.campaign?.name ?? null });
+    for (const id of namedBy(c.imageUrl)) {
+      found(id, { kind: 'creature', name: c.name, campaignId: c.campaignId, campaignName: c.campaign?.name ?? null });
     }
   }
 
   for (const t of tokenTemplates) {
-    if (names(t.imageUrl)) {
-      found({ kind: 'tokenTemplate', name: t.name, campaignId: t.campaignId, campaignName: t.campaign.name });
+    for (const id of namedBy(t.imageUrl)) {
+      found(id, { kind: 'tokenTemplate', name: t.name, campaignId: t.campaignId, campaignName: t.campaign.name });
     }
   }
 
@@ -219,16 +231,13 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
     const vibe = readJsonObject(c.vibeSettings);
     const track = vibe?.atmosphereAudio;
     const trackId = track && typeof track === 'object' ? (track as Record<string, unknown>).assetId : undefined;
-    if (trackId === assetId) {
-      found({ kind: 'campaignSetting', name: c.name, campaignId: c.id, campaignName: c.name });
-    }
+    if (typeof trackId === 'string') found(trackId, { kind: 'campaignSetting', name: c.name, campaignId: c.id, campaignName: c.name });
     // A period's sound counts only as the vibe switch reads it.
     for (const period of Array.isArray(vibe?.periods) ? vibe.periods : []) {
       if (!period || typeof period !== 'object' || Array.isArray(period)) continue;
       const { name, audio } = period as Record<string, unknown>;
-      if (vibePeriodAudioAssetId(audio) === assetId) {
-        found({ kind: 'vibePeriod', name: typeof name === 'string' ? name : null, campaignId: c.id, campaignName: c.name });
-      }
+      const sound = vibePeriodAudioAssetId(audio);
+      if (sound) found(sound, { kind: 'vibePeriod', name: typeof name === 'string' ? name : null, campaignId: c.id, campaignName: c.name });
     }
   }
 
@@ -454,7 +463,7 @@ export async function usedByOthersThan(assetId: string, userId: string): Promise
   if (uses.some((use) => use.kind !== 'token' && use.kind !== 'characterTemplate' && !(use.kind === 'character' && use.ownerId === userId))) return true;
   if (uses.some((use) => use.kind === 'token')) {
     const names = (address: string | null | undefined): boolean => extractAssetId(address) === assetId;
-    const maps = await mapsWithTokensMentioning(assetId);
+    const maps = await mapsWithTokensMentioning([assetId]);
     if (maps.some((m) => tokenPictures(m.tokens).some((t) => names(t.imageUrl) && t.controlledBy !== userId))) return true;
   }
   return (await documentsShowing(assetId)).some((doc) => doc.uploadedById !== userId);

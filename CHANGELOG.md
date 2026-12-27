@@ -221,6 +221,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A campaign being deleted keeps nobody waiting while the server looks at what uses its files.** With many files that can take a while, and its table could not chat or roll until it was over. A file another campaign starts to use in that time is now kept, and goes to its uploader.
 
+- **Deleting an account with hundreds of files of its own no longer takes so long that the page gives up on it.** The page could say that it had failed while the account was being deleted all the same.
+
 - **An account being deleted keeps nobody waiting.** Where the deletion had to wait for something else, every request from the pages that person still had open waited with it, and ten of those were enough for nobody signed in to be answered.
 
 - **A chat message that did not get through no longer starts the chat cooldown.** Its **Retry** was refused until the cooldown had run out, though nobody had seen the message.

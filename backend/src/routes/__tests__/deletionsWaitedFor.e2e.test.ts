@@ -25,6 +25,7 @@ import { takeRows, untilBlockedBy, waitingFor } from '../../__tests__/helpers/lo
 import { ACCOUNT_DELETION, FILE_REMOVAL, personalFilesBeingRemoved, removePersonalFiles } from '../../services/accountDeletion';
 import { CAMPAIGN_DELETION } from '../../services/campaignDeletion';
 import { changesWaiting, NOT_MADE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { prisma as appPrisma } from '../../config/database';
 import { getFilePath } from '../../utils/fileUtils';
 
 jest.setTimeout(30_000);
@@ -225,6 +226,45 @@ describe('the deletion of an account', () => {
       expect(await prisma.user.count({ where: { id: made.id } })).toBe(0);
       expect(await prisma.asset.findMany({ where: { id: { in: [made.shared, made.own] } }, select: { id: true, uploadedById: true } })).toEqual([{ id: made.shared, uploadedById: null }]);
       expect(onDisk()).toHaveLength(1);
+    });
+  });
+
+  describe('of someone with many files of their own', () => {
+    const FILES = 120;
+    /** How often the server has looked at what uses files: each look reads the tokens saved as templates once. */
+    const looks = (ms = 0) => {
+      const read = appPrisma.tokenTemplate.findMany.bind(appPrisma.tokenTemplate);
+      return jest.spyOn(appPrisma.tokenTemplate, 'findMany').mockImplementation(((args: never) => pause(ms).then(() => read(args))) as never);
+    };
+    async function collector() {
+      const made = await player();
+      await prisma.asset.createMany({
+        data: Array.from({ length: FILES }, (_, n) => ({
+          type: 'MAP' as const, scope: 'USER' as const, uploadedById: made.id, filename: `${n}.png`, originalName: `${n}.png`, mimeType: 'image/png', fileSize: 9, filePath: `${UPLOAD_DIR}/none-${n}.png`, name: `Plan ${n}`,
+        })),
+      });
+      return made;
+    }
+
+    it.each(ASKED)('%s looks at what uses them many at a time', async (_who, ask) => {
+      const made = await collector();
+      const looked = looks();
+      expect((await ask(made)).status).toBe(200);
+      // Three, and what their removal has looked at by the time the answer is here.
+      expect(looked.mock.calls.length).toBeLessThan(FILES / 4);
+      jest.restoreAllMocks();
+      await personalFilesBeingRemoved.finished();
+      expect(await prisma.asset.findMany({ where: { filePath: { startsWith: UPLOAD_DIR } }, select: { id: true } })).toEqual([{ id: made.shared }]);
+    });
+
+    it.each(ASKED)('%s says so and changes nothing where looking at them takes all its time', async (_who, ask) => {
+      const made = await collector();
+      const before = await stored();
+      jest.replaceProperty(ACCOUNT_DELETION, 'timeout', 100);
+      const looked = looks(150);
+      expect(answered(await ask(made))).toEqual(gaveUp);
+      expect(looked).toHaveBeenCalledTimes(1);
+      expect(await stored()).toEqual(before);
     });
   });
 
