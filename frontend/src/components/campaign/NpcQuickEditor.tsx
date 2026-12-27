@@ -719,7 +719,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             // read as "favourite" and gave no hint that the avatar is a
             // button that opens the image picker.
             <div className="w-14 h-14 rounded-full bg-stone-gray/10 border border-dashed border-stone-gray/30 flex items-center justify-center">
-              <Upload className="w-5 h-5 text-stone-gray/50" />
+              <Upload className="w-5 h-5 text-stone-gray" />
             </div>
           )}
           <div className="absolute inset-0 rounded-full bg-forest-shadow/0 group-hover:bg-forest-shadow/40 transition-colors flex items-center justify-center">
@@ -770,7 +770,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 <button
                   onClick={() => imageFileRef.current?.click()}
                   disabled={isUploadingImage}
-                  className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-brand-ink/80 disabled:opacity-40 transition-colors"
+                  className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-ink disabled:opacity-40 transition-colors"
                 >
                   {isUploadingImage ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -782,7 +782,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 <span className="text-ink-muted">·</span>
                 <button
                   onClick={() => setShowImagePicker(false)}
-                  className="text-[10px] text-stone-gray hover:text-stone-gray/80 transition-colors"
+                  className="text-[10px] text-stone-gray hover:text-ink transition-colors"
                 >
                   Cancel
                 </button>
@@ -979,7 +979,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               </>
             ) : (
               <div className="glass-panel p-3">
-                <p className="text-sm text-stone-gray/70 italic mb-2 wrap-anywhere">No {hpWords.short} tracking</p>
+                <p className="text-sm text-ink italic mb-2 wrap-anywhere">No {hpWords.short} tracking</p>
                 {enableHpPrompt ? (
                   <div className="flex gap-2 items-center">
                     <input
@@ -1031,7 +1031,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                       flushStatBlock();
                       setEditingStatBlock(!editingStatBlock);
                     }}
-                    className="text-[10px] text-brand-ink hover:text-brand-ink/80 transition-colors"
+                    className="text-[10px] text-brand-ink hover:text-ink transition-colors"
                   >
                     {editingStatBlock ? 'View' : 'Edit'}
                   </button>
@@ -1093,7 +1093,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   </div>
                 ) : (
                   <>
-                    <p className="text-sm text-stone-gray/70 italic mb-2">No stat block</p>
+                    <p className="text-sm text-ink italic mb-2">No stat block</p>
                     <Button
                       onClick={() => setShowCreateStatBlock(true)}
                       variant="secondary" className="text-xs"
@@ -1179,7 +1179,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             describedBy={sizeHintId}
             savesAtOnce
           />
-          <p id={sizeHintId} className="text-[10px] text-stone-gray/60 mt-1">
+          <p id={sizeHintId} className="text-[10px] text-stone-gray mt-1">
             {onHexes
               ? 'The token stays where it stood as nearly as its new size allows, and is kept inside the map.'
               : 'The token grows up and to the right from its bottom left corner, and is kept inside the map.'}
@@ -1322,7 +1322,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               ))}
           </select>
           {controller.kind === 'player' && (
-            <p className="text-[10px] text-stone-gray/60 mt-1">
+            <p className="text-[10px] text-stone-gray mt-1">
               This player can move the token on the map.
             </p>
           )}

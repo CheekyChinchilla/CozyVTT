@@ -43,7 +43,7 @@ export default function TokenDisplayModeField({ value, onChange, labelledBy }: T
           </button>
         ))}
       </div>
-      <p id={meaningId} className="text-[10px] text-stone-gray/50 mt-1">{MODES.find(({ mode }) => mode === value)?.meaning}</p>
+      <p id={meaningId} className="text-[10px] text-stone-gray mt-1">{MODES.find(({ mode }) => mode === value)?.meaning}</p>
     </>
   );
 }
