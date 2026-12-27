@@ -66,7 +66,7 @@ interface ProvedBy {
 }
 
 /** What a completed sign-in's session holds beside whose it is, and what it was made with. */
-interface SignedIn extends Pick<Partial<SessionData>, 'mustChangePassword' | 'viaOpenid'>, ProvedBy {}
+interface SignedIn extends Pick<Partial<SessionData>, 'viaOpenid'>, ProvedBy {}
 
 /**
  * Sign `user` in, once they have proved who they are: a password sign-in, the
@@ -83,20 +83,26 @@ interface SignedIn extends Pick<Partial<SessionData>, 'mustChangePassword' | 'vi
  * something else has the account's row. An account left unstamped is stamped
  * by its next GET /api/auth/me.
  *
- * False where the account is gone, or no longer has the password that was
- * proved: either can happen while the sign-in is made, and the guards ask the
- * session and not the account, so the session is ended and the caller answers
- * as for a wrong password. It is asked once the session is stored. A deletion,
+ * Whether the password must be changed is kept in the session here, for every
+ * sign-in: the password gate would write it there at the first request
+ * (middleware/passwordChange.ts), and a session changed by a request is stored
+ * again as that is answered, also where it was ended meanwhile.
+ *
+ * False where the account is gone, no longer has the password that was
+ * proved, or must change it by now: each can happen while the sign-in is made,
+ * and the guards ask the session and not the account, so the session is ended
+ * and the caller answers as for a wrong password. It is asked once the session is stored. A deletion,
  * a change of password and a reset commit first and then end the sessions
  * there are, so whichever comes second finds the other: a session stored
  * before they end them is ended by them, and one stored after that finds here
  * what they committed.
  */
-export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole'>, { rememberMe, passwordMark: proved, ...rest }: SignedIn): Promise<boolean> {
+export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole' | 'mustChangePassword'>, { rememberMe, passwordMark: proved, ...rest }: SignedIn): Promise<boolean> {
   await regenerateSession(req);
   Object.assign(req.session, rest);
   req.session.userId = user.id;
   req.session.platformRole = user.platformRole;
+  req.session.mustChangePassword = user.mustChangePassword;
   req.session.signedInAt = Date.now();
   if (rememberMe) req.session.cookie.maxAge = rememberMeMaxAge;
   try {
@@ -107,8 +113,9 @@ export async function signIn(req: Request, user: Pick<User, 'id' | 'platformRole
   let stands = false;
   try {
     await saveSession(req);
-    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { passwordHash: true } });
-    stands = account !== null && (proved === null || passwordMark(account.passwordHash) === proved);
+    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { passwordHash: true, mustChangePassword: true } });
+    stands = account !== null && (proved === null || passwordMark(account.passwordHash) === proved)
+      && account.mustChangePassword === user.mustChangePassword;
   } finally {
     if (!stands) await destroySession(req);
   }
@@ -458,7 +465,7 @@ router.post('/login', hashingPerAddress, credentialLimiter, accountLoginLimiter,
 
     // No MFA - create full session. `mustChangePassword` gates every other API
     // call until the password is replaced.
-    if (!(await signIn(req, user, { rememberMe, passwordMark: proved, mustChangePassword: user.mustChangePassword }))) return refused();
+    if (!(await signIn(req, user, { rememberMe, passwordMark: proved }))) return refused();
 
     // Return sanitized user with mustChangePassword flag
     return res.status(200).json({

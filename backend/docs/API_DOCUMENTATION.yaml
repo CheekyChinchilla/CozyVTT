@@ -2108,7 +2108,9 @@ paths:
         (`POST /api/auth/openid/connect`) it goes back to the page that asked
         (`/profile` for a connection) instead, except for `expired` when the
         sign-in was started in another browser or more than 10 minutes ago,
-        which always goes to the sign-in page. The codes: `expired`,
+        which always goes to the sign-in page. A sign-in whose account was given
+        a temporary password while it was being made goes back with `expired`
+        too, and the next try finds the account as it is. The codes: `expired`,
         `cancelled` (the provider answered `access_denied`), `provider`
         (anything else went wrong; the server log says what), `off` (the
         provider is no longer set up), `no_group`, `no_permissions`,

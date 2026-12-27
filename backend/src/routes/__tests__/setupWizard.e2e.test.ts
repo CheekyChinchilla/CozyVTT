@@ -65,15 +65,17 @@ beforeAll(async () => {
   const { requireSetupComplete } = require('../../middleware/setup') as typeof import('../../middleware/setup');
   setupService = require('../../services/setup') as typeof import('../../services/setup');
 
-  // The server's order: sessions, then the gate, then the routes. The one
-  // extra route stands in for any page that stores something in a visitor's
-  // session before they sign in, so there is a session to replace.
+  // The server's order: sessions, then the gate, then the routes. The two
+  // extra routes stand in for any page that stores something in a visitor's
+  // session before they sign in, so there is a session to replace, and tell
+  // what the session of a sign-in holds.
   app = express();
   app.use(session({ secret: 'test-secret-do-not-use-in-production', resave: false, saveUninitialized: false, cookie: { secure: false } }));
   app.get('/visit', (req, res) => {
     req.session.mfaRememberMe = false;
     res.status(204).end();
   });
+  app.get('/kept', (req, res) => { res.json({ mustChangePassword: req.session.mustChangePassword }); });
   app.use(requireSetupComplete);
   app.use(createTestApp());
 });
@@ -170,6 +172,8 @@ describe('running setup', () => {
     const after = sessionCookie(res);
     expect(after).toBeDefined();
     expect(after).not.toBe(before);
+    // Whether the password must be changed is kept from the start (sessionEndedMeanwhile.e2e.test.ts).
+    expect((await agent.get('/kept')).body).toEqual({ mustChangePassword: false });
     expect((await agent.get('/api/auth/me')).body.user.platformRole).toBe('ADMIN');
     expect((await request(app).get('/api/auth/me').set('Cookie', before ?? '')).status).toBe(401);
 

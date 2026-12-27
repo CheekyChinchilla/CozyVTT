@@ -257,8 +257,12 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
       await saveSession(req);
       return res.redirect(`/auth/mfa-verify?next=${encodeURIComponent(flow.next)}`);
     }
-    // Deleted meanwhile: refused as someone the server has no account for is.
-    if (!(await signIn(req, user, { mustChangePassword: user.mustChangePassword, viaOpenid: true, passwordMark: null }))) throw new SignInRefused('no_account');
+    if (!(await signIn(req, user, { viaOpenid: true, passwordMark: null }))) {
+      // The account changed while this was made, and the next try finds it as it is by then.
+      if ((await prisma.user.count({ where: { id: user.id } })) > 0) return failed('expired');
+      // Deleted meanwhile: refused as someone the server has no account for is.
+      throw new SignInRefused('no_account');
+    }
     return res.redirect(flow.next);
   } catch (error) {
     if (error instanceof SignInRefused) {

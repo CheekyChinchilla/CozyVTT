@@ -285,6 +285,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A sign-in made while its account is being deleted ends with the account.** Someone signing in at that moment stayed signed in after the account was gone. Such a sign-in is now answered like a wrong password.
 
+- **A sign-in that was ended stays ended.** Signing someone out everywhere, as a new password does, could miss a sign-in that was in the middle of its first request, where it was made with a two-factor code or by registering. It came back with that request's answer.
+
 - **A sign-in made with the old password ends when that password is replaced.** Someone signing in at the moment you changed or reset it could stay signed in, also where they still had their two-factor code to enter. Such a sign-in is now answered like a wrong password.
 
 - **Someone who has gone from a campaign can no longer change its tokens.** When they gave one of their characters a new picture, that character's tokens on the campaign's maps changed too, even after they had left or been removed. Those tokens now keep the picture they had.

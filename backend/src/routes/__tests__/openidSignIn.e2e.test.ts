@@ -715,6 +715,20 @@ describe('what an attacker might try', () => {
     expect((await agent.get('/api/campaigns')).status).toBe(401);
   });
 
+  it('is not left signed in where the account got a temporary password meanwhile', async () => {
+    const { id } = await account('redshank@test.invalid', { oidcIssuer: provider.issuer, oidcSubject: 'redshank' });
+    const session = require('../../utils/session') as typeof import('../../utils/session');
+    const regenerate = session.regenerateSession;
+    const once = jest.spyOn(session, 'regenerateSession').mockImplementationOnce(async (req) => {
+      await db.user.update({ where: { id }, data: { mustChangePassword: true } });
+      return regenerate(req);
+    });
+    const { agent, to } = await signIn({ sub: 'redshank' });
+    once.mockRestore();
+    expect(to).toBe(refused('expired'));
+    expect((await agent.get('/api/campaigns')).status).toBe(401);
+  });
+
   it('cannot sign in with an unsigned ID token', async () => {
     provider.next = { person: { sub: 'wren' }, unsigned: true };
     expect((await signIn({ sub: 'wren' })).to).toBe(refused('provider'));
