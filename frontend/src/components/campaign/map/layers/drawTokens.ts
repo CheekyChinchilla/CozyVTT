@@ -448,8 +448,9 @@ function drawTokenMarks(ctx: CanvasRenderingContext2D, { token, displayMode, geo
       gap: 2.5 * badgeSize,
       outline: badgeSize,
       across: displayMode === 'full-art' ? tokenWidth : radius * 2,
-      // 13 screen pixels high, the size at 1x zoom and below.
-      smallest: Math.min(1, 1 / zoom),
+      // Nine tenths of the 13 screen pixels a badge has at 1x zoom and below,
+      // where two still fit a square of 50 map pixels at 75% zoom.
+      smallest: 0.9 * Math.min(1, 1 / zoom),
     });
     const labels = codes.slice(0, shown);
     if (shown < token.conditions.length) labels.push(`+${token.conditions.length - shown}`);

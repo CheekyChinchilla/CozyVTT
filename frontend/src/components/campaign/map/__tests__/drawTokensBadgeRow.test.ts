@@ -58,8 +58,8 @@ describe("a token's row of condition badges", () => {
         expect(codes, what).toEqual(CODES.slice(0, codes.length));
         const counted = said(row).filter((label) => label.startsWith('+'));
         expect(counted, what).toEqual(codes.length === count ? [] : [`+${count - codes.length}`]);
-        // Badges side by side are never smaller than 13 screen pixels high; one alone may be.
-        if (row.length > 1) expect(row[0].height * zoom, what).toBeGreaterThanOrEqual(13 - 1e-6);
+        // Badges side by side are never smaller than nine tenths of 13 screen pixels high; one alone may be.
+        if (row.length > 1) expect(row[0].height * zoom, what).toBeGreaterThanOrEqual(11.7 - 1e-6);
       }
     }
   });
@@ -67,6 +67,10 @@ describe("a token's row of condition badges", () => {
   it.each([
     [0.3, 1, ['BL']],
     [0.3, 5, ['+5']],
+    [0.6, 2, ['+2']],
+    [0.75, 2, ['BL', 'CH']],
+    [0.75, 3, ['BL', '+2']],
+    [1, 3, ['BL', '+2']],
     [1, 2, ['BL', 'CH']],
     [1, 5, ['BL', '+4']],
     [1.5, 5, ['BL', 'CH', '+3']],
@@ -88,14 +92,17 @@ describe("a token's row of condition badges", () => {
       expect(only.left).toBeGreaterThanOrEqual(2 * CELL - 1e-6);
       expect(only.right).toBeLessThanOrEqual(3 * CELL + 1e-6);
     }
-    expect(said(badges(token(['Storm-tossed', 'Soaked']), 1, entry))).toEqual(['+2']);
+    expect(said(badges(token(['Storm-tossed', 'Soaked']), 0.75, entry))).toEqual(['+2']);
+    expect(said(badges(token(['Storm-tossed', 'Soaked']), 1, entry))).toEqual(['STRM', 'SK']);
     expect(said(badges(token(['Storm-tossed', 'Soaked']), 2, entry))).toEqual(['STRM', 'SK']);
     clearInstalledSystems();
   });
 
-  it('is as it was where the token has room for it', () => {
-    const row = badges(token(CONDITIONS.slice(0, 5), { size: { width: 3, height: 3 } }), 1);
+  it.each([1, 1.5, 2, 4])('has each badge at its full size at %s zoom where the token has room for them', (zoom) => {
+    const row = badges(token(CONDITIONS.slice(0, 5), { size: { width: 3, height: 3 } }), zoom);
     expect(said(row)).toEqual(['BL', 'CH', 'DF', 'FR', '+1']);
     expect(row.map(({ left, right, height }) => [right - left - 1, height])).toEqual(Array(5).fill([19, 13]));
+    // Two of them have room on one square.
+    expect(badges(token(CONDITIONS.slice(0, 2)), zoom).map(({ height }) => height)).toEqual([13, 13]);
   });
 });
