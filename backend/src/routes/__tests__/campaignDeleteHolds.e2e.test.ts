@@ -23,6 +23,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import * as assetUsage from '../../services/assetUsage';
 import { CAMPAIGN_DELETION } from '../../services/campaignDeletion';
+import { NOT_MADE } from '../../services/changeThatWaits';
 import { getFilePath } from '../../utils/fileUtils';
 
 jest.setTimeout(20_000);
@@ -190,7 +191,7 @@ it('deletes nothing where that look takes all the time it has', async () => {
   jest.replaceProperty(CAMPAIGN_DELETION, 'timeout', 100);
   const goes = [await file(), await file()];
   onceLookedAt(() => new Promise((resolve) => { setTimeout(resolve, 150); }));
-  expect(await remove(goes.map(({ id }) => id))).toEqual({ status: 500, body: { error: 'Internal Server Error', message: 'Failed to delete campaign' } });
+  expect(await remove(goes.map(({ id }) => id))).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
   expect(await prisma.campaign.count({ where: { id: campaignId } })).toBe(1);
   expect(await prisma.asset.count({ where: { campaignId, scope: 'CAMPAIGN' } })).toBe(2);
   expect(goes.map(({ filePath }) => fs.existsSync(filePath))).toEqual([true, true]);

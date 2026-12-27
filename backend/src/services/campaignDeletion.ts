@@ -31,7 +31,7 @@ import { Prisma, type Asset, type AssetType } from '@prisma/client';
 import { prisma } from '../config/database';
 import { findUses, namedElsewhereSince, thisMoment, type AssetUseKind } from './assetUsage';
 import { mayRemoveAsset } from './assetRemoval';
-import { changeThatWaits } from './changeThatWaits';
+import { changeThatWaits, gaveUp } from './changeThatWaits';
 import { isAdminNow } from './permissions';
 import { readSomeUnreadDocuments, readUnreadDocumentsBy, type NamedUnkept } from './sharedDocumentPictures';
 import { deleteFile } from '../utils/fileUtils';
@@ -168,7 +168,7 @@ export async function deleteCampaignAndFiles(
     const files = await campaignFiles(campaignId);
     const unkept = await documentsRead(campaignId, files, viewer.userId);
     for (const file of unkept === null ? [] : await filesTheyMayRemove(files.filter((f) => asked.has(f.id)), { userId: viewer.userId, isAdmin: judged.isAdmin })) {
-      if (Date.now() > until) throw new Error('What uses the campaign\'s files took too long to read');
+      if (Date.now() > until) throw gaveUp('What uses the campaign\'s files took too long to read');
       if (unkept !== null && await usedOnlyBy(campaignId, file.id, unkept)) mayGo.push(file.id);
     }
   }

@@ -79,7 +79,7 @@ export class WaitedTooLong extends Error {
 }
 
 /** What is thrown for a change that gave up, once it is in the server's log. */
-const gaveUp = (why: string): WaitedTooLong => {
+export const gaveUp = (why: string): WaitedTooLong => {
   logger.warn('A change gave up on what someone else has', { why });
   return new WaitedTooLong();
 };

@@ -3230,13 +3230,13 @@ paths:
         its owner nor an admin by then gets 403 and nothing is deleted, and
         one whose role changed but who still may delete it deletes none of
         the assets in `deleteFiles`. A deletion that still waits for another
-        change after 40 seconds is answered 503, and nothing is deleted, no
+        change after 40 seconds, or has not read by then what uses the assets
+        in `deleteFiles`, is answered 503, and nothing is deleted, no
         asset either. Once it has all it needs, a large campaign may take up
         to two minutes to delete; the bundled proxy answers 504 after 60
         seconds while that goes on. A deletion with `deleteFiles` is answered
-        500, with nothing deleted, where what uses them takes longer than 40
-        seconds to read, or where the server's disk does not give the text of a document that someone is
-        saving within ten seconds.
+        500, with nothing deleted, where the server's disk does not give the
+        text of a document that someone is saving within ten seconds.
       operationId: deleteCampaign
       security:
         - cookieAuth: []
