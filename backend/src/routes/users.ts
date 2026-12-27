@@ -10,7 +10,7 @@ import { sanitizeUser, hashPassword, answeredBusy } from '../services/auth';
 import { confirmIdentity } from '../services/confirmIdentity';
 import { getSignInConfig, ownEmailChangeAllowed, OWN_EMAIL_HELD_BY_PROVIDER } from '../services/signInSettings';
 import { validateEmail, sanitizeInput } from '../utils/validation';
-import { isSmtpConfigured, sendPasswordResetEmail, sendEmailChangedNotice } from '../services/email';
+import { LINK_NOT_SENT, beforeAnEmail, isSmtpConfigured, sendPasswordResetEmail, sendEmailChangedNotice } from '../services/email';
 import { destroyUserLoginSessions } from '../services/sessionStore';
 import { voidOutstandingResetLinks, issueResetToken, RESET_LINK_TTL_MS } from '../services/passwordResetTokens';
 import { changeAsAdmin, isOnlyAdmin } from '../services/platformAdmins';
@@ -398,11 +398,10 @@ router.put('/:id', requireAuth, hashingPerAddressWhen(asksForPassword), password
     // Tell the old address, which is the one the owner still reads if the
     // change was not theirs. Best-effort: the change is made either way.
     if (emailChangedFrom !== null && isSmtpConfigured()) {
-      try {
-        await sendEmailChangedNotice(emailChangedFrom, updatedUser.email, updatedUser.displayName);
-      } catch (err) {
-        logger.error('Failed to send email-changed notice', { err, userId: id });
-      }
+      await waitAMomentFor('the notice of a changed address', async () => {
+        await sendEmailChangedNotice(emailChangedFrom, updatedUser.email, updatedUser.displayName)
+          .catch((err: unknown) => logger.error('Failed to send email-changed notice', { err, userId: id }));
+      });
     }
 
     // What an administrator changed, for the activity log: the permissions on
@@ -771,9 +770,14 @@ router.post('/:id/send-reset-link', requireAuth, requireAdmin, async (req: Reque
       await voidOutstandingResetLinks(id, tx);
       // Stored as its hash; the token itself goes only into the email.
       return issueResetToken(id, RESET_LINK_TTL_MS, tx);
-    });
+    }, beforeAnEmail());
 
-    await sendPasswordResetEmail(user.email, token, user.displayName);
+    try {
+      await sendPasswordResetEmail(user.email, token, user.displayName);
+    } catch (err) {
+      logger.error('Failed to send a password reset link', { err, userId: id });
+      return res.status(502).json(LINK_NOT_SENT);
+    }
 
     await writeAdminLog(req.session.userId!, `Sent a password reset link to ${user.email}`, 'INFO', { targetUserId: id });
 

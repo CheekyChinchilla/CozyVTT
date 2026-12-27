@@ -27,7 +27,7 @@ import { sanitizeInput, validateEmail, isSameOriginPath } from '../utils/validat
 import { UpdateSystemSettingsSchema } from '../validators/systemSettings';
 import { parseDisplayName, MAX_DISPLAY_NAME_LENGTH } from '../validators/users';
 import { hashPassword, sanitizeUser, answeredBusy } from '../services/auth';
-import { isSmtpConfigured, sendTestEmail, sendWelcomeEmail, sendInvitationEmail } from '../services/email';
+import { LINK_NOT_SENT, beforeAnEmail, isSmtpConfigured, sendTestEmail, sendWelcomeEmail, sendInvitationEmail } from '../services/email';
 import { voidOutstandingResetLinks, issueResetToken } from '../services/passwordResetTokens';
 import { writeAdminLog } from '../services/systemLog';
 import { clearSignInLock } from '../middleware/authLimiters';
@@ -36,7 +36,7 @@ import { toJson } from '../utils/prisma-json';
 import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets';
 import * as loadedGameSystems from '../services/loadedGameSystems';
 import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
-import { changeThatWaits } from '../services/changeThatWaits';
+import { LIVE_CHANGE, changeThatWaits } from '../services/changeThatWaits';
 import { changeAsAdmin } from '../services/platformAdmins';
 import { buildDumpArgs, buildRestoreArgs, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
 import { SERVER_BUILT_PATH, UPLOAD_LIMITS, getUploadsDirectory } from '../utils/fileUtils';
@@ -396,7 +396,7 @@ router.post('/users', hashingPerAddress, async (req, res) => {
           platformRole: role,
           mustChangePassword: true,
         },
-      }));
+      }), isSmtpConfigured() ? beforeAnEmail() : undefined);
     } catch (error) {
       // Another request made an account with this address since the check.
       if (isAddressTaken(error)) return res.status(409).json(ADDRESS_TAKEN);
@@ -489,7 +489,7 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
         });
         // Stored as its hash; the token itself goes only into the email.
         return { user: made, token: await issueResetToken(made.id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000, tx) };
-      }));
+      }, beforeAnEmail()));
     } catch (error) {
       // Another request made an account with this address since the check.
       if (isAddressTaken(error)) return res.status(409).json(ADDRESS_TAKEN);
@@ -514,7 +514,7 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
       // it back rather than leaving an unusable account behind
       const { id } = user;
       logger.error(`[admin] Failed to send invitation to ${user.email}`, { err });
-      const isGone = await changeThatWaits(req.session.userId, (tx) => tx.user.deleteMany({ where: { id } }), { neverRefused: true }).then(() => true, (error: unknown) => {
+      const isGone = await changeThatWaits(req.session.userId, (tx) => tx.user.deleteMany({ where: { id } }), { ...LIVE_CHANGE, neverRefused: true }).then(() => true, (error: unknown) => {
         logger.error('Could not remove the account of an invitation that was not sent', { err: error, userId: id });
         return false;
       });
@@ -589,20 +589,25 @@ router.post('/users/:id/resend-invite', async (req, res) => {
     const token = await changeAsAdmin(req.session.userId!, async (tx) => {
       await voidOutstandingResetLinks(id, tx);
       return issueResetToken(id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000, tx);
-    });
+    }, beforeAnEmail());
 
     const inviter = await prisma.user.findUnique({
       where: { id: req.session.userId! },
       select: { displayName: true },
     });
 
-    await sendInvitationEmail(
-      user.email,
-      token,
-      user.displayName,
-      inviter?.displayName || 'An administrator',
-      INVITE_EXPIRY_DAYS
-    );
+    try {
+      await sendInvitationEmail(
+        user.email,
+        token,
+        user.displayName,
+        inviter?.displayName || 'An administrator',
+        INVITE_EXPIRY_DAYS
+      );
+    } catch (err) {
+      logger.error('Failed to send an invitation again', { err, userId: id });
+      return res.status(502).json(LINK_NOT_SENT);
+    }
 
     await writeAdminLog(
       req.session.userId!,

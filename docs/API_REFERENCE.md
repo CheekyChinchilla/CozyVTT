@@ -1864,7 +1864,7 @@ The recipient opens `/accept-invite?token=…` and sets a password, which is com
 
 ### `POST /api/admin/users/:id/resend-invite` *(Admin only)*
 
-Issue a fresh invitation link, invalidating any outstanding one. Requires SMTP (`503` otherwise). Only for an account nobody has signed in to yet; one that has signed in is refused with `409`, and `POST /api/users/:id/send-reset-link` sends it a reset link instead.
+Issue a fresh invitation link, invalidating any outstanding one. Requires SMTP (`503` otherwise). Only for an account nobody has signed in to yet; one that has signed in is refused with `409`, and `POST /api/users/:id/send-reset-link` sends it a reset link instead. If the email cannot be sent, or the mail server has not taken it in ten seconds, both answer `502` with `Email Delivery Failed`, and the links sent before are void all the same.
 
 **Response:**
 ```json

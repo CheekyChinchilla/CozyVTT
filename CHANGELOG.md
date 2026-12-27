@@ -211,6 +211,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A failed import says so when it left a campaign behind.** If the server could not save the archive's files and then could not remove the campaign either, the window still said that nothing was imported. It now names the campaign and says where to delete it.
 
+- **A mail server that does not answer no longer leaves you waiting.** An invitation, a reset link or a changed email address could keep the page until it gave up, and then say it had failed though it had not. The page now says after ten seconds that the email was not sent.
+
 - **An invitation that could not be emailed says so when its account is still there.** The message always said that no account was created, also where the server had failed to remove it again.
 
 - **A new campaign always has its GM.** If the server stopped in the moment between storing the two, a campaign was left that nobody could open, not even whoever made it.

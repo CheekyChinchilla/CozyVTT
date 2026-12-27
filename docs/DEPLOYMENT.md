@@ -1199,7 +1199,7 @@ APP_URL=https://your-domain.com
 
 Email counts as set up only when `SMTP_HOST`, `SMTP_USER` and `SMTP_PASS` are **all** set. A mail server that needs no login, such as a relay on your own network, is not supported: leave the user or password empty and the **Settings** tab of the Admin Panel says **Not configured** and names the three settings, there is no **Send Test Email** button, and password-reset and invitation emails stay off, whatever else you set. `SMTP_PORT` defaults to 587 and `SMTP_SECURE` to `false`.
 
-Test it after deploying with **Send Test Email** on the **Settings** tab of the Admin Panel.
+Test it after deploying with **Send Test Email** on the **Settings** tab of the Admin Panel. A mail server that has not taken an email in ten seconds counts as not reached, and the page then says that the email was not sent.
 
 #### What SMTP unlocks
 

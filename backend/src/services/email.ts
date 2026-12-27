@@ -2,6 +2,7 @@ import nodemailer from 'nodemailer';
 import logger from '../utils/logger';
 import { escapeHtml } from '../utils/html';
 import { publicUrl } from '../utils/publicUrl';
+import { WAITING_TRANSACTION } from './changeThatWaits';
 import { getSystemSettings } from './systemSettings';
 
 /**
@@ -30,6 +31,37 @@ function createTransporter() {
       pass: process.env.SMTP_PASS,
     },
   });
+}
+
+/**
+ * How long sending an email may take. Ten seconds where an answer waits for it:
+ * with the change made before it (beforeAnEmail) that ends within the thirty
+ * the page gives a request. Longer where nobody waits, since some mail servers
+ * keep a sender they do not know waiting on purpose.
+ */
+export const EMAIL_LIMITS = { answeredMs: 10_000, backgroundMs: 120_000 };
+
+/** What a change of a request is given that an email is sent after, which the answer waits for: the page waits as long for the two as for one. */
+export const beforeAnEmail = (): typeof WAITING_TRANSACTION => ({ ...WAITING_TRANSACTION, timeout: WAITING_TRANSACTION.timeout - EMAIL_LIMITS.answeredMs });
+
+/** The mail server had not taken the email in the time it had. */
+export class EmailTookTooLong extends Error {}
+
+/** What an administrator is answered whose email with a new link did not go. */
+export const LINK_NOT_SENT = {
+  error: 'Email Delivery Failed',
+  message: 'The email with the link could not be sent. Check your SMTP settings, then send it again: a link sent before does not work any more.',
+} as const;
+
+/** Send one email, and stop trying after `limitMs`: the mail library's own limits come to minutes, one after another. */
+async function deliver(message: { to: string; subject: string; html: string }, limitMs = EMAIL_LIMITS.answeredMs): Promise<void> {
+  const signal = AbortSignal.timeout(limitMs);
+  try {
+    await createTransporter().sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, ...message, signal });
+  } catch (error) {
+    if (!signal.aborted) throw error;
+    throw new EmailTookTooLong(`The mail server did not take the email within ${Math.ceil(limitMs / 1000)} seconds`, { cause: error });
+  }
 }
 
 const DEFAULT_INSTANCE_NAME = 'CozyVTT';
@@ -170,8 +202,6 @@ const h2 = (text: string) =>
  * Send a test email to verify SMTP configuration
  */
 export async function sendTestEmail(toEmail: string, toName: string): Promise<void> {
-  const transporter = createTransporter();
-  const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
   const instanceName = await getInstanceName();
 
   const content =
@@ -181,8 +211,7 @@ export async function sendTestEmail(toEmail: string, toName: string): Promise<vo
     divider +
     p('<em style="color:#8B7355;font-size:13px;">No action is required. This email was triggered from the Admin Panel.</em>');
 
-  await transporter.sendMail({
-    from: fromAddress,
+  await deliver({
     to: toEmail,
     subject: `${instanceName} - SMTP Test`,
     html: emailLayout(instanceName, content, 'Your SMTP configuration is working correctly.'),
@@ -198,8 +227,6 @@ export async function sendWelcomeEmail(
   displayName: string,
   temporaryPassword: string
 ): Promise<void> {
-  const transporter = createTransporter();
-  const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
   const appUrl = publicUrl();
   const instanceName = await getInstanceName();
 
@@ -217,8 +244,7 @@ export async function sendWelcomeEmail(
     divider +
     p('<em style="color:#8B7355;font-size:13px;">If you did not expect this account, please contact your administrator immediately.</em>');
 
-  await transporter.sendMail({
-    from: fromAddress,
+  await deliver({
     to: toEmail,
     subject: `Welcome to ${instanceName} - Your account is ready`,
     html: emailLayout(instanceName, content, `Your ${instanceName} account has been created.`),
@@ -240,8 +266,6 @@ export async function sendInvitationEmail(
   invitedByName: string,
   expiryDays: number
 ): Promise<void> {
-  const transporter = createTransporter();
-  const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
   const appUrl = publicUrl();
   const instanceName = await getInstanceName();
   const inviteLink = `${appUrl}/accept-invite?token=${token}`;
@@ -260,8 +284,7 @@ export async function sendInvitationEmail(
       'If you were not expecting this invitation, you can safely ignore this email - no account can be used until someone sets a password with this link.'
     );
 
-  await transporter.sendMail({
-    from: fromAddress,
+  await deliver({
     to: toEmail,
     subject: `${invitedByName} invited you to ${instanceName}`,
     html: emailLayout(instanceName, content, `Join ${instanceName} - set your password to get started.`),
@@ -272,14 +295,14 @@ export async function sendInvitationEmail(
 /**
  * Send a password reset email with a token link.
  * Used by both the self-service forgot-password flow and admin-initiated resets.
+ * Nobody waits for the first, which gives it EMAIL_LIMITS.backgroundMs.
  */
 export async function sendPasswordResetEmail(
   email: string,
   token: string,
-  displayName: string
+  displayName: string,
+  limitMs = EMAIL_LIMITS.answeredMs
 ): Promise<void> {
-  const transporter = createTransporter();
-  const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
   const appUrl = publicUrl();
   const instanceName = await getInstanceName();
   const resetLink = `${appUrl}/reset-password?token=${token}`;
@@ -295,12 +318,11 @@ export async function sendPasswordResetEmail(
     ) +
     warningBox('<strong>This link expires in 1 hour.</strong> If you did not request a password reset, you can safely ignore this email - your password will not change.');
 
-  await transporter.sendMail({
-    from: fromAddress,
+  await deliver({
     to: email,
     subject: `${instanceName} - Password Reset Request`,
     html: emailLayout(instanceName, content, `Reset your ${instanceName} password.`),
-  });
+  }, limitMs);
   logger.info('Email sent', { type: 'password_reset', to: email });
 }
 
@@ -310,16 +332,14 @@ export async function sendPasswordResetEmail(
  * Reset links go to the account's address, so whoever changes it can reset the
  * password from then on. The old address is the one the owner still reads if
  * the change was not theirs, and this is what lets them know. The caller
- * decides whether SMTP is configured and must not fail the change if this
- * throws.
+ * decides whether SMTP is configured, must not fail the change if this throws,
+ * and does not wait for it to answer.
  */
 export async function sendEmailChangedNotice(
   oldEmail: string,
   newEmail: string,
   displayName: string
 ): Promise<void> {
-  const transporter = createTransporter();
-  const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
   const instanceName = await getInstanceName();
 
   const content =
@@ -335,12 +355,11 @@ export async function sendEmailChangedNotice(
       'Whoever made it can now reset the password from the new address.'
     );
 
-  await transporter.sendMail({
-    from: fromAddress,
+  await deliver({
     to: oldEmail,
     subject: `Your ${instanceName} email address was changed`,
     html: emailLayout(instanceName, content, `The email address for your ${instanceName} account was changed.`),
-  });
+  }, EMAIL_LIMITS.backgroundMs);
   logger.info('Email sent', { type: 'email_changed', to: oldEmail });
 }
 
@@ -356,8 +375,6 @@ export async function sendCampaignInvitationEmail(
   gmName: string | null,
   campaignDescription: string | null
 ): Promise<void> {
-  const transporter = createTransporter();
-  const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
   const appUrl = publicUrl();
   const instanceName = await getInstanceName();
 
@@ -389,8 +406,7 @@ export async function sendCampaignInvitationEmail(
   // campaign name and the GM's display name are anyone's to set, and in a
   // subject line from the instance's own address they read as the instance
   // speaking. They appear in the body, escaped, beside who sent them.
-  await transporter.sendMail({
-    from: fromAddress,
+  await deliver({
     to: toEmail,
     subject: `You have a new campaign invitation on ${instanceName}`,
     html: emailLayout(instanceName, content, `A game master on ${instanceName} has invited you to their campaign.`),

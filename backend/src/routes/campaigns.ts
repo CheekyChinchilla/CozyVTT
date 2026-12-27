@@ -15,7 +15,7 @@ import { sendSystemMessage, broadcastToUser, broadcastToCampaign, applyRoleToLiv
 import { takeMemberOut, tellTableMemberLeft, type TakeOutRefusal } from '../services/campaignMembers';
 import { broadcastMapData, resendDrawings } from '../websocket/shared';
 import { clearState as clearCombatState } from '../websocket/initiativeState';
-import { isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email';
+import { beforeAnEmail, isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email';
 import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
 import { issueMessages } from '../validators/issueMessages';
 import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal } from '../services/vibeSave';
@@ -957,7 +957,7 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
           },
         },
       },
-    }));
+    }), wantsEmail && isSmtpConfigured() ? beforeAnEmail() : undefined);
 
     // Broadcast invitation.received to the invited user (WebSocket, if online)
     try {
@@ -981,32 +981,17 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
     let emailSent = false;
     if (wantsEmail && isSmtpConfigured()) {
       try {
-        // Bounded, because this is awaited inside the request. Nodemailer's own
-        // connection timeout runs to minutes, and the browser gives up after
-        // 30s — so a configured-but-unreachable mail server would surface a
-        // *successful* invitation as a failure, and the obvious retry would then
-        // be refused as a duplicate. The invitation is what matters; if the mail
-        // is slow it is reported as not sent rather than holding up the reply.
-        let timer: NodeJS.Timeout | undefined;
-        try {
-          await Promise.race([
-            sendCampaignInvitationEmail(
-              user.email,
-              user.displayName,
-              campaign!.name,
-              gmUser?.displayName ?? null,
-              campaign!.description ?? null
-            ),
-            new Promise((_, reject) => {
-              timer = setTimeout(() => reject(new Error('SMTP send timed out')), 10000);
-            }),
-          ]);
-          emailSent = true;
-        } finally {
-          // Always clear it: a pending timer left behind by the winning branch
-          // keeps the event loop alive for its full duration.
-          if (timer) clearTimeout(timer);
-        }
+        // It has a time limit of its own (EMAIL_LIMITS), so a mail server that
+        // does not answer is reported as an email not sent, and the page does
+        // not take the invitation for one that failed.
+        await sendCampaignInvitationEmail(
+          user.email,
+          user.displayName,
+          campaign!.name,
+          gmUser?.displayName ?? null,
+          campaign!.description ?? null
+        );
+        emailSent = true;
       } catch (err) {
         logger.error(`[campaigns] Failed to send invitation email to ${user.email}`, { err: err });
       }

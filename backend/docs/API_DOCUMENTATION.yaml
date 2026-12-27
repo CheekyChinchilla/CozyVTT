@@ -2781,7 +2781,7 @@ paths:
       description: |
         Send a password reset email to the user (Admin only).
         Invalidates any existing unused reset or invitation links and creates a new one (expires in 1 hour).
-        The email is sent before the response. If sending fails, the answer is 500, and the earlier links have already been voided.
+        The email is sent before the response. If the mail server refuses it, cannot be reached or has not taken it in 10 seconds, the answer is 502, and the earlier links have already been voided.
         Requires SMTP to be configured — returns 503 if SMTP is not set up, checked before the user is looked up.
       operationId: adminSendUserResetLink
       security:
@@ -2808,15 +2808,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '500':
-          description: The reset email could not be sent. The new link exists but was not delivered.
+        '502':
+          description: The reset email could not be sent within 10 seconds. The new link exists but was not delivered.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                error: Internal Server Error
-                message: Failed to send password reset link
+                error: Email Delivery Failed
+                message: "The email with the link could not be sent. Check your SMTP settings, then send it again: a link sent before does not work any more."
         '503':
           description: SMTP not configured
           content:
@@ -13547,8 +13547,8 @@ paths:
             account with the address after the check.
         '502':
           description: >-
-            The invitation email could not be delivered; no account was
-            created. Where the account made for it could not be removed again,
+            The invitation email could not be delivered within 10 seconds; no
+            account was created. Where the account made for it could not be removed again,
             the message says that it is in the Users tab.
         '429':
           $ref: '#/components/responses/HashingAtOnce'
@@ -13607,8 +13607,15 @@ paths:
               example:
                 error: Conflict
                 message: This account has already signed in, so there is no invitation to resend. Use Send Reset Link to email them a link to set a new password.
-        '500':
-          description: The invitation email could not be sent
+        '502':
+          description: The invitation email could not be sent within 10 seconds. The new link exists but was not delivered, and those before it are void.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Email Delivery Failed
+                message: "The email with the link could not be sent. Check your SMTP settings, then send it again: a link sent before does not work any more."
         '503':
           description: SMTP is not configured on this instance
 
@@ -13880,7 +13887,9 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
-          description: Failed to send email (SMTP connection error)
+          description: >-
+            `SMTP Error`, with the mail server's reason, or that it did not
+            take the email within 10 seconds.
 
   /api/admin/backups:
     post:

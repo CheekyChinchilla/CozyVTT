@@ -274,6 +274,17 @@ describe('POST /api/admin/users/:id/resend-invite', () => {
     expect(live.map((t) => t.token)).toEqual([hashResetToken(invitationEmail.mock.calls[0][1] as string)]);
   });
 
+  it('says that the link was not sent, and that the ones before it are void', async () => {
+    smtpOn.mockReturnValue(true);
+    invitationEmail.mockRejectedValueOnce(new Error('SMTP down'));
+    const invited = await account();
+    const { status, body } = await admin.post(`/api/admin/users/${invited.id}/resend-invite`);
+    expect([status, body]).toEqual([502, {
+      error: 'Email Delivery Failed',
+      message: 'The email with the link could not be sent. Check your SMTP settings, then send it again: a link sent before does not work any more.',
+    }]);
+  });
+
   it('refuses an account the sign-in provider made, which has no password to set', async () => {
     smtpOn.mockReturnValue(true);
     const made = await account();

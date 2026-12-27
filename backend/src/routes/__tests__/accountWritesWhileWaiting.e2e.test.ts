@@ -426,7 +426,7 @@ describe('a new account', () => {
   });
 
   it('that an administrator invited and could not be emailed is taken back, or said to be there', async () => {
-    jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 400);
+    jest.replaceProperty(LIVE_CHANGE, 'timeout', 400);
     const invite = () => agents.admin.post('/api/admin/users/invite').send({ email: newcomer, displayName: 'Newcomer' }).timeout(4_000);
     const there = () => prisma.user.count({ where: { email: newcomer } });
     const failed = 'Email Delivery Failed';

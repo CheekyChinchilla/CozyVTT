@@ -21,8 +21,9 @@ import request from 'supertest';
 import sharp from 'sharp';
 import { Server } from 'socket.io';
 import { createTestApp } from '../../__tests__/helpers/test-app';
-import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import * as avatars from '../../services/avatars';
+import * as email from '../../services/email';
 import * as vibeSave from '../../services/vibeSave';
 import { backgroundWork } from '../../utils/backgroundWork';
 import * as spirit from '../../websocket/handlers/spirit';
@@ -82,6 +83,10 @@ it.each<[string, () => jest.SpyInstance, () => PromiseLike<request.Response> | P
   ['the spirit layer switched in the settings', layer, async () => agent.put(`/api/campaigns/${campaignId}`)
     .send({ spiritLayerEnabled: !(await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId } })).spiritLayerEnabled }).timeout(2_500)],
   ['the vibe', () => jest.spyOn(vibeSave, 'tellOfVibeSave').mockImplementation(() => held), () => agent.put(`/api/campaigns/${campaignId}/vibe`).send({ vibeSettings: { enabled: true, periods: [{ name: 'Dawn', hue: '#FFB347', filter: 'none' }] } }).timeout(2_500)],
+  ['a new email address', () => {
+    jest.spyOn(email, 'isSmtpConfigured').mockReturnValue(true);
+    return jest.spyOn(email, 'sendEmailChangedNotice').mockImplementation(() => held);
+  }, () => agent.put(`/api/users/${gmId}`).send({ email: testEmail('wren'), currentPassword: TEST_PASSWORD }).timeout(2_500)],
   ['an avatar taken away', pictures, () => agent.put(`/api/users/${gmId}`).send({ avatarUrl: null }).timeout(2_500)],
   ['a new avatar', pictures, async () => agent.post('/api/assets/upload').field('type', 'AVATAR').field('scope', 'USER')
     .attach('file', await sharp({ create: { width: 8, height: 8, channels: 3, background: '#336699' } }).png().toBuffer(), 'wren.png').timeout(2_500)],

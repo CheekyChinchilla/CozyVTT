@@ -12,7 +12,7 @@ import type { Prisma } from '@prisma/client';
 import { GM_ROLE_NEEDED_MESSAGE, NOT_A_MEMBER_MESSAGE, type AuthenticatedRequest } from '../middleware/rbac';
 import { createTurnQueue } from '../utils/turnQueue';
 import { refusalFor, roleNow, type MapMember } from '../websocket/mapAccess';
-import { changeInTurn, changeThatWaits, notMadeAnswer, type WAITING_TRANSACTION } from './changeThatWaits';
+import { changeInTurn, changeThatWaits, notMadeAnswer, type TimeToWait, type WAITING_TRANSACTION } from './changeThatWaits';
 
 /** Who sent a request, by the role it came in with (middleware/rbac.ts), for a change that asks it again once it has waited. */
 export const senderOf = (req: AuthenticatedRequest): MapMember => ({
@@ -86,12 +86,12 @@ export function changeCampaignAsGm<T>(sender: MapMember, change: (tx: Prisma.Tra
  * whoever has the campaign's (changeThatWaits), and the role is asked once it
  * is written. Throws NotTheGmNow, having changed nothing.
  */
-export function writeAsGm<T>(sender: MapMember, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export function writeAsGm<T>(sender: MapMember, write: (tx: Prisma.TransactionClient) => Promise<T>, time?: TimeToWait): Promise<T> {
   return changeThatWaits(sender.userId, async (tx) => {
     const written = await write(tx);
     await holdToGm(tx, sender);
     return written;
-  });
+  }, time);
 }
 
 /** Store, change or remove something of a member's own in the campaign, as writeAsGm does for its GM: whether they are still in it is asked once it is written. Throws NotAMemberNow, having changed nothing. */

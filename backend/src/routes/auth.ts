@@ -8,7 +8,7 @@ import { confirmIdentity } from '../services/confirmIdentity';
 import { getSignInConfig, ownEmailChangeAllowed } from '../services/signInSettings';
 import { rememberMeMaxAge } from '../config/sessionDurations';
 import { validatePasswordStrength } from '../utils/validation';
-import { isSmtpConfigured, sendPasswordResetEmail } from '../services/email';
+import { EMAIL_LIMITS, isSmtpConfigured, sendPasswordResetEmail } from '../services/email';
 import { destroyUserLoginSessions, capLoginSessions } from '../services/sessionStore';
 import { accountMayHoldKeys, apiKeysEnabledOnInstance } from '../services/apiKeys';
 import { voidOutstandingResetLinks, issueResetToken, findResetTokenRow, RESET_LINK_TTL_MS } from '../services/passwordResetTokens';
@@ -596,7 +596,7 @@ async function issueResetLinkFor(user: { id: string; email: string; displayName:
   if (isSmtpConfigured()) {
     inBackground('the password reset email', async () => {
       try {
-        await sendPasswordResetEmail(user.email, token, user.displayName);
+        await sendPasswordResetEmail(user.email, token, user.displayName, EMAIL_LIMITS.backgroundMs);
       } catch (emailError) {
         logger.error('Failed to send password reset email', { err: emailError });
       }
