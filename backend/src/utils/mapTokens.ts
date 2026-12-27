@@ -27,8 +27,9 @@ import { askBriefly, changeThatWaits, KEPT_AT_ONCE, notMade, theServerFor, turnT
  * Writers in line for each map in this process (see utils/turnQueue.ts): a
  * writer waits for the one before it, holding nothing, and only then opens its
  * transaction, so a burst of edits to one map cannot take the whole pool. The
- * members who wait have their turns after one another, so one who sends a
- * hundred changes keeps the GM waiting for one of them at a time.
+ * changes are made in the order they came, and no member has more than a few
+ * places in the line, so one who sends a hundred keeps the GM waiting for a
+ * few of them.
  */
 const mapTurns = createTurnQueue();
 

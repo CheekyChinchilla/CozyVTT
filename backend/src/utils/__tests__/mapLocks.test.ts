@@ -157,7 +157,7 @@ describe('changes that wait for their turn at a map', () => {
     const outcomes = await Promise.all(flood);
     await Promise.all([first, other]);
     expect(outcomes.map((outcome) => outcome instanceof TooManyWaiting)).toEqual([false, false, false, true, true]);
-    expect(ran).toEqual(['first', 'other', 'flood 0', 'flood 1', 'flood 2']);
+    expect(ran).toEqual(['first', 'flood 0', 'flood 1', 'other', 'flood 2']);
     expect(mapChangesWaiting.waiting()).toBe(0);
   });
 
@@ -184,14 +184,14 @@ describe('changes that wait for their turn at a map', () => {
     expect(mapChangesWaiting.waiting()).toBe(0);
   });
 
-  it('are made by turns, so a GM waits for one of a player\'s however many the player has ahead', async () => {
+  it('are made in the order they came but for those of one with many, so a GM waits for a few of a player\'s however many the player has ahead', async () => {
     const [mapId, letGo, ran] = [randomUUID(), pending<void>(), [] as string[]];
     const holding = tellInMapTurn(mapId, { tell: () => letGo.promise, missed: () => undefined });
     const change = (sender: string) => withMapsLocked([mapId], async () => { ran.push(sender); }, { sender });
     const all = [...Array.from({ length: 40 }, () => change('player')), change('gm'), change('gm')];
     letGo.settle();
     await Promise.all([holding, ...all]);
-    expect(ran.slice(0, 5)).toEqual(['player', 'gm', 'player', 'gm', 'player']);
+    expect(ran.slice(0, 6)).toEqual(['player', 'player', 'player', 'gm', 'gm', 'player']);
     expect(ran).toHaveLength(42);
   });
 

@@ -6,11 +6,12 @@
  * whole pool from every other request. The database lock still covers any
  * other process using the same database.
  *
- * Those who wait for one key have its turn after one another, whoever sent the
- * most: each sender's own in the order they came, and one of each other
- * sender's between two of them. Whoever has the turn comes after all who ask
- * for it meanwhile. So a member who sends a hundred changes of a map waits for
- * them, and its GM waits for one of theirs.
+ * Those who wait for one key have its turn in the order they came, whoever
+ * sent them, while each sender has only a few there: what one of them sent
+ * first is made first. A sender with more has a few places in the line, the
+ * turn itself among them, and the rest of theirs come in at its end as those
+ * are had. So a member who sends a hundred changes of a map waits for them,
+ * and its GM waits for a few of theirs.
  */
 export interface TurnQueue {
   /** Wait for this key's turn as one of `sender`'s, or of the server's own where nobody sent it; the returned function hands it on. */
@@ -23,40 +24,52 @@ export interface TurnQueue {
   isTaken(key: string): boolean;
 }
 
+/** The places of one sender in a line, where it is not given another number. */
+export const PLACES_IN_A_LINE = 3;
+
+interface Waiting {
+  sender: string;
+  start: () => void;
+}
+
 /** Those who wait for one key, whose turn is `sender`'s. */
 interface Line {
   sender: string;
-  /** The others of that sender's, who come after everyone in `others`. */
-  own: Array<() => void>;
-  /** Everyone else, by sender. The one whose turn comes next is the first. */
-  others: Map<string, Array<() => void>>;
+  /** In the order they have the turn, no more of one sender's than their places. */
+  next: Waiting[];
+  /** What each sender has beyond their places, in the order they came. */
+  beyond: Map<string, Waiting[]>;
 }
 
-export function createTurnQueue(): TurnQueue {
+export function createTurnQueue(places = PLACES_IN_A_LINE): TurnQueue {
   const lines = new Map<string, Line>();
 
-  const next = (key: string, line: Line): void => {
-    if (line.own.length > 0) line.others.set(line.sender, line.own);
-    const first = line.others.entries().next();
-    if (first.done) {
+  /** The first of what `sender` has beyond their places comes in at the end of the line. */
+  const comeIn = (line: Line, sender: string): void => {
+    const theirs = line.beyond.get(sender);
+    const first = theirs?.shift();
+    if (first !== undefined) line.next.push(first);
+    if (theirs?.length === 0) line.beyond.delete(sender);
+  };
+
+  const handOn = (key: string, line: Line): void => {
+    comeIn(line, line.sender);
+    const first = line.next.shift();
+    if (first === undefined) {
       lines.delete(key);
       return;
     }
-    const [sender, theirs] = first.value;
-    line.others.delete(sender);
-    const start = theirs.shift();
-    line.sender = sender;
-    line.own = theirs;
-    start?.();
+    line.sender = first.sender;
+    first.start();
   };
 
   const askFor: TurnQueue['askFor'] = (key, sender = '') => {
-    const line = lines.get(key) ?? { sender, own: [], others: new Map() };
+    const line = lines.get(key) ?? { sender, next: [], beyond: new Map<string, Waiting[]>() };
     let isOver = false;
     const release = () => {
       if (isOver) return;
       isOver = true;
-      next(key, line);
+      handOn(key, line);
     };
     if (!lines.has(key)) {
       lines.set(key, line);
@@ -64,17 +77,25 @@ export function createTurnQueue(): TurnQueue {
     }
     let start!: () => void;
     const turn = new Promise<() => void>((resolve) => { start = () => { resolve(release); }; });
-    const theirs = sender === line.sender ? line.own : line.others.get(sender) ?? [];
-    theirs.push(start);
-    if (theirs !== line.own) line.others.set(sender, theirs);
+    const waiting = { sender, start };
+    const has = line.next.filter((other) => other.sender === sender).length + (line.sender === sender ? 1 : 0);
+    if (has < places) line.next.push(waiting);
+    else line.beyond.set(sender, [...(line.beyond.get(sender) ?? []), waiting]);
     const giveUp = () => {
-      const at = theirs.indexOf(start);
-      if (at === -1) {
+      const at = line.next.indexOf(waiting);
+      if (at !== -1) {
+        line.next.splice(at, 1);
+        comeIn(line, sender);
+        return;
+      }
+      const theirs = line.beyond.get(sender);
+      const beyond = theirs?.indexOf(waiting) ?? -1;
+      if (theirs === undefined || beyond === -1) {
         release();
         return;
       }
-      theirs.splice(at, 1);
-      if (theirs.length === 0 && line.others.get(sender) === theirs) line.others.delete(sender);
+      theirs.splice(beyond, 1);
+      if (theirs.length === 0) line.beyond.delete(sender);
     };
     return { turn, giveUp };
   };
@@ -84,7 +105,7 @@ export function createTurnQueue(): TurnQueue {
     turnFor: (key, sender) => askFor(key, sender).turn,
     waitingFor: (key) => {
       const line = lines.get(key);
-      return line ? [...line.others.values()].reduce((all, theirs) => all + theirs.length, line.own.length) : 0;
+      return line ? [...line.beyond.values()].reduce((all, theirs) => all + theirs.length, line.next.length) : 0;
     },
     isTaken: (key) => lines.has(key),
   };

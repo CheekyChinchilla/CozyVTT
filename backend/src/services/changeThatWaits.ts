@@ -235,8 +235,8 @@ export async function changeThatWaits<T>(sender: string | undefined, change: Cha
 /**
  * A turn at what one change has at a time, such as a file, as one of
  * `sender`'s changes that wait and no longer than `until`. Those who wait for
- * it have it by turns (utils/turnQueue.ts). Returns what gives
- * the turn back. Throws WaitedTooLong where it had none by then, and
+ * it have it in the order they came, but for one with many there
+ * (utils/turnQueue.ts). Returns what gives the turn back. Throws WaitedTooLong where it had none by then, and
  * TooManyWaiting where too many wait already, in `room` where they are counted
  * apart from the rest.
  */

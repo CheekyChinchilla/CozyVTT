@@ -16,16 +16,46 @@ async function orderOf(turns: TurnQueue, senders: string[]): Promise<string[]> {
   return had;
 }
 
-it('is had by one sender after another, each their own in the order they came', async () => {
-  const turns = createTurnQueue();
+it('is had in the order they came, whoever sent them, while nobody has more than a few waiting', async () => {
+  const turns = createTurnQueue(3);
+  expect(await orderOf(turns, ['gm', 'gm', 'player', 'gm', 'other', 'player'])).toEqual(['gm 0', 'gm 1', 'player 2', 'gm 3', 'other 4', 'player 5']);
+});
+
+it('is had by whoever comes after the few a sender may have ahead, and then by the rest of theirs', async () => {
+  const turns = createTurnQueue(3);
+  expect(await orderOf(turns, ['player', 'player', 'player', 'player', 'player', 'gm', 'player', 'other'])).toEqual([
+    'player 0', 'player 1', 'player 2', 'gm 5', 'other 7', 'player 3', 'player 4', 'player 6',
+  ]);
+  expect([turns.isTaken('map'), turns.waitingFor('map')]).toEqual([false, 0]);
+});
+
+it('goes to the next of a sender\'s who has many as one of theirs leaves the line', async () => {
+  const turns = createTurnQueue(2);
+  const had: number[] = [];
+  const release = await turns.turnFor('map', 'gm');
+  const asked = [0, 1, 2, 3].map((n) => {
+    const { turn, giveUp } = turns.askFor('map', 'player');
+    void turn.then((letGo) => { had.push(n); letGo(); });
+    return giveUp;
+  });
+  asked[0]();
+  asked[3]();
+  expect(turns.waitingFor('map')).toBe(2);
+  release();
+  await new Promise((resolve) => { setImmediate(resolve); });
+  expect([had, turns.isTaken('map')]).toEqual([[1, 2], false]);
+});
+
+it('is had by one sender after another where each may have one ahead, their own in the order they came', async () => {
+  const turns = createTurnQueue(1);
   expect(await orderOf(turns, ['player', 'player', 'player', 'player', 'gm', 'gm', 'other'])).toEqual([
     'player 0', 'gm 4', 'other 6', 'player 1', 'gm 5', 'player 2', 'player 3',
   ]);
   expect([turns.isTaken('map'), turns.waitingFor('map')]).toEqual([false, 0]);
 });
 
-it('comes after one of theirs to a sender who goes on asking, however many one other has waiting', async () => {
-  const turns = createTurnQueue();
+it.each([1, 3])('comes after %i of theirs at most to a sender who goes on asking, however many one other has waiting', async (few) => {
+  const turns = createTurnQueue(few);
   const release = await turns.turnFor('map', 'player');
   let [ahead, most] = [0, 0];
   const flood = Array.from({ length: 100 }, () => turns.turnFor('map', 'player').then((letGo) => { ahead += 1; letGo(); }));
@@ -39,7 +69,7 @@ it('comes after one of theirs to a sender who goes on asking, however many one o
   })();
   release();
   await Promise.all([gm, ...flood]);
-  expect(most).toBeLessThanOrEqual(1);
+  expect(most).toBeLessThanOrEqual(few);
 });
 
 it('is each key\'s own', async () => {

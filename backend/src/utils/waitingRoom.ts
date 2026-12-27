@@ -103,7 +103,7 @@ export function createWaitingRoom(limits: WaitingLimits): WaitingRoom {
   let all = 0;
   let allBytes = 0;
   /** Turns to ask, one at a time whatever each asks for, sender after sender. */
-  const turns = createTurnQueue();
+  const turns = createTurnQueue(1);
   /** The last of each line: when it and all before it have left, and when it is known to wait. */
   const lastInLine = new Map<string, { left: Promise<void>; held: Promise<void> }>();
   const waitingOf = (sender: string) => bySender.get(sender) ?? [];
