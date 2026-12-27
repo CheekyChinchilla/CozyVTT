@@ -580,8 +580,10 @@ export interface MapNews {
   walls?: ReplacedList;
   /** Its whole list of lights, as `walls`. */
   lights?: ReplacedList;
-  /** Members, by user id, who are sent its whole list of lights whatever their pages hold: their role is another, and a new GM has yet to be sent the ones that are off, or they asked for it and could not be answered. */
-  again?: readonly string[];
+  /** Members, by user id, whose role is another: they are sent its whole lists of walls and lights whatever their pages hold, since the locks and the lights that are off are the GM's. */
+  newRoles?: readonly string[];
+  /** Members, by user id, who asked for its lights and could not be answered: they are sent the whole list. */
+  lightsAsked?: readonly string[];
   /** Its drawings. */
   drawings?: true;
   /** What it is drawn from, to the GM where the table is not on it; `flags` tells everyone its four flags too. */
@@ -630,7 +632,8 @@ function bothNews(older: MapNews | undefined, news: MapNews): MapNews {
     fog: older.fog === 'covered' ? 'covered' : news.fog ?? older.fog,
     walls: bothLists(older.walls, news.walls, wallListChangeReachesPlayers),
     lights: bothLists(older.lights, news.lights, lightListChangeReachesPlayers),
-    again: [...new Set([...(older.again ?? []), ...(news.again ?? [])])],
+    newRoles: [...new Set([...(older.newRoles ?? []), ...(news.newRoles ?? [])])],
+    lightsAsked: [...new Set([...(older.lightsAsked ?? []), ...(news.lightsAsked ?? [])])],
     deleted: news.deleted ?? older.deleted,
     settings: older.settings === 'flags' ? 'flags' : news.settings ?? older.settings,
     map: bothAudiences(older.map, news.map),
@@ -834,6 +837,8 @@ function sendToPages(
     tellMapReadersAs('fog:cells', (role) => (role === 'GM' ? null : { event: 'fog:cells', data: cells }));
   };
 
+  const hasNewRole = (page: AuthenticatedSocket) => page.userId !== undefined && news.newRoles?.includes(page.userId) === true;
+
   // A page takes its lights from their own events, and leaves those of the map
   // it is sent for the one it has open as they are. So with the map it is told
   // of a difference between its lights and the ones it now has. One that was
@@ -843,7 +848,7 @@ function sendToPages(
     for (const s of here) {
       const page = s as unknown as AuthenticatedSocket;
       if (!canReadMap(page.role, mapId, currentMapId)) continue;
-      const whateverItHolds = page.userId !== undefined && news.again?.includes(page.userId) === true;
+      const whateverItHolds = page.userId !== undefined && (hasNewRole(page) || news.lightsAsked?.includes(page.userId) === true);
       attempt('lights:replaced', () => {
         if (page.role === 'GM') {
           if (lights || whateverItHolds) emitNewestState(page, 'lights:replaced', { mapId, lights: readLights(map.lights) }, mapId);
@@ -876,6 +881,10 @@ function sendToPages(
   if (walls) tellMapReadersAs('walls:replaced', (role) => (
     walls.apart ? { event: 'walls:replaced', data: { mapId, segments: wallsSentTo(role, map.wallSegments) } } : wallsReplacedSentTo(role, mapId, walls.before, map.wallSegments)
   ));
+  const inNewRoles = here.filter((s) => hasNewRole(s as unknown as AuthenticatedSocket));
+  attempt('walls:replaced', () => sendToReadersAmong(inNewRoles, mapId, currentMapId, (role) => (
+    { event: 'walls:replaced', data: { mapId, segments: wallsSentTo(role, map.wallSegments) } }
+  )));
   // A page draws a lit map dark but for its lights. So it has them before the
   // word that dynamic lighting is on, and keeps them until the word that it is off.
   if (map.lightingEnabled) tellLightsOfMap();

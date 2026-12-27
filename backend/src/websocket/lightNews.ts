@@ -68,6 +68,6 @@ export function tellingLightsAsked(io: Server, campaignId: string, mapId: string
       forgetLights(asker);
       tellLights(asker, mapId, lightsOf(map, planesOn(map.tokens, map.campaign))(asker));
     })),
-    missed: () => keepNews(io, campaignId, mapId, { again: asker.userId ? [asker.userId] : [] }),
+    missed: () => keepNews(io, campaignId, mapId, { lightsAsked: asker.userId ? [asker.userId] : [] }),
   };
 }

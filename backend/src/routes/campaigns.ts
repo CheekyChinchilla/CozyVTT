@@ -1157,16 +1157,17 @@ router.post('/:campaignId/leave', campaignMember, async (req: AuthenticatedReque
  * already applied to their live connections: the roster panel regroups
  * (it groups by role from its own list), and each copy of the initiative
  * order, of the map the table is on and of its drawings is sent again as
- * the new roles see it, and those members its lights, which a page takes from
- * nothing else once it has the map. A spectator on a lit map is sent no tokens, a player their own and
- * what they see, a GM every hidden creature and its notes.
+ * the new roles see it, and those members its walls and lights, which a page
+ * takes from nothing else once it has the map. A spectator on a lit map is
+ * sent no tokens, a player their own and what they see, a GM every hidden
+ * creature and its notes.
  */
 async function followNewRoles(campaignId: string, userIds: string[]): Promise<void> {
   for (const userId of userIds) announceRosterChange(userId, [campaignId], 'member.role');
   await resendInitiative(campaignId);
   const shown = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { currentMapId: true } });
   if (!shown?.currentMapId) return;
-  await tellNews(getSocketInstance(), campaignId, shown.currentMapId, { map: 'everyone', again: userIds });
+  await tellNews(getSocketInstance(), campaignId, shown.currentMapId, { map: 'everyone', newRoles: userIds });
   // A drawing for the GM alone goes with the seat: the new GM's page is sent
   // it, and the old GM's page is sent the list without it.
   await resendDrawings(campaignId, shown.currentMapId);

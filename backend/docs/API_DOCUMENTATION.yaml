@@ -3717,7 +3717,9 @@ paths:
         `campaign.role.changed` (`{ campaignId, userId, role }`) goes to
         everyone in the campaign so open pages follow it, with a
         `roster.updated`; the initiative order, the map on screen and its
-        drawings (`drawings:state`) are sent again as the new role sees them.
+        drawings (`drawings:state`) are sent again as the new role sees them,
+        and the member is sent the map's walls (`walls:replaced`) and lights
+        (`lights:replaced`).
       operationId: changeMemberRole
       security:
         - cookieAuth: []
@@ -3784,7 +3786,9 @@ paths:
         and a `roster.updated` for each go to the campaign, and the initiative
         order, the map on screen and its drawings (`drawings:state`) are sent
         again as each new role sees them, so a drawing for the GM alone goes
-        with the seat.
+        with the seat. Both members are sent the map's walls
+        (`walls:replaced`) and lights (`lights:replaced`) too, as the locks
+        of doors and the lights that are off are the GM's.
         The caller need not be a member when they own the campaign or are an
         admin, so the route answers for itself: a campaign that does not exist,
         or one the caller is neither a member of, its owner nor an admin,
