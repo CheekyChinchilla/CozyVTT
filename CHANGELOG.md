@@ -231,6 +231,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Two-factor sign-in set up in two tabs at once works with the one that was finished.** The other could still put a secret of its own in its place, and the codes of your authenticator app were then refused.
 
+- **An invitation withdrawn just as you accept it says so.** The message was that it had already been processed.
+
 - **A chat message that did not get through no longer starts the chat cooldown.** Its **Retry** was refused until the cooldown had run out, though nobody had seen the message.
 
 - **A chat message that cannot be stored no longer stops the server.** If the database was away for a moment, one message sent then was enough, and every table was disconnected until the backend had started again. The message is now answered as not sent, and can be sent again.

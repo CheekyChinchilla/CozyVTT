@@ -20,10 +20,18 @@ import { standingInvitation } from '../utils/invitationState';
 const router = Router();
 
 /**
- * A check that failed inside the accept transaction, answered as a 400. Thrown
- * so the transaction rolls back whatever it had already written.
+ * A check that failed inside the accept transaction, answered as a 400 unless
+ * it says otherwise. Thrown so the transaction rolls back whatever it had
+ * already written.
  */
-class AcceptRefused extends Error {}
+class AcceptRefused extends Error {
+  constructor(message: string, readonly status: 400 | 404 = 400) {
+    super(message);
+  }
+}
+
+/** What whoever an invitation was for is told where it went between their answer being read and being stored. */
+const WITHDRAWN = 'This invitation was withdrawn, or its campaign was deleted.';
 
 /**
  * GET /api/invitations
@@ -163,7 +171,10 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
         where: { id: invitationId, status: 'PENDING' },
         data: { status: 'ACCEPTED' },
       });
-      if (accepted.count === 0) throw new AcceptRefused('Invitation already processed');
+      if (accepted.count === 0) {
+        const answered = await tx.campaignInvitation.count({ where: { id: invitationId } });
+        throw answered > 0 ? new AcceptRefused('Invitation already processed') : new AcceptRefused(WITHDRAWN, 404);
+      }
 
       // Create campaign membership
       const membership = await tx.campaignMembership.create({
@@ -199,7 +210,7 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
       if (error instanceof AcceptRefused) return error;
       throw error;
     });
-    if (result instanceof AcceptRefused) return res.status(400).json({ message: result.message });
+    if (result instanceof AcceptRefused) return res.status(result.status).json({ message: result.message });
 
     // Broadcast roster.updated to campaign members
     try {
@@ -259,7 +270,7 @@ router.post('/:id/decline', authenticated, async (req: AuthenticatedRequest, res
       const answered = await prisma.campaignInvitation.count({ where: { id: invitationId } });
       return answered > 0
         ? res.status(400).json({ message: 'Invitation already processed' })
-        : res.status(404).json({ message: 'Invitation not found' });
+        : res.status(404).json({ message: WITHDRAWN });
     }
 
     return res.json({ message: 'Invitation declined' });

@@ -4800,7 +4800,9 @@ paths:
           description: >-
             No invitation with that id addressed to the caller. Someone else's
             is answered the same way, so the answer cannot confirm that an id
-            exists.
+            exists. One of the caller's own that goes while the answer waits
+            to be stored is answered "This invitation was withdrawn, or its
+            campaign was deleted."
           content:
             application/json:
               schema:
@@ -4859,7 +4861,9 @@ paths:
           description: >-
             No invitation with that id addressed to the caller. Someone else's
             is answered the same way, so the answer cannot confirm that an id
-            exists.
+            exists. One of the caller's own that goes while the answer waits
+            to be stored is answered "This invitation was withdrawn, or its
+            campaign was deleted."
           content:
             application/json:
               schema:

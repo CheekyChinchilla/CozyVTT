@@ -143,16 +143,18 @@ describe('POST /api/invitations/:id/accept', () => {
 });
 
 describe('POST /api/invitations/:id/decline', () => {
+  const WITHDRAWN = 'This invitation was withdrawn, or its campaign was deleted.';
   const decline = (id: string) => player.post(`/api/invitations/${id}/decline`);
   const standing = async ({ id, campaignId }: { id: string; campaignId: string }) => ({
     status: (await prisma.campaignInvitation.findUnique({ where: { id } }))?.status,
     members: await prisma.campaignMembership.count({ where: { userId: playerId, campaignId } }),
   });
 
-  it.each<[string, 'ACCEPTED' | null, number, string]>([
-    ['accepted', 'ACCEPTED', 400, 'Invitation already processed'],
-    ['withdrawn', null, 404, 'Invitation not found'],
-  ])('is refused where the invitation is %s while it waits, and changes nothing', async (_what, by, status, message) => {
+  it.each<[string, 'ACCEPTED' | null, number, string, typeof decline]>([
+    ['is refused where the invitation is accepted', 'ACCEPTED', 400, 'Invitation already processed', decline],
+    ['says that the invitation was withdrawn', null, 404, WITHDRAWN, decline],
+    ['and an accept says that the invitation was withdrawn', null, 404, WITHDRAWN, (id) => accept(id, { characterIds: [] })],
+  ])('%s while it waits, and changes nothing', async (_what, by, status, message, answer) => {
     const invite = await invitation(null);
     const where = { id: invite.id };
     const hold = takeRows(prisma, async (tx) => {
@@ -161,7 +163,7 @@ describe('POST /api/invitations/:id/decline', () => {
       return tx.campaignInvitation.update({ where, data: { status: by } });
     });
     await hold.taken();
-    const sent = decline(invite.id).then((res) => res);
+    const sent = answer(invite.id).then((res) => res);
     for (let tries = 0; changesWaiting() === 0 && tries < 100; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 20); });
     await hold.letGo();
     const res = await sent;
