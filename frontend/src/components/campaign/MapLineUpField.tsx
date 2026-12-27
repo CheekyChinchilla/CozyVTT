@@ -46,7 +46,7 @@ function SteppedBox({ label, name, value, min, max, by, describedBy, onChange, o
   );
   return (
     <div>
-      <label htmlFor={id} className="block text-xs text-stone-gray/70 mb-1">{label}</label>
+      <label htmlFor={id} className="block text-xs text-stone-gray mb-1">{label}</label>
       <div className="flex items-center gap-2">
         {button('−', -by, 'less')}
         <DistanceBox id={id} value={value} min={min} max={max} nudge={by} onChange={onChange} className="input-cozy flex-1 min-w-0" aria-describedby={describedBy} />

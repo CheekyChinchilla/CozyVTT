@@ -86,22 +86,24 @@ beforeEach(() => {
   h.detectMapGrid.mockReset().mockResolvedValue(null);
 });
 
-/** The words of a form drawn in part of their colour, too pale to read at the size of a hint. */
-const faint = () => Array.from(document.body.querySelectorAll('[class*="text-stone-gray/"]'))
-  .filter((at) => /text-stone-gray\/[1-6]0/.test(at.getAttribute('class') ?? '')).map((at) => at.textContent);
+/** The words of a form drawn in part of their colour, too pale to read at the size of a hint or of a box's label. */
+const faint = () => Array.from(document.body.querySelectorAll('[class*="text-stone-gray/"]')).map((at) => at.textContent);
+/** The words over each number box. */
+const boxLabels = () => screen.getAllByRole<HTMLInputElement>('spinbutton').flatMap((box) => Array.from(box.labels ?? [])).map((label) => label.textContent);
 
-describe.each(FORMS)('the hints in %s', (_form, open) => {
+describe.each(FORMS)('the hints and the labels over the boxes in %s', (_form, open) => {
   it.each([
-    ['Square', 'How large a square is drawn on the map. It need not match the picture.'],
-    ['None', null],
-    [HEX_ROWS, 'How large a hex is drawn on the map, from the middle of one to the middle of the next. It need not match the picture.'],
-  ] as const)('have the full colour of the words beside them, on %s', async (name, gridSize) => {
+    ['Square', 'How large a square is drawn on the map. It need not match the picture.', 'Square Size in Picture (px)'],
+    ['None', null, 'Picture Pixels per 5 ft'],
+    [HEX_ROWS, 'How large a hex is drawn on the map, from the middle of one to the middle of the next. It need not match the picture.', 'Hex Size in Picture (px)'],
+  ] as const)('have the full colour of the words beside them, on %s', async (name, gridSize, pictureSize) => {
     open();
     await pickPicture();
     fireEvent.click(grid(name));
     await press('Custom');
     expect(screen.getByText(/^From .* with up to two decimal places\.$/)).toBeInTheDocument();
     expect(screen.getByText(/^Canvas will be/)).toBeInTheDocument();
+    expect(boxLabels()).toHaveLength(3);
     expect(faint()).toEqual([]);
 
     const tick = screen.getByRole('checkbox', { name: name === 'None' ? "Set the picture's scale" : 'Line the grid up' });
@@ -109,15 +111,17 @@ describe.each(FORMS)('the hints in %s', (_form, open) => {
     await act(async () => { fireEvent.click(tick); });
     expect(tick).toHaveAccessibleDescription(/^The picture keeps its shape/);
     if (gridSize) expect(screen.getByText(gridSize)).toBeInTheDocument();
+    expect(boxLabels()).toContain(pictureSize);
     expect(faint()).toEqual([]);
   });
 });
 
-describe('the hints of a map drawn here', () => {
+describe('the hints and the labels over the boxes of a map drawn here', () => {
   it('have the full colour of the words beside them', async () => {
     openCreate();
     await press('Draw a map');
     expect(screen.getByText(/^It is painted at/)).toBeInTheDocument();
+    expect(boxLabels()).toHaveLength(3);
     expect(faint()).toEqual([]);
   });
 });
