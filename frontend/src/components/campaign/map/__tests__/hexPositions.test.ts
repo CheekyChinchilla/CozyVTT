@@ -382,11 +382,15 @@ describe('who stands in whose way', () => {
 
 describe('a tap on a token held by a tap', () => {
   it.each(LAYOUTS)('puts it back, also where a corner of it is over the next hex (%s)', (type) => {
-    const held = { position: on(type, { col: 4, row: 4 }), size: sized(1) };
+    const held = { id: 'held', imageUrl: '', rotation: 0, position: on(type, { col: 4, row: 4 }), size: sized(1) };
+    const at = (across: number, up: number) => {
+      const point = { x: held.position.x + across, y: held.position.y + up };
+      return { position: point, point, images: new Map() };
+    };
     const tap = { byMouse: false, carried: false };
-    expect(pressPutsBack(held, { ...tap, at: { x: held.position.x + 0.04, y: held.position.y + 0.04 } }, mapOf(type))).toBe(true);
-    expect(pressPutsBack(held, { ...tap, at: { x: held.position.x + 1.2, y: held.position.y + 0.5 } }, mapOf(type))).toBe(false);
-    expect(pressPutsBack(held, { ...tap, byMouse: true, at: held.position }, mapOf(type))).toBe(false);
+    expect(pressPutsBack(held, { ...tap, at: at(0.04, 0.04) }, mapOf(type))).toBe(true);
+    expect(pressPutsBack(held, { ...tap, at: at(1.2, 0.5) }, mapOf(type))).toBe(false);
+    expect(pressPutsBack(held, { ...tap, byMouse: true, at: at(0, 0) }, mapOf(type))).toBe(false);
   });
 });
 

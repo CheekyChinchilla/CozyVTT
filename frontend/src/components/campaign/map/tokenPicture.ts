@@ -5,7 +5,7 @@
 // ============================================
 
 import type { Position, Size, Token } from '@/types';
-import { turnedBox } from '@/utils/tokenRotation';
+import { facing, turnedBox, turnOf, type Turn } from '@/utils/tokenRotation';
 
 /** The token pictures this page has loaded, by token id (useTokenImages). */
 export type TokenImages = ReadonlyMap<string, HTMLImageElement>;
@@ -25,6 +25,20 @@ export function cachedTokenImage(token: Pick<Token, 'id' | 'imageUrl'>, images: 
 /** Whether a token is drawn as its whole picture, a rectangle that turns with it. Any other is a circle, a letter in one where it has no picture. */
 export const isWholePicture = (token: Pick<Token, 'id' | 'imageUrl' | 'displayMode'>, images: TokenImages): boolean =>
   token.displayMode === 'full-art' && cachedTokenImage(token, images) !== undefined;
+
+/** What of a token says where on the map it is drawn, and as what. */
+export type PlacedToken = Pick<Token, 'id' | 'imageUrl' | 'displayMode' | 'rotation' | 'position' | 'size'>;
+
+/**
+ * The turn of a token whose picture, as it is drawn, covers other ground than
+ * its box does. Null for every other: a circle, and a picture that is upright
+ * or, as wide as it is high, lies on its own box again.
+ */
+export function turnOffItsBox(token: PlacedToken, images: TokenImages): Turn | null {
+  const degrees = facing(token.rotation);
+  const onItsBox = degrees % (token.size.width === token.size.height ? 90 : 180) === 0;
+  return onItsBox || !isWholePicture(token, images) ? null : turnOf(degrees);
+}
 
 /** The upright box a token put at a position is drawn in: its own, or the one its turned picture reaches to. */
 export function drawnBox(token: Token, at: Position, images: TokenImages): { position: Position; size: Size } {

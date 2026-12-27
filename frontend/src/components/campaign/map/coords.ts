@@ -29,6 +29,7 @@ import type { FogState } from '@/types/walls';
 import { boxesOverlap, isClearPlace, nearestClearPlace } from '@/utils/rules/clearPlaces';
 import { gridTypeOf, HEX_GRID_TYPES, roundPosition, type GridType, type HexLayout } from '@/utils/rules/mapGrid';
 import { centreCell, clampTokenPosition, placeOf, sizeInCells, type CentredToken } from '@/utils/tokenCentre';
+import { isOnTurned, type Turn } from '@/utils/tokenRotation';
 import type { ArrowKey, PxRect } from './gridUnits';
 import { hexAt, hexCentre, hexesUnder, hexesWithRoom, hexOfToken, hexSidePx, isFreeStand, nearestFreeStand, nearestHexCentre, nearestHexCorner, shareHex, standAfterSteps, standPosition, standWithin, type Hex, type HexMap } from './hexGrid';
 import type { Point } from './mapGeometry';
@@ -171,11 +172,16 @@ export function gridExtentPx(grid: MapGrid): { w: number; h: number } {
  * hexes, the exact point. A point off the map gives a position off it.
  */
 export function positionAt(grid: MapGrid, at: Point): Position {
-  if (takesFractions(grid.type)) return { x: at.x / grid.cellPx, y: grid.rows - at.y / grid.cellPx };
+  if (takesFractions(grid.type)) return exactPositionAt(grid, at);
   return {
     x: Math.floor(at.x / grid.cellPx),
     y: flipGridY(Math.floor(at.y / grid.cellPx), grid.rows),
   };
+}
+
+/** The very point of the map a pointer is at, counted as a position is, on every kind of map. */
+export function exactPositionAt(grid: MapGrid, at: Point): Position {
+  return { x: at.x / grid.cellPx, y: grid.rows - at.y / grid.cellPx };
 }
 
 /**
@@ -511,8 +517,11 @@ const AS_STORED = 0.002;
  * a token that stands on none, as one left where it was when the map was
  * changed to hexes, and on any other map: it is drawn away from the hexes it
  * would go to, so where it is is its box's to say.
+ *
+ * With a `turn`, the token is drawn as its picture turned so, and covers the
+ * hexes whose middle that picture is over.
  */
-export function onItsHexes(cells: GridCells, token: CentredToken, at: Position): boolean | null {
+export function onItsHexes(cells: GridCells, token: CentredToken, at: Position, turn: Turn | null = null): boolean | null {
   const hexes = hexesOf(cells);
   const place = placeOf(token.position);
   if (!hexes || !place) return null;
@@ -524,6 +533,10 @@ export function onItsHexes(cells: GridCells, token: CentredToken, at: Position):
   const stand = standWithin(hexes, middle, size);
   if (Math.hypot(stand.x - middle.x, stand.y - middle.y) > AS_STORED) return null;
   const { col, row } = hexAt(hexes, point);
+  if (turn) {
+    const { x, y } = hexCentre(hexes, { col, row });
+    return isOnTurned(size, turn, x - middle.x, y - middle.y);
+  }
   return hexesUnder(hexes, token).some((hex) => hex.col === col && hex.row === row);
 }
 

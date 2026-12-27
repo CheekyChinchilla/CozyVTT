@@ -47,7 +47,7 @@ function setup(who: 'GM' | 'PLAYER', options: { hasToken?: boolean; movableAt?: 
     scale: { perCell: 5, unit: 'ft' },
     markDirty: vi.fn(),
     measuresFromToken: () => options.hasToken ?? true,
-    picksUpAt: (s) => options.movableAt !== undefined && s.x === options.movableAt.x && s.y === options.movableAt.y,
+    picksUpAt: ({ gridCoords }) => options.movableAt !== undefined && gridCoords.x === options.movableAt.x && gridCoords.y === options.movableAt.y,
     holdsToken: () => options.holding?.now ?? false,
   }));
   act(() => { view.result.current.handleToggleRuler(); });
