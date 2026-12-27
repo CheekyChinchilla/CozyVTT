@@ -1155,6 +1155,8 @@ The GM is sent every light of a map. A player is sent only those that light grou
 
 What a player's tokens see of a map with `lightingEnabled` on is looked at up to a limit, which only a player with dozens of tokens on a map with thousands of walls comes to. Their tokens are looked through in the order `tokens` has them: at least the first 20, and more than a hundred on most maps. Another token or a light that only the later ones see is not sent. The player's own tokens always are.
 
+One user's requests of one method to `GET /api/campaigns/:campaignId/maps/:id`, `GET .../maps/:id/lights` and `PUT .../maps/:id/tokens/:tokenId` are answered one after another, in the order they came, whichever maps they name. Sending several at once is not refused, and brings no answer sooner.
+
 A combatant whose centre is on a covered square of a map with `fogEnabled` on, lit or not, is left off the `initiative.state` of everyone but the GM and its controller, as a hidden one is. While it has the turn, their `currentTokenId` is null. A roll the GM makes for its initiative is a secret roll, told to those whose order lists it. A player or a spectator is not sent the same order twice, unless they ask with `initiative.request_state`.
 
 Two things name a token that light or sight keeps from a player or a spectator, never one that is hidden, on the other plane or under the fog:

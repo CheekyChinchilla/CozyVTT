@@ -4,7 +4,7 @@
  * held it long enough.
  */
 
-import { atOnce, givingWay, THREAD_HELD, timed, type InSteps } from '../inSteps';
+import { atOnce, givingWay, LEFT_OFF, THREAD_HELD, timed, unlessGone, type InSteps } from '../inSteps';
 
 afterEach(() => { jest.restoreAllMocks(); });
 
@@ -39,6 +39,43 @@ it('keeps the thread for work that takes less than that', async () => {
   setImmediate(() => { done.push('other'); });
   await givingWay(steps(1000, done));
   expect(done).not.toContain('other');
+});
+
+it('is begun once whatever is part done has been finished, however many ask, and others have the thread all the while', async () => {
+  jest.replaceProperty(THREAD_HELD, 'atMostMs', 0);
+  const done: string[] = [];
+  let [others, going] = [0, true];
+  const other = () => { others += 1; if (going) setImmediate(other); };
+  setImmediate(other);
+  const piece = function* (name: string): InSteps<void> {
+    for (let i = 1; i <= 3; i += 1) {
+      done.push(`${name}${i}`);
+      yield;
+    }
+  };
+  await Promise.all(['a', 'b', 'c'].map((name) => givingWay(piece(name))));
+  going = false;
+  expect(done).toEqual(['a1', 'a2', 'a3', 'b1', 'b2', 'b3', 'c1', 'c2', 'c3']);
+  expect(others).toBeGreaterThanOrEqual(9);
+});
+
+it('does not keep the next waiting once it has failed', async () => {
+  const failing = function* (): InSteps<void> {
+    yield;
+    throw new Error('no such light');
+  };
+  const [first, second] = [givingWay(failing()), givingWay(steps(2, []))];
+  await expect(first).rejects.toThrow('no such light');
+  expect(await second).toBe(2);
+});
+
+it('is left off once whoever it is for has gone, and not begun for one who had', () => {
+  const done: string[] = [];
+  expect(atOnce(unlessGone(steps(5, done), () => done.length === 2))).toBe(LEFT_OFF);
+  expect(done).toEqual(['step 1', 'step 2']);
+  expect(atOnce(unlessGone(steps(5, done), () => true))).toBe(LEFT_OFF);
+  expect(done).toHaveLength(2);
+  expect(atOnce(unlessGone(steps(5, done), () => false))).toBe(5);
 });
 
 it('is timed by its own steps, and not by what is done between them', () => {

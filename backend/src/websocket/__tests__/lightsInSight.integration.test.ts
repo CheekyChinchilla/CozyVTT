@@ -16,9 +16,9 @@ import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/t
 import { foggedTable, Listener, square, token, type FoggedTable, type Sent, type Who } from '../../__tests__/helpers/foggedTable';
 import type { LightSource, WallSegment } from '../../types/walls';
 import { toJson } from '../../utils/prisma-json';
-import type { AuthenticatedSocket } from '../auth';
-import { lightsHeldBy } from '../lightsHeld';
-import { campaignSockets } from '../utils';
+import * as spiritLayer from '../../utils/spirit-layer';
+import { forgetLights, lightsHeldBy } from '../lightsHeld';
+import { asPage, campaignSockets } from '../utils';
 
 jest.setTimeout(30000);
 
@@ -127,8 +127,7 @@ describe('a page that asks for the lights', () => {
   it('is answered whole again after it reconnects, and what was kept of the old connection is gone', async () => {
     await open();
     const again = await table.connect('player');
-    const kept = async () => (await campaignSockets(table.server.io, table.campaignId))
-      .find((s) => s.id === again.client.id) as unknown as AuthenticatedSocket;
+    const kept = async () => asPage((await campaignSockets(table.server.io, table.campaignId)).find((s) => s.id === again.client.id));
     const connection = await kept();
     again.client.emit('lights:request', { mapId: table.mapId });
     await again.came(1, 'lights:replaced');
@@ -207,6 +206,48 @@ describe('a light the GM changes', () => {
     expect(told(table.other)).toEqual(['updated vault', 'map vault']);
     expect(table.player.events()).toEqual([]);
     expect(table.spectator.events()).toEqual([]);
+  });
+});
+
+describe('several changes to the lights that could not be told as they were made', () => {
+  /** Makes these changes while the pages can be told of none, and then has them told of all at once, on pages not known to hold any lights yet. */
+  async function toldTogether(...changes: Array<() => unknown>): Promise<Record<Who, string[]>> {
+    await open();
+    for (const page of await campaignSockets(table.server.io, table.campaignId)) forgetLights(asPage(page));
+    clear();
+    const reads = failReadsOfTellings();
+    for (const change of changes) {
+      change();
+      await new Promise((resolve) => { setTimeout(resolve, 600); });
+    }
+    reads.mend();
+    await table.gm.came(1, 'lights:replaced');
+    await table.settled();
+    return { gm: told(table.gm), player: told(table.player), other: told(table.other), spectator: told(table.spectator) };
+  }
+
+  it('are told to nobody who sees none of them', async () => {
+    const heard = await toldTogether(() => say('gm', 'light:update', { light: { ...VAULT, x: 800 } }), () => say('gm', 'light:update', { light: { ...VAULT, x: 850 } }));
+    expect(heard).toEqual({ gm: ['all hearth vault shuttered'], player: [], other: ['all vault', 'map vault'], spectator: [] });
+    expect(table.player.events()).toEqual([]);
+  });
+
+  it('are told as the whole list to whoever may have read it between them', async () => {
+    const heard = await toldTogether(() => say('gm', 'light:remove', { lightId: HEARTH.id }), () => say('gm', 'light:add', { light: HEARTH }));
+    expect(heard).toEqual({ gm: ['all vault shuttered hearth'], player: ['all hearth', 'map hearth'], other: [], spectator: [] });
+  });
+});
+
+describe('the map sent again for a light', () => {
+  it('is worked out for those it goes to and nobody else', async () => {
+    await open();
+    const asked: Array<string | undefined> = [];
+    const { filterMapData, filterMapChange } = spiritLayer;
+    jest.spyOn(spiritLayer, 'filterMapData').mockImplementation((...of) => { asked.push(of[3]); return filterMapData(...of); });
+    jest.spyOn(spiritLayer, 'filterMapChange').mockImplementation((...of) => { asked.push(of[3]); return filterMapChange(...of); });
+    const heard = await after(() => say('gm', 'light:update', { light: { ...VAULT, x: 800 } }), { gm: 1, other: 2 });
+    expect(heard.other).toEqual(['updated vault', 'map vault']);
+    expect(asked).toEqual([table.ids.other]);
   });
 });
 

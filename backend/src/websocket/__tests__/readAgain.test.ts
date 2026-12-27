@@ -5,7 +5,7 @@
  */
 
 import type { InSteps } from '../../utils/inSteps';
-import { answerAsRead, exploredOf, sendAsRead, tableOf, toldApart, turnOf } from '../readAgain';
+import { answerAsRead, exploredOf, sendAsRead, tableOf, toldApart, turnOf, type ToldTo } from '../readAgain';
 
 const TABLE = tableOf('campaign');
 
@@ -55,41 +55,90 @@ it('fails with the read, and the next one is judged by itself', async () => {
 
 describe('an answer that is worked out', () => {
   const TOLD = turnOf('map');
-  /** Work of three steps, with the map's pages told of something in the middle of it the first `times`. */
-  function workMeeting(times: number) {
+  /** Work of three steps, with `to` told of something in the middle of it the first `times`. */
+  function workMeeting(times: number, to: ToldTo = 'everyone') {
     let works = 0;
     return jest.fn(function* (read: number): InSteps<string> {
       works += 1;
       const work = works;
       yield;
-      if (work <= times) toldApart(TOLD);
+      if (work <= times) toldApart(TOLD, to);
       yield;
       return `made of ${read}`;
     });
   }
 
+  const ASKER = { userId: 'user-a', isGone: () => false };
+
   it('is of the first read where its pages were told nothing meanwhile', async () => {
     const [read, answer] = [readsMeeting(0), jest.fn()];
-    await answerAsRead([TABLE, TOLD], read, workMeeting(0), answer);
+    await answerAsRead([TABLE, TOLD], ASKER, read, workMeeting(0), answer);
     expect(answer.mock.calls).toEqual([['made of 1']]);
   });
 
   it.each([[1, 2], [2, 3]])('is of a newer read where they were, %i times', async (times, made) => {
     const [read, answer] = [readsMeeting(0), jest.fn()];
-    await answerAsRead([TABLE, TOLD], read, workMeeting(times), answer);
+    await answerAsRead([TABLE, TOLD], ASKER, read, workMeeting(times), answer);
     expect(answer.mock.calls).toEqual([[`made of ${made}`]]);
   });
 
   it('is of the third read at the latest, however often they are', async () => {
     const [read, answer] = [readsMeeting(5), jest.fn()];
-    await answerAsRead([TABLE, TOLD], read, workMeeting(5), answer);
+    await answerAsRead([TABLE, TOLD], ASKER, read, workMeeting(5), answer);
     expect(answer.mock.calls).toEqual([['made of 3']]);
   });
 
   it('is not made where the read has answered already', async () => {
     const [work, answer] = [workMeeting(0), jest.fn()];
     const read = jest.fn(async () => { toldApart(TOLD); return null; });
-    await answerAsRead([TABLE, TOLD], read, work, answer);
+    await answerAsRead([TABLE, TOLD], ASKER, read, work, answer);
     expect([read, work, answer].map((called) => called.mock.calls.length)).toEqual([1, 0, 0]);
+  });
+
+  it.each<[string, ReadonlySet<string>, number]>([
+    ['is of the first read where only others were told', new Set(['user-b']), 1],
+    ['is of the first read where nobody was sent what there was to tell', new Set(), 1],
+    ['is of a newer read where they were among those told', new Set(['user-b', 'user-a']), 2],
+  ])('%s', async (_what, told, made) => {
+    const [read, answer] = [readsMeeting(0), jest.fn()];
+    await answerAsRead([TABLE, TOLD], ASKER, read, workMeeting(1, told), answer);
+    expect(read).toHaveBeenCalledTimes(made);
+    expect(answer.mock.calls).toEqual([[`made of ${made}`]]);
+  });
+
+  it('is begun again with what they were just told, and not first finished as it was', async () => {
+    let steps = 0;
+    const work = function* (read: number): InSteps<string> {
+      if (read === 1) toldApart(TOLD, new Set(['user-a']));
+      for (let step = 0; step < 10; step += 1) {
+        steps += 1;
+        yield;
+      }
+      return `made of ${read}`;
+    };
+    const answer = jest.fn();
+    await answerAsRead([TABLE, TOLD], ASKER, readsMeeting(0), work, answer);
+    expect(answer.mock.calls).toEqual([['made of 2']]);
+    expect(steps).toBe(11);
+  });
+
+  it('is neither read, worked out nor gone on with for one who has gone', async () => {
+    let [isGone, steps] = [true, 0];
+    const gone = { userId: 'user-a', isGone: () => isGone };
+    const [read, answer] = [readsMeeting(0), jest.fn()];
+    const work = function* (): InSteps<string> {
+      for (;;) {
+        steps += 1;
+        if (steps === 3) isGone = true;
+        yield;
+      }
+    };
+    await answerAsRead([TABLE, TOLD], gone, read, work, answer);
+    expect(read).not.toHaveBeenCalled();
+    isGone = false;
+    await answerAsRead([TABLE, TOLD], gone, read, work, answer);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(steps).toBe(3);
+    expect(answer).not.toHaveBeenCalled();
   });
 });

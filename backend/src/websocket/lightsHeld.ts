@@ -55,32 +55,49 @@ export function noteLights(page: LightsPage, mapId: string, lights: readonly Lig
 /** Whether every light of a list has an id of its own. */
 const eachItsOwn = (lights: readonly LightSource[]) => new Set(lights.map((l) => l.id)).size === lights.length;
 
+/** Which lights of `before` are gone in `has`, and which of `has` are not as they were, by their ids. */
+function changedLights(before: readonly LightSource[], has: readonly LightSource[]): { gone: LightSource[]; other: LightSource[]; wasThere: (id: string) => boolean } {
+  const old = new Map(before.map((l) => [l.id, l]));
+  const now = new Set(has.map((l) => l.id));
+  return {
+    gone: before.filter((l) => !now.has(l.id)),
+    other: has.filter((l) => { const was = old.get(l.id); return !was || !sameLight(was, l); }),
+    wasThere: (id) => old.has(id),
+  };
+}
+
+/** Whether two lists of lights a page may hold are the same to it, in whatever order. */
+export function sameLights(before: readonly LightSource[], has: readonly LightSource[]): boolean {
+  if (before.length !== has.length) return false;
+  if (!eachItsOwn(before) || !eachItsOwn(has)) return before.every((l, i) => sameLight(l, has[i]));
+  return changedLights(before, has).other.length === 0;
+}
+
 /**
  * Tell a page, not the GM's, that the lights it has of a map are now `has`:
  * nothing where they are the ones it holds; the one light that came
  * (`light:added`), changed (`light:updated`) or went (`light:removed`); and
  * otherwise the whole list (`lights:replaced`). `had` works out what to take it
- * to hold where nothing was sent it yet, and without that it is sent the whole
- * list. `extra` (an operation id) rides on the event. Returns whether it was
- * told anything.
+ * to hold where nothing was sent it yet; without that, or where it answers that
+ * nobody can tell, it is sent the whole list. `extra` (an operation id) rides on
+ * the event. Returns whether it was told anything.
  */
-export function tellLights(page: LightsPage, mapId: string, has: readonly LightSource[], { had, extra }: { had?: () => readonly LightSource[]; extra?: Record<string, unknown> } = {}): boolean {
+export function tellLights(
+  page: LightsPage, mapId: string, has: readonly LightSource[], { had, extra }: { had?: () => readonly LightSource[] | undefined; extra?: Record<string, unknown> } = {}
+): boolean {
   const before = lightsHeldBy(page, mapId) ?? had?.();
   noteLights(page, mapId, has);
+  if (before && sameLights(before, has)) return false;
   if (before && eachItsOwn(before) && eachItsOwn(has)) {
-    const old = new Map(before.map((l) => [l.id, l]));
-    const now = new Set(has.map((l) => l.id));
-    const gone = before.filter((l) => !now.has(l.id));
-    const other = has.filter((l) => { const was = old.get(l.id); return !was || !sameLight(was, l); });
-    if (gone.length + other.length === 0) return false;
+    const { gone, other, wasThere } = changedLights(before, has);
     if (gone.length + other.length === 1) {
       const [light] = other;
       if (!light) page.emit('light:removed', { mapId, lightId: gone[0].id, ...extra });
-      else if (old.has(light.id)) page.emit('light:updated', { mapId, light, ...extra });
+      else if (wasThere(light.id)) page.emit('light:updated', { mapId, light, ...extra });
       else page.emit('light:added', { mapId, light, ...extra });
       return true;
     }
-  } else if (before && before.length === has.length && before.every((l, i) => sameLight(l, has[i]))) return false;
+  }
   emitNewestState(page, 'lights:replaced', { mapId, lights: has, ...extra }, mapId);
   return true;
 }

@@ -12,7 +12,7 @@
 // from that.
 // ============================================
 
-import { atOnce, givingWay, type InSteps } from '../utils/inSteps';
+import { atOnce, givingWay, LEFT_OFF, unlessGone, type InSteps } from '../utils/inSteps';
 
 /** What can be changed and told outside a map's turn: a campaign's table, by which map it is on and who sees what of it, and what the players have explored of a map; and, to a request, what is told of a map in its turn. */
 export type ToldApart = `table:${string}` | `explored:${string}` | `turn:${string}`;
@@ -20,17 +20,30 @@ export const tableOf = (campaignId: string): ToldApart => `table:${campaignId}`;
 export const exploredOf = (mapId: string): ToldApart => `explored:${mapId}`;
 export const turnOf = (mapId: string): ToldApart => `turn:${mapId}`;
 
-/** The reads under way, by what they hold. Only while they are. */
-const readers = new Map<ToldApart, Set<{ outdated: boolean }>>();
+/** Whom something was told: everyone it may concern, or these members alone, by their user ids. */
+export type ToldTo = 'everyone' | ReadonlySet<string>;
 
-/** It has changed, or its pages are being sent it: called in the step that does so, before anything is sent. */
-export function toldApart(what: ToldApart): void {
-  for (const reader of readers.get(what) ?? []) reader.outdated = true;
+/** A read under way: whether it is outdated, and the member it is made to answer, where it is for one alone. */
+interface Reader { outdated: boolean; asker?: string }
+
+/** The reads under way, by what they hold. Only while they are. */
+const readers = new Map<ToldApart, Set<Reader>>();
+
+/**
+ * It has changed, or its pages are sent it: called in the step that does so. A
+ * read made to answer somebody goes on where only others were told (`to`): what
+ * they have is as new as it was, and a longer wait for the answer would tell
+ * them that something they are not sent had changed.
+ */
+export function toldApart(what: ToldApart, to: ToldTo = 'everyone'): void {
+  for (const reader of readers.get(what) ?? []) {
+    if (to === 'everyone' || reader.asker === undefined || to.has(reader.asker)) reader.outdated = true;
+  }
 }
 
-/** A read of `holds` begins: whether any of them has been changed or told since, asked until it is `over`. */
-function readOf(holds: readonly ToldApart[]): { isOutdated: () => boolean; over: () => void } {
-  const reader = { outdated: false };
+/** A read of `holds` begins, to answer `asker` where it is for one member: whether any of them has been changed or told since, asked until it is `over`. */
+function readOf(holds: readonly ToldApart[], asker?: string): { isOutdated: () => boolean; over: () => void } {
+  const reader: Reader = { outdated: false, asker };
   for (const what of holds) {
     const others = readers.get(what);
     if (others) others.add(reader);
@@ -75,27 +88,34 @@ export async function sendAsRead<T>(holds: readonly ToldApart[], read: (first: b
   throw new Error('What was to be sent changed each time it was read');
 }
 
+/** Whose request is to be answered, by their user id, and whether they have gone without waiting for it. */
+export interface Asker { userId: string; isGone: () => boolean }
+
 /** Reads made for one answer, at most. */
 const READS_FOR_AN_ANSWER = 3;
 
 /**
  * `answer` a request with what `work` makes of what was read, done a step at
- * a time (givingWay). What the pages are told while it is, of anything in
- * `holds`, is newer than that answer and comes before it, so the page that
- * asked would have the older one put it back: it is read and worked out again
- * where they were told something. The last read is worked out in one go and
- * answered whatever they were told before, as nothing can be told during that.
- * `read` answers a refusal itself, and then returns null.
+ * a time (givingWay). What the asker is told while it is, of anything in
+ * `holds`, is newer than that answer and comes before it, so their page would
+ * have the older one put it back: it is read again as soon as they are told
+ * something, and what was worked out of it so far is dropped. The last read is
+ * worked out in one go and answered whatever they were told before, as nothing
+ * can be told during that. `read` answers a refusal itself, and then returns
+ * null. Nothing is read, worked out or gone on with for one who has gone.
  */
-export async function answerAsRead<R, T>(holds: readonly ToldApart[], read: (first: boolean) => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void): Promise<void> {
-  for (let reads = 1; ; reads += 1) {
-    const made = readOf(holds);
+export async function answerAsRead<R, T>(
+  holds: readonly ToldApart[], { userId, isGone }: Asker, read: (first: boolean) => Promise<R | null>, work: (read: R) => InSteps<T>, answer: (made: T) => void
+): Promise<void> {
+  for (let reads = 1; !isGone(); reads += 1) {
+    const made = readOf(holds, userId);
     try {
       const value = await read(reads === 1);
       if (value === null) return;
       const isLast = reads === READS_FOR_AN_ANSWER;
-      const worked = isLast ? atOnce(work(value)) : await givingWay(work(value));
-      if (isLast || !made.isOutdated()) {
+      const theirs = unlessGone(work(value), () => isGone() || (!isLast && made.isOutdated()));
+      const worked = isLast ? atOnce(theirs) : await givingWay(theirs);
+      if (worked !== LEFT_OFF && (isLast || !made.isOutdated())) {
         answer(worked);
         return;
       }

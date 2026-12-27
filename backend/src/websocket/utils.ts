@@ -6,7 +6,8 @@ import logger from '../utils/logger';
 import { jsonOrNull } from '../utils/prisma-json';
 import { canReadMap } from '../services/permissions';
 import { characterForReader } from '../utils/gmNotes';
-import type { InSteps } from '../utils/inSteps';
+import { unlessGone, type InSteps } from '../utils/inSteps';
+import type { MapTurn } from '../utils/mapTokens';
 import type { AuthenticatedFields, AuthenticatedSocket } from './auth';
 import { emitNewestState } from './outgoingQueue';
 import { tableOf, toldApart } from './readAgain';
@@ -119,6 +120,12 @@ export function broadcastToUser(userId: string, event: string, data: unknown): v
 export type CampaignSocket = Awaited<ReturnType<Server['fetchSockets']>>[number];
 
 /**
+ * A page's connection, from one a room fan-out found: the socket itself, whose
+ * type there says less than it is (AuthenticatedFields).
+ */
+export const asPage = (socket: unknown): AuthenticatedSocket => socket as AuthenticatedSocket;
+
+/**
  * The sockets in a campaign's room that belong to it.
  *
  * A socket's own `campaignId` is what every gated handler trusts; the room is
@@ -147,6 +154,9 @@ export async function bestEffort(what: string, tell: () => Promise<void>): Promi
   }
 }
 
+/** Whether a page is open on the campaign: its connection has not closed, and belongs to it. */
+const isOpenOn = (page: AuthenticatedSocket, campaignId: string): boolean => page.connected !== false && page.campaignId === campaignId;
+
 /**
  * Those of `sockets` that still belong to the campaign. campaignSockets
  * checks when it fetches; a fan-out that awaits anything after that, a
@@ -154,27 +164,29 @@ export async function bestEffort(what: string, tell: () => Promise<void>): Promi
  * role, with no await between the check and the emits. A socket that
  * authenticated into another campaign in the meantime carries that
  * campaign's role, and is skipped instead of being sent this campaign's
- * data worked out for it.
+ * data worked out for it. So is one that has closed, for which it would be
+ * worked out in vain.
  */
 export function stillInCampaign<T>(sockets: readonly T[], campaignId: string): T[] {
-  return sockets.filter((s) => (s as unknown as AuthenticatedFields).campaignId === campaignId);
+  return sockets.filter((s) => isOpenOn(asPage(s), campaignId));
 }
 
 /**
- * The work of what a map's pages are sent, one after another, to be done
- * ahead of sending it (MapTurn's `workOut`): `ahead` is a page's share, for
- * everyone who may read the map but the GM, who is sent it as it is stored. A
- * page whose member has another role by the time it is sent has its share
- * done then.
+ * Work out what a map's pages are sent, one page after another, ahead of
+ * sending it (MapTurn's `workOut`): `ahead` is a page's share, for everyone who
+ * may read the map but the GM, who is sent it as it is stored. Who that is is
+ * asked as its share is come to: one that has closed or left the campaign by
+ * then has none done, and one that closes meanwhile has the rest left. A page
+ * whose member has another role by the time it is sent has its share done then.
  */
-export function* forEachReader(
-  members: readonly CampaignSocket[], campaignId: string, mapId: string, currentMapId: string | null, ahead: (page: AuthenticatedSocket) => InSteps<void>
-): InSteps<void> {
-  for (const s of stillInCampaign(members, campaignId)) {
-    const page = s as unknown as AuthenticatedSocket;
-    if (page.role === 'GM' || !canReadMap(page.role, mapId, currentMapId)) continue;
-    yield* ahead(page);
-    yield;
+export async function workOutAhead(
+  turn: Pick<MapTurn, 'workOut'>, members: readonly CampaignSocket[], campaignId: string, mapId: string, currentMapId: string | null,
+  ahead: (page: AuthenticatedSocket) => InSteps<void>
+): Promise<void> {
+  for (const page of members.map(asPage)) {
+    const isGone = () => !isOpenOn(page, campaignId);
+    if (isGone() || page.role === 'GM' || !canReadMap(page.role, mapId, currentMapId)) continue;
+    await turn.workOut(unlessGone(ahead(page), isGone));
   }
 }
 
@@ -230,26 +242,30 @@ export type SendForReader = (role: string | undefined, onTable: boolean) => MapR
  * from what the GM is. `sendFor` returns null for a reader who is told
  * nothing, and a list for one who is told several things at once. Among
  * sockets the caller has found (campaignSockets), all in one step; what a role
- * is sent is worked out once, however many connections have it.
+ * is sent is worked out once, however many connections have it. Returns whom
+ * anything was sent.
  */
 export function sendToReadersAmong(
   sockets: readonly CampaignSocket[],
   mapId: string,
   currentMapId: string | null,
   sendFor: SendForReader
-): void {
+): ReadonlySet<string> {
   const byRole = new Map<string | undefined, MapReaderEvent[]>();
+  const told = new Set<string>();
   for (const s of sockets) {
-    const role = (s as unknown as AuthenticatedFields).role;
+    const { role, userId } = asPage(s);
     if (!canReadMap(role, mapId, currentMapId)) continue;
     const sent = byRole.get(role) ?? [sendFor(role, currentMapId === mapId) ?? []].flat();
     byRole.set(role, sent);
+    if (sent.length > 0 && userId) told.add(userId);
     for (const send of sent) {
       // A whole list of the map's walls, lights or drawings, or its fog: the newest is all a reader needs.
       if (WHOLE_LIST_EVENTS.has(send.event)) emitNewestState(s, send.event, send.data, mapId);
       else s.emit(send.event, send.data);
     }
   }
+  return told;
 }
 
 /**
@@ -547,6 +563,9 @@ export async function applyRoleToLiveSockets(
   // Sockets join a room named for their user (see events.ts), which is how a
   // specific person's connections are addressed.
   const sockets = await io.in(userId).fetchSockets();
+  // What is being told of a map, or answered to a request of theirs, was read
+  // while they had the other, whether or not they have a page open.
+  toldApart(tableOf(campaignId));
 
   let updated = 0;
   for (const socket of sockets) {
@@ -555,8 +574,6 @@ export async function applyRoleToLiveSockets(
     // approach getOnlineUserIds and the secret dice-roll fan-out rely on.
     const authed = socket as unknown as AuthenticatedFields;
     if (authed.campaignId === campaignId || socket.rooms.has(campaignId)) {
-      // What is being told of a map was read while they had the other.
-      toldApart(tableOf(campaignId));
       authed.role = role;
       updated += 1;
     }
@@ -591,6 +608,8 @@ export async function clearCampaignFromLiveSockets(
 ): Promise<number> {
   const io = getSocketInstance();
   const sockets = await io.in(userId).fetchSockets();
+  // A map they asked for while they were a member is asked for again.
+  toldApart(tableOf(campaignId));
 
   let cleared = 0;
   for (const socket of sockets) {

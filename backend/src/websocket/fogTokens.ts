@@ -21,7 +21,7 @@ import { readTokens } from '../utils/prisma-json';
 import { prisma } from '../config/database';
 import type { MapTelling } from '../utils/mapTokens';
 import { fogFits, keepNews, loadFogState, sendFogTo, tellingFog, tellingOr, type Token, type TokenNews } from './shared';
-import { campaignSockets, forEachReader, oncePerMemberInSteps, stillInCampaign } from './utils';
+import { asPage, campaignSockets, oncePerMemberInSteps, stillInCampaign, workOutAhead } from './utils';
 import { lightsHeldBy, lightsOf, tellLights } from './lightsHeld';
 import { sendAsRead, tableOf } from './readAgain';
 import { noteSightChange, noteTokensGiven, sightIsToTell } from './sightChanges';
@@ -125,24 +125,27 @@ export function tellingFogChange(io: Server, campaignId: string, mapId: string, 
     const sentOf = oncePerMemberInSteps((role, userId) => crossingsFor(map, role, seesSpirits(userId), userId, crossings, lit));
     const hadLights = lightsOf({ ...map, fogData: was.fogData }, seesSpirits);
     if (first) {
-      await turn.workOut(forEachReader(members, campaignId, mapId, map.campaign.currentMapId, function* (page) {
+      await workOutAhead(turn, members, campaignId, mapId, map.campaign.currentMapId, function* (page) {
         yield* sentOf.ahead(page);
         if (sentOf(page).lights && !lightsHeldBy(page, mapId)) yield* hadLights.ahead(page);
-      }));
+      });
     }
     return { members, map, sentOf, hadLights };
   }, (read) => turn.send(() => {
-    if (!read) return;
+    const told = new Set<string>();
+    if (!read) return told;
     const { members, map, sentOf, hadLights } = read;
     const now = map.fogEnabled && fogFits(map) ? loadFogState(map, map.fogData) : null;
-    for (const s of stillInCampaign(members, campaignId)) {
-      const member = s as unknown as AuthenticatedSocket;
+    for (const member of stillInCampaign(members, campaignId).map(asPage)) {
       if (!canReadMap(member.role, mapId, map.campaign.currentMapId)) continue;
-      const theirs = member.role === 'GM' ? null : sentOf(s);
-      if (theirs?.lights) tellLights(member, mapId, theirs.lights, { had: () => hadLights(s) });
+      const theirs = member.role === 'GM' ? null : sentOf(member);
+      if (theirs?.lights) tellLights(member, mapId, theirs.lights, { had: () => hadLights(member) });
       if (now) sendFogTo(member, mapId, now);
       if (theirs && member.userId) tellCrossings(member, map, theirs.tokens);
+      // Every one of them has the fog, which is what changed.
+      if (member.userId) told.add(member.userId);
     }
+    return told;
   })));
 }
 
@@ -156,13 +159,15 @@ export function tellingFogChange(io: Server, campaignId: string, mapId: string, 
 export function tellingFogAsked(io: Server, campaignId: string, mapId: string, asker: AuthenticatedSocket): MapTelling {
   return {
     tell: (turn) => sendAsRead([tableOf(campaignId)], () => prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }), (map) => turn.send(() => {
-      if (!map?.fogEnabled || !fogFits(map) || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, map.campaign.currentMapId)) return;
+      const told = new Set(asker.userId ? [asker.userId] : []);
+      if (!map?.fogEnabled || !fogFits(map) || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, map.campaign.currentMapId)) return new Set();
       sendFogTo(asker, mapId, loadFogState(map, map.fogData));
-      if (asker.role === 'GM') return;
+      if (asker.role === 'GM') return told;
       for (const token of tokensSentTo(map, asker.role ?? 'PLAYER', planesOn(map.tokens, map.campaign)(asker.userId), asker.userId)) {
         asker.emit('token:appeared', { token, mapId });
       }
       if (asker.userId) noteTokensGiven(asker.userId);
+      return told;
     })),
     missed: () => keepNews(io, campaignId, mapId, { fog: 'shown', map: 'players' }),
   };

@@ -11,14 +11,13 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
-import { foggedTable, soon, square, token, type FoggedTable, type Sent, type Who } from '../../__tests__/helpers/foggedTable';
+import { foggedTable, soon, square, token, type FoggedTable, type Listener, type Sent, type Who } from '../../__tests__/helpers/foggedTable';
 import { prisma } from '../../__tests__/helpers/db';
 import type { LightSource, WallSegment } from '../../types/walls';
 import { THREAD_HELD, type InSteps } from '../../utils/inSteps';
 import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
-import type { AuthenticatedSocket } from '../auth';
-import { campaignSockets } from '../utils';
+import { asPage, campaignSockets } from '../utils';
 
 jest.setTimeout(30000);
 
@@ -52,7 +51,20 @@ async function open(over: Record<string, unknown> = {}): Promise<void> {
 }
 const say = (who: Who, event: string, data: Record<string, unknown> = {}) => { table[who].client.emit(event, { mapId: table.mapId, ...data }); };
 const mapPath = (path = '') => `/api/campaigns/${table.campaignId}/maps/${table.mapId}${path}`;
-const connections = async () => (await campaignSockets(table.server.io, table.campaignId)) as unknown as AuthenticatedSocket[];
+const connections = async () => (await campaignSockets(table.server.io, table.campaignId)).map(asPage);
+
+/** Has a member's page join the table again, once its connection was closed or taken out of the campaign. */
+async function rejoin(who: Who): Promise<void> {
+  const { client } = table[who];
+  if (!client.connected) {
+    const connected = new Promise<void>((resolve) => { client.once('connected', () => { resolve(); }); });
+    client.connect();
+    await connected;
+  }
+  client.emit('authenticate', { campaignId: table.campaignId });
+  await table[who].came(1, 'authenticated');
+  await table.settled();
+}
 
 /** Everything the server sends the pages of the table while a change is made and told, in the order it sends it, with when it was changed left out. */
 async function sentBy(change: () => unknown, sent: Sent): Promise<string[]> {
@@ -114,59 +126,208 @@ it('sees to others between one player and the next, and between the tokens they 
 });
 
 describe('an answer to a page that asks for the map, while something is told of it', () => {
-  /** Has the page's first answer worked out only once `change` has reached it. */
-  function toldMeanwhile(which: 'filterMapData' | 'lightsSentTo', change: () => unknown, event: string): void {
-    jest.replaceProperty(THREAD_HELD, 'atMostMs', 0);
-    let asked = 0;
-    const held = function* <T>(work: InSteps<T>): InSteps<T> {
-      asked += 1;
-      if (asked === 1) {
+  /**
+   * Has the read a page's answer is made of end only once `change` has been
+   * told, so that what it read is from before. Counts such reads.
+   */
+  function toldMeanwhile(change: () => unknown, told: () => Promise<unknown>): { made: number } {
+    const reads = { made: 0 };
+    const ask = spiritLayer.getSpiritVisibility;
+    jest.spyOn(spiritLayer, 'getSpiritVisibility').mockImplementation(async (...of) => {
+      reads.made += 1;
+      if (reads.made === 1) {
         change();
-        while (table.player.events(event).length === 0) yield;
+        await told();
+        await table.settled();
       }
-      return yield* work;
-    };
-    if (which === 'filterMapData') {
-      const workOut = spiritLayer.filterMapData;
-      jest.spyOn(spiritLayer, 'filterMapData').mockImplementation((...of) => held(workOut(...of)));
-    } else {
-      const workOut = spiritLayer.lightsSentTo;
-      jest.spyOn(spiritLayer, 'lightsSentTo').mockImplementation((...of) => held(workOut(...of)));
-    }
+      return ask(...of);
+    });
+    return reads;
   }
+  const lightsIn = (path: string, body: unknown) => (path ? body as { lights: LightSource[] } : (body as { map: { lights: LightSource[] } }).map).lights;
 
   it('does not give it back a creature it has just been told is gone', async () => {
     await open();
-    toldMeanwhile('filterMapData', () => say('gm', 'token.move.end', { tokenId: 'rat', x: 14, y: 6 }), 'token:disappeared');
+    const reads = toldMeanwhile(() => say('gm', 'token.move.end', { tokenId: 'rat', x: 14, y: 6 }), () => table.player.came(1, 'token:disappeared'));
     const res = await table.rest.player.get(mapPath());
     expect(res.status).toBe(200);
     expect((res.body as { map: { tokens: Array<{ id: string }> } }).map.tokens.map((t) => t.id)).toEqual([SCOUT]);
+    expect(reads.made).toBe(2);
   });
 
-  it('does not give it back a light it has just been told is gone', async () => {
+  it.each(['', '/lights'])('does not give it back a light it has just been told is gone: %s', async (path) => {
     await open();
-    toldMeanwhile('lightsSentTo', () => say('gm', 'light:remove', { lightId: HEARTH.id }), 'light:removed');
-    const res = await table.rest.player.get(mapPath('/lights'));
+    const reads = toldMeanwhile(() => say('gm', 'light:remove', { lightId: HEARTH.id }), () => table.player.came(1, 'light:removed'));
+    const res = await table.rest.player.get(mapPath(path));
     expect(res.status).toBe(200);
-    expect((res.body as { lights: LightSource[] }).lights).toEqual([]);
+    expect(lightsIn(path, res.body)).toEqual([]);
+    expect(reads.made).toBe(2);
+  });
+
+  // A longer wait for it would tell them that something they are not sent had changed.
+  it.each<[string, string, () => unknown, Sent]>(['', '/lights'].flatMap((path): Array<[string, string, () => unknown, Sent]> => [
+    [path, 'a light they do not see is moved', () => say('gm', 'light:update', { light: { ...VAULT, x: 800 } }), { gm: 1, other: 2 }],
+    [path, 'a light they do not see is deleted', () => say('gm', 'light:remove', { lightId: VAULT.id }), { gm: 1, other: 2 }],
+    [path, 'a light they do not see is added', () => say('gm', 'light:add', { light: light(8, 800) }), { gm: 1, other: 2 }],
+    [path, 'a creature they do not see is put down', () => say('gm', 'token.move.end', { tokenId: 'bat', x: 14, y: 6 }), { gm: 1, other: 1 }],
+  ]))('is made of its first read where nothing was told them: %s, as %s', async (path, _what, change, sent) => {
+    await open();
+    const reads = toldMeanwhile(change, async () => { await table.gm.came(sent instanceof Object ? sent.gm ?? 0 : sent); await table.other.came(sent instanceof Object ? sent.other ?? 0 : sent); });
+    const res = await table.rest.player.get(mapPath(path));
+    expect(res.status).toBe(200);
+    expect(lightsIn(path, res.body)).toEqual([HEARTH]);
+    expect(table.other.events().length).toBeGreaterThan(0);
+    expect(table.player.events()).toEqual([]);
+    expect(reads.made).toBe(1);
+  });
+
+  it.each(['', '/lights'])('is a refusal for a member taken out of the campaign meanwhile: %s', async (path) => {
+    await open();
+    const removed: number[] = [];
+    toldMeanwhile(() => undefined, async () => {
+      removed.push((await table.rest.gm.delete(`/api/campaigns/${table.campaignId}/members/${table.ids.other}`)).status);
+    });
+    try {
+      const res = await table.rest.other.get(mapPath(path));
+      expect(removed).toEqual([200]);
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(res.body)).not.toContain(VAULT.id);
+    } finally {
+      jest.restoreAllMocks();
+      await prisma.campaignMembership.create({ data: { userId: table.ids.other, campaignId: table.campaignId, role: 'PLAYER', characterIds: [] } });
+      await rejoin('other');
+    }
+  });
+});
+
+describe('requests for the map that overlap', () => {
+  /** Watches the maps that are worked out for a request: how many are part done at once, and how often others had the thread meanwhile. */
+  function watched(): { most: number; begun: number; others: number; stop: () => void } {
+    jest.replaceProperty(THREAD_HELD, 'atMostMs', 0);
+    const seen = { most: 0, begun: 0, others: 0, stop: () => { going = false; } };
+    let [partDone, going] = [0, true];
+    const workOut = spiritLayer.filterMapData;
+    jest.spyOn(spiritLayer, 'filterMapData').mockImplementation(function* (...of) {
+      seen.begun += 1;
+      partDone += 1;
+      seen.most = Math.max(seen.most, partDone);
+      try {
+        for (let step = 0; step < 20; step += 1) yield;
+        return yield* workOut(...of);
+      } finally {
+        partDone -= 1;
+      }
+    });
+    const other = () => { if (partDone > 0) seen.others += 1; if (going) setImmediate(other); };
+    setImmediate(other);
+    return seen;
+  }
+
+  it('are worked out one after another, whoever asks, with others seen to meanwhile', async () => {
+    await open();
+    const seen = watched();
+    const answers = await Promise.all([
+      table.rest.player.get(mapPath()), table.rest.other.get(mapPath()), table.rest.spectator.get(mapPath()),
+      table.rest.player.put(mapPath(`/tokens/${SCOUT}`)).send({ rotation: 90 }),
+    ]);
+    seen.stop();
+    expect(answers.map((res) => res.status)).toEqual([200, 200, 200, 200]);
+    expect(seen.begun).toBeGreaterThanOrEqual(4);
+    expect(seen.most).toBe(1);
+    expect(seen.others).toBeGreaterThanOrEqual(seen.begun * 20);
+  });
+
+  it('are read one after another where one member sends them, so that as many maps are not held at once', async () => {
+    await open();
+    let [reading, most] = [0, 0];
+    const ask = spiritLayer.getSpiritVisibility;
+    jest.spyOn(spiritLayer, 'getSpiritVisibility').mockImplementation(async (...of) => {
+      reading += 1;
+      most = Math.max(most, reading);
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      reading -= 1;
+      return ask(...of);
+    });
+    const answers = await Promise.all(Array.from({ length: 6 }, (_, i) => table.rest.player.get(mapPath(i % 2 ? '/lights' : ''))));
+    expect(answers.map((res) => res.status)).toEqual(Array.from({ length: 6 }, () => 200));
+    expect(most).toBe(1);
+  });
+});
+
+describe('a page that is gone before what it is sent is worked out', () => {
+  it('has no more of it done, and the others are sent theirs', async () => {
+    await open();
+    jest.replaceProperty(THREAD_HELD, 'atMostMs', 0);
+    const work = { begun: false, stepsAfterwards: 0 };
+    const page = (await connections()).find((socket) => socket.userId === table.ids.other);
+    const workOut = spiritLayer.lightsSentTo;
+    jest.spyOn(spiritLayer, 'lightsSentTo').mockImplementation(function* (map, role, spirits, userId) {
+      if (userId === table.ids.other) {
+        work.begun = true;
+        table.other.client.disconnect();
+        while (page?.connected) yield;
+        for (let step = 0; step < 50; step += 1) {
+          yield;
+          work.stepsAfterwards += 1;
+        }
+      }
+      return yield* workOut(map, role, spirits, userId);
+    });
+    try {
+      await table.told(() => say('gm', 'light:update', { light: { ...HEARTH, x: 300 } }), { gm: 1, player: 2 });
+      expect(work).toEqual({ begun: true, stepsAfterwards: 0 });
+      // Beside the word that a member left.
+      expect(table.player.events('light:updated', 'map.changed')).toHaveLength(2);
+    } finally {
+      jest.restoreAllMocks();
+      await rejoin('other');
+    }
+  });
+});
+
+describe('two pages of one player', () => {
+  it('are each told of a change to the lights they have, worked out once, and of no other', async () => {
+    await open();
+    const second = await table.connect('player');
+    try {
+      const workOut = spiritLayer.lightsSentTo;
+      const asked: Array<string | undefined> = [];
+      jest.spyOn(spiritLayer, 'lightsSentTo').mockImplementation((...of) => { asked.push(of[3]); return workOut(...of); });
+      const pages: Listener[] = [table.player, second];
+      await table.settled();
+      for (const page of pages) page.clear();
+      await table.told(() => say('gm', 'light:update', { light: { ...VAULT, x: 800 } }), { gm: 1, other: 2 });
+      expect(pages.map((page) => page.events())).toEqual([[], []]);
+      asked.length = 0;
+      await table.told(() => say('gm', 'light:update', { light: { ...HEARTH, x: 300 } }), { gm: 1, player: 2 });
+      await second.came(2);
+      expect(pages.map((page) => page.events().map((e) => e.event))).toEqual([['light:updated', 'map.changed'], ['light:updated', 'map.changed']]);
+      // Theirs as they are now. What the second page had before is known from the change before.
+      expect(asked.filter((userId) => userId === table.ids.player)).toHaveLength(1);
+    } finally {
+      second.client.disconnect();
+      await table.settled();
+    }
   });
 });
 
 describe('what changes who may be sent what while it is worked out', () => {
   const GHOST = 'ghost';
-  /** Goes on working out what players are sent of a drop only once `change` has come about. */
+  /** Goes on working out what players are sent, of a drop or of a change to the lights, only once `change` has come about. */
   function changedMeanwhile(change: () => Promise<unknown>): void {
     jest.replaceProperty(THREAD_HELD, 'atMostMs', 0);
     let state: 'before' | 'on its way' | 'made' = 'before';
-    const workOut = spiritLayer.tokensAndLightsSentTo;
-    jest.spyOn(spiritLayer, 'tokensAndLightsSentTo').mockImplementation(function* (...asked) {
+    const held = function* <T>(work: InSteps<T>): InSteps<T> {
       if (state === 'before') {
         state = 'on its way';
         void change().finally(() => { state = 'made'; });
       }
-      const theirs = yield* workOut(...asked);
-      return { ...theirs, lights: function* () { while (state !== 'made') yield; return yield* theirs.lights(); } };
-    });
+      while (state !== 'made') yield;
+      return yield* work;
+    };
+    const { tokensAndLightsSentTo: ofDrop, lightsSentTo: ofLights } = spiritLayer;
+    jest.spyOn(spiritLayer, 'tokensAndLightsSentTo').mockImplementation((...asked) => held(ofDrop(...asked)));
+    jest.spyOn(spiritLayer, 'lightsSentTo').mockImplementation((...asked) => held(ofLights(...asked)));
   }
 
   it('sends a player nothing of the spirit plane once the GM has hidden it', async () => {
@@ -199,6 +360,26 @@ describe('what changes who may be sent what while it is worked out', () => {
       expect((await handedOver)?.status).toBe(200);
       expect(table.other.storyOf(GHOST)).toContain('moved 6,4');
       expect(table.gm.storyOf(GHOST).filter((told) => told !== 'map without')).toEqual([]);
+    } finally {
+      jest.restoreAllMocks();
+      await table.told(() => table.rest.gm.put(`/api/campaigns/${table.campaignId}/gm`).send({ userId: table.ids.gm }), {});
+    }
+  });
+
+  it('sends one who hands the GM seat over nothing of a light they no longer see', async () => {
+    await open();
+    let handedOver: Promise<{ status: number }> | undefined;
+    changedMeanwhile(async () => {
+      const formerGm = (await connections()).find((page) => page.userId === table.ids.gm);
+      handedOver = table.rest.gm.put(`/api/campaigns/${table.campaignId}/gm`).send({ userId: table.ids.other }).then((res) => res);
+      await soon(() => formerGm?.role === 'PLAYER');
+    });
+    try {
+      await table.told(() => say('gm', 'light:update', { light: { ...VAULT, x: 800 } }), { gm: 2, other: 2 });
+      expect((await handedOver)?.status).toBe(200);
+      expect(table.gm.heardOf(VAULT.id)).toBe(false);
+      expect(table.other.heardOf('800')).toBe(true);
+      expect(table.player.heardOf(VAULT.id)).toBe(false);
     } finally {
       jest.restoreAllMocks();
       await table.told(() => table.rest.gm.put(`/api/campaigns/${table.campaignId}/gm`).send({ userId: table.ids.gm }), {});

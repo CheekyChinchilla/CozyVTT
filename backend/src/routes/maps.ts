@@ -8,6 +8,7 @@ import { AuthenticatedRequest, NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 import { campaignMember, campaignGM } from '../middleware/compose';
 import { downloadOnly } from '../middleware/downloadOnly';
 import { refuseNulCharacters } from '../middleware/nulCharacter';
+import { oneAfterAnother } from '../middleware/oneAfterAnother';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
 import {
@@ -18,7 +19,7 @@ import { bestEffort, getSocketInstance, hasSocketInstance } from '../websocket/u
 import { normalizeAssetUrl, extractAssetId, isSamePicture } from '../utils/asset-urls';
 import { storedFilePath } from '../utils/storedPath';
 import { inBackgroundAfter } from '../utils/backgroundWork';
-import { givingWay } from '../utils/inSteps';
+import { givingWay, LEFT_OFF, unlessGone } from '../utils/inSteps';
 import { canReadAssetById, canReferenceAsset, isMapPicture, isTokenPicture, canControlToken, canHoldTokens, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../services/permissions';
 import { WallSegmentSchema, WallSegmentsArraySchema, FogOperationSchema, SeenMapSchema, fogOperationFits, LightSourceSchema, LightSourcesArraySchema, LightSourceUpdateSchema, DUPLICATE_WALL_ID_MESSAGE, DUPLICATE_LIGHT_ID_MESSAGE, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from '../validators/walls';
 import { validateTokenShapes, TokenMetadataSchema, MoveTokensSchema, POSITION_NOT_A_NUMBER, POSITION_NOT_WHOLE, TOKEN_TYPES, TOKEN_DISPOSITIONS, TOKEN_DISPLAY_MODES, TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE, TOKEN_NO_TEMPORARY_HIT_POINTS } from '../validators/tokens';
@@ -941,11 +942,11 @@ router.get(
  * - Hidden tokens (visible: false) only visible to GM
  * - Spirit layer URL hidden from non-privileged users
  */
-router.get('/:id', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:id', oneAfterAnother, campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
-    await answerAsRead([tableOf(campaignId), turnOf(id)], async () => {
+    await answerAsRead([tableOf(campaignId), turnOf(id)], { userId, isGone: () => res.destroyed }, async () => {
       // Before the read: what a drag took from their page may be in the answer.
       noteTokensGiven(userId);
 
@@ -1001,7 +1002,11 @@ router.get('/:id', campaignMember, async (req: AuthenticatedRequest, res: Respon
       // player could see while this one, the fetch the client makes on opening a
       // map, handed over every token on it.
       return { map: yield* filterMapData(map, role, spiritVisible, userId), spiritVisible };
-    }, (answer) => { res.status(200).json(answer); });
+    }, (answer) => {
+      // Again, for what a drag took from their page while this was worked out.
+      noteTokensGiven(userId);
+      res.status(200).json(answer);
+    });
     return;
   } catch (error) {
     logger.error('Error fetching map', { err: error });
@@ -1847,7 +1852,7 @@ function gmTokenFieldIn(updates: Record<string, unknown>): Refusal | null {
  * GM can update any token
  * Players can only update tokens where controlledBy matches their userId
  */
-router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+router.put('/:id/tokens/:tokenId', oneAfterAnother, campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, id: mapId, tokenId } = req.params;
     const userId = req.session.userId!;
@@ -2084,12 +2089,15 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
     // The token too: a player's is taken from the map they are answered with,
     // null where that leaves it out, so the reply never holds what the map
     // beside it does not.
-    const mapSent = await givingWay(filterMapData(updatedMap, role, await getSpiritVisibility(campaignId, userId), userId));
-    res.status(200).json({
-      message: 'Token updated successfully',
-      token: role === 'GM' ? updatedToken : (readTokens(mapSent.tokens).find((t) => t.id === tokenId) ?? null),
-      map: mapSent,
-    });
+    // The change stands for one who has gone, whose answer is not worked out.
+    const mapSent = await givingWay(unlessGone(filterMapData(updatedMap, role, await getSpiritVisibility(campaignId, userId), userId), () => res.destroyed));
+    if (mapSent !== LEFT_OFF) {
+      res.status(200).json({
+        message: 'Token updated successfully',
+        token: role === 'GM' ? updatedToken : (readTokens(mapSent.tokens).find((t) => t.id === tokenId) ?? null),
+        map: mapSent,
+      });
+    }
     if (changesOrder) resendInitiativeSoon(campaignId);
     return;
   } catch (error) {
@@ -2679,11 +2687,11 @@ router.patch('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, re
  * GET /api/campaigns/:campaignId/maps/:id/lights
  * Return the map's light sources array (all campaign members).
  */
-router.get('/:id/lights', campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:id/lights', oneAfterAnother, campaignMember, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
-    await answerAsRead([tableOf(campaignId), turnOf(id)], async (first) => {
+    await answerAsRead([tableOf(campaignId), turnOf(id)], { userId, isGone: () => res.destroyed }, async (first) => {
       const role = first ? req.campaignMembership!.role : await roleNow(prisma, senderOf(req));
       if (role === undefined) {
         res.status(NOT_A_MEMBER.status).json({ error: NOT_A_MEMBER.error, message: NOT_A_MEMBER.message });

@@ -17,7 +17,7 @@ import { readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { tellInMapTurn, within, withMapsLocked, positionOnMap, type MapTurn } from '../../utils/mapTokens';
 import { placeOf } from '../../utils/tokenCentre';
 import { canControlToken, canMoveTokensNow, canReadMap, PAUSED_MOVE_REFUSAL } from '../../services/permissions';
-import { bestEffort, campaignSockets, forEachReader, oncePerMember, oncePerMemberInSteps, stillInCampaign } from '../utils';
+import { asPage, bestEffort, campaignSockets, oncePerMember, oncePerMemberInSteps, stillInCampaign, workOutAhead } from '../utils';
 import { NOT_IN_CAMPAIGN, roleIn, roleNow, roleSince } from '../mapAccess';
 import { inBackground } from '../../utils/backgroundWork';
 import { orderCrossedBy, tokenNews, tokensAsTold } from '../fogTokens';
@@ -331,37 +331,42 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       });
       const hadLights = lightsOf(before, seesSpirits);
       if (first) {
-        await turn.workOut(forEachReader(members, campaignId, mapId, campaign.currentMapId, function* (page) {
+        await workOutAhead(turn, members, campaignId, mapId, campaign.currentMapId, function* (page) {
           yield* sentOf.ahead(page);
           if (stored.lightingEnabled && !lightsHeldBy(page, mapId)) yield* hadLights.ahead(page);
-        }));
+        });
       }
       return { members, currentMapId: campaign.currentMapId, sentOf, hadLights };
     }, (read) => turn.send(() => {
-      if (!read) return;
+      const told = new Set<string>();
+      if (!read) return told;
       const { members, currentMapId, sentOf, hadLights } = read;
       // The sender included, as confirmation that the write went through.
       for (const s of stillInCampaign(members, campaignId)) {
-        const member = s as unknown as AuthenticatedSocket;
-        if (!canReadMap(member.role, mapId, currentMapId)) continue;
+        const member = asPage(s);
+        const { userId } = member;
+        if (userId === undefined || !canReadMap(member.role, mapId, currentMapId)) continue;
         const moved = { tokenId, mapId, x, y, movedBy: moverShownTo(written, member) };
         if (member.role === 'GM') {
           s.emit('token.moved', moved);
+          told.add(userId);
           continue;
         }
-        if (!member.userId) continue;
         const { viewer, had, has, mayHave, hasLights } = sentOf(s);
-        if (stored.lightingEnabled) tellLights(member, mapId, hasLights, { had: () => hadLights(s) });
+        const hasOtherLights = stored.lightingEnabled && tellLights(member, mapId, hasLights, { had: () => hadLights(s) });
         // A change of the walls or lights this page has not been sent yet: what
         // it let them see they never had, and the map it is sent with takes
         // from them what they no longer see.
         const leftToMap = stored.lightingEnabled && sightIsToTell(mapId, s.id);
         const theirs = viewer !== undefined && written.controlledBy === viewer;
         const seen = has.get(tokenId);
+        // One a frame took it from is told nothing now, and was told of its
+        // going since a request of theirs may have been read.
+        if (hasOtherLights || seen || had.has(tokenId) || sawTheDrag?.holding.has(s.id)) told.add(userId);
         if (seen) {
           s.emit('token.moved', moved);
           if (stored.lightingEnabled || (stored.fogEnabled && !theirs)) give(member, seen, mapId);
-        } else if (taken?.get(s.id) !== tokensGivenTo(member.userId) && ((had.has(tokenId) && !leftToMap) || (mayHave && sawTheDrag?.holding.has(s.id)))) {
+        } else if (taken?.get(s.id) !== tokensGivenTo(userId) && ((had.has(tokenId) && !leftToMap) || (mayHave && sawTheDrag?.holding.has(s.id)))) {
           s.emit('token:disappeared', { tokenId, mapId });
         }
         if (!theirs || !stored.lightingEnabled) continue;
@@ -373,6 +378,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           if (id !== tokenId && !has.has(id)) s.emit('token:disappeared', { tokenId: id, mapId });
         }
       }
+      return told;
     }));
   }
 
@@ -442,7 +448,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
   async function emitDragStart(campaignId: string, asRead: Token, readAt: number, mapId: string): Promise<void> {
     const { audience, token, members, settled } = await dragTold(campaignId, mapId, asRead, readAt);
     for (const s of members) {
-      const member = s as unknown as AuthenticatedSocket;
+      const member = asPage(s);
       if (!settled && member.role !== 'GM') continue;
       if (decidedFor(member, audience, token.id) && audience.holding.has(s.id)) {
         s.emit('token.move.start', { tokenId: token.id, mapId, movedBy: moverShownTo(token, member) });
@@ -475,7 +481,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
     const there: Token = { ...token, position: { x, y } };
     drag.sent = turn;
     for (const s of members) {
-      const member = s as unknown as AuthenticatedSocket;
+      const member = asPage(s);
       if (!settled && member.role !== 'GM') continue;
       const recipient = decidedFor(member, audience, token.id);
       if (!recipient) continue;
@@ -524,6 +530,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
       const recipientFor = frameRecipients(map, tokens, tokenId);
       const back = { tokenId, mapId, x: token.position.x, y: token.position.y, movedBy: null };
       turn.send(() => {
+        const told = new Set<string>();
         // Everyone decided for the drag, not only those still holding it: a
         // frame may have carried it out of someone's sight, and they are
         // given it back if it stands in their view.
@@ -531,7 +538,7 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
           // The carrier's own screen drew the drag itself.
           const carrier = s.id === socket.id;
           if (!carrier && !audience.recipients.has(s.id)) continue;
-          const member = s as unknown as AuthenticatedSocket;
+          const member = asPage(s);
           // A map the table has left since is the GM's again: nothing of it,
           // the token going included, goes to anyone else.
           if (!canReadMap(member.role, mapId, map.campaign.currentMapId)) continue;
@@ -541,8 +548,10 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
             s.emit('token.moved', back);
           } else if (carrier || audience.holding.has(s.id)) {
             s.emit('token:disappeared', { tokenId, mapId });
-          }
+          } else continue;
+          if (member.userId) told.add(member.userId);
         }
+        return told;
       });
     }));
   }
@@ -895,18 +904,21 @@ export function registerTokenHandlers(io: Server, socket: AuthenticatedSocket): 
         const recipientFor = frameRecipients(now, tokens, tokenId);
         const back = { tokenId, mapId, x: held.position.x, y: held.position.y, movedBy: null };
         turn.send(() => {
+          const told = new Set<string>();
           for (const s of stillInCampaign(members, campaignId)) {
             const mover = s.id === socket.id;
             if (!mover && !sawTheDrag?.recipients.has(s.id)) continue;
-            const member = s as unknown as AuthenticatedSocket;
+            const member = asPage(s);
             const recipient = recipientFor(s);
             if (recipient?.sees(held)) {
               if (!mover && sawTheDrag && !surelyHas(member, sawTheDrag, mapId)) give(member, recipient.shown(held), mapId);
               s.emit('token.moved', back);
             } else if (!mover && recipient && sawTheDrag?.holding.has(s.id)) {
               s.emit('token:disappeared', { tokenId, mapId });
-            }
+            } else continue;
+            if (member.userId) told.add(member.userId);
           }
+          return told;
         });
       });
       /** A drop refused before the map's lock is asked for: put back by the map as it is now. */

@@ -9039,6 +9039,10 @@ paths:
         under it (walls, lights). A map of another campaign answers 404 for
         everyone. Both are answered `Map not found`, as an id that names
         nothing is, on every map route.
+
+
+        One user's requests here and to `listLights` are answered one after
+        another, in the order they came, whichever maps they name.
       operationId: getMapById
       security:
         - cookieAuth: []
@@ -9671,6 +9675,9 @@ paths:
         in the order, whether or not this token is a combatant. Any other
         update sends the order again only if this token is in it. The order
         is sent once the update is answered, which does not wait for it.
+
+        One user's requests here are answered one after another, in the order
+        they came, whichever maps and tokens they name.
       operationId: updateToken
       security:
         - cookieAuth: []
@@ -10425,6 +10432,10 @@ paths:
         to. Their tokens are looked through in the order `tokens` has them, at
         least the first 20 and more than a hundred on most maps; another token
         or a light that only the later ones see is not sent, here or anywhere.
+
+
+        One user's requests here are answered one after another with those to
+        `getMapById`, in the order they came.
       operationId: listLights
       security:
         - cookieAuth: []

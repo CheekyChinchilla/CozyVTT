@@ -96,7 +96,7 @@ describe("a map's turn", () => {
     await tellInMapTurn(randomUUID(), {
       tell: async (turn) => {
         const read = await turn.workOut(lasting(400));
-        turn.send(() => { sent.push(read); });
+        turn.send(() => { sent.push(read); return 'everyone'; });
       },
       missed,
     });
@@ -133,7 +133,7 @@ describe("a map's turn", () => {
         turns.push(turn);
         await read.promise;
         try {
-          turn.send(() => { sent.push('first'); });
+          turn.send(() => { sent.push('first'); return 'everyone'; });
         } catch (error) {
           refused.settle(error);
           throw error;
@@ -141,7 +141,7 @@ describe("a map's turn", () => {
       },
       missed,
     });
-    await tellInMapTurn(mapId, { tell: async (turn) => turn.send(() => { sent.push('second'); }), missed: () => undefined });
+    await tellInMapTurn(mapId, { tell: async (turn) => turn.send(() => { sent.push('second'); return 'everyone'; }), missed: () => undefined });
     await first;
     // Kept before anyone else has the turn.
     expect(sent).toEqual(['kept', 'second']);

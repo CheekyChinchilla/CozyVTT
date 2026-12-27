@@ -18,7 +18,7 @@ import { orderFollows, resendInitiativeState } from './initiative';
 import { tokenNews } from '../fogTokens';
 import { tableOf, toldApart } from '../readAgain';
 import { noteSightChange } from '../sightChanges';
-import { bestEffort } from '../utils';
+import { asPage, bestEffort } from '../utils';
 
 const LAYER_GM_ONLY = 'Only the GM can toggle the spirit layer';
 const TOGGLE_GM_ONLY = 'Only the GM can toggle token visibility';
@@ -163,9 +163,9 @@ export function registerSpiritHandlers(io: Server, socket: AuthenticatedSocket):
           return {
             tell: (turn) => tellMap(io, campaignId, mapId, turn, { map: toggle.news }, (members) => {
               const toggled = { mapId, tokenId, visible, token: toggle.token, toggledBy: socket.userId, timestamp: new Date().toISOString() };
-              for (const s of members) {
-                if ((s as unknown as AuthenticatedSocket).role === 'GM') s.emit('spirit_layer.token.toggled', toggled);
-              }
+              const gms = members.map(asPage).filter((page) => page.role === 'GM');
+              for (const page of gms) page.emit('spirit_layer.token.toggled', toggled);
+              return new Set(gms.flatMap(({ userId }) => userId ?? []));
             }),
             missed: () => keepNews(io, campaignId, mapId, { map: toggle.news, tokens: [tokenId] }),
           };

@@ -22,7 +22,7 @@ import { inBackground } from './backgroundWork';
 import { givingWay, type InSteps } from './inSteps';
 import logger from './logger';
 import { createTurnQueue } from './turnQueue';
-import { toldApart, turnOf } from '../websocket/readAgain';
+import { toldApart, turnOf, type ToldTo } from '../websocket/readAgain';
 
 /**
  * Writers in line for each map in this process (see utils/turnQueue.ts): a
@@ -75,16 +75,21 @@ export interface MapTurn {
   /**
    * Work out what the pages are sent, ahead of sending it, with the server's
    * thread given back now and then to everybody else (givingWay). The turn
-   * is not given back for the time it takes.
+   * is not given back for the time it takes, the wait for another map's work
+   * to be done among it. A page's share at a time (workOutAhead in
+   * websocket/utils.ts), so a map with many waits its turn between them.
    */
   workOut<T>(work: InSteps<T>): Promise<T>;
   /**
    * Run `emit`, which sends and waits for nothing. Everything told in a turn
    * is sent through here, once all of it has been read: when the turn was
    * given back meanwhile (MAP_TURN_LIMITS), newer news may have gone, so this
-   * fails and nothing is sent.
+   * fails and nothing is sent. `emit` answers whom it sent anything, by their
+   * user ids: a request of theirs for the map is answered from a newer read
+   * (answerAsRead), and one of anybody else is not kept waiting, which would
+   * tell them of news that was not for them.
    */
-  send(emit: () => void): void;
+  send(emit: () => ToldTo): void;
   /** Whether the turn has been given back. */
   readonly over: boolean;
 }
@@ -151,8 +156,13 @@ async function tellThenRelease(mapIds: readonly string[], { tell, missed }: MapT
     },
     send(emit) {
       if (over) throw new Error("The map's turn is over, so nothing is sent");
-      for (const mapId of mapIds) toldApart(turnOf(mapId));
-      emit();
+      // Of one that fails on its way, whoever may have been sent some of it.
+      let to: ToldTo = 'everyone';
+      try {
+        to = emit();
+      } finally {
+        for (const mapId of mapIds) toldApart(turnOf(mapId), to);
+      }
     },
   };
   let timer: ReturnType<typeof setTimeout> | undefined;

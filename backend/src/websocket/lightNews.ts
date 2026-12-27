@@ -20,7 +20,7 @@ import { sendAsRead, tableOf } from './readAgain';
 import { keepNews, tellingOr } from './shared';
 import { noteSightChange } from './sightChanges';
 import { resendSightAfterChange } from './sightResend';
-import { campaignSockets, forEachReader, stillInCampaign } from './utils';
+import { asPage, campaignSockets, stillInCampaign, workOutAhead } from './utils';
 
 /**
  * How those who may read a map are told that the GM changed its lights, which
@@ -39,28 +39,30 @@ export function tellingLights(io: Server, campaignId: string, mapId: string, bef
     const seesSpirits = planesOn(map.tokens, map.campaign);
     const [has, had] = [lightsOf(map, seesSpirits), lightsOf(map, seesSpirits, before)];
     if (first) {
-      await turn.workOut(forEachReader(members, campaignId, mapId, map.campaign.currentMapId, function* (page) {
+      await workOutAhead(turn, members, campaignId, mapId, map.campaign.currentMapId, function* (page) {
         yield* has.ahead(page);
         if (!lightsHeldBy(page, mapId)) yield* had.ahead(page);
-      }));
+      });
     }
     return { members, map, has, had };
   }, (read) => turn.send(() => {
-    if (!read) return;
+    /** Whom it was told, by their user ids, and the connections of those it changed anything for. */
+    const [told, changedFor] = [new Set<string>(), new Set<string>()];
+    if (!read) return told;
     const { members, map, has, had } = read;
-    const changedFor = new Set<string>();
-    for (const s of stillInCampaign(members, campaignId)) {
-      const page = s as unknown as AuthenticatedSocket;
+    for (const page of stillInCampaign(members, campaignId).map(asPage)) {
       if (!canReadMap(page.role, mapId, map.campaign.currentMapId)) continue;
       if (page.role === 'GM') {
         const data = { ...toGm.data, ...extra };
         if (toGm.event === 'lights:replaced') emitNewestState(page, 'lights:replaced', data, mapId);
         else page.emit(toGm.event, data);
-      } else if (tellLights(page, mapId, has(s), { had: () => had(s), extra })) {
+      } else if (tellLights(page, mapId, has(page), { had: () => had(page), extra })) {
         changedFor.add(page.id);
-      }
+      } else continue;
+      if (page.userId) told.add(page.userId);
     }
     resendSightAfterChange(io, campaignId, mapId, changedFor);
+    return told;
   })));
 }
 
@@ -79,9 +81,10 @@ export function tellingLightsAsked(io: Server, campaignId: string, mapId: string
       if (first && canReadMap(asker.role, mapId, map.campaign.currentMapId)) await turn.workOut(has.ahead(asker));
       return { currentMapId: map.campaign.currentMapId, has };
     }, (read) => turn.send(() => {
-      if (!read || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, read.currentMapId)) return;
+      if (!read || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, read.currentMapId)) return new Set();
       forgetLights(asker);
       tellLights(asker, mapId, read.has(asker));
+      return new Set(asker.userId ? [asker.userId] : []);
     })),
     missed: () => keepNews(io, campaignId, mapId, { lightsAsked: asker.userId ? [asker.userId] : [] }),
   };

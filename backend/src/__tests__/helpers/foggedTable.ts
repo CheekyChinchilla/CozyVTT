@@ -17,9 +17,8 @@ import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampai
 import { createWsTestServer, type WsTestServer } from './websocket-test-server';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import * as background from '../../utils/backgroundWork';
-import { campaignSockets } from '../../websocket/utils';
+import { asPage, campaignSockets } from '../../websocket/utils';
 import { forgetLights } from '../../websocket/lightsHeld';
-import type { AuthenticatedSocket } from '../../websocket/auth';
 
 /** The map's size in cells, and a cell's in pixels. */
 export const COLS = 20;
@@ -255,7 +254,7 @@ export async function foggedTable(label: string): Promise<FoggedTable> {
       await settled();
       for (const listener of everyone) listener.clear();
       // None has been sent a light of the map as it now is.
-      for (const connection of await campaignSockets(server.io, campaign.id)) forgetLights(connection as unknown as AuthenticatedSocket);
+      for (const connection of await campaignSockets(server.io, campaign.id)) forgetLights(asPage(connection));
     },
     async fetched() {
       const base = `/api/campaigns/${campaign.id}`;
