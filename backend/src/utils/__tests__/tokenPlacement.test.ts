@@ -22,7 +22,17 @@ jest.mock('../rules/markedRuns', () => {
 
 const map = { width: 10, height: 10 };
 const one = { width: 1, height: 1 };
+const two = { width: 2, height: 2 };
 const at = (x: number, y: number, size = one, layer = 'token') => ({ position: { x, y }, size, layer });
+
+/** A number from 0 up to 1, the same ones in every run. */
+function numbers(seed: number): () => number {
+  let held = seed;
+  return () => {
+    held = (held * 1103515245 + 12345) % 2 ** 31;
+    return held / 2 ** 31;
+  };
+}
 
 describe('nearestFreePosition', () => {
   it.each([[0, 1], [-2, 1], [0.5, 0.5]])('counts a token stored with the size %p by %p as standing on its square', (width, height) => {
@@ -90,13 +100,57 @@ describe('nearestFreePosition', () => {
     }
     expect(nearestFreePosition({ x: 6, y: 5 }, one, 'token', map, across)).toEqual({ x: 6, y: 5 });
   });
+
+  it('is the square the rule gives, whatever the tokens there cover', () => {
+    const next = numbers(5);
+    const [width, height] = [13, 11];
+    let moved = 0;
+    for (let round = 0; round < 60; round++) {
+      const size = { width: 1 + (round % 4), height: 1 + (Math.floor(round / 4) % 3) };
+      const whole = round % 2 === 0;
+      const put = (length: number) => (whole ? Math.floor(next() * (length + 2)) - 1 : roundPosition(next() * (length + 2) - 1));
+      // Some past the edges, some uneven, and one as wide as an old map may hold.
+      const others = Array.from({ length: round / 3 }, (_, i) => at(put(width), put(height), { width: i === 9 ? 1e6 : 1 + Math.floor(next() * 3), height: 1 + Math.floor(next() * 3) }));
+      const start = { x: Math.max(0, Math.min(put(width), width - size.width)), y: Math.max(0, Math.min(put(height), height - size.height)) };
+      const meets = (from: number, length: number, otherFrom: number, otherLength: number) => from < Math.ceil(otherFrom + otherLength) && from + length > Math.floor(otherFrom);
+      const squares = Array.from({ length: width * height }, (_, i) => ({ x: i % width, y: Math.floor(i / width) }))
+        .filter(({ x, y }) => x + size.width <= width && y + size.height <= height)
+        .filter(({ x, y }) => !others.some((other) => meets(x, size.width, other.position.x, other.size.width) && meets(y, size.height, other.position.y, other.size.height)))
+        .map((square) => ({ ...square, far: (square.x - start.x) ** 2 + (square.y - start.y) ** 2 }))
+        .sort((a, b) => a.far - b.far || a.y - b.y || a.x - b.x);
+      const expected = squares[0] ?? { x: Math.round(start.x), y: Math.round(start.y) };
+      const got = nearestFreePosition(start, size, 'token', { width, height }, others);
+      expect(got).toEqual({ x: expected.x, y: expected.y });
+      if (got.x !== start.x || got.y !== start.y) moved += 1;
+    }
+    expect(moved).toBeGreaterThan(20);
+  });
+
+  // It is asked while the map is locked, and a map may hold tokens stored before sizes had a limit.
+  // The new one may stand with its bottom edge on 99 lines. One ten squares wide takes 11 of them, or 10 at the edge, and one far wider all from its own up.
+  it.each([
+    [10, 10 * (10 + 9 * 11), { x: 91, y: 3 }],
+    [1e6, 10 * (99 + 91 + 82 + 73 + 64 + 55 + 46 + 37 + 28 + 19), { x: 3, y: 3 }],
+  ])('marks each line a token %i squares wide takes once, however much of it that is', (wide, lines, expected) => {
+    const others = Array.from({ length: 100 }, (_, i) => at((i % 10) * 9, Math.floor(i / 10) * 9, { width: wide, height: wide }));
+    Object.assign(mockWork, { marked: 0, asked: 0 });
+    const got = nearestFreePosition({ x: 3, y: 3 }, two, 'token', { width: 100, height: 100 }, others);
+    expect(got).toEqual(expected);
+    expect(mockWork.marked).toBe(lines);
+    // Each of its places is asked about once at most, and with none free every one is.
+    expect(mockWork.asked).toBeGreaterThanOrEqual(wide > 10 ? 99 * 99 : 99);
+    expect(mockWork.asked).toBeLessThanOrEqual(99 * 99);
+  });
+
+  it('keeps a token larger than the map at the start', () => {
+    expect(nearestFreePosition({ x: 3, y: 3 }, { width: 10, height: 3 }, 'token', { width: 4, height: 4 }, [at(1, 1)])).toEqual({ x: 0, y: 1 });
+  });
 });
 
 describe('placeWithNoDrop', () => {
   type Point = { x: number; y: number };
   type HexMap = { width: number; height: number; gridType: HexLayout };
   type Placed = ReturnType<typeof at>;
-  const two = { width: 2, height: 2 };
   const LINE_APART = Math.sqrt(3) / 2;
   const TO_CORNER = 1 / Math.sqrt(3);
   const between = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -231,15 +285,6 @@ describe('placeWithNoDrop', () => {
     const [last] = placed.splice(39, 1);
     expect(placeWithNoDrop(placed[0].position, one, 'token', long, placed)).toEqual(last.position);
   });
-
-  /** A number from 0 up to 1, the same ones in every run. */
-  function numbers(seed: number): () => number {
-    let held = seed;
-    return () => {
-      held = (held * 1103515245 + 12345) % 2 ** 31;
-      return held / 2 ** 31;
-    };
-  }
 
   // Half of the tokens there stand on hexes and half between them, as after the map's kind was changed.
   it.each(HEX_GRID_TYPES)('is the place the rule gives on a map of %s, however the tokens there stand', (gridType) => {

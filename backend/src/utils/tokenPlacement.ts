@@ -11,6 +11,7 @@
 import { isClearPlace, nearestClearPlace } from './rules/clearPlaces';
 import { isFreePlace, nearestFreePlace, positionAbout, tokenSite, tokensStanding } from './rules/hexPlaces';
 import { gridTypeOf, HEX_GRID_TYPES, type HexLayout } from './rules/mapGrid';
+import { addUpRuns, isMarked, markRun, noRuns } from './rules/markedRuns';
 import { clampTokenPosition, footprintOf, placeOf } from './tokenCentre';
 
 type Point = { x: number; y: number };
@@ -45,43 +46,31 @@ export function nearestFreePosition(
   others: readonly PlacedToken[],
 ): Point {
   const from = clampTokenPosition(start, size, map);
-  const cols = map.width;
-  const rows = map.height;
+  const lastX = map.width - size.width;
+  const lastY = map.height - size.height;
 
-  // Squares covered by other tokens on this layer, as running totals so that
-  // whether a footprint is clear is a few additions however many tokens
-  // there are.
-  const covered = new Uint8Array(cols * rows);
+  // The squares its bottom left one cannot be, as another token covers one it
+  // would: a run on each line of them. A run costs the same however long it
+  // is, and a map may hold a token stored before sizes had a limit.
+  const taken = noRuns(Math.max(0, lastY + 1), Math.max(0, lastX + 1));
   for (const other of others) {
     if ((other.layer ?? 'token') !== layer) continue;
     // One with no place on the map covers none of it.
     const place = placeOf(other.position);
     if (!place) continue;
     const { width, height } = footprintOf(other.size);
-    const x0 = Math.max(0, Math.floor(place.x));
-    const y0 = Math.max(0, Math.floor(place.y));
-    const x1 = Math.min(cols, Math.ceil(place.x + width));
-    const y1 = Math.min(rows, Math.ceil(place.y + height));
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) covered[y * cols + x] = 1;
+    const [left, right] = [Math.floor(place.x) - size.width + 1, Math.ceil(place.x + width) - 1];
+    const top = Math.min(lastY, Math.ceil(place.y + height) - 1);
+    for (let y = Math.max(0, Math.floor(place.y) - size.height + 1); y <= top; y++) markRun(taken, y, left, right);
   }
-  const stride = cols + 1;
-  const totals = new Int32Array(stride * (rows + 1));
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      totals[(y + 1) * stride + x + 1] = covered[y * cols + x] + totals[y * stride + x + 1] + totals[(y + 1) * stride + x] - totals[y * stride + x];
-    }
-  }
-  const clear = (x: number, y: number): boolean =>
-    totals[(y + size.height) * stride + x + size.width] - totals[y * stride + x + size.width] - totals[(y + size.height) * stride + x] + totals[y * stride + x] === 0;
+  addUpRuns(taken);
 
   let best: Point | null = null;
   let bestDistance = Infinity;
-  const lastX = cols - size.width;
-  const lastY = rows - size.height;
   for (let y = 0; y <= lastY; y++) {
     for (let x = 0; x <= lastX; x++) {
       const distance = (x - from.x) ** 2 + (y - from.y) ** 2;
-      if (distance >= bestDistance || !clear(x, y)) continue;
+      if (distance >= bestDistance || isMarked(taken, y, x)) continue;
       best = { x, y };
       bestDistance = distance;
     }

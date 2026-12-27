@@ -13,7 +13,8 @@
  * A token takes a run of places on each line near it. A run is counted in at
  * its first place and out past its last, and one walk over the table then adds
  * the ends up, so marking costs the same however long a run is. The places a
- * new token may stand on a map of hexes are found by it (hexPlaces.ts).
+ * new token may stand on a map of hexes are found by it (hexPlaces.ts), and
+ * the squares the server puts one on by itself (its utils/tokenPlacement.ts).
  */
 
 /** Lines of `places` places each, counted from 0. Read it once addUpRuns has gone over it. */
