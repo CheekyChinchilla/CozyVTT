@@ -568,6 +568,7 @@ export function deriveReadableTokens(colors: ThemeColors): Record<string, string
   const andInkWash = [...everywhere, over(colors.ink, colors.paper, 0.1), over(colors.ink, colors.bgSurface, 0.1)];
   const lightText = relativeLuminance(parseRgb(colors.ink)) > relativeLuminance(parseRgb(colors.paper));
   const brandText = ensureReadableChannels('255 255 255', colors.brand);
+  const accentText = ensureReadableChannels(colors.accentText, colors.accent);
 
   return {
     '--rgb-ink-secondary': ensureReadableOnAll(colors.inkSecondary, andInkWash),
@@ -576,7 +577,9 @@ export function deriveReadableTokens(colors: ThemeColors): Record<string, string
     '--rgb-ink-muted': ensureReadableOnAll(colors.inkMuted, lightText ? [...andInkWash, BROWSER_DARK_BOX] : andInkWash),
     // Label on an accent-filled button. Authored values that already contrast
     // are kept; the rest are nudged until the label is legible.
-    '--rgb-accent-text': ensureReadableChannels(colors.accentText, colors.accent),
+    '--rgb-accent-text': accentText,
+    // The accent button's hover, the theme's own where the label reads on it.
+    '--rgb-accent-hover': ensureReadableChannels(colors.accentHover, accentText),
     // Label on a brand-filled button or tick: white where it reads, a shade
     // nudged from white where the brand is too light for it.
     '--rgb-brand-text': brandText,

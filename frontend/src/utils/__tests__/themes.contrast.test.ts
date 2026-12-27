@@ -91,6 +91,14 @@ describe('preset theme contrast', () => {
       ).toBeGreaterThanOrEqual(AA_TEXT);
     });
 
+    // Light text on Shadow Realm's lighter hover fell to 3.5:1.
+    it('accent button label meets AA on the hovered fill', () => {
+      const label = derived['--rgb-accent-text'];
+      const hovered = derived['--rgb-accent-hover'];
+      const ratio = contrastRatioChannels(label, hovered);
+      expect(ratio, `${theme.name}: accent-text (${label}) on accent-hover (${hovered}) = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_TEXT);
+    });
+
     // White on the brand fill fell to 2.7:1 in Obsidian Night, so a label on
     // brand is derived as the accent button's is: white where it reads.
     it('brand button label meets AA against the brand fill', () => {

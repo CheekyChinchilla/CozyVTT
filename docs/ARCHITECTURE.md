@@ -477,8 +477,8 @@ read bare channels as a color and paint nothing.
    `ink-secondary` and `ink-muted` are derived the same way against a 10% wash of the ink, which
    inset panels and hovered rows use. Authored values that already pass are left alone.
    `ink-muted` is also the placeholder of every text box, so a box with a fill of its own that is
-   not one of the theme's names a `placeholder-…` color. A few fills are derived too: the brand
-   button's hover, the danger button, and `glass`, which is a wash of white under dark text and
+   not one of the theme's names a `placeholder-…` color. A few fills are derived too: the accent and
+   brand buttons' hover, the danger button, and `glass`, which is a wash of white under dark text and
    the paper itself under light text, where a wash would bring the panel nearer to the words.
    Custom themes get the same treatment, so a user-picked palette cannot produce unreadable text.
    The first-paint defaults in index.css's `:root` are the default theme's derived values, and
