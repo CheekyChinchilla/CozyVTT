@@ -196,7 +196,7 @@ export default function GmLightControls({
           if (next) onCollapse?.();
         }}
       >
-        <span className="text-xs text-amber-400/70 font-medium uppercase tracking-wide">
+        <span className="text-xs text-amber-300 font-medium uppercase tracking-wide">
           Lights
           {lightCount > 0 && (
             <>{' '}<span className="text-stone-400 normal-case">({lightCount})</span></>
@@ -209,7 +209,7 @@ export default function GmLightControls({
         <div id={bodyId} className="flex flex-col gap-2 p-2 pt-1">
           {/* Warning when lighting is off */}
           {!lightingEnabled && (
-            <div className="text-[10px] text-amber-400/60 bg-amber-400/5 rounded-sm px-1.5 py-1 border border-amber-400/10">
+            <div className="text-[10px] text-amber-400 bg-amber-400/5 rounded-sm px-1.5 py-1 border border-amber-400/10">
               Dynamic lighting is off. Enable it in Edit Map for lights to affect player visibility.
             </div>
           )}
@@ -230,7 +230,7 @@ export default function GmLightControls({
             </label>
           )}
           {lightingEnabled && !globalIllumination && lightCount === 0 && (
-            <div className="text-[10px] text-amber-400/60 bg-amber-400/5 rounded-sm px-1.5 py-1 border border-amber-400/10">
+            <div className="text-[10px] text-amber-400 bg-amber-400/5 rounded-sm px-1.5 py-1 border border-amber-400/10">
               No lights placed and Global Illumination is off: players see only their darkvision.
             </div>
           )}

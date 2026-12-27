@@ -137,7 +137,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
       {/* Save and Done head the panel, as the phone's strip has them: at the
           foot, under every tool's settings, Save scrolled out of sight. */}
       <div className="flex items-center gap-1.5">
-        <h2 className="flex-1 text-xs text-amber-400/70 font-medium uppercase tracking-wide">Mapmaker</h2>
+        <h2 className="flex-1 text-xs text-amber-300 font-medium uppercase tracking-wide">Mapmaker</h2>
         <button
           type="button"
           onClick={onSave}
@@ -159,7 +159,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
         </button>
       </div>
       {unsaved && !saving && (
-        <p className="text-[11px] leading-snug text-amber-200/80">Not saved yet: on your screen only. Done keeps it on the map until you save.</p>
+        <p className="text-[11px] leading-snug text-amber-200">Not saved yet: on your screen only. Done keeps it on the map until you save.</p>
       )}
       {signedOut && unsaved && <SignedOutNotice />}
 

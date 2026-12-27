@@ -4847,7 +4847,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
                 title={spiritTokensLabel}
                 aria-label={spiritTokensLabel}
               >
-                <Ghost className={`w-4 h-4 ${gmShowSpiritTokens ? 'text-spirit-ink' : 'text-stone-gray/40'}`} />
+                <Ghost className={`w-4 h-4 ${gmShowSpiritTokens ? 'text-spirit-ink' : ''}`} />
               </Button>
             </div>
           )}
@@ -5283,7 +5283,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           </div>
           )}
 
-          <p className="text-xs text-stone-gray/70">
+          <p className="text-xs text-stone-gray">
             {aoeAnchor ? 'Click map to reposition' : 'Click map to place shape'}
           </p>
           {/* Cone and line pivot about the square or hex you click, so most of the
@@ -5291,7 +5291,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
               the escape hatch for an effect cast at a distance — a wall of
               fire, say. */}
           {(aoeConfig.shape === 'cone' || aoeConfig.shape === 'line') && (hasGrid || aoeAnchor) && (
-            <p className="text-xs text-stone-gray/70">
+            <p className="text-xs text-stone-gray">
               {/* A finger has no hover to aim with, nor an Alt key. */}
               {aoeAnchor
                 ? (coarsePointer
@@ -5393,7 +5393,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           <div className="text-center">
             <Grid3x3 className="w-12 h-12 text-brand-ink/30 mx-auto mb-3" />
             <p className="text-sm text-warm-gray mb-2">No map loaded</p>
-            <p className="text-xs text-stone-gray/70">
+            <p className="text-xs text-stone-gray">
               {isGM
                 ? `Open ${MAP_LIBRARY_TOOL.label} and choose Create Map.`
                 : 'Your GM has not put a map on the table yet.'}
