@@ -467,7 +467,7 @@ read bare channels as a color and paint nothing.
 | **Ink variants** | `brand-ink`, `accent-ink`, `spirit-ink`, `danger-ink`, `success-ink`, `warning-ink`, `info-ink` | **Text** in that color |
 | States | `danger`, `success`, `warning`, `info`, `spirit` | Status fills, borders, tints |
 
-**Four rules keep themes readable:**
+**Five rules keep themes readable:**
 
 1. **Use `-ink` when the color is text.** `accent` is a fill — as text it measured as low as 1.84:1.
    The `-ink` variants are derived per theme by `deriveReadableTokens`
@@ -487,6 +487,10 @@ read bare channels as a color and paint nothing.
 4. **Never use Tailwind's `dark:` variant.** It follows the computer's light or dark setting
    (`prefers-color-scheme`), which the theme does not set: `color-scheme` from rule 2 changes only
    the browser's own controls. The tokens already follow the theme.
+5. **Use a text color whole.** `text-stone-gray/60`, or an opacity over words, undoes what rule 1
+   worked out: the muted ink clears AA by little, and at 60% it falls to 2.5:1. To set a hint apart,
+   use `text-ink-muted`, its size or its weight. A control that is off, and a picture beside words
+   that say the same, may be paler.
 
 Each rule is enforced by a test. `utils/__tests__/themeTokens.test.ts` fails when text uses a plain
 fill token such as `text-danger` (rule 1), when raw palette colors appear outside the two exempt
@@ -495,6 +499,8 @@ sheet's header colour presets, which are the player's choice), and on any `dark:
 `utils/__tests__/themeColorScheme.test.ts` checks `color-scheme` for every preset and for custom
 themes (rule 2), and `utils/__tests__/themes.contrast.test.ts` checks that every preset theme's text
 tokens, the `-ink` ones included, meet AA on the backgrounds and tints they are used on.
+`src/__tests__/partStrengthText.test.ts` holds rule 5: it lists every text color used in part, each
+with why it may be, and fails on one more.
 
 ### Data Flow (Campaign Page)
 

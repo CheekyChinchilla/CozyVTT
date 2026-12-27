@@ -117,7 +117,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A die that a roll dropped no longer wears a critical's colour.** A dropped 20 or 1 stayed green or red under its strike in the dice log. A dropped die is now drawn in the muted text colour, and its number can be read.
 
-- **The hints in Create Map and Edit Map are easier to read.** Those under the settings and the map preview, and the zoom figure above it, were drawn at half strength. They now have the same colour as the words beside them.
+- **Small text is easier to read, in every theme.** Hints, labels, times and counts across the app, in **Create Map** and **Edit Map** too, were drawn in part of their colour, and some could hardly be seen. They now take the whole of it, as do the words on a character sheet's coloured header and in its boxes.
 
 - **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.
 
