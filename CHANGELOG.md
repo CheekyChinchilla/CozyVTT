@@ -115,7 +115,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Fit to Screen shows the whole of a very large map.** It stopped at 10%, as **Zoom Out** and the mouse wheel did, so a map of 500 squares could run past the edges of the view. Grid lines too close to tell apart are left out until you zoom in, in the preview of **Create Map** and **Edit Map** too. See [Moving Around the Map](docs/USER_GUIDE.md#moving-around-the-map).
 
-- **The hints under the map preview in Create Map and Edit Map are easier to read.** They and the zoom figure above the preview were drawn at half strength, and now have the same colour as the headings beside them.
+- **The hints in Create Map and Edit Map are easier to read.** Those under the settings and the map preview, and the zoom figure above it, were drawn at half strength. They now have the same colour as the words beside them.
 
 - **The map's toolbar fits the narrowest phones.** On a screen 320 pixels wide its last button, **More**, ran past the toolbar to the screen's edge.
 
