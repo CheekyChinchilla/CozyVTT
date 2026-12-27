@@ -41,6 +41,7 @@
   --color-ink-secondary: rgb(var(--rgb-ink-secondary));
   --color-ink-muted: rgb(var(--rgb-ink-muted));
   --color-paper: rgb(var(--rgb-paper));
+  --color-glass: rgb(var(--rgb-glass));
   --color-danger: rgb(var(--rgb-danger));
   --color-spirit: rgb(var(--rgb-spirit));
 
@@ -231,8 +232,10 @@
 }
 
 @utility glass-panel {
-  /* Glassmorphism Panel */
-  @apply bg-white/10 backdrop-blur-cozy border border-white/20 rounded-cozy shadow-lg;
+  /* Glassmorphism Panel. The glass is a wash of white in a light theme and
+     the paper in a dark one (themes.ts, deriveReadableTokens), so text reads
+     in the panel wherever it reads on the paper. */
+  @apply bg-glass backdrop-blur-cozy border border-white/20 rounded-cozy shadow-lg;
 }
 
 @utility btn-primary {
@@ -424,6 +427,7 @@
     --rgb-brand-text: 255 255 255;
     --rgb-brand-hover: 65 82 69;
     --rgb-danger-fill: 192 57 43;
+    --rgb-glass: 255 255 255 / 10%;
     --rgb-accent-ink: 129 86 41;
     --rgb-spirit-ink: 100 50 200;
     --rgb-danger-ink: 140 41 31;

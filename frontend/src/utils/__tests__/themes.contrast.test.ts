@@ -12,8 +12,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { PRESET_THEMES, deriveReadableTokens, type ThemeColors } from '@/themes';
-import { contrastRatioChannels, AA_TEXT, AA_LARGE } from '../color';
+import { PRESET_THEMES, buildCustomThemeColors, deriveReadableTokens, type ThemeColors } from '@/themes';
+import { contrastRatioChannels, over, AA_TEXT, AA_LARGE } from '../color';
 
 /** Backgrounds text is rendered on, by the token that provides them. */
 const BACKGROUNDS = ['bgBase', 'bgSurface', 'paper'] as const;
@@ -117,33 +117,26 @@ describe('preset theme contrast', () => {
   });
 });
 
-/** `fill` laid over `background` at `alpha`, as `bg-danger/15` draws it. */
-function over(fill: string, background: string, alpha: number): string {
-  const f = fill.split(/\s+/).map(Number);
-  const b = background.split(/\s+/).map(Number);
-  return f.map((v, i) => Math.round(v * alpha + b[i] * (1 - alpha))).join(' ');
-}
-
 // Text sits on tints too: a chip or panel is its colour at 10 to 15% with the
 // -ink text on it (the alert and badge classes, and the sheets), and an inset
 // panel or a hovered row is a wash of the ink at 5 to 10%. Text derived only
 // against plain paper fell to about 3.5:1 there in the dark themes.
-describe('text on tints', () => {
-  const STATES = [
-    ['danger-ink', (c: ThemeColors) => c.danger],
-    ['spirit-ink', (c: ThemeColors) => c.spirit],
-    ['accent-ink', (c: ThemeColors) => c.accent],
-    ['brand-ink', (c: ThemeColors) => c.brand],
-    ['success-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-success']],
-    ['warning-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-warning']],
-    ['info-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-info']],
-    ['token-friendly-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-token-friendly']],
-    ['token-hostile-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-token-hostile']],
-    ['token-neutral-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-token-neutral']],
-    ['token-player-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-token-player']],
-    ['token-object-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-token-object']],
-  ] as const;
+const STATES = [
+  ['danger-ink', (c: ThemeColors) => c.danger],
+  ['spirit-ink', (c: ThemeColors) => c.spirit],
+  ['accent-ink', (c: ThemeColors) => c.accent],
+  ['brand-ink', (c: ThemeColors) => c.brand],
+  ['success-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-success']],
+  ['warning-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-warning']],
+  ['info-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-info']],
+  ['token-friendly-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-token-friendly']],
+  ['token-hostile-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-token-hostile']],
+  ['token-neutral-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-token-neutral']],
+  ['token-player-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-token-player']],
+  ['token-object-ink', (_c: ThemeColors, d: Record<string, string>) => d['--rgb-token-object']],
+] as const;
 
+describe('text on tints', () => {
   describe.each(PRESET_THEMES.map((t) => [t.name, t] as const))('%s', (_name, theme) => {
     const derived = deriveReadableTokens(theme.colors);
 
@@ -195,5 +188,53 @@ describe("the dice log's dimmed die", () => {
         expect(ratio, `${theme.name}: ink-muted on ${entry} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_TEXT);
       }
     }
+  });
+});
+
+// A panel of glass lies on the page or, in a drawer or a window, on the
+// paper. A wash of white over a dark theme's paper left the muted text at
+// 4.2:1, and a badge there at 3.6:1.
+describe('text in a glass panel', () => {
+  /** The panel as it is drawn over `background`. */
+  const glassOver = (derived: Record<string, string>, background: string) => {
+    const [channels, part] = derived['--rgb-glass'].split(' / ');
+    return over(channels, background, part ? parseFloat(part) / 100 : 1);
+  };
+
+  describe.each(PRESET_THEMES.map((t) => [t.name, t] as const))('%s', (_name, theme) => {
+    const derived = deriveReadableTokens(theme.colors);
+    const panels = BACKGROUNDS.map((bg) => [bg, glassOver(derived, theme.colors[bg])] as const);
+
+    it.each(TEXT_TOKENS.map((token) => [token.label, token] as const))('%s meets AA in it, on the page and on the paper', (label, token) => {
+      const fg = token.resolve(theme.colors, derived);
+      for (const [bg, panel] of panels) {
+        const ratio = contrastRatioChannels(fg, panel);
+        expect(ratio, `${theme.name}: ${label} in a glass panel over ${bg} (${panel}) = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(token.threshold);
+      }
+    });
+
+    it.each(STATES)('%s meets AA on its tint in it', (token, fill) => {
+      for (const [bg, panel] of panels) {
+        for (const part of [0.15, 0.3]) {
+          const back = over(fill(theme.colors, derived), panel, part);
+          const ratio = contrastRatioChannels(derived[`--rgb-${token}`], back);
+          expect(ratio, `${theme.name}: ${token} on its tint in a glass panel over ${bg} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_TEXT);
+        }
+      }
+    });
+
+    it.each(['--rgb-ink-secondary', '--rgb-ink-muted'])('%s meets AA on a wash of the ink in it', (token) => {
+      for (const [bg, panel] of panels) {
+        const ratio = contrastRatioChannels(derived[token], over(theme.colors.ink, panel, 0.1));
+        expect(ratio, `${theme.name}: ${token} on a wash in a glass panel over ${bg} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+    });
+  });
+
+  it('is the paper in a custom theme with light text, and a wash of white in one with dark text', () => {
+    const custom = (background: string, text: string) => buildCustomThemeColors({ primary: '120 160 120', accent: '200 150 90', background, text });
+    const night = custom('25 25 30', '230 230 230');
+    expect(deriveReadableTokens(night)['--rgb-glass']).toBe(night.paper);
+    expect(deriveReadableTokens(custom('240 238 230', '40 40 40'))['--rgb-glass']).toBe('255 255 255 / 10%');
   });
 });

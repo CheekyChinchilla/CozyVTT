@@ -463,7 +463,7 @@ read bare channels as a color and paint nothing.
 |---|---|---|
 | Brand / accent | `brand`, `brand-dark`, `accent`, `accent-hover`, `accent-text` | Fills: buttons, borders, highlights |
 | Text | `ink`, `ink-secondary`, `ink-muted` | Body, secondary and muted text |
-| Surfaces | `canvas`, `surface`, `surface-light`, `surface-dark`, `paper` | Page and panel backgrounds |
+| Surfaces | `canvas`, `surface`, `surface-light`, `surface-dark`, `paper`, `glass` | Page and panel backgrounds; `glass` is the fill of `glass-panel` |
 | **Ink variants** | `brand-ink`, `accent-ink`, `spirit-ink`, `danger-ink`, `success-ink`, `warning-ink`, `info-ink` | **Text** in that color |
 | States | `danger`, `success`, `warning`, `info`, `spirit` | Status fills, borders, tints |
 
@@ -476,6 +476,9 @@ read bare channels as a color and paint nothing.
    clears WCAG AA against that theme's surfaces, and against its own tint (a chip or alert at 15%).
    `ink-secondary` and `ink-muted` are derived the same way against a 10% wash of the ink, which
    inset panels and hovered rows use. Authored values that already pass are left alone.
+   A few fills are derived too: the brand
+   button's hover, the danger button, and `glass`, which is a wash of white under dark text and
+   the paper itself under light text, where a wash would bring the panel nearer to the words.
    Custom themes get the same treatment, so a user-picked palette cannot produce unreadable text.
    The first-paint defaults in index.css's `:root` are the default theme's derived values, and
    `themeVariables.test.ts` holds them to it.

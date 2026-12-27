@@ -16,7 +16,7 @@
  */
 
 import { TOKEN_HUES } from './utils/tokenColours';
-import { ensureReadableChannels, ensureReadableOnAll, parseRgb, readableTextOn, relativeLuminance } from './utils/color';
+import { ensureReadableChannels, ensureReadableOnAll, over, parseRgb, readableTextOn, relativeLuminance } from './utils/color';
 
 export interface ThemeColors {
   brand: string;
@@ -544,14 +544,8 @@ export const STATE_HUES = {
  *   - a clamped `inkMuted`: authored values that already pass are returned
  *     unchanged, so this only moves the themes whose muted text is genuinely
  *     too faint.
+ * With them are the few fills that depend on which way the text goes.
  */
-/** `fill` laid over `background` at `alpha`, as `bg-danger/15` draws it. */
-function over(fill: string, background: string, alpha: number): string {
-  const f = fill.split(/\s+/).map(Number);
-  const b = background.split(/\s+/).map(Number);
-  return f.map((v, i) => Math.round(v * alpha + b[i] * (1 - alpha))).join(' ');
-}
-
 export function deriveReadableTokens(colors: ThemeColors): Record<string, string> {
   const onPage = [colors.bgBase, colors.bgSurface];
   const onPaper = [colors.paper];
@@ -566,6 +560,7 @@ export function deriveReadableTokens(colors: ThemeColors): Record<string, string
     ...everywhere.map((bg) => over(fill, bg, 0.3)),
   ];
   const andInkWash = [...everywhere, over(colors.ink, colors.paper, 0.1), over(colors.ink, colors.bgSurface, 0.1)];
+  const lightText = relativeLuminance(parseRgb(colors.ink)) > relativeLuminance(parseRgb(colors.paper));
   const brandText = ensureReadableChannels('255 255 255', colors.brand);
 
   return {
@@ -583,6 +578,11 @@ export function deriveReadableTokens(colors: ThemeColors): Record<string, string
     // The danger button's fill: the theme's danger colour, darkened until a
     // white label reads on it.
     '--rgb-danger-fill': ensureReadableChannels(colors.danger, '255 255 255'),
+    // The glass panel's fill, over the page or the paper. Under dark text it
+    // is a wash of white, which takes the page away from the text. Under
+    // light text a wash of white brings the paper nearer to the text than the
+    // text is worked out for, so the panel is the paper itself.
+    '--rgb-glass': lightText ? colors.paper : '255 255 255 / 10%',
     // brand is a fill in ~290 places (buttons, borders) AND text in ~470.
     // The fill keeps the authored color; text uses this readable shade of it.
     '--rgb-brand-ink': ensureReadableOnAll(colors.brand, andItsTint(colors.brand)),
@@ -604,28 +604,35 @@ export function deriveReadableTokens(colors: ThemeColors): Record<string, string
   };
 }
 
+/**
+ * Every variable a theme sets on the page, by name: its own colours, then
+ * those worked out from them. A worked-out value stands in for the theme's own
+ * where both have the name, as the muted text's does.
+ */
+export function themeVariables(colors: ThemeColors): Record<string, string> {
+  return {
+    '--rgb-brand': colors.brand,
+    '--rgb-brand-dark': colors.brandDark,
+    '--rgb-accent': colors.accent,
+    '--rgb-accent-hover': colors.accentHover,
+    '--rgb-accent-text': colors.accentText,
+    '--rgb-bg-base': colors.bgBase,
+    '--rgb-bg-surface': colors.bgSurface,
+    '--rgb-bg-surface-light': colors.bgSurfaceLight,
+    '--rgb-bg-surface-dark': colors.bgSurfaceDark,
+    '--rgb-ink': colors.ink,
+    '--rgb-ink-secondary': colors.inkSecondary,
+    '--rgb-ink-muted': colors.inkMuted,
+    '--rgb-paper': colors.paper,
+    '--rgb-danger': colors.danger,
+    '--rgb-spirit': colors.spirit,
+    ...deriveReadableTokens(colors),
+  };
+}
+
 export function applyThemeColors(colors: ThemeColors): void {
   const root = document.documentElement;
-  root.style.setProperty('--rgb-brand', colors.brand);
-  root.style.setProperty('--rgb-brand-dark', colors.brandDark);
-  root.style.setProperty('--rgb-accent', colors.accent);
-  root.style.setProperty('--rgb-accent-hover', colors.accentHover);
-  root.style.setProperty('--rgb-accent-text', colors.accentText);
-  root.style.setProperty('--rgb-bg-base', colors.bgBase);
-  root.style.setProperty('--rgb-bg-surface', colors.bgSurface);
-  root.style.setProperty('--rgb-bg-surface-light', colors.bgSurfaceLight);
-  root.style.setProperty('--rgb-bg-surface-dark', colors.bgSurfaceDark);
-  root.style.setProperty('--rgb-ink', colors.ink);
-  root.style.setProperty('--rgb-ink-secondary', colors.inkSecondary);
-  root.style.setProperty('--rgb-ink-muted', colors.inkMuted);
-  root.style.setProperty('--rgb-paper', colors.paper);
-  root.style.setProperty('--rgb-danger', colors.danger);
-  root.style.setProperty('--rgb-spirit', colors.spirit);
-
-  // Readable text variants + state colors, computed from the above.
-  // Set last: --rgb-ink-muted is intentionally overwritten with its clamped
-  // value when the authored one is too faint to read.
-  for (const [name, value] of Object.entries(deriveReadableTokens(colors))) {
+  for (const [name, value] of Object.entries(themeVariables(colors))) {
     root.style.setProperty(name, value);
   }
 
