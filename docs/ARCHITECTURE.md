@@ -1126,7 +1126,7 @@ Paint not saved is guarded by `map/paint/usePaintGuards.ts`. It registers a `Vie
 Dynamic lighting asks one question of every point on the map: how well does this viewer make it out? The answer is decided once, in `visibilityRule.ts`, and used on both sides:
 
 - the **server** (`playerSightOnLitMap`) sends a player a token only if the rule says its centre is seen, judged from the centres of the player's own tokens;
-- the **client** (`drawLights.ts`, `drawWalls.ts`) draws the coverage mask in the rule's tiers and shows a door only where the rule says the player can see it.
+- the **client** (`drawLights.ts`, `drawWalls.ts`) draws the coverage mask in the rule's tiers, a light's glow only where the light falls and the player sees that ground, and shows a door only where the rule says the player can see it.
 
 The client builds the mask on three canvases the size of the map in map pixels; on a map over 16,777,216 pixels (`MAX_BACKING_PIXELS`, `map/layerCanvas.ts`) they are made smaller by one factor on both sides, drawn into through that scale and drawn from at the map's size, so the darkness there is a little softer. The three are drawn again only when what they are made from changes (the sight and light polygons, each enabled light's position and radii, the viewer tokens' positions and sizes, Global Illumination, the explored cells, the map's size, or a canvas the browser gave back blank), so a pan, a ping or a ruler step reuses them; the explored-memory pass and the darkness laid over the map follow the view and are drawn every frame.
 

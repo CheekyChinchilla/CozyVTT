@@ -233,6 +233,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **How long a player's own change takes no longer hints at what you keep from them.** Moving their token or giving their character a new picture took a little longer during a fight they were not shown, and a new picture also while the character had a token hidden from them. Both are now answered first.
 
+- **A light behind a wall or a closed door no longer shows your players where it is.** On a map with dynamic lighting its glow came through to their side, as a warm half circle against the wall. A light now glows only where it lights ground they can see. See [A light does not see for your players](docs/GM_GUIDE.md#a-light-does-not-see-for-your-players).
+
 - **On a map with dynamic lighting, players no longer hear of a move they do not see.** Putting down a creature out of a player's sight told their browser that it had gone, though it had never been there, and moving their own token named every creature out of its sight.
 
 - **A creature that goes out of your players' sight while it is being dragged is gone for them at once.** For up to a second they could still be sent where it was carried, after you hid the spirit layer, closed a door on it, or put out the light it was in.

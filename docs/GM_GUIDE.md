@@ -1894,7 +1894,7 @@ does not limit how far it can notice something that is lit: a character with
 little or no darkvision still sees a bonfire across a field, provided nothing
 solid is in the way.
 
-Two practical consequences when you are building a map:
+Three practical consequences when you are building a map:
 
 - **A room stays dark until someone can see into it.** If you want a lit room
   visible from the corridor, leave a door or a gap — a sealed room reads as
@@ -1902,6 +1902,9 @@ Two practical consequences when you are building a map:
 - **Windows are not walls.** A window segment passes light and sight, so a lit
   room behind one *is* visible from outside. That is the tool for "you can see
   the lamp burning through the shutters".
+- **A light exactly on a wall or a closed door lights neither side,** and your
+  players see no glow of it. Put a lamp that hangs on a wall a little to the
+  side it should light.
 
 > Maps made before 1.5.0 have **Global Illumination** on, so a lit room is
 > visible to everyone with line of sight into it, as it always was. Untick it

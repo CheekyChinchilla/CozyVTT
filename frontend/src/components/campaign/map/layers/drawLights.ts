@@ -305,13 +305,12 @@ export function drawDynamicLighting(
   // Two-zone light glow: bright inner + dim outer. Additive compositing
   // lets overlapping dim zones read as bright.
   //
-  // Clipped to the viewer's line of sight for the same reason the coverage mask
-  // is. Subtracting the lit ground from the fog was only half of it: this pass
-  // paints the warm glow straight onto the canvas, so a lamp sealed in a room
-  // still showed as a bright bloom hanging over the wall — telling a player
-  // there was a light there, and roughly where, which is most of what the wall
-  // was hiding. All the sight polygons go into ONE path so the clip is their
-  // union rather than the last one.
+  // A glow is painted where the lit ground is: where the light falls, out to
+  // the walls and closed doors that stop it (its own polygon, which ends at its
+  // dim radius), and where the viewer sees that. It goes straight onto the
+  // canvas, over the darkness, so one held to sight alone came through a closed
+  // door and told a player that a light stood behind it, and where. All the
+  // sight polygons go into ONE path, so the clip is their union.
   ctx.save();
   ctx.beginPath();
   let clipped = false;
@@ -327,7 +326,10 @@ export function drawDynamicLighting(
   ctx.clip();
 
   ctx.globalCompositeOperation = 'lighter';
-  for (const light of state.enabledLights) {
+  for (const [i, light] of state.enabledLights.entries()) {
+    const reach = state.lightVision[i]?.poly;
+    if (!reach || reach.points.length < 3) continue;
+    tracePoly(ctx, reach);
     const brightPx = gridSquaresToPx(light.brightRadius, viewport.gridSize);
     const dimPx = gridSquaresToPx(light.dimRadius, viewport.gridSize);
     const color = /^#[0-9a-f]{6}$/i.test(light.color) ? light.color : UNREAD_LIGHT_COLOR;
@@ -343,8 +345,6 @@ export function drawDynamicLighting(
       brightGlow.addColorStop(0.7, `rgba(${r}, ${g}, ${b}, 0.06)`);
       brightGlow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
       ctx.fillStyle = brightGlow;
-      ctx.beginPath();
-      ctx.arc(light.x, light.y, brightPx, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -355,8 +355,6 @@ export function drawDynamicLighting(
       dimGlow.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.05)`);
       dimGlow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
       ctx.fillStyle = dimGlow;
-      ctx.beginPath();
-      ctx.arc(light.x, light.y, dimPx, 0, Math.PI * 2);
       ctx.fill();
     }
   }
