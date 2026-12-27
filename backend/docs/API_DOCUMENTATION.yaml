@@ -16306,6 +16306,19 @@ paths:
                   value:
                     error: Service Unavailable
                     message: This map import took longer than 30 seconds and was stopped, so nothing was saved. Try again in a minute.
+        '500':
+          description: >-
+            The import failed, and no map was made. Where the picture it had
+            stored could not be removed again, the message says so and names
+            the asset; so does that of a refusal that came after the picture
+            was stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Internal Server Error
+                message: Failed to import UVTT file
 
   /api/campaigns/{campaignId}/maps/{id}/export-uvtt:
     get:

@@ -58,6 +58,7 @@ beforeAll(async () => {
 afterEach(() => jest.restoreAllMocks());
 
 afterAll(async () => {
+  await prisma.systemLog.deleteMany({ where: { userId: gmId } });
   await cleanupCampaigns([campaignId]);
   await cleanupUsers([gmId]);
   await prisma.$disconnect();
@@ -111,6 +112,25 @@ describe('POST /api/campaigns/:campaignId/maps/import-uvtt when saving fails', (
     expect(res.status).toBe(500);
     expect(await prisma.asset.count({ where: { campaignId } })).toBe(0);
     expect(storedFiles()).toEqual([]);
+  });
+
+  it('says so where the picture stays, for want of a way to remove it', async () => {
+    failTheWrite(2);
+    jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(new Error('database unavailable'));
+
+    const { status, body } = await importUvtt();
+
+    expect([status, body]).toEqual([500, {
+      error: 'Internal Server Error',
+      message: 'Failed to import UVTT file. Its picture could not be removed again: it is still among the campaign\'s assets, as "Cleanup Map", and you can delete it in the Asset Library.',
+    }]);
+    expect(await prisma.asset.findMany({ where: { campaignId }, select: { name: true } })).toEqual([{ name: 'Cleanup Map' }]);
+    expect(storedFiles()).toHaveLength(2);
+    const logged = await prisma.systemLog.findMany({ where: { userId: gmId, level: 'WARNING' }, select: { message: true } });
+    expect(logged).toEqual([{ message: 'The import of the map "Cleanup Map" failed, and its picture could not be removed again' }]);
+
+    await prisma.asset.deleteMany({ where: { campaignId } });
+    for (const file of storedFiles()) fs.rmSync(file);
   });
 
   it('keeps the picture, thumbnail and asset of an import that works', async () => {

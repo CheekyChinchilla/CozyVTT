@@ -51,6 +51,7 @@ import logger from '../utils/logger';
 import { errorMessage } from '../utils/errors';
 import { roleNow } from '../websocket/mapAccess';
 import { changeThatWaits } from '../services/changeThatWaits';
+import { writeSystemLog } from '../services/systemLog';
 import { changeCampaignAsGm, refusalOf, gmRefusalFor, holdToGm, NOT_A_MEMBER, senderOf, writeAsGm } from '../services/gmNow';
 import { DRAWN_FROM_SELECT, MAP_FIELDS_THAT_RESEND_THE_MAP } from '../websocket/mapNews';
 import { getState as getCombatState, setState as setCombatState, removeCombatants } from '../websocket/initiativeState';
@@ -581,6 +582,8 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
     /** Answer, unless the route already has. */
     const answer = (status: number, body: unknown) =>
       signal.aborted || res.headersSent ? undefined : res.status(status).json(body);
+    /** Said with the answer where a failed import could not be taken back. */
+    let leftBehind = '';
     try {
       const { campaignId } = req.params;
       const userId = req.session?.userId;
@@ -821,6 +824,14 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
           await removeFiles();
         } catch (err) {
           logger.error('[uvtt-import] Could not remove the asset of a failed import', { err, assetId: asset.id });
+          leftBehind = ` Its picture could not be removed again: it is still among the campaign's assets, as "${mapName}", and you can delete it in the Asset Library.`;
+          await writeSystemLog({
+            level: 'WARNING',
+            // A map that was made is one the time limit stopped, which is answered already.
+            message: `The import of the map "${mapName}" failed, and ${map ? 'the map and its picture' : 'its picture'} could not be removed again`,
+            userId,
+            context: { campaignId, assetId: asset.id },
+          });
         }
         throw error;
       }
@@ -847,9 +858,9 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
         return undefined;
       }
       const refused = refusalOf(error);
-      if (refused) return answer(refused.status, { error: refused.error, message: refused.message });
+      if (refused) return answer(refused.status, { error: refused.error, message: `${refused.message}${leftBehind}` });
       logger.error('Error importing UVTT file:', error);
-      return answer(500, { error: 'Internal Server Error', message: 'Failed to import UVTT file' });
+      return answer(500, { error: 'Internal Server Error', message: `Failed to import UVTT file${leftBehind && `.${leftBehind}`}` });
     }
 }
 

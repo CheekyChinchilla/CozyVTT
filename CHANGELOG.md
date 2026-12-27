@@ -207,6 +207,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A token whose stored darkvision is damaged counts as having none.** Its player's map could stop drawing on a map with lighting.
 
+- **A failed Universal VTT import says so when it left its picture behind.** If the server could not take the picture out again, it stayed among the campaign's assets and nothing said so. The message now names it, so you can delete it.
+
 - **A failed import says so when it left a campaign behind.** If the server could not save the archive's files and then could not remove the campaign either, the window still said that nothing was imported. It now names the campaign and says where to delete it.
 
 - **An invitation that could not be emailed says so when its account is still there.** The message always said that no account was created, also where the server had failed to remove it again.
