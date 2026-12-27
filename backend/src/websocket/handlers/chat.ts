@@ -129,13 +129,15 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
         select: { chatCooldownEnabled: true, chatCooldownSeconds: true },
       });
 
-      const cooldown = { key: `${socket.userId}:${campaignId}`, startedAt: Date.now() };
+      let counted: { key: string; at: number } | null = null;
       if (campaignSettings?.chatCooldownEnabled) {
         const windowMs = (campaignSettings.chatCooldownSeconds ?? 5) * 1000;
-        if (!chatMessageLimiter.check(cooldown.key, 1, windowMs)) {
+        const cooldown = { key: `${socket.userId}:${campaignId}`, at: Date.now() };
+        if (!chatMessageLimiter.check(cooldown.key, 1, windowMs, cooldown.at)) {
           refuse(`Rate limit: wait ${campaignSettings.chatCooldownSeconds}s between messages.`);
           return;
         }
+        counted = cooldown;
       }
 
       const write = (async () => {
@@ -173,7 +175,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
       } catch (error) {
         if (rememberedKey) sentByClientId.delete(rememberedKey);
         // Nothing was said, so the sender need not wait before they say it.
-        chatMessageLimiter.giveBack(cooldown.key, cooldown.startedAt);
+        if (counted) chatMessageLimiter.giveBack(counted.key, counted.at);
         if (error instanceof UserGoneError) {
           refuse('User not found');
           return;

@@ -95,10 +95,11 @@ export class RateLimiter {
    * @param userId - User ID
    * @param limit - Maximum number of events allowed
    * @param windowMs - Time window in milliseconds
+   * @param at - When the event happened, by which `giveBack` finds it again; now unless given
    * @returns true if within limit, false if exceeded
    */
-  check(userId: string, limit: number, windowMs: number): boolean {
-    return this.checkAll(userId, [{ limit, windowMs }]);
+  check(userId: string, limit: number, windowMs: number, at?: number): boolean {
+    return this.checkAll(userId, [{ limit, windowMs }], at);
   }
 
   /**
@@ -106,8 +107,7 @@ export class RateLimiter {
    * refused event is not counted, so a flood does not push the allowance
    * further away.
    */
-  checkAll(key: string, windows: readonly CeilingWindow[]): boolean {
-    const now = Date.now();
+  checkAll(key: string, windows: readonly CeilingWindow[], now = Date.now()): boolean {
     const longest = Math.max(...windows.map((w) => w.windowMs));
     if (longest > this.longestWindowMs) this.longestWindowMs = longest;
 
@@ -123,13 +123,14 @@ export class RateLimiter {
   }
 
   /**
-   * Uncount the event a check counted at `since` or right after it: what it
-   * let through was not done, so it takes up nobody's allowance.
+   * Uncount the event a check counted `at` that moment: what it let through
+   * was not done, so it takes up nobody's allowance. One no longer counted
+   * leaves those after it as they are.
    */
-  giveBack(key: string, since: number): void {
+  giveBack(key: string, at: number): void {
     const events = this.events.get(key);
-    const at = events?.findIndex((timestamp) => timestamp >= since) ?? -1;
-    if (at >= 0) events?.splice(at, 1);
+    const counted = events?.indexOf(at) ?? -1;
+    if (counted !== -1) events?.splice(counted, 1);
   }
 
   /**
