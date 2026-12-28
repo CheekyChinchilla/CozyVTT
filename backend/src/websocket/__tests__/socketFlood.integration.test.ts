@@ -16,6 +16,7 @@
  */
 
 import { randomUUID } from 'crypto';
+import { request as httpRequest } from 'http';
 import type { Socket as ServerSocket } from 'socket.io';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { prisma } from '../../config/database';
@@ -30,7 +31,7 @@ import { bytesUnderWay, UNDER_WAY } from '../../utils/underWay';
 import { TOO_MANY_WAITING } from '../mapAccess';
 import { toJson } from '../../utils/prisma-json';
 import {
-  MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER, outgoingQueueOf, QUEUED_IN_ALL, queuedBytesInAll, queuedBytesOfUser,
+  MAX_QUEUED_PACKETS, MAX_QUEUED_BYTES, MAX_QUEUED_BYTES_PER_USER, outgoingQueueOf, PACKET, QUEUED_IN_ALL, queuedBytesInAll, queuedBytesOfUser,
 } from '../outgoingQueue';
 
 jest.setTimeout(60000);
@@ -227,6 +228,165 @@ describe('what the server holds for a client that does not read', () => {
   });
 });
 
+/** A field of something whose type does not tell of it. */
+const fieldOf = (of: unknown, name: string): unknown => (typeof of === 'object' && of !== null ? Reflect.get(of, name) : undefined);
+/** Has a client's own end of the network stop reading, or go on, as a program can. */
+function reading(client: ClientSocket, how: 'pause' | 'resume'): void {
+  const webSocket = fieldOf(client.io.engine.transport, 'ws');
+  const does = fieldOf(webSocket, how);
+  if (typeof does !== 'function') throw new Error('this client has no WebSocket to hold');
+  Reflect.apply(does, webSocket, []);
+}
+const MB = 1024 * 1024;
+
+describe('what was handed to the network and has not gone', () => {
+  it('counts until the client reads it, however often it is handed more', async () => {
+    const user = await newUser(null);
+    const client = await server.connectClient(user.cookie);
+    const socket = serverEnd(client);
+    const received = collect(client, 'probe-reply');
+    let handedOver = 0;
+    socket.conn.on('flush', () => { handedOver += 1; });
+    reading(client, 'pause');
+    // Handed over at once, and more than the network takes of its own accord.
+    socket.emit('probe-reply', 'x'.repeat(7 * MB));
+    await sleep(200);
+    expect(handedOver).toBe(1);
+    expect(queuedBytesOfUser(user.id)).toBeGreaterThan(7 * MB);
+    socket.emit('probe-reply', 'x'.repeat(4 * MB));
+    socket.emit('probe-reply', 'x'.repeat(0.4 * MB));
+    expect(queuedBytesOfUser(user.id)).toBeGreaterThan(15 * MB);
+    // It reads until it is handed the next, and stops again.
+    const next = new Promise<void>((resolve) => { socket.conn.once('flush', () => { reading(client, 'pause'); resolve(); }); });
+    reading(client, 'resume');
+    await next;
+    await sleep(200);
+    expect(handedOver).toBe(2);
+    expect(queuedBytesOfUser(user.id)).toBeGreaterThan(4 * MB);
+    reading(client, 'resume');
+    await settle(() => received.length === 3 && queuedBytesOfUser(user.id) === 0);
+    expect([received.length, queuedBytesOfUser(user.id), socket.connected]).toEqual([3, 0, true]);
+    client.disconnect();
+  });
+
+  it('ends a connection of an account that holds too much of it, and lets go of it at once', async () => {
+    const user = await newUser(null);
+    const clients = await Promise.all(Array.from({ length: 4 }, () => server.connectClient(user.cookie)));
+    const ends = clients.map(serverEnd);
+    const sockets = ends.map((socket) => socket.request.socket);
+    clients.forEach((client) => { reading(client, 'pause'); });
+    for (const socket of ends) {
+      socket.emit('probe-reply', 'x'.repeat(7 * MB));
+      await sleep(100);
+    }
+    await sleep(200);
+    expect(ends.filter(({ connected }) => connected).length).toBeLessThanOrEqual(3);
+    expect(queuedBytesOfUser(user.id)).toBeLessThanOrEqual(MAX_QUEUED_BYTES_PER_USER);
+    // Its network connection has gone with it, and what it was to be sent.
+    expect(sockets.map(({ destroyed }) => destroyed)).toEqual(ends.map(({ connected }) => !connected));
+    clients.forEach((client, i) => { if (ends[i].connected) reading(client, 'resume'); });
+    for (const client of clients) client.disconnect();
+    await settle(() => queuedBytesOfUser(user.id) === 0);
+    expect(queuedBytesOfUser(user.id)).toBe(0);
+  });
+
+  it('counts for a connection that has closed until the network has it, or has gone', async () => {
+    const user = await newUser(null);
+    const client = await server.connectClient(user.cookie);
+    const socket = serverEnd(client);
+    reading(client, 'pause');
+    socket.emit('probe-reply', 'x'.repeat(7 * MB));
+    await sleep(100);
+    socket.conn.close();
+    await sleep(100);
+    expect(queuedBytesOfUser(user.id)).toBeGreaterThan(7 * MB);
+    socket.request.socket.destroy();
+    await settle(() => queuedBytesOfUser(user.id) === 0);
+    expect(queuedBytesOfUser(user.id)).toBe(0);
+  });
+
+  it('counts on where the client leaves the table and joins it again over the same connection', async () => {
+    const user = await newUser(null);
+    const client = await server.connectClient(user.cookie);
+    const socket = serverEnd(client);
+    socket.conn.transport.writable = false;
+    socket.emit('probe-reply', 'x'.repeat(4 * MB));
+    const left = new Promise((resolve) => { socket.once('disconnect', resolve); });
+    // Its own packets, sent past the client's library, which closes the connection with it.
+    client.io.engine.write('41');
+    await left;
+    expect(queuedBytesOfUser(user.id)).toBeGreaterThan(8 * MB);
+    const before = serverSockets.size;
+    client.io.engine.write('40');
+    await settle(() => serverSockets.size > before);
+    const again = [...serverSockets.values()].at(-1);
+    expect(again?.conn).toBe(socket.conn);
+    expect(again && outgoingQueueOf(again.id)?.bytes).toBeGreaterThan(8 * MB);
+    client.io.engine.close();
+    await settle(() => queuedBytesOfUser(user.id) === 0);
+    expect(queuedBytesOfUser(user.id)).toBe(0);
+  });
+
+  it('counts two bytes for a character, and something for a packet with none', async () => {
+    const user = await newUser(null);
+    const client = await server.connectClient(user.cookie);
+    const socket = serverEnd(client);
+    socket.conn.transport.writable = false;
+    socket.emit('probe-reply', `${'x'.repeat(100_000)}я`);
+    expect(queuedBytesOfUser(user.id)).toBeGreaterThanOrEqual(200_000);
+    const before = queuedBytesOfUser(user.id);
+    for (let i = 0; i < 100; i += 1) socket.emit('probe-reply');
+    expect(queuedBytesOfUser(user.id) - before).toBeGreaterThanOrEqual(100_000);
+    client.disconnect();
+  });
+});
+
+describe('a client that asks by long-polling, and reads none of the answers', () => {
+  /** One request of its own connection: what it is answered, or the answer unread. */
+  function asks(path: string, cookie: string, { body, unread = false }: { body?: string; unread?: boolean } = {}): Promise<{ text: string; end: () => void }> {
+    const { port, hostname } = new URL(server.url);
+    return new Promise((resolve, reject) => {
+      const req = httpRequest({ port, hostname, path, method: body === undefined ? 'GET' : 'POST', agent: false, headers: { cookie } }, (res) => {
+        const end = () => { req.destroy(); };
+        if (unread) { resolve({ text: '', end }); return; }
+        const parts: Buffer[] = [];
+        res.on('data', (part: Buffer) => parts.push(part));
+        res.on('end', () => { resolve({ text: Buffer.concat(parts).toString(), end }); });
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+  }
+
+  it('has each of them counted', async () => {
+    const user = await newUser(null);
+    const path = '/socket.io/?EIO=4&transport=polling';
+    const opened = await asks(path, user.cookie);
+    const { sid } = JSON.parse(opened.text.slice(1)) as { sid: string };
+    const mine = `${path}&sid=${sid}`;
+    await asks(mine, user.cookie, { body: '40' });
+    // What it is told as it joins, until there is no more of it.
+    let joined = '';
+    while (!joined.includes('"connected"')) joined += (await asks(mine, user.cookie)).text;
+    const socket = [...serverSockets.values()].at(-1);
+    if (!socket) throw new Error('no server socket for this client');
+    expect(socket.conn.transport.name).toBe('polling');
+    const ends: Array<() => void> = [];
+    for (let i = 1; i <= 2; i += 1) {
+      const answer = asks(mine, user.cookie, { unread: true });
+      await settle(() => socket.conn.transport.writable);
+      socket.emit('probe-reply', 'x'.repeat(5 * MB));
+      ends.push((await answer).end);
+      await sleep(100);
+      expect(queuedBytesOfUser(user.id)).toBeGreaterThan(i * 5 * MB);
+    }
+    for (const end of ends) end();
+    await settle(() => queuedBytesOfUser(user.id) === 0);
+    expect(queuedBytesOfUser(user.id)).toBe(0);
+    socket.conn.close(true);
+  });
+});
+
 describe('what one account holds over all its connections', () => {
   it(`stays within ${MAX_QUEUED_BYTES_PER_USER} bytes however many connections it opens`, async () => {
     const user = await newUser(null);
@@ -258,7 +418,7 @@ describe('what one account holds over all its connections', () => {
     b.emit('probe-reply', 'x'.repeat(100_000));
     expect(queuedBytesOfUser(user.id)).toBeGreaterThan(200_000);
 
-    const closed = Promise.all([a, b].map((socket) => new Promise((resolve) => socket.once('disconnect', resolve))));
+    const closed = Promise.all([a, b].map(({ conn }) => new Promise((resolve) => conn.once('close', resolve))));
     first.disconnect();
     b.conn.close(true);
     await closed;
@@ -277,7 +437,7 @@ describe('what is held for everybody together', () => {
     const [some, most, others] = clients.map(serverEnd);
     for (const socket of [some, most, others]) socket.conn.transport.writable = false;
     const before = queuedBytesInAll();
-    jest.replaceProperty(QUEUED_IN_ALL, 'atMostBytes', before + 1_000_000);
+    jest.replaceProperty(QUEUED_IN_ALL, 'atMostBytes', before + 2_000_000);
     some.emit('probe-reply', 'x'.repeat(250_000));
     most.emit('probe-reply', 'x'.repeat(350_000));
     others.emit('probe-reply', 'x'.repeat(300_000));
@@ -341,7 +501,7 @@ describe('what a person has sent that is not done yet', () => {
 });
 
 describe('a whole state sent to a connection that has not taken the last one', () => {
-  it("replaces the fog the GM's page has not been sent yet", async () => {
+  it("replaces the fog the GM's page has not been sent yet, of which nothing but an empty packet is left", async () => {
     const gm = await newUser('GM');
     const client = await server.connectAndAuth(gm.cookie, campaignId);
     const socket = serverEnd(client);
@@ -360,7 +520,7 @@ describe('a whole state sent to a connection that has not taken the last one', (
     }
 
     expect(one).toBeGreaterThan(0);
-    expect(outgoingQueueOf(socket.id)?.bytes).toBeLessThanOrEqual(one + 100);
+    expect(outgoingQueueOf(socket.id)?.bytes).toBeLessThanOrEqual(one + 100 + 20 * PACKET);
     client.disconnect();
   });
 
@@ -377,7 +537,7 @@ describe('a whole state sent to a connection that has not taken the last one', (
     for (let i = 0; i < 4; i += 1) client.emit('walls:request', { mapId });
     await sleep(500);
 
-    expect(bytes()).toBe(one);
+    expect(bytes()).toBe(one + 4 * PACKET);
     client.disconnect();
   });
 

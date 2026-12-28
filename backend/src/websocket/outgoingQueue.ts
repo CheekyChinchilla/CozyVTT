@@ -3,12 +3,15 @@
 //
 // A connection holds every packet its transport cannot take yet, with no
 // limit of its own, and hands them all over together once it can (engine.io's
-// `flush`); a client that does not read never lets it. What waits is counted
-// here from the engine's `packetCreate` and `flush` events, for each
-// connection, for each account over all its connections and for everybody
-// together, and a connection past a bound is ended.
+// `flush`); a client that does not read never lets it. What was handed over is
+// still in memory until the network has taken it, which waits for the client
+// as well. Both are counted here, from the engine's `packetCreate` and `flush`
+// events until the transport has written the batch, for each connection, for
+// each account over all its connections and for everybody together, and a
+// connection past a bound is ended.
 // ============================================
 
+import { ServerResponse } from 'http';
 import logger from '../utils/logger';
 import type { AuthenticatedSocket } from './auth';
 
@@ -17,57 +20,66 @@ import type { AuthenticatedSocket } from './auth';
  * that it cannot send yet because the client is not reading. A connection
  * past either is ended; a page still open then reconnects and asks for the
  * table again, as after any dropped connection.
+ *
+ * Bytes as they are held: a text takes up to two for each character while it
+ * waits, and each packet something of its own (PACKET). The largest map there
+ * is, all of its fog and all of a player's memory of it, is about 10 MB of it.
  */
 export const MAX_QUEUED_PACKETS = 10_000;
 export const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
 
 /**
  * The most bytes one account may have waiting over all its connections
- * together. One account may hold MAX_SOCKETS_PER_USER of them, so the bound
- * on each alone let one account hold 40 times MAX_QUEUED_BYTES, past a
- * default install's memory. Twice one connection's bound: a page that has
- * just opened the largest map on a slow link, and a second tab beside it.
+ * together, of which it may hold MAX_SOCKETS_PER_USER: a page that has just
+ * opened the largest map on a slow link, and a second tab beside it.
  */
-export const MAX_QUEUED_BYTES_PER_USER = 2 * MAX_QUEUED_BYTES;
+export const MAX_QUEUED_BYTES_PER_USER = 1.5 * MAX_QUEUED_BYTES;
 
 /**
  * The most bytes that may wait for everybody together. Past it the fullest
  * connection of whichever account has most waiting is ended, and the next,
  * until there is room: accounts that read what they are sent keep theirs.
  */
-export const QUEUED_IN_ALL = { atMostBytes: 4 * MAX_QUEUED_BYTES };
+export const QUEUED_IN_ALL = { atMostBytes: 2 * MAX_QUEUED_BYTES };
 
-/** What waits for one connection now. */
+/** What a packet takes besides its text, waiting or on its way: measured at 200 to 600 bytes of the heap, and more outside it. */
+export const PACKET = 1_000;
+
+/** What is held for one connection now, waiting and on its way. */
 interface Queue {
   packets: number;
   bytes: number;
 }
-/** The same, as it is kept here: whose it is once the socket has signed in, and what ends the connection. */
+/** The same, as it is kept here: whose it is once a socket on it has signed in, and what ends the connection. */
 interface KeptQueue extends Queue {
+  /** The live socket on it: another where its client left the table and joined again without closing the connection. */
+  socket: AuthenticatedSocket;
   owner: string | undefined;
   end: () => void;
 }
 
-/** Each connection's queue, by its socket's id. */
-const queues = new Map<string, KeptQueue>();
-/** The bytes waiting for each account, over all its connections. */
+type Connection = AuthenticatedSocket['conn'];
+
+/** Each connection's queue. */
+const queues = new Map<Connection, KeptQueue>();
+/** The bytes held for each account, over all its connections. */
 const queuedByUser = new Map<string, number>();
 let queuedInAll = 0;
 
-/** What waits for a socket's connection now, for the tests. */
+/** What is held for the connection of a socket now, for the tests. */
 export function outgoingQueueOf(socketId: string): Readonly<Queue> | undefined {
-  return queues.get(socketId);
+  return [...queues.values()].find(({ socket }) => socket.id === socketId);
 }
 
-/** The bytes waiting for an account's connections now. */
+/** The bytes held for an account's connections now. */
 export function queuedBytesOfUser(userId: string): number {
   return queuedByUser.get(userId) ?? 0;
 }
 
-/** The bytes waiting for everybody now, for the tests. */
+/** The bytes held for everybody now, for the tests. */
 export const queuedBytesInAll = (): number => queuedInAll;
 
-/** End connections until what waits for the rest is within QUEUED_IN_ALL. What waited for one that is ended counts no more. */
+/** End connections until what is held for the rest is within QUEUED_IN_ALL. What was held for one that is ended counts no more. */
 function endTheFullest(): void {
   while (queuedInAll > QUEUED_IN_ALL.atMostBytes) {
     let fullest: KeptQueue | undefined;
@@ -80,21 +92,27 @@ function endTheFullest(): void {
   }
 }
 
-/** Add to an account's waiting bytes (less, with a negative). */
+/** Add to an account's bytes (less, with a negative). */
 function addQueued(userId: string, bytes: number): void {
   const total = Math.max(0, (queuedByUser.get(userId) ?? 0) + bytes);
   if (total === 0) queuedByUser.delete(userId);
   else queuedByUser.set(userId, total);
 }
 
-/** A packet's length as it waits to be sent: its text's characters, or its bytes. */
-function packetLength(packet: unknown): number {
-  if (!packet || typeof packet !== 'object' || !('data' in packet)) return 0;
-  const { data } = packet;
-  if (typeof data === 'string') return data.length;
-  if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) return data.byteLength;
-  return 0;
+/** What a packet takes while it waits: two bytes for each character of its text, which one past U+00FF makes all of it take. */
+function bytesWaiting(packet: unknown): number {
+  const data = dataOf(packet);
+  return PACKET + (typeof data === 'string' ? 2 * data.length : byteLengthOf(data));
 }
+
+/** What a packet takes once it is handed over: its text is UTF-8 by then. */
+function bytesOnTheWay(packet: unknown): number {
+  const data = dataOf(packet);
+  return PACKET + (typeof data === 'string' ? Buffer.byteLength(data) : byteLengthOf(data));
+}
+
+const dataOf = (packet: unknown): unknown => (typeof packet === 'object' && packet !== null && 'data' in packet ? packet.data : undefined);
+const byteLengthOf = (data: unknown): number => (data instanceof ArrayBuffer || ArrayBuffer.isView(data) ? data.byteLength : 0);
 
 /** The fields of an engine packet this module reads and changes. */
 interface EnginePacket {
@@ -121,14 +139,48 @@ function emptied(packet: EnginePacket): void {
 /** The whole state being emitted now, and the socket it goes to: set by emitNewestState for the one emit. */
 let emitting: { socketId: string; key: string } | null = null;
 
+/** Something with a method of that name, which engine.io's types keep to themselves. */
+function has<K extends string>(value: unknown, method: K): value is Record<K, () => void> {
+  return typeof value === 'object' && value !== null && method in value && typeof Reflect.get(value, method) === 'function';
+}
+
 /**
- * End a socket's connection once more is waiting to be sent to it than
- * MAX_QUEUED_PACKETS or MAX_QUEUED_BYTES, or once its account has more than
- * MAX_QUEUED_BYTES_PER_USER waiting over all its connections, or once it is
- * the fullest where everybody together has too much (QUEUED_IN_ALL). What waits is
- * counted from the last hand-over to the transport, and the account's share
- * goes when the socket disconnects or the connection closes. The transport
- * is discarded, so what waits is let go at once.
+ * Follow a batch the connection's transport is being handed until the network
+ * has taken it: calls `over` once, then or when the transport's own connection
+ * has gone. Answers what drops the batch at once.
+ *
+ * A WebSocket says so with the transport's `drain`, which comes with its last
+ * frame's write. Long-polling says that as soon as it has begun to answer the
+ * poll, so there it is the answer itself that is followed, and a client that
+ * reads none of them may have several.
+ */
+function followBatch(conn: Connection, over: () => void): () => void {
+  const { transport } = conn;
+  const answer: unknown = 'res' in transport ? transport.res : undefined;
+  if (answer instanceof ServerResponse) {
+    answer.once('finish', over);
+    answer.once('close', over);
+    return () => { answer.destroy(); };
+  }
+  transport.once('drain', over);
+  transport.once('close', over);
+  return () => {
+    const webSocket: unknown = 'socket' in transport ? transport.socket : undefined;
+    if (has(webSocket, 'terminate')) webSocket.terminate();
+  };
+}
+
+/**
+ * End a socket's connection once more is held for it than MAX_QUEUED_PACKETS
+ * or MAX_QUEUED_BYTES, or once its account has more than
+ * MAX_QUEUED_BYTES_PER_USER over all its connections, or once it is the
+ * fullest where everybody together has too much (QUEUED_IN_ALL).
+ *
+ * What waits counts from when it is queued until it is handed over, and what
+ * is handed over until the network has it (followBatch), whatever has become
+ * of the connection meanwhile: one that closes in the ordinary way may take
+ * half a minute to give up what it had begun to send. One that is ended here
+ * is cut off, so all it held is let go at once.
  *
  * A whole state (emitNewestState) waiting at the end of the queue, with
  * nothing but other whole states after it, is emptied when a newer one of
@@ -138,64 +190,92 @@ let emitting: { socketId: string; key: string } | null = null;
  */
 export function boundOutgoingQueue(socket: AuthenticatedSocket): void {
   const conn = socket.conn;
-  const queue: KeptQueue = { packets: 0, bytes: 0, owner: undefined, end: () => { /* set below */ } };
-  queues.set(socket.id, queue);
+  const known = queues.get(conn);
+  if (known) {
+    known.socket = socket;
+    return;
+  }
+  const queue: KeptQueue = { packets: 0, bytes: 0, socket, owner: undefined, end: () => { /* set below */ } };
+  queues.set(conn, queue);
+  let waiting = 0;
+  const onTheWay = new Set<() => void>();
   /** The whole states waiting at the end of the queue, with nothing else after them. */
-  const states = new Map<string, { packet: EnginePacket; length: number }>();
-  let gone = false;
+  const states = new Map<string, { packet: EnginePacket; bytes: number }>();
+  let hasClosed = false;
+  let isEnded = false;
   const add = (bytes: number): void => {
     queue.bytes += bytes;
     queuedInAll += bytes;
     if (queue.owner !== undefined) addQueued(queue.owner, bytes);
   };
-  const release = () => {
-    add(-queue.bytes);
+  const forgetWaiting = () => {
+    add(-waiting);
+    waiting = 0;
     queue.packets = 0;
     states.clear();
   };
-  const leave = () => {
-    if (gone) return;
-    release();
-    gone = true;
-    queues.delete(socket.id);
-  };
+  const forgetIfDone = () => { if (hasClosed && onTheWay.size === 0) queues.delete(conn); };
   queue.end = () => {
-    if (gone) return;
+    if (isEnded) return;
+    isEnded = true;
     logger.warn('Ending a live connection whose client is not reading what it is sent', {
-      socketId: socket.id, userId: socket.userId, packets: queue.packets, bytes: queue.bytes,
+      socketId: queue.socket.id, userId: queue.owner, packets: queue.packets, bytes: queue.bytes,
       accountBytes: queue.owner === undefined ? undefined : queuedBytesOfUser(queue.owner), bytesInAll: queuedInAll,
     });
-    leave();
+    add(-queue.bytes);
+    queues.delete(conn);
     // Once the send under way has returned, not from inside it.
-    setImmediate(() => conn.close(true));
+    setImmediate(() => {
+      conn.close(true);
+      for (const drop of onTheWay) drop();
+    });
   };
   conn.on('packetCreate', (packet: unknown) => {
-    if (gone) return;
-    const length = packetLength(packet);
-    if (queue.owner === undefined && socket.userId) {
-      queue.owner = socket.userId;
+    if (hasClosed || isEnded) return;
+    const bytes = bytesWaiting(packet);
+    if (queue.owner === undefined && queue.socket.userId) {
+      queue.owner = queue.socket.userId;
       addQueued(queue.owner, queue.bytes);
     }
     queue.packets += 1;
-    add(length);
-    const key = emitting?.socketId === socket.id ? emitting.key : undefined;
+    waiting += bytes;
+    add(bytes);
+    const key = emitting?.socketId === queue.socket.id ? emitting.key : undefined;
     if (key === undefined) {
       states.clear();
     } else if (isEnginePacket(packet)) {
       const older = states.get(key);
       if (older) {
         emptied(older.packet);
-        add(-older.length);
+        waiting -= older.bytes - PACKET;
+        add(PACKET - older.bytes);
       }
-      states.set(key, { packet, length });
+      states.set(key, { packet, bytes });
     }
     const ofAccount = queue.owner === undefined ? 0 : queuedBytesOfUser(queue.owner);
     if (queue.packets > MAX_QUEUED_PACKETS || queue.bytes > MAX_QUEUED_BYTES || ofAccount > MAX_QUEUED_BYTES_PER_USER) queue.end();
     else endTheFullest();
   });
-  conn.on('flush', release);
-  conn.once('close', leave);
-  socket.once('disconnect', leave);
+  conn.on('flush', (packets: unknown) => {
+    // One that takes it past a bound is handed over all the same, before the connection is ended, and dropped with it.
+    const batch = isEnded || !Array.isArray(packets) ? 0 : packets.reduce<number>((sum, packet) => sum + bytesOnTheWay(packet), 0);
+    if (!isEnded) {
+      forgetWaiting();
+      add(batch);
+    }
+    const drop = followBatch(conn, () => {
+      if (!onTheWay.delete(drop) || isEnded) return;
+      add(-batch);
+      forgetIfDone();
+    });
+    onTheWay.add(drop);
+  });
+  conn.once('close', () => {
+    if (isEnded) return;
+    hasClosed = true;
+    forgetWaiting();
+    forgetIfDone();
+  });
 }
 
 /**
