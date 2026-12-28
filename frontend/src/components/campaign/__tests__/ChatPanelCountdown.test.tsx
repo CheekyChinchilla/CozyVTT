@@ -8,7 +8,7 @@
  */
 
 import { it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { ChatMessageAck, ChatMessageEvent } from '@/types';
 
 vi.mock('react-router', () => ({ useParams: () => ({ id: 'campaign-1' }) }));
@@ -63,12 +63,14 @@ it('goes on where the cooldown is what refused it', async () => {
   expect(screen.getByText(COUNTDOWN)).toBeInTheDocument();
 });
 
-it('starts again with a message sent by Retry', async () => {
+it('starts again with a message sent by Retry, however soon after the refusal', async () => {
   sendChatMessage.mockResolvedValueOnce(BUSY).mockResolvedValueOnce({ ok: true, id: 'm-1' });
   await send('Hello');
-  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+  // Pressed as the button is put in the page, before React runs the effects of that.
+  await waitFor(() => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
 
-  expect(await screen.findByText(COUNTDOWN)).toBeInTheDocument();
+  expect(sendChatMessage).toHaveBeenCalledTimes(2);
+  expect(screen.getByText(COUNTDOWN)).toBeInTheDocument();
 });
 
 it('goes on for the message that started it when another is refused', async () => {

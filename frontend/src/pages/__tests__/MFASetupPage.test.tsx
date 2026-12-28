@@ -206,7 +206,8 @@ describe('a setup that cannot go on', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('You are no longer signed in');
     const link = screen.getByRole('link', { name: 'Sign in' });
     expect(link).toHaveAttribute('href', '/auth/login');
-    expect(link).toHaveFocus();
+    // An effect gives it the focus, which on a busy machine is after the alert is found.
+    await waitFor(() => expect(link).toHaveFocus());
     expect(screen.queryByAltText('MFA QR Code')).not.toBeInTheDocument();
   });
 

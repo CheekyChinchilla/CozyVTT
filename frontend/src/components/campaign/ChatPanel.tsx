@@ -217,9 +217,10 @@ export default function ChatPanel() {
     }
   }, []);
 
-  // Rate limiting state (10 messages per minute = 1 per 6 seconds)
-  const [canSend, setCanSend] = useState(true);
+  // The seconds left of the campaign's cooldown. The box goes by these alone,
+  // so it is free in the same render that says why a message was not sent.
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const canSend = cooldownSeconds <= 0;
 
   // Refs
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -576,12 +577,10 @@ export default function ChatPanel() {
       }, 1000);
 
       return () => clearTimeout(timer);
-    } else if (cooldownSeconds === 0 && !canSend) {
-      setCanSend(true);
     }
 
     return undefined;
-  }, [cooldownSeconds, canSend]);
+  }, [cooldownSeconds]);
 
   /** The message the countdown was started for, by the name it was sent under. */
   const countingForRef = useRef<string | null>(null);
@@ -593,7 +592,6 @@ export default function ChatPanel() {
   const startCooldown = (clientId: string) => {
     if (!campaign?.chatCooldownEnabled || !canSend) return;
     countingForRef.current = clientId;
-    setCanSend(false);
     setCooldownSeconds(campaign.chatCooldownSeconds ?? 5);
   };
 
@@ -861,7 +859,7 @@ export default function ChatPanel() {
       disabled={!messageInput.trim() || !canSend}
       aria-label={!canSend ? `Rate limited - wait ${cooldownSeconds} seconds` : 'Send message'}
     >
-      {!canSend && cooldownSeconds > 0 ? (
+      {!canSend ? (
         <span className="text-sm font-mono" aria-hidden="true">{cooldownSeconds}s</span>
       ) : (
         <Send className="w-4 h-4" aria-hidden="true" />
@@ -1065,7 +1063,7 @@ export default function ChatPanel() {
           )}
 
           {/* Rate Limiting Feedback */}
-          {!canSend && cooldownSeconds > 0 && (
+          {!canSend && (
             <p className="text-xs text-warning-ink text-center">
               Wait {cooldownSeconds}s before sending another message
             </p>
