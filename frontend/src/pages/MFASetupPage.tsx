@@ -6,9 +6,11 @@
 //           issues a secret)
 //   Step 2: Scan QR code → enter 6-digit TOTP to verify
 //   Step 3: Save backup codes (shown once)
+// A setup the server has ended is begun again from step 1, and somebody who
+// is no longer signed in is taken to sign in.
 // ============================================
 
-import { useState, useEffect, useId } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import ServerUnreachablePanel from '@/components/ServerUnreachablePanel';
@@ -16,10 +18,10 @@ import { Shield, Copy, CheckCircle, AlertTriangle, Loader2, ChevronRight } from 
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
-import { apiErrorMessage } from '@/utils/errors';
+import { apiErrorCode, apiErrorMessage, signInHasEnded } from '@/utils/errors';
 import { copyText } from '@/utils/clipboard';
 
-type Step = 'password' | 'scan' | 'backup-codes';
+type Step = 'password' | 'scan' | 'backup-codes' | 'ended' | 'signed-out';
 
 /** What the last press of a Copy button did; 'idle' once its note has gone. */
 type CopyState = 'idle' | 'copied' | 'failed';
@@ -60,6 +62,12 @@ export default function MFASetupPage() {
     return () => window.removeEventListener('beforeunload', askFirst);
   }, [codesUnsaved]);
 
+  // The form that had the focus is gone with the sign-in.
+  const signInLinkRef = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (step === 'signed-out') signInLinkRef.current?.focus();
+  }, [step]);
+
   // ============================================
   // Handlers
   // ============================================
@@ -81,7 +89,8 @@ export default function MFASetupPage() {
       setPassword('');
       setStep('scan');
     } catch (err) {
-      setPasswordError(apiErrorMessage(err) || 'Failed to start MFA setup');
+      if (signInHasEnded(err)) setStep('signed-out');
+      else setPasswordError(apiErrorMessage(err) || 'Failed to start MFA setup');
     } finally {
       setStarting(false);
     }
@@ -102,10 +111,20 @@ export default function MFASetupPage() {
       setBackupCodes(result.backupCodes);
       setStep('backup-codes');
     } catch (err) {
-      setTokenError(apiErrorMessage(err) || 'Invalid code. Please try again.');
+      if (signInHasEnded(err)) setStep('signed-out');
+      else if (apiErrorCode(err) === 'MFA_SETUP_ENDED') setStep('ended');
+      else setTokenError(apiErrorMessage(err) || 'Invalid code. Please try again.');
     } finally {
       setVerifying(false);
     }
+  };
+
+  /** Begin a new setup, from the password: nothing of the ended one works any more. */
+  const startAgain = () => {
+    setQrCodeUrl('');
+    setSecret('');
+    setToken('');
+    setStep('password');
   };
 
   // A failed copy stays on screen until the next press: the codes are shown
@@ -328,6 +347,38 @@ export default function MFASetupPage() {
                 </Button>
               </div>
             </form>
+          </div>
+        )}
+
+        {/* ── The setup has ended, as when the password was changed elsewhere ── */}
+        {step === 'ended' && (
+          <div className="space-y-4">
+            <div role="alert" className="text-sm text-stone-gray space-y-2">
+              <p className="text-danger-ink">This two-factor setup has ended, so its QR code and key no longer work.</p>
+              <p>Delete the entry you made in your authenticator app, then start again.</p>
+            </div>
+            <div className="flex gap-3">
+              <Button type="button" onClick={() => navigate('/profile')} variant="secondary" className="flex-1">
+                Cancel
+              </Button>
+              <Button type="button" onClick={startAgain} className="flex-1" autoFocus>
+                Start again
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* ── Signed out meanwhile ── */}
+        {step === 'signed-out' && (
+          <div className="space-y-4 text-sm text-stone-gray">
+            <p role="alert" className="text-danger-ink">
+              You are no longer signed in, so two-factor authentication was not turned on.
+            </p>
+            {/* A page load: this one still takes them for signed in, and would leave the sign-in page at once. */}
+            <p>
+              <a ref={signInLinkRef} href="/auth/login" className="text-brand-ink underline font-medium">Sign in</a>
+              , then set it up again from your profile.
+            </p>
           </div>
         )}
 

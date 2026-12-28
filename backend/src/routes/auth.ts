@@ -917,6 +917,8 @@ router.delete('/account', requireAuth, hashingPerAddress, passwordCheckLimiter, 
 
 const MFA_ALREADY_ENABLED = { error: 'Bad Request', message: 'MFA is already enabled' } as const;
 const DISABLE_MFA_FIRST = { error: 'Bad Request', message: 'MFA is already enabled. Disable it first to set it up again.' } as const;
+/** The code on the 400 for a setup that is no longer under way, which the page offers to begin again. */
+const MFA_SETUP_ENDED = 'MFA_SETUP_ENDED';
 const WRONG_SETUP_CODE = { error: 'Invalid Code', message: 'Invalid verification code. Please try again.' } as const;
 
 /** Make a change of one's own that `code` was given for: one that is told to try again can do so with the same code. */
@@ -1004,6 +1006,7 @@ router.post('/mfa/verify', requireAuth, hashingPerAddress, mfaSetupLimiter, asyn
     if (!user.mfaSecret) {
       return res.status(400).json({
         error: 'Bad Request',
+        code: MFA_SETUP_ENDED,
         message: 'This two-factor setup has ended. Start it again.',
       });
     }

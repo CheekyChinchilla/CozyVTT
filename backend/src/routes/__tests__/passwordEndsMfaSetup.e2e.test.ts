@@ -72,7 +72,9 @@ it.each(WAYS)('ends a setup that was not finished: a password set %s', async (_w
   await prisma.user.update({ where: { id }, data: { mustChangePassword: false } });
   const now = await signedIn(email, passwordIn(body as { temporaryPassword?: string }));
   const verified = await now.post('/api/auth/mfa/verify').send({ token: generateSync({ secret }) });
-  expect({ status: verified.status, message: (verified.body as { message: string }).message }).toEqual({ status: 400, message: 'This two-factor setup has ended. Start it again.' });
+  expect({ status: verified.status, body: verified.body as unknown }).toEqual({
+    status: 400, body: { error: 'Bad Request', code: 'MFA_SETUP_ENDED', message: 'This two-factor setup has ended. Start it again.' },
+  });
   expect((await secondFactor()).mfaEnabled).toBe(false);
 });
 

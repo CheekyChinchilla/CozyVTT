@@ -56,8 +56,8 @@ function renderPage() {
 }
 
 /** An axios-shaped rejection, as the API client throws it. */
-function apiError(status: number, message: string) {
-  return Object.assign(new Error(message), { response: { status, data: { message } } });
+function apiError(status: number, message: string, code?: string) {
+  return Object.assign(new Error(message), { response: { status, data: { message, code } } });
 }
 
 describe('MFASetupPage', () => {
@@ -153,5 +153,67 @@ describe('the code box of MFA setup', () => {
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 
     expect(await screen.findByRole('textbox', { name: 'Verification Code' })).toHaveValue('');
+  });
+});
+
+describe('a setup that cannot go on', () => {
+  const ended = apiError(400, 'This two-factor setup has ended. Start it again.', 'MFA_SETUP_ENDED');
+  const signedOut = apiError(401, 'You must be logged in to access this resource', 'NOT_SIGNED_IN');
+  const setupMFA = vi.fn();
+  const completeMFASetup = vi.fn();
+
+  beforeEach(() => {
+    setupMFA.mockReset().mockResolvedValue({ message: 'ok', qrCodeUrl: 'data:image/png;base64,AA', secret: 'SECRETKEY' });
+    completeMFASetup.mockReset();
+    mockUseAuth.mockReturnValue(authState({ setupMFA, completeMFASetup }));
+    renderPage();
+  });
+
+  const confirmPassword = () => {
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'MyPassword123!' } });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+  };
+  const sendCode = async () => {
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Verification Code' }), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /verify & enable/i }));
+  };
+
+  it('is begun again from the password once the server has ended it, with nothing of it left on the page', async () => {
+    completeMFASetup.mockRejectedValue(ended);
+    confirmPassword();
+    await sendCode();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This two-factor setup has ended');
+    expect(screen.queryByAltText('MFA QR Code')).not.toBeInTheDocument();
+    expect(screen.queryByText('SECRETKEY')).not.toBeInTheDocument();
+    const again = screen.getByRole('button', { name: 'Start again' });
+    expect(again).toHaveFocus();
+
+    setupMFA.mockResolvedValue({ message: 'ok', qrCodeUrl: 'data:image/png;base64,BB', secret: 'NEWKEY' });
+    fireEvent.click(again);
+    expect(screen.getByLabelText('Current password')).toHaveValue('');
+    confirmPassword();
+
+    expect(await screen.findByText('NEWKEY')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Verification Code' })).toHaveValue('');
+  });
+
+  it('has a link to sign in for somebody who is signed out before the code is sent', async () => {
+    completeMFASetup.mockRejectedValue(signedOut);
+    confirmPassword();
+    await sendCode();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are no longer signed in');
+    const link = screen.getByRole('link', { name: 'Sign in' });
+    expect(link).toHaveAttribute('href', '/auth/login');
+    expect(link).toHaveFocus();
+    expect(screen.queryByAltText('MFA QR Code')).not.toBeInTheDocument();
+  });
+
+  it('has the same link for somebody signed out before the password is sent', async () => {
+    setupMFA.mockRejectedValue(signedOut);
+    confirmPassword();
+
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument();
   });
 });

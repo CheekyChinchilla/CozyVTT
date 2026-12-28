@@ -296,11 +296,11 @@ info:
 
     ## Responses every route can give
     These are not repeated on each operation:
-    - **401** `{ error: 'Unauthorized', message }` from any route that needs a
-      session, when there is none or when the MFA step of a sign-in is still
-      pending. A sign-in made more than `REMEMBER_ME_MAX_AGE` ago (30 days by
-      default) is ended by the first such route it reaches, and that answer
-      adds `code: SIGN_IN_EXPIRED`.
+    - **401** `{ error: 'Unauthorized', code: 'NOT_SIGNED_IN', message }` from
+      any route that needs a session, when there is none or when the MFA step
+      of a sign-in is still pending. A sign-in made more than
+      `REMEMBER_ME_MAX_AGE` ago (30 days by default) is ended by the first
+      such route it reaches, and that answer has `code: SIGN_IN_EXPIRED`.
     - **403** `{ error: 'Forbidden', message: 'You are not a member of this campaign' }`
       from any `/api/campaigns/{campaignId}/...` route that needs membership,
       including for a campaign id that does not exist. Such routes never answer
@@ -1494,7 +1494,7 @@ paths:
             `Validation Error` when the code is missing, empty, not text or
             over 64 characters (`Verification code is required`); `Bad
             Request` when no setup is in progress, as after a new password
-            (call `/api/auth/mfa/setup` first), or MFA is already enabled. Every answer of 400 or more
+            (`code: MFA_SETUP_ENDED`; call `/api/auth/mfa/setup` first), or MFA is already enabled. Every answer of 400 or more
             but a 429 and a 503 counts against this route's 5 failures.
           content:
             application/json:
@@ -1502,10 +1502,11 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Bad Request
+                code: MFA_SETUP_ENDED
                 message: This two-factor setup has ended. Start it again.
         '401':
           description: >-
-            Not authenticated, or the verification code is invalid or already
+            Not authenticated (`code: NOT_SIGNED_IN`), or the verification code is invalid or already
             used, or of a secret that another `/api/auth/mfa/setup` replaced,
             or a new password took away, before MFA was turned on.
           content:
@@ -18559,9 +18560,10 @@ components:
           type: string
           description: >
             Machine-readable code, sent only where a client has to act on it:
-            PASSWORD_CHANGE_REQUIRED, MFA_ENROLMENT_REQUIRED, SIGN_IN_EXPIRED,
-            CHARACTER_CHANGED, TEMPLATE_CHANGED, MAP_CHANGED, ASSET_IN_USE,
-            ASSET_CHANGED, MEMBERSHIP_CHANGED,
+            PASSWORD_CHANGE_REQUIRED, MFA_ENROLMENT_REQUIRED, NOT_SIGNED_IN,
+            SIGN_IN_EXPIRED, MFA_SETUP_ENDED, CHARACTER_CHANGED,
+            TEMPLATE_CHANGED, MAP_CHANGED, ASSET_IN_USE, ASSET_CHANGED,
+            MEMBERSHIP_CHANGED,
             UVTT_IMPORT_NEEDS_CONFIRMATION, CONFIRM_WITH_PROVIDER, MFA_PENDING,
             GAME_SYSTEM_CHANGED.
         validationErrors:
@@ -19610,7 +19612,8 @@ components:
 
     Unauthorized:
       description: >-
-        Unauthorized - Not authenticated or MFA pending. A sign-in made more
+        Unauthorized - Not authenticated or MFA pending, with
+        `code: NOT_SIGNED_IN`. A sign-in made more
         than `REMEMBER_ME_MAX_AGE` ago (30 days by default) is ended here, and
         the answer carries `code: SIGN_IN_EXPIRED` with the message 'Your
         sign-in has reached its 30-day limit. Sign in again.' (the day count
@@ -19621,6 +19624,7 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             error: Unauthorized
+            code: NOT_SIGNED_IN
             message: You must be logged in to access this resource
 
     Forbidden:

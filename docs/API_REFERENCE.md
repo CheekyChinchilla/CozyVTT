@@ -63,12 +63,13 @@ curl -H "X-API-Key: cozy_..." https://vtt.example.com/api/campaigns
 ```json
 {
   "error": "Unauthorized",
+  "code": "NOT_SIGNED_IN",
   "message": "You must be logged in to access this resource"
 }
 ```
 HTTP status: `401 Unauthorized`
 
-A sign-in that is still waiting for its two-factor code gets the same body with the message `MFA verification required. Please complete MFA login.`, and one that has reached its 30-day limit adds `"code": "SIGN_IN_EXPIRED"`. Act on the status code and on `code`; the wording of `message` can change.
+A sign-in that is still waiting for its two-factor code gets the same body with the message `MFA verification required. Please complete MFA login.`, and one that has reached its 30-day limit has `"code": "SIGN_IN_EXPIRED"`. A wrong password or code is answered `401` too, without either. Act on the status code and on `code`; the wording of `message` can change.
 
 ### Error Responses for Insufficient Permissions
 
@@ -2231,7 +2232,7 @@ Not all of them. The invitation routes (`/api/invitations/...`) send `message`
 alone, except the `400` `Validation Error` for a malformed `characterIds` on
 accept and the shared `401`, and the character check (`GET /api/characters/:id/validate`) answers with
 `isValid` and a list of `errors`. Some errors add a `code` for a program to act on, such as
-`PASSWORD_CHANGE_REQUIRED`, `MFA_ENROLMENT_REQUIRED`, `SIGN_IN_EXPIRED` and `CONFIRM_WITH_PROVIDER`. Read the status code first, then `code` if there is
+`PASSWORD_CHANGE_REQUIRED`, `MFA_ENROLMENT_REQUIRED`, `NOT_SIGNED_IN`, `SIGN_IN_EXPIRED` and `CONFIRM_WITH_PROVIDER`. Read the status code first, then `code` if there is
 one, then `message`.
 
 ### Common HTTP Status Codes

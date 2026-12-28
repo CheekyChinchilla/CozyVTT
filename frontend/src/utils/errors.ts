@@ -83,6 +83,15 @@ export function apiErrorCode(err: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+/**
+ * Whether the server refused because nobody is signed in any more. A wrong
+ * password or code is answered 401 too, on the calls whose 401 is the form's
+ * to show (`skipAuthRedirect`).
+ */
+export function signInHasEnded(err: unknown): boolean {
+  return apiErrorStatus(err) === 401 && ['NOT_SIGNED_IN', 'SIGN_IN_EXPIRED'].includes(apiErrorCode(err) ?? '');
+}
+
 /** One entry from the backend's Zod validation report. */
 export interface ApiValidationIssue {
   path: string;

@@ -13,6 +13,12 @@ import { endLiveSockets } from '../websocket/utils';
 
 /** The code on the 401 for a sign-in older than the remember-me window. */
 export const SIGN_IN_EXPIRED = 'SIGN_IN_EXPIRED';
+/**
+ * The code on the 401 for a session that is not signed in. A route that asks
+ * for the password or a code answers 401 for a wrong one too, and a page has
+ * to tell the two apart.
+ */
+export const NOT_SIGNED_IN = 'NOT_SIGNED_IN';
 
 /**
  * For a session that is signed in: 401, ending the session, once the sign-in
@@ -41,7 +47,7 @@ export function withinSignInLimitOr401(req: Request, res: Response): boolean {
 /** 401 unless the session is signed in; true when the guard may go on. */
 function signedInOr401(req: Request, res: Response): boolean {
   if (!sessionIsSignedIn(req.session)) {
-    res.status(401).json({ error: 'Unauthorized', message: notSignedInMessage(req.session) });
+    res.status(401).json({ error: 'Unauthorized', code: NOT_SIGNED_IN, message: notSignedInMessage(req.session) });
     return false;
   }
   return withinSignInLimitOr401(req, res);
