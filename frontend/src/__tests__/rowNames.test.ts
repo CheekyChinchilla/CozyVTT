@@ -11,7 +11,7 @@ const found = sameNameOnEachRow(sources);
 
 /** Buttons drawn in a row whose name may be the same, by file, with how many and why. */
 const ONE_AT_A_TIME: Record<string, { count: number; why: string }> = {
-  'pages/AdminPage.tsx': { count: 12, why: 'the panel opened under one user or asset, which closes any other and names it' },
+  'pages/AdminPage.tsx': { count: 10, why: 'the panel opened under one user or asset, which closes any other and names it' },
   'campaign/TokenTransferConfirmation.tsx': { count: 4, why: 'the question under one map, which names it' },
   'admin/game-systems/BackupNotice.tsx': { count: 1, why: 'the same thing from every row: the Backups tab' },
   'package/PackageSheetView.tsx': { count: 1, why: 'a preview of a sheet, which has no Edit' },

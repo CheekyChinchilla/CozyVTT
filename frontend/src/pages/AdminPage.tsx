@@ -94,6 +94,7 @@ import { ScrollChevrons, scrollFade, useScrollMore } from '@/components/ui/Scrol
 import { cn } from '@/utils/cn';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import DeletionBlockers from '@/components/admin/DeletionBlockers';
+import TemporaryPassword from '@/components/admin/TemporaryPassword';
 import OrphanedFilesPanel from '@/components/admin/OrphanedFilesPanel';
 import ApiKeysPanel from '@/components/admin/ApiKeysPanel';
 import SignInPanel from '@/components/admin/SignInPanel';
@@ -162,6 +163,19 @@ const LOG_LEVEL_COLORS: Record<string, string> = {
   CRITICAL: 'bg-danger/15 text-danger-ink font-bold',
 };
 
+/** What the server said of one user: shown under their row alone. */
+interface UserAnswer {
+  userId: string;
+  message: string;
+}
+
+/** A temporary password the administrator has not put away yet. */
+interface ReadyPassword {
+  userId: string;
+  name: string;
+  password: string;
+}
+
 type Tab = 'dashboard' | 'users' | 'settings' | 'appearance' | 'activity' | 'backups' | 'assets' | 'gameSystems';
 
 // The Game Systems tab draws a package's sheet; it is loaded when opened.
@@ -221,20 +235,21 @@ export default function AdminPage() {
   // Delete flow
   const [deletingUser, setDeletingUser] = useState<User | null>(null);
   const [deleteEmail, setDeleteEmail] = useState('');
-  const [deleteError, setDeleteError] = useState('');
-  // Campaigns the user runs, which the server says must be handed over or deleted first.
-  const [deleteBlockers, setDeleteBlockers] = useState<DeletionBlocker[]>([]);
+  // Why a user was not deleted, and the campaigns they run, which the server
+  // says must be handed over or deleted first.
+  const [deleteRefusal, setDeleteRefusal] = useState<(UserAnswer & { blockers: DeletionBlocker[] }) | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Reset password flow
+  // Reset password flow. An answer is kept with the user the request named,
+  // as another row may be open by the time it comes. The old password is
+  // already replaced, so a new one shows under its user whatever is open.
   const [resetTarget, setResetTarget] = useState<User | null>(null);
-  const [tempPassword, setTempPassword] = useState('');
-  const [isResetting, setIsResetting] = useState(false);
-  const [resetError, setResetError] = useState('');
-  const [isSendingResetLink, setIsSendingResetLink] = useState(false);
-  const [resetLinkSent, setResetLinkSent] = useState(false);
-  const [resetLinkError, setResetLinkError] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [tempPasswords, setTempPasswords] = useState<ReadyPassword[]>([]);
+  const [resettingId, setResettingId] = useState<string | null>(null);
+  const [resetRefusal, setResetRefusal] = useState<UserAnswer | null>(null);
+  const [sendingLinkId, setSendingLinkId] = useState<string | null>(null);
+  const [linkSentId, setLinkSentId] = useState<string | null>(null);
+  const [linkRefusal, setLinkRefusal] = useState<UserAnswer | null>(null);
 
   // Role change
   const [roleChangingId, setRoleChangingId] = useState<string | null>(null);
@@ -249,7 +264,7 @@ export default function AdminPage() {
   const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserPasswordCopied, setNewUserPasswordCopied] = useState(false);
   const { before: beforePasswordGoes, question: passwordQuestion } = useShownOnce({
-    showing: newUserPassword !== '' || tempPassword !== '', what: 'the temporary password',
+    showing: newUserPassword !== '' || tempPasswords.length > 0, what: 'the temporary password',
   });
   // 'create' generates a temporary password; 'invite' emails a set-password link
   const [createUserMode, setCreateUserMode] = useState<'create' | 'invite'>('create');
@@ -261,7 +276,14 @@ export default function AdminPage() {
   // MFA reset per-row (inline confirm)
   const [resetMfaConfirmId, setResetMfaConfirmId] = useState<string | null>(null);
   const [isResettingMfa, setIsResettingMfa] = useState(false);
-  const [resetMfaError, setResetMfaError] = useState('');
+  const [mfaRefusal, setMfaRefusal] = useState<UserAnswer | null>(null);
+
+  // The panel on screen under a user's row, kept up to date once the list is worked out below.
+  const openPanel = useRef('');
+  /** Says a refusal in a message when the panel it belongs in is not on screen. */
+  const tellIfClosed = (panel: string, message: string) => {
+    if (openPanel.current !== panel) showToast(message, 'error');
+  };
 
   // User approval
   const [approvingUserId, setApprovingUserId] = useState<string | null>(null);
@@ -626,59 +648,73 @@ export default function AdminPage() {
     }
   };
 
-  const handleResetPassword = async () => {
-    if (!resetTarget) return;
-    setIsResetting(true);
-    setResetError('');
+  const handleResetPassword = async (target: User) => {
+    setResettingId(target.id);
+    setResetRefusal(null);
     try {
-      const pwd = await adminService.resetUserPassword(resetTarget.id);
-      setTempPassword(pwd);
+      const password = await adminService.resetUserPassword(target.id);
+      setTempPasswords(prev => [
+        ...prev.filter(p => p.userId !== target.id),
+        { userId: target.id, name: target.displayName, password },
+      ]);
+      if (openPanel.current !== `reset:${target.id}`) {
+        showToast(`The temporary password for ${target.displayName} is ready in Users.`, 'info');
+      }
     } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      setResetError(apiErrorMessage(e) ?? 'Failed to reset password');
+      const message = apiErrorMessage(err) ?? 'Failed to reset password';
+      setResetRefusal({ userId: target.id, message });
+      tellIfClosed(`reset:${target.id}`, `${target.displayName}: ${message}`);
     } finally {
-      setIsResetting(false);
+      setResettingId(null);
     }
   };
 
-  const handleSendPasswordResetLink = async () => {
-    if (!resetTarget) return;
-    setIsSendingResetLink(true);
-    setResetLinkError('');
+  const handleSendPasswordResetLink = async (target: User) => {
+    setSendingLinkId(target.id);
+    setLinkRefusal(null);
     try {
-      await adminService.sendPasswordResetLink(resetTarget.id);
-      setResetLinkSent(true);
+      await adminService.sendPasswordResetLink(target.id);
+      setLinkSentId(target.id);
+      if (openPanel.current !== `reset:${target.id}`) showToast(`Reset link sent to ${target.email}`, 'success');
     } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      setResetLinkError(apiErrorMessage(e) ?? 'Failed to send reset link');
+      const message = apiErrorMessage(err) ?? 'Failed to send reset link';
+      setLinkRefusal({ userId: target.id, message });
+      tellIfClosed(`reset:${target.id}`, `${target.displayName}: ${message}`);
     } finally {
-      setIsSendingResetLink(false);
+      setSendingLinkId(null);
     }
   };
 
-  const handleDeleteUser = async () => {
-    if (!deletingUser) return;
+  const handleDeleteUser = async (target: User) => {
     setIsDeleting(true);
-    setDeleteError('');
+    setDeleteRefusal(null);
     try {
-      const deletedName = deletingUser.displayName;
-      await adminService.deleteUser(deletingUser.id);
-      setUsers(prev => prev.filter(u => u.id !== deletingUser.id));
-      setDeletingUser(null);
-      setDeleteEmail('');
-      showToast(`User "${deletedName}" deleted`, 'success');
+      await adminService.deleteUser(target.id);
+      setUsers(prev => prev.filter(u => u.id !== target.id));
+      setTempPasswords(prev => prev.filter(p => p.userId !== target.id));
+      setDeletingUser(prev => (prev?.id === target.id ? null : prev));
+      showToast(`User "${target.displayName}" deleted`, 'success');
     } catch (err: unknown) {
-      setDeleteError(apiErrorMessage(err) ?? 'Failed to delete user');
-      setDeleteBlockers(apiDeletionBlockers(err) ?? []);
+      const message = apiErrorMessage(err) ?? 'Failed to delete user';
+      setDeleteRefusal({ userId: target.id, message, blockers: apiDeletionBlockers(err) ?? [] });
+      tellIfClosed(`delete:${target.id}`, `${target.displayName}: ${message}`);
     } finally {
       setIsDeleting(false);
     }
   };
 
-  const clearDeleteBlocker = (campaignId: string) => {
-    const left = deleteBlockers.filter((c) => c.id !== campaignId);
-    setDeleteBlockers(left);
-    if (left.length === 0) setDeleteError('');
+  /** A campaign in the way could not be handed over or deleted. */
+  const refuseDeleteBlocker = (target: User, message: string) => {
+    setDeleteRefusal(prev => (prev?.userId === target.id ? { ...prev, message } : prev));
+    tellIfClosed(`delete:${target.id}`, `${target.displayName}: ${message}`);
+  };
+
+  const clearDeleteBlocker = (userId: string, campaignId: string) => {
+    setDeleteRefusal(prev => {
+      if (prev?.userId !== userId) return prev;
+      const blockers = prev.blockers.filter(c => c.id !== campaignId);
+      return blockers.length > 0 ? { ...prev, blockers } : null;
+    });
   };
 
   // copyText also works over plain HTTP, where navigator.clipboard is missing.
@@ -691,42 +727,59 @@ export default function AdminPage() {
     }
   };
 
+  /** Closes the reset panel. A password it made stays under its user until it is closed itself. */
   const closeResetModal = () => {
     setResetTarget(null);
-    setTempPassword('');
-    setResetError('');
-    setCopied(false);
-    setResetLinkSent(false);
-    setResetLinkError('');
+    setResetRefusal(null);
+    setLinkSentId(null);
+    setLinkRefusal(null);
+  };
+
+  const closeTempPassword = (userId: string) => {
+    setTempPasswords(prev => prev.filter(p => p.userId !== userId));
+    if (resetTarget?.id === userId) closeResetModal();
+  };
+
+  /** A button that opens or closes a panel under a row puts away the passwords showing when it was pressed, after asking. */
+  const beforeRowPanel = (then: () => void) => {
+    const showing = tempPasswords.map(p => p.userId);
+    beforePasswordGoes(() => {
+      setTempPasswords(prev => prev.filter(p => !showing.includes(p.userId)));
+      then();
+    });
+  };
+
+  const closeMfaConfirm = () => {
+    setResetMfaConfirmId(null);
+    setMfaRefusal(null);
   };
 
   const closeDeleteModal = () => {
     setDeletingUser(null);
     setDeleteEmail('');
-    setDeleteError('');
-    setDeleteBlockers([]);
+    setDeleteRefusal(null);
     setDeletingUserAssetCount(0);
   };
 
   const openDeleteModal = async (u: User) => {
     closeResetModal();
-    setResetMfaConfirmId(null);
-    setDeleteEmail('');
-    setDeleteError('');
-    setDeletingUserAssetCount(0);
+    closeMfaConfirm();
+    closeDeleteModal();
     setLoadingDeleteWarning(u.id);
+    let assetCount = 0;
     try {
       // A list with no type leaves documents out, so they are counted apart.
       const [files, documents] = await Promise.all([
         api.listAssets({ uploadedBy: u.id, scope: 'USER', limit: 1 }),
         api.listAssets({ uploadedBy: u.id, scope: 'USER', type: 'DOCUMENT', limit: 1 }),
       ]);
-      setDeletingUserAssetCount(files.pagination.total + documents.pagination.total);
+      assetCount = files.pagination.total + documents.pagination.total;
     } catch {
       // non-fatal — just proceed without warning
     } finally {
       setLoadingDeleteWarning(null);
     }
+    setDeletingUserAssetCount(assetCount);
     setDeletingUser(u);
   };
 
@@ -793,16 +846,17 @@ export default function AdminPage() {
     setCreateUserSuccess('');
   };
 
-  const handleResetMfa = async (userId: string) => {
+  const handleResetMfa = async (target: User) => {
     setIsResettingMfa(true);
-    setResetMfaError('');
+    setMfaRefusal(null);
     try {
-      await adminService.resetMfa(userId);
-      setUsers(prev => prev.map(u => u.id === userId ? { ...u, mfaEnabled: false } : u));
-      setResetMfaConfirmId(null);
+      await adminService.resetMfa(target.id);
+      setUsers(prev => prev.map(u => u.id === target.id ? { ...u, mfaEnabled: false } : u));
+      setResetMfaConfirmId(prev => (prev === target.id ? null : prev));
     } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      setResetMfaError(apiErrorMessage(e) ?? 'Failed to reset MFA');
+      const message = apiErrorMessage(err) ?? 'Failed to reset MFA';
+      setMfaRefusal({ userId: target.id, message });
+      tellIfClosed(`mfa:${target.id}`, `${target.displayName}: ${message}`);
     } finally {
       setIsResettingMfa(false);
     }
@@ -846,7 +900,7 @@ export default function AdminPage() {
     try {
       const result = await api.patchAssetScope(asset.id, newScope, campaignId);
       setAdminAssets(prev => prev.map(a => a.id === asset.id ? result.asset : a));
-      setAssetScopePicker(null);
+      setAssetScopePicker(prev => (prev?.assetId === asset.id ? null : prev));
       showToast('Asset scope updated', 'success');
     } catch (err: unknown) {
       showToast(apiErrorMessage(err) ?? 'Failed to update scope', 'error');
@@ -985,6 +1039,27 @@ export default function AdminPage() {
       u.displayName.toLowerCase().includes(q)
     );
   }, [users, debouncedUserSearch]);
+
+  // The panel on screen under a user's row, as `kind:userId`, for a request
+  // that is answered after another was opened.
+  const panel = resetTarget ? `reset:${resetTarget.id}`
+    : resetMfaConfirmId ? `mfa:${resetMfaConfirmId}`
+    : deletingUser ? `delete:${deletingUser.id}` : '';
+  const panelInList = activeTab === 'users' && filteredUsers.some(u => panel.endsWith(`:${u.id}`));
+  useEffect(() => {
+    openPanel.current = panelInList ? panel : '';
+  }, [panel, panelInList]);
+
+  // A password whose user the search has hidden shows above the list.
+  const passwordsNotInList = tempPasswords.filter(p => !filteredUsers.some(u => u.id === p.userId));
+  const passwordPanel = (ready: ReadyPassword) => (
+    <TemporaryPassword
+      name={ready.name}
+      password={ready.password}
+      onCopy={setCopied => handleCopyToClipboard(ready.password, setCopied)}
+      onClose={() => closeTempPassword(ready.userId)}
+    />
+  );
 
   // ============================================
   // Tab bar config
@@ -1310,6 +1385,10 @@ export default function AdminPage() {
               <SearchIcon className="left-3" />
             </div>
 
+            {passwordsNotInList.map(ready => (
+              <div key={ready.userId} className="glass-panel p-4 mb-4">{passwordPanel(ready)}</div>
+            ))}
+
             {usersLoading && users.length === 0 ? (
               <div className="glass-panel overflow-hidden">
                 <TableSkeleton rows={8} columns={6} />
@@ -1342,6 +1421,8 @@ export default function AdminPage() {
                           const isRoleChanging = roleChangingId === u.id;
                           const isDeleteExpanded = deletingUser?.id === u.id;
                           const isResetExpanded = resetTarget?.id === u.id;
+                          const readyPassword = tempPasswords.find(p => p.userId === u.id);
+                          const refusal = deleteRefusal?.userId === u.id ? deleteRefusal : null;
                           const isMfaConfirm = resetMfaConfirmId === u.id;
                           const isPending = u.isApproved === false;
                           const isApproving = approvingUserId === u.id;
@@ -1521,16 +1602,11 @@ export default function AdminPage() {
                                     {/* Reset MFA — only when MFA enabled */}
                                     {u.mfaEnabled && (
                                       <button
-                                        onClick={() => beforePasswordGoes(() => {
-                                          if (isMfaConfirm) {
-                                            setResetMfaConfirmId(null);
-                                            setResetMfaError('');
-                                          } else {
-                                            closeResetModal();
-                                            closeDeleteModal();
-                                            setResetMfaConfirmId(u.id);
-                                            setResetMfaError('');
-                                          }
+                                        onClick={() => beforeRowPanel(() => {
+                                          closeResetModal();
+                                          closeDeleteModal();
+                                          closeMfaConfirm();
+                                          if (!isMfaConfirm) setResetMfaConfirmId(u.id);
                                         })}
                                         disabled={isSelf}
                                         title={isSelf ? 'Cannot reset your own MFA here' : 'Reset MFA'}
@@ -1547,16 +1623,11 @@ export default function AdminPage() {
                                     )}
                                     {/* Reset Password */}
                                     <Button
-                                      onClick={() => beforePasswordGoes(() => {
-                                      if (isResetExpanded) {
-                                      closeResetModal();
-                                      } else {
-                                      closeDeleteModal();
-                                      setResetMfaConfirmId(null);
-                                      setResetTarget(u);
-                                      setTempPassword('');
-                                      setResetError('');
-                                      }
+                                      onClick={() => beforeRowPanel(() => {
+                                        closeResetModal();
+                                        closeDeleteModal();
+                                        closeMfaConfirm();
+                                        if (!isResetExpanded) setResetTarget(u);
                                       })}
                                       disabled={isSelf}
                                       title={isSelf ? 'Cannot reset your own password here' : 'Reset password'}
@@ -1568,7 +1639,7 @@ export default function AdminPage() {
                                     </Button>
                                     {/* Delete */}
                                     <button
-                                      onClick={() => beforePasswordGoes(() => {
+                                      onClick={() => beforeRowPanel(() => {
                                         if (isDeleteExpanded) {
                                           closeDeleteModal();
                                         } else {
@@ -1604,12 +1675,12 @@ export default function AdminPage() {
                                       <p className="text-xs text-warning-ink mb-3">
                                         This clears their authenticator app enrollment. They sign in with their password alone until they set it up again; an administrator is asked to set it up within 7 days.
                                       </p>
-                                      {resetMfaError && (
-                                        <p role="alert" className="text-xs text-danger-ink mb-2">{resetMfaError}</p>
+                                      {mfaRefusal?.userId === u.id && (
+                                        <p role="alert" className="text-xs text-danger-ink mb-2">{mfaRefusal.message}</p>
                                       )}
                                       <div className="flex items-center gap-2">
                                         <button
-                                          onClick={() => handleResetMfa(u.id)}
+                                          onClick={() => handleResetMfa(u)}
                                           disabled={isResettingMfa}
                                           className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-medium bg-warning/15 border border-warning/30 text-warning-ink hover:bg-warning/20 disabled:opacity-50 transition-colors"
                                         >
@@ -1617,7 +1688,7 @@ export default function AdminPage() {
                                           Confirm Reset
                                         </button>
                                         <Button
-                                          onClick={() => { setResetMfaConfirmId(null); setResetMfaError(''); }}
+                                          onClick={closeMfaConfirm}
                                           variant="secondary" className="text-sm py-1.5 px-4"
                                         >
                                           Cancel
@@ -1636,88 +1707,69 @@ export default function AdminPage() {
                                   </td>
                                 </tr>
                               )}
+                              {/* A temporary password, whichever panel is open */}
+                              {readyPassword && (
+                                <tr className="bg-info/10 border-b border-warm-gray/10">
+                                  <td colSpan={7} className="px-6 py-4">{passwordPanel(readyPassword)}</td>
+                                </tr>
+                              )}
+
                               {/* Reset Password Inline Panel */}
-                              {isResetExpanded && (
+                              {isResetExpanded && !readyPassword && (
                                 <tr className="bg-info/10 border-b border-warm-gray/10">
                                   <td colSpan={7} className="px-6 py-4">
                                     <div className="max-w-md">
                                       <p className="text-sm font-medium text-stone-gray mb-3">
                                         Reset password for <strong>{u.displayName}</strong>
                                       </p>
-                                      {tempPassword ? (
+                                      <div className="space-y-3">
+                                        {/* Option 1: Generate temporary password */}
                                         <div>
-                                          <p className="text-xs text-warm-gray mb-2">
-                                            Temporary password generated. Share it securely - the user must change it on next login.
-                                          </p>
-                                          <div className="flex items-center gap-2">
-                                            <code className="flex-1 bg-paper border border-warm-gray/30 rounded-sm px-3 py-2 text-sm font-mono text-ink-secondary select-all">
-                                              {tempPassword}
-                                            </code>
-                                            <Button
-                                              onClick={() => handleCopyToClipboard(tempPassword, setCopied)}
-                                              variant="secondary" className="group flex items-center gap-1 text-xs py-2 px-3"
-                                            >
-                                              {copied ? <Check className="w-3.5 h-3.5 text-success-ink group-hover:text-brand-text" /> : <Copy className="w-3.5 h-3.5" />}
-                                              {copied ? 'Copied' : 'Copy'}
-                                            </Button>
-                                          </div>
-                                          <button
-                                            onClick={closeResetModal}
-                                            className="mt-3 text-xs text-warm-gray hover:text-stone-gray"
+                                          <p className="text-xs text-warm-gray mb-1.5">Generate a temporary password to share with the user directly:</p>
+                                          {resetRefusal?.userId === u.id && (
+                                            <p role="alert" className="text-xs text-danger-ink mb-1.5">{resetRefusal.message}</p>
+                                          )}
+                                          <Button
+                                            onClick={() => handleResetPassword(u)}
+                                            disabled={resettingId !== null || sendingLinkId !== null}
+                                            className="flex items-center gap-2 text-sm py-1.5 px-4"
                                           >
-                                            Close
-                                          </button>
+                                            {resettingId === u.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                            Generate Temporary Password
+                                          </Button>
                                         </div>
-                                      ) : (
-                                        <div className="space-y-3">
-                                          {/* Option 1: Generate temporary password */}
-                                          <div>
-                                            <p className="text-xs text-warm-gray mb-1.5">Generate a temporary password to share with the user directly:</p>
-                                            {resetError && (
-                                              <p role="alert" className="text-xs text-danger-ink mb-1.5">{resetError}</p>
-                                            )}
-                                            <Button
-                                              onClick={handleResetPassword}
-                                              disabled={isResetting || isSendingResetLink}
-                                              className="flex items-center gap-2 text-sm py-1.5 px-4"
-                                            >
-                                              {isResetting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                              Generate Temporary Password
-                                            </Button>
-                                          </div>
 
-                                          {/* Option 2: Send reset link via email */}
-                                          <div>
-                                            <p className="text-xs text-warm-gray mb-1.5">Or send a password reset link to their email address:</p>
-                                            {resetLinkSent ? (
-                                              <p className="text-xs text-success-ink flex items-center gap-1">
-                                                <Check className="w-3.5 h-3.5" /> Reset link sent to {resetTarget?.email}
-                                              </p>
-                                            ) : (
-                                              <>
-                                                {resetLinkError && (
-                                                  <p role="alert" className="text-xs text-danger-ink mb-1.5">{resetLinkError}</p>
-                                                )}
-                                                <Button
-                                                  onClick={handleSendPasswordResetLink}
-                                                  disabled={isSendingResetLink || isResetting}
-                                                  variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-4"
-                                                >
-                                                  {isSendingResetLink ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
-                                                  Send Reset Link
-                                                </Button>
-                                              </>
-                                            )}
-                                          </div>
-
-                                          <button
-                                            onClick={closeResetModal}
-                                            className="text-xs text-warm-gray hover:text-stone-gray"
-                                          >
-                                            Cancel
-                                          </button>
+                                        {/* Option 2: Send reset link via email */}
+                                        <div>
+                                          <p className="text-xs text-warm-gray mb-1.5">Or send a password reset link to their email address:</p>
+                                          {linkSentId === u.id ? (
+                                            <p className="text-xs text-success-ink flex items-center gap-1">
+                                              <Check className="w-3.5 h-3.5" /> Reset link sent to {u.email}
+                                            </p>
+                                          ) : (
+                                            <>
+                                              {linkRefusal?.userId === u.id && (
+                                                <p role="alert" className="text-xs text-danger-ink mb-1.5">{linkRefusal.message}</p>
+                                              )}
+                                              <Button
+                                                onClick={() => handleSendPasswordResetLink(u)}
+                                                disabled={resettingId !== null || sendingLinkId !== null}
+                                                variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-4"
+                                              >
+                                                {sendingLinkId === u.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+                                                Send Reset Link
+                                              </Button>
+                                            </>
+                                          )}
                                         </div>
-                                      )}
+
+                                        <button
+                                          onClick={closeResetModal}
+                                          className="text-xs text-warm-gray hover:text-stone-gray"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
                                     </div>
                                   </td>
                                 </tr>
@@ -1744,11 +1796,15 @@ export default function AdminPage() {
                                           </span>
                                         </div>
                                       )}
-                                      {deleteError && (
-                                        <p role="alert" className="text-xs text-danger-ink mb-2">{deleteError}</p>
+                                      {refusal && (
+                                        <p role="alert" className="text-xs text-danger-ink mb-2">{refusal.message}</p>
                                       )}
-                                      {deleteBlockers.length > 0 && (
-                                        <DeletionBlockers campaigns={deleteBlockers} onCleared={clearDeleteBlocker} onError={setDeleteError} />
+                                      {refusal && refusal.blockers.length > 0 && (
+                                        <DeletionBlockers
+                                          campaigns={refusal.blockers}
+                                          onCleared={campaignId => clearDeleteBlocker(u.id, campaignId)}
+                                          onError={message => refuseDeleteBlocker(u, message)}
+                                        />
                                       )}
                                       <div className="flex items-center gap-2">
                                         <input
@@ -1759,7 +1815,7 @@ export default function AdminPage() {
                                           className="input-cozy text-sm flex-1"
                                         />
                                         <button
-                                          onClick={handleDeleteUser}
+                                          onClick={() => handleDeleteUser(u)}
                                           disabled={deleteEmail !== u.email || isDeleting}
                                           className="flex items-center gap-1 px-4 py-2 rounded-lg text-sm font-medium bg-danger-fill text-white hover:bg-danger-fill disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                                         >

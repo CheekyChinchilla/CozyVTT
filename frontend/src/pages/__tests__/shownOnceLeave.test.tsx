@@ -90,7 +90,7 @@ const SECRETS = [
     },
   },
   {
-    what: 'the temporary password', Page: AdminPage, back: 'Back to Dashboard', done: 'Close',
+    what: 'the temporary password', Page: AdminPage, back: 'Back to Dashboard', done: 'Close, temporary password: Kim',
     show: async () => {
       await toUsers();
       press('Pwd, reset password: Kim');
