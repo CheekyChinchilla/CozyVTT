@@ -329,6 +329,18 @@ function keyMayUseRoute(route: ExpressRoute, req: Request, res: Response): boole
   return true;
 }
 
+/**
+ * Whether a request made with a key may still be answered once it has waited
+ * on its route: the key is checked again, and the gate again by what the key
+ * may do now, which also holds the request as an ordinary user's again, since
+ * the check gives it its owner's own role. Answers it otherwise.
+ */
+export async function keyMayStillUseRoute(req: Request, res: Response): Promise<boolean> {
+  let isGood = false;
+  await authenticateApiKey(req, res, () => { isGood = true; });
+  return isGood && keyMayUseRoute(req.route as ExpressRoute, req, res);
+}
+
 const GATED = Symbol.for('cozyvtt.apiKeyRouteGate');
 
 /**

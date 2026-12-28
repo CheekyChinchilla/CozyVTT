@@ -1,7 +1,7 @@
 import type { Response } from 'express';
 import { notSignedInMessage, sessionIsSignedIn, storedSession } from '../services/signedIn';
 import { createTurnQueue, TURN_KEPT, WAITING_AT_MOST } from '../utils/turnQueue';
-import { authenticateApiKey } from './apiKeys';
+import { keyMayStillUseRoute } from './apiKeys';
 import { withinSignInLimitOr401 } from './auth';
 import type { AuthenticatedRequest } from './rbac';
 
@@ -16,14 +16,10 @@ const TOO_MANY = {
 /**
  * Whether whoever sent a request that has waited may still send one, asked of
  * what was asked as it came: their sign-in may have ended meanwhile, or their
- * key been taken away. Answers it otherwise.
+ * key been taken away or given less. Answers it otherwise.
  */
 async function isStillSignedIn(req: AuthenticatedRequest, res: Response): Promise<boolean> {
-  if (req.apiKey) {
-    let isGood = false;
-    await authenticateApiKey(req, res, () => { isGood = true; });
-    return isGood;
-  }
+  if (req.apiKey) return keyMayStillUseRoute(req, res);
   const stored = await storedSession(req.sessionStore, req.sessionID);
   if (!sessionIsSignedIn(stored) || stored.userId !== req.session.userId) {
     res.status(401).json({ error: 'Unauthorized', message: notSignedInMessage(stored) });
@@ -59,17 +55,18 @@ export function oneAfterAnother(handler: Handler): (req: AuthenticatedRequest, r
     }
     const waits = requests.isTaken(line);
     const release = await requests.turnFor(line);
+    // Counted until the answer is taken: whoever reads theirs slowly holds up their own next for so long and no longer.
     const overdue = setTimeout(release, TURN_KEPT.atMostMs);
+    const isOver = () => { clearTimeout(overdue); release(); };
     try {
       // Nobody is there to read it. A change was asked for all the same.
       if (isRead && res.destroyed) return;
       if (waits && !(await isStillSignedIn(req, res))) return;
       await handler(req, res);
     } finally {
-      clearTimeout(overdue);
       // An answer is megabytes too, kept until they have taken it or gone.
-      if (res.writableEnded && !res.destroyed) res.once('close', release);
-      else release();
+      if (res.writableEnded && !res.destroyed) res.once('close', isOver);
+      else isOver();
     }
   };
 }

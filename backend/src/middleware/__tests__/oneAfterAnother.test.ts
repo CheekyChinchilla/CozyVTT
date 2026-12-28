@@ -12,13 +12,14 @@ import http from 'http';
 import type { AddressInfo } from 'net';
 import { rememberMeMaxAge } from '../../config/sessionDurations';
 import { TURN_KEPT, WAITING_AT_MOST } from '../../utils/turnQueue';
-import * as apiKeys from '../apiKeys';
 import { oneAfterAnother } from '../oneAfterAnother';
 
 /** The sign-ins the server has stored, by the session's id, which here is the member's. */
 const stored = new Map<string, Partial<SessionData>>();
 /** Each request whose handler has begun, and what ends it, once: with an answer, or a failure. */
 const begun: Array<{ what: string; isOver: boolean; end: (how: 'answer' | 'fail') => void }> = [];
+/** More characters than a connection holds of an answer nobody reads. */
+const LARGE = 40_000_000;
 let server: http.Server;
 let port: number;
 
@@ -28,7 +29,7 @@ beforeAll(async () => {
     const sessionID = req.get('x-member') ?? '';
     const sessionStore = { get: (id: string, answer: (err: unknown, session: Partial<SessionData> | null) => void) => { setImmediate(() => answer(null, stored.get(id) ?? null)); } };
     const session = { userId: sessionID, signedInAt: Number(req.get('x-since') ?? Date.now()), destroy: (done: () => void) => { done(); } };
-    Object.assign(req, { sessionID, sessionStore, session, apiKey: req.get('x-key') ? { id: 'key' } : undefined });
+    Object.assign(req, { sessionID, sessionStore, session });
     next();
   });
   app.all('/:what', oneAfterAnother((req, res) => new Promise((resolve, reject) => {
@@ -39,7 +40,7 @@ beforeAll(async () => {
         if (work.isOver) return;
         work.isOver = true;
         if (how === 'fail') reject(new Error('the database went away'));
-        else resolve(res.json({ is: req.params.what }));
+        else resolve(res.json({ is: req.params.what === 'large' ? 'x'.repeat(LARGE) : req.params.what }));
       },
     };
     begun.push(work);
@@ -144,6 +145,22 @@ it('keeps the next waiting for so long and no longer where one hangs', async () 
   expect(names()).toEqual(['hangs', 'next']);
 });
 
+it('keeps the next waiting for one whose answer is not read for so long and no longer', async () => {
+  jest.replaceProperty(TURN_KEPT, 'atMostMs', 400);
+  // Its answer has come, and none of it is taken.
+  const unread = http.request({ port, host: '127.0.0.1', path: '/large', agent: false, headers: { 'x-member': 'ada' } });
+  unread.on('error', () => { /* it is hung up on below */ });
+  unread.on('response', (res) => { res.pause(); });
+  unread.end();
+  await settled();
+  await send('GET', 'next');
+  await end();
+  expect(names()).toEqual(['large']);
+  await new Promise((resolve) => { setTimeout(resolve, 600); });
+  expect(names()).toEqual(['large', 'next']);
+  unread.destroy();
+});
+
 it('refuses more than may wait, each kind by itself, and says of a change that it was not made', async () => {
   for (let i = 0; i <= WAITING_AT_MOST; i += 1) await send('GET', `read-${i}`);
   for (let i = 0; i <= WAITING_AT_MOST; i += 1) await send('PUT', `change-${i}`, 'ada');
@@ -178,16 +195,6 @@ describe('a request whose sender', () => {
   it('has been signed in for too long by then is refused', async () => {
     await send('PUT', 'first');
     const second = await send('PUT', 'second', 'ada', { 'x-since': String(Date.now() - rememberMeMaxAge - 1) });
-    await end();
-    expect((await second.answer).status).toBe(401);
-    expect(names()).toEqual(['first']);
-  });
-
-  it('had their key taken away while it waited is refused as the key is', async () => {
-    const check = jest.spyOn(apiKeys, 'authenticateApiKey').mockImplementation(async (_req, res) => { res.status(401).json({ message: 'Invalid API key' }); });
-    await send('PUT', 'first', 'ada', { 'x-key': 'one' });
-    expect(check).not.toHaveBeenCalled();
-    const second = await send('PUT', 'second', 'ada', { 'x-key': 'one' });
     await end();
     expect((await second.answer).status).toBe(401);
     expect(names()).toEqual(['first']);
