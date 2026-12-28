@@ -35,7 +35,7 @@ import { hashingPerAddress } from '../middleware/hashingPerAddress';
 import { toJson } from '../utils/prisma-json';
 import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets';
 import * as loadedGameSystems from '../services/loadedGameSystems';
-import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
+import { resetAdminMfaPolicyCache, restartAdminMfaGrace } from '../services/adminMfaPolicy';
 import { DatabaseReplaced, LIVE_CHANGE, changeThatWaits, notMadeAnswer } from '../services/changeThatWaits';
 import { NotAnAdminNow, beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
 import { SignInEnded, SignInUnread, askForSignIn, keepSignInFromRunningOut } from '../services/signInOfRequest';
@@ -1543,6 +1543,9 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
       clearAllCombatState();
       // The restored database may be one that was never set up.
       forgetSetupComplete();
+      // An administrator's days to set up two-factor sign-in are counted from
+      // the activity log, which is the restored one now.
+      resetAdminMfaPolicyCache();
       // The registry holds the replaced database's game system packages. None
       // of them answers for a row of the restored one: every package is
       // forgotten here, which closes its sheets, and step 8c loads the

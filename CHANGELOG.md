@@ -279,6 +279,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A restore that is cut off no longer says that the database is unchanged.** The backup can have been loaded by then, such as where the connection to the database was lost. The Admin Panel and the restore script now say that it may have been, and ask you to restart the backend and see which data is there.
 
+- **After a restore, an administrator's 7 days to set up two-factor authentication are counted from the restored data.** Until the backend was restarted they were still counted from what was there before, so they could end too early or too late.
+
 - **Leaving just as a sign-in, a campaign import or export, or a map import begins no longer gets the next one refused.** The server went on counting it as under way until the backend was restarted. The next was told to wait for it, or that there were too many password checks from the address.
 
 - **Changes that wait for one another no longer stop the whole server.** While a large campaign was being deleted, ten changes to it were enough to leave every table without an answer until it was gone. One that waits too long, or while too many wait already, is now given up, and its sender is told that nothing was changed.

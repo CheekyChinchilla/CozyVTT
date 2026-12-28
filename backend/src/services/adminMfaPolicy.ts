@@ -24,7 +24,8 @@ import logger from '../utils/logger';
  * written there as admin actions in any case; their rows carry a mark in
  * their context so the latest one for an account can be found. The start is
  * read once per process, and each account's latest mark once per process,
- * kept current by the writes made here.
+ * kept current by the writes made here. A restore puts another log in its
+ * place, so it calls resetAdminMfaPolicyCache.
  */
 
 export const ADMIN_MFA_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -133,7 +134,7 @@ export async function restartAdminMfaGrace(entry: {
   }
 }
 
-/** Forget the cached start and restarts, so a test can move them. */
+/** Read the start and the restarts again when they are next needed; for a restore, and for a test that moves them. */
 export function resetAdminMfaPolicyCache(): void {
   policyStart = null;
   graceRestarts.clear();

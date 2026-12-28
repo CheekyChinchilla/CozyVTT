@@ -67,6 +67,7 @@ import {
 } from '../../websocket/initiativeState';
 import logger from '../../utils/logger';
 import * as setupGate from '../../middleware/setup';
+import * as adminMfaPolicy from '../../services/adminMfaPolicy';
 import * as combatState from '../../websocket/initiativeState';
 import { API_KEYS_AFTER_RESTORE, LEFT_OUT_OF_BACKUP, NAME_LEFT_OUT_OF_BACKUP, NOT_RESTORED } from '../admin';
 import { getFilePath } from '../../utils/fileUtils';
@@ -618,6 +619,30 @@ describe('POST /api/admin/backups/restore', () => {
     await expect(fs.access(path.join(UPLOAD_DIR, marker))).rejects.toBeDefined();
     expect(await prisma.systemLog.findMany({ where: { userId: adminId, createdAt: { gte: began } }, select: { level: true, message: true } }))
       .toContainEqual({ level: 'WARNING', message: 'A restore from a backup failed, and may have replaced the database' });
+  });
+
+  it.each([
+    ['is loaded', undefined, 200, true],
+    ['may have been loaded', { code: 2 }, 500, true],
+    ['was not loaded', { code: 3 }, 500, false],
+  ])('counts an administrator\'s days to set up two-factor sign-in from the database there is once a backup %s', async (_how, ends, status, afresh) => {
+    const { id } = await createTestUser({ displayName: 'Reeve', role: PlatformRole.ADMIN });
+    try {
+      // Another administrator reset theirs, which the backup knows nothing of.
+      await adminMfaPolicy.restartAdminMfaGrace({ targetUserId: id, byUserId: adminId, level: 'WARNING', message: 'Reset the two-factor authentication of a reeve' });
+      const deadline = () => adminMfaPolicy.adminMfaDeadline({ id, platformRole: 'ADMIN', mfaEnabled: false, createdAt: new Date(0) });
+      const before = { start: adminMfaPolicy.adminMfaPolicyStart(), deadline: (await deadline())?.getTime() };
+      await prisma.systemLog.deleteMany({ where: { context: { path: ['targetUserId'], equals: id } } });
+
+      stubTools(ends && { cmd: 'psql', stderr: 'psql: error: connection to server was lost', ends });
+      expect((await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }))).status).toBe(status);
+
+      const after = { start: adminMfaPolicy.adminMfaPolicyStart(), deadline: (await deadline())?.getTime() };
+      expect([after.start !== before.start, after.deadline !== before.deadline]).toEqual([afresh, afresh]);
+      if (afresh) expect(after.deadline).toBe((await after.start).getTime() + adminMfaPolicy.ADMIN_MFA_GRACE_MS);
+    } finally {
+      await cleanupUsers([id]);
+    }
   });
 
   it('has the setup gate read the restored database again, and only once the load has succeeded', async () => {
