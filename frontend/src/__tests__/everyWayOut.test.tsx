@@ -1,0 +1,162 @@
+/**
+ * Every way out of a page asks whatever holds work on it.
+ *
+ * The questions were put on one link at a time, and a link nobody had
+ * thought of lost what they guard: the notice that sends an administrator to
+ * set up two-factor authentication. The app itself is drawn here, in its own
+ * router and with its own sign-in, and every link, button and menu row on
+ * its pages but Sign Out is pressed with a guard up.
+ */
+
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import App from '@/App';
+import AppRouter from '@/AppRouter';
+import { queryClient } from '@/lib/queryClient';
+import { registerLeaveGuard } from '@/services/pageLeave';
+import { historySettles } from '@/test/leavingAPage';
+
+const server = vi.hoisted(() => {
+  const root = {
+    id: 'me', email: 'root@example.test', displayName: 'Root', platformRole: 'ADMIN', mfaEnabled: false, isApproved: true, avatarUrl: null,
+    apiKeysAllowed: false, createdAt: '2026-01-01T00:00:00.000Z', lastLoginAt: null, adminMfaDeadline: '2027-01-01T00:00:00.000Z' as string | null,
+  };
+  const state = { user: root, signedIn: true };
+  const kim = { ...root, id: 'u-2', email: 'kim@example.test', displayName: 'Kim', platformRole: 'USER', adminMfaDeadline: null };
+  const campaign = {
+    id: 'c-1', name: 'The Long Road', description: null, status: 'ACTIVE', ownerId: 'me', gmId: 'me', gameSystem: null, currentSession: null,
+    memberships: [{ userId: 'me', role: 'DM', user: root }], lastSessionAt: null, createdAt: '2026-01-01T00:00:00.000Z',
+  };
+  const character = { id: 'ch-1', name: 'Maren', userId: 'me', campaignId: null, gameSystem: null, imageUrl: null, updatedAt: '2026-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' };
+  const none = { page: 1, limit: 50, total: 0, totalPages: 1 };
+  const answers = (): Record<string, unknown> => ({
+    'get /api/auth/me': { user: state.user },
+    'post /api/auth/logout': { message: 'ok' },
+    'get /api/setup/status': { needsSetup: false },
+    'get /api/auth/registration-status': { allowRegistration: false },
+    'get /api/auth/openid': { openid: null },
+    'get /api/config': {},
+    'get /api/game-systems': { systems: [] },
+    'get /api/campaigns': { campaigns: [campaign] },
+    'get /api/campaigns/left': { campaigns: [] },
+    'get /api/characters': { characters: [character] },
+    'get /api/invitations': { invitations: [] },
+    'get /api/assets': { assets: [], pagination: none },
+    'get /api/character-templates': { templates: [], pagination: none },
+    'get /api/users': { users: [state.user, kim] },
+    'get /api/admin/stats': { assetBreakdown: [], totalStorageBytes: 0 },
+    'get /api/admin/config': { smtp: { configured: false } },
+    'post /api/users/u-2/reset-password': { temporaryPassword: 'SHOWN-ONCE' },
+    'post /api/auth/mfa/backup-codes': { message: 'ok', backupCodes: ['SHOWN-ONCE'] },
+  });
+  return { root, state, answers, asked: [] as string[] };
+});
+
+vi.mock('axios', async (importOriginal) => {
+  const original = await importOriginal<typeof import('axios')>();
+  original.default.defaults.adapter = async (config) => {
+    const request = `${config.method} ${config.url}`;
+    server.asked.push(request);
+    if (request === 'post /api/auth/logout') server.state.signedIn = false;
+    const data = server.answers()[request];
+    const status = !server.state.signedIn && request === 'get /api/auth/me' ? 401 : data === undefined ? 404 : 200;
+    const response = { data: data ?? { error: 'Not Found', message: 'Not here' }, status, statusText: '', headers: {}, config };
+    if (status !== 200) throw new original.AxiosError('refused', 'ERR', config, undefined, response);
+    return response;
+  };
+  return original;
+});
+// Both would open a real socket.
+vi.mock('@/services/liveConnectionCheck', () => ({ checkLiveConnection: () => () => undefined }));
+
+/** Draw the app at `path`, one Back away from another page, once its page is up. */
+async function open(path: string, landmark: string) {
+  window.history.pushState({}, '', '/before');
+  window.history.pushState({}, '', path);
+  render(<AppRouter><App /></AppRouter>);
+  await screen.findByRole('heading', { name: landmark }, { timeout: 5000 });
+}
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+
+// Loaded here first, so that no test waits on an import.
+beforeAll(async () => {
+  await Promise.all([
+    import('@/pages/DashboardPage'), import('@/pages/ProfilePage'), import('@/pages/AdminPage'), import('@/pages/CharactersPage'),
+    import('@/pages/DocumentsPage'), import('@/pages/AssetLibraryPage'), import('@/pages/CharacterTemplatesPage'), import('@/pages/MFASetupPage'),
+    import('@/pages/auth/LoginPage'),
+  ]);
+}, 60_000);
+
+beforeEach(() => {
+  server.state.user = server.root;
+  server.state.signedIn = true;
+  server.asked.length = 0;
+});
+afterEach(async () => {
+  cleanup();
+  queryClient.clear();
+  await act(historySettles);
+});
+
+const PAGES = [
+  { path: '/dashboard', landmark: 'Your Campaigns', out: ['Set it up now', 'Maren'] },
+  { path: '/profile', landmark: 'Profile & Settings', out: ['Set it up now', 'Back to dashboard', 'Enable'] },
+  { path: '/admin', landmark: 'Admin Panel', out: ['Set it up now', 'Back to Dashboard'] },
+  { path: '/characters', landmark: 'My Characters', out: ['Set it up now'] },
+  { path: '/documents', landmark: 'Documents', out: ['Set it up now'] },
+  { path: '/assets', landmark: 'Asset Library', out: ['Set it up now'] },
+  { path: '/character-templates', landmark: 'Character Templates', out: ['Set it up now'] },
+];
+
+describe.each(PAGES)('with work held on $path', ({ path, landmark, out }) => {
+  it('leaves by no link, button or menu row without asking', async () => {
+    await open(path, landmark);
+    let questions = 0;
+    const release = registerLeaveGuard(async () => { questions += 1; return false; });
+    const pressed = new Set<string>();
+    const asked: string[] = [];
+    /** What a person can press now and has not pressed: what one press opens is pressed too. */
+    const next = () => [...document.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), [role="menuitem"], [role="tab"]')]
+      .map((element) => ({ element, name: `${element.tagName} ${element.getAttribute('aria-label') ?? element.textContent}` }))
+      .find(({ element, name }) => !pressed.has(name) && !/Sign Out|Log out/.test(name) && element.getAttribute('target') !== '_blank' && !element.getAttribute('href')?.startsWith('#'));
+    for (let way = next(); way; way = next()) {
+      const { element, name } = way;
+      pressed.add(name);
+      const before = questions;
+      await act(async () => { fireEvent.click(element); });
+      if (questions > before) asked.push(name.replace(/^\w+ /, ''));
+      expect(window.location.pathname, name).toBe(path);
+    }
+    release();
+    for (const name of out) expect(asked.some((way) => way.includes(name)), `${name} in ${asked.join(', ')}`).toBe(true);
+  });
+});
+
+describe('a secret shown once, and the ways out that used to lose it', () => {
+  const question = (what: string) => screen.queryByRole('dialog', { name: `Leave without ${what}?` });
+  const answer = async (what: string, name: string) => {
+    await act(async () => { fireEvent.click(within(question(what)!).getByRole('button', { name })); });
+  };
+
+  it('asks before the notice for administrators takes a temporary password away', async () => {
+    await open('/admin', 'Admin Panel');
+    fireEvent.click(screen.getByRole('tab', { name: 'Users' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pwd, reset password: Kim' }));
+    press('Generate Temporary Password');
+    await screen.findByText('SHOWN-ONCE');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Set it up now' }));
+    await waitFor(() => expect(question('the temporary password')).not.toBeNull());
+    await answer('the temporary password', 'Stay');
+    expect(screen.getByText('SHOWN-ONCE')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/admin');
+    await waitFor(() => expect(question('the temporary password')).toBeNull());
+
+    fireEvent.click(screen.getByRole('link', { name: 'Set it up now' }));
+    await waitFor(() => expect(question('the temporary password')).not.toBeNull());
+    await answer('the temporary password', 'Leave');
+    await waitFor(() => expect(window.location.pathname).toBe('/auth/mfa-setup'));
+    // The page's own entry was replaced: one Back is the page before.
+    expect(screen.queryByText('SHOWN-ONCE')).toBeNull();
+  });
+});

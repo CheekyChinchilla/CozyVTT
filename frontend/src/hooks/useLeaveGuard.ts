@@ -3,8 +3,8 @@
 //
 // While `active` (work that leaving would lose, such as Paint not saved),
 // every way off the page asks `ask` first:
-// - the page's own ways out, the headers' way back to the dashboard
-//   (services/pageLeave.ts, through useLeavePage);
+// - every link and button that goes to another page, and Sign Out
+//   (services/pageLeave.ts, which the app's router and signing out ask);
 // - the browser's Back, on both layouts: a history entry is held as a
 //   dialog holds one on a phone (compact/sheetHistory.ts), beneath every
 //   sheet and dialog, so Back closes those first, then asks, stays on a no,
@@ -106,8 +106,9 @@ export function useLeaveGuard(active: boolean, ask: () => Promise<boolean>, { ho
 
 /**
  * The page's own way out to `to`, asking whatever holds work on it first
- * (useLeaveGuard). It takes the place of a sheet's or a dialog's history
- * entry, so Back from where it goes comes straight back here.
+ * (useLeaveGuard), as the app's router does for any other. It takes the
+ * place of a sheet's or a dialog's history entry, so Back from where it goes
+ * comes straight back here.
  */
 export function useLeavePage(): (to: string) => void {
   const navigate = useNavigate();
