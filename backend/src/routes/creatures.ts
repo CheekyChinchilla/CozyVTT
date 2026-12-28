@@ -70,7 +70,7 @@ router.get('/seed/status', campaignMember, async (req: AuthenticatedRequest, res
     });
   } catch (error) {
     logger.error('Error checking seed status:', error);
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to check seed status' });
+    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to check whether the SRD creatures have been imported' });
   }
 });
 
@@ -102,7 +102,7 @@ router.post('/seed', requireAuth, adminToSeed, async (req: AuthenticatedRequest,
   if (seedInProgress) {
     return res.status(409).json({
       error: 'Conflict',
-      message: 'SRD seeding is already in progress. Please wait.',
+      message: 'The SRD creatures are already being imported. Please wait.',
     });
   }
 
@@ -114,7 +114,7 @@ router.post('/seed', requireAuth, adminToSeed, async (req: AuthenticatedRequest,
     return res.status(status).json({ error, message });
   };
   try {
-    const result = { message: 'SRD creature seeding complete', ...await seedSrdCreatures(prisma, { adminId: userId! }) };
+    const result = { message: 'SRD creatures imported', ...await seedSrdCreatures(prisma, { adminId: userId! }) };
     ended({ ok: true, ...result });
     return res.json(result);
   } catch (error) {
@@ -125,7 +125,7 @@ router.post('/seed', requireAuth, adminToSeed, async (req: AuthenticatedRequest,
     if (error instanceof NotAnAdminNow) return failed(403, 'Forbidden', SEED_ADMIN_ONLY);
     logger.error('Error seeding SRD creatures:', error);
     if (lockWaitRanOut(error)) return failed(503, 'Service Unavailable', NOT_MADE.tooLong);
-    return failed(500, 'Internal Server Error', 'Failed to seed SRD creatures. Check that the server can reach api.open5e.com.');
+    return failed(500, 'Internal Server Error', 'The SRD creatures could not be imported. Check that the server can reach api.open5e.com.');
   } finally {
     seedInProgress = false;
   }

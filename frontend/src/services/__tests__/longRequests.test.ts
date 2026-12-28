@@ -157,7 +157,7 @@ describe('the import of the 5E SRD creatures', () => {
   // It fetches page after page from another site, with 15 seconds for each,
   // and may then wait a minute for the database, so it can go on after the
   // page, or a proxy, has given up on its answer.
-  const DONE = { message: 'SRD creature seeding complete', fetched: 3, created: 3, updated: 0, skipped: 0, alreadyExisted: 0, rejected: 0 };
+  const DONE = { message: 'SRD creatures imported', fetched: 3, created: 3, updated: 0, skipped: 0, alreadyExisted: 0, rejected: 0 };
   /** What a proxy answers for a server that has not. */
   const cutOff = Object.assign(new Error('Request failed with status code 504'), { response: { status: 504, data: '<html>504 Gateway Time-out</html>' } });
   const statusOf = (now: object) => ({ data: { srdCount: 0, customCount: 0, canSeed: true, seedInProgress: false, lastSeed: null, ...now } });
@@ -215,7 +215,7 @@ describe('the import of the 5E SRD creatures', () => {
   });
 
   it('fails at once where the server itself refused it', async () => {
-    const refused = Object.assign(new Error('409'), { response: { status: 409, data: { message: 'SRD seeding is already in progress. Please wait.' } } });
+    const refused = Object.assign(new Error('409'), { response: { status: 409, data: { message: 'The SRD creatures are already being imported. Please wait.' } } });
     vi.spyOn(client, 'post').mockRejectedValue(refused);
     const get = vi.spyOn(client, 'get');
     await expect(api.seedSrdCreatures('campaign-1')).rejects.toBe(refused);

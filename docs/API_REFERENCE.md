@@ -1506,7 +1506,7 @@ SRD creatures stored before hit points were tracked are updated in place with `h
 **Response:**
 ```json
 {
-  "message": "SRD creature seeding complete",
+  "message": "SRD creatures imported",
   "fetched": 322,
   "created": 0,
   "updated": 322,

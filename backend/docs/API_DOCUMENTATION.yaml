@@ -11670,7 +11670,7 @@ paths:
         in place with `hpMax` / `hitDice`; only those missing keys are added, and
         custom creatures are never modified.
 
-        Returns 409 if seeding is already in progress on this server, and 503
+        Returns 409 if an import is already under way on this server, and 503
         with `Someone else is changing this, so your change was not made. Try
         again in a moment.` where another run or something else has had what it
         needs for a minute; nothing is written then.
@@ -11688,7 +11688,7 @@ paths:
         - $ref: '#/components/parameters/CampaignId'
       responses:
         '200':
-          description: Seeding complete
+          description: The creatures are imported
           content:
             application/json:
               schema:
@@ -11724,14 +11724,14 @@ paths:
                 error: Forbidden
                 message: Only an administrator can import the SRD creatures, because every campaign on this server shares them. Ask an administrator to import them.
         '409':
-          description: Seeding already in progress
+          description: An import is under way already
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Conflict
-                message: SRD seeding is already in progress. Please wait.
+                message: The SRD creatures are already being imported. Please wait.
         '500':
           description: Another error stopped the run.
           content:
@@ -11740,7 +11740,7 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 error: Internal Server Error
-                message: Failed to seed SRD creatures. Check that the server can reach api.open5e.com.
+                message: The SRD creatures could not be imported. Check that the server can reach api.open5e.com.
         '502':
           description: >-
             Open5e could not be read, did not answer a page within 15 seconds,

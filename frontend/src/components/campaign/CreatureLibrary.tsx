@@ -316,13 +316,13 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
       const result = await api.seedSrdCreatures(campaign.id);
       const updatedNote = result.updated ? `, ${result.updated} updated with hit points` : '';
       setSeedResult(
-        `Seeded ${result.created} SRD creatures${updatedNote} (${result.skipped} already existed).`
+        `Imported ${result.created} SRD creatures${updatedNote} (${result.skipped} already there).`
       );
       setSrdCount((result.alreadyExisted || 0) + result.created);
       // Refresh the list
       fetchCreatures(true);
     } catch (err) {
-      setSeedError(apiErrorMessage(err) || 'Failed to seed SRD creatures. Check that the server can reach api.open5e.com.');
+      setSeedError(apiErrorMessage(err) || 'The SRD creatures could not be imported. Check that the server can reach api.open5e.com.');
     } finally {
       setIsSeeding(false);
     }
@@ -632,7 +632,7 @@ export default function CreatureLibrary({ isOpen, onClose }: CreatureLibraryProp
               className="flex items-center gap-1 text-xs text-info-ink hover:text-info-ink transition-colors"
             >
               {isSeeding ? (
-                <><Loader2 className="w-3 h-3 animate-spin" /> Seeding...</>
+                <><Loader2 className="w-3 h-3 animate-spin" /> Importing...</>
               ) : (
                 <><BookOpen className="w-3 h-3" /> Import {SRD_SYSTEM_LABEL} SRD</>
               )}
