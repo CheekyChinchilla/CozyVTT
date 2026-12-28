@@ -267,6 +267,35 @@ describe('the administrator the wizard makes', () => {
   });
 });
 
+describe('a setup whose sign-in was ended before it was answered', () => {
+  beforeAll(freshInstance);
+
+  it('makes the administrator and leaves nobody signed in', async () => {
+    // Sessions where the server keeps them, on this file's schema.
+    const { sessionConfig, sessionPool } = require('../../config/session') as typeof import('../../config/session');
+    const { createApp } = require('../../app') as typeof import('../../app');
+    const adminMfaPolicy = require('../../services/adminMfaPolicy') as typeof import('../../services/adminMfaPolicy');
+    const { destroyUserLoginSessions } = require('../../services/sessionStore') as typeof import('../../services/sessionStore');
+    // Read for the answer, once the session is stored and found to stand.
+    const deadline = adminMfaPolicy.adminMfaDeadline;
+    let ended = 0;
+    const read = jest.spyOn(adminMfaPolicy, 'adminMfaDeadline').mockImplementation(async (user) => {
+      ended += await destroyUserLoginSessions(user.id);
+      return deadline(user);
+    });
+    try {
+      const agent = request.agent(createApp({ session: sessionConfig, generalApiLimiter: false }));
+      const res = await init({ email: 'warden@example.com', password: PASSWORD, displayName: 'Warden' }, agent);
+      expect([res.status, ended]).toEqual([201, 1]);
+      expect(await db.$queryRaw`SELECT sid FROM session`).toEqual([]);
+      expect((await agent.get('/api/auth/me')).status).toBe(401);
+    } finally {
+      read.mockRestore();
+      await sessionPool.end();
+    }
+  });
+});
+
 describe('two setups at once', () => {
   beforeAll(freshInstance);
 

@@ -923,30 +923,58 @@ describe('confirming a change without a password', () => {
   });
 });
 
-describe('a sign-in ended while its owner was confirming a change at the provider', () => {
-  it('stays ended', async () => {
-    // Where the server keeps them, on this file's schema.
-    const { sessionConfig, sessionPool } = require('../../config/session') as typeof import('../../config/session');
+describe('a sign-in that was ended', () => {
+  /** The server with its sessions where it keeps them, on this file's schema. `beforeRedirect` runs before each answer that sends the browser on. */
+  function kept(beforeRedirect: () => Promise<unknown> = () => Promise.resolve()): Agent {
+    const { sessionConfig } = require('../../config/session') as typeof import('../../config/session');
     const { createApp } = require('../../app') as typeof import('../../app');
+    const express = require('express') as typeof import('express');
+    const outer = express();
+    outer.use((_req, res, next) => {
+      res.redirect = (to: string | number) => {
+        void beforeRedirect().then(() => {
+          Reflect.deleteProperty(res, 'redirect');
+          res.redirect(String(to));
+        });
+      };
+      next();
+    });
+    outer.use(createApp({ session: sessionConfig, generalApiLimiter: false, setupGate: false }));
+    return request.agent(outer).set('X-Forwarded-For', '10.2.0.1') as Agent;
+  }
+  const end = (id: string) => (require('../../services/sessionStore') as typeof import('../../services/sessionStore')).destroyUserLoginSessions(id);
+  const expectEnded = async (agent: Agent) => {
+    expect(await db.$queryRaw`SELECT sid FROM session`).toEqual([]);
+    expect((await agent.get('/api/auth/me')).status).toBe(401);
+  };
+  afterAll(async () => {
+    await (require('../../config/session') as typeof import('../../config/session')).sessionPool.end();
+  });
+
+  it('stays ended where that came before it was answered', async () => {
+    const { id } = await account('wheatear@test.invalid', { oidcIssuer: provider.issuer, oidcSubject: 'wheatear' });
+    // Its session is stored by then, and found to stand.
+    const ended: number[] = [];
+    const { agent, to } = await signIn({ sub: 'wheatear' }, kept(async () => { ended.push(await end(id)); }));
+    expect(to).toBe('/dashboard');
+    // Sent to the provider, and back.
+    expect(ended).toEqual([0, 1]);
+    await expectEnded(agent);
+  });
+
+  it('stays ended where its owner was confirming a change at the provider', async () => {
     const session = require('../../utils/session') as typeof import('../../utils/session');
-    const { destroyUserLoginSessions } = require('../../services/sessionStore') as typeof import('../../services/sessionStore');
-    try {
-      const kept = request.agent(createApp({ session: sessionConfig, generalApiLimiter: false, setupGate: false })).set('X-Forwarded-For', '10.2.0.1') as Agent;
-      const { agent } = await signIn({ sub: 'fieldfare', email: 'fieldfare@test.invalid', email_verified: true }, kept);
-      const { id } = (await agent.get('/api/auth/me')).body.user as { id: string };
-      const save = session.saveSession;
-      const saved = jest.spyOn(session, 'saveSession').mockImplementationOnce(async (req) => {
-        expect(await destroyUserLoginSessions(id)).toBe(1);
-        return save(req);
-      });
-      expect((await signIn({ sub: 'fieldfare', auth_time: Math.floor(Date.now() / 1000) }, agent, '/api/auth/openid/confirm?next=/profile')).to).toBe('/profile');
-      expect(saved).toHaveBeenCalledTimes(1);
-      saved.mockRestore();
-      expect(await db.$queryRaw`SELECT sid FROM session`).toEqual([]);
-      expect((await agent.get('/api/auth/me')).status).toBe(401);
-    } finally {
-      await sessionPool.end();
-    }
+    const { agent } = await signIn({ sub: 'fieldfare', email: 'fieldfare@test.invalid', email_verified: true }, kept());
+    const { id } = (await agent.get('/api/auth/me')).body.user as { id: string };
+    const save = session.saveSession;
+    const saved = jest.spyOn(session, 'saveSession').mockImplementationOnce(async (req) => {
+      expect(await end(id)).toBe(1);
+      return save(req);
+    });
+    expect((await signIn({ sub: 'fieldfare', auth_time: Math.floor(Date.now() / 1000) }, agent, '/api/auth/openid/confirm?next=/profile')).to).toBe('/profile');
+    expect(saved).toHaveBeenCalledTimes(1);
+    saved.mockRestore();
+    await expectEnded(agent);
   });
 });
 

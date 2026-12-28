@@ -51,7 +51,7 @@ import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tes
 import { createWsTestServer, waitForEvent } from '../../__tests__/helpers/websocket-test-server';
 import { io as ioc } from 'socket.io-client';
 import * as archive from '../../utils/archive';
-import { removeLeftoverRestoreUploads } from '../../services/restoreState';
+import { databaseBeingReplaced, removeLeftoverRestoreUploads, restoreRunning } from '../../services/restoreState';
 import { expectFileMode, expectModeBits } from '../../__tests__/helpers/fileModes';
 import { zipBuffer, renameEntry, readZip } from '../../__tests__/helpers/zipFixtures';
 import {
@@ -67,8 +67,10 @@ import { installPackage, storePackageRow, uninstallPackage } from '../../__tests
 import { systemEntry, systemIsHeld } from '../../game-systems/registry';
 import * as loadedSystems from '../../services/loadedGameSystems';
 import * as liveTable from '../../websocket/utils';
-import { databaseBeingReplaced } from '../../services/restoreState';
+import * as restoreState from '../../services/restoreState';
 import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
+import { NOT_MADE, WAITING_TRANSACTION } from '../../services/changeThatWaits';
+import { takeRows, type RowsTaken } from '../../__tests__/helpers/lockWaits';
 
 /**
  * The migration run: the project's own Prisma, from the folder the backend
@@ -902,7 +904,14 @@ describe('while a restore runs', () => {
     expect(backup?.body.message).toMatch(/restore/i);
   });
 
-  it('replaces nothing for one who is no administrator once the backup is unpacked and the safety copy made', async () => {
+  /**
+   * Restore a backup as an administrator made for it, who has `meanwhile` done to them as the safety copy is
+   * written, and `afterwards` once it was answered: nothing is replaced and nobody disconnected, and the next
+   * restore goes through. What was answered.
+   */
+  async function replacingNothing(
+    meanwhile: (askerId: string) => Promise<unknown>, afterwards: () => Promise<unknown> = () => Promise.resolve(),
+  ): Promise<{ status: number; body: unknown }> {
     const asker = await createTestUser({ displayName: 'Keeper', role: PlatformRole.ADMIN });
     const ended = jest.spyOn(liveTable, 'endEveryLiveSocket');
     try {
@@ -911,20 +920,57 @@ describe('while a restore runs', () => {
       const safetyCopy = holdTool('pg_dump');
       const answer = restore(agent, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT })).then((res) => res);
       await safetyCopy.reached;
-      await prisma.user.update({ where: { id: asker.id }, data: { platformRole: PlatformRole.USER } });
+      await meanwhile(asker.id);
       safetyCopy.release();
 
-      const { status, body } = await answer;
-      expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } });
+      const { status, body } = await answer.finally(afterwards);
       expect(calls.map((c) => c.cmd)).toEqual(['pg_dump']);
       expect(ended).not.toHaveBeenCalled();
-      expect(databaseBeingReplaced()).toBe(false);
+      expect([restoreRunning(), databaseBeingReplaced()]).toEqual([false, false]);
       // The next restore is an administrator's, and is not held off by this one.
       stubTools();
       expect((await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }))).status).toBe(200);
+      return { status, body: body as unknown };
     } finally {
       ended.mockRestore();
       await cleanupUsers([asker.id]);
+    }
+  }
+
+  it('replaces nothing for one who is no administrator once the backup is unpacked and the safety copy made', async () => {
+    const answer = await replacingNothing((id) => prisma.user.update({ where: { id }, data: { platformRole: PlatformRole.USER } }));
+    expect(answer).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } });
+  });
+
+  it('replaces nothing where someone has the account of whoever asked for longer than the restore waits', async () => {
+    const limit = jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 400);
+    let hold: RowsTaken | undefined;
+    try {
+      const answer = await replacingNothing(async (id) => {
+        hold = takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id} FOR UPDATE`);
+        await hold.taken();
+      }, async () => { await hold?.letGo(); });
+      expect(answer).toEqual({ status: 503, body: { error: 'Service Unavailable', message: NOT_MADE.tooLong } });
+    } finally {
+      limit.restore();
+      await hold?.letGo();
+    }
+  });
+
+  it('answers requests again where the restore fails after they were turned away and before anything was replaced', async () => {
+    const { startReplacingDatabase } = restoreState;
+    const turnedAway: boolean[] = [];
+    const begin = jest.spyOn(restoreState, 'startReplacingDatabase').mockImplementationOnce(() => {
+      startReplacingDatabase();
+      turnedAway.push(databaseBeingReplaced());
+      throw new Error('the connection has gone');
+    });
+    try {
+      const { status } = await replacingNothing(() => Promise.resolve());
+      expect({ status, turnedAway }).toEqual({ status: 500, turnedAway: [true] });
+      expect((await user.get('/api/auth/me')).status).toBe(200);
+    } finally {
+      begin.mockRestore();
     }
   });
 
