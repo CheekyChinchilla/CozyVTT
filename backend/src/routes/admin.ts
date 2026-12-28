@@ -774,7 +774,7 @@ router.get('/activity', async (_req, res) => {
 
     const [recentUsers, recentSessions, onlineUsersData, recentLogs] = await Promise.all([
       prisma.user.findMany({
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 50,
         select: {
           id: true,
@@ -787,7 +787,7 @@ router.get('/activity', async (_req, res) => {
         },
       }),
       prisma.session.findMany({
-        orderBy: { startedAt: 'desc' },
+        orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
         take: 20,
         include: {
           campaign: {
@@ -798,6 +798,7 @@ router.get('/activity', async (_req, res) => {
       onlineUserIds.length > 0
         ? prisma.user.findMany({
             where: { id: { in: onlineUserIds } },
+            orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
             select: {
               id: true,
               email: true,
@@ -808,7 +809,7 @@ router.get('/activity', async (_req, res) => {
           })
         : Promise.resolve([]),
       prisma.systemLog.findMany({
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 100,
         select: {
           id: true,
@@ -1199,7 +1200,7 @@ router.get('/backups', async (_req, res) => {
           return { filename: f, sizeBytes: stat.size, createdAt: stat.mtime.toISOString() };
         })
     );
-    backups.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    backups.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.filename.localeCompare(a.filename));
     return res.json({ backups });
   } catch (error) {
     // Not an empty list: that reads as every backup being gone.

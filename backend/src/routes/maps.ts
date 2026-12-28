@@ -512,7 +512,7 @@ router.get('/', campaignMember, async (req: AuthenticatedRequest, res: Response)
         // when the spirit layer is theirs to see (filterMapData).
         spiritLayerUrl: role === 'GM',
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
 
     return res.status(200).json({ maps: maps.map(scaleInStep) });

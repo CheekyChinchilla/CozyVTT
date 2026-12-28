@@ -1360,6 +1360,22 @@ describe('an uploaded backup a stopped backend left behind', () => {
   });
 });
 
+it('backups with the same time are listed by name, the last one first', async () => {
+  const at = new Date('2026-01-02T00:00:00Z');
+  const names = [3, 2, 1].map((hour) => `backup-2026-01-02T0${hour}-00-00.zip`);
+  await fs.mkdir(BACKUP_DIR, { recursive: true });
+  try {
+    for (const name of names) {
+      await fs.writeFile(path.join(BACKUP_DIR, name), 'a finished backup');
+      await fs.utimes(path.join(BACKUP_DIR, name), at, at);
+    }
+    const { backups } = (await admin.get('/api/admin/backups')).body as { backups: { filename: string }[] };
+    expect(backups.map(({ filename }) => filename).filter((name) => names.includes(name))).toEqual(names);
+  } finally {
+    for (const name of names) await fs.rm(path.join(BACKUP_DIR, name), { force: true });
+  }
+});
+
 describe('POST /api/admin/backups', () => {
   /** Every backup in a test is asked for in the same second. */
   let clock: jest.SpyInstance;

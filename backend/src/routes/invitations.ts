@@ -64,15 +64,14 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
             // handed over; the invitation names this member as its GM.
             memberships: {
               where: { role: 'GM' },
+              orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
               take: 1,
               select: { user: { select: { displayName: true } } },
             },
           },
         },
       },
-      orderBy: {
-        createdAt: 'desc',
-      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
 
     // The member who holds the GM seat goes as `gm`.

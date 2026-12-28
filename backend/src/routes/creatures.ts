@@ -190,7 +190,7 @@ router.get('/', campaignGM, async (req: AuthenticatedRequest, res: Response) => 
     const [templates, total] = await Promise.all([
       prisma.creatureTemplate.findMany({
         where,
-        orderBy: { name: 'asc' },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
         take,
         skip,
       }),
@@ -549,7 +549,7 @@ router.get('/favorites/list', campaignGM, async (req: AuthenticatedRequest, res:
       // when they were favourited.
       where: { campaignId, userId, creature: { OR: [{ campaignId: null }, { campaignId }] } },
       include: { creature: true },
-      orderBy: { creature: { name: 'asc' } },
+      orderBy: [{ creature: { name: 'asc' } }, { creatureId: 'asc' }],
     });
 
     return res.json({

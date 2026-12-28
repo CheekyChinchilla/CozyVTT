@@ -96,7 +96,7 @@ function campaignFiles(campaignId: string): Promise<CampaignFile[]> {
   return prisma.asset.findMany({
     where: { campaignId, scope: 'CAMPAIGN' },
     select: { id: true, name: true, type: true, scope: true, uploadedById: true, campaignId: true },
-    orderBy: { name: 'asc' },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
   });
 }
 

@@ -185,6 +185,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
     // applies to every other endpoint in this file that embeds users.
     const memberships = await prisma.campaignMembership.findMany({
       where: { userId },
+      orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
       include: {
         campaign: {
           include: {
@@ -196,6 +197,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
               },
             },
             memberships: {
+              orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
               include: {
                 user: { select: MEMBER_USER_SELECT },
               },
@@ -308,6 +310,7 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
           },
         },
         memberships: {
+          orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
           include: {
             user: { select: MEMBER_USER_SELECT },
           },
@@ -320,8 +323,9 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
         // metadata fields from these arrays (map move-to-map, token ownership).
         // The fields this member is sent of a map, and the spirit layer
         // address, blanked below for a member who may not have it.
-        maps: { select: { ...mapSelectFor(role), spiritLayerUrl: true } },
+        maps: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { ...mapSelectFor(role), spiritLayerUrl: true } },
         characters: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           select: {
             id: true,
             userId: true,
@@ -336,7 +340,7 @@ router.get('/:campaignId', campaignMember, async (req: AuthenticatedRequest, res
         // Include the most recent open session for session controls UI
         sessions: {
           where: { endedAt: null },
-          orderBy: { startedAt: 'desc' },
+          orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
           take: 1,
           select: { id: true, sessionNumber: true, startedAt: true },
         },
@@ -400,6 +404,7 @@ router.get('/:campaignId/characters', campaignMember, async (req: AuthenticatedR
     // Fetch all memberships with their character assignments
     const memberships = await prisma.campaignMembership.findMany({
       where: { campaignId },
+      orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
       include: {
         user: { select: MEMBER_USER_SELECT },
       },
@@ -419,6 +424,7 @@ router.get('/:campaignId/characters', campaignMember, async (req: AuthenticatedR
       where: {
         id: { in: allCharacterIds },
       },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
         name: true,
@@ -1028,7 +1034,7 @@ router.get('/:campaignId/invitations', campaignGM, async (req: AuthenticatedRequ
     const invitations = await prisma.campaignInvitation.findMany({
       where: { campaignId, ...standingInvitation() },
       select: { id: true, userId: true, createdAt: true, expiresAt: true, user: { select: { displayName: true } } },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     return res.json({ invitations });
   } catch (error) {
@@ -1363,6 +1369,7 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
 
     const memberships = await prisma.campaignMembership.findMany({
       where: { campaignId },
+      orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
       include: {
         user: { select: MEMBER_USER_SELECT },
       },
@@ -1426,6 +1433,7 @@ router.put('/:campaignId/dm', authenticated, transferGMSeat);
 router.get('/admin/all', adminOnly, async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const campaigns = await prisma.campaign.findMany({
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       include: {
         owner: {
           select: {
@@ -1777,7 +1785,7 @@ router.get('/:campaignId/notes', campaignMember, async (req: AuthenticatedReques
   try {
     const notes = await prisma.personalNote.findMany({
       where: { campaignId: req.params.campaignId, userId: req.session.userId! },
-      orderBy: { updatedAt: 'desc' },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       select: { id: true, title: true, createdAt: true, updatedAt: true },
     });
     return res.status(200).json({ notes });
@@ -1964,7 +1972,7 @@ router.get('/:campaignId/sessions', campaignMember, async (req: AuthenticatedReq
 
     const sessions = await prisma.session.findMany({
       where: { campaignId },
-      orderBy: { sessionNumber: 'desc' },
+      orderBy: [{ sessionNumber: 'desc' }, { id: 'desc' }],
       // Bounded: a long-running campaign accumulates these indefinitely, and
       // nobody scrolls back a hundred sessions in a side panel.
       take: 50,

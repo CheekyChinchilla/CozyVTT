@@ -44,7 +44,7 @@ const router = Router();
 router.get('/', requireAuth, requireAdmin, async (_req: Request, res: Response) => {
   try {
     const users = await prisma.user.findMany({
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
 
     // Sanitize all users before returning

@@ -55,12 +55,12 @@ export async function listLeftCampaigns(req: AuthenticatedRequest, res: Response
     const [notes, macros] = await Promise.all([
       prisma.personalNote.findMany({
         where: { userId, campaign: notAMember },
-        orderBy: { updatedAt: 'desc' },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         select: { id: true, title: true, createdAt: true, updatedAt: true, campaignId: true, ...campaignName },
       }),
       prisma.diceMacro.findMany({
         where: { userId, campaign: notAMember },
-        orderBy: { createdAt: 'asc' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         include: campaignName,
       }),
     ]);
@@ -104,10 +104,10 @@ export async function getLeftCampaign(req: AuthenticatedRequest, res: Response):
       ? await Promise.all([
           prisma.personalNote.findMany({
             where: { userId, campaignId },
-            orderBy: { updatedAt: 'desc' },
+            orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
             select: { id: true, title: true, createdAt: true, updatedAt: true },
           }),
-          prisma.diceMacro.findMany({ where: { userId, campaignId }, orderBy: { createdAt: 'asc' } }),
+          prisma.diceMacro.findMany({ where: { userId, campaignId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
         ])
       : [[], []];
     if (!campaign || (notes.length === 0 && macros.length === 0)) {
@@ -199,7 +199,7 @@ export async function getLeftCampaignNotes(req: AuthenticatedRequest, res: Respo
       ? await Promise.all([
           prisma.personalNote.findMany({
             where: { userId, campaignId },
-            orderBy: { updatedAt: 'desc' },
+            orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
             select: { id: true },
           }),
           prisma.diceMacro.count({ where: { userId, campaignId } }),

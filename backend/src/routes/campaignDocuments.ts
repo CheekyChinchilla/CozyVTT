@@ -52,7 +52,7 @@ router.get('/:campaignId/documents', campaignMember, async (req: AuthenticatedRe
     const [links, own] = await Promise.all([
       prisma.campaignDocument.findMany({
         where: { campaignId },
-        orderBy: { createdAt: 'asc' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         include: {
           asset: { select: assetFields },
           linkedBy: { select: { id: true, displayName: true } },
@@ -60,7 +60,7 @@ router.get('/:campaignId/documents', campaignMember, async (req: AuthenticatedRe
       }),
       prisma.asset.findMany({
         where: { type: 'DOCUMENT', scope: 'CAMPAIGN', campaignId },
-        orderBy: { createdAt: 'asc' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: assetFields,
       }),
     ]);

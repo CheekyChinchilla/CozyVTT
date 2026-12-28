@@ -83,7 +83,7 @@ export async function migrateSheetFields(
   const characters = await prisma.character.findMany({
     where: options.where,
     select: { id: true, name: true, gameSystem: true, data: true },
-    orderBy: { name: 'asc' },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
   });
 
   const report: SheetFieldReport = { examined: characters.length, changed: [], kept: [], unchanged: 0, busy: [] };

@@ -30,7 +30,7 @@ router.get('/:campaignId/macros', campaignMember, async (req: AuthenticatedReque
   try {
     const macros = await prisma.diceMacro.findMany({
       where: { campaignId: req.params.campaignId, userId: req.session.userId! },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     return res.status(200).json({ macros });
   } catch (error) {

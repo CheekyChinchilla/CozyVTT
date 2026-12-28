@@ -67,6 +67,8 @@ export interface FoundUse extends AssetUse {
 
 /** The most entries a refusal lists. Past this, the rest are only counted. */
 export const MAX_LISTED_USES = 100;
+/** The order the uses of a file are read in, kind by kind, so that a list cut at that many is cut at the same place each time. */
+const BY_NAME = { orderBy: [{ name: 'asc' as const }, { id: 'asc' as const }] };
 
 /** Whose uses are looked for: a user's own, and those of the campaigns they run. */
 interface UsesOf {
@@ -95,6 +97,7 @@ function mapsWithTokensMentioning(assetIds: readonly string[], db: Prisma.Transa
     JOIN "Campaign" c ON c.id = m."campaignId"
     WHERE EXISTS (SELECT 1 FROM jsonb_path_query(m.tokens, '$[*].imageUrl') AS picture WHERE picture #>> '{}' LIKE ANY(${assetIds.map((id) => `%${id}%`)}))
     ${runs ? Prisma.sql`AND m."campaignId" = ANY(${[...runs]})` : Prisma.empty}
+    ORDER BY m.name, m.id
   `;
 }
 
@@ -108,7 +111,7 @@ async function theirTokensOnTables(assetId: string, userId: string): Promise<Fou
     where: { userId, role: 'PLAYER' }, select: { campaign: { select: { name: true, currentMapId: true } } },
   });
   const tables = new Map(plays.flatMap(({ campaign }) => (campaign.currentMapId ? [[campaign.currentMapId, campaign.name] as const] : [])));
-  const maps = await prisma.map.findMany({ where: { id: { in: [...tables.keys()] } }, select: { id: true, name: true, campaignId: true, tokens: true } });
+  const maps = await prisma.map.findMany({ where: { id: { in: [...tables.keys()] } }, ...BY_NAME, select: { id: true, name: true, campaignId: true, tokens: true } });
   return maps.flatMap((m) => {
     const count = readTokens(m.tokens).filter((t) => t.controlledBy === userId && t.visible && extractAssetId(t.imageUrl) === assetId).length;
     return count === 0 ? [] : [{ kind: 'token' as const, name: m.name, campaignId: m.campaignId, campaignName: tables.get(m.id) ?? null, count, ownerId: userId, public: false }];
@@ -148,6 +151,7 @@ export async function findUsesOfEach(assetIds: readonly string[], db: Prisma.Tra
     await Promise.all([
       db.map.findMany({
         where: { ...inTheirs, OR: mentioned.flatMap((id) => [{ imageUrl: id }, { baseLayerUrl: id }, { spiritLayerUrl: id }]) },
+        ...BY_NAME,
         select: {
           id: true, name: true, campaignId: true, imageUrl: true, baseLayerUrl: true, spiritLayerUrl: true,
           campaign: { select: { name: true } },
@@ -156,18 +160,22 @@ export async function findUsesOfEach(assetIds: readonly string[], db: Prisma.Tra
       mapsWithTokensMentioning(assetIds, db, of?.runs),
       db.character.findMany({
         where: { OR: mentioned.map((tokenImageUrl) => ({ tokenImageUrl })), ...(of ? { AND: { OR: [{ userId: of.userId }, inTheirs] } } : {}) },
+        ...BY_NAME,
         select: { name: true, userId: true, campaignId: true, tokenImageUrl: true, campaign: { select: { name: true } } },
       }),
       db.characterTemplate.findMany({
         where: { OR: mentioned.map((tokenImageUrl) => ({ tokenImageUrl })) },
+        ...BY_NAME,
         select: { name: true, tokenImageUrl: true },
       }),
       db.creatureTemplate.findMany({
         where: { ...inTheirs, OR: mentioned.map((imageUrl) => ({ imageUrl })) },
+        ...BY_NAME,
         select: { name: true, campaignId: true, imageUrl: true, campaign: { select: { name: true } } },
       }),
       db.tokenTemplate.findMany({
         where: { ...inTheirs, OR: mentioned.map((imageUrl) => ({ imageUrl })) },
+        ...BY_NAME,
         select: { name: true, campaignId: true, imageUrl: true, campaign: { select: { name: true } } },
       }),
       // The track a campaign is playing, and the tracks its time-of-day
@@ -180,6 +188,7 @@ export async function findUsesOfEach(assetIds: readonly string[], db: Prisma.Tra
             { vibeSettings: { path: ['periods'], array_contains: [{ audio: id }] } },
           ]),
         },
+        ...BY_NAME,
         select: { id: true, name: true, vibeSettings: true },
       }),
     ]);

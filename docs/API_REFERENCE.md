@@ -446,10 +446,10 @@ Revokes the key at once (`204`), also while API keys are turned off for the inst
 
 ### `GET /api/campaigns`
 
-List all campaigns the authenticated user is a member of.
+List all campaigns the authenticated user is a member of, in the order they joined them.
 
 **Response:** an object with a `campaigns` list. Each campaign carries its own
-fields, its `owner` and every member in `memberships`, and two fields about the
+fields, its `owner` and every member in `memberships`, the one who joined first at the top, and two fields about the
 caller: `userRole` (`GM`, `PLAYER` or `SPECTATOR`; there is no `role` here) and
 `characterIds`, the characters they bring to it. Emails are never included. The
 example is shortened; the OpenAPI file has the full shapes.

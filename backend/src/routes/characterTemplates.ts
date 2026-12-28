@@ -322,7 +322,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
     const [templates, total] = await Promise.all([
       prisma.characterTemplate.findMany({
         where: where as never,
-        orderBy: { name: 'asc' },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
         take,
         skip,
         select: TEMPLATE_SUMMARY_SELECT,

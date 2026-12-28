@@ -1667,9 +1667,8 @@ router.get('/avatars/:userId', authenticated, async (req: AuthenticatedRequest, 
         type: 'AVATAR',
         uploadedById: userId,
       },
-      orderBy: {
-        createdAt: 'desc', // Get most recent avatar
-      },
+      // The most recent one.
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
 
     if (!asset) {

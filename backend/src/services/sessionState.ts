@@ -131,7 +131,7 @@ export function withSessionsHeld<T>(
 export async function openSession(tx: Prisma.TransactionClient, campaignId: string) {
   return tx.session.findFirst({
     where: { campaignId, endedAt: null },
-    orderBy: { startedAt: 'desc' },
+    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
   });
 }
 

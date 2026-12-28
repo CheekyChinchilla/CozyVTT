@@ -301,6 +301,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **An initiative number given just before a creature leaves the order goes with it.** Set and removed in quick succession, or as the fight ended, the number could stay on its token.
 
+- **Lists stay in the same order.** Your campaigns, a campaign's players and the maps a token can be moved to could change places after one of them was edited, and so could macros, notes or templates with the same time or name. A long **Creature Library** or list of templates could also show one entry twice and leave another out.
+
 ### Security
 
 - **Your creatures' tokens under fog of war stay out of players' browsers until you reveal them.** They were sent before and left undrawn. On a map with dynamic lighting, a player is sent one once it is revealed and in their character's sight. See [What players' browsers receive](docs/GM_GUIDE.md#what-players-browsers-receive).

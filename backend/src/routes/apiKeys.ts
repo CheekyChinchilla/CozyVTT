@@ -241,14 +241,14 @@ router.get('/', async (req: Request, res: Response) => {
         return res.status(403).json({ error: 'Forbidden', message: 'Admin access required' });
       }
       const rows = await prisma.apiKey.findMany({
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: { user: { select: { displayName: true, email: true } } },
       });
       return res.json({ apiKeys: rows.map((row) => serializeApiKey(row, row.user)) });
     }
     // One's own list needs no API keys: an account that has lost them still
     // sees the keys it holds, to revoke them.
-    const rows = await prisma.apiKey.findMany({ where: { userId: req.session.userId! }, orderBy: { createdAt: 'desc' } });
+    const rows = await prisma.apiKey.findMany({ where: { userId: req.session.userId! }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
     return res.json({ apiKeys: rows.map((row) => serializeApiKey(row)) });
   } catch (error) {
     logger.error('Error listing API keys', { err: error });

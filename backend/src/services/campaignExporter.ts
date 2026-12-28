@@ -152,8 +152,8 @@ export async function prepareCampaignExport(
       // Oldest first, so an import makes them in the order they were made
       // and its Map Library lists them as this one does.
       maps: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
-      creatureTemplates: { where: { source: 'custom' } },
-      tokenTemplates: true,
+      creatureTemplates: { where: { source: 'custom' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+      tokenTemplates: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
     },
   });
 

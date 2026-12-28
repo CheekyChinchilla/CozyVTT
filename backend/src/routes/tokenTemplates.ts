@@ -63,7 +63,7 @@ router.get('/', campaignGM, async (req: AuthenticatedRequest, res: Response) => 
     const [templates, total] = await Promise.all([
       prisma.tokenTemplate.findMany({
         where,
-        orderBy: { name: 'asc' },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
         take,
         skip,
       }),

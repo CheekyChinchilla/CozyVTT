@@ -2862,7 +2862,7 @@ paths:
       tags:
         - Campaigns
       summary: List user campaigns
-      description: Get all campaigns the user is a member of, each carrying its owner, full membership list, the caller's own role, and the character ids they have assigned in it.
+      description: Get all campaigns the user is a member of, in the order they joined them, each carrying its owner, full membership list (who joined first comes first), the caller's own role, and the character ids they have assigned in it.
       operationId: listCampaigns
       security:
         - cookieAuth: []
@@ -2974,6 +2974,8 @@ paths:
         Get campaign with owner, members, map and character metadata, the
         active session, and the caller's own role (requires campaign
         membership). An unknown campaign id answers the membership 403.
+        Members come in the order they joined, maps and characters oldest
+        first.
 
         `maps` lists every map to the GM and only the campaign's current map
         to other members (none when no map is current). It carries metadata
@@ -3360,9 +3362,9 @@ paths:
         - Campaigns
       summary: List campaign roster
       description: |
-        Returns all memberships for the campaign with each member's assigned
-        characters (the characters named in that membership's
-        `characterIds`). Each character carries summarized info (name, token
+        Returns all memberships for the campaign, in the order the members
+        joined, with each member's assigned characters (the characters named in
+        that membership's `characterIds`), oldest first. Each character carries summarized info (name, token
         image, game system and extracted HP) but never the raw character
         `data`. Requires campaign membership.
       operationId: listCampaignRoster
@@ -4176,7 +4178,7 @@ paths:
         - Campaigns
       summary: List all campaigns (Admin)
       description: >-
-        Get every campaign on the instance, unpaged and in no particular order
+        Get every campaign on the instance, unpaged and oldest first
         (platform admin only). Each carries its owner, email included, and
         counts of its members, maps and characters.
       operationId: listAllCampaigns

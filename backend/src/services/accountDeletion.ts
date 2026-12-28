@@ -160,11 +160,12 @@ export async function deleteAccount(userId: string, by: string = userId, confirm
     // The campaigns they own, and the ones whose GM seat is theirs.
     const theirs = await tx.campaign.findMany({
       where: { OR: [{ ownerId: userId }, { memberships: { some: { userId, role: 'GM' } } }] },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
         name: true,
         ownerId: true,
-        memberships: { select: { userId: true, role: true, user: { select: { displayName: true } } } },
+        memberships: { orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }], select: { userId: true, role: true, user: { select: { displayName: true } } } },
       },
     });
     const gmOf = (c: (typeof theirs)[number]) => c.memberships.find((m) => m.role === 'GM')?.userId;

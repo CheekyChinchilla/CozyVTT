@@ -459,9 +459,7 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
     const characters = await prisma.character.findMany({
       where: { userId },
       select: CHARACTER_SUMMARY_SELECT,
-      orderBy: {
-        createdAt: 'desc',
-      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
 
     return res.status(200).json({ characters });
