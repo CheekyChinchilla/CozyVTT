@@ -205,6 +205,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A wall, a door, a light or fog you change goes back to how it was when the change is not made.** Your screen went on showing it until the map was loaded again, and a wall you split or put a door in could be left with a gap. A message now says why, and the initiative order and the ambient sound's volume go back too.
 
+- **A wall that could not be added leaves the line you are drawing at once.** It stayed there as a thin line until **Done**, and the next wall started where it ended. The line now goes on from the point before it.
+
 - **Opening and closing a door again and again no longer keeps the map from everyone.** On a map with dynamic lighting, what players see is sent a moment after a door, wall or light changes. Each change started that wait again, so a creature could stay unseen, or in view, for as long as someone went on.
 
 - **The GM's secret rolls show in every window the GM has open.** On a second screen or device, one appeared only after loading the page again. An initiative roll for a hidden creature no longer opens the **Secret Roll** window on each of them.

@@ -5,7 +5,7 @@
 // MapCanvas, which draws them and keeps them in step with the server.
 // ============================================
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { CampaignMap } from '@/types';
 import type { WallSegment, WallType } from '@/types/walls';
 import type { WallToolMode, GmWallControlsProps } from '@/components/campaign/GmWallControls';
@@ -21,6 +21,7 @@ import { distToSegment, translateWallSegments, gridSquaresToPx } from '../mapGeo
 import type { OwnEdits } from '../ownEdits';
 import { answeredWithin, pastWallCap, refusalIn, WallSendLog, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
 import { HeldByServer, REFUSED } from '../heldByServer';
+import { lineAsItStands, type LinePoint } from '../lineInProgress';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapControls, MapTool, PointerAt, ToolSocketSource } from './types';
 import { DOUBLE_TAP_PX } from '../mapPointer';
@@ -127,7 +128,9 @@ export function useWallTool({
   const snapToGrid = canSnapToGrid && snapToGridSet;
   const [snapToEndpointSet, setSnapToEndpoint] = useState(false);
   const snapToEndpoint = snapToEndpointSet && !snapToGrid;
-  const [wallInProgress, setWallInProgress] = useState<{ x: number; y: number }[]>([]); // current polyline points
+  const [pointsPlaced, setWallInProgress] = useState<LinePoint[]>([]); // current polyline points
+  // The line goes with its walls: one refused, or taken away, is off it too.
+  const wallInProgress = useMemo(() => lineAsItStands(pointsPlaced, wallSegments), [pointsPlaced, wallSegments]);
   const [hoveredWallId, setHoveredWallId] = useState<string | null>(null);
   const [wallColor, setWallColor] = useState('#f97316'); // default orange
   const [splitHoverPoint, setSplitHoverPoint] = useState<{ x: number; y: number; wallId: string } | null>(null);
@@ -505,7 +508,8 @@ export function useWallTool({
       if (wallMode === 'wall-draw' && isGM) {
         const snapped = snapPoint(mapPx);
 
-        if (secondPressEnds(e, snapped, wallInProgress[wallInProgress.length - 1])) {
+        // The point the first press placed, whatever has become of its wall since.
+        if (secondPressEnds(e, snapped, pointsPlaced[pointsPlaced.length - 1])) {
           // The first click of the double-click placed the last point; end the line there.
           setWallInProgress([]);
           return true;
@@ -565,7 +569,7 @@ export function useWallTool({
         pushWallHistory([...wallSegments, newSeg]);
         sendWall(null, newSeg);
 
-        setWallInProgress((prev) => [...prev, snapped]);
+        setWallInProgress([...wallInProgress, { ...snapped, wallId: newSeg.id }]);
         return true;
       }
 

@@ -290,6 +290,34 @@ describe('a wall or light the server refuses', () => {
     for (const segments of sent) expect(segments.map((w) => w.id)).not.toContain(drawn.id);
   });
 
+  it('takes a refused wall off the line being drawn, which goes on from the point before it', () => {
+    render(<MapCanvas />);
+    wallTool('Wall draw mode');
+    click(px(500, 500));
+    click(px(600, 500));
+    answerLast('wall:add', { ok: true });
+    click(px(700, 500));
+
+    answerLast('wall:add', { ok: false, error: 'Map not found' });
+    click(px(600, 600));
+
+    const drawn = sentOf('wall:add').map((s) => (s.payload as { segment: WallSegment }).segment);
+    expect(drawn[2]).toMatchObject({ x1: 600, y1: 500, x2: 600, y2: 600 });
+  });
+
+  it('ends the line at a double click whose first press placed a wall the server refused before the second', () => {
+    render(<MapCanvas />);
+    wallTool('Wall draw mode');
+    click(px(500, 500));
+    click(px(600, 500));
+
+    answerLast('wall:add', { ok: false, error: 'Map not found' });
+    click(px(600, 500));
+    click(px(800, 800));
+
+    expect(sentOf('wall:add')).toHaveLength(1);
+  });
+
   it('keeps a wall the server stores', () => {
     render(<MapCanvas />);
     wallTool('Wall draw mode');

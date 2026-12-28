@@ -13,11 +13,13 @@ import { viewportGrid, type Viewport } from './types';
 import { gridSquaresToPx, hasGridLines, isHex, mapPxToFogCell, positionPx, snapPx } from '../coords';
 import { fogRectFromDrag, fogRectToPx, fogRectSize } from '../fogSelection';
 import type { SelectionRect } from '../mapSelection';
+import type { LinePoint } from '../lineInProgress';
 
 type Pt = { x: number; y: number };
 
 export interface WallDrawOverlayState {
-  wallInProgress: readonly Pt[];
+  /** The points placed. No line is drawn to one that no wall leads to. */
+  wallInProgress: readonly LinePoint[];
   /** Raw map-px cursor position (not grid-quantised). */
   hoverMapPx: Pt | null;
   /** Grid-quantised hover (used only to gate the ghost line, as before). */
@@ -45,9 +47,9 @@ export function drawWallDrawOverlay(
   // Placed line segments
   if (wallInProgress.length > 1) {
     ctx.beginPath();
-    ctx.moveTo(wallInProgress[0].x, wallInProgress[0].y);
-    for (let i = 1; i < wallInProgress.length; i++) {
-      ctx.lineTo(wallInProgress[i].x, wallInProgress[i].y);
+    for (const pt of wallInProgress) {
+      if (pt.wallId === undefined) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
     }
     ctx.stroke();
   }
