@@ -103,10 +103,15 @@ function withEndpointsAt(
  * The walls with one put as the server has it, null for gone. Of a wall that
  * is there only its type is put back: the changes of one wall sent by
  * themselves are of that, and what else is undone is undone with its list.
+ * One that is not goes where `was`, the list the change was made to, has it:
+ * a later wall is drawn over the ones before it, on every page alike.
  */
-function withWallAsHeld(walls: WallSegment[], id: string, held: WallSegment | null): WallSegment[] {
+function withWallAsHeld(walls: WallSegment[], id: string, held: WallSegment | null, was: readonly WallSegment[]): WallSegment[] {
   if (held === null) return walls.filter((w) => w.id !== id);
-  if (!walls.some((w) => w.id === id)) return [...walls, held];
+  if (!walls.some((w) => w.id === id)) {
+    if (!was.some((w) => w.id === id)) return [...walls, held];
+    return carryChange(was.filter((w) => w.id !== id), was.map((w) => (w.id === id ? held : w)), walls);
+  }
   return walls.map((w) => (w.id === id && w.type !== held.type ? { ...w, type: held.type } : w));
 }
 
@@ -156,6 +161,8 @@ export function useWallTool({
   mapIdRef.current = currentMap?.id;
   const historyIndexRef = useRef(wallHistoryIndex);
   historyIndexRef.current = wallHistoryIndex;
+  const wallsRef = useRef(wallSegments);
+  wallsRef.current = wallSegments;
   // What the server has answered of the wall edits sent on this map
   // (map/wallLightCaps.ts), so a refusal a later stored list carried stays.
   const [sendLog] = useState(() => new WallSendLog());
@@ -209,6 +216,7 @@ export function useWallTool({
     if (!socketInstance || !currentMap) return;
     const mapId = currentMap.id;
     const seq = sendLog.sent(false);
+    const was = wallsRef.current;
     for (const { id, before } of changes) heldWalls.sent(id, before);
     socketInstance.emit(event, ownEdits.tag({ mapId, ...payload }), answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
       if (mapIdRef.current !== mapId) return;
@@ -218,7 +226,7 @@ export function useWallTool({
         return now === undefined ? [] : [{ id, now }];
       });
       const putRight = () => {
-        if (held.length > 0) takeBackRef.current((walls) => held.reduce((list, { id, now }) => withWallAsHeld(list, id, now), walls));
+        if (held.length > 0) takeBackRef.current((walls) => held.reduce((list, { id, now }) => withWallAsHeld(list, id, now, was), walls));
       };
       if (why === null) {
         sendLog.stored(seq);

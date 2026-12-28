@@ -555,6 +555,18 @@ describe('a wall the server refuses to split', () => {
     expect(wallsNow()).toEqual([WALL_A]);
   });
 
+  it('is put back where it was among the others, so it is drawn under the same ones as on every page', () => {
+    const [before, after] = [seg('b1', 100, 100, 100, 300), seg('c1', 200, 100, 200, 300)];
+    h.set({ currentMap: mapWith({ wallSegments: [before, WALL_A, after] }) });
+    render(<MapCanvas />);
+    wallTool('Wall split mode');
+    click(px(150, 103));
+
+    answerLast('wall:split', REFUSED);
+
+    expect(wallsNow()).toEqual([before, WALL_A, after]);
+  });
+
   it('stays split where the server stores it', () => {
     render(<MapCanvas />);
     wallTool('Wall split mode');

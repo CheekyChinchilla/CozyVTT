@@ -52,13 +52,15 @@ export interface WallHistoryResult {
  * Make the change that turned `before` into `after` on another list of the
  * same map's walls: the walls it added, the ones it removed, and the fields
  * it changed on the rest. A wall the other list does not hold gets no field
- * changes, and one it already holds is not added twice.
+ * changes, and one it already holds is not added twice. A wall added goes
+ * where `after` has it, behind the nearest one before it there that the other
+ * list holds: later walls are drawn over earlier ones.
  */
-export function carryChange(before: WallSegment[], after: WallSegment[], walls: WallSegment[]): WallSegment[] {
+export function carryChange(before: readonly WallSegment[], after: readonly WallSegment[], walls: WallSegment[]): WallSegment[] {
   const was = new Map(before.map((w) => [w.id, w]));
   const now = new Set(after.map((w) => w.id));
   const removed = new Set(before.filter((w) => !now.has(w.id)).map((w) => w.id));
-  const added = after.filter((w) => !was.has(w.id));
+  const adds = after.some((w) => !was.has(w.id));
   const patches = new Map<string, Partial<WallSegment>>();
   for (const w of after) {
     const old = was.get(w.id);
@@ -70,7 +72,7 @@ export function carryChange(before: WallSegment[], after: WallSegment[], walls: 
     }
     if (Object.keys(patch).length > 0) patches.set(w.id, patch);
   }
-  if (removed.size === 0 && added.length === 0 && patches.size === 0) return walls;
+  if (removed.size === 0 && !adds && patches.size === 0) return walls;
 
   const kept = walls
     .filter((w) => !removed.has(w.id))
@@ -78,8 +80,22 @@ export function carryChange(before: WallSegment[], after: WallSegment[], walls: 
       const patch = patches.get(w.id);
       return patch ? { ...w, ...patch } : w;
     });
+  if (!adds) return kept;
   const held = new Set(kept.map((w) => w.id));
-  return [...kept, ...added.filter((w) => !held.has(w.id))];
+  const first: WallSegment[] = [];
+  const behind = new Map<string, WallSegment[]>();
+  let last: string | null = null;
+  for (const w of after) {
+    if (held.has(w.id)) last = w.id;
+    else if (was.has(w.id)) continue;
+    else if (last === null) first.push(w);
+    else {
+      const others = behind.get(last);
+      if (others) others.push(w);
+      else behind.set(last, [w]);
+    }
+  }
+  return [...first, ...kept.flatMap((w) => [w, ...(behind.get(w.id) ?? [])])];
 }
 
 export function useWallHistory(initial: WallSegment[]): WallHistoryResult {
