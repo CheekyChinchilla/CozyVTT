@@ -143,6 +143,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The token editor opens to the keyboard.** The focus stayed on the button behind it, and **Tab** did nothing. **Tab** also stays inside a window whose last control is hidden or is an option you have not picked.
 
+- **A button's tip no longer makes the page scroll.** The one of **Hide session panel** ran past the window's edge, and the whole campaign page moved.
+
 - **The box you type a map's label in shows on any picture.** An empty one was a faint dashed line. It now has a black and a white ring, in the drawing tools and **Mapmaker**.
 
 - **Outlined buttons and those that offer a choice have an edge you can see.** In the **Token Manager**, **Create Map** and others, the ones not chosen were barely outlined. The chosen one now has a double line, and a screen reader says which it is in **Atmosphere**, the **Vibe Tracker**, **Campaign Settings**, the Asset Library and the picture lists too.
