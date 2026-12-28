@@ -68,6 +68,7 @@ import {
 import logger from '../../utils/logger';
 import * as setupGate from '../../middleware/setup';
 import * as adminMfaPolicy from '../../services/adminMfaPolicy';
+import * as exploration from '../../websocket/handlers/exploration';
 import * as combatState from '../../websocket/initiativeState';
 import { API_KEYS_AFTER_RESTORE, LEFT_OUT_OF_BACKUP, NAME_LEFT_OUT_OF_BACKUP, NOT_RESTORED } from '../admin';
 import { getFilePath } from '../../utils/fileUtils';
@@ -645,18 +646,22 @@ describe('POST /api/admin/backups/restore', () => {
     }
   });
 
-  it('has the setup gate read the restored database again, and only once the load has succeeded', async () => {
+  it('has the setup gate read the restored database again, and forgets what was seen of a map and not yet stored, only once the load has succeeded', async () => {
     const forget = jest.spyOn(setupGate, 'forgetSetupComplete');
+    const forgetSeen = jest.spyOn(exploration, 'forgetUnwrittenReveals');
     try {
       stubTools({ cmd: 'psql', stderr: 'ERROR:  syntax error' });
       expect((await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }))).status).toBe(500);
       expect(forget).not.toHaveBeenCalled();
+      expect(forgetSeen).not.toHaveBeenCalled();
 
       stubTools();
       expect((await restore(admin, await backupZip({ 'database.sql': DUMP_FROM_NEWER_CLIENT }))).status).toBe(200);
       expect(forget).toHaveBeenCalledTimes(1);
+      expect(forgetSeen).toHaveBeenCalledTimes(1);
     } finally {
       forget.mockRestore();
+      forgetSeen.mockRestore();
     }
   });
 

@@ -16,7 +16,9 @@
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
 import { createWsTestServer, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { restored } from '../../__tests__/helpers/restored';
 import { backgroundWork } from '../../utils/backgroundWork';
+import { forgetUnwrittenReveals } from '../handlers/exploration';
 
 jest.setTimeout(30000);
 
@@ -151,6 +153,24 @@ describe('exploration:reveal', () => {
     expect(backgroundWork.underWay).toContain('explored ground written');
     await backgroundWork.finished();
     expect(await remembered()).toEqual([7, 8]);
+    player.disconnect();
+  });
+
+  it.each([
+    ['are not written to the database a restore puts in its place, and what is seen after it is', false, [7, 9]],
+    ['are written where the restore failed', true, [7, 8, 9]],
+  ])('reports still waiting to be written %s', async (_what, fails, held) => {
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    player.emit('exploration:reveal', { mapId, cells: [7] });
+    await sleep(200);
+    player.emit('exploration:reveal', { mapId, cells: [8] });
+    await sleep(150);
+    await restored(() => { if (!fails) forgetUnwrittenReveals(); }, fails);
+    player.emit('exploration:reveal', { mapId, cells: [9] });
+    await sleep(1300);
+
+    expect(await remembered()).toEqual(held);
+    expect(backgroundWork.underWay).toEqual([]);
     player.disconnect();
   });
 

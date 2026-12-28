@@ -189,6 +189,21 @@ function forgetQueuedReveals(mapId: string): () => void {
 }
 
 /**
+ * Drop what is waiting to be written for every map; for a restore, which has
+ * replaced the database it was seen in. Its write is refused there, and would
+ * be tried again each second, with all that its player sees after that.
+ */
+export function forgetUnwrittenReveals(): void {
+  for (const queued of queuedReveals.values()) {
+    queued.timer?.cancel();
+    queued.timer = null;
+    queued.cells.clear();
+    queued.forgotten += 1;
+  }
+  queuedReveals.clear();
+}
+
+/**
  * Delete what every player has explored of a map. Each player's memory goes
  * under that player's lock, the one a write of it holds: a write that had
  * read the old row before the delete wrote it back after, and the player kept
