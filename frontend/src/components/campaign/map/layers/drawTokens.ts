@@ -11,7 +11,7 @@ import type { Token } from '@/types';
 import { TokenLayer, TokenType, TokenDisposition } from '@/types';
 import type { CharacterHpInfo } from '@/utils/characterHp';
 import { viewportGrid, type TokenAnimation, type Viewport } from './types';
-import { isHex, tokenRectPx } from '../coords';
+import { footBeside, isHex, tokenRectPx, type Foot } from '../coords';
 import { conditionAbbreviation, MAX_CONDITION_BADGES } from '@/utils/conditions';
 import type { SystemEntry } from '@/game-systems/registry';
 import { coveredTokens, isMiddleUnder, isTokenDowned, isTokenVisibleTo, visibleTokenHp, type StandingToken } from '../tokenHitTest';
@@ -304,30 +304,12 @@ function isStoodOn(drawn: readonly DrawnToken[], index: number): boolean {
   return false;
 }
 
-/** What a position's rounding, to a thousandth of a cell, may put two tokens nearer or farther, with room to spare. */
-const ROUNDED = 0.01;
-
-/**
- * The tokens of a map of hexes, each with its foot drawn in where the foot of
- * one beside it would cross it. The hexes of two large tokens fit into each
- * other, so their boxes overlap though they share no hex: two of 2 by 2 cells
- * stand 1.5 cells apart on rows. The wider of two feet gives way, down to the
- * other's width, and from there both do. None is drawn in to less than one
- * cell: what is nearer than that stands above or below, or on the token.
- */
+/** The tokens of a map of hexes, each with its foot drawn in where the bar or badges of one beside it would cross it (footBeside). */
 function asideOnHexes(drawn: readonly DrawnToken[], state: TokenDrawState, cellPx: number): DrawnToken[] {
-  const bottomOf = ({ geom }: DrawnToken) => geom.centerY + geom.tokenHeight / 2;
-  const least = (0.5 - ROUNDED) * cellPx;
+  const footAt = ({ geom, foot }: DrawnToken): Foot => ({ middleX: geom.centerX, bottomY: geom.centerY + geom.tokenHeight / 2, half: foot });
   const marked = drawn.filter(({ token }) => (token.conditions?.length ?? 0) > 0 || visibleTokenHp(token, state.characterHpCache, state.isGM) !== null);
   return drawn.map((one) => {
-    if (one.foot <= cellPx / 2) return one;
-    let { foot } = one;
-    for (const other of marked) {
-      if (other === one || Math.abs(bottomOf(other) - bottomOf(one)) > (0.5 + ROUNDED) * cellPx) continue;
-      const apart = Math.abs(other.geom.centerX - one.geom.centerX);
-      const room = Math.max(apart - other.foot, apart / 2);
-      if (room >= least) foot = Math.min(foot, room);
-    }
+    const foot = footBeside(footAt(one), marked.filter((other) => other !== one).map(footAt), cellPx);
     return foot === one.foot ? one : { ...one, foot };
   });
 }

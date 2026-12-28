@@ -19,6 +19,8 @@ import {
   carriedPosition,
   keptOnMap,
   stepFrom,
+  footBeside,
+  type Foot,
 } from '../coords';
 import type { FogState } from '@/types/walls';
 import { clampTokenPosition } from '@/utils/tokenCentre';
@@ -164,5 +166,40 @@ describe('a step on a map of squares', () => {
     [{ x: 9.7, y: 0.2 }, 'ArrowRight', { x: 9, y: 0 }],
   ] as const)('steps a token at %o onto a whole square (%s)', (from, key, to) => {
     expect(stepFrom({ type: 'square', cols: 10, rows: 8 }, from, key, 1, { width: 1, height: 1 })).toEqual(to);
+  });
+});
+
+describe('footBeside', () => {
+  /** A foot of so many cells, its middle and its bottom so many cells from the map's corner. */
+  const foot = (across: number, x: number, y: number): Foot => ({ middleX: x * GRID, bottomY: y * GRID, half: (across * GRID) / 2 });
+  const width = (one: Foot, ...others: Foot[]) => (footBeside(one, others, GRID) * 2) / GRID;
+
+  it('is the token\'s own width where none is near', () => {
+    expect(width(foot(2, 5, 5))).toBe(2);
+    expect(width(foot(2, 5, 5), foot(2, 7, 5), foot(2, 5, 7), foot(2, 6.5, 5.6))).toBe(2);
+  });
+
+  it('shares the room between two of a size, and leaves neither over the other', () => {
+    const [left, right] = [foot(2, 5, 5), foot(2, 6.5, 5.289)];
+    expect([width(left, right), width(right, left)]).toEqual([1.5, 1.5]);
+  });
+
+  it('gives way to a narrower one, which keeps its width', () => {
+    const [large, small] = [foot(3, 5, 5), foot(1, 6.5, 5)];
+    expect([width(large, small), width(small, large)]).toEqual([2, 1]);
+  });
+
+  it('gives way to the nearest of several', () => {
+    expect(width(foot(4, 5, 5), foot(1, 7, 5), foot(1, 3.5, 5), foot(1, 5, 9))).toBe(2);
+  });
+
+  it('is never less than a cell, so one that stands on the token does not draw it in', () => {
+    expect(width(foot(2, 5, 5), foot(1, 6, 5))).toBe(1);
+    expect(width(foot(2, 5, 5), foot(1, 5.3, 5), foot(2, 5, 5))).toBe(2);
+  });
+
+  // Stored positions are rounded to a thousandth of a cell.
+  it('takes a cell\'s room for a cell though rounding put the two nearer', () => {
+    expect(width(foot(2, 5, 5), foot(1, 5.999, 5.501))).toBeCloseTo(0.998);
   });
 });
