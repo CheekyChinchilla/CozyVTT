@@ -60,3 +60,25 @@ it('saves once the name is filled in', async () => {
   await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it.each(['Character name', 'Profession', 'Era'])('takes the mark off the box for the %s as soon as it holds something', (label) => {
+  open();
+  const box = screen.getByLabelText(label);
+  fireEvent.change(box, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+  fireEvent.change(box, { target: { value: ' ' } });
+  expect(box).toBeInvalid();
+  fireEvent.change(box, { target: { value: 'A' } });
+  expect(box).toBeValid();
+  expect(box).not.toHaveClass('border-danger-ink');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('takes the mark off a piece of armor as it is named, and leaves the others', () => {
+  open({ armor: [{ name: '' }, { name: '' }] });
+  fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+  fireEvent.change(screen.getByLabelText('Name of armor 1'), { target: { value: 'Coat' } });
+  expect(screen.getByLabelText('Name of armor 1')).toBeValid();
+  expect(screen.getByLabelText('Name of armor 2')).toBeInvalid();
+  expect(screen.getByRole('alert')).toHaveTextContent('Name this armor, or remove it');
+});

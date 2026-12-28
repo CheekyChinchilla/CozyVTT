@@ -86,6 +86,7 @@ import {
 } from '@/constants/sheetLimits';
 import { COLOR_PRESETS } from './colorPresets';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
+import { stillAsked, type Refusals } from '../refusals';
 
 /**
  * The sheet as this editor holds it.
@@ -147,6 +148,41 @@ function tabOfError(key: string): TabId | null {
  * which Save opens.
  */
 const NOT_IN_SUMMARY = new Set(['submit', 'tokenImage', 'themeColor']);
+
+/** What Save refuses in the sheet as it stands, by the box it is about, with what to say of it. */
+function refusedIn(form: FantasyD20FormData): Refusals {
+  const refused: Refusals = {};
+  const blank = (value: string | undefined) => (value ?? '').trim() === '';
+  if (!form.characterName || form.characterName.trim() === '') {
+    refused.characterName = 'Character name is required';
+  }
+  if (!form.level || form.level < 1 || form.level > 20) {
+    refused.level = 'Level must be between 1 and 20';
+  }
+  if (blank(form.ancestry)) refused.ancestry = 'Ancestry is required';
+  if (blank(form.heritage)) refused.heritage = 'Heritage is required';
+  if (blank(form.class)) refused.class = 'Class is required';
+
+  // Each row starts named; one whose name was cleared is the player's to
+  // name again or remove.
+  const named = (rows: { name?: string }[] | undefined, path: string, what: string) => {
+    (rows ?? []).forEach((row, i) => {
+      if (blank(row.name)) refused[`${path}.${i}.name`] = `Name this ${what}, or remove it`;
+    });
+  };
+  named(form.loreSkills, 'loreSkills', 'lore');
+  named(form.strikes, 'strikes', 'strike');
+  named(form.inventory, 'inventory', 'item');
+  named(form.spellcasting?.cantrips, 'spellcasting.cantrips', 'cantrip');
+  named(form.spellcasting?.spells, 'spellcasting.spells', 'spell');
+  named(form.spellcasting?.focusSpells?.spells, 'spellcasting.focusSpells.spells', 'focus spell');
+  named(form.spellcasting?.innateSpells, 'spellcasting.innateSpells', 'innate spell');
+  named(form.spellcasting?.rituals, 'spellcasting.rituals', 'ritual');
+  for (const [key, feats] of Object.entries(form.feats ?? {})) {
+    named(feats as { name?: string }[] | undefined, `feats.${key}`, 'feat');
+  }
+  return refused;
+}
 
 const TABS: SheetTab<TabId>[] = [
   { id: 'stats', label: 'Stats & Skills', icon: Target },
@@ -399,7 +435,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
   const [isSaving, setIsSaving] = useState(false);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const colorPickerId = useId();
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [said, setErrors] = useState<Refusals>({});
   const { data: serverConfig } = useServerConfigQuery();
 
   const data = character.data as FantasyD20FormData;
@@ -501,6 +537,7 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
     notes: data.notes || '',
     treasure: data.treasure || '',
   }));
+  const errors = stillAsked(said, refusedIn(formData), (key) => !NOT_IN_SUMMARY.has(key));
 
   /**
    * Class features as editable rows, whatever shape the sheet holds them in.
@@ -851,37 +888,8 @@ export const FantasyD20CharacterEditor: React.FC<FantasyD20CharacterEditorProps>
     });
   };
 
-  const validateForm = (): Record<string, string> => {
-    const newErrors: Record<string, string> = {};
-    const blank = (value: string | undefined) => (value ?? '').trim() === '';
-    if (!formData.characterName || formData.characterName.trim() === '') {
-      newErrors.characterName = 'Character name is required';
-    }
-    if (!formData.level || formData.level < 1 || formData.level > 20) {
-      newErrors.level = 'Level must be between 1 and 20';
-    }
-    if (blank(formData.ancestry)) newErrors.ancestry = 'Ancestry is required';
-    if (blank(formData.heritage)) newErrors.heritage = 'Heritage is required';
-    if (blank(formData.class)) newErrors.class = 'Class is required';
-
-    // Each row starts named; one whose name was cleared is the player's to
-    // name again or remove.
-    const named = (rows: { name?: string }[] | undefined, path: string, what: string) => {
-      (rows ?? []).forEach((row, i) => {
-        if (blank(row.name)) newErrors[`${path}.${i}.name`] = `Name this ${what}, or remove it`;
-      });
-    };
-    named(formData.loreSkills, 'loreSkills', 'lore');
-    named(formData.strikes, 'strikes', 'strike');
-    named(formData.inventory, 'inventory', 'item');
-    named(formData.spellcasting?.cantrips, 'spellcasting.cantrips', 'cantrip');
-    named(formData.spellcasting?.spells, 'spellcasting.spells', 'spell');
-    named(formData.spellcasting?.focusSpells?.spells, 'spellcasting.focusSpells.spells', 'focus spell');
-    named(formData.spellcasting?.innateSpells, 'spellcasting.innateSpells', 'innate spell');
-    named(formData.spellcasting?.rituals, 'spellcasting.rituals', 'ritual');
-    for (const [key, feats] of Object.entries(formData.feats ?? {})) {
-      named(feats as { name?: string }[] | undefined, `feats.${key}`, 'feat');
-    }
+  const validateForm = (): Refusals => {
+    const newErrors = refusedIn(formData);
     // The server refuses a colour it cannot read, and the whole save with it.
     if (isCustomColor && customColorHex !== '' && !toStoredHexColor(customColorHex)) {
       newErrors.themeColor = HEX_COLOUR_HINT;

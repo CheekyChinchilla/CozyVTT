@@ -77,6 +77,7 @@ import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { COLOR_PRESETS } from './colorPresets';
 import { SheetTabs, sheetTabPanel, type SheetTab } from '../SheetTabs';
+import { stillAsked, type Refusals } from '../refusals';
 
 interface HorrorD100CharacterEditorProps {
   onDirtyChange?: (dirty: boolean) => void;
@@ -103,6 +104,28 @@ const listed = (names: readonly string[]): string => (names.length < 2 ? names.j
 
 /** Where Save keeps what is wrong with a list's names: "weapons.2.name". */
 const LIST_NAME_ERROR = /^(weapons|armor)\.(\d+)\.name$/;
+
+/** Whether a message is about something Save asks for. */
+const isAsked = (key: string): boolean => key in REQUIRED_NAMES_CHECKED || LIST_NAME_ERROR.test(key);
+
+/** What the server requires and the sheet lacks, by the box it is typed in, with what to say of it. */
+function unfilled(sheet: HorrorD100FormData): Refusals {
+  const blank = (value: string | undefined) => (value ?? '').trim() === '';
+  const missing: Refusals = {};
+  if (blank(sheet.characterName)) missing.characterName = 'Character name is required';
+  if (blank(sheet.profession)) missing.profession = 'Profession is required';
+  if (blank(sheet.era)) missing.era = 'Era is required';
+  // A characteristic the sheet lacks is typed, never taken for 0.
+  const absent = horrorD100MissingCharacteristics(sheet);
+  if (absent.length > 0) missing.characteristics = `Type a value for each characteristic: ${listed(absent)} ${absent.length === 1 ? 'is' : 'are'} missing`;
+  (sheet.weapons ?? []).forEach((weapon, i) => {
+    if (blank(weapon.name)) missing[`weapons.${i}.name`] = 'Name this weapon, or remove it';
+  });
+  (sheet.armor ?? []).forEach((piece, i) => {
+    if (blank(piece.name)) missing[`armor.${i}.name`] = 'Name this armor, or remove it';
+  });
+  return missing;
+}
 
 const TABS: SheetTab<TabId>[] = [
   { id: 'overview', label: 'Overview', icon: User },
@@ -162,7 +185,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   const [unlistedColor, setUnlistedColor] = useState<string | null>(null);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const colorPickerId = useId();
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [said, setErrors] = useState<Refusals>({});
   const { data: serverConfig } = useServerConfigQuery();
 
   const data = character.data as HorrorD100Sheet;
@@ -175,6 +198,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   // the characteristics for the screen and for Save, so it follows them
   // until the player types in it.
   const [formData, setFormData] = useState<HorrorD100FormData>(() => horrorD100FormSheet(data));
+  const errors = stillAsked(said, unfilled(formData), isAsked);
 
   // Age is asked in the header. A sheet can also store one under Appearance,
   // which is shown there as it was typed; the box for it is offered only on a
@@ -292,22 +316,9 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
       return;
     }
     // Names the server requires: say which are missing, and open the tab of the first.
-    const blank = (value: string | undefined) => (value ?? '').trim() === '';
-    const missing: Record<string, string> = {};
-    if (blank(formData.characterName)) missing.characterName = 'Character name is required';
-    if (blank(formData.profession)) missing.profession = 'Profession is required';
-    if (blank(formData.era)) missing.era = 'Era is required';
-    // A characteristic the sheet lacks is typed, never taken for 0.
-    const absent = horrorD100MissingCharacteristics(formData);
-    if (absent.length > 0) missing.characteristics = `Type a value for each characteristic: ${listed(absent)} ${absent.length === 1 ? 'is' : 'are'} missing`;
-    (formData.weapons ?? []).forEach((weapon, i) => {
-      if (blank(weapon.name)) missing[`weapons.${i}.name`] = 'Name this weapon, or remove it';
-    });
-    (formData.armor ?? []).forEach((piece, i) => {
-      if (blank(piece.name)) missing[`armor.${i}.name`] = 'Name this armor, or remove it';
-    });
+    const missing = unfilled(formData);
     setErrors((prev) => {
-      const kept = Object.fromEntries(Object.entries(prev).filter(([key]) => !(key in REQUIRED_NAMES_CHECKED) && !LIST_NAME_ERROR.test(key)));
+      const kept = Object.fromEntries(Object.entries(prev).filter(([key]) => !isAsked(key)));
       return { ...kept, ...missing };
     });
     if (Object.keys(missing).length > 0) {
@@ -1111,7 +1122,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
   const refusals = [
     ...new Set(
       Object.entries(errors)
-        .filter(([key, message]) => message && (key in REQUIRED_NAMES_CHECKED || LIST_NAME_ERROR.test(key)))
+        .filter(([key, message]) => message && isAsked(key))
         .map(([, message]) => message)
     ),
   ];
