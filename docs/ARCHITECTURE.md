@@ -1225,9 +1225,10 @@ one is in place, and not after, since its transaction does not undo that
 having replaced the database too, unless psql undid it or never ran
 (`loadCertainlyFailed` in `utils/pgRestore.ts`). What the backend keeps in
 memory of the old database goes with it (`leaveTheDatabaseBefore` in
-`routes/admin.ts`): the fights, the explored ground not yet stored, whether the
-instance was set up, the start of the two-factor rule and the game system
-packages. Anything new that is kept there needs its line. Just before the load the
+`routes/admin.ts`): the fights, the explored ground not yet stored, the
+`clientId`s of the chat messages that were, whether the instance was set up, the
+start of the two-factor rule and the game system packages. Anything new that is
+kept there needs its line. Just before the load the
 restore asks again that whoever sent it is an administrator and that their
 sign-in is still in the session store (`services/signInOfRequest.ts`, which also renews that sign-in
 until the restore ends: an upload may take longer than one lasts without

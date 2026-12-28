@@ -51,6 +51,11 @@ const CLIENT_ID_MEMORY_SIZE = 10_000;
  */
 const sentByClientId = new Map<string, { id: Promise<string | null>; at: number }>();
 
+/** For a restore, which has replaced the database they were stored in: one sent again is stored in the restored one, which may not have it. */
+export function forgetSentMessages(): void {
+  sentByClientId.clear();
+}
+
 function forgetOldClientIds(now: number): void {
   for (const [key, entry] of sentByClientId) {
     if (now - entry.at < CLIENT_ID_MEMORY_MS && sentByClientId.size < CLIENT_ID_MEMORY_SIZE) break;

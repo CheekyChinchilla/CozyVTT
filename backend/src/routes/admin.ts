@@ -58,6 +58,7 @@ import {
 import { resolveBackupDir, ensureBackupDir } from '../utils/backupDir';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
 import { endEveryLiveSocket, getSocketInstance } from '../websocket/utils';
+import { forgetSentMessages } from '../websocket/handlers/chat';
 import { forgetUnwrittenReveals } from '../websocket/handlers/exploration';
 import { clearAllState as clearAllCombatState } from '../websocket/initiativeState';
 import { forgetSetupComplete } from '../middleware/setup';
@@ -1537,13 +1538,14 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
      * cheap safety net, since such a socket would keep the identity and
      * campaign role it cached from the replaced database. The in-memory combat
      * state belonged to the old data, as did what players had seen of a map and
-     * was not yet stored.
+     * was not yet stored, and which chat messages were.
      */
     const leaveTheDatabaseBefore = async (): Promise<void> => {
       databaseWasReplaced();
       await endEveryLiveSocket('The instance was restored from a backup. Sign in again.');
       clearAllCombatState();
       forgetUnwrittenReveals();
+      forgetSentMessages();
       // The restored database may be one that was never set up.
       forgetSetupComplete();
       // An administrator's days to set up two-factor sign-in are counted from
