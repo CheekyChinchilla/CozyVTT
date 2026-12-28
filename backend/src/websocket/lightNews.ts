@@ -11,19 +11,20 @@
 import type { Server } from 'socket.io';
 import { prisma } from '../config/database';
 import { canReadMap } from '../services/permissions';
-import type { MapTelling } from '../utils/mapTokens';
+import type { LightSource } from '../types/walls';
+import { tellInMapTurn, type MapTelling } from '../utils/mapTokens';
 import { lightsSentTo, planesOn, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
 import logger from '../utils/logger';
 import { answerAsRead } from './answerAsRead';
 import type { AuthenticatedSocket } from './auth';
-import { answerLights, lightsOf, lightsToldTo, sameLights, tellLights } from './lightsHeld';
+import { answerLights, lightsHeldBy, lightsOf, lightsToldTo, sameLights, tellLights } from './lightsHeld';
 import { oneForMember, roleIn } from './mapAccess';
 import { emitNewestState } from './outgoingQueue';
-import { tellAsRead } from './readAgain';
+import { sendAsRead, tableOf, tellAsRead } from './readAgain';
 import { keepNews, pagesOf, tellingOr, type MapNews } from './shared';
-import { noteSightChange } from './sightChanges';
+import { noteSightChange, sightChangesOf } from './sightChanges';
 import { resendSightAfterChange } from './sightResend';
-import { asPage, stillInCampaign, workOutAhead } from './utils';
+import { asPage, campaignSockets, stillInCampaign, workOutAhead } from './utils';
 
 /**
  * How those who may read a map are told that the GM changed its lights, which
@@ -93,4 +94,44 @@ export async function answerLightsAsked(io: Server, campaignId: string, mapId: s
       return false;
     }), isGone);
   if (isAnswered !== true && !isGone()) keepNews(io, campaignId, mapId, { lightsAsked: [userId] });
+}
+
+/** The lights a member's request over REST was answered with, and the map's count of changes (sightChangesOf) from before it was read. */
+export interface LightsAnswered { lights: readonly LightSource[]; readAt: number }
+
+/**
+ * Tell a member's pages the lights they have now, where a request of theirs
+ * was just answered with others, as a door opened and closed again leaves it:
+ * a page is told only of what became of the lights it was last sent itself,
+ * which may be nothing, and whoever goes by the answer would keep one that is
+ * no longer theirs. Asked where the map has changed since it was read, or where
+ * the answer is not what a page was last sent, and told in the map's turn.
+ */
+export async function tellLightsSince(io: Server, campaignId: string, mapId: string, userId: string, { lights, readAt }: LightsAnswered): Promise<void> {
+  const theirs = async () => stillInCampaign(await campaignSockets(io, campaignId), campaignId).map(asPage).filter((page) => page.userId === userId && page.role !== 'GM');
+  const pages = await theirs();
+  const isAsAnswered = (page: AuthenticatedSocket) => sameLights(lightsHeldBy(page, mapId) ?? lights, lights);
+  if (pages.length === 0 || (sightChangesOf(mapId) === readAt && pages.every(isAsAnswered))) return;
+  await tellInMapTurn(mapId, {
+    tell: (turn) => sendAsRead([tableOf(campaignId)], async () => {
+      const members = await theirs();
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
+      if (!map) return null;
+      const has = lightsOf(map, planesOn(map.tokens, map.campaign));
+      await workOutAhead(turn, members, campaignId, mapId, map.campaign.currentMapId, has.ahead);
+      return { members, map, has };
+    }, (read) => turn.send(() => {
+      const told = new Set<string>();
+      if (!read) return told;
+      for (const page of stillInCampaign(read.members, campaignId)) {
+        if (page.role === 'GM' || !canReadMap(page.role, mapId, read.map.campaign.currentMapId)) continue;
+        const now = read.has(page);
+        if (sameLights(lights, now) && isAsAnswered(page)) continue;
+        answerLights(page, mapId, now);
+        told.add(userId);
+      }
+      return told;
+    })),
+    missed: () => keepNews(io, campaignId, mapId, { lightsAsked: [userId] }),
+  });
 }

@@ -13,11 +13,13 @@
  */
 
 import { failReadsOfTellings, whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
-import { foggedTable, Listener, square, token, type FoggedTable, type Sent, type Who } from '../../__tests__/helpers/foggedTable';
+import { foggedTable, Listener, sightSentLater, square, token, type FoggedTable, type Sent, type Who } from '../../__tests__/helpers/foggedTable';
 import type { LightSource, WallSegment } from '../../types/walls';
 import { toJson } from '../../utils/prisma-json';
 import * as spiritLayer from '../../utils/spirit-layer';
 import { forgetLights, lightsHeldBy } from '../lightsHeld';
+import { tellLightsSince } from '../lightNews';
+import { sightChangesOf } from '../sightChanges';
 import { asPage, campaignSockets } from '../utils';
 
 jest.setTimeout(30000);
@@ -364,6 +366,40 @@ describe('a map that changes about the lights', () => {
     clear();
     await asked();
     expect(told(table.player)).toEqual(['all hearth']);
+  });
+});
+
+describe('a page of a member whose request over REST is answered', () => {
+  const door = (type: WallSegment['type']) => say('gm', 'wall:update', { segment: { ...DOOR, type } });
+  /** The door as the table was last told of it, once it has been. */
+  const doorIs = (times: number) => table.player.came(times, 'wall:updated');
+
+  it.each<[string, string, (body: unknown) => LightSource[]]>([
+    ['the map', '', (body) => (body as { map: { lights: LightSource[] } }).map.lights],
+    ['its lights', '/lights', (body) => (body as { lights: LightSource[] }).lights],
+  ])('with %s while a door is open that closes before anyone is told of the lights behind it, has them as they are', async (_what, path, lightsIn) => {
+    await open();
+    sightSentLater();
+    door('door-open');
+    await doorIs(1);
+    const res = await table.rest.player.get(maps(path));
+    ok(res);
+    expect(lightsIn(res.body)).toEqual([HEARTH, VAULT]);
+    // Its page holds them too from here on, so that what becomes of them is told.
+    await table.player.came(1, 'lights:replaced');
+    expect(told(table.player)).toEqual(['all hearth vault']);
+    expect((await after(() => door('door-closed'), { gm: 1, player: 3, other: 2, spectator: 2 })).player).toEqual(['removed vault', 'map hearth']);
+  });
+
+  it('is told of the lights that changed since it was read, and nobody else is', async () => {
+    await open();
+    const answered = (lights: LightSource[], ago: number) => after(
+      () => tellLightsSince(table.server.io, table.campaignId, table.mapId, table.ids.player, { lights, readAt: sightChangesOf(table.mapId) - ago }), { gm: 0 }
+    );
+    const nobody = { gm: [], player: [], other: [], spectator: [] };
+    expect(await answered([HEARTH, VAULT], 1)).toEqual({ ...nobody, player: ['all hearth'] });
+    expect(await answered([HEARTH], 1)).toEqual(nobody);
+    expect(await answered([HEARTH], 0)).toEqual(nobody);
   });
 });
 

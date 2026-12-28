@@ -67,10 +67,10 @@ import { numberedName, placeKeptClear, placeWithNoDrop } from '../utils/tokenPla
 import { Prisma, type CampaignStatus, type Map as MapRow } from '@prisma/client';
 import { loadFogState, applyWsFogOperation, tellingChange, tellingNews, tellMap, tellNews, keepNews, type MapNews, type TokenNews, type Token, broadcastMapData, fogFits, FogTooLargeError } from '../websocket/shared';
 import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, type FogCrossings } from '../websocket/fogTokens';
-import { noteSightChange, noteTokensGiven } from '../websocket/sightChanges';
+import { noteSightChange, noteTokensGiven, sightChangesOf } from '../websocket/sightChanges';
 import { answerAsRead } from '../websocket/answerAsRead';
 import { resendSightAfterChange } from '../websocket/sightResend';
-import { tellingLights } from '../websocket/lightNews';
+import { tellingLights, tellLightsSince } from '../websocket/lightNews';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
 
 /**
@@ -206,6 +206,12 @@ function usable<T>(schema: { safeParse: (value: unknown) => { success: true; dat
  */
 function toPages(telling: (io: Server) => MapTelling): MapTelling | null {
   return hasSocketInstance() ? telling(getSocketInstance()) : null;
+}
+
+/** Put right the pages of a member whose request was answered with `lights` of a map that are not theirs any more (tellLightsSince); null where it was not answered with any. */
+async function tellLightsAnswered(campaignId: string, mapId: string, userId: string, lights: readonly LightSource[] | null, readAt: number): Promise<void> {
+  if (!lights || !hasSocketInstance()) return;
+  await bestEffort('Telling a page of lights that changed since its request', () => tellLightsSince(getSocketInstance(), campaignId, mapId, userId, { lights, readAt }));
 }
 
 /** Tell the pages of a map that was just made of it: the GM's other pages list it from now on. */
@@ -946,9 +952,12 @@ router.get('/:id', campaignMember, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
+    let readAt = 0;
+    let lights: readonly LightSource[] | null = null;
     const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed }, async () => {
       // Before the read: what a drag took from their page may be in the answer.
       noteTokensGiven(userId);
+      readAt = sightChangesOf(id);
 
       // Fetch the map
       const map = await prisma.map.findUnique({
@@ -1006,8 +1015,10 @@ router.get('/:id', campaignMember, oneAfterAnother(async (req, res) => {
       // Again, for what a drag took from their page while this was worked out.
       noteTokensGiven(userId);
       res.status(200).json(answer);
+      lights = answer.map.lights;
     });
     if (!isAnswered) sendRefusal(res, MAP_NOT_READ);
+    await tellLightsAnswered(campaignId, id, userId, lights, readAt);
     return;
   } catch (error) {
     logger.error('Error fetching map', { err: error });
@@ -2704,7 +2715,10 @@ router.get('/:id/lights', campaignMember, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
+    let readAt = 0;
+    let answered: readonly LightSource[] | null = null;
     const isAnswered = await answerAsRead({ userId, campaignId, mapId: id, isGone: () => res.destroyed }, async () => {
+      readAt = sightChangesOf(id);
       const role = await roleNow(prisma, senderOf(req));
       if (role === undefined) {
         res.status(NOT_A_MEMBER.status).json({ error: NOT_A_MEMBER.error, message: NOT_A_MEMBER.message });
@@ -2714,8 +2728,12 @@ router.get('/:id/lights', campaignMember, oneAfterAnother(async (req, res) => {
       if (!map) return null;
       // The spirit plane decides which tokens anyone but the GM looks through.
       return { map, role, spiritVisible: role === 'GM' || await getSpiritVisibility(campaignId, userId) };
-    }, ({ map, role, spiritVisible }) => lightsSentTo(map, role, spiritVisible, userId), (lights) => { res.status(200).json({ lights }); });
+    }, ({ map, role, spiritVisible }) => lightsSentTo(map, role, spiritVisible, userId), (lights) => {
+      res.status(200).json({ lights });
+      answered = lights;
+    });
     if (!isAnswered) sendRefusal(res, MAP_NOT_READ);
+    await tellLightsAnswered(campaignId, id, userId, answered, readAt);
     return;
   } catch (error) {
     logger.error('Error fetching light sources:', error);

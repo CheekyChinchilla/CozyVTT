@@ -9044,6 +9044,11 @@ paths:
         One user's requests here and to `listLights` are answered one after
         another, in the order they came, whichever maps they name. Up to 20
         may wait.
+
+
+        Where the lights a player or a spectator is sent change while this is
+        answered, the live table sends their own connections `lights:replaced`
+        with the lights as they are.
       operationId: getMapById
       security:
         - cookieAuth: []
@@ -10454,6 +10459,11 @@ paths:
 
         One user's requests here are answered one after another with those to
         `getMapById`, in the order they came. Up to 20 may wait.
+
+
+        Where the lights a player or a spectator is sent change while this is
+        answered, the live table sends their own connections `lights:replaced`
+        with the lights as they are.
       operationId: listLights
       security:
         - cookieAuth: []
