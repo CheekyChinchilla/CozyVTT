@@ -115,7 +115,7 @@ The sheet is split into sections depending on the system. Take your time — you
 
 **A few things to know:**
 - Click **Save** regularly. There's no auto-save and no keyboard shortcut — the header shows the time of your last save
-- Leaving with unsaved changes asks you to confirm first, whether you use the back arrow or close the tab. Confirm and those changes are gone
+- Leaving with unsaved changes asks you to confirm first, whether you use **Cancel**, the back arrow or your browser's Back, or close the tab. Confirm and those changes are gone
 - **Export** in the editor's header saves a local JSON backup of your character
 
 ### Step 3: Add a Profile Image (Optional)
@@ -693,7 +693,7 @@ The card's menu (**⋮**) holds the rest:
 
 Clicking a character card opens its sheet to read; click **Edit** on the sheet to start changing it. **Edit Character** in the card's menu skips the reading step and goes straight to the Character Editor. Either way, make your changes and click **Save** — they take effect immediately.
 
-If you leave the editor with changes you haven't saved, you'll be asked to confirm before they're discarded — whether you use the back arrow or close the tab. Once you've saved, backing out is silent; there's nothing left to lose. If you typed something while the save was still going through, the editor stays open with it instead of closing, and you save again. Simply opening a sheet and reading it never counts as a change.
+If you leave the editor with changes you haven't saved, you'll be asked to confirm before they're discarded — whether you use **Cancel**, the back arrow or your browser's Back, or close the tab. Once you've saved, backing out is silent; there's nothing left to lose. If you typed something while the save was still going through, the editor stays open with it instead of closing, and you save again. Simply opening a sheet and reading it never counts as a change.
 
 Renaming a character on its sheet renames it everywhere: the card in your library, the editor's title bar, and your GM's roster all follow.
 

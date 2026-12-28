@@ -16,6 +16,7 @@ import { apiErrorMessage, apiValidationIssues } from '@/utils/errors';
 import { refusedSaveMessage } from '@/utils/sheetSaveRefusal';
 import type { Character, CharacterData, CharacterTemplate } from '@/types';
 import { TEMPLATE_PICTURE_NOT_USED } from '@/utils/templatePicture';
+import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 import Modal from '@/components/ui/Modal';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Button from '@/components/ui/Button';
@@ -63,9 +64,11 @@ export default function CharacterTemplateEditorModal({
 
   const detailsDirty = name.trim() !== template.name.trim() || description.trim() !== (template.description ?? '').trim();
 
-  // Ask before closing only when something would be lost.
+  // Ask before closing, or leaving the page, only when something would be lost.
+  const unsaved = sheetDirty || detailsDirty;
+  const leaving = useLeaveQuestion(unsaved);
   const requestClose = () => {
-    if (sheetDirty || detailsDirty) {
+    if (unsaved) {
       setConfirmClose(true);
       return;
     }
@@ -224,7 +227,7 @@ export default function CharacterTemplateEditorModal({
     <>
     <Modal
       open
-      onClose={confirmClose || staleSave.asking ? () => {} : requestClose}
+      onClose={confirmClose || leaving.asking || staleSave.asking ? () => {} : requestClose}
       title="Edit Template"
       icon={FileText}
       size="xl"
@@ -268,7 +271,6 @@ export default function CharacterTemplateEditorModal({
             character={asCharacter}
             mode="edit"
             onSave={handleSheetSave}
-            onCancel={requestClose}
             onDirtyChange={setSheetDirty}
             allowTokenPicture={false}
             // A template is in no campaign, so it has no GM to draw the GM's parts for.
@@ -281,14 +283,14 @@ export default function CharacterTemplateEditorModal({
       </div>
     </Modal>
     <ConfirmDialog
-      isOpen={confirmClose}
+      isOpen={confirmClose || leaving.asking}
       title="Discard Changes?"
       message="The template has changes you haven't saved. Close it and lose them?"
       confirmLabel="Discard"
       cancelLabel="Keep Editing"
       variant="warning"
-      onConfirm={onClose}
-      onCancel={() => setConfirmClose(false)}
+      onConfirm={() => (leaving.asking ? leaving.answer(true) : onClose())}
+      onCancel={() => (leaving.asking ? leaving.answer(false) : setConfirmClose(false))}
     />
     {staleSave.dialog}
     </>

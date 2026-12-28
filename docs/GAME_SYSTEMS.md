@@ -720,9 +720,9 @@ export interface CharacterSheetProps {
   character: Character;                 // includes character.data (the JSON blob) and character.gameSystem
   mode: 'view' | 'edit';
   onSave?: (data: CharacterData, showToast?: boolean, tokenImageUrl?: string) => Promise<void>;
-  onCancel?: () => void;
-  onDirtyChange?: (dirty: boolean) => void;   // fired on first edit and after each save
-  onEditStart?: () => void;                   // call each time the editor opens
+  onDirtyChange?: (dirty: boolean) => void;   // fired whenever the sheet gains or loses unsaved changes
+  onEditStart?: () => void;                   // called each time the editor opens
+  onEditEnd?: () => void;                     // called each time it closes
   allowTokenPicture?: boolean;                // false for a template's sheet: offer no picture upload
 }
 ```
@@ -734,7 +734,7 @@ export interface CharacterSheetProps {
 ```
 frontend/src/components/character-sheets/my-system/
   MySystemCharacterSheet.tsx    ← the file the router imports; switches on mode
-  MySystemCharacterView.tsx     ← read-only display; props: { character, onEdit, onRoll, rollMode }
+  MySystemCharacterView.tsx     ← read-only display; props: { character, onEdit, editRef, onRoll, rollMode }
   MySystemCharacterEditor.tsx   ← the form; props: { character, onSave, onCancel, onDirtyChange, onDone, allowTokenPicture }
   components/                   ← reusable sub-sections (stat block, skills, etc.)
 ```
@@ -743,45 +743,32 @@ The `…CharacterSheet.tsx` mode switcher looks like this (taken from 5E's):
 
 ```tsx
 // MySystemCharacterSheet.tsx
-import React, { useEffect, useEffectEvent, useState } from 'react';
-import { CharacterSheetProps } from '../types';
-import type { CharacterData } from '../../../types';
+import React from 'react';
+import type { CharacterSheetProps } from '../types';
+import { useSheetMode } from '../useSheetMode';
 import { MySystemCharacterView } from './MySystemCharacterView';
 import { MySystemCharacterEditor } from './MySystemCharacterEditor';
 
 export const MySystemCharacterSheet: React.FC<CharacterSheetProps> = (props) => {
-  const { mode, character, onSave, onDirtyChange, onEditStart, allowTokenPicture } = props;
-  const [currentMode, setCurrentMode] = useState<'view' | 'edit'>(mode);
+  const { character, allowTokenPicture } = props;
+  const { editing, edit, editRef, editor, question } = useSheetMode(props);
 
-  // The host takes the character passed now as the version the edit starts from.
-  const editStarted = useEffectEvent(() => onEditStart?.());
-  useEffect(() => {
-    if (currentMode === 'edit') editStarted();
-  }, [currentMode]);
-
-  const handleSave = async (data: CharacterData, showToast?: boolean, tokenImageUrl?: string) => {
-    if (onSave) await onSave(data, showToast, tokenImageUrl);
-  };
-
-  if (currentMode === 'edit') {
-    return (
-      <MySystemCharacterEditor
-        character={character}
-        onSave={handleSave}
-        onCancel={() => { onDirtyChange?.(false); setCurrentMode('view'); }}
-        onDirtyChange={onDirtyChange}
-        onDone={() => setCurrentMode('view')}
-        allowTokenPicture={allowTokenPicture}
-      />
-    );
-  }
-  return <MySystemCharacterView character={character} onEdit={() => setCurrentMode('edit')} />;
+  return (
+    <>
+      {editing
+        ? <MySystemCharacterEditor character={character} {...editor} allowTokenPicture={allowTokenPicture} />
+        : <MySystemCharacterView character={character} onEdit={edit} editRef={editRef} />}
+      {question}
+    </>
+  );
 };
 
 export default MySystemCharacterSheet;
 ```
 
-Import `CharacterData` from the app's types, as here. Without the import the name is the browser's own `CharacterData` interface, and the build fails where it meets `onSave`.
+`useSheetMode` gives the editor its `onSave`, `onCancel`, `onDone` and `onDirtyChange`, asks before **Cancel** drops unsaved changes, tells the host as the editor opens and closes, and puts the keyboard on the view's **Edit** button (`editRef`) once it has closed.
+
+In the editor, import `CharacterData` from the app's types. Without the import the name is the browser's own `CharacterData` interface, and the build fails where it meets `onSave`.
 
 **Rolling from the view.** The sheet window passes the view an `onRoll` (a `SheetRollHandler`, from `components/character-sheets/useSheetRolls.tsx`) when the person looking may roll, and a `rollMode` when the system has one ([Rolls and roll modes](#rolls-and-roll-modes)). With them, `useSheetRolls(onRoll, character.gameSystem, rollMode)` gives `rollTest` for d20 tests, `roll` for anything rolled as written, `rootProps` to spread on the sheet's root and a `menu` to render. Spread `rollTarget(expression, purpose, gameSystem)` on each element that rolls a d20 test, which gives it the right-click and press-and-hold roll menu, and `sheetRoll` on anything else that rolls (a damage roll, a percentile skill), so the roll's feedback pulses what was pressed. Horror d100's view, which has no roll menu, calls `onRoll` directly and marks each roll with `sheetRoll`. Every element that rolls is also a control for the keyboard: a `<button type="button">` where its content allows one, and otherwise `rollControl(name)` with `ROLL_FOCUS_RING` in its classes, which puts it in the tab order, names it for what it rolls ("Roll Stealth Check, +5") and clicks it on **Enter** or **Space**, so a key rolls through the same click handler as a pointer. Where one roll sits inside another, such as an attack card whose damage rolls apart, the card keeps its click and `rollControl` goes on the attack's part and on the damage, side by side, so no control that rolls is inside another; the key's click reaches the card from its attack part. The root's `onKeyDown` opens a test's roll menu for **Shift+F10** or the menu key.
 
@@ -873,7 +860,7 @@ The editor calls `onSave(data, showToast?, tokenImageUrl?)`, and the host saves:
 
 **Leave edit mode through `onDone`, not when `onSave` returns.** Every field stays editable while a save is in flight, so something may have been typed in the meantime. When the save resolves, the editor compares its form with what it sent: if they match it reports `onDirtyChange(false)` and calls `onDone`, and the sheet goes back to the view; if not, it reports `onDirtyChange(true)` and stays open with the newer text. `useSheetChanges` (`frontend/src/components/character-sheets/useSheetChanges.ts`) does this for a form, its header colour and its token picture. It counts a change by comparing the sheet with the one it opened as, so make the form with its totals worked out already, as the existing editors do, or a sheet nobody touched counts as changed. A rejected `onSave` leaves the editor as it was, so throw from it whenever nothing was saved. The existing editors' `handleSubmit` shows the pattern.
 
-**Call `onEditStart` each time the editor opens.** A save the server refuses because the character changed since the editor opened (409) is handled by the host, which carries the user's changes onto the newest version and asks before saving. It measures those changes from the character it passed when the edit started, which is how it knows.
+**`onEditStart` is called each time the editor opens**, which `useSheetMode` does. A save the server refuses because the character changed since the editor opened (409) is handled by the host, which carries the user's changes onto the newest version and asks before saving. It measures those changes from the character it passed when the edit started, which is how it knows.
 
 ---
 

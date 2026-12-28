@@ -8,12 +8,14 @@ import { X } from 'lucide-react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useScrollLock } from '@/hooks/useScrollLock';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
+import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
+import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useToast } from '@/contexts/ToastContext';
 import { api } from '@/services/api';
 import type { Character } from '@/types';
-import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { CharacterSheetErrorBoundary } from '../character-sheets/ErrorBoundary';
+import DiscardSheetChanges from './DiscardSheetChanges';
 import { SHEET_SHELL_DIALOG, SHEET_SHELL_OVERLAY } from './sheetShell';
 
 // The editor of each game system
@@ -53,6 +55,9 @@ export default function CharacterSheetEditorModal({
   const [confirmClose, setConfirmClose] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const signedOut = useUnsavedWorkGuard(hasUnsavedChanges);
+  // Leaving the page takes the window's changes with it. On a phone the
+  // browser's Back closes the window (useFocusTrap), which asks itself.
+  const leaving = useLeaveQuestion(hasUnsavedChanges, { holdBack: !useCompactLayout() });
   const { showToast } = useToast();
   // The version the editor's form was made from: the one it opened, then the
   // one each save stored while the editor stays open. The character handed in
@@ -183,7 +188,7 @@ export default function CharacterSheetEditorModal({
 
   // Escape does what Cancel does. While a question is up, Escape is its to
   // answer, so this one stands aside.
-  const modalRef = useFocusTrap(true, confirmClose || staleSave.asking ? undefined : handleCancel);
+  const modalRef = useFocusTrap(true, confirmClose || leaving.asking || staleSave.asking ? undefined : handleCancel);
   // The page under the window keeps still while it is open.
   useScrollLock(true);
 
@@ -259,15 +264,10 @@ export default function CharacterSheetEditorModal({
     )}
     {/* The question is a Modal on the overlay layer (z-60), portaled to the
         body after this dialog, so it is drawn over it. */}
-    <ConfirmDialog
-      isOpen={confirmClose}
-      title="Discard Changes?"
-      message="Are you sure you want to cancel? Any unsaved changes will be lost."
-      confirmLabel="Discard"
-      cancelLabel="Keep Editing"
-      variant="warning"
-      onConfirm={onClose}
-      onCancel={() => setConfirmClose(false)}
+    <DiscardSheetChanges
+      isOpen={confirmClose || leaving.asking}
+      onDiscard={() => (leaving.asking ? leaving.answer(true) : onClose())}
+      onKeep={() => (leaving.asking ? leaving.answer(false) : setConfirmClose(false))}
     />
     {staleSave.dialog}
     </>

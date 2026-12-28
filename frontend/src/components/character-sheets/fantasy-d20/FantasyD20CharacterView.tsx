@@ -58,6 +58,8 @@ import type { RollMode } from '@/utils/rollModes';
 interface FantasyD20CharacterViewProps {
   character: Character;
   onEdit?: () => void;
+  /** The Edit button, which has the keyboard once the editor closes. */
+  editRef?: React.Ref<HTMLButtonElement>;
   /** Called when the user clicks a rollable stat. Omit outside campaign context. */
   onRoll?: (expression: string, purpose: string) => void;
   /** The sheet's Roll mode, for every d20 test a click rolls. Normal without one. */
@@ -84,6 +86,7 @@ const formatSpellRank = (rank: number): string => {
 export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = ({
   character,
   onEdit,
+  editRef,
   onRoll,
   rollMode,
 }) => {
@@ -128,6 +131,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
         {/* Edit Button */}
         {onEdit && (
           <button
+            ref={editRef}
             onClick={onEdit}
             className={`ml-auto mb-3 w-fit sm:absolute sm:top-4 sm:right-4 sm:mb-0 px-4 py-2 ${ink.button} rounded-lg transition-colors flex items-center space-x-2 font-medium`}
             title="Edit character"

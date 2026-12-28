@@ -123,6 +123,20 @@ describe('Edit Template', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('asks before the sheet\'s own Cancel drops its edits, and stays open', async () => {
+    const onClose = vi.fn();
+    render(<CharacterTemplateEditorModal template={template('FANTASY_D20')} onClose={onClose} onSaved={vi.fn()} />);
+
+    fireEvent.change(await screen.findByPlaceholderText('Deity'), { target: { value: 'The Quiet Forge' } });
+    screen.getByRole('button', { name: 'Cancel' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus());
+    expect(screen.queryByText(/The Quiet Forge/)).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('asks before closing over a name or description not saved yet', async () => {
     const onClose = vi.fn();
     render(<CharacterTemplateEditorModal template={template('FANTASY_D20')} onClose={onClose} onSaved={vi.fn()} />);

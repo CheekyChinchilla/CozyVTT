@@ -223,6 +223,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A sheet asks before it drops a change you made with the keyboard.** A colour chosen, a skill ticked or an entry added with **Enter** or **Space** did not count as unsaved, so **Esc** closed the editor and the change was lost.
 
+- **Cancel and the browser's Back ask before a sheet's changes are dropped.** In the Character Editor, **Cancel** went back to the sheet and Back left the page, and what you had changed was lost. The page's heading and the keyboard also follow once the editor closes.
+
 - **Edit Template asks before it drops a name or description you typed.** Only changes to its sheet made it ask.
 
 - **A character card's menu opens from the keyboard.** **Enter** or **Space** on its three dots opened the character's sheet instead of the menu. A screen reader now finds two buttons, the card's and its menu's, where it could read the whole card as one.

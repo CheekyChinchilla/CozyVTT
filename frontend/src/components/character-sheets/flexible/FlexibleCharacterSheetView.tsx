@@ -18,6 +18,8 @@ import Button from '@/components/ui/Button';
 interface FlexibleCharacterSheetViewProps {
   character: Character;
   onEdit?: () => void;
+  /** The Edit button, which has the keyboard once the editor closes. */
+  editRef?: React.Ref<HTMLButtonElement>;
   /** The line under the character's name. */
   subtitle?: string;
 }
@@ -25,6 +27,7 @@ interface FlexibleCharacterSheetViewProps {
 export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProps> = ({
   character,
   onEdit,
+  editRef,
   subtitle = 'Flexible Character Sheet',
 }) => {
   const data = initializeFlexibleData(character.data);
@@ -95,7 +98,7 @@ export const FlexibleCharacterSheetView: React.FC<FlexibleCharacterSheetViewProp
           </div>
         </div>
         {onEdit && (
-          <Button onClick={onEdit} icon={Edit}>
+          <Button ref={editRef} onClick={onEdit} icon={Edit}>
             Edit
           </Button>
         )}

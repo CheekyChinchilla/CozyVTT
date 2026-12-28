@@ -13,6 +13,8 @@ import CharacterSheetSkeleton from '@/components/skeletons/CharacterSheetSkeleto
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
 import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
+import { useLeavePage } from '@/hooks/useLeaveGuard';
+import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
 import { reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -45,12 +47,13 @@ export default function CharacterEditorPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [confirmLeave, setConfirmLeave] = useState(false);
   // Whether the sheet currently holds edits that have not been saved. Reported
   // by the sheet itself, which is the only thing that knows: it owns the form
   // state. Reset on save and whenever the sheet returns to view mode.
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const signedOut = useUnsavedWorkGuard(hasUnsavedChanges);
+  // Whether the sheet's editor is open, which the heading says.
+  const [editing, setEditing] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [showSaveAsTemplate, setShowSaveAsTemplate] = useState(false);
@@ -287,57 +290,15 @@ export default function CharacterEditorPage() {
   );
 
   // ============================================
-  // Unsaved Changes Warning
-  // ============================================
-
-  // Warn before closing or refreshing the tab. This was previously removed
-  // because `hasUnsavedChanges` was never set, making it dead code that could
-  // only ever be a no-op. Now that the sheet reports its dirty state the guard
-  // is meaningful again — and it covers the one exit route the in-app
-  // confirmation cannot: the browser's own close and reload.
-  useEffect(() => {
-    if (!hasUnsavedChanges) return;
-
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      // Both lines are deliberate: `preventDefault()` is what current browsers
-      // act on, and `returnValue` — deprecated but not removed — is what older
-      // ones still require. Setting only one leaves a gap somewhere.
-      e.preventDefault();
-      e.returnValue = '';
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [hasUnsavedChanges]);
-
-  // ============================================
   // Navigation Handlers
   // ============================================
 
-  /**
-   * Confirm before leaving, but only with unsaved work.
-   *
-   * The flag comes from the sheet via `onDirtyChange`, because the sheet owns
-   * the form state and is the only thing that knows. It went through two wrong
-   * shapes first: originally nothing ever set it, so the guard could never fire
-   * and the back arrow discarded edits silently; then it warned unconditionally,
-   * which asked even straight after a save — the sheet drops back to view mode
-   * once saved, so people were being warned about losing nothing.
-   */
-  const handleBack = () => {
-    // Only ask when there is genuinely something to lose. Warning
-    // unconditionally meant the prompt appeared after a successful save, and
-    // even when merely viewing — which teaches people to click through it.
-    if (hasUnsavedChanges) {
-      setConfirmLeave(true);
-      return;
-    }
-    navigate('/characters');
-  };
-
-  const handleCancel = () => {
-    handleBack();
-  };
+  // Every way off the page asks first, but only with unsaved work, which the
+  // sheet reports through `onDirtyChange`: the back arrow, the browser's own
+  // Back, and closing or reloading the tab. A question asked with nothing to
+  // lose teaches people to click through it.
+  const leaving = useLeaveQuestion(hasUnsavedChanges);
+  const leavePage = useLeavePage();
 
   // An installed package's sheet draws the parts for the GM alone to the
   // campaign's GM, read from the campaign as canEditCharacterIn reads it.
@@ -398,14 +359,14 @@ export default function CharacterEditorPage() {
   return (
     <>
     <ConfirmDialog
-      isOpen={confirmLeave}
+      isOpen={leaving.asking}
       title="Unsaved Changes"
       message="You have unsaved changes. Are you sure you want to leave? Your changes will be lost."
       confirmLabel="Leave"
       cancelLabel="Stay"
       variant="warning"
-      onConfirm={() => navigate('/characters')}
-      onCancel={() => setConfirmLeave(false)}
+      onConfirm={() => leaving.answer(true)}
+      onCancel={() => leaving.answer(false)}
     />
     <div className="min-h-page bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20">
       {/* Header */}
@@ -415,7 +376,7 @@ export default function CharacterEditorPage() {
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <div className="flex items-center gap-3">
             <button
-              onClick={handleBack}
+              onClick={() => leavePage('/characters')}
               className="p-2 rounded-lg hover:bg-moss-green/10 transition-colors"
               aria-label="Back to characters"
             >
@@ -423,7 +384,7 @@ export default function CharacterEditorPage() {
             </button>
             <div>
               <h1 className="text-2xl font-bold text-brand-ink">
-                Editing: {character.name}
+                {editing ? 'Editing: ' : ''}{character.name}
               </h1>
               {campaign && (
                 <p className="text-sm text-stone-gray">
@@ -492,11 +453,14 @@ export default function CharacterEditorPage() {
         {signedOut && <SignedOutNotice />}
         <CharacterSheetRouter
           onDirtyChange={setHasUnsavedChanges}
-          onEditStart={() => { editingFromRef.current = characterRef.current; }}
+          onEditStart={() => {
+            editingFromRef.current = characterRef.current;
+            setEditing(true);
+          }}
+          onEditEnd={() => setEditing(false)}
           character={character}
           mode="edit"
           onSave={handleSheetSave}
-          onCancel={handleCancel}
           readerIsGm={readerIsGm}
           onDiscardRetired={handleDiscardRetired}
         />
