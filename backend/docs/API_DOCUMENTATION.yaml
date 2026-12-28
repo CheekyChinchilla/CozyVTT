@@ -2806,7 +2806,7 @@ paths:
       tags:
         - Campaigns
       summary: List user campaigns
-      description: Get all campaigns the user is a member of, each carrying its owner, full membership list, the caller's own role, and the character ids they have assigned in it.
+      description: Get all campaigns the user is a member of, each carrying its owner, full membership list, the caller's own role, and the character ids they have assigned in it. The `vibeSettings` are left out; `GET /api/campaigns/{campaignId}` has them.
       operationId: listCampaigns
       security:
         - cookieAuth: []
@@ -3097,6 +3097,7 @@ paths:
                     Replaces the campaign's atmosphere settings, checked and
                     saved exactly as `PUT /api/campaigns/{campaignId}/vibe`
                     does (see there): the same rules for the periods, the
+                    same 64 KB for whatever else is sent, the
                     same check of each period's track, the current period
                     kept or cleared, and `vibe.settings.updated` sent to the
                     table. They are saved after the other fields; a track the
@@ -4022,6 +4023,10 @@ paths:
         are dropped, except `atmosphereAudio` and `atmosphereEffect` (the
         ambient track and the weather), which are ignored and kept as stored
         at the moment of the save: a track or weather set meanwhile stands.
+        The fields beside `periods` and those two may come to 64 KB of JSON;
+        more is a 400 `The vibe settings may hold at most 64 KB beside their
+        periods`, unless the campaign already holds as much from before there
+        was a limit.
 
         Every connected member is then sent `vibe.settings.updated` with
         `campaignId`, the stored `vibeSettings`, the `currentVibe` the save
@@ -4115,7 +4120,7 @@ paths:
       description: >-
         Get every campaign on the instance, unpaged and in no particular order
         (platform admin only). Each carries its owner, email included, and
-        counts of its members, maps and characters.
+        counts of its members, maps and characters, and no `vibeSettings`.
       operationId: listAllCampaigns
       security:
         - cookieAuth: []
@@ -13405,7 +13410,7 @@ paths:
                           nullable: true
                   recentSessions:
                     type: array
-                    description: The 20 most recently started game sessions, newest first.
+                    description: The 20 most recently started game sessions, newest first, without what each saved of its table.
                     items:
                       type: object
                       properties:
@@ -13422,10 +13427,6 @@ paths:
                           type: string
                           format: date-time
                           nullable: true
-                        savedState:
-                          type: object
-                          nullable: true
-                          description: Token positions, map state and the like, as the session left them.
                         notes:
                           type: string
                           nullable: true
@@ -17070,7 +17071,7 @@ components:
           nullable: true
         vibeSettings:
           type: object
-          description: Vibe periods with hues, filters, and audio
+          description: Vibe periods with hues, filters, and audio. Not in the two lists of campaigns.
         currentVibe:
           type: string
           nullable: true

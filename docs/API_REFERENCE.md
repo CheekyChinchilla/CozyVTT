@@ -440,7 +440,8 @@ List all campaigns the authenticated user is a member of.
 **Response:** an object with a `campaigns` list. Each campaign carries its own
 fields, its `owner` and every member in `memberships`, and two fields about the
 caller: `userRole` (`GM`, `PLAYER` or `SPECTATOR`; there is no `role` here) and
-`characterIds`, the characters they bring to it. Emails are never included. The
+`characterIds`, the characters they bring to it. Emails are never included, and
+`vibeSettings` are not in the list; `GET /api/campaigns/:id` has them. The
 example is shortened; the OpenAPI file has the full shapes.
 
 ```json
@@ -498,7 +499,7 @@ Get a single campaign's details. The embedded `maps` and `characters` arrays con
 
 ### `PUT /api/campaigns/:id`
 
-Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found. Most name the field; a value of the wrong type for `name` or `description`, a `spiritLayerStyle` over 100 characters and most `vibeSettings` problems get a generic message such as "Invalid input: expected string, received number". A `spiritLayerEnabled` that changes what is stored is told to the live table as the GM's own switch is: `spirit_layer.toggled`, `map.changed` with the tokens each member is sent now, and their `initiative.state` where it changed.
+Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found. Most name the field; a value of the wrong type for `name` or `description`, a `spiritLayerStyle` over 100 characters and most `vibeSettings` problems get a generic message such as "Invalid input: expected string, received number". `vibeSettings` may hold up to 64 KB of JSON beside its `periods`. A `spiritLayerEnabled` that changes what is stored is told to the live table as the GM's own switch is: `spirit_layer.toggled`, `map.changed` with the tokens each member is sent now, and their `initiative.state` where it changed.
 
 A `gameSystem` that would change the campaign to or from an installed game system package answers `400` with "A campaign cannot be changed to or from a game system an administrator installed. Make a new campaign instead."; changes between the three systems CozyVTT ships and none work.
 

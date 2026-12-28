@@ -13,7 +13,7 @@ import { useTableRoll } from '@/hooks/useTableRoll';
 import { useRollFeedback } from '@/hooks/useRollFeedback';
 import { canEditCharacter, canEditCharacterIn, canRollAsCharacter } from '@/services/permissions';
 import { api } from '@/services/api';
-import type { Campaign, Character, CampaignMembership, GameSystemChangedBroadcast } from '@/types';
+import type { Character, CampaignMembership, GameSystemChangedBroadcast, ListedCampaign } from '@/types';
 import { gameSystemName, isBuiltInOrNoSystem } from '@/constants/game-systems';
 import { systemEntry } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -55,7 +55,7 @@ interface CharacterSheetViewerModalProps {
    */
   campaignId?: string;
   membership?: CampaignMembership;
-  campaign?: Campaign | null;
+  campaign?: ListedCampaign | null;
   /**
    * The name rolls go under in the dice log, when the sheet was opened from a
    * token that may not be named in front of everyone. The character's name

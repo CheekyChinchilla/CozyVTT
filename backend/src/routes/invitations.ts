@@ -96,7 +96,7 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
     // Verify invitation exists and belongs to user
     const invitation = await prisma.campaignInvitation.findUnique({
       where: { id: invitationId },
-      include: { campaign: true },
+      include: { campaign: { select: { gameSystem: true } } },
     });
 
     // Someone else's invitation answers as one that is not there.
@@ -120,6 +120,7 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
           id: { in: characterIds },
           userId,
         },
+        select: { name: true, campaignId: true, gameSystem: true },
       });
 
       if (characters.length !== characterIds.length) {

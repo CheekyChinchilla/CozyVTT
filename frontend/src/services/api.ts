@@ -27,6 +27,7 @@ import type {
   ResetPasswordRequest,
   ChangePasswordRequest,
   Campaign,
+  ListedCampaign,
   CreateCampaignRequest,
   UpdateCampaignRequest,
   Character,
@@ -739,13 +740,13 @@ class ApiClient {
   // Campaigns
   // ============================================
 
-  async listCampaigns(): Promise<{ campaigns: Campaign[] }> {
-    const response = await this.client.get<{ campaigns: Campaign[] }>('/api/campaigns');
+  async listCampaigns(): Promise<{ campaigns: ListedCampaign[] }> {
+    const response = await this.client.get<{ campaigns: ListedCampaign[] }>('/api/campaigns');
     return response.data;
   }
 
-  async adminListAllCampaigns(): Promise<{ campaigns: Campaign[] }> {
-    const response = await this.client.get<{ campaigns: Campaign[] }>('/api/campaigns/admin/all');
+  async adminListAllCampaigns(): Promise<{ campaigns: ListedCampaign[] }> {
+    const response = await this.client.get<{ campaigns: ListedCampaign[] }>('/api/campaigns/admin/all');
     return response.data;
   }
 

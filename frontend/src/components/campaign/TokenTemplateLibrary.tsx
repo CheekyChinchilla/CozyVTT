@@ -26,7 +26,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
 import { newSizeNote, sizeOfNew } from '@/utils/newTokenSize';
-import type { TokenTemplate, NpcStatBlock, Campaign } from '@/types';
+import type { TokenTemplate, NpcStatBlock, ListedCampaign } from '@/types';
 import { TokenType, AssetType, AssetScope, CampaignRole } from '@/types';
 import type { TokenDisplayMode } from '@/types';
 import StatBlockEditor from './npc-stat-blocks/StatBlockEditor';
@@ -92,7 +92,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   const [copyingId, setCopyingId] = useState<string | null>(null);
   // What the last copy did, named for the campaign it went to.
   const [notice, setNotice] = useState<string | null>(null);
-  const [gmCampaigns, setGmCampaigns] = useState<Campaign[]>([]);
+  const [gmCampaigns, setGmCampaigns] = useState<ListedCampaign[]>([]);
   // On a narrow or a low screen the form is a step of its own, in place of the list.
   const {
     asStep: formAsStep,
@@ -259,7 +259,7 @@ export default function TokenTemplateLibrary({ isOpen, onClose }: TokenTemplateL
   }, [formClosed, editingTemplate]);
 
   // ── Copy to campaign ──
-  const handleCopyToCampaign = useCallback(async (template: TokenTemplate, target: Campaign) => {
+  const handleCopyToCampaign = useCallback(async (template: TokenTemplate, target: ListedCampaign) => {
     if (!campaign || copyingId) return;
     setCopyingId(template.id);
     setNotice(null);
@@ -441,14 +441,14 @@ interface TemplateRowProps {
   showCopyMenu: boolean;
   /** A copy of this template is on its way. */
   isCopying: boolean;
-  gmCampaigns: Campaign[];
+  gmCampaigns: ListedCampaign[];
   onToggle: () => void;
   onPlace: () => void;
   /** Called with the Edit button, which takes focus back when the form closes. */
   onEdit: (opener: HTMLElement) => void;
   onDelete: () => void;
   onToggleCopyMenu: () => void;
-  onCopyToCampaign: (target: Campaign) => void;
+  onCopyToCampaign: (target: ListedCampaign) => void;
 }
 
 function TemplateRow({

@@ -7,12 +7,12 @@
 import { useNavigate } from 'react-router';
 import { CAMPAIGN_ROLE_LABEL, campaignGmName, campaignOwnerName, ownerDiffersFromGm } from '@/utils/campaignRoles';
 import { CampaignRole } from '@/types';
-import type { Campaign, CampaignStatus } from '@/types';
+import type { CampaignStatus, ListedCampaign } from '@/types';
 import { Users, Calendar, Crown, Eye, Gamepad2, KeyRound} from 'lucide-react';
 import GameSystemBadge from './common/GameSystemBadge';
 
 interface CampaignCardProps {
-  campaign: Campaign;
+  campaign: ListedCampaign;
   userRole: CampaignRole;
 }
 

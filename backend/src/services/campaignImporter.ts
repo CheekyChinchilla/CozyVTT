@@ -64,6 +64,7 @@ import {
   type SkippedKind,
 } from './campaignImportContent';
 import { preserveAtmosphereAudio, DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
+import { ATMOSPHERE_EFFECTS, MAX_OTHER_VIBE_SETTINGS_BYTES, otherVibeSettingsBytes } from './vibeSettingsColumn';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
 import {
   isSafeArchivePath,
@@ -481,6 +482,20 @@ export function remapAtmosphereAudio(
 }
 
 /**
+ * An archive's vibe settings, or, where they hold more beside their periods
+ * than a campaign may keep, what the server writes there itself: the periods,
+ * whether the vibe is on and the weather. A weather that is none is left out.
+ */
+function vibeWithinLimit(vibeSettings: unknown, report: ImportReport): unknown {
+  if (!vibeSettings || typeof vibeSettings !== 'object' || Array.isArray(vibeSettings)) return vibeSettings;
+  const { atmosphereEffect, ...settings } = vibeSettings as Record<string, unknown>;
+  const weather = (atmosphereEffect === null || ATMOSPHERE_EFFECTS.includes(atmosphereEffect)) && { atmosphereEffect };
+  if (otherVibeSettingsBytes(settings) <= MAX_OTHER_VIBE_SETTINGS_BYTES) return { ...settings, ...weather };
+  report.warn('The atmosphere settings held more than a campaign may keep, so only their periods, weather and sound were brought in.');
+  return { periods: settings.periods, ...(typeof settings.enabled === 'boolean' && { enabled: settings.enabled }), ...weather };
+}
+
+/**
  * Say which atmosphere tracks the archive names but does not hold: an
  * export made without "Include audio assets", or by a version whose export
  * never included sound.
@@ -868,7 +883,7 @@ export async function importCampaign(
     // of the new campaign, or dropped.
     const ambient = remapAtmosphereAudio(campaignSettings.vibeSettings, audioIdMap);
     sayMissingTracks(campaignSettings.vibeSettings, audioIdMap, ambient !== undefined, report);
-    const keptVibe = preserveAtmosphereAudio(periodsRemapped);
+    const keptVibe = vibeWithinLimit(preserveAtmosphereAudio(periodsRemapped), report);
     const vibeSettings =
       keptVibe && typeof keptVibe === 'object' && ambient ? { ...(keptVibe as Record<string, unknown>), atmosphereAudio: ambient } : keptVibe;
     const name = campaignName || campaignSettings.name;

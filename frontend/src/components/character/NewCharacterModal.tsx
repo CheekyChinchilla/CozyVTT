@@ -7,7 +7,7 @@ import { useState, FormEvent, useEffect, useRef } from 'react';
 import { Loader2, User, Sparkles } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/ui';
-import type { Character, Campaign, SystemId } from '@/types';
+import type { Character, Campaign, ListedCampaign, SystemId } from '@/types';
 import { campaignCharacterSystem, canNamePackage, gameSystemName } from '@/constants/game-systems';
 import { offeredSystems, type StarterPreset } from '@/game-systems/registry';
 import { useInstalledSystem } from '@/hooks/useInstalledSystem';
@@ -55,7 +55,7 @@ export default function NewCharacterModal({
     preselectedGameSystem || campaignCharacterSystem(campaign?.gameSystem)
   );
   const [selectedTemplate, setSelectedTemplate] = useState<string>('blank');
-  const [availableCampaigns, setAvailableCampaigns] = useState<Campaign[]>([]);
+  const [availableCampaigns, setAvailableCampaigns] = useState<ListedCampaign[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingCampaigns, setLoadingCampaigns] = useState(false);
   const [error, setError] = useState('');

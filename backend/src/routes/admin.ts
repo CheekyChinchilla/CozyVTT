@@ -770,6 +770,8 @@ router.get('/activity', async (_req, res) => {
       prisma.session.findMany({
         orderBy: { startedAt: 'desc' },
         take: 20,
+        // A paused session's holds every token of its map, and nothing here is asked of it.
+        omit: { savedState: true },
         include: {
           campaign: {
             select: { id: true, name: true },

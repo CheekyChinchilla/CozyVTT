@@ -760,6 +760,9 @@ export interface Campaign {
   activeSession?: { id: string; sessionNumber: number; startedAt: string } | null;
 }
 
+/** A campaign as the lists give it: its vibe settings come with the campaign alone (`GET /campaigns/:id`). */
+export type ListedCampaign = Omit<Campaign, 'vibeSettings'>;
+
 export interface VibeSettings {
   /** The server treats a missing flag as on, for settings saved before it existed. */
   enabled?: boolean;

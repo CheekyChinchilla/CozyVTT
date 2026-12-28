@@ -1,7 +1,7 @@
 import { CampaignRole, PlatformRole, AssetType, AssetScope } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { tokenPictures } from '../utils/prisma-json';
+import { mapsWithTokensNaming } from '../utils/tokensInBrief';
 import { getSpiritVisibility, getSpiritVisibilityAcrossCampaigns, listedInOrder, planesOn, TOKEN_SIGHT_SELECT, tokensAndLightsSentTo, type MapSeen } from '../utils/spirit-layer';
 import type { InSteps } from '../utils/inSteps';
 import { inRoom } from '../utils/longWork';
@@ -9,7 +9,6 @@ import { wasCarriedPicture } from '../utils/carriedPictures';
 import { oneReadAtATime } from '../utils/oneReadAtATime';
 import { getState as getCombatState } from '../websocket/initiativeState';
 import { extractAssetId, isExactAssetAddress, isSameOriginPath } from '../utils/asset-urls';
-import { escapeLikePattern } from '../utils/likePattern';
 import { sessionLetsPlayersAct } from '../utils/drawingRules';
 import { picturesInSharedDocuments } from './sharedDocumentPictures';
 
@@ -754,13 +753,9 @@ async function assetUsedInUserCampaign(
   // Tokens live as JSON on the map, so they cannot be matched by column, and
   // this runs only once everything cheaper has missed. In the campaigns they
   // run, the database narrows to the maps whose tokens mention the id at all,
-  // as the column searches above do; only those maps' tokens are read, and
-  // each token's art address is checked as above. Loading every map's tokens
-  // made each request for an asset the campaign does not use read all of them.
-  const mentioning = gmCampaignIds.length === 0 ? [] : await prisma.$queryRaw<Array<{ tokens: unknown }>>`
-    SELECT tokens FROM "Map"
-    WHERE "campaignId" = ANY(${gmCampaignIds}::text[]) AND tokens::text LIKE ${`%${escapeLikePattern(assetId)}%`}`;
-  if (mentioning.some((map) => tokenPictures(map.tokens).some((token) => names(token.imageUrl)))) return true;
+  // as the column searches above do; of those only the pictures are read, a
+  // few maps at a time, and each token's art address is checked as above.
+  if (!(await mapsWithTokensNaming(assetId, prisma, gmCampaignIds).next()).done) return true;
   if (wasCarriedPicture(userId, memberCampaignIds, assetId)) return true;
   // In the others the map each table is on is read whatever its tokens show,
   // so that how long a refusal takes does not tell that one the reader is not
@@ -1016,12 +1011,10 @@ async function addressUsedInCampaign(address: string, campaignId: string): Promi
     prisma.character.count({ where: { campaignId, tokenImageUrl: address } }),
   ]);
   if (templates + creatures + characters > 0) return true;
-  const maps = await prisma.map.findMany({
-    where: { campaignId },
-    select: { imageUrl: true, baseLayerUrl: true, spiritLayerUrl: true, tokens: true },
-  });
-  return maps.some((m) =>
-    m.imageUrl === address || m.baseLayerUrl === address || m.spiritLayerUrl === address
-    || tokenPictures(m.tokens).some((t) => t.imageUrl === address)
-  );
+  return (await prisma.map.count({
+    where: {
+      campaignId,
+      OR: [{ imageUrl: address }, { baseLayerUrl: address }, { spiritLayerUrl: address }, { tokens: { array_contains: [{ imageUrl: address }] } }],
+    },
+  })) > 0;
 }

@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect, useId } from 'react';
 import { motion } from 'framer-motion';
 import { X, Upload, FileImage, FileAudio, User, MapPin, Loader, Tag as TagIcon, Globe, Users } from 'lucide-react';
 import { api } from '../../services/api';
-import { Asset, AssetType, AssetScope, PlatformRole, Campaign } from '../../types';
+import { Asset, AssetType, AssetScope, PlatformRole, ListedCampaign } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import campaignService from '../../services/campaign.service';
 import { Button, Modal } from '@/components/ui';
@@ -89,7 +89,7 @@ export default function AssetUploadModal({
   const [tagKept, setTagKept] = useState(false);
 
   // Campaign selection state
-  const [allCampaigns, setAllCampaigns] = useState<Campaign[] | null>(null);
+  const [allCampaigns, setAllCampaigns] = useState<ListedCampaign[] | null>(null);
   // With campaignOption, the campaign Campaign uploads to; it is sent only
   // once Campaign is chosen.
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>(defaultCampaignId ?? campaignOption ?? '');

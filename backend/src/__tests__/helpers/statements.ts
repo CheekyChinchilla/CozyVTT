@@ -39,3 +39,22 @@ export async function statementsBeforeAnswer<T>(request: () => PromiseLike<T>): 
     for (const work of later) work();
   }
 }
+
+/** What `work` came to, and how many bytes the rows of the largest answer the database gave meanwhile are as JSON: what the server holds at once of what it reads. */
+export async function largestAnswerDuring<T>(work: () => PromiseLike<T>): Promise<{ result: T; largest: number }> {
+  let largest = 0;
+  const real = Client.prototype.query;
+  const spy = jest.spyOn(Client.prototype, 'query').mockImplementation(function (this: Client, ...args: unknown[]) {
+    const answer = (real as (...a: unknown[]) => unknown).apply(this, args);
+    if (!(answer instanceof Promise)) return answer;
+    return answer.then((given: { rows?: unknown[] }) => {
+      largest = Math.max(largest, JSON.stringify(given.rows ?? []).length);
+      return given;
+    });
+  } as never);
+  try {
+    return { result: await work(), largest };
+  } finally {
+    spy.mockRestore();
+  }
+}

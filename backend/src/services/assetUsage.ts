@@ -22,10 +22,12 @@
 // an account still takes its personal files whatever documents name them
 // (findUses).
 
-import { Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
 import { extractAssetId } from '../utils/asset-urls';
-import { readJsonObject, readTokens, tokenPictures } from '../utils/prisma-json';
+import { readJsonObject, readTokens } from '../utils/prisma-json';
+import { fewAtATime } from '../utils/rowsAtOnce';
+import { mapsWithTokensNaming, tokensControlledBy } from '../utils/tokensInBrief';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
 import { readSomeUnreadDocuments } from './sharedDocumentPictures';
 import { canReadAsset } from './permissions';
@@ -74,29 +76,6 @@ interface UsesOf {
   runs: readonly string[];
 }
 
-interface MapTokenRow {
-  id: string;
-  name: string;
-  campaignId: string;
-  campaignName: string;
-  tokens: Prisma.JsonValue;
-}
-
-/**
- * The maps whose tokens mention `assetId`, with the tokens: of every
- * campaign, or of those in `runs`. Tokens are JSON on the map, so the search
- * is on the column read as text; the id is a UUID read from the asset row,
- * and is bound as a parameter.
- */
-function mapsWithTokensMentioning(assetId: string, db: Prisma.TransactionClient = prisma, runs?: readonly string[]): Promise<MapTokenRow[]> {
-  return db.$queryRaw<MapTokenRow[]>`
-    SELECT m.id, m.name, m."campaignId", c.name AS "campaignName", m.tokens
-    FROM "Map" m
-    JOIN "Campaign" c ON c.id = m."campaignId"
-    WHERE m.tokens::text LIKE ${`%${assetId}%`} ${runs ? Prisma.sql`AND m."campaignId" = ANY(${[...runs]})` : Prisma.empty}
-  `;
-}
-
 /**
  * The maps a player is at the table of, with their own tokens there that
  * have the picture and are shown. Every such map is read, whatever is on it,
@@ -107,11 +86,60 @@ async function theirTokensOnTables(assetId: string, userId: string): Promise<Fou
     where: { userId, role: 'PLAYER' }, select: { campaign: { select: { name: true, currentMapId: true } } },
   });
   const tables = new Map(plays.flatMap(({ campaign }) => (campaign.currentMapId ? [[campaign.currentMapId, campaign.name] as const] : [])));
-  const maps = await prisma.map.findMany({ where: { id: { in: [...tables.keys()] } }, select: { id: true, name: true, campaignId: true, tokens: true } });
-  return maps.flatMap((m) => {
-    const count = readTokens(m.tokens).filter((t) => t.controlledBy === userId && t.visible && extractAssetId(t.imageUrl) === assetId).length;
-    return count === 0 ? [] : [{ kind: 'token' as const, name: m.name, campaignId: m.campaignId, campaignName: tables.get(m.id) ?? null, count, ownerId: userId, public: false }];
+  const uses: FoundUse[] = [];
+  for await (const m of tokensControlledBy([userId], [...tables.keys()])) {
+    const count = readTokens(m.tokens).filter((t) => t.visible && extractAssetId(t.imageUrl) === assetId).length;
+    if (count > 0) uses.push({ kind: 'token', name: m.name, campaignId: m.campaignId, campaignName: tables.get(m.id) ?? null, count, ownerId: userId, public: false });
+  }
+  return uses;
+}
+
+/** A use of the asset as sound: the track a campaign is playing, or one of its periods'. */
+type SoundUse = Pick<FoundUse, 'kind' | 'name' | 'campaignId' | 'campaignName'>;
+
+/**
+ * The track a campaign is playing, and the tracks its time-of-day periods play
+ * when the GM switches to them, inside its vibe settings. Those hold whatever
+ * else a program put there, so only these parts of them are read.
+ */
+async function soundUses(assetId: string, db: Prisma.TransactionClient, of?: UsesOf): Promise<SoundUse[]> {
+  const campaigns = await db.campaign.findMany({
+    where: {
+      ...(of ? { id: { in: [...of.runs] } } : {}),
+      OR: [
+        { vibeSettings: { path: ['atmosphereAudio', 'assetId'], equals: assetId } },
+        { vibeSettings: { path: ['periods'], array_contains: [{ audio: assetId }] } },
+      ],
+    },
+    select: { id: true },
   });
+  const uses: SoundUse[] = [];
+  for await (const c of fewAtATime(campaigns.map(({ id }) => id), (batch) => db.$queryRaw<Array<{ id: string; name: string; track: Prisma.JsonValue; periods: Prisma.JsonValue }>>`
+    SELECT c.id, c.name, c."vibeSettings"->'atmosphereAudio'->'assetId' AS track, (
+      SELECT jsonb_agg(jsonb_build_object('name', p.entry->'name', 'audio', p.entry->'audio') ORDER BY p.at)
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c."vibeSettings"->'periods') = 'array' THEN c."vibeSettings"->'periods' ELSE '[]'::jsonb END)
+        WITH ORDINALITY AS p(entry, at)
+      WHERE p.entry->>'audio' = ${assetId}
+    ) AS periods
+    FROM "Campaign" c WHERE c.id = ANY(${batch}::text[])`)) {
+    const inCampaign = { campaignId: c.id, campaignName: c.name };
+    if (c.track === assetId) uses.push({ kind: 'campaignSetting', name: c.name, ...inCampaign });
+    // A period's sound counts only as the vibe switch reads it.
+    for (const period of Array.isArray(c.periods) ? c.periods : []) {
+      const { name, audio } = readJsonObject(period) ?? {};
+      if (vibePeriodAudioAssetId(audio) === assetId) uses.push({ kind: 'vibePeriod', name: typeof name === 'string' ? name : null, ...inCampaign });
+    }
+  }
+  return uses;
+}
+
+/** The maps with a token that has the picture, each with how many do. */
+async function tokenUses(assetId: string, db: Prisma.TransactionClient, of?: UsesOf): Promise<FoundUse[]> {
+  const uses: FoundUse[] = [];
+  for await (const { name, campaignId, campaignName, controllers } of mapsWithTokensNaming(assetId, db, of?.runs)) {
+    uses.push({ kind: 'token', name, campaignId, campaignName, count: controllers.length, ownerId: null, public: false });
+  }
+  return uses;
 }
 
 /**
@@ -127,7 +155,7 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
   const mentions = { contains: assetId };
   const inTheirs = of ? { campaignId: { in: [...of.runs] } } : {};
 
-  const [maps, mapsWithTokens, characters, characterTemplates, creatures, tokenTemplates, campaigns] =
+  const [maps, onTokens, characters, characterTemplates, creatures, tokenTemplates, sounds] =
     await Promise.all([
       db.map.findMany({
         where: { ...inTheirs, OR: [{ imageUrl: mentions }, { baseLayerUrl: mentions }, { spiritLayerUrl: mentions }] },
@@ -136,7 +164,7 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
           campaign: { select: { name: true } },
         },
       }),
-      mapsWithTokensMentioning(assetId, db, of?.runs),
+      tokenUses(assetId, db, of),
       db.character.findMany({
         where: { tokenImageUrl: mentions, ...(of ? { OR: [{ userId: of.userId }, inTheirs] } : {}) },
         select: { name: true, userId: true, campaignId: true, tokenImageUrl: true, campaign: { select: { name: true } } },
@@ -153,18 +181,7 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
         where: { ...inTheirs, imageUrl: mentions },
         select: { name: true, campaignId: true, imageUrl: true, campaign: { select: { name: true } } },
       }),
-      // The track a campaign is playing, and the tracks its time-of-day
-      // periods play when the GM switches to them, inside its vibe settings.
-      db.campaign.findMany({
-        where: {
-          ...(of ? { id: { in: [...of.runs] } } : {}),
-          OR: [
-            { vibeSettings: { path: ['atmosphereAudio', 'assetId'], equals: assetId } },
-            { vibeSettings: { path: ['periods'], array_contains: [{ audio: assetId }] } },
-          ],
-        },
-        select: { id: true, name: true, vibeSettings: true },
-      }),
+      soundUses(assetId, db, of),
     ]);
 
   const uses: FoundUse[] = [];
@@ -177,15 +194,7 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
     }
   }
 
-  for (const m of mapsWithTokens) {
-    const count = tokenPictures(m.tokens).filter((t) => names(t.imageUrl)).length;
-    if (count > 0) {
-      uses.push({
-        kind: 'token', name: m.name, campaignId: m.campaignId, campaignName: m.campaignName,
-        count, ownerId: null, public: false,
-      });
-    }
-  }
+  uses.push(...onTokens);
 
   for (const c of characters) {
     if (names(c.tokenImageUrl)) {
@@ -215,22 +224,7 @@ export async function findUses(assetId: string, db: Prisma.TransactionClient = p
     }
   }
 
-  for (const c of campaigns) {
-    const vibe = readJsonObject(c.vibeSettings);
-    const track = vibe?.atmosphereAudio;
-    const trackId = track && typeof track === 'object' ? (track as Record<string, unknown>).assetId : undefined;
-    if (trackId === assetId) {
-      found({ kind: 'campaignSetting', name: c.name, campaignId: c.id, campaignName: c.name });
-    }
-    // A period's sound counts only as the vibe switch reads it.
-    for (const period of Array.isArray(vibe?.periods) ? vibe.periods : []) {
-      if (!period || typeof period !== 'object' || Array.isArray(period)) continue;
-      const { name, audio } = period as Record<string, unknown>;
-      if (vibePeriodAudioAssetId(audio) === assetId) {
-        found({ kind: 'vibePeriod', name: typeof name === 'string' ? name : null, campaignId: c.id, campaignName: c.name });
-      }
-    }
-  }
+  for (const use of sounds) found(use);
 
   return uses;
 }
@@ -410,9 +404,7 @@ export async function usedByOthersThan(assetId: string, userId: string): Promise
   const uses = await findUses(assetId);
   if (uses.some((use) => use.kind !== 'token' && use.kind !== 'characterTemplate' && !(use.kind === 'character' && use.ownerId === userId))) return true;
   if (uses.some((use) => use.kind === 'token')) {
-    const names = (address: string | null | undefined): boolean => extractAssetId(address) === assetId;
-    const maps = await mapsWithTokensMentioning(assetId);
-    if (maps.some((m) => tokenPictures(m.tokens).some((t) => names(t.imageUrl) && t.controlledBy !== userId))) return true;
+    for await (const { controllers } of mapsWithTokensNaming(assetId)) if (controllers.some((controlledBy) => controlledBy !== userId)) return true;
   }
   return (await documentsShowing(assetId)).some((doc) => doc.uploadedById !== userId);
 }

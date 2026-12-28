@@ -69,7 +69,7 @@ import type {
   ServerUploadLimits,
   AdminBackup,
   Asset,
-  Campaign,
+  ListedCampaign,
   DeletionBlocker,
 } from '@/types';
 import { PlatformRole, AssetType, AssetScope } from '@/types';
@@ -355,7 +355,7 @@ export default function AdminPage() {
   const [adminAssetsOwner, setAdminAssetsOwner] = useState('');
   const [adminAssetsSearch, setAdminAssetsSearch] = useState('');
   const debouncedAdminAssetsSearch = useDebounce(adminAssetsSearch, 300);
-  const [adminCampaigns, setAdminCampaigns] = useState<Campaign[]>([]);
+  const [adminCampaigns, setAdminCampaigns] = useState<ListedCampaign[]>([]);
   // Which asset list request is the newest: an older answer is ignored.
   const adminAssetsRequestRef = useRef(0);
   // Per-row scope change: if set, this asset's row shows the campaign picker

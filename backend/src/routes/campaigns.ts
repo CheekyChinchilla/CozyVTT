@@ -17,7 +17,7 @@ import { clearState as clearCombatState } from '../websocket/initiativeState';
 import { isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email';
 import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
 import { issueMessages } from '../validators/issueMessages';
-import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal } from '../services/vibeSave';
+import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal, vibeSizeRefusal } from '../services/vibeSave';
 import { prepareCampaignExport, ExportTooLargeError, type PreparedExport } from '../services/campaignExporter';
 import { inTurnToRead } from '../services/importsAtOnce';
 import { isForWantOfPlace } from '../utils/longWork';
@@ -34,14 +34,15 @@ import { CreatePersonalNoteSchema, UpdatePersonalNoteSchema, MAX_NOTES_PER_CAMPA
 import { UpdateSessionNotesSchema, EndSessionSchema } from '../validators/sessionNotes';
 import { listLeftCampaigns, getLeftCampaign, getLeftCampaignNote, getLeftCampaignNotes } from './leftCampaigns';
 import { leftNotesDownloadLimiter } from '../middleware/leftNotesDownloadLimiter';
-import { CampaignRole, type Prisma } from '@prisma/client';
+import { CampaignRole, Prisma } from '@prisma/client';
 import { normaliseRole } from '../legacy/gameSystemAliases';
 import { systemEntry, systemIsOffered } from '../game-systems/registry';
 import { GAME_SYSTEM_NOT_SUPPORTED, isSupportedGameSystem } from '../game-systems';
 import { errorMessage } from '../utils/errors';
 import { inSerializableTransaction } from '../utils/serializable';
 import { toJson, readJsonObject } from '../utils/prisma-json';
-import { extractCharacterHp } from '../utils/characterHp';
+import { extractCharacterHp, type CharacterHpInfo } from '../utils/characterHp';
+import { asSizesAllow, sizeOf, type SizedRow } from '../utils/rowsAtOnce';
 import logger from '../utils/logger';
 import { encodeMessageCursor, decodeMessageCursor } from '../utils/messageCursor';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
@@ -185,6 +186,8 @@ router.get('/', authenticated, async (req: AuthenticatedRequest, res: Response) 
       where: { userId },
       include: {
         campaign: {
+          // Only the campaign's own page uses them, and gets them from GET /:campaignId.
+          omit: { vibeSettings: true },
           include: {
             owner: {
               select: {
@@ -404,35 +407,22 @@ router.get('/:campaignId/characters', campaignMember, async (req: AuthenticatedR
     // Get all character IDs from all memberships
     const allCharacterIds = memberships.flatMap((m) => m.characterIds);
 
-    // Fetch character details including data for HP extraction
-    // TODO(play): this loads the whole sheet of every character in the
-    // campaign at once, only to read its hit points. A sheet may be near the
-    // 1 MB body limit and a member may bring many characters, so a campaign
-    // of large sheets costs this request that much memory (suspected, not
-    // measured). Right: read the sheets a few at a time, or select the hit
-    // point fields alone in SQL for each system.
-    const characters = await prisma.character.findMany({
-      where: {
-        id: { in: allCharacterIds },
-      },
-      select: {
-        id: true,
-        name: true,
-        tokenImageUrl: true,
-        gameSystem: true,
-        userId: true,
-        data: true,
-      },
-    });
+    // Each sheet is read whole, since where its hit points are is for its
+    // system's rules to say, and only those are kept: a sheet may be as large
+    // as a request may be, and a campaign has any number of them.
+    const sheets = await prisma.$queryRaw<SizedRow[]>`
+      SELECT id, ${sizeOf(Prisma.sql`"data"`)} AS size FROM "Character" WHERE id = ANY(${allCharacterIds}::text[])`;
+    const characters: Array<{ id: string; name: string; tokenImageUrl: string | null; gameSystem: string | null; userId: string; hp: CharacterHpInfo | null }> = [];
+    for await (const { data, ...character } of asSizesAllow(sheets, (batch) => prisma.character.findMany({
+      where: { id: { in: batch } },
+      select: { id: true, name: true, tokenImageUrl: true, gameSystem: true, userId: true, data: true },
+    }))) {
+      const entry = systemEntry(character.gameSystem);
+      characters.push({ ...character, hp: extractCharacterHp(entry.rules, readJsonObject(entry.sheetConversion?.asRead(data) ?? data)) });
+    }
 
-    // Build response — extract HP from character data, never expose raw data
     const roster = memberships.map((membership) => {
-      const memberCharacters = characters
-        .filter((c) => membership.characterIds.includes(c.id))
-        .map(({ data, ...char }) => {
-          const entry = systemEntry(char.gameSystem);
-          return { ...char, hp: extractCharacterHp(entry.rules, readJsonObject(entry.sheetConversion?.asRead(data) ?? data)) };
-        });
+      const memberCharacters = characters.filter((c) => membership.characterIds.includes(c.id));
 
       return {
         userId: membership.userId,
@@ -499,7 +489,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     // a track the GM may not play to the table refuses the whole request
     // before anything is written.
     if (vibeSettings !== undefined) {
-      const refusal = await vibeAudioRefusal(campaignId, req.session.userId!, vibeSettings);
+      const refusal = (await vibeSizeRefusal(campaignId, vibeSettings)) ?? (await vibeAudioRefusal(campaignId, req.session.userId!, vibeSettings));
       if (refusal) return res.status(400).json({ error: 'Validation Error', message: refusal });
     }
     if (spiritLayerEnabled !== undefined) updateData.spiritLayerEnabled = spiritLayerEnabled;
@@ -625,7 +615,7 @@ router.put('/:campaignId/vibe', campaignGM, async (req: AuthenticatedRequest, re
     if (!parsed.success) {
       return res.status(400).json({ error: 'Validation Error', message: issueMessages(parsed.error) });
     }
-    const refusal = await vibeAudioRefusal(campaignId, req.session.userId!, parsed.data);
+    const refusal = (await vibeSizeRefusal(campaignId, parsed.data)) ?? (await vibeAudioRefusal(campaignId, req.session.userId!, parsed.data));
     if (refusal) return res.status(400).json({ error: 'Validation Error', message: refusal });
 
     const stored = await changeCampaignAsGm(senderOf(req), (tx) => storeVibeSettings(tx, campaignId, parsed.data));
@@ -1427,6 +1417,7 @@ router.put('/:campaignId/dm', authenticated, transferGMSeat);
 router.get('/admin/all', adminOnly, async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const campaigns = await prisma.campaign.findMany({
+      omit: { vibeSettings: true },
       include: {
         owner: {
           select: {

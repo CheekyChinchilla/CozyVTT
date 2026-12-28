@@ -7,6 +7,7 @@ import api from './api';
 import type {
   Campaign,
   CreateCampaignRequest,
+  ListedCampaign,
   UpdateCampaignRequest,
 } from '@/types';
 
@@ -21,7 +22,7 @@ class CampaignService {
   /**
    * Get all campaigns the user is a member of
    */
-  async getCampaigns(): Promise<Campaign[]> {
+  async getCampaigns(): Promise<ListedCampaign[]> {
     const response = await api.listCampaigns();
     return response.campaigns;
   }
