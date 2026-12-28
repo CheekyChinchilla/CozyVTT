@@ -19,6 +19,7 @@ import { createWsTestServer, expectNoEvent, WsTestServer } from '../../__tests__
 import { restored } from '../../__tests__/helpers/restored';
 import { backgroundWork } from '../../utils/backgroundWork';
 import { forgetUnwrittenReveals } from '../handlers/exploration';
+import * as mapAccess from '../mapAccess';
 
 jest.setTimeout(30000);
 
@@ -171,6 +172,47 @@ describe('exploration:reveal', () => {
 
     expect(await remembered()).toEqual(held);
     expect(backgroundWork.underWay).toEqual([]);
+    player.disconnect();
+  });
+
+  it.each([
+    ['is dropped where that replaced the database, and what is seen after it is written', false, [9]],
+    ['is written where that failed', true, [8, 9]],
+  ])('a report whose sender was still being looked up when a restore ran %s', async (_what, fails, held) => {
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    const { roleSince } = mapAccess;
+    let goOn = () => {};
+    const isAsked = new Promise<void>((resolve) => {
+      jest.spyOn(mapAccess, 'roleSince').mockImplementationOnce(async (...asked) => {
+        resolve();
+        await new Promise<void>((go) => { goOn = go; });
+        return roleSince(...asked);
+      });
+    });
+    player.emit('exploration:reveal', { mapId, cells: [8] });
+    await isAsked;
+    await restored(() => { if (!fails) forgetUnwrittenReveals(); }, fails);
+    goOn();
+    await sleep(150);
+    player.emit('exploration:reveal', { mapId, cells: [9] });
+    await sleep(1300);
+
+    expect(await remembered()).toEqual(held);
+    expect(backgroundWork.underWay).toEqual([]);
+    player.disconnect();
+  });
+
+  it('tries a report no more that was refused in the restored database', async () => {
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    player.emit('exploration:reveal', { mapId, cells: [7] });
+    await sleep(200);
+    player.emit('exploration:reveal', { mapId, cells: [8] });
+    await sleep(150);
+    await restored();
+    await sleep(1100);
+
+    expect(backgroundWork.underWay).toEqual([]);
+    expect(await remembered()).toEqual([7]);
     player.disconnect();
   });
 

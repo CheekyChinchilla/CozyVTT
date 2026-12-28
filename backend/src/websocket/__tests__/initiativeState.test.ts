@@ -185,6 +185,23 @@ describe('a fight changed by an event that a restore overtook', () => {
     expect(playerHasRolled(campaignId, 'hero')).toBe(false);
   });
 
+  it('is not ended, where it is one of the restored database', async () => {
+    await eventCameWith([{}], async () => {
+      await restored();
+      clearAllState();
+      await eventCameWith([{}], async () => { change(); });
+      clearState(campaignId);
+    });
+    expect(getState(campaignId).active).toBe(true);
+    expect(playerHasRolled(campaignId, 'hero')).toBe(true);
+  });
+
+  it('is ended where the restore failed', async () => {
+    change();
+    await eventCameWith([{}], () => restored(() => { clearState(campaignId); }, true));
+    expect(getState(campaignId).active).toBe(false);
+  });
+
   it('is changed where the restore failed', async () => {
     await eventCameWith([{}], () => restored(change, true));
     expect(getState(campaignId).combatants.map(({ tokenId }) => tokenId)).toEqual(['hero']);

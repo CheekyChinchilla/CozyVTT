@@ -11,8 +11,7 @@
  * on server restart — the GM can simply start a new combat.
  */
 
-import { databaseNow } from '../services/restoreState';
-import { databaseCameTo } from '../utils/keptMeanwhile';
+import { isOfADatabaseReplaced } from '../utils/keptMeanwhile';
 
 export interface CombatantEntry {
   tokenId: string;
@@ -37,10 +36,8 @@ export interface CombatState {
   combatants: CombatantEntry[];
 }
 
+/** What an event or a request changes here it changes only where no restore has replaced the database it came to: the fights there are now are not the ones it knew. */
 const campaignStates = new Map<string, CombatState>();
-
-/** Whether a restore has replaced the database that the event or the request this is asked in came to: the fights there are no more its to change. */
-const isOfADatabaseReplaced = (): boolean => databaseCameTo() !== databaseNow();
 
 /**
  * How many times each campaign's state has been replaced. A send reads the
@@ -120,6 +117,7 @@ export function clearAllState(): void {
 }
 
 export function clearState(campaignId: string): void {
+  if (isOfADatabaseReplaced()) return;
   campaignStates.delete(campaignId);
   playerRolls.delete(campaignId);
   fightRounds.delete(campaignId);

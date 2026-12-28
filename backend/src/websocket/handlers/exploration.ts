@@ -30,6 +30,7 @@ import { roleIn, roleSince } from '../mapAccess';
 import { changeThatWaits, LIVE_CHANGE, notMade } from '../../services/changeThatWaits';
 import { gmEventRefusal, holdToGm } from '../../services/gmNow';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
+import { isOfADatabaseReplaced } from '../../utils/keptMeanwhile';
 import { firstIssueMessage } from '../../validators/issueMessages';
 
 const MAP_SELECT = {
@@ -79,7 +80,9 @@ interface QueuedReveal {
 }
 const queuedReveals = new Map<string, QueuedReveal>();
 
+/** Not of cells that were seen in a database a restore has replaced since: their write is refused in the restored one, and would be tried again each second. */
 function queueReveal(io: Server, campaignId: string, mapId: string, userId: string, cells: Iterable<number>, seenOn: DrawnMap): void {
+  if (isOfADatabaseReplaced()) return;
   const key = `${mapId}:${userId}`;
   let queued = queuedReveals.get(key);
   if (!queued) {
@@ -145,9 +148,9 @@ async function writeQueuedReveal(io: Server, key: string, queued: QueuedReveal):
     if (cellsNow) await broadcastExplorationState(io, campaignId, mapId, userId, cellsNow, () => !isForgotten());
   } catch (error) {
     // It waited too long for the memory's row, or too many wait: what was seen is written with the next report, or a second from now.
-    // Not of a map that has another shape by then: the squares are numbered by it.
+    // Not of a map that has another shape by then: the squares are numbered by it. Nor of a database that was replaced (queueReveal).
     if (notMade(error) === null) logger.error('exploration:reveal failed', { err: error });
-    else if (!isForgotten() && isOfMapAsItIs(queued.seenOn, seenOn)) for (const cell of cells) queued.cells.add(cell);
+    else if (!isForgotten() && !isOfADatabaseReplaced() && isOfMapAsItIs(queued.seenOn, seenOn)) for (const cell of cells) queued.cells.add(cell);
   } finally {
     queued.writing = null;
     if (queued.cells.size > 0) {

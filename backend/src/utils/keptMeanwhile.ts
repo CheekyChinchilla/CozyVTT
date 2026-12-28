@@ -118,6 +118,9 @@ export const bodyKeptUntilAChange: RequestHandler = (req, _res, next) => {
 /** Which database the request or the event that this is asked in came to; for something with neither, the one there is. */
 export const databaseCameTo = (): number => came.getStore()?.database ?? databaseNow();
 
+/** Whether a restore has replaced the database that the request or the event this is asked in came to. What that would keep in memory is of no use then: it says nothing of the restored one. */
+export const isOfADatabaseReplaced = (): boolean => databaseCameTo() !== databaseNow();
+
 /** Count `made` among what this request's changes keep, where that is no part of its body: what was read out of a file it sent. */
 export function keepsToo(made: unknown): void {
   const mine = came.getStore();
