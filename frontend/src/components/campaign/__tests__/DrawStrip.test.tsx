@@ -64,6 +64,11 @@ describe('the strip', () => {
     expect(classes(screen.getByLabelText('Another colour').closest('label')!)).toContain('size-11');
   });
 
+  it('gives Done and the colour button the edge an outlined button has', () => {
+    strip();
+    for (const name of ['Done', 'Colour: Red']) expect(classes(screen.getByRole('button', { name })), name).toContain('border-field-edge');
+  });
+
   it('keeps clear of a notch on either side', () => {
     strip();
     expect(classes(region())).toEqual(expect.arrayContaining([

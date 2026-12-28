@@ -115,7 +115,7 @@ export default function DrawStrip({
             type="button"
             onClick={onClose}
             title="Put the drawing tools away"
-            className={cn(HEADER_BUTTON, 'border border-ink/15 bg-paper text-ink hover:bg-ink/5')}
+            className={cn(HEADER_BUTTON, 'border border-field-edge bg-paper text-ink hover:bg-ink/5')}
           >
             Done
           </button>
@@ -143,7 +143,7 @@ export default function DrawStrip({
               aria-expanded={coloursOpen}
               aria-controls={coloursId}
               aria-label={`Colour: ${colourName}`}
-              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-cozy border border-ink/15 bg-paper pr-3 pl-2 text-sm text-ink transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-cozy border border-field-edge bg-paper pr-3 pl-2 text-sm text-ink transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
             >
               <span aria-hidden="true" className="block size-6 rounded-full border-2 border-field-edge" style={{ backgroundColor: settings.color }} />
               {colourName}

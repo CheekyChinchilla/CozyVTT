@@ -114,7 +114,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
         onClick={onClose}
         aria-label="Done painting"
         title="Put Mapmaker away; what is not saved stays on the map"
-        className={cn(HEADER_BUTTON, 'border border-ink/15 bg-paper text-ink hover:bg-ink/5')}
+        className={cn(HEADER_BUTTON, 'border border-field-edge bg-paper text-ink hover:bg-ink/5')}
       >
         Done
       </button>
@@ -256,7 +256,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
           aria-expanded={overOpen}
           aria-controls={overOpen ? overId : undefined}
           aria-label={overLabel(tool, nameOf(settings.colour), settings.width, settings.stampSize).aria}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-cozy border border-ink/15 bg-paper pr-3 pl-2 text-sm text-ink transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
+          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-cozy border border-field-edge bg-paper pr-3 pl-2 text-sm text-ink transition-colors hover:bg-ink/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
         >
           <span aria-hidden="true" className="relative block size-7">
             <span className="absolute right-0 bottom-0 block size-5 rounded-sm border border-field-edge" style={{ backgroundColor: settings.second }} />
@@ -358,7 +358,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
           type="button"
           onClick={onDownload}
           title="Save the picture as it is now on this device, as a PNG: a way to keep paint that cannot be saved to the map"
-          className={cn(HEADER_BUTTON, 'gap-2 border border-ink/15 bg-paper text-ink hover:bg-ink/5')}
+          className={cn(HEADER_BUTTON, 'gap-2 border border-field-edge bg-paper text-ink hover:bg-ink/5')}
         >
           <Download className="h-4 w-4" aria-hidden="true" />
           Download picture
