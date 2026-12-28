@@ -183,8 +183,11 @@ describe('what is kept of the lights\' reach', () => {
     const letGo = async (...others: [number, number]) => {
       for (const x of others) sent([], [light('b', x)]);
       setFlagsFromString('--expose-gc');
-      await new Promise((resolve) => { setImmediate(resolve); });
-      runInNewContext('gc()');
+      // Twice: one already under way keeps what was still held as it began.
+      for (let i = 0; i < 2; i += 1) {
+        await new Promise((resolve) => { setImmediate(resolve); });
+        runInNewContext('gc()');
+      }
     };
 
     it('lets it go with the last sight that was worked out from it', async () => {

@@ -166,9 +166,9 @@ it('one member’s events that ask for it wait for each other', async () => {
 it('one member’s event that hangs keeps their others waiting for so long and no longer', async () => {
   await open();
   jest.replaceProperty(TURN_KEPT, 'atMostMs', 200);
-  const read = jest.spyOn(appPrisma.map, 'findUnique').mockReturnValueOnce(new Promise<never>(() => { /* a connection that hangs */ }) as never);
+  const asked = jest.spyOn(spiritLayer, 'tokenNamed').mockReturnValueOnce(new Promise<undefined>(() => { /* a read that hangs */ }));
   say('player', 'token.move.start', { tokenId: RAT });
-  await soon(() => read.mock.calls.length > 0);
+  await soon(() => asked.mock.calls.length > 0);
   say('player', 'token.move.start', { tokenId: BAT });
   await table.player.came(1, 'error');
   expect(table.player.events('error').map(({ data }) => data)).toEqual([{ message: 'Token not found' }]);
