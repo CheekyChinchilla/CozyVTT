@@ -175,7 +175,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
     );
   };
 
-  const renderSectionEditor = (section: FlexibleSection, grip: DragGrip) => {
+  const renderSectionEditor = (section: FlexibleSection, place: number, grip: DragGrip) => {
     let editor: React.ReactNode;
 
     switch (section.type) {
@@ -197,6 +197,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
       <SectionEditor
         key={section.id}
         section={section}
+        place={place}
         onUpdate={(updates) => updateSection(section.id, updates)}
         onRemove={() => removeSection(section.id)}
         grip={grip}
@@ -262,9 +263,9 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
       {/* Reorderable Sections */}
       {sections.length > 0 ? (
         <Reorder.Group axis="y" values={sections} onReorder={setSections} className="space-y-4 mb-4">
-          {sections.map((section) => (
+          {sections.map((section, index) => (
             <DragEntry key={section.id} value={section}>
-              {(grip) => renderSectionEditor(section, grip)}
+              {(grip) => renderSectionEditor(section, index + 1, grip)}
             </DragEntry>
           ))}
         </Reorder.Group>

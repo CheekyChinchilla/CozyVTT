@@ -100,6 +100,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
           <label htmlFor={`${fieldId}-name`} className="block text-xs font-medium text-stone-gray mb-1">Period Name</label>
           <input
             id={`${fieldId}-name`}
+            aria-label={`Period Name, period ${index + 1}`}
             type="text"
             value={period.name}
             maxLength={CAMPAIGN_LIMITS.maxVibePeriodNameLength}
@@ -124,14 +125,14 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
         <span id={`${fieldId}-hue`} className="block text-xs font-medium text-stone-gray mb-2">Hue Color</span>
         <div role="group" aria-labelledby={`${fieldId}-hue`} className="flex items-center gap-3">
           <input
-            aria-label="Color picker"
+            aria-label={`Color picker: ${periodName}`}
             type="color"
             value={period.hue}
             onChange={(e) => onChange(index, { ...period, hue: e.target.value })}
             className="w-10 h-10 rounded-lg border border-field-edge cursor-pointer bg-transparent"
           />
           <input
-            aria-label="Hex code"
+            aria-label={`Hex code: ${periodName}`}
             type="text"
             value={period.hue}
             maxLength={7}
@@ -163,6 +164,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
             </div>
             <input
               id={`${fieldId}-brightness`}
+              aria-label={`Brightness: ${periodName}`}
               type="range"
               min={0.3} max={1.5} step={0.05}
               value={filterVals.brightness}
@@ -179,6 +181,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
             </div>
             <input
               id={`${fieldId}-saturation`}
+              aria-label={`Saturation: ${periodName}`}
               type="range"
               min={0} max={2} step={0.05}
               value={filterVals.saturate}
@@ -195,6 +198,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
             </div>
             <input
               id={`${fieldId}-contrast`}
+              aria-label={`Contrast: ${periodName}`}
               type="range"
               min={0.5} max={1.5} step={0.05}
               value={filterVals.contrast}
@@ -211,6 +215,7 @@ function PeriodEditor({ period, index, canDelete, audioAssets, audioLoading, onC
             </div>
             <input
               id={`${fieldId}-hue-shift`}
+              aria-label={`Hue Shift: ${periodName}`}
               type="range"
               min={-90} max={90} step={5}
               value={filterVals.hueRotate}

@@ -430,6 +430,7 @@ function ActionListEditor({
             <input
               type="text"
               value={item.name}
+              aria-label={`${title} ${i + 1}, name`}
               onChange={(e) => updateItem(i, { name: e.target.value })}
               placeholder="Ability name"
               maxLength={STAT_BLOCK_LIMITS.maxEntryNameLength}
@@ -437,6 +438,7 @@ function ActionListEditor({
             />
             <textarea
               value={item.description}
+              aria-label={`${title} ${i + 1}, description`}
               onChange={(e) => updateItem(i, { description: e.target.value })}
               placeholder="Description..."
               maxLength={STAT_BLOCK_LIMITS.maxEntryDescriptionLength}

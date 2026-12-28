@@ -111,6 +111,7 @@ function ProficiencyRowItem({ row, kind, onSetLevel, onSetOverride, onRemoveCust
           >
             <input
               id={`${rowId}-prof`}
+              aria-label={`Proficient in ${row.label}`}
               type="checkbox"
               checked={isProficient}
               onChange={(e) => onSetLevel(kind, row.key, e.target.checked ? 'proficient' : 'none')}
@@ -132,6 +133,7 @@ function ProficiencyRowItem({ row, kind, onSetLevel, onSetOverride, onRemoveCust
           >
             <input
               id={`${rowId}-exp`}
+              aria-label={`Expertise in ${row.label}`}
               type="checkbox"
               checked={row.level === 'expertise'}
               disabled={!isProficient}

@@ -53,9 +53,9 @@ describe('the boxes', () => {
   it('hold an attack\'s further damage lines to the lengths a sheet keeps', () => {
     open({ attacks: [{ ...spear, additionalDamage: [{ label: '', damageRoll: '', damageType: '' }] }] });
     tab(/Combat/);
-    expect(screen.getByLabelText('When damage roll 1 applies')).toHaveAttribute('maxLength', '60');
-    expect(screen.getByLabelText('Damage roll 1')).toHaveAttribute('maxLength', '60');
-    expect(screen.getByLabelText('Damage type of roll 1')).toHaveAttribute('maxLength', '40');
+    expect(screen.getByLabelText('When damage roll 1 of Spear applies')).toHaveAttribute('maxLength', '60');
+    expect(screen.getByLabelText('Damage roll 1 of Spear')).toHaveAttribute('maxLength', '60');
+    expect(screen.getByLabelText('Damage type of roll 1 of Spear')).toHaveAttribute('maxLength', '40');
   });
 
   it('stop adding properties to an attack that has as many as a sheet keeps', () => {

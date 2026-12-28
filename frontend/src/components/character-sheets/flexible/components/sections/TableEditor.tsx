@@ -84,6 +84,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, onUpdate }) =
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
+                    aria-label={`Name of column ${columnIndex + 1} of ${tableName}`}
                     value={column.name}
                     onChange={(e) => updateColumnName(column.id, e.target.value)}
                     maxLength={SHEET_NAME_MAX}
@@ -124,10 +125,11 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, onUpdate }) =
                 rowIndex % 2 === 0 ? 'bg-ink/5' : ''
               }`}
             >
-              {section.columns.map((column) => (
+              {section.columns.map((column, columnIndex) => (
                 <td key={column.id} className="px-2 py-2">
                   <input
                     type="text"
+                    aria-label={`${column.name.trim() || `Column ${columnIndex + 1}`}, row ${rowIndex + 1} of ${tableName}`}
                     value={row.cells[column.id] || ''}
                     onChange={(e) => updateCell(row.id, column.id, e.target.value)}
                     maxLength={SHEET_SHORT_TEXT_MAX}

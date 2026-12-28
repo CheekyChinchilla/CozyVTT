@@ -1082,6 +1082,7 @@ function NameDescriptionList({
             <input
               type="text"
               value={item.name}
+              aria-label={`${label} ${i + 1}, name`}
               onChange={(e) => {
                 const updated = [...items];
                 updated[i] = { ...updated[i], name: e.target.value };
@@ -1093,6 +1094,7 @@ function NameDescriptionList({
             />
             <textarea
               value={item.description}
+              aria-label={`${label} ${i + 1}, description`}
               onChange={(e) => {
                 const updated = [...items];
                 updated[i] = { ...updated[i], description: e.target.value };

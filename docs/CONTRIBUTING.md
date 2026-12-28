@@ -128,9 +128,9 @@ Anything a click presses needs a control of its own for the keyboard: a button, 
 it as on the card. `src/__tests__/nestedControls.test.ts` finds a control inside another anywhere in the
 app, and a box that only a click presses.
 
-A button in a list's row or on a card says which one it is for in its `aria-label`, which starts with or
-holds the words on the button: `Set Active: Cave`, `Remove Goblin from map`. `src/__tests__/rowNames.test.ts`
-finds one whose name is the same on every row.
+A button, box, tick or list in a list's row or on a card says which one it is for in its `aria-label`, which
+starts with or holds the words on it or its label: `Set Active: Cave`, `Remove Goblin from map`,
+`Quantity: Rope`. `src/__tests__/rowNames.test.ts` finds one whose name is the same on every row.
 
 A small menu or box that opens over the page beside its button takes its keys from `useSmallMenu`
 (`src/hooks/useSmallMenu.ts`): the arrow keys go through it, Escape and a choice put the focus back on

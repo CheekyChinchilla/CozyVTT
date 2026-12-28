@@ -1555,6 +1555,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   <input
                     type="checkbox"
                     id={`skill-exp-${skill}`}
+                    aria-label={`Expertise in ${skillLabel}`}
                     checked={skillData.expertise}
                     disabled={!skillData.proficient}
                     onChange={(e) => updateField(`skills.${skill}.expertise`, e.target.checked)}
@@ -1668,6 +1669,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   <input
                     type="checkbox"
                     checked={!!custom.proficient}
+                    aria-label={`Proficient in ${custom.name || `skill ${index + 1}`}`}
                     onChange={(e) => {
                       updateField(`customSkills.${index}.proficient`, e.target.checked);
                       if (!e.target.checked) {
@@ -1683,6 +1685,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   <input
                     type="checkbox"
                     checked={!!custom.expertise}
+                    aria-label={`Expertise in ${custom.name || `skill ${index + 1}`}`}
                     disabled={!custom.proficient}
                     onChange={(e) => updateField(`customSkills.${index}.expertise`, e.target.checked)}
                     className="w-4 h-4 accent-accent-ink border-ink/20 rounded-full disabled:opacity-30"
@@ -2224,6 +2227,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   <label htmlFor={`attack-${index}-bonus`} className="block text-xs font-semibold text-ink-secondary mb-1">Attack Bonus</label>
                   <NumberField
                     id={`attack-${index}-bonus`}
+                    aria-label={`Attack Bonus: ${attack.name || `attack ${index + 1}`}`}
                     value={attack.attackBonus}
                     onChange={(v: number) => updateField(`attacks.${index}.attackBonus`, v)}
                     className="w-full px-2 py-1 field-edge rounded-sm text-center"
@@ -2234,6 +2238,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   <label htmlFor={`attack-${index}-damage`} className="block text-xs font-semibold text-ink-secondary mb-1">Damage Roll</label>
                   <input
                     id={`attack-${index}-damage`}
+                    aria-label={`Damage Roll: ${attack.name || `attack ${index + 1}`}`}
                     maxLength={SHEET_SHORT_TEXT_MAX}
                     type="text"
                     value={attack.damageRoll || ''}
@@ -2246,6 +2251,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   <label htmlFor={`attack-${index}-damage-type`} className="block text-xs font-semibold text-ink-secondary mb-1">Damage Type</label>
                   <input
                     id={`attack-${index}-damage-type`}
+                    aria-label={`Damage Type: ${attack.name || `attack ${index + 1}`}`}
                     maxLength={SHEET_SHORT_TEXT_MAX}
                     type="text"
                     value={attack.damageType || ''}
@@ -2258,6 +2264,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   <label htmlFor={`attack-${index}-range`} className="block text-xs font-semibold text-ink-secondary mb-1">Range (ft)</label>
                   <NumberField
                     id={`attack-${index}-range`}
+                    aria-label={`Range (ft): ${attack.name || `attack ${index + 1}`}`}
                     min={0}
                     value={attack.range}
                     onChange={(v: number) => updateField(`attacks.${index}.range`, v)}
@@ -2273,7 +2280,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   stored prose nothing could read. */}
               <div>
                 <label className="block text-xs font-semibold text-ink-secondary mb-1">Properties</label>
-                <div className="flex flex-wrap gap-1.5">
+                <div role="group" aria-label={`Properties of ${attack.name || `attack ${index + 1}`}`} className="flex flex-wrap gap-1.5">
                   {FIFTH_EDITION_WEAPON_PROPERTIES.map((property) => {
                     const on = hasWeaponProperty(attack.properties || [], property);
                     return (
@@ -2340,7 +2347,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     }}
                     maxLength={FIFTH_EDITION_WEAPON_PROPERTY_LENGTH_MAX}
                     placeholder="Add your own property"
-                    aria-label="Add a custom weapon property"
+                    aria-label={`Add a custom weapon property to ${attack.name || `attack ${index + 1}`}`}
                     className="min-w-0 flex-1 px-2 py-1 text-sm field-edge rounded-sm"
                   />
                   <button
@@ -2395,7 +2402,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                         )
                       }
                       placeholder="When (e.g. Two-handed)"
-                      aria-label={`When damage roll ${dmgIndex + 1} applies`}
+                      aria-label={`When damage roll ${dmgIndex + 1} of ${attack.name || `attack ${index + 1}`} applies`}
                       maxLength={FIFTH_EDITION_DAMAGE_ROLL_TEXT_MAX}
                       className="min-w-0 flex-1 basis-full sm:basis-0 px-2 py-1 text-sm field-edge rounded-sm"
                     />
@@ -2409,7 +2416,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                         )
                       }
                       placeholder="1d10+3"
-                      aria-label={`Damage roll ${dmgIndex + 1}`}
+                      aria-label={`Damage roll ${dmgIndex + 1} of ${attack.name || `attack ${index + 1}`}`}
                       maxLength={FIFTH_EDITION_DAMAGE_ROLL_TEXT_MAX}
                       className="min-w-0 flex-1 sm:flex-initial w-28 px-2 py-1 text-sm field-edge rounded-sm text-center"
                     />
@@ -2423,7 +2430,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                         )
                       }
                       placeholder="slashing"
-                      aria-label={`Damage type of roll ${dmgIndex + 1}`}
+                      aria-label={`Damage type of roll ${dmgIndex + 1} of ${attack.name || `attack ${index + 1}`}`}
                       maxLength={FIFTH_EDITION_DAMAGE_TYPE_MAX}
                       className="min-w-0 flex-1 sm:flex-initial w-28 px-2 py-1 text-sm field-edge rounded-sm"
                     />
@@ -2435,7 +2442,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                           (attack.additionalDamage || []).filter((_, i) => i !== dmgIndex)
                         )
                       }
-                      aria-label={`Remove damage roll ${dmgIndex + 1}`}
+                      aria-label={`Remove damage roll ${dmgIndex + 1} of ${attack.name || `attack ${index + 1}`}`}
                       className="touch-target inline-flex items-center justify-center px-2 text-danger-ink hover:bg-danger/10 font-bold"
                     >
                       ×
@@ -2447,6 +2454,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 <label htmlFor={`attack-${index}-notes`} className="block text-xs font-semibold text-ink-secondary mb-1">Notes</label>
                 <input
                   id={`attack-${index}-notes`}
+                  aria-label={`Notes: ${attack.name || `attack ${index + 1}`}`}
                   type="text"
                   value={attack.notes || ''}
                   onChange={(e) => updateField(`attacks.${index}.notes`, e.target.value)}
@@ -2598,6 +2606,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     <label htmlFor={`spell-slots-${level}-total`} className="block text-xs text-ink-secondary mb-1">Total</label>
                     <NumberField
                       id={`spell-slots-${level}-total`}
+                      aria-label={`Total level ${level} spell slots`}
                       min={0}
                       max={SPELL_SLOTS_MAX}
                       value={slotData.total}
@@ -2613,6 +2622,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                         digit does not lose it. */}
                     <NumberField
                       id={`spell-slots-${level}-used`}
+                      aria-label={`Used level ${level} spell slots`}
                       min={0}
                       max={slotData.total}
                       value={Math.min(slotData.expended, slotData.total)}
@@ -2678,6 +2688,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 <input
                   type="checkbox"
                   checked={spell.prepared || false}
+                  aria-label={`Prepared: ${spell.name || `spell ${index + 1}`}`}
                   onChange={(e) => updateField(`spellcasting.spells.${index}.prepared`, e.target.checked)}
                   className="w-4 h-4 accent-accent-ink border-ink/20 rounded-sm"
                 />
@@ -2687,6 +2698,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 <input
                   type="checkbox"
                   checked={spell.ritual || false}
+                  aria-label={`Ritual: ${spell.name || `spell ${index + 1}`}`}
                   onChange={(e) => updateField(`spellcasting.spells.${index}.ritual`, e.target.checked)}
                   className="w-4 h-4 accent-info-ink border-ink/20 rounded-sm"
                 />
@@ -2696,6 +2708,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 <input
                   type="checkbox"
                   checked={spell.concentration || false}
+                  aria-label={`Concentration: ${spell.name || `spell ${index + 1}`}`}
                   onChange={(e) => updateField(`spellcasting.spells.${index}.concentration`, e.target.checked)}
                   className="w-4 h-4 accent-spirit-ink border-ink/20 rounded-sm"
                 />
@@ -2814,6 +2827,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   <label htmlFor={`item-${index}-quantity`} className="block text-xs font-semibold text-ink-secondary mb-1">Quantity</label>
                   <NumberField
                     id={`item-${index}-quantity`}
+                    aria-label={`Quantity: ${item.name || `item ${index + 1}`}`}
                     min={0}
                     value={item.quantity}
                     onChange={(v: number) => updateField(`inventory.${index}.quantity`, v)}
@@ -2825,6 +2839,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   <label htmlFor={`item-${index}-weight`} className="block text-xs font-semibold text-ink-secondary mb-1">Weight (lb)</label>
                   <NumberField
                     id={`item-${index}-weight`}
+                    aria-label={`Weight (lb): ${item.name || `item ${index + 1}`}`}
                     min={0}
                     step="0.1"
                     // The one genuinely fractional field on the sheet: half a
@@ -2840,6 +2855,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   <label htmlFor={`item-${index}-value`} className="block text-xs font-semibold text-ink-secondary mb-1">Value (gp)</label>
                   <NumberField
                     id={`item-${index}-value`}
+                    aria-label={`Value (gp): ${item.name || `item ${index + 1}`}`}
                     min={0}
                     step="0.01"
                     // Prices run to silver and copper: 5 sp is 0.5 gp.
@@ -2855,6 +2871,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 <label htmlFor={`item-${index}-notes`} className="block text-xs font-semibold text-ink-secondary mb-1">Notes</label>
                 <input
                   id={`item-${index}-notes`}
+                  aria-label={`Notes: ${item.name || `item ${index + 1}`}`}
                   type="text"
                   value={item.notes || ''}
                   onChange={(e) => updateField(`inventory.${index}.notes`, e.target.value)}
@@ -2867,6 +2884,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   <input
                     type="checkbox"
                     checked={item.equipped || false}
+                    aria-label={`Equipped: ${item.name || `item ${index + 1}`}`}
                     onChange={(e) => updateField(`inventory.${index}.equipped`, e.target.checked)}
                     className="w-4 h-4 accent-accent-ink border-ink/20 rounded-sm"
                   />
@@ -2876,6 +2894,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   <input
                     type="checkbox"
                     checked={item.requiresAttunement || false}
+                    aria-label={`Requires Attunement: ${item.name || `item ${index + 1}`}`}
                     onChange={(e) => {
                       updateField(`inventory.${index}.requiresAttunement`, e.target.checked);
                       // An item that needs no attunement is not attuned, and
@@ -2893,6 +2912,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     <input
                       type="checkbox"
                       checked={item.attuned || false}
+                      aria-label={`Attuned: ${item.name || `item ${index + 1}`}`}
                       onChange={(e) => updateField(`inventory.${index}.attuned`, e.target.checked)}
                       className="w-4 h-4 accent-spirit-ink border-ink/20 rounded-sm"
                     />

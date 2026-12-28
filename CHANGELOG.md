@@ -243,7 +243,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The arrow keys choose a new document's format and who can read it, and what an API key may do.** Each answer took a press of **Tab** of its own, and the arrows did nothing.
 
-- **A screen reader says which row or card a button is for.** Buttons such as **Set Active**, **Edit** and **Read** had the same name on every one, or none. This covers the **Map Library**, the **Token Manager**, the Creature Library, Token Templates, the Campaign Roster, the dashboard's cards, documents, templates, the lists in the Admin Panel and a sheet's lists and tables.
+- **A screen reader says which row or card a button or a box is for.** Buttons such as **Set Active**, **Edit** and **Read**, and boxes such as **Equip**, **Expertise** and **Attack Bonus** on a sheet, had the same name on every one, or none. This covers the **Map Library**, the **Token Manager**, the Creature Library, Token Templates, the Campaign Roster, the dashboard's cards, documents, templates, the lists in the Admin Panel and a sheet's lists and tables.
 
 - **A button that works for a moment keeps the keyboard.** **Duplicate** in the **Token Roster**, **Roll** in the **Dice** panel and others turn off while they work, and the keyboard was then on nothing. It is back on the button once it can be pressed again.
 

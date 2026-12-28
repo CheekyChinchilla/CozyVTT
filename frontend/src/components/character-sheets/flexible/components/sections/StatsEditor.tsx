@@ -53,7 +53,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
   return (
     <div className="p-4 space-y-4">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {section.fields.map((field) => (
+        {section.fields.map((field, index) => (
           <div
             key={field.id}
             className="bg-ink/5 border border-moss-green/20 rounded-lg p-3 relative group"
@@ -70,6 +70,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
             <div className="space-y-2">
               <input
                 type="text"
+                aria-label={`Name of stat ${index + 1} of ${section.title.trim() || 'Stats'}`}
                 value={field.name}
                 onChange={(e) => updateField(field.id, { name: e.target.value })}
                 maxLength={SHEET_NAME_MAX}
@@ -81,6 +82,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
               <div className="flex items-baseline gap-2">
                 <input
                   type="number"
+                  aria-label={`Value of ${field.name.trim() || `stat ${index + 1}`}`}
                   value={field.value}
                   onChange={(e) =>
                     updateField(field.id, { value: parseInt(e.target.value) || 0 })

@@ -2062,6 +2062,7 @@ export default function AdminPage() {
                                       }}
                                       className="text-xs py-1 px-2 pr-6 rounded-sm field-edge text-stone-gray bg-paper-white cursor-pointer disabled:opacity-50 appearance-none"
                                       title="Change scope"
+                                      aria-label={`Change scope: ${asset.name}`}
                                     >
                                       <option value={AssetScope.GLOBAL}>Global</option>
                                       <option value={AssetScope.USER}>Personal</option>
@@ -2099,6 +2100,7 @@ export default function AdminPage() {
                                   <p className="text-xs text-stone-gray font-medium whitespace-nowrap">Move to campaign:</p>
                                   <select
                                     value={assetScopePicker?.campaignId ?? ''}
+                                    aria-label={`Move ${asset.name} to campaign`}
                                     onChange={e => setAssetScopePicker(p => p ? { ...p, campaignId: e.target.value } : null)}
                                     className="input-cozy text-xs min-w-0 flex-1 max-sm:basis-full"
                                     autoFocus

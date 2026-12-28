@@ -1581,7 +1581,7 @@ aria-label={`Rank ${rank} slots used`} min={0} max={slots.total || 0} value={slo
                   </select>
                   {formData.spellcasting!.type === 'prepared' && (
                     <label className="flex items-center text-sm">
-                      <input type="checkbox" checked={spell.prepared || false} onChange={(e) => updateField(`spellcasting.spells.${index}.prepared`, e.target.checked)} className="mr-1" />
+                      <input type="checkbox" aria-label={`Prepared: ${spell.name || `spell ${index + 1}`}`} checked={spell.prepared || false} onChange={(e) => updateField(`spellcasting.spells.${index}.prepared`, e.target.checked)} className="mr-1" />
                       Prepared
                     </label>
                   )}
@@ -1769,11 +1769,11 @@ min={0} aria-label={`Quantity of item ${index + 1}`} value={item.quantity} onCha
 min={0} step="0.01" integer={false} aria-label={`Value of item ${index + 1}`} value={item.value} onChange={(v: number) => updateField(`inventory.${index}.value`, v)} placeholder="Value" className="px-2 py-1 field-edge rounded-sm text-sm text-center" fallback={0} />
                 <div className="flex items-center space-x-1 text-xs">
                   <label className="flex items-center">
-                    <input type="checkbox" checked={item.equipped || false} onChange={(e) => updateField(`inventory.${index}.equipped`, e.target.checked)} className="mr-1" />
+                    <input type="checkbox" aria-label={`Equip ${item.name || `item ${index + 1}`}`} checked={item.equipped || false} onChange={(e) => updateField(`inventory.${index}.equipped`, e.target.checked)} className="mr-1" />
                     Equip
                   </label>
                   <label className="flex items-center">
-                    <input type="checkbox" checked={item.invested || false} onChange={(e) => updateField(`inventory.${index}.invested`, e.target.checked)} className="mr-1" />
+                    <input type="checkbox" aria-label={`Invest ${item.name || `item ${index + 1}`}`} checked={item.invested || false} onChange={(e) => updateField(`inventory.${index}.invested`, e.target.checked)} className="mr-1" />
                     Invest
                   </label>
                 </div>

@@ -10,6 +10,8 @@ import type { DragGrip } from './DragEntry';
 
 interface SectionEditorProps {
   section: FlexibleSection;
+  /** Which of the sheet's sections it is, from 1. */
+  place: number;
   onUpdate: (updates: Partial<FlexibleSection>) => void;
   onRemove: () => void;
   /** The grip a finger drags the section by (DragEntry). */
@@ -19,6 +21,7 @@ interface SectionEditorProps {
 
 export const SectionEditor: React.FC<SectionEditorProps> = ({
   section,
+  place,
   onUpdate,
   onRemove,
   grip,
@@ -42,6 +45,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
 
         <input
           type="text"
+          aria-label={`Section title, section ${place}`}
           value={section.title}
           onChange={(e) => updateTitle(e.target.value)}
           maxLength={SHEET_NAME_MAX}
@@ -55,6 +59,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
           // never brings it up.
           className="shrink-0 touch-target inline-flex items-center justify-center p-2 rounded-sm bg-danger/10 text-danger-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity hover:bg-danger/15"
           title="Remove section"
+          aria-label={`Remove section ${section.title.trim() || place}`}
         >
           <Trash2 className="w-4 h-4" />
         </button>

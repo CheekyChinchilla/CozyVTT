@@ -31,6 +31,7 @@ export const TextEditor: React.FC<TextEditorProps> = ({ section, onUpdate }) => 
     <div className="p-4">
       <textarea
         ref={textareaRef}
+        aria-label={section.title.trim() || 'Text'}
         value={section.value}
         onChange={handleChange}
         maxLength={SHEET_LONG_TEXT_MAX}
