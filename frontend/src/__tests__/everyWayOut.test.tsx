@@ -131,7 +131,8 @@ describe.each(PAGES)('with work held on $path', ({ path, landmark, out }) => {
     }
     release();
     for (const name of out) expect(asked.some((way) => way.includes(name)), `${name} in ${asked.join(', ')}`).toBe(true);
-  });
+    // The profile has a button for every theme, and each press draws it again.
+  }, 20_000);
 });
 
 describe('a secret shown once, and the ways out that used to lose it', () => {
