@@ -121,7 +121,7 @@ The left sidebar's **Campaign Roster** shows all players currently in your campa
 
 On a [map with no grid](#maps-with-no-grid) the same rule goes by the tokens themselves: a player's move is refused where their token would overlap another creature's. An overlap of up to a tenth of a square is let through, so tokens can stand shoulder to shoulder. You are exempt there too, and a creature at zero hit points blocks nobody.
 
-On a [hex map](#hex-maps) a player's move is refused where their token would cover a hex that another creature covers. The same exceptions hold.
+On a [hex map](#hex-maps) a player's move is refused where their token would cover a hex that another creature covers. A long token covers more hexes than its picture shows (see **Larger creatures** in [Hex maps](#hex-maps)), and the note then says that its ground reaches there. The same exceptions hold.
 
 **Who's actually here.** A small dot on each person's icon shows whether they're connected right now — green for in session, grey for not. It updates as people arrive and leave, so you can tell at a glance whether the quiet player is thinking or has dropped off. Someone with the campaign open in two tabs stays green until they close the last one.
 
@@ -347,7 +347,7 @@ Each map has its own setting, so a campaign can have a country on hexes and a ce
 
 **The map's size is in squares.** **Width** and **Height** are counted in squares of the map's scale, as on a map with no grid. Rows of hexes sit closer together than rows of squares, so a map 20 high holds 22 rows of hexes. The form says how many yours has.
 
-**Larger creatures.** A creature one hex wide stands on a hex. One two hexes wide stands on the point where three hexes meet, and covers those three. One three hexes wide stands on a hex and covers it and the six around it. If your game places large creatures another way, go by your game: the token shows where the creature is, and you decide what it covers.
+**Larger creatures.** A creature one hex wide stands on a hex. One two hexes wide stands on the point where three hexes meet, and covers those three. One three hexes wide stands on a hex and covers it and the six around it. One four hexes wide stands on a point and covers 12 hexes, in rows of 3, 4, 3 and 2; one five hexes wide stands on a hex and covers 19, in rows of 3, 4, 5, 4 and 3. A token longer than it is wide takes the same round ground as a square one of its longer side: a 5×1 picture covers those 19 hexes whichever way it is turned, though the hexes on both sides of it look empty. If your game places large creatures another way, go by your game: the token shows where the creature is, and you decide what it covers.
 
 **Fog of war is painted in squares** on every map, so the edge of what you reveal cuts through hexes. A creature shows once the square under its middle is revealed. In every second row that middle is on the line between two squares, and the left one decides; on a map in columns it is the lower one. Reveal every square a hex touches and you need not think about it.
 

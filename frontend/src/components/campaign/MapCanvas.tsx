@@ -2659,7 +2659,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
       // A creature under the player's fog still holds its square, but the
       // note names only one this screen draws, so it gives none away.
       const seen = blockedBy.find((t) => drawnIds.has(t.id));
-      showToast(standingThereNote(seen ? tokenDisplayName(seen) : null, currentMap.gridType), 'info');
+      showToast(standingThereNote(seen ? { name: tokenDisplayName(seen), size: seen.size } : null, token, currentMap.gridType), 'info');
       if (draggedToken?.id === token.id) cancelHold();
       markDirty('tokens');
       return false;

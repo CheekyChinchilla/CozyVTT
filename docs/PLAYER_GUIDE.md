@@ -451,7 +451,7 @@ Try to finish a move on a square somebody is already standing in and the move is
 
 On a map with no grid, the move is refused where your token would overlap another creature's. You can stand right beside it, and a very small overlap, up to a tenth of a square, is let through. If you are refused, put your token down a little further away.
 
-On a hex map, the move is refused where your token would cover a hex another creature covers.
+On a hex map, the move is refused where your token would cover a hex another creature covers. A long token takes a round area as wide as it is long, so hexes beside its picture can be taken though they look empty. The note then says that its ground reaches there.
 
 A creature at **zero hit points** is the exception. It's drawn faded to show it's down, and you can move onto its square — the body stays there marking where it fell without getting in the way of the fight. That only works when you can see its hit points: another player's character, or a creature whose HP bar the GM has turned on. A creature whose hit points the GM keeps hidden looks standing to you until the GM removes it.
 
