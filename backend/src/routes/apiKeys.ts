@@ -62,6 +62,7 @@ import {
 import { changeAsAdmin, NotAnAdminNow } from '../services/platformAdmins';
 import { writeAdminLog, writeSystemLog } from '../services/systemLog';
 import { createApiKeySchema, regenerateApiKeySchema, updateApiKeySchema, MAX_API_KEYS_PER_ACCOUNT } from '../validators/apiKeys';
+import { firstIssueMessage } from '../validators/issueMessages';
 
 const router = Router();
 
@@ -289,7 +290,7 @@ router.post('/', ...passwordChecked, async (req: Request, res: Response) => {
     const account = await keyHolder(req, res);
     if (!account) return;
     const parsed = createApiKeySchema.safeParse(req.body ?? {});
-    if (!parsed.success) return validationError(res, parsed.error.issues[0]?.message ?? 'Invalid API key');
+    if (!parsed.success) return validationError(res, firstIssueMessage(parsed.error, 'Invalid API key'));
     const permissions = checkedPermissions(parsed.data.permissions, req, res, account);
     if (!permissions) return;
     const expiresAt = futureExpiry(parsed.data.expiresAt, res);
@@ -332,7 +333,7 @@ router.patch('/:id', ...passwordChecked, async (req: Request<{ id: string }>, re
     const account = await keyHolder(req, res);
     if (!account) return;
     const parsed = updateApiKeySchema.safeParse(req.body ?? {});
-    if (!parsed.success) return validationError(res, parsed.error.issues[0]?.message ?? 'Invalid API key');
+    if (!parsed.success) return validationError(res, firstIssueMessage(parsed.error, 'Invalid API key'));
     const row = await ownKey(req, res, account);
     if (!row) return;
     const data: { name?: string; permissions?: KeyPermissions; expiresAt?: Date | null } = {};
@@ -375,7 +376,7 @@ router.post('/:id/regenerate', ...passwordChecked, async (req: Request<{ id: str
     const account = await keyHolder(req, res);
     if (!account) return;
     const parsed = regenerateApiKeySchema.safeParse(req.body ?? {});
-    if (!parsed.success) return validationError(res, parsed.error.issues[0]?.message ?? 'Invalid request');
+    if (!parsed.success) return validationError(res, firstIssueMessage(parsed.error, 'Invalid request'));
     const row = await ownKey(req, res, account);
     if (!row) return;
     // A new secret for an expired key would not work either.

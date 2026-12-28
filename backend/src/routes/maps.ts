@@ -73,6 +73,7 @@ import { fogCrossings, orderCrosses, tellingFogChange, tokenNews, tokensToTell, 
 import { noteSightChange, noteTokensGiven } from '../websocket/sightChanges';
 import { resendSightAfterChange } from '../websocket/sightResend';
 import { MapSideSchema, GridSizeSchema, FeetPerSquareSchema, GridTypeSchema, DistanceUnitSchema, DistancePerCellSchema, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, DrawnBackgroundSchema, MAP_LIMITS, MAP_NAME_TOO_LONG_MESSAGE, MAP_IMAGE_NOT_A_MAP_PICTURE_MESSAGE, SPIRIT_LAYER_NOT_A_MAP_PICTURE_MESSAGE, dimensionProblem, wallOutsideMap, lightOutsideMap, aroundMap, drawingRegion, WALL_OUTSIDE_MAP_MESSAGE, LIGHT_OUTSIDE_MAP_MESSAGE, GEOMETRY_MARGIN_SQUARES, tooManyTokensMessage } from '../validators/maps';
+import { firstIssueMessage } from '../validators/issueMessages';
 
 /**
  * What a route that changes a map leaves out where it reads the map before it
@@ -384,7 +385,7 @@ router.post('/', campaignGM, async (req: AuthenticatedRequest, res: Response) =>
     const mapDistancePerCell = DistancePerCellSchema.nullish().safeParse(req.body.distancePerCell);
     const mapPlacement = PicturePlacementSentSchema(gridTypeOf(mapGridType.data)).safeParse(req.body);
     for (const sent of [mapGridType, mapDistanceUnit, mapDistancePerCell, mapPlacement]) {
-      if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: sent.error.issues[0].message });
+      if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(sent.error) });
     }
     const placement = picturePlacementAfter(STRETCHED_PICTURE, mapPlacement.data ?? {});
     const placementProblem = picturePlacementProblem(placement, gridTypeOf(mapGridType.data));
@@ -720,11 +721,11 @@ async function importUvttFile(req: AuthenticatedRequest, res: Response, signal: 
               : 'Split it into smaller maps in the tool that made it.'),
         });
       }
-      const lightProblem = LightSourcesArraySchema.safeParse(parsed.lightSources).error?.issues[0]?.message;
-      if (lightProblem !== undefined) {
+      const importedLights = LightSourcesArraySchema.safeParse(parsed.lightSources);
+      if (!importedLights.success) {
         return answer(400, {
           error: 'Validation Error',
-          message: `This file's lights cannot be imported: ${lightProblem}.`,
+          message: `This file's lights cannot be imported: ${firstIssueMessage(importedLights.error, 'Invalid lights', 'lights')}.`,
         });
       }
 
@@ -1096,13 +1097,13 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
 
     if (req.body.gridType !== undefined) {
       const sent = GridTypeSchema.safeParse(req.body.gridType);
-      if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: sent.error.issues[0].message });
+      if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(sent.error) });
       updateData.gridType = sent.data;
     }
 
     if (req.body.distanceUnit !== undefined) {
       const sent = DistanceUnitSchema.safeParse(req.body.distanceUnit);
-      if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: sent.error.issues[0].message });
+      if (!sent.success) return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(sent.error) });
       updateData.distanceUnit = sent.data;
     }
 
@@ -1111,7 +1112,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // number on its own is the scale, and clears the decimal one: the program
     // that sent it may know no other. null clears the decimal one alone.
     const scaleSent = DistancePerCellSchema.nullish().safeParse(req.body.distancePerCell);
-    if (!scaleSent.success) return res.status(400).json({ error: 'Validation Error', message: scaleSent.error.issues[0].message });
+    if (!scaleSent.success) return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(scaleSent.error) });
     if (scaleSent.data != null) {
       updateData.distancePerCell = scaleSent.data;
       updateData.feetPerSquare = feetBesideDistance(scaleSent.data);
@@ -1124,7 +1125,7 @@ router.put('/:id', campaignGM, async (req: AuthenticatedRequest, res: Response) 
     // lock, where both are the ones this write leaves.
     const askedType = gridTypeOf(typeof updateData.gridType === 'string' ? updateData.gridType : existingMap.gridType);
     const placementSent = PicturePlacementSentSchema(askedType).safeParse(req.body);
-    if (!placementSent.success) return res.status(400).json({ error: 'Validation Error', message: placementSent.error.issues[0].message });
+    if (!placementSent.success) return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(placementSent.error) });
     const sendsPlacement = Object.values(placementSent.data).some((value) => value !== undefined);
 
     // Width, height, grid size and feet per square within the map limits
@@ -2081,7 +2082,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, async (req: AuthenticatedRequ
       if (metadata) {
         const merged = TokenMetadataSchema.safeParse(metadata);
         if (!merged.success) {
-          return { status: 400, error: 'Validation Error', message: `Invalid token metadata: ${merged.error.issues[0]?.message ?? 'invalid'}` };
+          return { status: 400, error: 'Validation Error', message: `Invalid token metadata: ${firstIssueMessage(merged.error, 'invalid')}` };
         }
       }
 
@@ -2159,7 +2160,7 @@ router.post('/:id/tokens/move', campaignGM, async (req: AuthenticatedRequest, re
     const { campaignId, id: sourceId } = req.params;
     const parsed = MoveTokensSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation Error', message: parsed.error.issues[0]?.message ?? 'Invalid request' });
+      return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(parsed.error, 'Invalid request') });
     }
     const { tokenIds, targetMapId } = parsed.data;
     if (targetMapId === sourceId) {
@@ -2468,7 +2469,7 @@ router.put('/:id/walls', campaignGM, async (req: AuthenticatedRequest, res: Resp
 
     const parsed = WallSegmentsArraySchema.safeParse(req.body.segments);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation Error', message: parsed.error.issues[0]?.message ?? 'Invalid segments' });
+      return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(parsed.error, 'Invalid segments', 'segments') });
     }
     const next = parsed.data;
     const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<unknown>> => {
@@ -2511,7 +2512,7 @@ router.post('/:id/walls', campaignGM, async (req: AuthenticatedRequest, res: Res
 
     const parsed = WallSegmentSchema.safeParse({ ...req.body, id: req.body.id || randomUUID() });
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation Error', message: parsed.error.issues[0]?.message ?? 'Invalid segment' });
+      return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(parsed.error, 'Invalid segment') });
     }
 
     const segment = parsed.data;
@@ -2560,7 +2561,7 @@ function wallsSent(sent: unknown): { ok: true; segments: WallSegment[] } | { ok:
       ? { ...item, id: ('id' in item && item.id) || randomUUID() }
       : item;
     const parsed = WallSegmentSchema.safeParse(withId);
-    if (!parsed.success) return { ok: false, message: `Wall ${index}: ${parsed.error.issues[0]?.message ?? 'Invalid segment'}` };
+    if (!parsed.success) return { ok: false, message: `Wall ${index}: ${firstIssueMessage(parsed.error, 'Invalid segment')}` };
     segments.push(parsed.data);
   }
   return { ok: true, segments };
@@ -2754,7 +2755,7 @@ router.put('/:id/lights', campaignGM, async (req: AuthenticatedRequest, res: Res
 
     const parsed = LightSourcesArraySchema.safeParse(req.body.lights);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation Error', message: parsed.error.issues[0]?.message ?? 'Invalid lights array' });
+      return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(parsed.error, 'Invalid lights array', 'lights') });
     }
     const next = parsed.data;
     const outcome = await withMapsLockedForGm(req, [id], async (tx): Promise<LockedEdit<unknown>> => {
@@ -2796,7 +2797,7 @@ router.post('/:id/lights', campaignGM, async (req: AuthenticatedRequest, res: Re
 
     const parsed = LightSourceSchema.safeParse({ ...req.body, id: req.body.id || randomUUID() });
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation Error', message: parsed.error.issues[0]?.message ?? 'Invalid light source' });
+      return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(parsed.error, 'Invalid light source') });
     }
 
     const added = parsed.data;
@@ -2848,7 +2849,7 @@ router.patch('/:id/lights/:lightId', campaignGM, async (req: AuthenticatedReques
 
     const parsed = LightSourceUpdateSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation Error', message: parsed.error.issues[0]?.message ?? 'Invalid update data' });
+      return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(parsed.error, 'Invalid update data') });
     }
 
     const patch = parsed.data;
@@ -2975,11 +2976,11 @@ router.post('/:id/fog/operation', campaignGM, async (req: AuthenticatedRequest, 
 
     const parsed = FogOperationSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation Error', message: parsed.error.issues[0]?.message ?? 'Invalid fog operation' });
+      return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(parsed.error, 'Invalid fog operation') });
     }
     const seen = SeenMapSchema.safeParse(req.body);
     if (!seen.success) {
-      return res.status(400).json({ error: 'Validation Error', message: seen.error.issues[0]?.message ?? 'Invalid fog operation' });
+      return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(seen.error, 'Invalid fog operation') });
     }
 
     const op = parsed.data;

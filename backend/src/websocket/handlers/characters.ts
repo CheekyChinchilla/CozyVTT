@@ -27,6 +27,7 @@ import type { SystemRules } from '../../utils/rules/systemRules';
 import { CharacterTemporaryHpSchema, TEMPORARY_HP_PAYLOAD_REFUSAL } from '../../validators/characters';
 import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage } from '../../services/gameSystemAccess';
+import { firstIssueMessage } from '../../validators/issueMessages';
 
 /** The largest change of hit points one event may make, either way. */
 const MAX_HP_DELTA = 100_000;
@@ -308,7 +309,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
 
       const parsed = CharacterTemporaryHpSchema.safeParse(data);
       if (!parsed.success) {
-        socket.emit('error', { message: parsed.error.issues[0]?.message ?? TEMPORARY_HP_PAYLOAD_REFUSAL });
+        socket.emit('error', { message: firstIssueMessage(parsed.error, TEMPORARY_HP_PAYLOAD_REFUSAL) });
         return;
       }
       const { characterId, temporary } = parsed.data;

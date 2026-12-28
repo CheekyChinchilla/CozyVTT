@@ -207,6 +207,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **A wall that could not be added leaves the line you are drawing at once.** It stayed there as a thin line until **Done**, and the next wall started where it ended. The line now goes on from the point before it.
 
+- **A message about a value the server cannot take names what it is about.** Some said only that something was too big or missing, on a form with a dozen boxes.
+
 - **Opening and closing a door again and again no longer keeps the map from everyone.** On a map with dynamic lighting, what players see is sent a moment after a door, wall or light changes. Each change started that wait again, so a creature could stay unseen, or in view, for as long as someone went on.
 
 - **The GM's secret rolls show in every window the GM has open.** On a second screen or device, one appeared only after loading the page again. An initiative roll for a hidden creature no longer opens the **Secret Roll** window on each of them.

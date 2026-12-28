@@ -13,6 +13,7 @@ import { refusalOf, senderOf, writeAsMember } from '../services/gmNow';
 import { CreateDiceMacroSchema, UpdateDiceMacroSchema, MAX_MACROS_PER_CAMPAIGN } from '../validators/diceMacros';
 import logger from '../utils/logger';
 import { roomForOneMore, TooManyOwned } from '../utils/ownerLimit';
+import { firstIssueMessage } from '../validators/issueMessages';
 
 const router = Router();
 
@@ -48,7 +49,7 @@ router.post('/:campaignId/macros', campaignMember, async (req: AuthenticatedRequ
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid macro',
+        message: firstIssueMessage(parsed.error, 'Invalid macro'),
       });
     }
 
@@ -120,7 +121,7 @@ router.put('/:campaignId/macros/:macroId', campaignMember, async (req: Authentic
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid macro',
+        message: firstIssueMessage(parsed.error, 'Invalid macro'),
       });
     }
 

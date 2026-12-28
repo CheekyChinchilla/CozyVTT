@@ -16,6 +16,7 @@ import { systemsCompatible } from '../utils/gameSystemCompatibility';
 import { clearGmNotes, sheetUnavailable } from '../utils/gmNotes';
 import { GAME_SYSTEM_NOT_AVAILABLE } from '../game-systems';
 import { standingInvitation } from '../utils/invitationState';
+import { firstIssueMessage } from '../validators/issueMessages';
 
 const router = Router();
 
@@ -98,7 +99,7 @@ router.post('/:id/accept', authenticated, async (req: AuthenticatedRequest, res:
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid character selection',
+        message: firstIssueMessage(parsed.error, 'Invalid character selection'),
       });
     }
     const { characterIds } = parsed.data;

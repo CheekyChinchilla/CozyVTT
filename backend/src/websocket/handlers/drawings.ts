@@ -38,6 +38,7 @@ import {
   type DrawingAddedBroadcast, type DrawingRemovedBroadcast, type DrawingsClearedBroadcast, type DrawingPreviewedBroadcast,
   type DrawingsStateBroadcast,
 } from '../../services/mapDrawings';
+import { firstIssueMessage } from '../../validators/issueMessages';
 
 /** What a drawing write reads of the map under its lock: whose it is, its extent, and its campaign's state. */
 const LOCKED_MAP = {
@@ -113,7 +114,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       if (!withinCeiling(socket, 'drawing:add', ack)) return;
       const parsed = DrawingAddEventSchema.safeParse(data);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? 'Invalid drawing');
+        refuse(firstIssueMessage(parsed.error, 'Invalid drawing'));
         return;
       }
       const { mapId, drawing, previewId } = parsed.data;
@@ -195,7 +196,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       if (!withinCeiling(socket, 'drawing:remove', ack)) return;
       const parsed = DrawingRemoveEventSchema.safeParse(data);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? DRAWING_NOT_FOUND);
+        refuse(firstIssueMessage(parsed.error, DRAWING_NOT_FOUND));
         return;
       }
       const { mapId, drawingId } = parsed.data;
@@ -251,7 +252,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }
       const parsed = DrawingClearMineEventSchema.safeParse(data);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? MAP_NOT_FOUND);
+        refuse(firstIssueMessage(parsed.error, MAP_NOT_FOUND));
         return;
       }
       const { mapId } = parsed.data;
@@ -307,7 +308,7 @@ export function registerDrawingHandlers(io: Server, socket: AuthenticatedSocket)
       }
       const parsed = DrawingClearEventSchema.safeParse(data);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? MAP_NOT_FOUND);
+        refuse(firstIssueMessage(parsed.error, MAP_NOT_FOUND));
         return;
       }
       const { mapId, layer, authorId } = parsed.data;

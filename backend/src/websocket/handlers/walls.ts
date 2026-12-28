@@ -24,6 +24,7 @@ import { wallOutsideMap, WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps'
 import { roleIn, withMapLockedFor } from '../mapAccess';
 import { echoedOpId } from '../opId';
 import { ackFrom, refuseRequest } from '../ack';
+import { firstIssueMessage } from '../../validators/issueMessages';
 
 /** What a wall edit reads of the map to check it: whose it is, and its extent. */
 const EXTENT = { campaignId: true, width: true, height: true, gridSize: true } as const;
@@ -124,7 +125,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
 
       const parsed = WallSegmentSchema.safeParse(data.segment);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? 'Invalid wall segment');
+        refuse(firstIssueMessage(parsed.error, 'Invalid wall segment', 'segment'));
         return;
       }
 
@@ -241,7 +242,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
 
       const parsed = WallPartsSchema.safeParse(data.segments);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? 'Invalid segments array');
+        refuse(firstIssueMessage(parsed.error, 'Invalid segments array', 'segments'));
         return;
       }
 
@@ -304,7 +305,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
 
       const parsed = WallSegmentSchema.safeParse(data.segment);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? 'Invalid wall segment');
+        refuse(firstIssueMessage(parsed.error, 'Invalid wall segment', 'segment'));
         return;
       }
 
@@ -439,7 +440,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
 
       const parsed = WallSegmentsArraySchema.safeParse(data.segments);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? 'Invalid segments array');
+        refuse(firstIssueMessage(parsed.error, 'Invalid segments array', 'segments'));
         return;
       }
 

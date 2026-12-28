@@ -307,6 +307,12 @@ info:
       404 for an unknown campaign.
     - **403** with `code: PASSWORD_CHANGE_REQUIRED` or `code: MFA_ENROLMENT_REQUIRED`,
       and the setup-gate 403, as described above and below.
+    - **400** `{ error: 'Validation Error', message }` for a value the route
+      does not take. `message` is about the first problem found and, where it
+      is no sentence of the route's own, starts with the field's path:
+      `x: Invalid input: expected number, received undefined`, or
+      `lights.1.color: Invalid input: expected string, received number` in a
+      list.
     - **413** `{ error: 'Payload Too Large' }` for a JSON body over 1 MB, and
       **400** `{ error: 'Bad Request' }` for a body that is not valid JSON.
     - **415** `{ error: 'Unsupported Media Type', message }` for a body in a
@@ -3070,10 +3076,8 @@ paths:
       description: |
         Update campaign settings (GM only). Every field is optional and is
         validated when present; a bad value is a 400 whose message describes
-        the first problem found. Most messages name the field; a value of the
-        wrong type for `name` or `description`, a `spiritLayerStyle` over 100
-        characters and most `vibeSettings` problems get a generic message
-        such as `Invalid input: expected string, received number`.
+        the first problem found and names the field, such as
+        `name: Invalid input: expected string, received number`.
         Unknown fields are ignored. Changing `gameSystem` after characters
         have been created logs a warning, but the change is still allowed,
         between the systems CozyVTT ships and none. A change to or from an
@@ -3937,8 +3941,8 @@ paths:
           description: >-
             `userId` is text that is not a user id (`Validation Error`, "A
             campaign member must be named by their user id"), is missing or
-            not text (`Validation Error`, "Invalid input: expected string,
-            received undefined" or the type received), or names the sitting
+            not text (`Validation Error`, "userId: Invalid input: expected
+            string, received undefined" or the type received), or names the sitting
             GM (`Bad Request`, "That member is already the GM").
           content:
             application/json:
@@ -4017,8 +4021,8 @@ paths:
           description: >-
             `userId` is text that is not a user id (`Validation Error`, "A
             campaign member must be named by their user id"), is missing or
-            not text (`Validation Error`, "Invalid input: expected string,
-            received undefined" or the type received), or names the sitting
+            not text (`Validation Error`, "userId: Invalid input: expected
+            string, received undefined" or the type received), or names the sitting
             GM (`Bad Request`, "That member is already the GM").
           content:
             application/json:

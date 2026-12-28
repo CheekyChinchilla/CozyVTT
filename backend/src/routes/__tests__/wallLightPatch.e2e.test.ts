@@ -102,3 +102,16 @@ describe('PATCH /walls/:sid', () => {
     expect((await gm.patch(`${base(mapId)}/walls/${door.id}`).send({ type: 'portcullis' })).status).toBe(400);
   });
 });
+
+it.each<[what: string, method: 'post' | 'put' | 'patch', path: string, body: object, said: string]>([
+  ['a light without its place', 'post', '/lights', { brightRadius: 4, dimRadius: 8, color: '#ffcc66' }, 'x: Invalid input: expected number, received undefined'],
+  ['a change of a light to one of no colour', 'patch', `/lights/${torch.id}`, { color: 7 }, 'color: Invalid input: expected string, received number'],
+  ['a list with such a light', 'put', '/lights', { lights: [torch, { ...torch, id: randomUUID(), y: null }] }, 'lights.1.y: Invalid input: expected number, received null'],
+  ['no list of lights', 'put', '/lights', {}, 'lights: Invalid input: expected array, received undefined'],
+  ['a wall without its end', 'post', '/walls', { x1: 0, y1: 0, x2: 50, type: 'wall' }, 'y2: Invalid input: expected number, received undefined'],
+  ['no list of walls', 'put', '/walls', {}, 'segments: Invalid input: expected array, received undefined'],
+  ['a fog change of no squares', 'post', '/fog/operation', { op: 'reveal' }, 'cells: Invalid input: expected array, received undefined'],
+])('names the field: %s', async (_what, method, path, body, said) => {
+  const { status, body: answer } = await gm[method](`${base(await newMap())}${path}`).send(body);
+  expect({ status, message: (answer as { message: string }).message }).toEqual({ status: 400, message: said });
+});

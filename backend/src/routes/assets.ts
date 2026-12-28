@@ -67,6 +67,7 @@ import {
 } from '../validators/assets';
 import { escapeLikePattern } from '../utils/likePattern';
 import { writeAdminLog } from '../services/systemLog';
+import { firstIssueMessage } from '../validators/issueMessages';
 
 const router = Router();
 
@@ -937,7 +938,7 @@ router.post('/documents', authenticated, uploadLimiter, async (req: Authenticate
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid document',
+        message: firstIssueMessage(parsed.error, 'Invalid document'),
       });
     }
     const { name, description, format, content, scope, campaignId } = parsed.data;
@@ -1019,7 +1020,7 @@ router.put('/documents/:id/content', authenticated, judgedAsItIsNow(async (req, 
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid content',
+        message: firstIssueMessage(parsed.error, 'Invalid content'),
       });
     }
 
@@ -1722,7 +1723,7 @@ router.patch('/:id/scope', authenticated, judgedAsItIsNow(async (req, res, until
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'scope must be GLOBAL, USER, or CAMPAIGN',
+        message: firstIssueMessage(parsed.error, 'scope must be GLOBAL, USER, or CAMPAIGN'),
       });
     }
     const { scope, campaignId } = parsed.data;

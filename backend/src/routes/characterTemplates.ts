@@ -51,6 +51,7 @@ import { holdOwnerCreates } from '../utils/ownerLimit';
 import logger from '../utils/logger';
 import { unknownGameSystemRefusal } from '../game-systems/unknownSystem';
 import { escapeLikePattern } from '../utils/likePattern';
+import { firstIssueMessage } from '../validators/issueMessages';
 
 const router = Router();
 
@@ -375,7 +376,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid template data',
+        message: firstIssueMessage(parsed.error, 'Invalid template data'),
       });
     }
     const { name, description, tokenImageUrl, gameSystem, packageVersion } = parsed.data;
@@ -454,7 +455,7 @@ async function templateEdit(req: AuthenticatedRequest) {
   if (!parsed.success) {
     return { refused: { status: 400, body: {
       error: 'Validation Error',
-      message: parsed.error.issues[0]?.message ?? 'Invalid template data',
+      message: firstIssueMessage(parsed.error, 'Invalid template data'),
     } } };
   }
   const data = parsed.data;

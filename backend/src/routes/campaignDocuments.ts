@@ -13,6 +13,7 @@ import { canReadAsset, mayChangeAsset } from '../services/permissions';
 import { refusalOf, senderOf, writeAsGm } from '../services/gmNow';
 import { LinkDocumentSchema } from '../validators/campaignDocuments';
 import logger from '../utils/logger';
+import { firstIssueMessage } from '../validators/issueMessages';
 
 const router = Router();
 
@@ -118,7 +119,7 @@ router.post('/:campaignId/documents', campaignGM, async (req: AuthenticatedReque
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid request',
+        message: firstIssueMessage(parsed.error, 'Invalid request'),
       });
     }
 

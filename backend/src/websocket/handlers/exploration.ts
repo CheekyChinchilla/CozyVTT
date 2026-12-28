@@ -30,6 +30,7 @@ import { roleIn, roleSince } from '../mapAccess';
 import { changeThatWaits, LIVE_CHANGE, notMade } from '../../services/changeThatWaits';
 import { gmEventRefusal, holdToGm } from '../../services/gmNow';
 import { inBackgroundAfter, type WaitingWork } from '../../utils/backgroundWork';
+import { firstIssueMessage } from '../../validators/issueMessages';
 
 const MAP_SELECT = {
   campaignId: true, explorationEnabled: true, width: true, height: true, gridSize: true,
@@ -264,7 +265,7 @@ export function registerExplorationHandlers(io: Server, socket: AuthenticatedSoc
 
       const parsed = ExplorationRevealSchema.safeParse(data);
       if (!parsed.success) {
-        socket.emit('error', { message: parsed.error.issues[0]?.message ?? 'Invalid exploration data' });
+        socket.emit('error', { message: firstIssueMessage(parsed.error, 'Invalid exploration data') });
         return;
       }
       const { mapId, cells, userId: named, ...seen } = parsed.data;

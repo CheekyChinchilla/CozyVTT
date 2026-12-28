@@ -509,7 +509,7 @@ Get a single campaign's details. The embedded `maps` and `characters` arrays con
 
 ### `PUT /api/campaigns/:id`
 
-Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found. Most name the field; a value of the wrong type for `name` or `description`, a `spiritLayerStyle` over 100 characters and most `vibeSettings` problems get a generic message such as "Invalid input: expected string, received number". A `spiritLayerEnabled` that changes what is stored is told to the live table as the GM's own switch is: `spirit_layer.toggled`, `map.changed` with the tokens each member is sent now, and their `initiative.state` where it changed.
+Update campaign properties (GM only). Every field is optional and is validated when present: `name` (1–200 characters), `description` (up to 5000, or `null` to clear), `status` (`PREPARATION`, `COMPLETED` or `ARCHIVED`, and only while no session is running or paused; starting, pausing and ending a session set the others), `gameSystem` (or `null`), `vibeSettings`, `spiritLayerEnabled`, `spiritLayerStyle`, `chatCooldownEnabled`, `chatCooldownSeconds` (1–300), `playersMayDraw` (whether players may draw on the map; the GM always may). A bad value is a `400` whose `message` describes the first problem found and names the field, such as "name: Invalid input: expected string, received number". A `spiritLayerEnabled` that changes what is stored is told to the live table as the GM's own switch is: `spirit_layer.toggled`, `map.changed` with the tokens each member is sent now, and their `initiative.state` where it changed.
 
 A `gameSystem` that would change the campaign to or from an installed game system package answers `400` with "A campaign cannot be changed to or from a game system an administrator installed. Make a new campaign instead."; changes between the three systems CozyVTT ships and none work.
 
@@ -702,8 +702,8 @@ from the campaign, or leave it. Everything else a GM does follows the role.
 
 Rejected with `400` if `userId` is text that is not a user id ("A campaign
 member must be named by their user id"; a missing `userId`, or one that is not
-text, gets a generic message such as "Invalid input: expected string, received
-undefined") or names the sitting GM ("That member is already the
+text, gets "userId: Invalid input: expected string, received
+undefined" or the like) or names the sitting GM ("That member is already the
 GM"), `404` if the campaign does not exist ("Campaign not found",
 checked before the caller is) or the named user is not a member ("That user is
 not a member of this campaign"), and `403` if the caller is none of the three
@@ -2234,6 +2234,12 @@ accept and the shared `401`, and the character check (`GET /api/characters/:id/v
 `isValid` and a list of `errors`. Some errors add a `code` for a program to act on, such as
 `PASSWORD_CHANGE_REQUIRED`, `MFA_ENROLMENT_REQUIRED`, `NOT_SIGNED_IN`, `SIGN_IN_EXPIRED` and `CONFIRM_WITH_PROVIDER`. Read the status code first, then `code` if there is
 one, then `message`.
+
+A `400` for a value of the wrong type or size is about the first problem found.
+Where its `message` is no sentence of the route's own, it starts with the path
+of the field: `x: Invalid input: expected number, received undefined`, or
+`lights.1.color: ...` for the second of a list. The live table's `error` and
+refused acknowledgements say it the same way.
 
 ### Common HTTP Status Codes
 

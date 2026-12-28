@@ -17,6 +17,7 @@ import { tellInMapTurn } from '../../utils/mapTokens';
 import { sendMapToGm } from '../mapNews';
 import { roleIn, withMapLockedFor } from '../mapAccess';
 import { ackFrom, refuseRequest } from '../ack';
+import { firstIssueMessage } from '../../validators/issueMessages';
 
 /** What anyone but the GM is answered. */
 const GM_ONLY = 'Only GMs can modify fog of war';
@@ -57,12 +58,12 @@ export function registerFogHandlers(io: Server, socket: AuthenticatedSocket): vo
 
       const parsed = FogOperationSchema.safeParse(data.operation);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? 'Invalid fog operation');
+        refuse(firstIssueMessage(parsed.error, 'Invalid fog operation', 'operation'));
         return;
       }
       const seen = SeenMapSchema.safeParse(data);
       if (!seen.success) {
-        refuse(seen.error.issues[0]?.message ?? 'Invalid fog operation');
+        refuse(firstIssueMessage(seen.error, 'Invalid fog operation'));
         return;
       }
 

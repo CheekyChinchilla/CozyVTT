@@ -17,6 +17,7 @@ import { DiceRollSchema } from '../../validators/dice';
 import { ackFrom, refuseRequest } from '../ack';
 import { MayNotRollNow, playersToldOfRoll, storedForTold, storeRoll } from '../tokenRolls';
 import { NOT_IN_CAMPAIGN, refusalFor, roleIn } from '../mapAccess';
+import { firstIssueMessage } from '../../validators/issueMessages';
 
 const CLEAR_GM_ONLY = 'Only the GM can clear roll history';
 const SPECTATORS_CANNOT_ROLL = 'Spectators cannot roll dice';
@@ -56,7 +57,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       // they are bounded here (validators/dice.ts).
       const parsed = DiceRollSchema.safeParse(data);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? 'Dice expression required');
+        refuse(firstIssueMessage(parsed.error, 'Dice expression required'));
         return;
       }
       const { expression, characterName, purpose, tokenId, mapId } = parsed.data;

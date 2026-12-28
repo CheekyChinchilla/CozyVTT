@@ -49,6 +49,7 @@ import { sheetKeepingRetired, sheetWithoutRetiredEntry } from '../game-systems/r
 import { TOO_MUCH_WITHOUT_PLACE, sheetToCreate } from '../game-systems/createdSheet';
 import { PACKAGE_RETIRED_KEY } from '../utils/rules/packageRetired';
 import { PACKAGE_FIELD_ID_PATTERN } from '../validators/game-systems/sheetLimits';
+import { firstIssueMessage } from '../validators/issueMessages';
 
 const router = Router();
 
@@ -284,7 +285,7 @@ router.post('/', authenticated, judgedAsItIsNow(async (req, res, until) => {
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid character data',
+        message: firstIssueMessage(parsed.error, 'Invalid character data'),
       });
     }
     const { name, tokenImageUrl, gameSystem, campaignId, packageVersion } = parsed.data;
@@ -748,7 +749,7 @@ router.put('/:id', authenticated, judgedAsItIsNow(async (req, res, until) => {
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid character data',
+        message: firstIssueMessage(parsed.error, 'Invalid character data'),
       });
     }
     const { name, tokenImageUrl, gameSystem, systemChecksum, updatedAt: loadedAt } = parsed.data;

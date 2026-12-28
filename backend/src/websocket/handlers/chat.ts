@@ -15,6 +15,7 @@ import { NOT_IN_CAMPAIGN, roleNow } from '../mapAccess';
 import { ChatMessageSchema, CHAT_CONTENT_REFUSAL, WHISPER_RECIPIENT_REFUSAL, WHISPER_SELF_REFUSAL } from '../../validators/chat';
 import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
 import { whisperRecipient } from '../../services/permissions';
+import { firstIssueMessage } from '../../validators/issueMessages';
 
 /**
  * The `chat.message` the server sends each member who may read the message.
@@ -87,7 +88,7 @@ export function registerChatHandlers(io: Server, socket: AuthenticatedSocket): v
       // The content arrives trimmed, its length counted before (validators/chat.ts).
       const parsed = ChatMessageSchema.safeParse(data);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? CHAT_CONTENT_REFUSAL);
+        refuse(firstIssueMessage(parsed.error, CHAT_CONTENT_REFUSAL));
         return;
       }
       const { content, type: askedType, clientId, recipientId } = parsed.data;

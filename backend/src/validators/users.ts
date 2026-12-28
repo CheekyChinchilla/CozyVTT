@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import { sanitizeInput } from '../utils/validation';
 import { DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from './accountLimits';
+import { firstIssueMessage } from './issueMessages';
 
 /** The most characters a display name has (accountLimits.ts). */
 export const MAX_DISPLAY_NAME_LENGTH = DISPLAY_NAME_MAX_LENGTH;
@@ -92,7 +93,7 @@ export const displayNameSchema = z
 export function parseDisplayName(value: unknown): { ok: true; name: string } | { ok: false; message: string } {
   const parsed = displayNameSchema.safeParse(value);
   if (parsed.success) return { ok: true, name: parsed.data };
-  return { ok: false, message: parsed.error.issues[0]?.message ?? 'Invalid display name' };
+  return { ok: false, message: firstIssueMessage(parsed.error, 'Invalid display name') };
 }
 
 /**

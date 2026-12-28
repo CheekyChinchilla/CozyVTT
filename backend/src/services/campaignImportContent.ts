@@ -51,6 +51,7 @@ import type { SystemPackage } from '../validators/systemPackage/schema';
 import { statBlockWithText } from '../game-systems/packageConversion';
 import { creatureValuesText, splitCreatureValues, valuesMovedLine } from '../game-systems/creatureValues';
 import { PACKAGE_ID_PATTERN } from '../validators/game-systems/sheetLimits';
+import { firstIssueMessage } from '../validators/issueMessages';
 
 // ── The report ──────────────────────────────────────────────────────────────
 
@@ -396,7 +397,7 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
 
   const parsed = ImportMapSchema.safeParse(raw);
   if (!parsed.success) {
-    report.skip('map', label(rawName, fallbackName), parsed.error.issues[0]?.message ?? 'It is not a map CozyVTT can read.');
+    report.skip('map', label(rawName, fallbackName), firstIssueMessage(parsed.error, 'It is not a map CozyVTT can read.'));
     return null;
   }
   const map = parsed.data;

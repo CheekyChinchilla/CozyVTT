@@ -22,6 +22,7 @@ import { lightOutsideMap, LIGHT_OUTSIDE_MAP_MESSAGE } from '../../validators/map
 import { roleIn, withMapLockedFor } from '../mapAccess';
 import { echoedOpId } from '../opId';
 import { ackFrom, refuseRequest } from '../ack';
+import { firstIssueMessage } from '../../validators/issueMessages';
 
 /** What a light edit reads of the map to check it: whose it is, and its extent. */
 const EXTENT = { campaignId: true, width: true, height: true, gridSize: true } as const;
@@ -68,7 +69,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
 
       const parsed = LightSourceSchema.safeParse(data.light);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? 'Invalid light source');
+        refuse(firstIssueMessage(parsed.error, 'Invalid light source', 'light'));
         return;
       }
 
@@ -180,7 +181,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
 
       const parsed = LightSourceSchema.safeParse(data.light);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? 'Invalid light source');
+        refuse(firstIssueMessage(parsed.error, 'Invalid light source', 'light'));
         return;
       }
 
@@ -243,7 +244,7 @@ export function registerLightHandlers(io: Server, socket: AuthenticatedSocket): 
 
       const parsed = LightSourcesArraySchema.safeParse(data.lights);
       if (!parsed.success) {
-        refuse(parsed.error.issues[0]?.message ?? 'Invalid lights array');
+        refuse(firstIssueMessage(parsed.error, 'Invalid lights array', 'lights'));
         return;
       }
 

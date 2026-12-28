@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { DISTANCE_UNITS, GRID_REPEAT, GRID_TYPES, type GridType } from '../utils/rules/mapGrid';
 import { MAP_LIMITS, MAX_COORDINATE, MAX_FOG_CELLS } from './mapLimits';
 import { readLights, readWalls } from '../utils/prisma-json';
+import { firstIssueMessage } from './issueMessages';
 
 export { MAP_LIMITS, MAX_COORDINATE, MAX_FOG_CELLS };
 
@@ -157,7 +158,7 @@ export const MapDimensionsSchema = z.object({
 /** The first problem with a value sent for one of a map's dimensions, or null. */
 export function dimensionProblem(schema: z.ZodType, value: unknown): string | null {
   const parsed = schema.safeParse(value);
-  return parsed.success ? null : (parsed.error.issues[0]?.message ?? 'Invalid map size');
+  return parsed.success ? null : firstIssueMessage(parsed.error, 'Invalid map size');
 }
 
 // ── Where walls and lights may be ───────────────────────────────────────────

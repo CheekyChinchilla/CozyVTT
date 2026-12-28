@@ -15,6 +15,7 @@ import { toJson } from '../utils/prisma-json';
 import { waitAtMost } from './changeThatWaits';
 import { holdToAdmin } from './platformAdmins';
 import logger from '../utils/logger';
+import { firstIssueMessage } from '../validators/issueMessages';
 
 // ─── Open5e API Types ───────────────────────────────────────────
 
@@ -341,7 +342,7 @@ export async function seedSrdCreatures(prisma: PrismaClient, options: SeedOption
       const checked = NpcStatBlockSchema.safeParse(data.statBlock);
       if (!checked.success) {
         rejected++;
-        logger.warn(`Left out SRD creature "${monster.name}": ${checked.error.issues[0]?.message ?? 'invalid stat block'}`);
+        logger.warn(`Left out SRD creature "${monster.name}": ${firstIssueMessage(checked.error, 'invalid stat block')}`);
         continue;
       }
       if (!ready.has(data.name)) ready.set(data.name, { monster, data: { ...data, statBlock: checked.data } });

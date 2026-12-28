@@ -11,6 +11,7 @@ import path from 'path';
 import { z } from 'zod';
 import { ASSET_LIMITS, DRAWN_MAP_TAG, DRAWN_MAP_TAG_REFUSAL } from './assetLimits';
 import { cutText } from '../utils/cutText';
+import { firstIssueMessage } from './issueMessages';
 
 export const MAX_ASSET_NAME_LENGTH = ASSET_LIMITS.maxNameLength;
 const MAX_ASSET_DESCRIPTION_LENGTH = ASSET_LIMITS.maxDescriptionLength;
@@ -92,7 +93,7 @@ export interface UploadMetadata {
 export function parseUploadMetadata(body: unknown): { ok: true; value: UploadMetadata } | { ok: false; message: string } {
   const parsed = UploadMetadataSchema.safeParse(body ?? {});
   if (!parsed.success) {
-    return { ok: false, message: parsed.error.issues[0]?.message ?? 'Invalid upload details' };
+    return { ok: false, message: firstIssueMessage(parsed.error, 'Invalid upload details') };
   }
   return {
     ok: true,

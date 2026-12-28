@@ -17,7 +17,7 @@ import { broadcastMapData, resendDrawings } from '../websocket/shared';
 import { clearState as clearCombatState } from '../websocket/initiativeState';
 import { beforeAnEmail, isSmtpConfigured, sendCampaignInvitationEmail } from '../services/email';
 import { DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
-import { issueMessages } from '../validators/issueMessages';
+import { firstIssueMessage, issueMessages } from '../validators/issueMessages';
 import { storeVibeSettings, tellOfVibeSave, vibeAudioRefusal } from '../services/vibeSave';
 import { waitAMomentFor } from '../utils/backgroundWork';
 import { prepareCampaignExport, ExportTooLargeError, type PreparedExport } from '../services/campaignExporter';
@@ -234,7 +234,7 @@ router.post('/', authenticated, async (req: AuthenticatedRequest, res: Response)
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid campaign data',
+        message: firstIssueMessage(parsed.error, 'Invalid campaign data'),
       });
     }
     const { name, description, gameSystem } = parsed.data;
@@ -489,7 +489,7 @@ router.put('/:campaignId', campaignGM, async (req: AuthenticatedRequest, res: Re
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid campaign data',
+        message: firstIssueMessage(parsed.error, 'Invalid campaign data'),
       });
     }
     const { name, description, status, vibeSettings, spiritLayerEnabled, spiritLayerStyle, gameSystem, chatCooldownEnabled, chatCooldownSeconds, playersMayDraw } = parsed.data;
@@ -704,7 +704,7 @@ router.delete('/:campaignId', authenticated, async (req: AuthenticatedRequest, r
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid deletion request',
+        message: firstIssueMessage(parsed.error, 'Invalid deletion request'),
       });
     }
 
@@ -851,7 +851,7 @@ router.post('/:campaignId/invite', campaignGM, invitationEmailLimiter, async (re
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid invitation',
+        message: firstIssueMessage(parsed.error, 'Invalid invitation'),
       });
     }
     const { userId, expiresInDays } = parsed.data;
@@ -1293,7 +1293,7 @@ async function transferGMSeat(req: AuthenticatedRequest, res: Response) {
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid transfer request',
+        message: firstIssueMessage(parsed.error, 'Invalid transfer request'),
       });
     }
     const { userId: incomingId } = parsed.data;
@@ -1796,7 +1796,7 @@ router.post('/:campaignId/notes', campaignMember, async (req: AuthenticatedReque
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid note',
+        message: firstIssueMessage(parsed.error, 'Invalid note'),
       });
     }
 
@@ -1866,7 +1866,7 @@ router.put('/:campaignId/notes/:noteId', campaignMember, async (req: Authenticat
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid note',
+        message: firstIssueMessage(parsed.error, 'Invalid note'),
       });
     }
 
@@ -2004,7 +2004,7 @@ router.put('/:campaignId/sessions/:sessionId/notes', campaignGM, async (req: Aut
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid session notes',
+        message: firstIssueMessage(parsed.error, 'Invalid session notes'),
       });
     }
 
@@ -2174,7 +2174,7 @@ router.put('/:campaignId/sessions/:sessionId/end', campaignGM, async (req: Authe
     if (!parsed.success) {
       return res.status(400).json({
         error: 'Validation Error',
-        message: parsed.error.issues[0]?.message ?? 'Invalid request',
+        message: firstIssueMessage(parsed.error, 'Invalid request'),
       });
     }
     const saveState = parsed.data.saveState ?? true;
@@ -2476,7 +2476,7 @@ router.post('/import/game-system', adminOnly, oneCampaignArchiveAtATime, campaig
 router.post('/import/system-check', authenticated, async (req: AuthenticatedRequest, res: Response) => {
   const parsed = ImportSystemCheckSchema.safeParse(req.body);
   if (!parsed.success) {
-    return res.status(400).json({ error: 'Validation Error', message: parsed.error.issues[0]?.message ?? 'Invalid request' });
+    return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(parsed.error, 'Invalid request') });
   }
   return res.json({ message: packageUnavailableMessage(parsed.data.gameSystem, parsed.data.packageVersion ?? null) });
 });

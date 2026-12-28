@@ -13,6 +13,7 @@ import { DeleteOrphanedFilesSchema } from '../validators/orphanedFiles';
 import { answeredBusy } from '../services/auth';
 import { writeAdminLog } from '../services/systemLog';
 import logger from '../utils/logger';
+import { firstIssueMessage } from '../validators/issueMessages';
 
 const router = Router();
 
@@ -46,7 +47,7 @@ router.delete('/orphaned-files', async (req, res) => {
   if (!parsed.success) {
     return res.status(400).json({
       error: 'Validation Error',
-      message: parsed.error.issues[0]?.message ?? 'List the files to delete in paths',
+      message: firstIssueMessage(parsed.error, 'List the files to delete in paths'),
     });
   }
   try {

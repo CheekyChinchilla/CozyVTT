@@ -522,6 +522,7 @@ The web client relies on Socket.io's own heartbeat and does not send `ping`. A s
 - "Token not found" - No token of the map has this id, or it is one the map would not send you and you do not control (hidden, under the fog, out of your sight or on the other plane); `token.move.start`, `token.move.end` and `initiative.roll` answer both alike
 - "Token position out of bounds" - Invalid coordinates
 - "Map not found" - Invalid map ID
+- "light.x: Invalid input: expected number, received undefined" - A field of the payload has a value of the wrong type or size: its path in the payload, then what is wrong with it
 - "Too many … at once. …" - A flood ceiling was reached; sent once, then further refusals are silent for ten seconds (see [Flood ceilings](#fog-lighting-and-explored-memory))
 - "Rate limit exceeded: too many dice rolls at once. Wait a few seconds, then roll again." - The `dice.roll` ceiling was reached; sent once in the same way
 - "Too many CozyVTT tabs or devices are open on this account at once (the most is 40). Close one, then reload this page." - The user already holds 40 open sockets; the server then closes this connection
