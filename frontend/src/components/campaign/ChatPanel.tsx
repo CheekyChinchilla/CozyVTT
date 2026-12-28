@@ -368,21 +368,21 @@ export default function ChatPanel() {
   }, [campaignId]);
 
   /**
-   * Resync chat history after a WebSocket reconnect.
+   * Resync chat history once the connection has joined the campaign.
    *
-   * The realtime stream may have missed messages while we were disconnected
-   * (the backend stores every message in Postgres, but only live subscribers
-   * see them in real time). On reconnect, read back from the newest message
+   * The realtime stream may have missed messages while we were disconnected,
+   * or not joined yet (the backend stores every message in Postgres, but only
+   * live subscribers see them in real time). On each join, read back from the newest message
    * until a page holds one already shown, and merge, deduping by id: reading
    * only the newest page left a lasting gap after a busy absence, behind
    * which Load More cannot reach. When MAX_RESYNC_PAGES do not get back to
    * what is shown, the list starts again from what was read, and Load More
    * carries on from there.
    *
-   * Driven by `joinedEpoch`, which counts joins of the campaign: every join
-   * after the first is a rejoin. The transport's own reconnect comes before
-   * the socket is back in the campaign's room, and a message sent in that
-   * gap would be missed by a read made then.
+   * Driven by `joinedEpoch`, which counts joins of the campaign: the first
+   * counts too where the panel read its history before it (useOnRejoin). The
+   * transport's own reconnect comes before the socket is back in the campaign's
+   * room, and a message sent in that gap would be missed by a read made then.
    */
   useOnRejoin(joinedEpoch, () => {
     if (!campaignId) return;

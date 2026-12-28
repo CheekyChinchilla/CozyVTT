@@ -129,8 +129,9 @@ interface CampaignContextState {
    */
   refreshCurrentMap: () => Promise<void>;
   /**
-   * After a reconnect: re-read what arrives only as events (the session's
-   * state, members' roles, the map the table is on) and reload that map.
+   * After the connection joined the campaign, again or for the first time:
+   * re-read what arrives only as events (the session's state, members' roles,
+   * the map the table is on) and reload that map.
    */
   catchUpAfterReconnect: () => Promise<void>;
   /**
@@ -300,6 +301,16 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
   // it; an edit of the map (updateMap) is not a move and is not counted.
   const tableMapRef = useRef<CampaignMap | null>(null);
   const tableSeq = useRef(0);
+  // How often this page's connection has joined the campaign, and of the
+  // table's map as it was last read, how often it had when that read began: a
+  // change told since then has reached the page, and an earlier one may not have.
+  const joins = useRef(0);
+  const tableRead = useRef<{ mapId: string; joins: number } | null>(null);
+  useEffect(() => {
+    const onJoined = () => { joins.current += 1; };
+    socketClient.on('authenticated', onJoined);
+    return () => { socketClient.off('authenticated', onJoined); };
+  }, []);
   const campaignRef = useRef<Campaign | null>(null);
   campaignRef.current = campaign;
   // Each change of the map on screen this page makes (Open to prepare, Back
@@ -380,7 +391,10 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     if (useGameStore.getState().loadingTokensOf === mapId) useGameStore.getState().expectTokensOf(null);
   };
   /** A read of the map on screen was given up on: the page says so, and offers to try again (MapLoadNotice). */
-  const tokensNotRead = (mapId: string) => useGameStore.getState().tokensNotRead(mapId);
+  const tokensNotRead = (mapId: string) => {
+    tableRead.current = null;
+    useGameStore.getState().tokensNotRead(mapId);
+  };
 
   // The atmosphere and the vibe's tint, worked out from a campaign as the
   // server holds it: on the first load, and after a reconnect, when the GM
@@ -426,9 +440,11 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
       if (data.currentMapId) {
         // Token events for the map that arrive while it is read wait for it.
         useGameStore.getState().expectTokensOf(data.currentMapId);
+        const joinsBefore = joins.current;
         try {
           const { map, spiritVisible } = await api.getMap(data.id, data.currentMapId);
           if (!isNewest()) return;
+          tableRead.current = { mapId: map.id, joins: joinsBefore };
           putTableMap(map);
           showTokensOf(map);
           setPlayerSpiritVisible(spiritVisible ?? false);
@@ -589,11 +605,13 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     }
   }, [campaign?.id, setPrepared, putTableMap, readMapAfterEdits]);
 
-  // Events sent while this page was offline are not replayed: a pause or an
-  // end, a member's role, a switch to another map, the vibe, the weather and
-  // ambient track, the spirit layer. Re-read them without the
-  // full reload's loading screen, then load the map the table is on now,
-  // which may not be the one this page had (a player may no longer read it).
+  // Events sent while this page was offline, or before its connection first
+  // joined, are not replayed: a pause or an end, a member's role, a switch to
+  // another map, the vibe, the weather and ambient track, the spirit layer.
+  // Re-read them without the full reload's loading screen, then load the map
+  // the table is on now, which may not be the one this page had (a player may
+  // no longer read it). It is not read again where its last read began after
+  // the join, as it can on the first.
   const catchUpAfterReconnect = useCallback(async () => {
     const campaignId = campaign?.id;
     if (!campaignId) return;
@@ -652,8 +670,10 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
     // map, or this user may no longer be its GM, while the page was away.
     const keepPreparing = prepared !== null && prepared.id !== mapId && isGm;
     let tableMap: CampaignMap | null = tableMapRef.current;
-    if (mapId) {
+    const isReadSince = joins.current > 0 && tableRead.current?.mapId === mapId && tableRead.current?.joins === joins.current && tableMap?.id === mapId;
+    if (mapId && !(isReadSince && (!prepared || keepPreparing))) {
       const tSeq = tableSeq.current;
+      const joinsBefore = joins.current;
       if (!keepPreparing) useGameStore.getState().expectTokensOf(mapId);
       try {
         const { map, spiritVisible } = await api.getMap(campaignId, mapId);
@@ -661,6 +681,7 @@ export function CampaignProvider({ children }: CampaignProviderProps) {
           stopExpecting(mapId);
           return;
         }
+        tableRead.current = { mapId: map.id, joins: joinsBefore };
         // A map.changed that came in meanwhile is newer than this read.
         // Decided once: putTableMap counts this read's own write.
         const newest = tSeq === tableSeq.current;

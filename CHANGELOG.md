@@ -89,6 +89,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **The page says so when it cannot load the map.** It showed the map without its tokens, or as it was before the connection was lost, and gave no sign that anything was missing. It now says so over the map, with a button to try again. See [I lost connection mid-session](docs/USER_GUIDE.md#i-lost-connection-mid-session).
 
+- **The table is up to date once the page has loaded.** What changed in the moment between the page reading the map and its connection being ready was missed until you reloaded: a creature hidden or moved, fog of war switched on, another map, a message in the chat. It is now read again.
+
 - **A new GM has the locked doors and the lights that are switched off as soon as they take the seat.** Until the page was reloaded, a locked door showed as a closed one and those lights were missing. They stayed on the map of the GM before them.
 
 - **A token moved again straight away keeps up with you.** A second arrow key or drop within a moment of the first could leave the token drawn on its earlier square, before it jumped to the new one. See [Moving Your Token](docs/PLAYER_GUIDE.md#moving-your-token).

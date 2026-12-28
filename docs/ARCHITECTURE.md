@@ -1077,9 +1077,13 @@ the pending retry and the connect under way, whether or not a socket is held.
 `WebSocketContext` follows
 every socket from the moment it is built (`socketClient.onCreated`), counts
 each `authenticated` as a join (`joinedEpoch`, which drives the catch-up
-after every rejoin, Retry included) and as connected, retries a first connect
+after every join, Retry included) and as connected, retries a first connect
 that left no socket behind, and reconnects at once when the page becomes
-visible again.
+visible again. The page reads the campaign, its map, the chat, the dice log and
+the roster while it connects, and what changed before it had joined reached it by
+no event. So whatever was read, or began to be, before a join is read again once
+that read is in (`useOnRejoin`), the first join's too. The table's map is left out
+where its own read began after the join.
 
 ### Answers and refusals
 

@@ -95,6 +95,13 @@ async function serverAccepts(socket: FakeSocket) {
   });
 }
 
+/** The page's first join, which it catches up on as on each later one. */
+async function firstJoin() {
+  await serverAccepts(current());
+  expect(catchUp).toHaveBeenCalledTimes(1);
+  catchUp.mockClear();
+}
+
 const status = () => screen.getByTestId('status').textContent;
 
 beforeEach(() => {
@@ -110,7 +117,7 @@ afterEach(() => {
 describe('Retry after Connection Error', () => {
   it('runs the catch-up once the page has joined again', async () => {
     render(<WebSocketProvider><Page /></WebSocketProvider>);
-    await serverAccepts(current());
+    await firstJoin();
     expect(status()).toBe('connected');
 
     // The connection drops and socket.io gives up.
@@ -161,7 +168,7 @@ describe('retrying', () => {
 
   it('keeps rebuilding the connection through a long server restart', async () => {
     render(<WebSocketProvider><Page /></WebSocketProvider>);
-    await serverAccepts(current());
+    await firstJoin();
 
     // The server closes every socket as it stops, and stays down for minutes:
     // each new socket times out without an answer.
@@ -189,7 +196,7 @@ describe('retrying', () => {
 describe('coming back to the page', () => {
   it('reconnects at once when a dropped page is shown again', async () => {
     render(<WebSocketProvider><Page /></WebSocketProvider>);
-    await serverAccepts(current());
+    await firstJoin();
     await act(async () => {
       current().connected = false;
       current().fire('disconnect', 'transport close');
