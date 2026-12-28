@@ -156,7 +156,6 @@ describe('a spot of colour to pick', () => {
     { why: "A theme's colours on that theme's own page, edged in its own shade by the style.", at: { 'components/appearance/ThemePicker.tsx': 3 } },
     { why: 'The colour laid over the map, or over the picture of one.', at: { 'components/campaign/ConfigureVibeModal.tsx': 1, 'components/campaign/MapCanvas.tsx': 1 } },
     { why: "A map's preview, or a token's first letter on its colour: pictures that say nothing by their edge.", at: { 'components/campaign/CreateMapModal.tsx': 1, 'components/campaign/TokenDetailsCard.tsx': 1, 'components/campaign/compact/tokenSheetHeader.tsx': 1 } },
-    { why: 'Bright colours on a dark panel, each 3:1 with it.', at: { 'components/campaign/GmWallControls.tsx': 1 } },
   ];
   const isWholeEdge = (edge: string | null) => edge !== null && !edge.includes('/');
   const edged = spots.filter(({ spot }) => isWholeEdge(spot.edge));
@@ -194,11 +193,11 @@ describe('a button that is one of a few choices, or that is on or off', () => {
   const EDGE = /^(?:border|inset-ring)-(.+)$/;
   /** The colours of its edge, whole or in part; the side an open tab shares with its panel is not one. */
   const edgesOf = (classes: string[]) => classes.flatMap((name) => EDGE.exec(name)?.[1] ?? []).filter((name) => isColour(name.split('/')[0]));
-  const edged = controls.filter(({ path, control }) => !DARK_TOOL_PANELS.includes(path) && control.isChoice && control.classes.some((name) => /^border(?:-2|-b-2)?$/.test(name)))
+  const edged = controls.filter(({ path, control }) => (control.isChoice || (DARK_TOOL_PANELS.includes(path) && control.name === 'button')) && control.classes.some((name) => /^border(?:-2|-b-2)?$/.test(name)))
     .flatMap(({ path, place, control }) => edgesOf(control.classes).map((edge) => ({ path, place, edge, outside: control.outside })));
 
   it.each(themes)('has an edge that shows in %s, chosen or not', (_name, theme) => {
-    expect(new Set(edged.map(({ place }) => place)).size).toBeGreaterThan(25);
+    expect(new Set(edged.map(({ place }) => place)).size).toBeGreaterThan(60);
     const faint = edged.flatMap(({ path, place, edge, outside }) => {
       const lowest = outside ? lowestOnFills(path, edge, outside, theme) : AA_LARGE;
       return lowest < AA_LARGE ? [`${place} ${edge} on ${outside?.join(' on ')}: ${lowest.toFixed(2)}`] : [];
@@ -209,7 +208,7 @@ describe('a button that is one of a few choices, or that is on or off', () => {
 
 it('a button with the second line of a chosen one says that it is chosen', () => {
   const chosen = controls.filter(({ control }) => control.name === 'button' && control.classes.includes('inset-ring'));
-  expect(new Set(chosen.map(({ place }) => place)).size).toBeGreaterThan(10);
+  expect(new Set(chosen.map(({ place }) => place)).size).toBeGreaterThan(20);
   expect([...new Set(chosen.filter(({ control }) => !control.isChoice).map(({ place }) => place))]).toEqual([]);
 });
 

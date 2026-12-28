@@ -145,6 +145,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Outlined buttons and those that offer a choice have an edge you can see.** In the **Token Manager**, **Create Map**, the Asset Library's upload window and others, the ones not chosen were barely outlined. The chosen one now has a double line, and a screen reader says which it is in **Atmosphere**, the **Vibe Tracker** and the picture lists too.
 
+- **The buttons in the dark tool panels over the map have an edge you can see.** In the GM's fog, light and wall panels, the drawing tools and **Mapmaker** they were hard to tell from the panel. The one you chose now has a double line, and in the GM's panels a screen reader says which it is.
+
 - **The open tab beside the map stands out in dark themes.** The icons of the other tabs were as light as its own. They are softer now, on the bar at the foot of a phone's screen too, and the line under the open tab is clearer.
 
 - **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes. A tool that is on now has a ring, so you can tell it from one that is off with the pointer on it. A screen reader says whether spirit tokens are shown.

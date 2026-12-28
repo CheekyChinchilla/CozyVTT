@@ -239,11 +239,12 @@ export default function GmLightControls({
           <div className="flex gap-1">
             <button
               type="button"
+              aria-pressed={lightMode === 'light-place'}
               onClick={() => toggleMode('light-place')}
               className={`flex-1 text-[11px] py-1.5 rounded transition-colors ${
                 lightMode === 'light-place'
-                  ? 'bg-amber-400/30 text-amber-200 border border-amber-400/50'
-                  : 'bg-stone-700/60 text-stone-300 border border-stone-600/50 hover:bg-stone-700'
+                  ? 'bg-amber-400/30 text-amber-200 border border-amber-400/80 inset-ring inset-ring-amber-400/80'
+                  : 'bg-stone-700/60 text-stone-300 border border-stone-400/75 hover:bg-stone-700'
               }`}
               title="Click on map to place a light source"
             >
@@ -251,11 +252,12 @@ export default function GmLightControls({
             </button>
             <button
               type="button"
+              aria-pressed={lightMode === 'light-select'}
               onClick={() => toggleMode('light-select')}
               className={`flex-1 text-[11px] py-1.5 rounded transition-colors ${
                 lightMode === 'light-select'
-                  ? 'bg-amber-400/30 text-amber-200 border border-amber-400/50'
-                  : 'bg-stone-700/60 text-stone-300 border border-stone-600/50 hover:bg-stone-700'
+                  ? 'bg-amber-400/30 text-amber-200 border border-amber-400/80 inset-ring inset-ring-amber-400/80'
+                  : 'bg-stone-700/60 text-stone-300 border border-stone-400/75 hover:bg-stone-700'
               }`}
               title="Click a light source to select and edit it; drag to move"
             >
@@ -295,6 +297,7 @@ export default function GmLightControls({
                       <button
                         key={p.label}
                         type="button"
+                        aria-pressed={isActive}
                         onClick={() => {
                           if (isEditing) {
                             updateSelected({ brightRadius: p.bright, dimRadius: p.dim });
@@ -304,8 +307,8 @@ export default function GmLightControls({
                         }}
                         className={`text-[10px] px-1.5 py-0.5 rounded transition-colors ${
                           isActive
-                            ? 'bg-amber-400/25 text-amber-200 border border-amber-400/40'
-                            : 'bg-stone-700/60 text-stone-300 border border-stone-600/40 hover:text-stone-200 hover:bg-stone-700'
+                            ? 'bg-amber-400/25 text-amber-200 border border-amber-400/80 inset-ring inset-ring-amber-400/80'
+                            : 'bg-stone-700/60 text-stone-300 border border-stone-400/75 hover:text-stone-200 hover:bg-stone-700'
                         }`}
                         title={`Bright: ${p.bright} sq, Dim: ${p.dim} sq`}
                       >
@@ -380,6 +383,7 @@ export default function GmLightControls({
                     <button
                       key={c.value}
                       type="button"
+                      aria-pressed={displayColor === c.value}
                       onClick={() => {
                         if (isEditing) updateSelected({ color: c.value });
                         else updateDefaults({ color: c.value });
@@ -433,7 +437,7 @@ export default function GmLightControls({
                 <button
                   type="button"
                   onClick={onDeleteSelected}
-                  className="text-[11px] py-1 rounded-sm bg-red-500/15 text-red-300 border border-red-500/30 hover:bg-red-500/25 transition-colors"
+                  className="text-[11px] py-1 rounded-sm bg-red-500/15 text-red-300 border border-red-400 hover:bg-red-500/25 transition-colors"
                 >
                   Delete Light
                 </button>
@@ -449,8 +453,8 @@ export default function GmLightControls({
               onBlur={() => setConfirmClear(false)}
               className={`text-[11px] py-1 rounded transition-colors ${
                 confirmClear
-                  ? 'bg-red-500/20 text-red-300 border border-red-500/40'
-                  : 'bg-stone-700/60 text-stone-300 border border-stone-600/40 hover:text-stone-200'
+                  ? 'bg-red-500/20 text-red-300 border border-red-400'
+                  : 'bg-stone-700/60 text-stone-300 border border-stone-400/75 hover:text-stone-200'
               }`}
             >
               {confirmClear ? 'Confirm Clear All' : `Clear All (${lightCount})`}

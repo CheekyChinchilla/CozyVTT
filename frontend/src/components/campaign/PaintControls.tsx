@@ -116,14 +116,14 @@ export const SELECTION_BUTTONS: ReadonlyArray<{ label: string; act: keyof Omit<P
 ];
 
 /** A choice pressed: its own colours win over a button's plain ones (Tailwind's aria-pressed variant). */
-const CHOSEN = 'aria-pressed:bg-amber-400/30 aria-pressed:text-amber-100 aria-pressed:border-amber-400/70';
+const CHOSEN = 'aria-pressed:bg-amber-400/30 aria-pressed:text-amber-100 aria-pressed:border-amber-400/80 aria-pressed:inset-ring aria-pressed:inset-ring-amber-400/80';
 
 const toolButton = (on: boolean) =>
   `touch-target inline-flex items-center justify-center w-8 h-8 rounded border transition-colors ${
-    on ? 'bg-amber-400/30 text-amber-200 border-amber-400/60' : 'bg-stone-700/60 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+    on ? 'bg-amber-400/30 text-amber-200 border-amber-400/80 inset-ring inset-ring-amber-400/80' : 'bg-stone-700/60 text-stone-300 border-stone-400/75 hover:bg-stone-700'
   }`;
 
-const actionButton = 'touch-target inline-flex items-center justify-center gap-1 px-2 h-8 rounded border text-[11px] bg-stone-700/60 text-stone-300 border-stone-600/50 hover:bg-stone-700 disabled:opacity-40 disabled:cursor-not-allowed';
+const actionButton = 'touch-target inline-flex items-center justify-center gap-1 px-2 h-8 rounded border text-[11px] bg-stone-700/60 text-stone-300 border-stone-400/75 hover:bg-stone-700 disabled:opacity-40 disabled:cursor-not-allowed';
 
 export default function PaintControls({ settings, onSettingsChange, canUndo, canRedo, onUndo, onRedo, unsaved, onSave, saving, onDownload, signedOut = false, onClose, selection }: PaintControlsProps) {
   const [slot, setSlot] = useState<Slot>('colour');
@@ -152,7 +152,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
           onClick={onClose}
           aria-label="Done painting"
           title="Put Mapmaker away; what is not saved stays on the map"
-          className="touch-target inline-flex items-center justify-center gap-1 h-7 px-1.5 rounded border border-stone-600/60 text-[11px] text-stone-300 hover:text-white hover:bg-stone-700"
+          className="touch-target inline-flex items-center justify-center gap-1 h-7 px-1.5 rounded border border-stone-400/75 text-[11px] text-stone-300 hover:text-white hover:bg-stone-700"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
           Done
@@ -240,7 +240,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
               title={`${label}: the palette sets it while it is chosen`}
               onClick={() => setSlot(which)}
               className={`touch-target inline-flex items-center gap-1.5 px-1.5 h-7 rounded border text-[10px] ${
-                slot === which ? 'border-amber-400/60 bg-amber-400/15 text-amber-100' : 'border-stone-600/50 text-stone-300'
+                slot === which ? 'border-amber-400/80 inset-ring inset-ring-amber-400/80 bg-amber-400/15 text-amber-100' : 'border-stone-400/75 text-stone-300'
               }`}
             >
               <span className="block w-4 h-4 rounded-sm border border-stone-400" style={{ backgroundColor: settings[which] }} />

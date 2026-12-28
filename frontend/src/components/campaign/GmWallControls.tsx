@@ -64,11 +64,11 @@ export interface GmWallControlsProps {
 }
 
 const WALL_TYPE_COLORS: Record<WallType, string> = {
-  'wall':        'bg-orange-500/20 text-orange-300 border-orange-500/50',
-  'door-closed': 'bg-violet-500/20 text-violet-300 border-violet-500/50',
-  'door-open':   'bg-green-500/20 text-green-400 border-green-500/50',
-  'door-locked': 'bg-red-500/20 text-red-300 border-red-500/50',
-  'window':      'bg-blue-400/20 text-blue-300 border-blue-400/50',
+  'wall':        'bg-orange-500/20 text-orange-300 border-orange-400/80 inset-ring inset-ring-orange-400/80',
+  'door-closed': 'bg-violet-500/20 text-violet-300 border-violet-400 inset-ring inset-ring-violet-400',
+  'door-open':   'bg-green-500/20 text-green-400 border-green-400/80 inset-ring inset-ring-green-400/80',
+  'door-locked': 'bg-red-500/20 text-red-300 border-red-400 inset-ring inset-ring-red-400',
+  'window':      'bg-blue-400/20 text-blue-300 border-blue-400 inset-ring inset-ring-blue-400',
 };
 
 const WALL_TYPE_LABELS: Record<WallType, string> = {
@@ -82,7 +82,7 @@ const WALL_TYPE_LABELS: Record<WallType, string> = {
 const ALL_WALL_TYPES: WallType[] = ['wall', 'door-closed', 'door-open', 'door-locked', 'window'];
 
 /** Done, which ends a line or closes a polygon. */
-const FINISH_BUTTON = 'touch-target px-2 py-1.5 rounded text-xs font-medium transition-colors border bg-emerald-600/30 text-emerald-300 border-emerald-500/50 hover:bg-emerald-600/40 disabled:opacity-40 disabled:cursor-not-allowed';
+const FINISH_BUTTON = 'touch-target px-2 py-1.5 rounded text-xs font-medium transition-colors border bg-emerald-600/30 text-emerald-300 border-emerald-400/80 hover:bg-emerald-600/40 disabled:opacity-40 disabled:cursor-not-allowed';
 
 export default function GmWallControls({
   wallMode,
@@ -172,11 +172,12 @@ export default function GmWallControls({
           {/* Mode buttons: Draw / Select / Split / Erase */}
           <div className="grid grid-cols-2 gap-1">
             <button
+              aria-pressed={wallMode === 'wall-draw'}
               onClick={() => toggleMode('wall-draw')}
               className={`px-2 py-1.5 rounded text-xs font-medium transition-colors border ${
                 wallMode === 'wall-draw'
-                  ? 'bg-orange-600/30 text-orange-300 border-orange-500/50'
-                  : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+                  ? 'bg-orange-600/30 text-orange-300 border-orange-400/80 inset-ring inset-ring-orange-400/80'
+                  : 'bg-stone-700/50 text-stone-300 border-stone-400/75 hover:bg-stone-700'
               }`}
               title="Draw walls - click to place points, double-click to finish"
               aria-label="Wall draw mode"
@@ -184,11 +185,12 @@ export default function GmWallControls({
               ✏️ Draw
             </button>
             <button
+              aria-pressed={wallMode === 'wall-select'}
               onClick={() => toggleMode('wall-select')}
               className={`px-2 py-1.5 rounded text-xs font-medium transition-colors border ${
                 wallMode === 'wall-select'
-                  ? 'bg-sky-600/30 text-sky-300 border-sky-500/50'
-                  : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+                  ? 'bg-sky-600/30 text-sky-300 border-sky-400/80 inset-ring inset-ring-sky-400/80'
+                  : 'bg-stone-700/50 text-stone-300 border-stone-400/75 hover:bg-stone-700'
               }`}
               title="Select a wall segment to change its type or delete it"
               aria-label="Wall select mode"
@@ -196,11 +198,12 @@ export default function GmWallControls({
               ↗ Select
             </button>
             <button
+              aria-pressed={wallMode === 'wall-split'}
               onClick={() => toggleMode('wall-split')}
               className={`px-2 py-1.5 rounded text-xs font-medium transition-colors border ${
                 wallMode === 'wall-split'
-                  ? 'bg-yellow-600/30 text-yellow-400 border-yellow-500/50'
-                  : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+                  ? 'bg-yellow-600/30 text-yellow-400 border-yellow-400/80 inset-ring inset-ring-yellow-400/80'
+                  : 'bg-stone-700/50 text-stone-300 border-stone-400/75 hover:bg-stone-700'
               }`}
               title="Split a wall segment - hover over a wall to preview the split point, click to split"
               aria-label="Wall split mode"
@@ -208,11 +211,12 @@ export default function GmWallControls({
               ✂ Split
             </button>
             <button
+              aria-pressed={wallMode === 'wall-erase'}
               onClick={() => toggleMode('wall-erase')}
               className={`px-2 py-1.5 rounded text-xs font-medium transition-colors border ${
                 wallMode === 'wall-erase'
-                  ? 'bg-red-600/30 text-red-300 border-red-500/50'
-                  : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+                  ? 'bg-red-600/30 text-red-300 border-red-400 inset-ring inset-ring-red-400'
+                  : 'bg-stone-700/50 text-stone-300 border-stone-400/75 hover:bg-stone-700'
               }`}
               title="Erase walls - drag to brush-erase multiple segments"
               aria-label="Wall erase mode"
@@ -223,11 +227,12 @@ export default function GmWallControls({
           {/* Polygon + Brush mode */}
           <div className="grid grid-cols-2 gap-1">
             <button
+              aria-pressed={wallMode === 'wall-polygon'}
               onClick={() => toggleMode('wall-polygon')}
               className={`px-2 py-1.5 rounded text-xs font-medium transition-colors border ${
                 wallMode === 'wall-polygon'
-                  ? 'bg-emerald-600/30 text-emerald-300 border-emerald-500/50'
-                  : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+                  ? 'bg-emerald-600/30 text-emerald-300 border-emerald-400/80 inset-ring inset-ring-emerald-400/80'
+                  : 'bg-stone-700/50 text-stone-300 border-stone-400/75 hover:bg-stone-700'
               }`}
               title="Polygon mode - click corners to draw a closed room perimeter"
               aria-label="Polygon wall mode"
@@ -235,11 +240,12 @@ export default function GmWallControls({
               ⬡ Polygon
             </button>
             <button
+              aria-pressed={wallMode === 'wall-brush'}
               onClick={() => toggleMode('wall-brush')}
               className={`px-2 py-1.5 rounded text-xs font-medium transition-colors border ${
                 wallMode === 'wall-brush'
-                  ? 'bg-teal-600/30 text-teal-300 border-teal-500/50'
-                  : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+                  ? 'bg-teal-600/30 text-teal-300 border-teal-400/80 inset-ring inset-ring-teal-400/80'
+                  : 'bg-stone-700/50 text-stone-300 border-stone-400/75 hover:bg-stone-700'
               }`}
               title={`Brush mode - paint over walls to trace them.${canSnapToGrid ? ' Use snap-to-grid for straight walls.' : ''}`}
               aria-label="Brush wall mode"
@@ -280,7 +286,7 @@ export default function GmWallControls({
               <button
                 type="button"
                 onClick={onDropPolygon}
-                className="touch-target px-2 py-1.5 rounded text-xs font-medium transition-colors border bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700"
+                className="touch-target px-2 py-1.5 rounded text-xs font-medium transition-colors border bg-stone-700/50 text-stone-300 border-stone-400/75 hover:bg-stone-700"
                 title="Drop the corners, as Esc does"
               >
                 Cancel
@@ -319,11 +325,12 @@ export default function GmWallControls({
                     {ALL_WALL_TYPES.map((t) => (
                       <button
                         key={t}
+                        aria-pressed={selectedSegmentType === t}
                         onClick={() => onSelectedTypeChange?.(t)}
                         className={`px-2 py-1 rounded text-xs font-medium transition-colors border ${
                           selectedSegmentType === t
                             ? WALL_TYPE_COLORS[t]
-                            : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+                            : 'bg-stone-700/50 text-stone-300 border-stone-400/75 hover:bg-stone-700'
                         }`}
                         aria-label={`Set type: ${WALL_TYPE_LABELS[t]}`}
                       >
@@ -335,7 +342,7 @@ export default function GmWallControls({
               )}
               <button
                 onClick={onDeleteSelected}
-                className="w-full touch-target px-2 py-1 mt-0.5 rounded-sm text-xs font-medium bg-red-700/30 text-red-300 border border-red-500/40 hover:bg-red-700/50 transition-colors"
+                className="w-full touch-target px-2 py-1 mt-0.5 rounded-sm text-xs font-medium bg-red-700/30 text-red-300 border border-red-400 hover:bg-red-700/50 transition-colors"
                 title={selectedCount === 1 ? 'Delete the selected wall segment' : `Delete the ${selectedCount} selected wall segments`}
               >
                 {selectedCount === 1 ? 'Delete segment' : `Delete ${selectedCount} segments`}
@@ -362,7 +369,7 @@ export default function GmWallControls({
               <span className="text-xs text-sky-300 px-1">Selected point</span>
               <button
                 onClick={onMergeEndpoint}
-                className="w-full px-2 py-1 rounded-sm text-xs font-medium bg-sky-700/30 text-sky-300 border border-sky-500/40 hover:bg-sky-700/50 transition-colors"
+                className="w-full px-2 py-1 rounded-sm text-xs font-medium bg-sky-700/30 text-sky-300 border border-sky-400/80 hover:bg-sky-700/50 transition-colors"
                 aria-label="Merge wall segments at this point"
               >
                 Merge point
@@ -379,11 +386,12 @@ export default function GmWallControls({
                 {ALL_WALL_TYPES.map((t) => (
                   <button
                     key={t}
+                    aria-pressed={wallType === t}
                     onClick={() => onWallTypeChange(t)}
                     className={`px-2 py-1 rounded text-xs font-medium transition-colors border ${
                       wallType === t
                         ? WALL_TYPE_COLORS[t]
-                        : 'bg-stone-700/50 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+                        : 'bg-stone-700/50 text-stone-300 border-stone-400/75 hover:bg-stone-700'
                     }`}
                     aria-label={`Wall type: ${WALL_TYPE_LABELS[t]}`}
                   >
@@ -400,7 +408,7 @@ export default function GmWallControls({
               <button
                 onClick={onUndo}
                 disabled={!canUndo}
-                className="flex-1 px-2 py-1 rounded-sm text-xs font-medium bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-stone-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                className="flex-1 px-2 py-1 rounded-sm text-xs font-medium bg-stone-700/50 text-stone-300 border border-stone-400/75 hover:bg-stone-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 title="Undo the last corner, the line being drawn or the last wall change (Ctrl+Z)"
                 aria-label="Undo wall edit"
               >
@@ -409,7 +417,7 @@ export default function GmWallControls({
               <button
                 onClick={onRedo}
                 disabled={!canRedo}
-                className="flex-1 px-2 py-1 rounded-sm text-xs font-medium bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-stone-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                className="flex-1 px-2 py-1 rounded-sm text-xs font-medium bg-stone-700/50 text-stone-300 border border-stone-400/75 hover:bg-stone-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 title="Redo wall change (Ctrl+Y)"
                 aria-label="Redo wall edit"
               >
@@ -425,13 +433,11 @@ export default function GmWallControls({
               {WALL_PRESET_COLORS.map((c) => (
                 <button
                   key={c.value}
+                  aria-pressed={wallColor === c.value}
                   onClick={() => onWallColorChange(c.value)}
                   title={c.label}
-                  className="w-5 h-5 rounded-full border-2 transition-transform hover:scale-110"
-                  style={{
-                    backgroundColor: c.value,
-                    borderColor: wallColor === c.value ? '#fff' : 'transparent',
-                  }}
+                  className={`w-5 h-5 rounded-full border-2 transition-transform hover:scale-110 ${wallColor === c.value ? 'border-white' : 'border-stone-400'}`}
+                  style={{ backgroundColor: c.value }}
                   aria-label={`Wall color: ${c.label}`}
                 />
               ))}
@@ -484,7 +490,7 @@ export default function GmWallControls({
                 className={`relative w-full px-2 py-1 rounded text-xs font-medium transition-colors ${
                   confirmClear
                     ? 'bg-red-600 text-white'
-                    : 'bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-red-700/30 hover:text-red-300'
+                    : 'bg-stone-700/50 text-stone-300 border border-stone-400/75 hover:bg-red-700/30 hover:text-red-300'
                 }`}
                 title={confirmClear ? 'Click again to confirm: delete all walls' : 'Delete all wall segments'}
                 aria-label="Clear all wall segments"

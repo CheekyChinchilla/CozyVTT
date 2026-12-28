@@ -137,7 +137,7 @@ export function ClearDrawingsDialogs({ asking, onAnswered, clearable, onClear, o
 
 const toolButton = (on: boolean) =>
   `touch-target inline-flex items-center justify-center w-8 h-8 rounded border transition-colors ${
-    on ? 'bg-amber-400/30 text-amber-200 border-amber-400/60' : 'bg-stone-700/60 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+    on ? 'bg-amber-400/30 text-amber-200 border-amber-400/80 inset-ring inset-ring-amber-400/80' : 'bg-stone-700/60 text-stone-300 border-stone-400/75 hover:bg-stone-700'
   }`;
 
 export default function DrawControls({
@@ -194,14 +194,14 @@ export default function DrawControls({
             type="button"
             onClick={onPolygonDone}
             disabled={polygonCorners < 3}
-            className="touch-target flex-1 text-[11px] py-1 rounded border bg-amber-400/20 text-amber-200 border-amber-400/50 disabled:opacity-40"
+            className="touch-target flex-1 text-[11px] py-1 rounded border bg-amber-400/20 text-amber-200 border-amber-400/80 disabled:opacity-40"
           >
             Done
           </button>
           <button
             type="button"
             onClick={onPolygonCancel}
-            className="touch-target flex-1 text-[11px] py-1 rounded border bg-stone-700/60 text-stone-300 border-stone-600/50"
+            className="touch-target flex-1 text-[11px] py-1 rounded border bg-stone-700/60 text-stone-300 border-stone-400/75"
           >
             Cancel
           </button>
@@ -295,7 +295,7 @@ export default function DrawControls({
         type="button"
         onClick={() => (isGM ? setAsking('all') : onClear())}
         disabled={clearable === 0}
-        className="touch-target text-[11px] py-1 rounded border bg-red-900/30 text-red-300 border-red-700/40 hover:bg-red-900/50 disabled:opacity-40"
+        className="touch-target text-[11px] py-1 rounded border bg-red-900/30 text-red-300 border-red-400 hover:bg-red-900/50 disabled:opacity-40"
       >
         {isGM ? 'Clear drawings' : 'Clear mine'}
       </button>
@@ -307,7 +307,7 @@ export default function DrawControls({
               key={member.authorId}
               type="button"
               onClick={() => setAsking(member)}
-              className="touch-target text-[11px] text-left px-2 py-1 rounded border bg-red-900/20 text-red-300 border-red-700/30 hover:bg-red-900/40"
+              className="touch-target text-[11px] text-left px-2 py-1 rounded border bg-red-900/20 text-red-300 border-red-400 hover:bg-red-900/40"
             >
               {`Clear ${drawingsOf(member)} (${member.count})`}
             </button>

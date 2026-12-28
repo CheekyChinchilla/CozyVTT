@@ -516,8 +516,8 @@ from outside and inside), which is drawn in one derived color, `--rgb-field-edge
 other marks of a control to 3:1: the ring of the focus, one rule in index.css that a control's
 surroundings adjust (`focus-inside`, `focus-on-dark`, `focus-on-light`, `focus-on-page`,
 `focus-on-map`) or a ring of the control's own, never both; ticks and sliders, whose color is set
-once in index.css; a switch; the edge of an outlined button and of one that offers a
-choice (`components/common/choice.ts`); the line under an open
+once in index.css; a switch; the edge of an outlined button, of one that offers a choice
+(`components/common/choice.ts`) and of every button in the dark tool panels; the line under an open
 tab; and the edge of each spot of color to pick (`components/common/swatch.ts`). A gray chip
 is 10% of its text's color at most. A panel in the theme's colors over the map is solid.
 

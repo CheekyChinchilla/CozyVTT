@@ -120,11 +120,12 @@ export default function GmFogControls({
       {/* Mode toggle */}
       <div className="flex gap-1">
         <button
+          aria-pressed={fogMode === 'fog-reveal'}
           onClick={() => onFogModeChange(fogMode === 'fog-reveal' ? null : 'fog-reveal')}
           className={`touch-target flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-xs font-medium transition-colors ${
             fogMode === 'fog-reveal'
-              ? 'bg-lime-600/30 text-lime-400 border border-lime-500/50'
-              : 'bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-stone-700'
+              ? 'bg-lime-600/30 text-lime-400 border border-lime-400/80 inset-ring inset-ring-lime-400/80'
+              : 'bg-stone-700/50 text-stone-300 border border-stone-400/75 hover:bg-stone-700'
           }`}
           title="Reveal - drag a box over the map to reveal it to players"
           aria-label="Fog reveal box"
@@ -133,11 +134,12 @@ export default function GmFogControls({
           Reveal
         </button>
         <button
+          aria-pressed={fogMode === 'fog-hide'}
           onClick={() => onFogModeChange(fogMode === 'fog-hide' ? null : 'fog-hide')}
           className={`touch-target flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-xs font-medium transition-colors ${
             fogMode === 'fog-hide'
-              ? 'bg-amber-600/30 text-amber-300 border border-amber-500/50'
-              : 'bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-stone-700'
+              ? 'bg-amber-600/30 text-amber-300 border border-amber-400/80 inset-ring inset-ring-amber-400/80'
+              : 'bg-stone-700/50 text-stone-300 border border-stone-400/75 hover:bg-stone-700'
           }`}
           title="Hide - drag a box over the map to hide it from players"
           aria-label="Fog hide box"
@@ -165,7 +167,7 @@ export default function GmFogControls({
           className={`touch-target relative flex-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
             confirmRevealAll
               ? 'bg-lime-500 text-stone-900'
-              : 'bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-lime-700/30 hover:text-lime-400'
+              : 'bg-stone-700/50 text-stone-300 border border-stone-400/75 hover:bg-lime-700/30 hover:text-lime-400'
           }`}
           title={confirmRevealAll ? 'Click again to confirm: reveal entire map' : 'Reveal all - show entire map to players'}
           aria-label="Reveal entire map"
@@ -179,7 +181,7 @@ export default function GmFogControls({
           className={`touch-target relative flex-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
             confirmHideAll
               ? 'bg-warning text-stone-900'
-              : 'bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-amber-700/30 hover:text-amber-300'
+              : 'bg-stone-700/50 text-stone-300 border border-stone-400/75 hover:bg-amber-700/30 hover:text-amber-300'
           }`}
           title={confirmHideAll ? 'Click again to confirm: hide entire map' : 'Hide all - cover entire map with fog'}
           aria-label="Hide entire map"
@@ -200,7 +202,7 @@ export default function GmFogControls({
             className={`touch-target relative w-full px-2 py-1 rounded text-xs font-medium transition-colors ${
               confirmReset
                 ? 'bg-warning text-stone-900'
-                : 'bg-stone-700/50 text-stone-300 border border-stone-600/50 hover:bg-amber-700/30 hover:text-amber-300'
+                : 'bg-stone-700/50 text-stone-300 border border-stone-400/75 hover:bg-amber-700/30 hover:text-amber-300'
             }`}
             title={confirmReset ? 'Click again to confirm: forget what every player has seen' : 'Reset explored areas: players forget what they have seen of this map'}
             aria-label="Reset explored areas"
