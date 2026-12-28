@@ -1,54 +1,195 @@
 /**
- * A member's requests for a map wait for the one before to be answered, and
- * nobody's wait for anyone else's.
+ * A member's requests for a map are run one after another, those that read and
+ * those that change apart, and nobody's wait for anyone else's. Whoever sends
+ * many and hangs up has them run together no more than one who waits, and what
+ * is run after a wait is run for somebody who is still signed in. Asked over
+ * real connections, since when one closes is most of it.
  */
 
-import { EventEmitter } from 'events';
-import type { Response } from 'express';
-import { oneAfterAnother } from '../oneAfterAnother';
-import type { AuthenticatedRequest } from '../rbac';
+import express from 'express';
+import type { SessionData } from 'express-session';
+import http from 'http';
+import type { AddressInfo } from 'net';
+import { rememberMeMaxAge } from '../../config/sessionDurations';
+import { TURN_KEPT } from '../../utils/turnQueue';
+import * as apiKeys from '../apiKeys';
+import { oneAfterAnother, WAITING_AT_MOST } from '../oneAfterAnother';
 
-/** A request as far as the line asks of it, sent by `userId`: whether its turn has come, and what ends it. */
-function send(method: string, userId: string | undefined, isGone = false) {
-  const res = Object.assign(new EventEmitter(), { destroyed: isGone });
-  const sent = { isOn: false, close: () => { res.destroyed = true; res.emit('close'); } };
-  void oneAfterAnother({ method, session: { userId } } as unknown as AuthenticatedRequest, res as unknown as Response, () => { sent.isOn = true; });
-  return sent;
+/** The sign-ins the server has stored, by the session's id, which here is the member's. */
+const stored = new Map<string, Partial<SessionData>>();
+/** Each request whose handler has begun, and what ends it, once: with an answer, or a failure. */
+const begun: Array<{ what: string; isOver: boolean; end: (how: 'answer' | 'fail') => void }> = [];
+let server: http.Server;
+let port: number;
+
+beforeAll(async () => {
+  const app = express();
+  app.use((req, _res, next) => {
+    const sessionID = req.get('x-member') ?? '';
+    const sessionStore = { get: (id: string, answer: (err: unknown, session: Partial<SessionData> | null) => void) => { setImmediate(() => answer(null, stored.get(id) ?? null)); } };
+    const session = { userId: sessionID, signedInAt: Number(req.get('x-since') ?? Date.now()), destroy: (done: () => void) => { done(); } };
+    Object.assign(req, { sessionID, sessionStore, session, apiKey: req.get('x-key') ? { id: 'key' } : undefined });
+    next();
+  });
+  app.all('/:what', oneAfterAnother((req, res) => new Promise((resolve, reject) => {
+    const work = {
+      what: req.params.what,
+      isOver: false,
+      end: (how: 'answer' | 'fail') => {
+        if (work.isOver) return;
+        work.isOver = true;
+        if (how === 'fail') reject(new Error('the database went away'));
+        else resolve(res.json({ is: req.params.what }));
+      },
+    };
+    begun.push(work);
+  })));
+  app.use((_err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => { res.status(500).end(); });
+  server = app.listen(0, '127.0.0.1');
+  await new Promise((up) => { server.once('listening', up); });
+  port = (server.address() as AddressInfo).port;
+});
+afterAll(() => new Promise((down) => { server.close(down); }));
+beforeEach(() => {
+  begun.length = 0;
+  stored.clear();
+  for (const member of ['ada', 'ben']) stored.set(member, { userId: member, signedInAt: Date.now() });
+});
+/** End every request begun, and those that begin then, until none does. */
+async function endAll() {
+  for (let left = begun.filter(({ isOver }) => !isOver); left.length > 0; left = begun.filter(({ isOver }) => !isOver)) {
+    for (const work of left) work.end('answer');
+    await settled();
+  }
 }
-const soon = () => new Promise((resolve) => { setImmediate(resolve); });
-
-it('has each go on once the one before is answered or its sender has gone', async () => {
-  const [first, second, third] = [send('GET', 'user-a'), send('GET', 'user-a'), send('GET', 'user-a')];
-  await soon();
-  expect([first, second, third].map((sent) => sent.isOn)).toEqual([true, false, false]);
-  first.close();
-  await soon();
-  expect([second, third].map((sent) => sent.isOn)).toEqual([true, false]);
-  second.close();
-  await soon();
-  expect(third.isOn).toBe(true);
-  third.close();
+afterEach(async () => {
+  await endAll();
+  jest.restoreAllMocks();
 });
 
-it('keeps nobody waiting for another member, or for a request of another method', async () => {
-  const sent = [send('GET', 'user-a'), send('GET', 'user-b'), send('PUT', 'user-a')];
-  await soon();
-  expect(sent.map(({ isOn }) => isOn)).toEqual([true, true, true]);
-  for (const { close } of sent) close();
+/** Long enough for a request, or word that one is over, to arrive. */
+const settled = () => new Promise((resolve) => { setTimeout(resolve, 25); });
+const names = () => begun.map(({ what }) => what);
+
+/** Send a request, and wait until the server has it. */
+async function send(method: string, what: string, member = 'ada', headers: Record<string, string> = {}) {
+  const sent = http.request({ port, host: '127.0.0.1', method, path: `/${what}`, agent: false, headers: { 'x-member': member, ...headers } });
+  const answer = new Promise<{ status: number; body: string }>((resolve) => {
+    sent.on('error', () => resolve({ status: 0, body: '' }));
+    sent.on('response', (res) => {
+      let body = '';
+      res.on('data', (part) => { body += String(part); });
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+    });
+  });
+  sent.end();
+  await settled();
+  return { answer, hangUp: async () => { sent.destroy(); await settled(); } };
+}
+/** End the last request begun, and wait for the next. */
+async function end(how: 'answer' | 'fail' = 'answer') {
+  begun[begun.length - 1].end(how);
+  await settled();
+}
+
+it('runs each once the one before is answered, or has failed', async () => {
+  const sent = [await send('GET', 'first'), await send('GET', 'second'), await send('GET', 'third')];
+  expect(names()).toEqual(['first']);
+  await end();
+  expect(names()).toEqual(['first', 'second']);
+  await end('fail');
+  expect(names()).toEqual(['first', 'second', 'third']);
+  await end();
+  expect((await Promise.all(sent.map(({ answer }) => answer))).map(({ status }) => status)).toEqual([200, 500, 200]);
 });
 
-it('has one whose sender left as it waited keep nobody waiting', async () => {
-  const [first, gone, last] = [send('GET', 'user-a'), send('GET', 'user-a'), send('GET', 'user-a')];
-  await soon();
-  gone.close();
-  first.close();
-  await soon();
-  expect(last.isOn).toBe(true);
-  last.close();
+it('keeps nobody waiting for another member, and no change for what is read', async () => {
+  await send('GET', 'of-ada');
+  await send('GET', 'of-ben', 'ben');
+  await send('PUT', 'a-change-of-ada');
+  expect(names()).toEqual(['of-ada', 'of-ben', 'a-change-of-ada']);
 });
 
-it('lets a request with no sign-in go on, to be refused', async () => {
-  const sent = [send('GET', undefined), send('GET', undefined)];
-  await soon();
-  expect(sent.map(({ isOn }) => isOn)).toEqual([true, true]);
+it('has a HEAD wait for a GET, whose work it takes', async () => {
+  await send('GET', 'first');
+  await send('HEAD', 'second');
+  expect(names()).toEqual(['first']);
+});
+
+it('does not run what is read for a sender who has gone', async () => {
+  await send('GET', 'first');
+  const gone = [await send('GET', 'gone'), await send('HEAD', 'gone-too')];
+  for (const { hangUp } of gone) await hangUp();
+  await send('GET', 'last');
+  await end();
+  expect(names()).toEqual(['first', 'last']);
+});
+
+it('runs changes one after another though their sender has gone', async () => {
+  const sent = [await send('PUT', 'first'), await send('PUT', 'second'), await send('PUT', 'third')];
+  for (const { hangUp } of sent) await hangUp();
+  expect(names()).toEqual(['first']);
+  await end();
+  expect(names()).toEqual(['first', 'second']);
+  await end();
+  expect(names()).toEqual(['first', 'second', 'third']);
+});
+
+it('keeps the next waiting for so long and no longer where one hangs', async () => {
+  jest.replaceProperty(TURN_KEPT, 'atMostMs', 150);
+  await send('PUT', 'hangs');
+  await send('PUT', 'next');
+  expect(names()).toEqual(['hangs']);
+  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  expect(names()).toEqual(['hangs', 'next']);
+});
+
+it('refuses more than may wait, each kind by itself, and says of a change that it was not made', async () => {
+  for (let i = 0; i <= WAITING_AT_MOST; i += 1) await send('GET', `read-${i}`);
+  for (let i = 0; i <= WAITING_AT_MOST; i += 1) await send('PUT', `change-${i}`, 'ada');
+  const [read, change] = [await send('GET', 'one-more'), await send('PUT', 'one-more')];
+  await send('GET', 'of-ben', 'ben');
+  expect(await read.answer).toEqual({ status: 429, body: JSON.stringify({ error: 'Too Many Requests', message: 'You have too many requests waiting already. Try again in a moment.' }) });
+  expect(await change.answer).toEqual({
+    status: 429,
+    body: JSON.stringify({ error: 'Too Many Requests', message: 'You have too many changes waiting already. This one was not made: try again in a moment.' }),
+  });
+  expect(names()).toEqual(['read-0', 'change-0', 'of-ben']);
+  // Those that wait are run all the same.
+  await endAll();
+  expect(names()).toHaveLength(2 * (WAITING_AT_MOST + 1) + 1);
+  expect(names()).not.toContain('one-more');
+}, 20_000);
+
+describe('a request whose sender', () => {
+  it.each([
+    ['signed out while it waited', () => stored.delete('ada')],
+    ['has a two-factor step to finish by then', () => stored.set('ada', { userId: 'ada', mfaPending: true })],
+    ['is somebody else by then', () => stored.set('ada', { userId: 'ben' })],
+  ])('%s is refused', async (_what, change) => {
+    await send('PUT', 'first');
+    const second = await send('PUT', 'second');
+    change();
+    await end();
+    expect((await second.answer).status).toBe(401);
+    expect(names()).toEqual(['first']);
+  });
+
+  it('has been signed in for too long by then is refused', async () => {
+    await send('PUT', 'first');
+    const second = await send('PUT', 'second', 'ada', { 'x-since': String(Date.now() - rememberMeMaxAge - 1) });
+    await end();
+    expect((await second.answer).status).toBe(401);
+    expect(names()).toEqual(['first']);
+  });
+
+  it('had their key taken away while it waited is refused as the key is', async () => {
+    const check = jest.spyOn(apiKeys, 'authenticateApiKey').mockImplementation(async (_req, res) => { res.status(401).json({ message: 'Invalid API key' }); });
+    await send('PUT', 'first', 'ada', { 'x-key': 'one' });
+    expect(check).not.toHaveBeenCalled();
+    const second = await send('PUT', 'second', 'ada', { 'x-key': 'one' });
+    await end();
+    expect((await second.answer).status).toBe(401);
+    expect(names()).toEqual(['first']);
+  });
 });

@@ -9042,7 +9042,8 @@ paths:
 
 
         One user's requests here and to `listLights` are answered one after
-        another, in the order they came, whichever maps they name.
+        another, in the order they came, whichever maps they name. Up to 20
+        may wait.
       operationId: getMapById
       security:
         - cookieAuth: []
@@ -9081,6 +9082,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/MapRequestsWaiting'
 
     put:
       tags:
@@ -9677,7 +9680,7 @@ paths:
         is sent once the update is answered, which does not wait for it.
 
         One user's requests here are answered one after another, in the order
-        they came, whichever maps and tokens they name.
+        they came, whichever maps and tokens they name. Up to 20 may wait.
       operationId: updateToken
       security:
         - cookieAuth: []
@@ -9849,6 +9852,15 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/StatBlockGameSystemChanged'
+        '429':
+          description: >-
+            20 of the caller's changes of a token are waiting already (`You
+            have too many changes waiting already. This one was not made: try
+            again in a moment.`). There is no `Retry-After`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
     delete:
       tags:
@@ -10438,7 +10450,7 @@ paths:
 
 
         One user's requests here are answered one after another with those to
-        `getMapById`, in the order they came.
+        `getMapById`, in the order they came. Up to 20 may wait.
       operationId: listLights
       security:
         - cookieAuth: []
@@ -10461,6 +10473,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/MapRequestsWaiting'
         '500':
           $ref: '#/components/responses/ServerError'
     put:
@@ -19494,6 +19508,19 @@ components:
           example:
             error: Rate Limited
             message: Too many password checks from your address at once. Please try again in a moment.
+
+    MapRequestsWaiting:
+      description: >-
+        Too Many Requests - 20 of the caller's requests for a map or its
+        lights are waiting already, over all of their sign-ins and keys. There
+        is no `Retry-After`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Too Many Requests
+            message: You have too many requests waiting already. Try again in a moment.
 
     ServerBusy:
       description: >-

@@ -9,14 +9,24 @@
 export interface TurnQueue {
   /** Wait for this key's turn; the returned function hands it to the next caller. */
   turnFor(key: string): Promise<() => void>;
+  /** Whether somebody has a key's turn, so that whoever asks for it waits. */
+  isTaken(key: string): boolean;
   /** How many callers are waiting their turn for a key, not counting the one whose turn it is. */
   waitingFor(key: string): number;
 }
+
+/**
+ * How long one of a member's requests or events keeps their next waiting at
+ * most, where its work waits for the database: a read that never comes back
+ * holds them up for a while and not until the server restarts.
+ */
+export const TURN_KEPT = { atMostMs: 60_000 };
 
 export function createTurnQueue(): TurnQueue {
   const lastInLine = new Map<string, Promise<void>>();
   const waiting = new Map<string, number>();
   return {
+    isTaken: (key) => lastInLine.has(key),
     waitingFor: (key) => waiting.get(key) ?? 0,
     async turnFor(key) {
       const before = lastInLine.get(key) ?? Promise.resolve();

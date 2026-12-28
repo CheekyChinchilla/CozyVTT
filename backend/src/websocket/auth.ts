@@ -3,7 +3,7 @@ import type { SessionData, Store } from 'express-session';
 import type { CampaignRole } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
-import { sessionIsSignedIn, sessionHasAgedOut } from '../services/signedIn';
+import { sessionIsSignedIn, sessionHasAgedOut, storedSession } from '../services/signedIn';
 import { pastAdminMfaDeadline } from '../services/adminMfaPolicy';
 import { NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
 
@@ -98,14 +98,13 @@ export async function socketSignIn(
   const sessionId = socket.sessionId;
   const userId = socket.userId;
   if (!sessionStore || !sessionId || !userId) return 'ended';
-  const read = await new Promise<{ ok: true; stored: Partial<SessionData> | null } | { ok: false; error: unknown }>((resolve) => {
-    sessionStore.get(sessionId, (err: unknown, found) => resolve(err ? { ok: false, error: err } : { ok: true, stored: found ?? null }));
-  });
-  if (!read.ok) {
-    onStoreError?.(read.error);
+  let stored: Partial<SessionData> | null;
+  try {
+    stored = await storedSession(sessionStore, sessionId);
+  } catch (error) {
+    onStoreError?.(error);
     return 'unreadable';
   }
-  const { stored } = read;
   if (!sessionIsSignedIn(stored) || stored.userId !== userId) return 'ended';
   if (typeof stored.signedInAt === 'number') socket.signedInAt = stored.signedInAt;
   if (sessionHasAgedOut(stored, now)) return 'aged-out';

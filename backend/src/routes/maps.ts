@@ -942,7 +942,7 @@ router.get(
  * - Hidden tokens (visible: false) only visible to GM
  * - Spirit layer URL hidden from non-privileged users
  */
-router.get('/:id', oneAfterAnother, campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:id', campaignMember, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
@@ -1015,7 +1015,7 @@ router.get('/:id', oneAfterAnother, campaignMember, async (req: AuthenticatedReq
       message: 'Failed to fetch map',
     });
   }
-});
+}));
 
 /** What PUT /maps/:id answers for a map to line up whose picture's size cannot be read (mapPictureSize). */
 export const PICTURE_UNREADABLE_MESSAGE = "The map's picture could not be read, so its grid cannot be lined up with it.";
@@ -1852,7 +1852,7 @@ function gmTokenFieldIn(updates: Record<string, unknown>): Refusal | null {
  * GM can update any token
  * Players can only update tokens where controlledBy matches their userId
  */
-router.put('/:id/tokens/:tokenId', oneAfterAnother, campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId, id: mapId, tokenId } = req.params;
     const userId = req.session.userId!;
@@ -2109,7 +2109,7 @@ router.put('/:id/tokens/:tokenId', oneAfterAnother, campaignMember, async (req: 
       message: 'Failed to update token',
     });
   }
-});
+}));
 
 const MOVE_SOURCE_NOT_FOUND = 'Map not found in this campaign';
 const MOVE_TARGET_NOT_FOUND = 'Target map not found in this campaign';
@@ -2687,12 +2687,12 @@ router.patch('/:id/walls/:sid', campaignGM, async (req: AuthenticatedRequest, re
  * GET /api/campaigns/:campaignId/maps/:id/lights
  * Return the map's light sources array (all campaign members).
  */
-router.get('/:id/lights', oneAfterAnother, campaignMember, async (req: AuthenticatedRequest, res: Response) => {
+router.get('/:id/lights', campaignMember, oneAfterAnother(async (req, res) => {
   try {
     const { campaignId, id } = req.params;
     const userId = req.session.userId!;
-    await answerAsRead([tableOf(campaignId), turnOf(id)], { userId, campaignId, isGone: () => res.destroyed }, async (first) => {
-      const role = first ? req.campaignMembership!.role : await roleNow(prisma, senderOf(req));
+    await answerAsRead([tableOf(campaignId), turnOf(id)], { userId, campaignId, isGone: () => res.destroyed }, async () => {
+      const role = await roleNow(prisma, senderOf(req));
       if (role === undefined) {
         res.status(NOT_A_MEMBER.status).json({ error: NOT_A_MEMBER.error, message: NOT_A_MEMBER.message });
         return null;
@@ -2707,7 +2707,7 @@ router.get('/:id/lights', oneAfterAnother, campaignMember, async (req: Authentic
     logger.error('Error fetching light sources:', error);
     return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch light sources' });
   }
-});
+}));
 
 /**
  * PUT /api/campaigns/:campaignId/maps/:id/lights

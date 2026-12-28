@@ -1155,7 +1155,7 @@ The GM is sent every light of a map. A player is sent only those that light grou
 
 What a player's tokens see of a map with `lightingEnabled` on is looked at up to a limit, which only a player with dozens of tokens on a map with thousands of walls comes to. Their tokens are looked through in the order `tokens` has them: at least the first 20, and more than a hundred on most maps. Another token or a light that only the later ones see is not sent. The player's own tokens always are. One token's look, and one light's reach, have a limit too: a token or a light with thousands of walls heaped on one spot near it sees or lights nothing.
 
-One user's requests of one method to `GET /api/campaigns/:campaignId/maps/:id`, `GET .../maps/:id/lights` and `PUT .../maps/:id/tokens/:tokenId` are answered one after another, in the order they came, whichever maps they name. Sending several at once is not refused, and brings no answer sooner.
+One user's requests to `GET /api/campaigns/:campaignId/maps/:id` and `GET .../maps/:id/lights` are answered one after another, in the order they came, whichever maps they name, and so, apart from those, are theirs to `PUT .../maps/:id/tokens/:tokenId`. Sending several at once brings no answer sooner. Up to 20 of each may wait, over all of the user's sign-ins and keys; the next answers `429`, a `GET` with "You have too many requests waiting already. Try again in a moment." and a `PUT`, which changed nothing, with "You have too many changes waiting already. This one was not made: try again in a moment." One whose sign-in ended while it waited, or whose key was taken away, answers `401`.
 
 A combatant whose centre is on a covered square of a map with `fogEnabled` on, lit or not, is left off the `initiative.state` of everyone but the GM and its controller, as a hidden one is. While it has the turn, their `currentTokenId` is null. A roll the GM makes for its initiative is a secret roll, told to those whose order lists it. A player or a spectator is not sent the same order twice, unless they ask with `initiative.request_state`.
 
@@ -2332,6 +2332,8 @@ attempts are still being checked. Please try again in a moment." with
 `Retry-After: 5`, and is not counted. The one-at-a-time refusals (a second campaign
 import, preview or export while one of yours is running, and a second Universal
 VTT map import while one is running) also answer `429`, with no `Retry-After`:
-send the request again once the first has finished. The WebSocket limits are not
+send the request again once the first has finished. So does a request past the 20 of
+one user that may wait for a map or for a change of a token (see
+[Map & Token Endpoints](#map--token-endpoints)). The WebSocket limits are not
 HTTP responses: an event past its limit is dropped, or answered with one `error`
 event, as the WebSocket guide lists.

@@ -1,4 +1,4 @@
-import type { SessionData } from 'express-session';
+import type { SessionData, Store } from 'express-session';
 import { rememberMeMaxAge } from '../config/sessionDurations';
 
 /**
@@ -42,4 +42,18 @@ export function notSignedInMessage(session: Partial<SessionData> | undefined | n
   return session?.mfaPending
     ? 'MFA verification required. Please complete MFA login.'
     : 'You must be logged in to access this resource';
+}
+
+/**
+ * A session as it is stored now, or null where it has ended: what a request
+ * or a live connection was given of it is as it was when that came. Fails
+ * where the store cannot be read.
+ */
+export function storedSession(store: Pick<Store, 'get'>, sessionId: string): Promise<Partial<SessionData> | null> {
+  return new Promise((resolve, reject) => {
+    store.get(sessionId, (err: unknown, found) => {
+      if (err) reject(err instanceof Error ? err : new Error('The session store could not be read', { cause: err }));
+      else resolve(found ?? null);
+    });
+  });
 }

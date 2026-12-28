@@ -1414,11 +1414,10 @@
       "method": "GET",
       "path": "/api/campaigns/:campaignId/maps/:id",
       "handlers": [
-        "oneAfterAnother",
         "requireAuth",
         "loadCampaignMembership",
         "requireCampaignMember",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1465,11 +1464,10 @@
       "method": "PUT",
       "path": "/api/campaigns/:campaignId/maps/:id/tokens/:tokenId",
       "handlers": [
-        "oneAfterAnother",
         "requireAuth",
         "loadCampaignMembership",
         "requireCampaignMember",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1566,11 +1564,10 @@
       "method": "GET",
       "path": "/api/campaigns/:campaignId/maps/:id/lights",
       "handlers": [
-        "oneAfterAnother",
         "requireAuth",
         "loadCampaignMembership",
         "requireCampaignMember",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
