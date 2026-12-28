@@ -268,7 +268,7 @@ export default function PaintStrip({ settings, onSettingsChange, canUndo, canRed
       {TEXTURED_TOOLS.has(tool) && (
         <label className={CHIP}>
           Texture
-          <select value={settings.texture ?? ''} onChange={(e) => onSettingsChange({ texture: textureOf(e.target.value) })} className="min-h-9 rounded-cozy border border-ink/15 bg-paper px-2 text-sm text-ink">
+          <select value={settings.texture ?? ''} onChange={(e) => onSettingsChange({ texture: textureOf(e.target.value) })} className="min-h-9 rounded-cozy field-edge bg-paper px-2 text-sm text-ink">
             <option value="">None</option>
             {PAINT_TEXTURES.map(({ kind, label }) => <option key={kind} value={kind}>{label}</option>)}
           </select>

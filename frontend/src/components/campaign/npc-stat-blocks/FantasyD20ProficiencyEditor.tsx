@@ -73,7 +73,7 @@ export default function FantasyD20ProficiencyEditor({
               : undefined
           }
           className={`input-cozy input-cozy-number w-14 text-center text-[11px] ${
-            implausible ? 'border-warning text-warning-ink' : ''
+            implausible ? 'border-warning-ink text-warning-ink' : ''
           }`}
         />
         {implausible && (

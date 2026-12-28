@@ -508,7 +508,10 @@ with why it may be, and fails on one more. `src/__tests__/wordsOnFills.test.ts` 
 components write: each text color on the fill in the same class list (`bg-danger/10 text-danger-ink`),
 in every theme, and the words in the dark tool panels over a white map and a black one.
 `src/__tests__/nestedColours.test.ts` measures each word (4.5:1) and icon (3:1) on the fills of the
-elements around it, with the pointer on them and off, down to the page's far corner. A gray chip
+elements around it, with the pointer on them and off, down to the page's far corner.
+`src/__tests__/fieldEdges.test.ts` does the same for the edge of every box to type or choose in (3:1,
+from outside and inside), which is drawn in one derived color, `--rgb-field-edge`, by the
+`field-edge`, `field-line` and `input-cozy` classes. A gray chip
 is 10% of its text's color at most. A panel in the theme's colors over the map is solid.
 
 ### Data Flow (Campaign Page)

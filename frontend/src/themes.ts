@@ -16,7 +16,7 @@
  */
 
 import { TOKEN_HUES } from './utils/tokenColours';
-import { ensureReadableChannels, ensureReadableOnAll, over, parseRgb, readableTextOn, relativeLuminance } from './utils/color';
+import { ensureReadableChannels, ensureReadableOnAll, faintestOver, over, parseRgb, readableTextOn, relativeLuminance } from './utils/color';
 
 export interface ThemeColors {
   brand: string;
@@ -588,6 +588,14 @@ export function deriveReadableTokens(colors: ThemeColors): Record<string, string
     // Label on an accent-filled button. Authored values that already contrast
     // are kept; the rest are nudged until the label is legible.
     '--rgb-accent-text': accentText,
+    // The edge of a box to type in (field-edge in index.css): the ink on the
+    // paper, as soft as shows on every ground a box stands on, a row marked in
+    // the ink (`bg-ink/10`) or the accent (`bg-warm-amber/20`) among them, and
+    // on the fill the browser gives a box with none.
+    '--rgb-field-edge': faintestOver(colors.ink, colors.paper, [
+      ...everywhere.flatMap((bg) => [bg, over(colors.ink, bg, 0.1), over(colors.accent, bg, 0.2)]),
+      lightText ? BROWSER_DARK_BOX : '255 255 255',
+    ]),
     // The accent button's hover, the theme's own where the label reads on it.
     '--rgb-accent-hover': ensureReadableChannels(colors.accentHover, accentText),
     // Label on a brand-filled button or tick: white where it reads, a shade

@@ -4371,7 +4371,7 @@ export default function MapCanvas({ onEditToken, onShowShortcuts, onCreateMap }:
           value={previewSelection ? encodePreviewSelection(previewSelection) : ''}
           onChange={(e) => setPreviewSelection(decodePreviewSelection(e.target.value))}
           aria-label="Player or token to preview as"
-          className="touch-target min-w-11 shrink px-2 py-1.5 rounded-sm text-xs bg-surface text-ink border border-ink-secondary"
+          className="touch-target min-w-11 shrink px-2 py-1.5 rounded-sm text-xs bg-surface text-ink field-edge"
         >
           {previewChoices.length === 0 && <option value="">Nothing to preview</option>}
           {/* Looks through whichever token is selected, as , and . step. */}

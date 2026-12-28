@@ -185,7 +185,7 @@ export default function MFASetupPage() {
                   setPasswordError('');
                 }}
                 disabled={starting}
-                className={`input-cozy w-full ${passwordError ? 'border-danger/60 focus:ring-danger' : ''}`}
+                className="input-cozy w-full"
                 aria-invalid={!!passwordError}
                 aria-describedby={passwordError ? 'mfa-setup-password-error' : undefined}
                 autoFocus
@@ -287,9 +287,7 @@ export default function MFASetupPage() {
                     setTokenError('');
                   }}
                   placeholder="000000"
-                  className={`input-cozy w-full text-center text-2xl tracking-widest font-mono ${
-                    tokenError ? 'border-danger/60 focus:ring-danger' : ''
-                  }`}
+                  className="input-cozy w-full text-center text-2xl tracking-widest font-mono"
                   autoFocus
                   autoComplete="one-time-code"
                   aria-invalid={!!tokenError}

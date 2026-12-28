@@ -1346,7 +1346,7 @@ describe('Preview Player View', () => {
     expect(previewButton()).toHaveClass('bg-surface', 'text-ink', 'border-ink-secondary');
     fireEvent.click(previewButton()!);
     expect(previewButton()).toHaveClass('bg-surface', 'text-info-ink', 'border-info-ink');
-    expect(screen.getByLabelText('Player or token to preview as')).toHaveClass('bg-surface', 'text-ink', 'border-ink-secondary');
+    expect(screen.getByLabelText('Player or token to preview as')).toHaveClass('bg-surface', 'text-ink', 'field-edge');
   });
 
   it('can still be ended after fog and lighting are both turned off', () => {

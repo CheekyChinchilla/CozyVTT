@@ -2000,7 +2000,7 @@ export default function AdminPage() {
                                           handleAdminAssetScopeChange(asset, newScope);
                                         }
                                       }}
-                                      className="text-xs py-1 px-2 pr-6 rounded-sm border border-moss-green/30 text-stone-gray bg-paper-white hover:border-moss-green/60 cursor-pointer disabled:opacity-50 appearance-none"
+                                      className="text-xs py-1 px-2 pr-6 rounded-sm field-edge text-stone-gray bg-paper-white cursor-pointer disabled:opacity-50 appearance-none"
                                       title="Change scope"
                                     >
                                       <option value={AssetScope.GLOBAL}>Global</option>

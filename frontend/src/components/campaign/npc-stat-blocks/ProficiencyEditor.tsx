@@ -71,7 +71,7 @@ function ProficiencyRowItem({ row, kind, onSetLevel, onSetOverride, onRemoveCust
                 : undefined
             }
             className={`input-cozy input-cozy-number w-14 text-center text-[11px] ${
-              row.implausible ? 'border-warning text-warning-ink' : ''
+              row.implausible ? 'border-warning-ink text-warning-ink' : ''
             }`}
           />
           {row.implausible && (

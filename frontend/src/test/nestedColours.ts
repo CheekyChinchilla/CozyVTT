@@ -10,8 +10,8 @@
 
 import ts from 'typescript';
 import indexCss from '../index.css?raw';
-import type { ThemeColors } from '@/themes';
-import { AA_LARGE, AA_TEXT, contrastRatioChannels, over } from '@/utils/color';
+import { BROWSER_DARK_BOX, type ThemeColors } from '@/themes';
+import { AA_LARGE, AA_TEXT, contrastRatioChannels, over, parseRgb, relativeLuminance } from '@/utils/color';
 import { colourNamed, isColour } from './classColours';
 
 /** Words, or an icon, in a colour, with the fills under them from the page up. */
@@ -201,14 +201,22 @@ function isWords(child: ts.JsxChild): boolean {
   return isText(child.expression) && child.expression.getText() !== 'children';
 }
 
+/** What the walk down a file tells of each element, for each way its classes can come out. */
+interface Met { tag: ts.JsxOpeningLikeElement; name: string; names: string[]; look: Look; around: Around; line: number }
+
 /** The words and icons `source` draws, each with the fills around it. */
-export function drawnColours(source: string): DrawnColour[] {
-  const file = ts.createSourceFile('source.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+export const drawnColours = (source: string): DrawnColour[] => walk(source, () => undefined);
+
+/** Goes down the elements of `source`, which may use the names `shared` gives, telling `met` of each. */
+function walk(source: string, met: (element: Met) => void, shared = ''): DrawnColour[] {
+  const parsed = (text: string) => ts.createSourceFile('source.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const file = parsed(source);
   const named = new Map<string, ts.Expression>();
   const learn = (node: ts.Node): void => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) named.set(node.name.text, node.initializer);
     ts.forEachChild(node, learn);
   };
+  learn(parsed(shared));
   learn(file);
 
   const found = new Map<string, DrawnColour>();
@@ -249,6 +257,7 @@ export function drawnColours(source: string): DrawnColour[] {
         const isShown = !names.includes('opacity-0') || names.some((one) => (around.inGroup && one.startsWith('group-hover:opacity-')) || (pointer && one.startsWith('hover:opacity-')));
         if (!isShown) continue;
         const look = lookOf(names, pointer === true && changes, around.inGroup);
+        met({ tag, name, names, look, around, line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1 });
         const here: Around = {
           choices,
           pointer,
@@ -270,8 +279,53 @@ export function drawnColours(source: string): DrawnColour[] {
   return [...found.values()];
 }
 
+/** The controls a person types or picks in: the browser's, the shared ones that draw it with the classes they are given, and those with a look of their own. */
+const FIELDS = new Map([
+  ...['input', 'textarea', 'select', 'NumberField', 'ListField', 'OptionSelect', 'PackageNumberInput', 'DistanceBox', 'CurrentPasswordInput'].map((name): [string, string] => [name, '']),
+  ...['Input', 'Textarea', 'Select'].map((name): [string, string] => [name, 'input-cozy']),
+]);
+const NOT_TYPED_IN = /^(?:checkbox|radio|range|file|color|hidden)$/;
+
+/** The fill a browser gives a box whose classes name none. */
+const BROWSERS_BOX = 'the browser\'s box';
+
+/** A box to type or pick in, for each way its classes can come out. */
+export interface DrawnField {
+  line: number;
+  classes: string[];
+  /** The colour of its edge as it stands, null for none. */
+  edge: string | null;
+  /** The fills beside the edge, from the page up: outside the box, and in it. Null where they are chosen elsewhere. */
+  beside: { outside: string[]; inside: string[] } | null;
+}
+
+/** Every box to type or pick in that `source` draws. */
+export function drawnFields(source: string, shared = ''): DrawnField[] {
+  const found: DrawnField[] = [];
+  walk(source, ({ tag, name, names, look, around, line }) => {
+    const type = attributeOf(tag, 'type');
+    if (!FIELDS.has(name) || (type && ts.isStringLiteralLike(type) && NOT_TYPED_IN.test(type.text))) return;
+    const classes = [...spelledOut(FIELDS.get(name) ?? ''), ...names];
+    const fill = look.fill ?? lastColour(classes, 'bg-');
+    const hasLine = classes.some((one) => /^border(?:-b)?(?:-2)?$/.test(one));
+    const edge = lastColour(classes, 'border-');
+    const outside = around.fills;
+    found.push({
+      line,
+      classes,
+      edge: hasLine && edge !== 'transparent' ? edge : null,
+      beside: outside && {
+        outside,
+        inside: !fill ? [BROWSERS_BOX] : fill === 'transparent' ? outside : fill.includes('/') ? [...outside, fill] : [fill],
+      },
+    });
+  }, shared);
+  return found;
+}
+
 /** A fill, whole or in part, as it is drawn over `ground`; the glass is as clear as its theme says. */
 function laidOver(fill: string, ground: string, theme: ThemeColors): string {
+  if (fill === BROWSERS_BOX) return relativeLuminance(parseRgb(theme.paper)) < 0.18 ? BROWSER_DARK_BOX : '255 255 255';
   const [name, part] = fill.split('/');
   const [channels, clear] = colourNamed(name, theme).split(' / ');
   const share = (clear ? parseFloat(clear) / 100 : 1) * (part ? Number(part) / 100 : 1);
@@ -279,7 +333,7 @@ function laidOver(fill: string, ground: string, theme: ThemeColors): string {
 }
 
 /** The contrast of what is drawn with the fills under it, over `ground`. */
-export const contrastOfDrawn = ({ colour, fills }: DrawnColour, ground: string, theme: ThemeColors): number =>
+export const contrastOfDrawn = ({ colour, fills }: Pick<DrawnColour, 'colour' | 'fills'>, ground: string, theme: ThemeColors): number =>
   contrastRatioChannels(colourNamed(colour, theme), fills.reduce((under, fill) => laidOver(fill, under, theme), ground));
 
 /** The least contrast each kind may have: 4.5:1 for words, 3:1 for an icon. */

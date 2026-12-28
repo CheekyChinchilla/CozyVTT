@@ -45,7 +45,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
           value={section.title}
           onChange={(e) => updateTitle(e.target.value)}
           maxLength={SHEET_NAME_MAX}
-          className="min-w-0 flex-1 text-lg font-semibold bg-transparent border-b border-transparent focus:border-moss-green focus:outline-hidden text-brand-ink"
+          className="min-w-0 flex-1 text-lg font-semibold bg-transparent field-line text-brand-ink"
           placeholder="Section title"
         />
 

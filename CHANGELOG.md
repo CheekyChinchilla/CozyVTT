@@ -131,6 +131,8 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Small text is easier to read, in every theme.** Hints, labels, times, counts and the words in an empty box were too faint, more so on dark themes' panels and the map's tool panels. On a sheet's coloured header the words are clearer, boxes have an edge you can see, a refused box is marked in the colour of an error, and **Amber Gold** and **Golden** end in a lighter gold.
 
+- **The boxes you type and choose in have an edge you can see, in every theme.** Their outline was so faint that a box on a form or a character sheet was hard to find. The box you are in now has a clear ring, and one whose entry is refused a double red line.
+
 - **The buttons over the map read in every theme.** The picture on a tool that was on faded into its button under the pointer, and **Preview Player View** was a pale slab in dark themes.
 
 - **The label for your role on a campaign's card is filled with its colour.** On the dashboard the colour lay behind the word **GM** or **Player** alone, inside a grey outline.

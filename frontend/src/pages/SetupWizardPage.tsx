@@ -497,9 +497,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             type="text"
             value={setupToken}
             onChange={(e) => setSetupToken(e.target.value)}
-            className={`input-cozy w-full font-mono ${
-              fieldErrors.setupToken ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full font-mono"
             placeholder="Paste the token from the backend log"
             autoComplete="off"
             spellCheck={false}
@@ -526,9 +524,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             type="text"
             value={data.displayName}
             onChange={(e) => setData({ ...data, displayName: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.displayName ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="Your name"
             maxLength={DISPLAY_NAME_MAX_LENGTH}
           />
@@ -549,9 +545,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             type="email"
             value={data.email}
             onChange={(e) => setData({ ...data, email: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.email ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="admin@example.com"
           />
           {fieldErrors.email && (
@@ -571,9 +565,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             type="password"
             value={data.password}
             onChange={(e) => setData({ ...data, password: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.password ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="At least 12 characters"
           />
           {fieldErrors.password && (
@@ -598,9 +590,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             type="password"
             value={data.confirmPassword}
             onChange={(e) => setData({ ...data, confirmPassword: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.confirmPassword ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="Re-enter your password"
           />
           {fieldErrors.confirmPassword && (
@@ -650,9 +640,7 @@ function Step3SystemConfig({ data, setData, fieldErrors }: Step3Props) {
             type="text"
             value={data.instanceName}
             onChange={(e) => setData({ ...data, instanceName: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.instanceName ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="CozyVTT"
           />
           <p className="mt-1 text-xs text-warm-gray">

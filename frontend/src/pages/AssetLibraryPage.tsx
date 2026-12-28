@@ -204,7 +204,7 @@ export default function AssetLibraryPage() {
                 placeholder="Name or tag"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-9 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-ink placeholder-stone-gray"
+                className="w-full pl-10 pr-9 py-2 bg-paper-white field-edge rounded-lg text-ink placeholder-stone-gray"
               />
               {searchQuery && (
                 <button
@@ -237,7 +237,7 @@ export default function AssetLibraryPage() {
               aria-label="Type filter"
               value={selectedType}
               onChange={(e) => setSelectedType(e.target.value as AssetType | 'all')}
-              className="px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-stone-gray"
+              className="px-4 py-2 bg-paper-white field-edge rounded-lg text-stone-gray"
             >
               <option value="all">All Types</option>
               <option value={AssetType.MAP}>Maps</option>
@@ -251,7 +251,7 @@ export default function AssetLibraryPage() {
               aria-label="Sort order"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'name' | 'date' | 'size')}
-              className="px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-stone-gray"
+              className="px-4 py-2 bg-paper-white field-edge rounded-lg text-stone-gray"
             >
               <option value="date">Sort by Date</option>
               <option value="name">Sort by Name</option>

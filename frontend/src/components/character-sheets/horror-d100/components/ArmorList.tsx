@@ -77,7 +77,7 @@ export const ArmorList: React.FC<ArmorListProps> = ({ armor, editable = false, o
                     aria-invalid={nameErrors[index] ? true : undefined}
                     placeholder="Name"
                     maxLength={SHEET_SHORT_TEXT_MAX}
-                    className={`min-w-0 flex-1 px-2 py-1 rounded-sm text-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand ${nameErrors[index] ? 'border-2 border-danger' : 'border border-ink/20'}`}
+                    className="min-w-0 flex-1 px-2 py-1 rounded-sm text-sm font-semibold field-edge"
                   />
                   <label className="order-last w-full sm:order-none sm:w-auto flex items-center gap-2 text-xs text-ink-secondary uppercase">
                     Armor value
@@ -88,7 +88,7 @@ export const ArmorList: React.FC<ArmorListProps> = ({ armor, editable = false, o
                       min={0}
                       max={HORROR_D100_VALUE_MAX}
                       fallback={piece.armorValue === undefined ? null : 0}
-                      className="w-16 px-2 py-1 border border-ink/20 rounded-sm text-sm text-center text-ink bg-paper focus:outline-hidden focus:ring-2 focus:ring-brand"
+                      className="w-16 px-2 py-1 field-edge rounded-sm text-sm text-center text-ink bg-paper"
                     />
                   </label>
                   <button
@@ -108,7 +108,7 @@ export const ArmorList: React.FC<ArmorListProps> = ({ armor, editable = false, o
                   placeholder="Notes"
                   rows={2}
                   maxLength={SHEET_LONG_TEXT_MAX}
-                  className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="w-full px-2 py-1 field-edge rounded-sm text-sm"
                 />
               </div>
             ) : (

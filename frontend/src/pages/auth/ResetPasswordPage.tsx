@@ -158,7 +158,7 @@ export default function ResetPasswordPage({ invite = false }: ResetPasswordPageP
                     setPassword(e.target.value);
                     setFieldErrors((prev) => ({ ...prev, password: undefined }));
                   }}
-                  className={`input-cozy w-full ${fieldErrors.password ? 'border-danger/60 focus:ring-danger' : ''}`}
+                  className="input-cozy w-full"
                   disabled={loading}
                   aria-required="true"
                   aria-invalid={!!fieldErrors.password}
@@ -195,7 +195,7 @@ export default function ResetPasswordPage({ invite = false }: ResetPasswordPageP
                     setConfirmPassword(e.target.value);
                     setFieldErrors((prev) => ({ ...prev, confirm: undefined }));
                   }}
-                  className={`input-cozy w-full ${fieldErrors.confirm ? 'border-danger/60 focus:ring-danger' : ''}`}
+                  className="input-cozy w-full"
                   disabled={loading}
                   aria-required="true"
                   aria-invalid={!!fieldErrors.confirm}

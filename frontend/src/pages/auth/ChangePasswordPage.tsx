@@ -112,7 +112,7 @@ export default function ChangePasswordPage() {
                 setCurrentPassword(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, current: undefined }));
               }}
-              className={`input-cozy w-full ${fieldErrors.current ? 'border-danger/60 focus:ring-danger' : ''}`}
+              className="input-cozy w-full"
               disabled={loading}
               aria-required="true"
               aria-invalid={!!fieldErrors.current}
@@ -136,7 +136,7 @@ export default function ChangePasswordPage() {
                 setPassword(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, password: undefined }));
               }}
-              className={`input-cozy w-full ${fieldErrors.password ? 'border-danger/60 focus:ring-danger' : ''}`}
+              className="input-cozy w-full"
               disabled={loading}
               aria-required="true"
               aria-invalid={!!fieldErrors.password}
@@ -176,7 +176,7 @@ export default function ChangePasswordPage() {
                 setConfirmPassword(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, confirm: undefined }));
               }}
-              className={`input-cozy w-full ${fieldErrors.confirm ? 'border-danger/60 focus:ring-danger' : ''}`}
+              className="input-cozy w-full"
               disabled={loading}
               aria-required="true"
               aria-invalid={!!fieldErrors.confirm}

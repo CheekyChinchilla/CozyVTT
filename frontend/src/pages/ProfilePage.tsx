@@ -983,7 +983,7 @@ export default function ProfilePage() {
                   type="password"
                   value={pwConfirm}
                   onChange={(e) => setPwConfirm(e.target.value)}
-                  className={`input-cozy w-full ${pwConfirm && pwNew !== pwConfirm ? 'border-danger/60' : ''}`}
+                  className="input-cozy w-full"
                   placeholder="Repeat new password"
                   autoComplete="new-password"
                   aria-invalid={!!pwConfirm && pwNew !== pwConfirm}
@@ -1136,7 +1136,7 @@ export default function ProfilePage() {
                     aria-label="Type DELETE to confirm"
                     value={deleteConfirmText}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
-                    className="input-cozy w-full border-danger/30 focus:ring-danger"
+                    className="input-cozy w-full"
                     placeholder="DELETE"
                     autoComplete="off"
                   />
@@ -1148,7 +1148,7 @@ export default function ProfilePage() {
                     id={`${fieldId}-delete-password`}
                     value={deletePassword}
                     onValue={setDeletePassword}
-                    className="input-cozy w-full border-danger/30 focus:ring-danger"
+                    className="input-cozy w-full"
                     placeholder="Enter your password"
                   />
                 </div>

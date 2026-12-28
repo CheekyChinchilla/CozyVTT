@@ -86,7 +86,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, onUpdate }) =
                     value={column.name}
                     onChange={(e) => updateColumnName(column.id, e.target.value)}
                     maxLength={SHEET_NAME_MAX}
-                    className="flex-1 bg-transparent border-b border-moss-green/30 focus:border-moss-green focus:outline-hidden text-sm font-semibold text-brand-ink"
+                    className="flex-1 bg-transparent field-line text-sm font-semibold text-brand-ink"
                     placeholder="Column name"
                   />
                   {section.columns.length > 1 && (
@@ -128,7 +128,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ section, onUpdate }) =
                     value={row.cells[column.id] || ''}
                     onChange={(e) => updateCell(row.id, column.id, e.target.value)}
                     maxLength={SHEET_SHORT_TEXT_MAX}
-                    className="w-full bg-transparent border-b border-transparent focus:border-moss-green focus:outline-hidden text-ink"
+                    className="w-full bg-transparent field-line text-ink"
                     placeholder="-"
                   />
                 </td>

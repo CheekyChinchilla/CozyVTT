@@ -22,7 +22,7 @@ const classes = (element: HTMLElement) => [...element.classList];
 describe('the list editor\'s controls', () => {
   it('shows a ring round the box that has focus, as the sheet\'s other boxes do', () => {
     render(<ListEditor section={list('Tar')} onUpdate={vi.fn()} />);
-    expect(classes(screen.getByRole('textbox', { name: 'Cargo, entry 1' }))).toEqual(expect.arrayContaining(['focus:ring-2', 'focus:ring-brand']));
+    expect(classes(screen.getByRole('textbox', { name: 'Cargo, entry 1' }))).toEqual(expect.arrayContaining(['field-line']));
   });
 
   it('is 44 px high and wide on a touch screen: the box, the tick, the buttons and Add Item', () => {

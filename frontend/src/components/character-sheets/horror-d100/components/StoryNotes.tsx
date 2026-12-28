@@ -93,7 +93,7 @@ export const StoryNotes: React.FC<StoryNotesProps> = ({ notes, editable = false,
               aria-label={`Title of note ${index + 1}`}
               placeholder="Title"
               maxLength={SHEET_NAME_MAX}
-              className="min-w-0 flex-1 basis-full sm:basis-0 px-2 py-1 border border-ink/20 rounded-sm text-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="min-w-0 flex-1 basis-full sm:basis-0 px-2 py-1 field-edge rounded-sm text-sm font-semibold"
             />
             <button
               type="button"
@@ -131,7 +131,7 @@ export const StoryNotes: React.FC<StoryNotesProps> = ({ notes, editable = false,
             aria-label={`Text of note ${index + 1}`}
             rows={3}
             maxLength={SHEET_LONG_TEXT_MAX}
-            className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full px-2 py-1 field-edge rounded-sm text-sm"
           />
         </div>
       ))}

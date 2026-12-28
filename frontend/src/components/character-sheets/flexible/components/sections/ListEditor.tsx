@@ -104,7 +104,7 @@ export const ListEditor: React.FC<ListEditorProps> = ({ section, onUpdate, check
                   onChange={(e) => updateItem(item.id, { text: e.target.value })}
                   maxLength={SHEET_SHORT_TEXT_MAX}
                   aria-label={`${listName}, entry ${index + 1}`}
-                  className="min-w-0 flex-1 basis-32 pointer-coarse:min-h-11 px-1 rounded-sm bg-transparent border-none focus:outline-hidden focus:ring-2 focus:ring-brand text-ink"
+                  className="min-w-0 flex-1 basis-32 pointer-coarse:min-h-11 px-1 bg-transparent field-line text-ink"
                   placeholder="Enter item text..."
                 />
 

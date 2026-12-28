@@ -93,6 +93,14 @@ three and `src/__tests__/partStrengthText.test.ts` the last, so breaking one fai
   on the words. The themes keep the whole color above WCAG AA, and part of one falls below. What may
   be paler, such as a control that is off, is listed in the test with the reason.
 
+Give a box to type or choose in its edge with one class from `frontend/src/index.css`: `input-cozy`
+for a whole form box, `field-edge` for an outline, or `field-line` for a line to write on. Each
+brings the edge's color, which every theme works out to stand 3:1 from what a box is on
+(`--rgb-field-edge`), with the ring of the focus and the look of a box that is off or refused. Say
+that an entry is refused with `aria-invalid`; no class for it is needed.
+`src/__tests__/fieldEdges.test.ts` finds every box in the app, measures its edge from outside and
+inside in every theme, and lists the few that have an edge of their own, with the reason.
+
 Two areas are deliberately exempt from the first rule and listed in that test: the dark tool panels
 that float over the map, the GM's, the drawing tools and the Mapmaker's, and each character sheet's
 header colour presets (`colorPresets.ts`), which are the player's choice and not the theme's. Exempt

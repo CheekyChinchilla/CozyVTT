@@ -221,11 +221,7 @@ export default function RegisterPage() {
                 setDisplayName(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, displayName: undefined }));
               }}
-              className={`input-cozy w-full ${
-                fieldErrors.displayName
-                  ? 'border-spirit-red focus:ring-spirit-red'
-                  : ''
-              }`}
+              className="input-cozy w-full"
               placeholder="Your name"
               disabled={loading}
               maxLength={DISPLAY_NAME_MAX_LENGTH}
@@ -257,9 +253,7 @@ export default function RegisterPage() {
                 setEmail(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, email: undefined }));
               }}
-              className={`input-cozy w-full ${
-                fieldErrors.email ? 'border-spirit-red focus:ring-spirit-red' : ''
-              }`}
+              className="input-cozy w-full"
               placeholder="your@email.com"
               disabled={loading}
               aria-required="true"
@@ -288,11 +282,7 @@ export default function RegisterPage() {
                 setPassword(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, password: undefined }));
               }}
-              className={`input-cozy w-full ${
-                fieldErrors.password
-                  ? 'border-spirit-red focus:ring-spirit-red'
-                  : ''
-              }`}
+              className="input-cozy w-full"
               placeholder="At least 12 characters"
               disabled={loading}
               aria-required="true"
@@ -331,11 +321,7 @@ export default function RegisterPage() {
                   confirmPassword: undefined,
                 }));
               }}
-              className={`input-cozy w-full ${
-                fieldErrors.confirmPassword
-                  ? 'border-spirit-red focus:ring-spirit-red'
-                  : ''
-              }`}
+              className="input-cozy w-full"
               placeholder="Re-enter your password"
               disabled={loading}
               aria-invalid={!!fieldErrors.confirmPassword}

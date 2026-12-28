@@ -207,7 +207,7 @@ const SkillRow: React.FC<{
                 aria-label={nameBox.label}
                 placeholder={nameBox.placeholder}
                 maxLength={SHEET_SHORT_TEXT_MAX}
-                className="min-w-0 flex-1 text-sm text-ink bg-paper border border-ink/20 rounded-sm px-1 py-0.5 focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="min-w-0 flex-1 text-sm text-ink bg-paper field-edge rounded-sm px-1 py-0.5"
               />
             </>
           ) : (
@@ -221,7 +221,7 @@ const SkillRow: React.FC<{
               aria-label={detailBox.label}
               placeholder={detailBox.placeholder}
               maxLength={SHEET_SHORT_TEXT_MAX}
-              className="min-w-0 w-28 text-xs text-ink bg-paper border border-ink/20 rounded-sm px-1 py-0.5 focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="min-w-0 w-28 text-xs text-ink bg-paper field-edge rounded-sm px-1 py-0.5"
             />
           )}
           {isClickable && <Dices className="w-3 h-3 text-ink-secondary opacity-0 group-hover:opacity-60 [@media(hover:none)]:opacity-60 transition-opacity shrink-0" />}
@@ -240,7 +240,7 @@ const SkillRow: React.FC<{
               aria-label={`Value of ${controlName}`}
               value={skill.value}
               onChange={(v: number) => onChange?.({ value: v })}
-              className="w-full text-center text-sm font-semibold text-ink bg-paper border border-ink/20 rounded-sm px-1 py-0.5 focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full text-center text-sm font-semibold text-ink bg-paper field-edge rounded-sm px-1 py-0.5"
               min={0}
               max={HORROR_D100_VALUE_MAX}
               fallback={0}
@@ -292,7 +292,7 @@ const SkillRow: React.FC<{
             placeholder="Notes"
             rows={1}
             maxLength={SHEET_LONG_TEXT_MAX}
-            className="w-full text-xs text-ink bg-paper border border-ink/20 rounded-sm px-1 py-0.5 focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full text-xs text-ink bg-paper field-edge rounded-sm px-1 py-0.5"
           />
         </div>
       )}
@@ -345,7 +345,7 @@ const AddToCategory: React.FC<{
           value={choice.value}
           onChange={(e) => setChosen(e.target.value)}
           aria-label={`${category} skill to add`}
-          className="min-w-0 max-w-full text-xs bg-paper border border-ink/20 rounded-sm px-1 py-1 pointer-coarse:min-h-11 focus:outline-hidden focus:ring-2 focus:ring-brand"
+          className="min-w-0 max-w-full text-xs bg-paper field-edge rounded-sm px-1 py-1 pointer-coarse:min-h-11"
         >
           {lists.map((list) => {
             const mine = choices.filter((found) => found.list === list);

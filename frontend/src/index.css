@@ -45,6 +45,7 @@
   --color-glass: rgb(var(--rgb-glass));
   --color-danger: rgb(var(--rgb-danger));
   --color-spirit: rgb(var(--rgb-spirit));
+  --color-field-edge: rgb(var(--rgb-field-edge));
 
   /* ── Readable text variants ──
      The tokens above are fills; these are their text counterparts, derived
@@ -267,11 +268,35 @@
            focus:outline-hidden focus:ring-2 focus:ring-danger-fill focus:ring-offset-2;
 }
 
+@utility field-states {
+  /* ── What a person types or picks in ──
+     The edge of every text box and dropdown, written here alone. Give a box
+     `field-edge`, or `field-line` where it is a line of the page to write on
+     (a name, a table's cell), or `input-cozy`, which has the edge and a look
+     of its own. fieldEdges.test.ts holds the edge to 3:1 in every theme and
+     refuses a box with none of the three.
+
+     This is how it changes: a ring while it has the focus, a second line in
+     the colour of an error while `aria-invalid` is on it (which a screen
+     reader is told as well, so give it that and no class), and a faint edge
+     while it cannot be used. */
+  @apply focus:outline-hidden focus:border-brand-ink focus:ring-2 focus:ring-brand-ink
+           disabled:border-ink/20
+           aria-invalid:border-danger-ink aria-invalid:inset-ring aria-invalid:inset-ring-danger-ink;
+}
+
+@utility field-edge {
+  @apply border border-field-edge field-states;
+}
+
+@utility field-line {
+  @apply border-b border-field-edge field-states;
+}
+
 @utility input-cozy {
   /* Cozy Input */
-  @apply w-full px-4 py-2 border border-ink-muted/30 rounded-cozy
+  @apply w-full px-4 py-2 field-edge rounded-cozy
            bg-paper/80 backdrop-blur-xs text-ink placeholder:text-ink-muted
-           focus:outline-hidden focus:ring-2 focus:ring-brand focus:border-transparent
            transition-all duration-200;
 }
 
@@ -417,6 +442,7 @@
 
     /* Utility */
     --rgb-paper: 254 254 254;
+    --rgb-field-edge: 114 120 129; /* derived */
     --rgb-danger: 192 57 43;
 
     /* Game-specific (not theme-dependent) */

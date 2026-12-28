@@ -73,7 +73,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
                 onChange={(e) => updateField(field.id, { name: e.target.value })}
                 maxLength={SHEET_NAME_MAX}
                 // Clear of the delete button where it always shows.
-                className="w-full [@media(hover:none)]:pr-12 text-sm font-semibold bg-transparent border-b border-moss-green/30 focus:border-moss-green focus:outline-hidden text-brand-ink"
+                className="w-full [@media(hover:none)]:pr-12 text-sm font-semibold bg-transparent field-line text-brand-ink"
                 placeholder="Stat name"
               />
 
@@ -84,7 +84,7 @@ export const StatsEditor: React.FC<StatsEditorProps> = ({ section, onUpdate }) =
                   onChange={(e) =>
                     updateField(field.id, { value: parseInt(e.target.value) || 0 })
                   }
-                  className="w-20 text-2xl font-bold bg-transparent border-b border-moss-green/30 focus:border-moss-green focus:outline-hidden text-brand-ink"
+                  className="w-20 text-2xl font-bold bg-transparent field-line text-brand-ink"
                 />
                 <span className="text-lg text-stone-gray">
                   ({formatModifier(field.modifier || 0)})

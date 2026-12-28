@@ -701,7 +701,7 @@ export default function CampaignSettingsModal({
                               const role = roleChoice(e.target.value);
                               if (role) void handleChangeRole(membership, role);
                             }}
-                            className="touch-target rounded-cozy border border-ink-muted/30 bg-paper/80 px-2 py-1 text-xs font-medium text-ink focus:outline-hidden focus:ring-2 focus:ring-brand aria-disabled:opacity-60"
+                            className="touch-target rounded-cozy field-edge bg-paper/80 px-2 py-1 text-xs font-medium text-ink aria-disabled:opacity-60"
                           >
                             {ROLE_CHOICES.map((role) => (
                               <option key={role} value={role}>{CAMPAIGN_ROLE_LABEL[role]}</option>
@@ -838,7 +838,7 @@ export default function CampaignSettingsModal({
                       type="text"
                       value={deleteConfirmName}
                       onChange={(e) => setDeleteConfirmName(e.target.value)}
-                      className="input-cozy w-full border-danger/30 focus:border-danger/60 focus:ring-danger/20"
+                      className="input-cozy w-full"
                       placeholder={campaign.name}
                       autoComplete="off"
                     />

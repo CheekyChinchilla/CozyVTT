@@ -353,7 +353,7 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
                       id={campaignListId}
                       value={moveCampaignId}
                       onChange={(e) => setMoveCampaignId(e.target.value)}
-                      className="w-full px-3 py-2 bg-paper-white border border-moss-green/30 rounded-lg text-stone-gray text-sm focus:outline-hidden focus:border-moss-green"
+                      className="w-full px-3 py-2 bg-paper-white field-edge rounded-lg text-stone-gray text-sm"
                     >
                       <option value="">- choose a campaign -</option>
                       {campaignTargets.map((c) => (

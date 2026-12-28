@@ -156,6 +156,19 @@ export function ensureReadableOnAll(
   );
 }
 
+/**
+ * `fill` laid over `background` in the least share, a hundredth at a time,
+ * that stands out by `target` from every one of `grounds`: the softest line
+ * that can be seen on all of them. The whole of `fill` where none does.
+ */
+export function faintestOver(fill: string, background: string, grounds: string[], target: number = AA_LARGE): string {
+  for (let share = 20; share < 100; share += 1) {
+    const line = over(fill, background, share / 100);
+    if (grounds.every((ground) => contrastRatioChannels(line, ground) >= target)) return line;
+  }
+  return fill;
+}
+
 // ── HSL conversion (internal) ───────────────────────────────────────────────
 
 function rgbToHsl(rgb: Rgb): [number, number, number] {

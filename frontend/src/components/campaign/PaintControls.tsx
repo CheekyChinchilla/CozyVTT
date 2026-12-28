@@ -195,7 +195,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
           <select
             value={settings.texture ?? ''}
             onChange={(e) => onSettingsChange({ texture: textureOf(e.target.value) })}
-            className="touch-target flex-1 rounded border border-stone-600/50 bg-stone-700/60 px-1.5 py-1 text-stone-200"
+            className="touch-target flex-1 rounded border border-stone-400 bg-stone-700/60 px-1.5 py-1 text-stone-200"
           >
             <option value="">None</option>
             {PAINT_TEXTURES.map(({ kind, label }) => <option key={kind} value={kind}>{label}</option>)}

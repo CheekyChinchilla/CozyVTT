@@ -1298,7 +1298,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     aria-label="Custom colour hex code"
                     aria-invalid={!!errors.themeColor}
                     aria-describedby={errors.themeColor ? `${colorPickerId}-error` : undefined}
-                    className="w-full px-3 py-2 border border-ink/20 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-full px-3 py-2 field-edge rounded-lg text-sm"
                   />
                   <div className="text-xs text-ink-muted mt-1">Enter hex code (e.g., #b91c1c)</div>
                   {errors.themeColor && <div id={`${colorPickerId}-error`} role="alert" className="text-xs text-danger-ink mt-1">{errors.themeColor}</div>}
@@ -1452,7 +1452,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             value={formData.alignment || ''}
             onChange={(e) => updateField('alignment', e.target.value)}
             placeholder="e.g., Lawful Good"
-            className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full px-3 py-2 field-edge rounded-lg"
           />
         </div>
         <div>
@@ -1464,7 +1464,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             value={formData.background || ''}
             onChange={(e) => updateField('background', e.target.value)}
             placeholder="e.g., Acolyte"
-            className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full px-3 py-2 field-edge rounded-lg"
           />
         </div>
       </div>
@@ -1479,7 +1479,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             max={6}
             value={formData.proficiencyBonus}
             onChange={(v: number) => updateField('proficiencyBonus', v)}
-            className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full px-3 py-2 field-edge rounded-lg"
           fallback={2}
           />
           {formData.proficiencyBonus !== levelBonus && (
@@ -1549,9 +1549,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   max={SHEET_ABILITY_SCORE_MAX}
                   value={abilityData.score}
                   onChange={(v: number) => setAbilityScore(ability, v)}
-                  className={`w-16 px-2 py-1 text-center font-semibold border-2 ${
-                    error ? 'border-danger' : 'border-ink/20'
-                  } rounded focus:outline-hidden focus:ring-2 focus:ring-brand`}
+                  className="w-16 px-2 py-1 text-center font-semibold border-2 field-edge rounded"
                 fallback={10}
                 />
                 {error && <div id={`${errorIdBase}-stats.${ability}`} className="text-xs text-danger-ink">{error}</div>}
@@ -1572,7 +1570,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
           {(['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'] as const).map((ability) => {
             const saveData = formData.savingThrows?.[ability] || { proficient: false, bonus: 0 };
             return (
-              <div key={ability} className="flex items-center justify-between p-2 hover:bg-ink/10 rounded-sm">
+              <div key={ability} className="flex items-center justify-between p-2 hover:bg-ink/5 rounded-sm">
                 <div className="flex items-center space-x-2">
                   <input
                     type="checkbox"
@@ -1593,7 +1591,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     onChange={(v: number) => updateField(`savingThrows.${ability}.otherBonus`, v)}
                     aria-label={`Other bonus to ${ability.charAt(0).toUpperCase() + ability.slice(1)} saves`}
                     title="Other bonus"
-                    className="w-12 px-1 py-0.5 text-xs border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-12 px-1 py-0.5 text-xs field-edge rounded-sm text-center"
                     fallback={0}
                   />
                   <span className={`w-8 text-right text-sm font-semibold ${saveData.proficient ? 'text-accent-ink' : 'text-ink-secondary'}`}>
@@ -1624,7 +1622,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             const abilityAbbr = ability.slice(0, 3).toUpperCase();
 
             return (
-              <div key={skill} className="flex items-center justify-between p-2 hover:bg-ink/10 rounded-sm">
+              <div key={skill} className="flex items-center justify-between p-2 hover:bg-ink/5 rounded-sm">
                 <div className="flex items-center space-x-2">
                   {/* Proficiency Checkbox */}
                   <input
@@ -1668,7 +1666,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     onChange={(v: number) => updateField(`skills.${skill}.otherBonus`, v)}
                     aria-label={`Other bonus to ${skillLabel}`}
                     title="Other bonus"
-                    className="w-12 px-1 py-0.5 text-xs border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-12 px-1 py-0.5 text-xs field-edge rounded-sm text-center"
                     fallback={0}
                   />
                   <span
@@ -1737,14 +1735,14 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   placeholder="e.g. Thieves' Tools"
                   aria-label={`Name of skill ${index + 1}`}
                   maxLength={FIFTH_EDITION_CUSTOM_SKILL_NAME_MAX}
-                  className="flex-1 min-w-36 px-2 py-1 text-sm border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="flex-1 min-w-36 px-2 py-1 text-sm field-edge rounded-sm"
                 />
 
                 <select
                   value={custom.ability}
                   onChange={(e) => updateField(`customSkills.${index}.ability`, e.target.value)}
                   aria-label={`Ability used by ${custom.name || 'this skill'}`}
-                  className="px-2 py-1 text-sm border border-ink/20 rounded-sm bg-paper focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="px-2 py-1 text-sm field-edge rounded-sm bg-paper"
                 >
                   {FIFTH_EDITION_ABILITY_NAMES.map((ability) => (
                     <option key={ability} value={ability}>
@@ -1789,7 +1787,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     max={MAX_BONUS_OVERRIDE}
                     value={custom.otherBonus ?? 0}
                     onChange={(v: number) => updateField(`customSkills.${index}.otherBonus`, v)}
-                    className="w-14 px-1 py-1 text-sm border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-14 px-1 py-1 text-sm field-edge rounded-sm text-center"
                     fallback={0}
                   />
                 </div>
@@ -1848,7 +1846,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               max={MAX_BONUS_OVERRIDE}
               value={formData.passivePerceptionBonus ?? 0}
               onChange={(v: number) => updateField('passivePerceptionBonus', v)}
-              className="w-20 px-2 py-1 border border-ink/20 rounded-sm text-center font-bold focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-20 px-2 py-1 field-edge rounded-sm text-center font-bold"
               fallback={0}
             />
             {fieldError('passivePerceptionBonus')}
@@ -1886,7 +1884,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             min={1}
             value={formData.armorClass}
             onChange={(v: number) => updateField('armorClass', v)}
-            className="w-full px-3 py-2 border border-ink/20 rounded-lg text-center text-xl font-bold focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full px-3 py-2 field-edge rounded-lg text-center text-xl font-bold"
           fallback={10}
           />
           {fieldError('armorClass')}
@@ -1914,7 +1912,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             min={0}
             value={formData.speed}
             onChange={(v: number) => updateField('speed', v)}
-            className="w-full px-3 py-2 border border-ink/20 rounded-lg text-center text-xl font-bold focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full px-3 py-2 field-edge rounded-lg text-center text-xl font-bold"
           fallback={30}
           />
         </div>
@@ -1935,7 +1933,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             max={MAX_BONUS_OVERRIDE}
             value={formData.initiativeBonus ?? 0}
             onChange={(v: number) => updateField('initiativeBonus', v)}
-            className="w-full px-3 py-2 border border-ink/20 rounded-lg text-center text-lg font-bold focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full px-3 py-2 field-edge rounded-lg text-center text-lg font-bold"
             fallback={0}
           />
           <p className="mt-1 text-xs text-ink-muted">
@@ -1976,7 +1974,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               min={1}
               value={formData.hp?.maximum}
               onChange={(v: number) => updateField('hp.maximum', v)}
-              className="w-full px-3 py-2 border border-ink/20 rounded-lg text-center text-lg font-bold focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-3 py-2 field-edge rounded-lg text-center text-lg font-bold"
             fallback={1}
             />
             {fieldError('hp.maximum')}
@@ -1989,7 +1987,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               min={0}
               value={formData.hp?.current}
               onChange={(v: number) => updateField('hp.current', v)}
-              className="w-full px-3 py-2 border border-ink/20 rounded-lg text-center text-lg font-bold text-danger-ink focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-3 py-2 field-edge rounded-lg text-center text-lg font-bold text-danger-ink"
             fallback={0}
             />
           </div>
@@ -2001,7 +1999,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               min={0}
               value={formData.hp?.temporary}
               onChange={(v: number) => updateField('hp.temporary', v)}
-              className="w-full px-3 py-2 border border-ink/20 rounded-lg text-center text-lg font-bold text-info-ink focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-3 py-2 field-edge rounded-lg text-center text-lg font-bold text-info-ink"
             fallback={0}
             />
           </div>
@@ -2047,7 +2045,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 aria-label={`Class of hit dice ${index + 1}`}
                 maxLength={SHEET_SHORT_TEXT_MAX}
                 {...errorProps(`hitDice.${index}.class`)}
-                className="col-span-5 sm:col-span-1 min-w-0 px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="col-span-5 sm:col-span-1 min-w-0 px-2 py-1 field-edge rounded-sm"
               />
               <input
                 type="text"
@@ -2057,7 +2055,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 aria-label={`Hit die of row ${index + 1}`}
                 maxLength={FIFTH_EDITION_HIT_DIE_MAX}
                 title="One hit die - d10 for a fighter. Something like 2d6 works too if your game uses it."
-                className="min-w-0 px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="min-w-0 px-2 py-1 field-edge rounded-sm text-center"
               />
               {/* Shown no higher than the pool holds, and brought down on save,
                   as a spell slot's used count is. */}
@@ -2068,7 +2066,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 onChange={(v: number) => updateField(`hitDice.${index}.remaining`, v)}
                 aria-label={`Hit dice left in row ${index + 1}`}
                 title="How many are unspent right now"
-                className="min-w-0 px-1 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="min-w-0 px-1 py-1 field-edge rounded-sm text-center"
                 fallback={0}
               />
               <span className="text-ink-muted select-none" aria-hidden="true">/</span>
@@ -2078,7 +2076,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 onChange={(v: number) => updateField(`hitDice.${index}.maximum`, v)}
                 aria-label={`Hit dice in row ${index + 1} at full`}
                 title="How many this pool holds when nothing is spent"
-                className="min-w-0 px-1 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="min-w-0 px-1 py-1 field-edge rounded-sm text-center"
                 fallback={0}
               />
               <button
@@ -2293,7 +2291,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   aria-label={`Name of attack ${index + 1}`}
                   maxLength={SHEET_SHORT_TEXT_MAX}
                   {...errorProps(`attacks.${index}.name`)}
-                  className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold"
                 />
                 <button
                   onClick={() => {
@@ -2315,7 +2313,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     id={`attack-${index}-bonus`}
                     value={attack.attackBonus}
                     onChange={(v: number) => updateField(`attacks.${index}.attackBonus`, v)}
-                    className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-full px-2 py-1 field-edge rounded-sm text-center"
                   fallback={0}
                   />
                 </div>
@@ -2328,7 +2326,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     value={attack.damageRoll || ''}
                     onChange={(e) => updateField(`attacks.${index}.damageRoll`, e.target.value)}
                     placeholder="e.g., 1d8+3"
-                    className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-full px-2 py-1 field-edge rounded-sm text-center"
                   />
                 </div>
                 <div>
@@ -2340,7 +2338,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     value={attack.damageType || ''}
                     onChange={(e) => updateField(`attacks.${index}.damageType`, e.target.value)}
                     placeholder="e.g., slashing"
-                    className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-full px-2 py-1 field-edge rounded-sm"
                   />
                 </div>
                 <div>
@@ -2350,7 +2348,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     min={0}
                     value={attack.range}
                     onChange={(v: number) => updateField(`attacks.${index}.range`, v)}
-                    className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-full px-2 py-1 field-edge rounded-sm text-center"
                   fallback={0}
                   />
                 </div>
@@ -2430,7 +2428,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     maxLength={FIFTH_EDITION_WEAPON_PROPERTY_LENGTH_MAX}
                     placeholder="Add your own property"
                     aria-label="Add a custom weapon property"
-                    className="min-w-0 flex-1 px-2 py-1 text-sm border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="min-w-0 flex-1 px-2 py-1 text-sm field-edge rounded-sm"
                   />
                   <button
                     type="button"
@@ -2484,7 +2482,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       placeholder="When (e.g. Two-handed)"
                       aria-label={`When damage roll ${dmgIndex + 1} applies`}
                       maxLength={FIFTH_EDITION_DAMAGE_ROLL_TEXT_MAX}
-                      className="min-w-0 flex-1 basis-full sm:basis-0 px-2 py-1 text-sm border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                      className="min-w-0 flex-1 basis-full sm:basis-0 px-2 py-1 text-sm field-edge rounded-sm"
                     />
                     <input
                       type="text"
@@ -2498,7 +2496,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       placeholder="1d10+3"
                       aria-label={`Damage roll ${dmgIndex + 1}`}
                       maxLength={FIFTH_EDITION_DAMAGE_ROLL_TEXT_MAX}
-                      className="min-w-0 flex-1 sm:flex-initial w-28 px-2 py-1 text-sm border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                      className="min-w-0 flex-1 sm:flex-initial w-28 px-2 py-1 text-sm field-edge rounded-sm text-center"
                     />
                     <input
                       type="text"
@@ -2512,7 +2510,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       placeholder="slashing"
                       aria-label={`Damage type of roll ${dmgIndex + 1}`}
                       maxLength={FIFTH_EDITION_DAMAGE_TYPE_MAX}
-                      className="min-w-0 flex-1 sm:flex-initial w-28 px-2 py-1 text-sm border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                      className="min-w-0 flex-1 sm:flex-initial w-28 px-2 py-1 text-sm field-edge rounded-sm"
                     />
                     <button
                       type="button"
@@ -2538,7 +2536,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   value={attack.notes || ''}
                   onChange={(e) => updateField(`attacks.${index}.notes`, e.target.value)}
                   placeholder="e.g., silvered, returns when thrown"
-                  className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="w-full px-2 py-1 field-edge rounded-sm"
                 />
               </div>
             </div>
@@ -2572,7 +2570,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             placeholder="e.g., Wizard - leave blank if you don't cast"
             aria-label="Spellcasting Class"
             maxLength={SHEET_SHORT_TEXT_MAX}
-            className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full px-3 py-2 field-edge rounded-lg"
           />
           <p className="mt-1 text-xs text-ink-secondary">
             Shown as the heading on your sheet. There was no field for this, so every
@@ -2588,7 +2586,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             placeholder="e.g., Intelligence"
             aria-label="Spellcasting Ability"
             maxLength={SHEET_SHORT_TEXT_MAX}
-            className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full px-3 py-2 field-edge rounded-lg"
           />
         </div>
       </div>
@@ -2616,7 +2614,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             onChange={(v: number) => updateField('spellcasting.spellSaveDCOtherBonus', v)}
             aria-label="Spell save DC other bonus"
             {...errorProps('spellcasting.spellSaveDCOtherBonus')}
-            className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full px-2 py-1 field-edge rounded-sm text-center"
             fallback={0}
           />
           {fieldError('spellcasting.spellSaveDCOtherBonus')}
@@ -2637,7 +2635,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             value={formData.spellcasting?.spellAttackOtherBonus}
             onChange={(v: number) => updateField('spellcasting.spellAttackOtherBonus', v)}
             aria-label="Spell attack other bonus"
-            className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full px-2 py-1 field-edge rounded-sm text-center"
             fallback={0}
           />
         </div>
@@ -2666,7 +2664,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
           placeholder="Enter cantrips separated by commas (e.g., Fire Bolt, Mage Hand, Prestidigitation)"
           aria-label="Cantrips"
           rows={2}
-          className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+          className="w-full px-3 py-2 field-edge rounded-lg"
         />
         <ListLimitNote full={cantripsTurnedAway || parseCommaSeparated(cantripsText).length >= SHEET_LIST_MAX} />
       </div>
@@ -2689,7 +2687,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       max={SPELL_SLOTS_MAX}
                       value={slotData.total}
                       onChange={(v: number) => updateField(`spellcasting.slots.${level}.total`, v)}
-                      className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                      className="w-full px-2 py-1 field-edge rounded-sm text-center"
                       fallback={0}
                     />
                   </div>
@@ -2704,7 +2702,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       max={slotData.total}
                       value={Math.min(slotData.expended, slotData.total)}
                       onChange={(v: number) => updateField(`spellcasting.slots.${level}.expended`, v)}
-                      className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                      className="w-full px-2 py-1 field-edge rounded-sm text-center"
                       fallback={0}
                     />
                   </div>
@@ -2744,7 +2742,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 max={9}
                 value={spell.level}
                 onChange={(v: number) => updateField(`spellcasting.spells.${index}.level`, v)}
-                className="w-14 px-2 py-1 border border-ink/20 rounded-sm text-center font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="w-14 px-2 py-1 field-edge rounded-sm text-center font-semibold"
                 title="Spell Level"
                 aria-label={`Level of spell ${index + 1}`}
               fallback={0}
@@ -2759,7 +2757,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 {...errorProps(`spellcasting.spells.${index}.name`)}
                 // Below sm the name fills the line beside the level box
                 // (3.5 rem and the 0.75 rem gap), so the tick boxes go under.
-                className="min-w-0 flex-1 basis-[calc(100%-4.25rem)] sm:basis-0 px-2 py-1 border border-ink/20 rounded-sm font-medium focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="min-w-0 flex-1 basis-[calc(100%-4.25rem)] sm:basis-0 px-2 py-1 field-edge rounded-sm font-medium"
               />
               <label className="flex items-center space-x-1 cursor-pointer" title="Prepared">
                 <input
@@ -2833,7 +2831,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 min={0}
                 value={formData.currency?.[currency.key]}
                 onChange={(v: number) => updateField(`currency.${currency.key}`, v)}
-                className="w-full px-2 py-2 border border-ink/20 rounded-lg text-center font-bold focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="w-full px-2 py-2 field-edge rounded-lg text-center font-bold"
               fallback={0}
               />
             </div>
@@ -2882,7 +2880,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   aria-label={`Name of item ${index + 1}`}
                   maxLength={SHEET_SHORT_TEXT_MAX}
                   {...errorProps(`inventory.${index}.name`)}
-                  className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold"
                 />
                 <button
                   onClick={() => {
@@ -2904,7 +2902,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     min={0}
                     value={item.quantity}
                     onChange={(v: number) => updateField(`inventory.${index}.quantity`, v)}
-                    className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-full px-2 py-1 field-edge rounded-sm text-center"
                   fallback={1}
                   />
                 </div>
@@ -2919,7 +2917,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     integer={false}
                     value={item.weight}
                     onChange={(v: number) => updateField(`inventory.${index}.weight`, v)}
-                    className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-full px-2 py-1 field-edge rounded-sm text-center"
                   fallback={0}
                   />
                 </div>
@@ -2933,7 +2931,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     integer={false}
                     value={item.value}
                     onChange={(v: number) => updateField(`inventory.${index}.value`, v)}
-                    className="w-full px-2 py-1 border border-ink/20 rounded-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-full px-2 py-1 field-edge rounded-sm text-center"
                   fallback={0}
                   />
                 </div>
@@ -2946,7 +2944,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                   value={item.notes || ''}
                   onChange={(e) => updateField(`inventory.${index}.notes`, e.target.value)}
                   placeholder="Item description or notes"
-                  className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="w-full px-2 py-1 field-edge rounded-sm"
                 />
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm sm:flex-nowrap">
@@ -3029,7 +3027,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 onChange={(e) => updateField('proficiencies.armor', e.target.value)}
                 placeholder="Light Armor, Medium Armor, Shields"
                 rows={2}
-                className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand text-sm"
+                className="w-full px-3 py-2 field-edge rounded-lg text-sm"
               />
             </div>
 
@@ -3043,7 +3041,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 onChange={(e) => updateField('proficiencies.weapons', e.target.value)}
                 placeholder="Simple Weapons, Martial Weapons, or specific weapons (Daggers, Longswords, Shortbows)"
                 rows={2}
-                className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand text-sm"
+                className="w-full px-3 py-2 field-edge rounded-lg text-sm"
               />
             </div>
 
@@ -3057,7 +3055,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 onChange={(e) => updateField('proficiencies.tools', e.target.value)}
                 placeholder="Thieves' Tools, Smith's Tools, Calligrapher's Supplies, Musical Instruments, Vehicles (Land/Water)"
                 rows={2}
-                className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand text-sm"
+                className="w-full px-3 py-2 field-edge rounded-lg text-sm"
               />
             </div>
 
@@ -3071,7 +3069,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                 onChange={(e) => updateField('proficiencies.languages', e.target.value)}
                 placeholder="Common, Elvish, Dwarvish, Draconic"
                 rows={2}
-                className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand text-sm"
+                className="w-full px-3 py-2 field-edge rounded-lg text-sm"
               />
             </div>
           </div>
@@ -3117,7 +3115,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                       }
                       placeholder="Feature name, e.g. Darkvision"
                       aria-label={`Feature ${index + 1} name`}
-                      className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand"
+                      className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm font-semibold"
                     />
                     <button
                       onClick={() =>
@@ -3145,7 +3143,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
                     placeholder="Description (optional)"
                     aria-label={`Feature ${index + 1} description`}
                     rows={2}
-                    className="w-full px-2 py-1 text-sm border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-full px-2 py-1 text-sm field-edge rounded-sm"
                   />
                 </div>
               ))}
@@ -3165,7 +3163,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
             onChange={(e) => updateField('additionalFeaturesAndTraits', e.target.value)}
             placeholder="Describe any additional features, traits, or special abilities in detail..."
             rows={8}
-            className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full px-3 py-2 field-edge rounded-lg"
           />
         </div>
       </div>
@@ -3187,7 +3185,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               type="text"
               value={formData.appearance?.age || ''}
               onChange={(e) => updateField('appearance.age', e.target.value)}
-              className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-2 py-1 field-edge rounded-sm"
             />
           </div>
           <div>
@@ -3199,7 +3197,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               value={formData.appearance?.height || ''}
               onChange={(e) => updateField('appearance.height', e.target.value)}
               placeholder="e.g., 5'7&quot;"
-              className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-2 py-1 field-edge rounded-sm"
             />
           </div>
           <div>
@@ -3211,7 +3209,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               value={formData.appearance?.weight || ''}
               onChange={(e) => updateField('appearance.weight', e.target.value)}
               placeholder="e.g., 130 lbs"
-              className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-2 py-1 field-edge rounded-sm"
             />
           </div>
           <div>
@@ -3222,7 +3220,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               type="text"
               value={formData.appearance?.eyes || ''}
               onChange={(e) => updateField('appearance.eyes', e.target.value)}
-              className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-2 py-1 field-edge rounded-sm"
             />
           </div>
           <div>
@@ -3233,7 +3231,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               type="text"
               value={formData.appearance?.skin || ''}
               onChange={(e) => updateField('appearance.skin', e.target.value)}
-              className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-2 py-1 field-edge rounded-sm"
             />
           </div>
           <div>
@@ -3244,7 +3242,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               type="text"
               value={formData.appearance?.hair || ''}
               onChange={(e) => updateField('appearance.hair', e.target.value)}
-              className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-2 py-1 field-edge rounded-sm"
             />
           </div>
         </div>
@@ -3262,7 +3260,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               onChange={(e) => updateField('personality.traits', e.target.value)}
               placeholder="Describe your character's personality traits..."
               rows={2}
-              className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-3 py-2 field-edge rounded-lg"
             />
           </div>
           <div>
@@ -3273,7 +3271,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               onChange={(e) => updateField('personality.ideals', e.target.value)}
               placeholder="What drives your character? What do they believe in?"
               rows={2}
-              className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-3 py-2 field-edge rounded-lg"
             />
           </div>
           <div>
@@ -3284,7 +3282,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               onChange={(e) => updateField('personality.bonds', e.target.value)}
               placeholder="What connections does your character have?"
               rows={2}
-              className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-3 py-2 field-edge rounded-lg"
             />
           </div>
           <div>
@@ -3295,7 +3293,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               onChange={(e) => updateField('personality.flaws', e.target.value)}
               placeholder="What are your character's weaknesses or flaws?"
               rows={2}
-              className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-3 py-2 field-edge rounded-lg"
             />
           </div>
         </div>
@@ -3312,7 +3310,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
           onChange={(e) => updateField('backstory', e.target.value)}
           placeholder="Tell your character's story..."
           rows={6}
-          className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+          className="w-full px-3 py-2 field-edge rounded-lg"
         />
       </div>
 
@@ -3328,7 +3326,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               value={formData.alliesAndOrganizations?.name || ''}
               onChange={(e) => updateField('alliesAndOrganizations.name', e.target.value)}
               placeholder="e.g., The Riverside Guild"
-              className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-2 py-1 field-edge rounded-sm"
             />
           </div>
           <div>
@@ -3339,7 +3337,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
               onChange={(e) => updateField('alliesAndOrganizations.description', e.target.value)}
               placeholder="Describe your allies and organizations..."
               rows={3}
-              className="w-full px-2 py-1 border border-ink/20 rounded-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full px-2 py-1 field-edge rounded-sm"
             />
           </div>
         </div>
@@ -3356,7 +3354,7 @@ export const FifthEditionCharacterEditor: React.FC<FifthEditionCharacterEditorPr
           onChange={(e) => updateField('treasure', e.target.value)}
           placeholder="Special items, treasure, or other important notes..."
           rows={4}
-          className="w-full px-3 py-2 border border-ink/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand"
+          className="w-full px-3 py-2 field-edge rounded-lg"
         />
       </div>
     </div>

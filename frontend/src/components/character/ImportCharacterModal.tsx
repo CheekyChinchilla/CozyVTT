@@ -372,8 +372,8 @@ export default function ImportCharacterModal({
                     value={importName}
                     onChange={(e) => setImportName(e.target.value)}
                     maxLength={200}
-                    className="w-full px-3 py-2 rounded-lg border border-moss-green/30 bg-paper text-ink
-                             focus:outline-hidden focus:ring-2 focus:ring-moss-green/50"
+                    className="w-full px-3 py-2 rounded-lg field-edge bg-paper text-ink
+                            "
                   />
                 </div>
 
@@ -390,8 +390,8 @@ export default function ImportCharacterModal({
                       rows={2}
                       maxLength={2000}
                       placeholder="What this template is for, and who it suits."
-                      className="w-full px-3 py-2 rounded-lg border border-moss-green/30 bg-paper text-ink
-                               focus:outline-hidden focus:ring-2 focus:ring-moss-green/50 resize-none"
+                      className="w-full px-3 py-2 rounded-lg field-edge bg-paper text-ink
+                               resize-none"
                     />
                   </div>
                 )}

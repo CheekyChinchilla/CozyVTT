@@ -50,7 +50,7 @@ interface RollNumberControlProps {
 }
 
 const STEP = 'touch-target inline-flex items-center justify-center shrink-0 p-1.5 rounded-md border border-moss-green/30 bg-paper/60 text-ink-secondary hover:bg-paper/80 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand aria-disabled:opacity-40 aria-disabled:cursor-not-allowed';
-const BOX = 'w-16 basis-10 grow min-w-10 max-w-16 px-2 py-1 text-base text-center bg-paper text-ink border border-ink/20 rounded-md focus:outline-hidden focus:ring-2 focus:ring-brand aria-invalid:border-danger input-cozy-number';
+const BOX = 'w-16 basis-10 grow min-w-10 max-w-16 px-2 py-1 text-base text-center bg-paper text-ink field-edge rounded-md input-cozy-number';
 
 export const RollNumberControl: React.FC<RollNumberControlProps> = ({ field, value, onChange, showLabel = false, failures }) => {
   const compact = useCompactLayout();

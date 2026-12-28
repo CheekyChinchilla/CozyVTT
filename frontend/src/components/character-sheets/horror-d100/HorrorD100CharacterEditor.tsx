@@ -468,7 +468,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                     aria-label="Custom colour hex code"
                     aria-invalid={!!errors.themeColor}
                     aria-describedby={errors.themeColor ? `${colorPickerId}-error` : undefined}
-                    className="w-full px-3 py-2 border border-ink/20 rounded-lg text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="w-full px-3 py-2 field-edge rounded-lg text-sm"
                   />
                   <div className="text-xs text-ink-muted mt-1">Enter hex code (e.g., #14532d)</div>
                   {errors.themeColor && <div id={`${colorPickerId}-error`} role="alert" className="text-xs text-danger-ink mt-1">{errors.themeColor}</div>}
@@ -766,7 +766,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 const hitPoints = withHorrorD100MissingBlocks(prev).hitPoints;
                 return hitPoints ? { ...prev, hitPoints: { ...hitPoints, current: v } } : prev;
               })}
-              className="w-full text-center text-2xl font-bold text-danger-ink border-none bg-transparent focus:outline-hidden focus:ring-2 focus:ring-brand rounded-sm"
+              className="w-full text-center text-2xl font-bold text-danger-ink field-line bg-transparent"
               fallback={shown.hitPoints ? 0 : null}
             />
           </div>
@@ -779,7 +779,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 const powerPoints = withHorrorD100MissingBlocks(prev).powerPoints;
                 return powerPoints ? { ...prev, powerPoints: { ...powerPoints, current: v } } : prev;
               })}
-              className="w-full text-center text-2xl font-bold text-spirit-ink border-none bg-transparent focus:outline-hidden focus:ring-2 focus:ring-brand rounded-sm"
+              className="w-full text-center text-2xl font-bold text-spirit-ink field-line bg-transparent"
               min={0}
               fallback={shown.powerPoints ? 0 : null}
             />
@@ -791,7 +791,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               id="horror-d100-move"
               value={shown.move}
               onChange={(v: number) => setFormData((prev) => ({ ...prev, move: v }))}
-              className="w-full text-center text-2xl font-bold text-ink border-none bg-transparent focus:outline-hidden focus:ring-2 focus:ring-brand rounded-sm"
+              className="w-full text-center text-2xl font-bold text-ink field-line bg-transparent"
               min={0}
               max={HORROR_D100_VALUE_MAX}
               fallback={0}
@@ -878,7 +878,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               value={formData.wealth?.level || ''}
               onChange={(e) => setWealth('level', e.target.value)}
               placeholder="e.g., Average, Affluent"
-              className="w-full bg-paper border border-ink/20 rounded-sm px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full bg-paper field-edge rounded-sm px-3 py-2 text-sm"
             />
           </div>
           <div>
@@ -887,7 +887,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
               id="horror-d100-cash"
               value={formData.wealth?.cash}
               onChange={(v: number) => setWealth('cash', v)}
-              className="w-full bg-paper border border-ink/20 rounded-sm px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+              className="w-full bg-paper field-edge rounded-sm px-3 py-2 text-sm"
               min={0}
               // Cash can hold a part of a coin, which the sheet stores as it is.
               integer={false}
@@ -905,7 +905,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             onChange={(e) => setWealth('assets', e.target.value)}
             placeholder="Describe assets, property, investments..."
             rows={2}
-            className="w-full bg-paper border border-ink/20 rounded-sm px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full bg-paper field-edge rounded-sm px-3 py-2 text-sm"
           />
         </div>
         <div className="mt-3">
@@ -916,7 +916,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             onChange={(e) => setWealth('notes', e.target.value)}
             rows={2}
             maxLength={SHEET_LONG_TEXT_MAX}
-            className="w-full bg-paper border border-ink/20 rounded-sm px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full bg-paper field-edge rounded-sm px-3 py-2 text-sm"
           />
         </div>
       </div>
@@ -935,7 +935,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           noteClassName={LIMIT_NOTE_CLASS}
           placeholder="List possessions, one per line. Format: Item Name - Notes"
           rows={8}
-          className="w-full bg-paper border border-ink/20 rounded-sm px-3 py-2 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-brand"
+          className="w-full bg-paper field-edge rounded-sm px-3 py-2 text-sm font-mono"
         />
       </div>
 
@@ -973,7 +973,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                     aria-label={`Name of contact ${index + 1}`}
                     placeholder="Name"
                     maxLength={SHEET_SHORT_TEXT_MAX}
-                    className="min-w-0 flex-1 px-2 py-1 border border-ink/20 rounded-sm text-sm font-semibold focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="min-w-0 flex-1 px-2 py-1 field-edge rounded-sm text-sm font-semibold"
                   />
                   <input
                     type="text"
@@ -982,7 +982,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                     aria-label={`Role of contact ${index + 1}`}
                     placeholder="Role"
                     maxLength={SHEET_SHORT_TEXT_MAX}
-                    className="order-last w-full sm:order-none sm:w-40 px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                    className="order-last w-full sm:order-none sm:w-40 px-2 py-1 field-edge rounded-sm text-sm"
                   />
                   <button
                     type="button"
@@ -1000,7 +1000,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                   placeholder="Notes"
                   rows={2}
                   maxLength={SHEET_LONG_TEXT_MAX}
-                  className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                  className="w-full px-2 py-1 field-edge rounded-sm text-sm"
                 />
               </div>
             );
@@ -1035,7 +1035,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           max={SHEET_LIST_MAX}
           noteClassName={LIMIT_NOTE_CLASS}
           placeholder={'A scar above the left eyebrow\nAlways wears a grey scarf'}
-          className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+          className="w-full px-2 py-1 field-edge rounded-sm text-sm"
         />
       </div>
 
@@ -1052,7 +1052,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
                 type="text"
                 value={formData.appearance?.[key] ?? ''}
                 onChange={(e) => setFormData((prev) => ({ ...prev, appearance: { ...prev.appearance, [key]: e.target.value } }))}
-                className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                className="w-full px-2 py-1 field-edge rounded-sm text-sm"
               />
             </div>
           ))}
@@ -1074,7 +1074,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
           max={SHEET_LIST_MAX}
           noteClassName={LIMIT_NOTE_CLASS}
           placeholder={'Call the Grey Lantern\nWard of Ash'}
-          className="w-full px-2 py-1 border border-ink/20 rounded-sm text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+          className="w-full px-2 py-1 field-edge rounded-sm text-sm"
         />
       </div>
 
@@ -1093,7 +1093,7 @@ export const HorrorD100CharacterEditor: React.FC<HorrorD100CharacterEditorProps>
             placeholder="Notes kept by the GM about this character"
             aria-label="GM's Notes"
             maxLength={SHEET_LONG_TEXT_MAX}
-            className="w-full bg-paper border border-ink/20 rounded-md p-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+            className="w-full bg-paper field-edge rounded-md p-3 text-sm"
           />
         </div>
       )}

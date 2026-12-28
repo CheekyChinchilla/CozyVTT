@@ -186,7 +186,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         aria-invalid={nameErrors[index] ? true : undefined}
                         maxLength={SHEET_SHORT_TEXT_MAX}
                         onChange={(e) => handleWeaponChange(index, 'name', e.target.value)}
-                        className={`w-full bg-paper rounded-sm px-2 py-1 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand ${nameErrors[index] ? 'border-2 border-danger' : 'border border-ink/20'}`}
+                        className="w-full bg-paper rounded-sm px-2 py-1 text-sm field-edge"
                       />
                     ) : (
                       // The weapon's control for the keyboard, whose click
@@ -210,7 +210,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         aria-label={`Skill of weapon ${index + 1}`}
                         maxLength={SHEET_SHORT_TEXT_MAX}
                         onChange={(e) => handleWeaponChange(index, 'skill', e.target.value)}
-                        className="w-full bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand"
+                        className="w-full bg-paper field-edge rounded-sm px-2 py-1 text-sm"
                       />
                     ) : (
                       <span className="text-ink-secondary">{weapon.skill}</span>
@@ -225,7 +225,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                           value={weapon.skillValue}
                           aria-label={`Skill value of weapon ${index + 1}`}
                           onChange={(v: number) => handleWeaponChange(index, 'skillValue', v)}
-                          className="w-full sm:w-16 bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                          className="w-full sm:w-16 bg-paper field-edge rounded-sm px-2 py-1 text-sm text-center"
                           min={0}
                           max={HORROR_D100_VALUE_MAX}
                           fallback={weapon.skillValue === undefined ? null : 0}
@@ -260,7 +260,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         aria-label={`Damage of weapon ${index + 1}`}
                         maxLength={SHEET_SHORT_TEXT_MAX}
                         onChange={(e) => handleWeaponChange(index, 'damage', e.target.value)}
-                        className="w-full sm:w-20 bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                        className="w-full sm:w-20 bg-paper field-edge rounded-sm px-2 py-1 text-sm text-center"
                         placeholder="1D6+dm"
                       />
                     ) : (
@@ -284,7 +284,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         aria-label={`Range of weapon ${index + 1}`}
                         maxLength={SHEET_SHORT_TEXT_MAX}
                         onChange={(e) => handleWeaponChange(index, 'range', e.target.value)}
-                        className="w-full sm:w-20 bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                        className="w-full sm:w-20 bg-paper field-edge rounded-sm px-2 py-1 text-sm text-center"
                         placeholder="Short"
                       />
                     ) : (
@@ -299,7 +299,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         value={weapon.attacks}
                         aria-label={`Attacks of weapon ${index + 1}`}
                         onChange={(v: number) => handleWeaponChange(index, 'attacks', v)}
-                        className="w-full sm:w-12 bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                        className="w-full sm:w-12 bg-paper field-edge rounded-sm px-2 py-1 text-sm text-center"
                         min={1}
                         fallback={weapon.attacks === undefined ? null : 1}
                       />
@@ -316,7 +316,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         value={weapon.ammo ?? ''}
                         aria-label={`Ammunition of weapon ${index + 1}`}
                         onChange={(e) => handleWeaponChange(index, 'ammo', e.target.value ? parseInt(e.target.value) : null)}
-                        className="w-full sm:w-14 bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                        className="w-full sm:w-14 bg-paper field-edge rounded-sm px-2 py-1 text-sm text-center"
                         placeholder="—"
                         min={0}
                       />
@@ -333,7 +333,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                         value={weapon.malfunction ?? ''}
                         aria-label={`Malfunction of weapon ${index + 1}`}
                         onChange={(e) => handleWeaponChange(index, 'malfunction', e.target.value ? parseInt(e.target.value) : null)}
-                        className="w-full sm:w-16 bg-paper border border-ink/20 rounded-sm px-2 py-1 text-sm text-center focus:outline-hidden focus:ring-2 focus:ring-brand"
+                        className="w-full sm:w-16 bg-paper field-edge rounded-sm px-2 py-1 text-sm text-center"
                         placeholder="—"
                         min={0}
                         max={100}
@@ -371,7 +371,7 @@ export const WeaponsList: React.FC<WeaponsListProps> = ({
                           rows={1}
                           maxLength={SHEET_LONG_TEXT_MAX}
                           onChange={(e) => handleWeaponChange(index, 'notes', e.target.value)}
-                          className="w-full bg-paper border border-ink/20 rounded-sm px-2 py-1 text-xs focus:outline-hidden focus:ring-2 focus:ring-brand"
+                          className="w-full bg-paper field-edge rounded-sm px-2 py-1 text-xs"
                         />
                       ) : (
                         <p className="text-xs text-ink-secondary whitespace-pre-wrap">{weapon.notes}</p>

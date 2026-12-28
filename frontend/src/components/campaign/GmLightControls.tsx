@@ -421,7 +421,7 @@ export default function GmLightControls({
                     }}
                     onBlur={() => setColourDraft(null)}
                     aria-label="Light colour"
-                    className="flex-1 text-[10px] bg-stone-800 border border-stone-600 rounded-sm px-1.5 py-0.5 text-stone-300 placeholder-stone-400 font-mono"
+                    className="flex-1 text-[10px] bg-stone-800 border border-stone-400 rounded-sm px-1.5 py-0.5 text-stone-300 placeholder-stone-400 font-mono"
                     maxLength={7}
                     placeholder="#ffcc66"
                   />
