@@ -24,6 +24,7 @@ import { restored } from '../../__tests__/helpers/restored';
 import { accountLoginLimiter, mfaAccountLimiter } from '../../middleware/authLimiters';
 import { RESTORING_MESSAGE } from '../../services/restoreState';
 import * as systemSettings from '../../services/systemSettings';
+import { backgroundWork } from '../../utils/backgroundWork';
 import { generateBackupCodes, hashBackupCodes } from '../../utils/backupCodes';
 import { credentialLimiter, mfaLoginLimiter } from '../auth';
 
@@ -54,6 +55,18 @@ const set = store.set.bind(store);
 
 /** Have a restore replace the database as the next session is stored, which goes on in the restored one. */
 const replacedWhileStored = () => jest.spyOn(store, 'set').mockImplementationOnce((sid, sess, done) => { void restored().then(() => { set(sid, sess, done); }); });
+/** Have the next session fail to be stored. */
+const cannotBeStored = () => jest.spyOn(store, 'set').mockImplementationOnce((_sid, _sess, done) => { done?.(new Error('The session table is full')); });
+/** Have one begin as it is stored, and fail once `answered`: the database is the one there was. */
+function failsOnceAnswered(): { answered: () => void; ended: () => Promise<void> } {
+  let answered = () => {};
+  const answer = new Promise<void>((resolve) => { answered = resolve; });
+  let ended = Promise.resolve();
+  jest.spyOn(store, 'set').mockImplementationOnce((sid, sess, done) => {
+    ended = restored(() => { set(sid, sess, done); return answer; }, true);
+  });
+  return { answered, ended: () => ended };
+}
 
 const sessionsOf = (id: string) => prisma.$queryRaw<unknown[]>`SELECT sid FROM session WHERE COALESCE(sess->>'userId', sess->>'mfaPendingUserId') = ${id}`;
 const seen = ({ status, body, headers }: request.Response) => ({ status, body: body as unknown, cookie: headers['set-cookie'] as unknown });
@@ -139,4 +152,81 @@ it.each([
   const agent = await atTheCode(email);
   replacedWhileStored();
   await expectRefused(await agent.post('/api/auth/mfa/verify-login').send(code(secret)), id);
+});
+
+describe('one made with an authenticator\'s code', () => {
+  /** Send `code` for the account `email`, with its password proved anew. `first` is done just before the code is sent. */
+  async function use(email: string, code: string, first: () => unknown = () => undefined): Promise<number> {
+    const agent = await atTheCode(email);
+    first();
+    return (await agent.post('/api/auth/mfa/verify-login').send({ token: code })).status;
+  }
+
+  it('can be made again with the same code, once', async () => {
+    const { email, secret } = await guarded();
+    const code = generateSync({ secret });
+    expect(await use(email, code, replacedWhileStored)).toBe(503);
+    expect(await use(email, code)).toBe(200);
+    expect(await use(email, code)).toBe(401);
+  });
+
+  it('cannot where the sign-in failed any other way', async () => {
+    const { email, secret } = await guarded();
+    const code = generateSync({ secret });
+    expect(await use(email, code, cannotBeStored)).toBe(500);
+    expect(await use(email, code)).toBe(401);
+  });
+});
+
+describe('one made with a backup code', () => {
+  const use = (agent: request.Agent) => agent.post('/api/auth/mfa/verify-login').send({ backupCode: CODES[0] });
+
+  it('has the code back where the restore failed, and it signs in once', async () => {
+    const { id, email } = await guarded();
+    const agent = await atTheCode(email);
+    const restore = failsOnceAnswered();
+    const answer = await use(agent);
+    await expectRefused(answer, id);
+    expect(await codesOf(id)).toEqual([hashed[1]]);
+    restore.answered();
+    await restore.ended();
+    await backgroundWork.finished();
+    expect((await codesOf(id)).sort()).toEqual([...hashed].sort());
+    expect((await use(await atTheCode(email))).status).toBe(200);
+    expect((await use(await atTheCode(email))).status).toBe(401);
+  });
+
+  it.each([
+    ['the codes were made anew meanwhile', { mfaBackupCodes: ['$another'] }],
+    ['two-factor sign-in was turned off meanwhile', { mfaEnabled: false, mfaSecret: null, mfaBackupCodes: [] }],
+    ['it was set up anew meanwhile', { mfaSecret: 'JBSWY3DPEHPK3PXP' }],
+  ])('does not have it back where %s', async (_what, data) => {
+    const { id, email } = await guarded();
+    const agent = await atTheCode(email);
+    const restore = failsOnceAnswered();
+    await expectRefused(await use(agent), id);
+    const { mfaBackupCodes } = await prisma.user.update({ where: { id }, data });
+    restore.answered();
+    await restore.ended();
+    await backgroundWork.finished();
+    expect(await codesOf(id)).toEqual(mfaBackupCodes);
+  });
+
+  it('changes nothing in the database the restore put there', async () => {
+    const { id, email } = await guarded();
+    const agent = await atTheCode(email);
+    replacedWhileStored();
+    await expectRefused(await use(agent), id);
+    await backgroundWork.finished();
+    expect(await codesOf(id)).toEqual([hashed[1]]);
+  });
+
+  it('does not have it back where the sign-in failed any other way', async () => {
+    const { id, email } = await guarded();
+    const agent = await atTheCode(email);
+    cannotBeStored();
+    expect((await use(agent)).status).toBe(500);
+    await backgroundWork.finished();
+    expect(await codesOf(id)).toEqual([hashed[1]]);
+  });
 });

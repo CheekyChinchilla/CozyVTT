@@ -197,7 +197,9 @@ from a backup. Try again in a minute; everyone signs in again once it has
 finished.", and where that is the answer it does not count as a wrong password.
 One that the restored database refuses, such as for a password that is another
 there, is answered and counted as any other.
-A code it was given may be used up.
+At the code step an authenticator's code answered so can be used again. A backup
+code spent on it is given back once the restore has ended, where that failed and
+nothing changed the account's codes meanwhile.
 
 While an administrator has turned **Password sign-in** off, this route answers
 `403` with `"error": "Password Sign-In Off"` and the message `Signing in with a

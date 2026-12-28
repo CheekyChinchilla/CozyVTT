@@ -110,7 +110,10 @@ info:
     where that is the answer nothing is counted against its sender. One that
     the restored database refuses, such as for a password that is another
     there, is answered and counted as any other sign-in.
-    A code it was given may be used up.
+    An authenticator's code answered so can be used again. A backup code
+    that was spent on it is given back once the restore has ended, where that
+    failed and nothing changed the account's codes meanwhile; a restored
+    database has those of the backup.
     One account may have 20
     changes waiting at once, over REST and at the live table together; past
     that, a request that could wait answers 429 `You have too many changes
