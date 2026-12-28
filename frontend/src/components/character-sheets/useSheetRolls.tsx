@@ -23,6 +23,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { useLongPress } from '@/hooks/useLongPress';
+import { isMenuKey, pointUnder } from '@/utils/menuKey';
 import { applyRollMode, getModeLabels, type RollMode } from '@/utils/rollModes';
 import { SheetRollPopup, type RollPoint } from './SheetRollPopup';
 
@@ -143,9 +144,6 @@ export interface SheetRollRootProps {
   onKeyDown?: (event: KeyboardEvent<Element>) => void;
 }
 
-/** The keys that open an element's menu: the menu key, and Shift+F10 where a keyboard has none. */
-const isMenuKey = (event: KeyboardEvent<Element>) => event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
-
 export interface SheetRolls {
   /** Rolls as written: a damage roll, a hit die. Closes the menu. A secret roll goes to the GM alone. */
   roll: (expression: string, purpose: string, secret?: boolean) => void | Promise<boolean>;
@@ -223,8 +221,7 @@ export function useSheetRolls(
       const target = menuTargetOf(event.target);
       if (!target) return;
       event.preventDefault();
-      const box = event.target.getBoundingClientRect();
-      openFor(target, { clientX: box.left, clientY: box.bottom });
+      openFor(target, pointUnder(event.target));
     },
   } : {};
 

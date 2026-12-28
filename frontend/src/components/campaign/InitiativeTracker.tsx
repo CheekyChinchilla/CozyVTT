@@ -48,6 +48,7 @@ import { apiErrorMessage } from '@/utils/errors';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import Modal from '@/components/ui/Modal';
 import CharacterContextMenu from '@/components/campaign/CharacterContextMenu';
+import { isMenuKey, menuPoint, pointUnder } from '@/utils/menuKey';
 import type { FlatMenuItem } from '@/components/ui/menu';
 import CharacterRollPicker from '@/components/campaign/CharacterRollPicker';
 import NpcRollPicker from '@/components/campaign/NpcRollPicker';
@@ -237,18 +238,6 @@ function MoveButtons({ tokenId, name, isFirst, isLast, onMove, className }: Move
   );
 }
 
-/**
- * Where a right-click opens the menu. One from the keyboard (the menu key, or
- * Shift+F10) has no pointer position, so the menu opens under the element.
- */
-function menuPoint(e: React.MouseEvent): { x: number; y: number; byKeyboard: boolean } {
-  if (e.clientX === 0 && e.clientY === 0) {
-    const rect = (e.target as HTMLElement).getBoundingClientRect();
-    return { x: rect.left, y: rect.bottom, byKeyboard: true };
-  }
-  return { x: e.clientX, y: e.clientY, byKeyboard: false };
-}
-
 function CombatantRow({
   entry, hpLabel, isActive, isPeeked, isGM, coarsePointer, canRoll, isDragOver, reorderHintId,
   onSetInitiative, onRoll, onRemove,
@@ -317,7 +306,15 @@ function CombatantRow({
         if (longPress.takeContextMenu(e)) return;
         e.preventDefault();
         const at = menuPoint(e);
-        onOpenMenu(entry.tokenId, at.x, at.y, at.byKeyboard);
+        onOpenMenu(entry.tokenId, at.clientX, at.clientY, at.byKeyboard);
+      } : undefined}
+      // The menu key and Shift+F10 on any control of the row, with the
+      // keyboard going into the menu.
+      onKeyDown={hasMenu ? (e) => {
+        if (!isMenuKey(e) || !(e.target instanceof Element) || e.target.closest('input')) return;
+        e.preventDefault();
+        const at = pointUnder(e.target);
+        onOpenMenu(entry.tokenId, at.clientX, at.clientY, true);
       } : undefined}
       // The value, the die, the bin and the grip keep their own clicks.
       onDoubleClick={hasSheet ? (e) => {

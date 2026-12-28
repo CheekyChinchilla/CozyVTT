@@ -138,6 +138,8 @@ export default function CharacterContextMenu({
     <FloatingLayer>
       <div
         ref={menuRef}
+        // The browser may follow the menu key that opened it with a menu of its own.
+        onContextMenu={(event) => event.preventDefault()}
         // Never taller than the screen on a touch screen: with a finger's
         // 44-pixel items a long menu scrolls inside, where it would run off the
         // bottom. A mouse's menu fits, and stays a box that does not scroll.

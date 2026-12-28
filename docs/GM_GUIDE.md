@@ -1522,7 +1522,7 @@ You can roll for a combatant, or look something up on their sheet, straight from
 
 - **Click or tap a combatant's name, or right-click its row,** for the same sheet and roll choices as right-clicking their token on the map: **View Character Sheet** for a player's character, and **Roll...**, which opens the character's rolls or, for a creature, the rolls from its stat block. On a touch screen you can also press and hold the row. The menu opens under the name.
 - **Double-click a player character's row** to open their sheet at once; on the name, the menu its first click opened closes as the sheet opens. Double-clicking a creature does nothing.
-- **From the keyboard**, press **Tab** until the combatant's name has the focus and press **Enter** to open the same menu.
+- **From the keyboard**, press **Tab** until the combatant's name has the focus and press **Enter**, the menu key or **Shift+F10** to open the same menu. The arrow keys go through it, and **Esc** closes it.
 
 **View Character Sheet** works whatever map a combatant's token is on: one on a map you are preparing, or one at the table while you prepare another. **Roll...** needs the token itself, so it is offered only for a combatant on the map on your screen; switch to its map, or open it to prepare, to roll for it. Rolls for a combatant on a map the table is not on, from **Roll...** or from its sheet, go to you alone. Players get the same menu: the sheet of any character whose token their map shows them, and rolls for their own character. On a map with lighting, a character out of a player's sight is listed in their tracker with no sheet to open, so the order never tells them who a combatant is before the map does.
 
