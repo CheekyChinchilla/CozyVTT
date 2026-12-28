@@ -637,7 +637,7 @@ socket.on('token.move.start', (data) => {
 
 **Direction:** Client → Server
 **Purpose:** Update token position during drag
-**Throttling:** the server passes on at most one `token.move` per 16 ms (about 60 a second) from each connection; frames that arrive inside that window are merged into the last one, without an answer. A user's frames are also held to 150 a second across all their connections, dropped without an answer past that (see [Flood ceilings](#fog-lighting-and-explored-memory)). The web client sends no more than one frame every 16 ms.
+**Throttling:** the server passes on at most one `token.move` per 16 ms (about 60 a second) from each connection; frames that arrive inside that window are merged into the last one, without an answer. Those that arrive while the server is working out who sees the token, which takes seconds on a lit map with thousands of walls, wait for it, and only the newest of them is passed on. A user's frames are also held to 150 a second across all their connections, dropped without an answer past that (see [Flood ceilings](#fog-lighting-and-explored-memory)). The web client sends no more than one frame every 16 ms.
 **Payload:**
 ```typescript
 {

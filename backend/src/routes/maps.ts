@@ -12,7 +12,7 @@ import { oneAfterAnother } from '../middleware/oneAfterAnother';
 import { oneCampaignArchiveAtATime, whileHoldingArchiveSlot } from '../middleware/campaignArchiveLimits';
 import { prisma } from '../config/database';
 import {
-  canActOnTokenPlane, filterMapData, getSpiritVisibility, lightsSentTo, mapSelectFor, planesOn, PLANES_SELECT, TOKEN_SIGHT_SELECT, tokenKnownTo, tokenNamed,
+  canActOnTokenPlane, filterMapData, getSpiritVisibility, lightsSentTo, mapSelectFor, planesOn, PLANES_SELECT, TOKEN_SIGHT_SELECT, tokenKnownTo, tokenNamed, tokenOfTheirs, type MapTokenSight,
   wallChangeReachesPlayers, wallChangeSentTo, wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo, type TokenChanged,
 } from '../utils/spirit-layer';
 import { bestEffort, getSocketInstance, hasSocketInstance } from '../websocket/utils';
@@ -2016,7 +2016,7 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
     // between this route's read and the lock used to be judged by the old
     // token, leaving it off the map's edge or its metadata written over.
     const requested = shapes.value.position;
-    const written = await untilPackageFree(() => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ was: Token; token: Token; map: MapRow; role: string }>> => {
+    const written = await untilPackageFree(() => withMapsLocked([mapId], async (tx): Promise<LockedEdit<{ was: Token; token: Token; map: MapRow; role: string }> | NotTheirToken> => {
       const fresh = await tx.map.findUniqueOrThrow({
         where: { id: mapId }, select: { ...TOKEN_SIGHT_SELECT, gridType: true, campaign: { select: { status: true, ...PLANES_SELECT } } },
       });
@@ -2028,11 +2028,10 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
       if (!canReadMap(role, mapId, fresh.campaign.currentMapId)) return MAP_GONE;
       if (!current) return NO_SUCH_TOKEN;
       if (role !== 'GM') {
-        // One they are not sent is no token to them, before anything is said of it.
         const seesSpirits = planesOn(fresh.tokens, fresh.campaign)(userId);
-        if (!tokenKnownTo(fresh, role, seesSpirits, userId, tokenId)) return NO_SUCH_TOKEN;
         const onTheirPlane = current.layer !== 'spirit' || seesSpirits;
         const refusal = tokenEditRefusal(role, userId, current, updates, fresh.campaign.status, onTheirPlane) ?? gmTokenFieldIn(updates);
+        if (!tokenOfTheirs(fresh, role, userId, tokenId)) return { notTheirs: refusal ?? NO_SUCH_TOKEN, map: fresh, role, seesSpirits };
         if (refusal) return refusal;
       }
       // What a stat block it carries would lose, of the token's as it is now that nothing can change it but this save.
@@ -2067,6 +2066,11 @@ router.put('/:id/tokens/:tokenId', campaignMember, oneAfterAnother(async (req, r
       first: updates.statBlock !== undefined && (labelledFor(hold, sentBlock) || labelledFor(hold, existingToken.statBlock)) ? (tx) => holdToPackage(tx, hold) : undefined,
       timeout: GUARDED_TRANSACTION_MS,
     }));
+    if ('notTheirs' in written) {
+      // One they are not sent is no token to them, before anything is said of it.
+      const known = await givingWay(tokenKnownTo(written.map, written.role, written.seesSpirits, userId, tokenId), campaignId);
+      return sendRefusal(res, known ? written.notTheirs : NO_SUCH_TOKEN);
+    }
     if (!('done' in written)) return sendRefusal(res, written);
     const { was, token: updatedToken, map: updatedMap, role } = written.done;
     if (gmTokenFieldIn(updates) || (updatedMap.lightingEnabled && updatedToken.controlledBy)) noteSightChange(mapId);
@@ -2344,6 +2348,8 @@ async function findMapInCampaign(
  */
 interface Refusal { status: number; error: string; code?: string; message: string }
 type LockedEdit<T> = Refusal | { done: T };
+/** A token somebody may not change, found under the lock: why, where they are sent it at all, and what decides that, which is worked out once the lock is given back. */
+interface NotTheirToken { notTheirs: Refusal; map: MapTokenSight; role: string; seesSpirits: boolean }
 
 /**
  * withMapsLocked, for a change only the GM may make. The role is asked again

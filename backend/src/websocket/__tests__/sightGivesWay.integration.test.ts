@@ -1,0 +1,260 @@
+/**
+ * What a player sees of a lit map is worked out a step at a time wherever one
+ * event or request asks for it: others are seen to in between, one member's
+ * wait for each other, and none is worked out while the map is locked.
+ *
+ * Requires PostgreSQL at DATABASE_URL.
+ */
+
+import { randomUUID } from 'crypto';
+import type { Prisma } from '@prisma/client';
+import { foggedTable, soon, square, token, type FoggedTable } from '../../__tests__/helpers/foggedTable';
+import { prisma } from '../../__tests__/helpers/db';
+import { whenPagesAreRead } from '../../__tests__/helpers/tellingReads';
+import { prisma as appPrisma } from '../../config/database';
+import { canReadAssetById } from '../../services/permissions';
+import type { LightSource, WallSegment } from '../../types/walls';
+import { THREAD_HELD } from '../../utils/inSteps';
+import * as mapTokens from '../../utils/mapTokens';
+import { toJson } from '../../utils/prisma-json';
+import * as raycasting from '../../utils/raycasting';
+import { TURN_KEPT } from '../../utils/turnQueue';
+import { DRAG_LIMITS } from '../handlers/tokens';
+import { clearState, type CombatState } from '../initiativeState';
+import { playersToldOfRoll } from '../tokenRolls';
+
+jest.setTimeout(30000);
+
+let table: FoggedTable;
+beforeAll(async () => { table = await foggedTable('sight-gives-way'); });
+afterAll(async () => { await table?.close(); });
+/** Whether the watch of a test's casts goes on. */
+let going = false;
+afterEach(() => { going = false; jest.restoreAllMocks(); clearState(table.campaignId); });
+
+const [SCOUT, RAT, BAT] = ['scout', 'rat', 'bat'];
+const DOOR: WallSegment = { id: randomUUID(), x1: 500, y1: 200, x2: 500, y2: 300, type: 'door-closed' };
+const wall = (x: number, y1: number, y2: number): WallSegment => ({ id: randomUUID(), x1: x, y1, x2: x, y2, type: 'wall' });
+const lamp = (x: number): LightSource => ({ id: randomUUID(), x, y: 250, brightRadius: 1, dimRadius: 3, color: '#ffcc66', enabled: true });
+
+/** Two rooms with a door between them, and a wall in a corner where none was before, so no sight of the map is known already. */
+let corners = 0;
+function walls() {
+  corners += 1;
+  return toJson([wall(500, 0, 200), DOOR, wall(500, 300, 500), wall(990 - corners, 0, 10)]);
+}
+const otherWalls = () => prisma.map.update({ where: { id: table.mapId }, data: { wallSegments: walls() } });
+
+/** The two rooms with a light in each: the player's token and the rat in one, the bat in the other. */
+async function open(over: Record<string, unknown> = {}): Promise<void> {
+  await table.set({
+    fogEnabled: false, lightingEnabled: true, lights: toJson([lamp(250), lamp(750)]),
+    wallSegments: walls(),
+    tokens: [token(SCOUT, 6, 4, { controlledBy: table.ids.player }), token(RAT, 5, 5), token(BAT, 14, 4)],
+    ...over,
+  });
+}
+const say = (who: 'gm' | 'player', event: string, data: Record<string, unknown> = {}) => { table[who].client.emit(event, { mapId: table.mapId, ...data }); };
+
+interface Casts {
+  /** How many were made, how many at most at once, and how many while a map was locked. */
+  made: number;
+  most: number;
+  locked: number;
+  /** How often others had the thread while one was made. */
+  others: number;
+}
+
+/** Has each cast of sight go on for twenty steps more, or as long as `forMs`, and counts who has the thread meanwhile. */
+function castsWatched(forMs = 0): Casts {
+  jest.replaceProperty(THREAD_HELD, 'atMostMs', 0);
+  const seen: Casts = { made: 0, most: 0, locked: 0, others: 0 };
+  going = true;
+  let [casting, locks] = [0, 0];
+  const cast = raycasting.visibilityInSteps;
+  jest.spyOn(raycasting, 'visibilityInSteps').mockImplementation(function* (...of) {
+    seen.made += 1;
+    if (locks > 0) seen.locked += 1;
+    casting += 1;
+    seen.most = Math.max(seen.most, casting);
+    const until = performance.now() + forMs;
+    try {
+      for (let step = 0; step < 20 || performance.now() < until; step += 1) yield;
+      return yield* cast(...of);
+    } finally {
+      casting -= 1;
+    }
+  });
+  const other = () => { if (casting > 0) seen.others += 1; if (going) setImmediate(other); };
+  setImmediate(other);
+  const lock = mapTokens.withMapsLocked;
+  jest.spyOn(mapTokens, 'withMapsLocked').mockImplementation(<T>(ids: string[], fn: (tx: Prisma.TransactionClient) => Promise<T>, change?: mapTokens.MapChange<T>) => (
+    lock(ids, async (tx) => {
+      locks += 1;
+      try {
+        return await fn(tx);
+      } finally {
+        locks -= 1;
+      }
+    }, change)
+  ));
+  return seen;
+}
+/** Sight was worked out, with others seen to at each of the twenty steps of every cast, and never in a map's lock. */
+function expectGaveWay(seen: Casts): void {
+  expect(seen.made).toBeGreaterThan(0);
+  expect(seen.others).toBeGreaterThanOrEqual(seen.made * 20);
+  expect(seen.locked).toBe(0);
+}
+const add = (tokenId: string) => table.told(() => say('gm', 'initiative.add', { tokenId }));
+
+describe('others are seen to while sight is worked out for', () => {
+  it.each<[string, () => Promise<() => Promise<unknown>>, Record<string, unknown>?]>([
+    ['the initiative order a page asks for', async () => {
+      await add(BAT);
+      await otherWalls();
+      return () => table.told(() => say('player', 'initiative.request_state'), { gm: 0, player: 1 });
+    }],
+    ['the order sent to everyone', async () => () => add(BAT)],
+    ['a roll of a creature’s', async () => () => playersToldOfRoll(table.campaignId, table.mapId, RAT)],
+    ['the picture of a token', async () => {
+      const picture = await prisma.asset.create({
+        data: { type: 'TOKEN', scope: 'USER', uploadedById: table.ids.gm, filename: 'p.png', originalName: 'p.png', mimeType: 'image/png', fileSize: 1, filePath: '/nowhere/p.png', name: 'p' },
+      });
+      await prisma.map.update({ where: { id: table.mapId }, data: { tokens: toJson([
+        token(SCOUT, 6, 4, { controlledBy: table.ids.player }), token(RAT, 5, 5, { imageUrl: `/api/assets/tokens/${picture.id}` }),
+      ]) } });
+      return async () => {
+        const isTheirs = await Promise.all([table.ids.player, table.ids.other].map((userId) => canReadAssetById(picture.id, userId, false)));
+        await prisma.asset.delete({ where: { id: picture.id } });
+        expect(isTheirs).toEqual([true, false]);
+      };
+    }],
+    ['a door a player tries', async () => () => table.told(() => say('player', 'wall:update', { segment: { ...DOOR, type: 'door-open' } }), { player: 1, other: 1, spectator: 1 })],
+    ['a token a player who may not move it picks up', async () => () => table.told(() => say('player', 'token.move.start', { tokenId: RAT }), { gm: 0, player: 1 })],
+    ['who sees a token being dragged', async () => async () => {
+      say('gm', 'token.move.start', { tokenId: RAT });
+      await table.player.came(1, 'token.move.start');
+      expect(table.player.storyOf(RAT)).toContain('start');
+    }],
+    ['the fog a page asks for', async () => () => table.told(() => say('player', 'fog:request_state'), { gm: 0, player: 1 }), { fogEnabled: true, revealed: [square(5, 5)] }],
+  ])('%s', async (_what, prepare, over = {}) => {
+    await open(over);
+    const ask = await prepare();
+    const seen = castsWatched();
+    await ask();
+    expectGaveWay(seen);
+  });
+});
+
+it('one member’s events that ask for it wait for each other', async () => {
+  await open();
+  const seen = castsWatched();
+  await table.told(() => {
+    for (const tokenId of [RAT, BAT, RAT]) say('player', 'token.move.start', { tokenId });
+    say('player', 'token.move.end', { tokenId: RAT, x: 4, y: 4 });
+    say('player', 'initiative.request_state');
+  }, { gm: 0, player: 4 });
+  expectGaveWay(seen);
+  expect(seen.most).toBe(1);
+});
+
+it('one member’s event that hangs keeps their others waiting for so long and no longer', async () => {
+  await open();
+  jest.replaceProperty(TURN_KEPT, 'atMostMs', 200);
+  const read = jest.spyOn(appPrisma.map, 'findUnique').mockReturnValueOnce(new Promise<never>(() => { /* a connection that hangs */ }) as never);
+  say('player', 'token.move.start', { tokenId: RAT });
+  await soon(() => read.mock.calls.length > 0);
+  say('player', 'token.move.start', { tokenId: BAT });
+  await table.player.came(1, 'error');
+  expect(table.player.events('error').map(({ data }) => data)).toEqual([{ message: 'Token not found' }]);
+});
+
+describe('a token that is another’s by the time the map is locked for its player', () => {
+  const GUIDE = token('guide', 3, 5);
+  const TAKEN = token(SCOUT, 6, 4);
+  /** Has the scout taken from its player right before the map is locked, with only these left to them. */
+  function takenFirst(left: ReturnType<typeof token>[]): void {
+    const lock = mapTokens.withMapsLocked;
+    jest.spyOn(mapTokens, 'withMapsLocked').mockImplementationOnce(async <T>(ids: string[], fn: (tx: Prisma.TransactionClient) => Promise<T>, change?: mapTokens.MapChange<T>) => {
+      await prisma.map.update({ where: { id: table.mapId }, data: { tokens: toJson([TAKEN, ...left.map((t) => ({ ...t, controlledBy: table.ids.player }))]) } });
+      return lock(ids, fn, change);
+    });
+  }
+  const refusals = () => table.player.events('error').map(({ data }) => (data as { message: string }).message);
+
+  it.each<[string, ReturnType<typeof token>[], string, number]>([
+    ['is not theirs to move, where they see it', [GUIDE], 'You do not have permission to move this token', 403],
+    ['is no token to them, where they do not', [token('guide', 14, 5)], 'Token not found', 404],
+  ])('%s, and what they see is worked out with the lock given back', async (_what, left, refusal, status) => {
+    await open();
+    let seen = castsWatched();
+    takenFirst(left);
+    await table.told(() => {
+      say('player', 'token.move.start', { tokenId: SCOUT });
+      say('player', 'token.move.end', { tokenId: SCOUT, x: 7, y: 4 });
+    }, { gm: 0, player: 2 });
+    expect(refusals()).toEqual([refusal]);
+    expectGaveWay(seen);
+    expect((await table.stored(SCOUT))?.position).toEqual({ x: 6, y: 4 });
+
+    jest.restoreAllMocks();
+    await open();
+    seen = castsWatched();
+    takenFirst(left);
+    const res = await table.rest.player.put(`/api/campaigns/${table.campaignId}/maps/${table.mapId}/tokens/${SCOUT}`).send({ position: { x: 7, y: 4 } });
+    expect(res.status).toBe(status);
+    expectGaveWay(seen);
+    expect((await table.stored(SCOUT))?.position).toEqual({ x: 6, y: 4 });
+  });
+});
+
+describe('the frames of a drag', () => {
+  const carry = async (...xs: number[]) => {
+    for (const x of xs) {
+      say('gm', 'token.move', { tokenId: RAT, x, y: 5 });
+      await new Promise((resolve) => { setTimeout(resolve, 40); });
+    }
+  };
+
+  it('wait with nothing read while who sees the token is worked out, and the newest alone goes on', async () => {
+    await open();
+    let decide = () => { /* set below */ };
+    const held = new Promise<void>((resolve) => { decide = resolve; });
+    const deciding = whenPagesAreRead(async (read) => { await held; return read(); }, 1);
+    say('gm', 'token.move.start', { tokenId: RAT });
+    await soon(() => deciding.calls > 0);
+    const reads = jest.spyOn(appPrisma.map, 'findUnique').mockClear();
+    await carry(3, 4, 6, 7);
+    expect(reads).not.toHaveBeenCalled();
+    decide();
+    expect(await table.player.toldOf(RAT, 2)).toEqual(['start', 'moved 7,5']);
+  });
+
+  it('are followed however long what the players see takes, which is not counted as a read that hangs', async () => {
+    jest.replaceProperty(DRAG_LIMITS, 'decideMs', 200);
+    await open();
+    const seen = castsWatched(600);
+    say('gm', 'token.move.start', { tokenId: RAT });
+    await soon(() => seen.made > 0);
+    await carry(4);
+    expect(await table.player.toldOf(RAT, 2)).toEqual(['start', 'moved 4,5']);
+    expectGaveWay(seen);
+  });
+});
+
+it('an order worked out while the fight goes on is not sent after the newer one', async () => {
+  await open();
+  await add(RAT);
+  await otherWalls();
+  const states = () => table.player.events('initiative.state').map(({ data }) => (data as CombatState).combatants.map((c) => c.tokenId));
+  table.player.clear();
+  const seen = castsWatched(150);
+  await table.told(async () => {
+    say('player', 'initiative.request_state');
+    await soon(() => seen.made > 0);
+    say('gm', 'initiative.add', { tokenId: BAT });
+  }, { player: 1 });
+  expect(states().at(-1)).toEqual(expect.arrayContaining([RAT, BAT]));
+  expect(states().filter((order) => !order.includes(BAT))).toEqual([]);
+});

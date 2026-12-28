@@ -15,7 +15,7 @@ import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import { DiceRollSchema } from '../../validators/dice';
 import { ackFrom, refuseRequest } from '../ack';
 import { playersToldOfRoll, storedForTold } from '../tokenRolls';
-import { NOT_IN_CAMPAIGN, refusalFor, roleIn, roleSince } from '../mapAccess';
+import { NOT_IN_CAMPAIGN, oneForMember, refusalFor, roleIn, roleSince } from '../mapAccess';
 
 const CLEAR_GM_ONLY = 'Only the GM can clear roll history';
 
@@ -95,7 +95,7 @@ export function registerDiceHandlers(io: Server, socket: AuthenticatedSocket): v
       // over while it waits still rolled for a creature a player may not see.
       const asksSecret = parsed.data.secret === true;
       const fromToken = role === 'GM' && !asksSecret && tokenId !== undefined && mapId !== undefined
-        ? await playersToldOfRoll(campaignId, mapId, tokenId)
+        ? await oneForMember(userId, () => playersToldOfRoll(campaignId, mapId, tokenId))
         : null;
       const visibility = fromToken ? storedForTold(fromToken) : { secret: asksSecret };
       const { secret } = visibility;

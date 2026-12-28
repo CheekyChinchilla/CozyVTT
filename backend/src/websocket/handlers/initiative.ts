@@ -17,8 +17,8 @@ import { DEFAULT_INITIATIVE_EXPRESSION, type InitiativeResolution } from '../../
 import logger from '../../utils/logger';
 import { changeTokens, readTokens, replaceToken, toJson } from '../../utils/prisma-json';
 import { withMapsLocked } from '../../utils/mapTokens';
-import { JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
-import { getSpiritVisibilityBatch, listedInOrder, tokenNamed, tokensSentTo, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
+import { JUDGED_AGAIN_AT_MOST, NOT_IN_CAMPAIGN, oneForMember, refusalFor, roleNow, roleSince, type MapMember } from '../mapAccess';
+import { getSpiritVisibilityBatch, listedInOrder, tokenNamed, tokensAndLightsSentTo, type MapTokenSight, type TokenAsItStood } from '../../utils/spirit-layer';
 import { canControlToken, canReadMap, canRollDice } from '../../services/permissions';
 import {
   getState as getCombatState,
@@ -38,7 +38,8 @@ import {
   type CombatantSource,
   type CombatState,
 } from '../initiativeState';
-import { bestEffort, campaignSockets, getSocketInstance, hasSocketInstance, stillInCampaign } from '../utils';
+import { bestEffort, campaignSockets, getSocketInstance, hasSocketInstance, oncePerMemberInSteps, stillInCampaign } from '../utils';
+import { givingWay, unlessGone, type InSteps } from '../../utils/inSteps';
 import { inBackground } from '../../utils/backgroundWork';
 import { stateRequestAllowed, withinCeiling } from '../shared';
 import { playersToldOfRoll, storedForTold } from '../tokenRolls';
@@ -58,10 +59,11 @@ type Recipient = Pick<AuthenticatedFields, 'userId' | 'role'> & {
  * sight on a lit map keeps its name and picture; its character goes, as the
  * map does not tell them of it.
  */
-function tokensForOrder(map: MapTokenSight | undefined, role: string, spiritVisible: boolean, userId: string): CombatantSource[] {
+function* tokensForOrder(map: MapTokenSight | undefined, role: string, spiritVisible: boolean, userId: string): InSteps<CombatantSource[]> {
   if (!map) return [];
   const listed = listedInOrder(map, map.tokens, role, spiritVisible, userId);
-  const sent = new Set(tokensSentTo(map, role, spiritVisible, userId).map((t) => t.id));
+  const { tokens } = yield* tokensAndLightsSentTo(map, role, spiritVisible, userId);
+  const sent = new Set(tokens.map((t) => t.id));
   return listed.map((t) => (sent.has(t.id) ? t : { ...t, characterId: null }));
 }
 
@@ -151,9 +153,19 @@ export async function sendInitiativeState(io: Server, campaignId: string, only?:
   const byId = (list: CombatantSource[]) => new Map(list.map((t) => [t.id, t]));
 
   const forGM = byId(tokens);
+  const forMember = oncePerMemberInSteps(function* (role = 'PLAYER', userId) {
+    return byId(userId ? yield* tokensForOrder(shown, role, spiritVisibility.get(userId) ?? false, userId) : []);
+  });
+  // Each member's worked out ahead with the thread given back now and then,
+  // and then all of them sent in one step.
+  for (const r of recipients) {
+    const isInVain = () => overtaken() || stillInCampaign([r], campaignId).length === 0;
+    if (r.role !== 'GM') await givingWay(unlessGone(forMember.ahead(r), isInVain), campaignId);
+    if (overtaken()) return;
+  }
   for (const r of stillInCampaign(recipients, campaignId)) {
     if (r.role === 'GM') give(r, forGM);
-    else if (r.userId) give(r, byId(tokensForOrder(shown, r.role ?? 'PLAYER', spiritVisibility.get(r.userId) ?? false, r.userId)));
+    else if (r.userId) give(r, forMember(r));
   }
 }
 
@@ -515,15 +527,18 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
 
     // Fetch token name from DB for logging, with the campaign's current map:
     // a prepared map is the GM's until they switch to it (canReadMap).
-    const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: { currentMapId: true } } } });
-    if (!map || map.campaignId !== campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) {
+    // One under the fog, out of their sight or hidden is no token to a
+    // player who does not control it (tokenNamed).
+    const found = await oneForMember(userId, async () => {
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, include: { campaign: { select: { currentMapId: true } } } });
+      if (!map || map.campaignId !== campaignId || !canReadMap(role, mapId, map.campaign.currentMapId)) return null;
+      return { token: await tokenNamed(map, role, userId, tokenId) };
+    });
+    if (!found) {
       socket.emit('error', { message: 'Map not found' });
       return;
     }
-
-    // One under the fog, out of their sight or hidden is no token to a
-    // player who does not control it (tokenNamed).
-    const token = await tokenNamed(map, role, userId, tokenId);
+    const { token } = found;
     if (!token) { socket.emit('error', { message: 'Token not found' }); return; }
 
     const state = getCombatState(campaignId);
@@ -873,9 +888,10 @@ export function registerInitiativeHandlers(io: Server, socket: AuthenticatedSock
    */
   socket.on('initiative.request_state', async () => {
     try {
-      if (!socket.campaignId) return;
+      const { campaignId, userId } = socket;
+      if (!campaignId) return;
       if (!stateRequestAllowed(socket, 'initiative.request_state')) return;
-      await sendInitiativeState(io, socket.campaignId, [socket as unknown as Recipient]);
+      await oneForMember(userId, () => sendInitiativeState(io, campaignId, [socket as unknown as Recipient]));
     } catch (error) {
       logger.error('initiative.request_state failed', { err: error });
     }

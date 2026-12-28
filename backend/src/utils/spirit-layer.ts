@@ -12,7 +12,7 @@ import { CROSSINGS_AT_MOST, crossingsOf, groundOf, groundOn, groundsMeet, linesA
 import type { FogState, LightSource, WallSegment } from '../types/walls';
 import { tokenSentTo } from './tokenMask';
 import { readFog, readLights, readTokens, readWalls, revealedSquares } from './prisma-json';
-import { atOnce, timed, type InSteps } from './inSteps';
+import { atOnce, givingWay, type InSteps, timed } from './inSteps';
 import { roundPosition, scaleInStep } from './rules/mapGrid';
 import { lightsThatShine, sightRadiusInCells } from './storedGeometry';
 import logger from './logger';
@@ -1070,10 +1070,26 @@ export function fogChangesLights(
  * is sent the tokens out of fog alone and none on a lit map. What it answers
  * can be asked again of a token put somewhere else, as a drag does.
  */
-export function tokenSight(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: string | undefined): (token: Pick<Token, 'position' | 'size' | 'controlledBy'>) => boolean {
-  const [left, seen] = [leftByFog(map, viewer), inSight(map, forRole, viewer)];
-  return (token) => left(token) && seen(token);
+export function tokenSight(map: Omit<MapTokenSight, 'tokens'>, forRole: Token[], viewer: string | undefined): TokenSight {
+  const sightOf = sightOn(map, forRole, viewer);
+  const [left, seen] = [leftByFog(map, viewer), inSight(map, forRole, viewer, sightOf)];
+  return Object.assign((token: TokenPlaced) => left(token) && seen(token), map.lightingEnabled ? { ahead: sightOf.ahead } : NO_WORK);
 }
+
+/** What of a token decides whether a member is sent it where it stands. */
+type TokenPlaced = Pick<Token, 'position' | 'size' | 'controlledBy'>;
+
+/** Whether a member is sent a token where it stands: asked at once, or once the work of it is done `ahead`. */
+export interface TokenSight {
+  (token: TokenPlaced): boolean;
+  ahead(): InSteps<void>;
+}
+
+/** Nothing to work out ahead. */
+const NO_WORK = { *ahead(): InSteps<void> { /* Nothing. */ } };
+
+/** The GM's: every token, wherever it is. */
+export const EVERY_TOKEN: TokenSight = Object.assign(() => true, NO_WORK);
 
 /**
  * Whether light and walls let anyone but the GM see a token where it stands,
@@ -1135,9 +1151,10 @@ export function leftByFog(map: Pick<MapRow, 'fogEnabled' | 'fogData' | 'width' |
 /**
  * The tokens of a map one member is sent: the GM every one, and anyone else
  * those the role filter keeps for them where they are sent a token there
- * (tokenSight). The map's own copy (filterMapData), a drag, a drop, a change
- * of the fog, and anything that names what the map sends, such as the
- * initiative order's characters, ask this or tokenSight.
+ * (tokenSight). All of it at once: the map's own copy (filterMapData), a drag,
+ * a drop, a change of the fog, and anything that names what the map sends,
+ * such as the initiative order's characters, ask tokensAndLightsSentTo or
+ * tokenSight, which answer the same a step at a time.
  */
 export function tokensSentTo(
   map: Omit<MapTokenSight, 'tokens'> & { tokens: unknown },
@@ -1153,7 +1170,7 @@ export interface SentByWhatTheySee {
   /** tokensSentTo. */
   tokens: Token[];
   /** Whether they see one of the tokens that may be theirs, wherever it stands (inSight): asked at once, or once the work of it is done `ahead`. */
-  sees: ReturnType<typeof inSight> & { ahead(): InSteps<void> };
+  sees: TokenSight;
   /** The work of lightsSentTo, for whoever wants them. */
   lights(): InSteps<LightSource[]>;
 }
@@ -1164,12 +1181,11 @@ export function* tokensAndLightsSentTo(
 ): InSteps<SentByWhatTheySee> {
   const userRole = role ?? 'PLAYER';
   const forRole = filterTokensByRole(map.tokens, userRole, spiritVisible, userId);
-  const noWork = { *ahead(): InSteps<void> { /* Nothing to work out. */ } };
-  if (userRole === 'GM') return { tokens: forRole, sees: Object.assign(() => true, noWork), lights: () => lightsSentTo(map, userRole, spiritVisible, userId) };
+  if (userRole === 'GM') return { tokens: forRole, sees: EVERY_TOKEN, lights: () => lightsSentTo(map, userRole, spiritVisible, userId) };
   const viewer = viewerIdFor(userRole, userId);
   const sightOf = sightOn(map, forRole, viewer);
   const left = forRole.filter(leftByFog(map, viewer));
-  const sees = Object.assign(inSight(map, forRole, viewer, sightOf), map.lightingEnabled ? { ahead: sightOf.ahead } : noWork);
+  const sees = Object.assign(inSight(map, forRole, viewer, sightOf), map.lightingEnabled ? { ahead: sightOf.ahead } : NO_WORK);
   // Not at all where the fog leaves none but their own to ask it of.
   if (left.some((token) => viewer === undefined || token.controlledBy !== viewer)) yield* sees.ahead();
   const tokens: Token[] = [];
@@ -1226,19 +1242,31 @@ function tokenSentBefore(
  * other, so that a request naming it is answered as one naming no token is.
  * `spiritVisible` is whether they see the spirit plane.
  */
-export function tokenKnownTo(map: MapTokenSight, userRole: string | undefined, spiritVisible: boolean, userId: string | undefined, tokenId: string): Token | undefined {
+export function* tokenKnownTo(map: MapTokenSight, userRole: string | undefined, spiritVisible: boolean, userId: string | undefined, tokenId: string): InSteps<Token | undefined> {
   const theirs = tokenOfTheirs(map, userRole, userId, tokenId);
-  if (theirs || !tokensSentTo(map, userRole ?? 'PLAYER', spiritVisible, userId).some((t) => t.id === tokenId)) return theirs;
-  return readTokens(map.tokens).find((t) => t.id === tokenId);
+  if (theirs) return theirs;
+  const { tokens } = yield* tokensAndLightsSentTo(map, userRole, spiritVisible, userId);
+  return tokens.some((t) => t.id === tokenId) ? readTokens(map.tokens).find((t) => t.id === tokenId) : undefined;
 }
 
-/** The token by that id where it is the member's whatever they are sent: any for the GM, and a player's own. */
-function tokenOfTheirs(map: Pick<MapRow, 'tokens'>, userRole: string | undefined, userId: string | undefined, tokenId: string): Token | undefined {
+/**
+ * The token by that id where it is the member's whatever they are sent: any
+ * for the GM, and a player's own. Asked under a map's lock, where what they
+ * see of it is not worked out (tokenKnownTo): everybody else who changes the
+ * map waits for that lock.
+ */
+export function tokenOfTheirs(map: Pick<MapRow, 'tokens'>, userRole: string | undefined, userId: string | undefined, tokenId: string): Token | undefined {
   const viewer = viewerIdFor(userRole, userId);
   return readTokens(map.tokens).find((t) => t.id === tokenId && (userRole === 'GM' || (viewer !== undefined && t.controlledBy === viewer)));
 }
 
-/** tokenKnownTo, asking the database which plane they see: for every token but one of theirs, so that a request naming one they may not know of takes the same reads as one naming none. */
+/**
+ * tokenKnownTo, asking the database which plane they see: for every token but
+ * one of theirs, so that a request naming one they may not know of takes the
+ * same reads as one naming none. Worked out with the thread given back now
+ * and then, so whoever asks has it done one at a time (oneForMember in
+ * websocket/mapAccess.ts, or middleware/oneAfterAnother.ts).
+ */
 export async function tokenNamed(
   map: MapTokenSight & Pick<MapRow, 'campaignId'>,
   userRole: string | undefined,
@@ -1247,7 +1275,8 @@ export async function tokenNamed(
 ): Promise<Token | undefined> {
   const theirs = tokenOfTheirs(map, userRole, userId, tokenId);
   if (theirs || userRole === 'GM') return theirs;
-  return tokenKnownTo(map, userRole, userId !== undefined && await getSpiritVisibility(map.campaignId, userId), userId, tokenId);
+  const spiritVisible = userId !== undefined && await getSpiritVisibility(map.campaignId, userId);
+  return givingWay(tokenKnownTo(map, userRole, spiritVisible, userId, tokenId), map.campaignId);
 }
 
 /**

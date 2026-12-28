@@ -180,7 +180,7 @@ export function stillInCampaign<T>(sockets: readonly T[], campaignId: string): T
  * whose member has another role by the time it is sent has its share done then.
  */
 export async function workOutAhead(
-  turn: Pick<MapTurn, 'workOut'>, members: readonly CampaignSocket[], campaignId: string, mapId: string, currentMapId: string | null,
+  turn: Pick<MapTurn, 'workOut'>, members: readonly (CampaignSocket | AuthenticatedSocket)[], campaignId: string, mapId: string, currentMapId: string | null,
   ahead: (page: AuthenticatedSocket) => InSteps<void>
 ): Promise<void> {
   for (const page of members.map(asPage)) {

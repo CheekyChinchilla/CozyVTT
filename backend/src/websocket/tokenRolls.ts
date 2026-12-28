@@ -3,7 +3,8 @@
  */
 
 import { prisma } from '../config/database';
-import { listedInOrder, planesOn, tokensSentTo, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
+import { givingWay } from '../utils/inSteps';
+import { listedInOrder, planesOn, tokensAndLightsSentTo, TOKEN_SIGHT_SELECT } from '../utils/spirit-layer';
 import { readTokens } from '../utils/prisma-json';
 import { getState as getCombatState } from './initiativeState';
 
@@ -45,9 +46,12 @@ export async function playersToldOfRoll(campaignId: string, mapId: string, token
   const seesSpirits = planesOn(map.tokens, { ...map.campaign, memberships: [...asked] });
   const fighting = byOrder || getCombatState(campaignId).combatants.some((c) => c.tokenId === tokenId && c.mapId === mapId);
   const token = readTokens(map.tokens).filter((t) => t.id === tokenId);
-  const told = asked.filter(({ role, userId }) => {
-    const has = fighting ? listedInOrder(map, token, role, seesSpirits(userId), userId) : tokensSentTo(map, role, seesSpirits(userId), userId);
-    return has.some((t) => t.id === tokenId);
-  });
-  return { told: new Set(players.length > 0 ? told.map((m) => m.userId) : []), everyone: told.length === asked.length };
+  const told: string[] = [];
+  for (const { role, userId } of asked) {
+    const has = fighting
+      ? listedInOrder(map, token, role, seesSpirits(userId), userId)
+      : (await givingWay(tokensAndLightsSentTo(map, role, seesSpirits(userId), userId), campaignId)).tokens;
+    if (has.some((t) => t.id === tokenId)) told.push(userId);
+  }
+  return { told: new Set(players.length > 0 ? told : []), everyone: told.length === asked.length };
 }

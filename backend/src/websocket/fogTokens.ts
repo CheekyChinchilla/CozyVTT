@@ -15,7 +15,7 @@ import type { Map as MapRow } from '@prisma/client';
 import type { FogState, LightSource } from '../types/walls';
 import type { InSteps } from '../utils/inSteps';
 import type { AuthenticatedSocket } from './auth';
-import { filterTokensByRole, fogChangesLights, outOfFog, planesOn, TOKEN_SIGHT_SELECT, tokensAndLightsSentTo, tokensSentTo, viewerIdFor, type MapSeen, type TokenAsItStood, type TokenChanged } from '../utils/spirit-layer';
+import { filterTokensByRole, fogChangesLights, outOfFog, planesOn, TOKEN_SIGHT_SELECT, tokensAndLightsSentTo, viewerIdFor, type MapSeen, type TokenAsItStood, type TokenChanged } from '../utils/spirit-layer';
 import { canReadMap } from '../services/permissions';
 import { readTokens } from '../utils/prisma-json';
 import { prisma } from '../config/database';
@@ -156,14 +156,20 @@ export function tellingFogChange(io: Server, campaignId: string, mapId: string, 
  */
 export function tellingFogAsked(io: Server, campaignId: string, mapId: string, asker: AuthenticatedSocket): MapTelling {
   return {
-    tell: (turn) => sendAsRead([tableOf(campaignId)], () => prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT }), (map) => turn.send(() => {
+    tell: (turn) => sendAsRead([tableOf(campaignId)], async () => {
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: TOKEN_SIGHT_SELECT });
+      if (!map?.fogEnabled || !fogFits(map)) return null;
+      const seesSpirits = planesOn(map.tokens, map.campaign);
+      const sent = oncePerMemberInSteps((role, userId) => tokensAndLightsSentTo(map, role, seesSpirits(userId), userId));
+      await workOutAhead(turn, [asker], campaignId, mapId, map.campaign.currentMapId, sent.ahead);
+      return { map, sent };
+    }, (read) => turn.send(() => {
       const told = new Set(asker.userId ? [asker.userId] : []);
-      if (!map?.fogEnabled || !fogFits(map) || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, map.campaign.currentMapId)) return new Set();
+      if (!read || asker.campaignId !== campaignId || !canReadMap(asker.role, mapId, read.map.campaign.currentMapId)) return new Set();
+      const { map, sent } = read;
       sendFogTo(asker, mapId, loadFogState(map, map.fogData));
       if (asker.role === 'GM') return told;
-      for (const token of tokensSentTo(map, asker.role ?? 'PLAYER', planesOn(map.tokens, map.campaign)(asker.userId), asker.userId)) {
-        asker.emit('token:appeared', { token, mapId });
-      }
+      for (const token of sent(asker).tokens) asker.emit('token:appeared', { token, mapId });
       if (asker.userId) noteTokensGiven(asker.userId);
       return told;
     })),

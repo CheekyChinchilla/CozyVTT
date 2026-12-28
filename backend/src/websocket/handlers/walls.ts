@@ -11,8 +11,9 @@ import type { FogState, WallSegment } from '../../types/walls';
 import { doorBesideRevealed } from '../../utils/doorFog';
 import { wallMiddle } from '../../utils/storedGeometry';
 import logger from '../../utils/logger';
+import { givingWay } from '../../utils/inSteps';
 import {
-  filterTokensByRole, getSpiritVisibility, playerSightOnLitMap, viewerIdFor, wallChangeReachesPlayers, wallChangeSentTo,
+  filterTokensByRole, getSpiritVisibility, playerSightInSteps, viewerIdFor, wallChangeReachesPlayers, wallChangeSentTo,
   wallListChangeReachesPlayers, wallSentTo, wallsReplacedSentTo, wallsSentTo, type PlayerSight,
 } from '../../utils/spirit-layer';
 import { mapEditLimiter, MAP_EDITS_PER_SECOND, TOO_MANY_MAP_EDITS_MESSAGE, limiterKey, stateRequestAllowed, loadFogState, FogTooLargeError, tellingChange } from '../shared';
@@ -21,7 +22,7 @@ import { emitNewestState } from '../outgoingQueue';
 import { readJsonArray, readWalls, replaceStored, toJson, withoutStored } from '../../utils/prisma-json';
 import { canReadMap, canToggleDoor } from '../../services/permissions';
 import { wallOutsideMap, WALL_OUTSIDE_MAP_MESSAGE } from '../../validators/maps';
-import { roleIn, withMapLockedFor } from '../mapAccess';
+import { oneForMember, roleIn, withMapLockedFor } from '../mapAccess';
 import { echoedOpId } from '../opId';
 import { ackFrom, refuseRequest } from '../ack';
 
@@ -64,8 +65,9 @@ type Locked<T = object> = { refused: string; current?: WallSegment } | ({ list: 
  * or close: null on a map without dynamic lighting, where every door is
  * theirs to try, and on one they may not read, which the toggle then refuses.
  * Read without the map's lock: it reads the player's plane, which is a
- * database read of its own, and casts rays from each of their tokens, and a
- * player can send forty toggles a second.
+ * database read of its own, and casts rays from each of their tokens, with
+ * the thread given back now and then. A player can send forty toggles a
+ * second, so one of theirs is worked out at a time (oneForMember).
  */
 async function doorSightFor(
   mapId: string,
@@ -83,10 +85,10 @@ async function doorSightFor(
   if (!map || map.campaignId !== campaignId || !map.lightingEnabled) return null;
   if (!canReadMap(role, mapId, map.campaign.currentMapId)) return null;
   const spiritVisible = await getSpiritVisibility(campaignId, userId);
-  return playerSightOnLitMap(
+  return givingWay(playerSightInSteps(
     filterTokensByRole(map.tokens, role ?? 'PLAYER', spiritVisible, userId), viewerIdFor(role, userId), map.wallSegments,
     map.width, map.height, map.gridSize, map.lights, map.globalIllumination
-  );
+  ), campaignId);
 }
 
 /** What anyone but the GM is answered. */
@@ -233,7 +235,7 @@ export function registerWallHandlers(io: Server, socket: AuthenticatedSocket): v
         // A player's sight on a lit map, worked out before the lock is taken,
         // so no edit of this map waits on it; the door is judged against it
         // under the lock, where it is and as it is then.
-        const sight = role === 'GM' ? null : await doorSightFor(mapId, campaignId, role, userId);
+        const sight = role === 'GM' ? null : await oneForMember(userId, () => doorSightFor(mapId, campaignId, role, userId));
         return withMapLockedFor(mapId, { campaignId, userId, role }, async (tx, now): Promise<Locked<{ before: WallSegment; after: WallSegment }> | { nowA: string | undefined }> => {
           // No longer the GM, or a spectator by now: asked again as that, with
           // the sight that takes.

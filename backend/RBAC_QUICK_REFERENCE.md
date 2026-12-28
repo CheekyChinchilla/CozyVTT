@@ -657,7 +657,7 @@ include only the asset files their caller may read. A map's use counts
 for a player only while it is the campaign's current map (`canReadMap`): the
 artwork and token art of a prepared map stay the GM's until they switch to it.
 On the current map a token's picture counts for a player or a spectator only
-while they are sent a token that has it (`tokensSentTo`), or their initiative
+while they are sent a token that has it (`tokensAndLightsSentTo`), or their initiative
 order lists one (`listedInOrder`); one a drag's frame has just given them may
 be fetched for ten minutes more (`utils/carriedPictures.ts`), since the token
 is stored where it was picked up until it is put down. So asking for a picture
