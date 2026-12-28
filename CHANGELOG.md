@@ -101,7 +101,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Adding a token again adds it once.** When the server did not answer in time, the token could come onto the map all the same, and trying again put a second one beside it. You now get the one there is.
 
-- **A page says plainly when the server did not answer in time.** Saving a character sheet over a poor connection could end in "timeout of 30000ms exceeded". It now tells you to check your connection and try again. What you typed stays in the sheet, as before.
+- **A page says plainly when the server did not answer in time.** A slow save showed a technical message with a count of milliseconds. It now tells you to check your connection and try again, and what you typed stays in the form.
 
 - **A duplicated token lands on a free square.** It went one square along and one up whatever stood there, so two copies of a token lay on each other, and the copy of a large creature covered part of it. See [Placing Tokens on the Map](docs/GM_GUIDE.md#placing-tokens-on-the-map).
 
@@ -279,7 +279,7 @@ To go back, run `git checkout v1.9.0` and then `docker compose up -d --build`, o
 
 - **Nobody outside a campaign can hold up its table.** Someone running a campaign of their own on the same server could send changes naming your map, and yours waited behind them. They were always refused, and are now refused before they wait.
 
-- **One person can no longer fill the server's memory.** Hundreds of large changes sent at once, or large maps kept busy in many campaigns, could stop the backend for want of memory. What one person can have waiting is now limited, far above what playing takes, and a change past it is refused with a message.
+- **What one person can have waiting on the server is limited.** Hundreds of large changes sent at once, or large maps kept busy in many campaigns, could stop the backend for want of memory. The limits are far above what playing takes, and a change past them is refused with a message.
 
 - **Exporting a campaign with many large maps no longer fills the server's memory.** An export read all of them at once, which could stop the backend for everybody. It now reads one at a time, and an export may be asked to try again in a moment while others are under way.
 
