@@ -3,8 +3,8 @@
  * database, which everyone signs in to again. Storing its session waits for
  * the session table while that is replaced, and goes on in the restored one,
  * where the account may be with the same password. So the session is ended and
- * its sender told what every request is while a backup is restored: that is no
- * wrong password, and no code is used up by it.
+ * its sender told what every request is while a backup is restored, with
+ * nothing counted against them.
  *
  * The restore is this process's own knowledge of one, which begins and ends as
  * the session is stored; no database is replaced. The sign-in through a
@@ -24,7 +24,6 @@ import { restored } from '../../__tests__/helpers/restored';
 import { accountLoginLimiter, mfaAccountLimiter } from '../../middleware/authLimiters';
 import { RESTORING_MESSAGE } from '../../services/restoreState';
 import * as systemSettings from '../../services/systemSettings';
-import { backgroundWork } from '../../utils/backgroundWork';
 import { generateBackupCodes, hashBackupCodes } from '../../utils/backupCodes';
 import { credentialLimiter, mfaLoginLimiter } from '../auth';
 
@@ -55,16 +54,6 @@ const set = store.set.bind(store);
 
 /** Have a restore replace the database as the next session is stored, which goes on in the restored one. */
 const replacedWhileStored = () => jest.spyOn(store, 'set').mockImplementationOnce((sid, sess, done) => { void restored().then(() => { set(sid, sess, done); }); });
-/** Have one begin as it is stored, and fail once `answered`: the database is the one there was. */
-function failsOnceAnswered(): { answered: () => void; ended: () => Promise<void> } {
-  let answered = () => {};
-  const answer = new Promise<void>((resolve) => { answered = resolve; });
-  let ended = Promise.resolve();
-  jest.spyOn(store, 'set').mockImplementationOnce((sid, sess, done) => {
-    ended = restored(() => { set(sid, sess, done); return answer; }, true);
-  });
-  return { answered, ended: () => ended };
-}
 
 const sessionsOf = (id: string) => prisma.$queryRaw<unknown[]>`SELECT sid FROM session WHERE COALESCE(sess->>'userId', sess->>'mfaPendingUserId') = ${id}`;
 const seen = ({ status, body, headers }: request.Response) => ({ status, body: body as unknown, cookie: headers['set-cookie'] as unknown });
@@ -142,56 +131,12 @@ it('leaves nobody at the code step', async () => {
   expect(await codesOf(id)).toEqual(hashed);
 });
 
-it('leaves nobody signed in with a code, which is good for the next try', async () => {
+it.each([
+  ['an authenticator\'s', (secret: string) => ({ token: generateSync({ secret }) })],
+  ['a backup', () => ({ backupCode: CODES[0] })],
+])('leaves nobody signed in with %s code', async (_whose, code) => {
   const { id, email, secret } = await guarded();
-  const token = generateSync({ secret });
   const agent = await atTheCode(email);
   replacedWhileStored();
-  await expectRefused(await agent.post('/api/auth/mfa/verify-login').send({ token }), id);
-  const again = await atTheCode(email);
-  expect((await again.post('/api/auth/mfa/verify-login').send({ token })).status).toBe(200);
-});
-
-describe('one made with a backup code', () => {
-  const use = (agent: request.Agent) => agent.post('/api/auth/mfa/verify-login').send({ backupCode: CODES[0] });
-
-  it('has the code back where the restore failed, and it signs in once', async () => {
-    const { id, email } = await guarded();
-    const agent = await atTheCode(email);
-    const restore = failsOnceAnswered();
-    const answer = await use(agent);
-    await expectRefused(answer, id);
-    expect(await codesOf(id)).toEqual([hashed[1]]);
-    restore.answered();
-    await restore.ended();
-    await backgroundWork.finished();
-    expect((await codesOf(id)).sort()).toEqual([...hashed].sort());
-    expect((await use(await atTheCode(email))).status).toBe(200);
-    expect((await use(await atTheCode(email))).status).toBe(401);
-  });
-
-  it.each([
-    ['the codes were made anew meanwhile', { mfaBackupCodes: ['$another'] }],
-    ['two-factor sign-in was turned off meanwhile', { mfaEnabled: false, mfaSecret: null, mfaBackupCodes: [] }],
-    ['it was set up anew meanwhile', { mfaSecret: 'JBSWY3DPEHPK3PXP' }],
-  ])('does not have it back where %s', async (_what, data) => {
-    const { id, email } = await guarded();
-    const agent = await atTheCode(email);
-    const restore = failsOnceAnswered();
-    await expectRefused(await use(agent), id);
-    const { mfaBackupCodes } = await prisma.user.update({ where: { id }, data });
-    restore.answered();
-    await restore.ended();
-    await backgroundWork.finished();
-    expect(await codesOf(id)).toEqual(mfaBackupCodes);
-  });
-
-  it('changes nothing in the database the restore put there', async () => {
-    const { id, email } = await guarded();
-    const agent = await atTheCode(email);
-    replacedWhileStored();
-    await expectRefused(await use(agent), id);
-    await backgroundWork.finished();
-    expect(await codesOf(id)).toEqual([hashed[1]]);
-  });
+  await expectRefused(await agent.post('/api/auth/mfa/verify-login').send(code(secret)), id);
 });
